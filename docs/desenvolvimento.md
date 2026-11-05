@@ -178,6 +178,28 @@ Cliente só das salas do modo Internet, instalado por sideload (SideStore, AltSt
   `npx playwright install webkit` uma vez). O WebKit do Playwright no Windows não tem `mediaDevices` nem WebRTC: o teste põe um
   `mediaDevices` mínimo; voz e telas de verdade só se provam num iPhone.
 
+## Protótipo nativo em Rust (`nativo/`)
+
+Avaliação de um app sem Electron. Spec e fases: [`spec/app-nativo-rust.md`](spec/app-nativo-rust.md). É um projeto à parte: nada dele
+entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa dele.
+
+- `nativo/crates/nebula-core`: o protocolo da sala e a conexão, sem telas.
+- `nativo/crates/nebula-media`: assiste uma transmissão e entra na voz pelo libwebrtc da LiveKit (o binário pronto é
+  baixado na primeira compilação).
+- `nativo/crates/nebula-ui`: a janela em Slint.
+- **Abrir:** `cd nativo` e `cargo run -p nebula-ui`. Precisa de Rust e do Visual Studio Build Tools.
+- **Música:** `cargo run -p nebula-ui --example musica_real` abre a janela e testa, sem som, entrar, pôr música, ouvir, pausar e retomar.
+  Precisa de internet e do WebView2. `--example youtube` testa só o player.
+- **Comparar com o app atual:** `cargo build --release -p nebula-ui --example medir` e depois `node nativo/medir.cjs` mede memória e CPU
+  nos dois apps. Abre janelas e leva uns 5 minutos por rodada.
+- **Ver as telas sem abrir a janela:** `cargo run -p nebula-ui --example foto -- PASTA` salva as telas em PNG, com dados de exemplo.
+- **Ver como a janela sai de verdade:** `cargo run -p nebula-ui --example foto_real -- ARQUIVO.png [menu|entrar]` abre a janela por dois
+  segundos e salva o que o renderizador real desenhou, na escala do PC.
+- **Testes:** `cargo test -p nebula-core` entra numa sala de verdade pelo `signaling.js` (precisa do Node e do `npm ci`).
+  `cargo test -p nebula-core -- --ignored` confere, em 25 s, que ele continua na sala depois do ping do servidor.
+  `cargo test -p nebula-media` assiste, em 1080p, uma transmissão do Chromium feita numa janela invisível do Electron e
+  conversa com o `voice.js` por um tom, sem abrir o microfone (só Windows).
+
 ## Ajudantes nativos
 
 - **Compilar:** `native\build.cmd`, com o Visual Studio Build Tools (C++ e o SDK do Windows).

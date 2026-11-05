@@ -1,0 +1,22 @@
+[package]
+name = "nebula-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+arboard = { version = "3.7.0", default-features = false }
+base64 = "0.23.1"
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+nebula-core = { version = "0.0.1", path = "../nebula-core" }
+nebula-media = { version = "0.0.1", path = "../nebula-media" }
+qrcode = { version = "0.14.1", default-features = false }
+serde_json = "1.0.154"
+slint = { version = "1.18.1", features = ["unstable-winit-030"] }
+wry = { version = "0.57.1", default-features = false, features = ["os-webview"] }
+
+[build-dependencies]
+slint-build = "1.18.1"
+
+[dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png"] }

@@ -1,0 +1,3 @@
+# O libwebrtc pronto usa o runtime C++ estático (/MT). Sem isso, o link falha com "RuntimeLibrary" diferente
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
