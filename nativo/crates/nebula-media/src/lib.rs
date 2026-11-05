@@ -3,7 +3,7 @@
 //! como eventos, e os sinais vão e vêm pela sala (nebula-core).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod voz;
@@ -69,7 +69,16 @@ pub(crate) enum Pedido {
 /// Soltar a `Midia` encerra tudo
 pub struct Midia {
     pedidos: mpsc::UnboundedSender<Pedido>,
-    area: Arc<AtomicU64>,
+    ajustes: Arc<Ajustes>,
+}
+
+/// O que a tela pede dos quadros
+#[derive(Default)]
+struct Ajustes {
+    /// Largura e altura em pixels da área do vídeo
+    area: AtomicU64,
+    /// Bytes em B, G, R, A, como o Windows pinta, em vez de R, G, B, A
+    bgra: AtomicBool,
 }
 
 /// O maior tamanho que cabe em `area` com a proporção do quadro, sem aumentar, em números pares (o I420 pede)
@@ -86,18 +95,23 @@ impl Midia {
     pub fn iniciar(ao_evento: impl Fn(EventoMidia) + Send + Sync + 'static) -> Midia {
         let (pedidos, recebidos) = mpsc::unbounded_channel();
         let interno = pedidos.clone();
-        let area: Arc<AtomicU64> = Arc::default();
-        let area_da_thread = area.clone();
+        let ajustes: Arc<Ajustes> = Arc::default();
+        let da_thread = ajustes.clone();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("o runtime sempre inicia");
-            rt.block_on(rodar(recebidos, interno, Arc::new(ao_evento), area_da_thread));
+            rt.block_on(rodar(recebidos, interno, Arc::new(ao_evento), da_thread));
         });
-        Midia { pedidos, area }
+        Midia { pedidos, ajustes }
     }
 
     /// O tamanho em pixels da área do vídeo. Mandar quadros maiores que isso para a janela só gasta CPU
     pub fn area_do_video(&self, largura: u32, altura: u32) {
-        self.area.store(u64::from(largura) << 32 | u64::from(altura), Ordering::Relaxed);
+        self.ajustes.area.store(u64::from(largura) << 32 | u64::from(altura), Ordering::Relaxed);
+    }
+
+    /// Os próximos quadros vêm com os bytes em B, G, R, A
+    pub fn quadros_em_bgra(&self) {
+        self.ajustes.bgra.store(true, Ordering::Relaxed);
     }
 
     pub fn assistir(&self, id: &str, ice: Vec<IceServidor>) {
@@ -153,7 +167,7 @@ impl Link {
 
 pub(crate) type Avisar = Arc<dyn Fn(EventoMidia) + Send + Sync>;
 
-async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::UnboundedSender<Pedido>, avisar: Avisar, area: Arc<AtomicU64>) {
+async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::UnboundedSender<Pedido>, avisar: Avisar, ajustes: Arc<Ajustes>) {
     let fabrica = PeerConnectionFactory::default();
     let mut links: HashMap<String, Link> = HashMap::new();
     let mut voz = Voz::new(fabrica.clone(), avisar.clone(), interno);
@@ -163,7 +177,7 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
                 if links.contains_key(&id) {
                     continue;
                 }
-                match abrir(&fabrica, &id, ice, &avisar, &area) {
+                match abrir(&fabrica, &id, ice, &avisar, &ajustes) {
                     Ok(link) => {
                         links.insert(id.clone(), link);
                         // Sem "once": o vídeo vem como faixa WebRTC, e não pelo canal de dados do modo "uma vez só"
@@ -219,7 +233,7 @@ pub(crate) fn configuracao(ice: Vec<IceServidor>) -> RtcConfiguration {
     config
 }
 
-fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisar: &Avisar, area: &Arc<AtomicU64>) -> Result<Link, String> {
+fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisar: &Avisar, ajustes: &Arc<Ajustes>) -> Result<Link, String> {
     let pc = fabrica.create_peer_connection(configuracao(ice)).map_err(|e| e.to_string())?;
     let tarefas: Arc<Mutex<Vec<AbortHandle>>> = Arc::default();
 
@@ -237,7 +251,7 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
         _ => {}
     })));
 
-    let (de, av, lista, rt, area) = (id.to_owned(), avisar.clone(), tarefas.clone(), Handle::current(), area.clone());
+    let (de, av, lista, rt, ajustes) = (id.to_owned(), avisar.clone(), tarefas.clone(), Handle::current(), ajustes.clone());
     pc.on_track(Some(Box::new(move |evento| {
         let faixa = match evento.track {
             MediaStreamTrack::Video(faixa) => faixa,
@@ -247,7 +261,7 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
                 return;
             }
         };
-        let (de, av, area) = (de.clone(), av.clone(), area.clone());
+        let (de, av, ajustes) = (de.clone(), av.clone(), ajustes.clone());
         let tarefa = rt.spawn(async move {
             let mut quadros = NativeVideoStream::new(faixa);
             while let Some(quadro) = quadros.next().await {
@@ -255,16 +269,17 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
                 if largura == 0 || altura == 0 || largura > MAX_LADO || altura > MAX_LADO {
                     continue;
                 }
-                let medida = area.load(Ordering::Relaxed);
+                let medida = ajustes.area.load(Ordering::Relaxed);
                 let (l, a) = tamanho_para(largura, altura, ((medida >> 32) as u32, medida as u32));
                 let mut rgba = vec![0u8; l as usize * a as usize * 4];
-                // ABGR do libyuv: na memória, os bytes ficam R, G, B, A
+                // Nomes do libyuv: ABGR fica na memória como R, G, B, A, e ARGB como B, G, R, A
+                let formato = if ajustes.bgra.load(Ordering::Relaxed) { VideoFormatType::ARGB } else { VideoFormatType::ABGR };
                 if (l, a) == (largura, altura) {
-                    quadro.buffer.as_ref().to_argb(VideoFormatType::ABGR, &mut rgba, l * 4, l as i32, a as i32);
+                    quadro.buffer.as_ref().to_argb(formato, &mut rgba, l * 4, l as i32, a as i32);
                 } else {
                     let reduzido = quadro.buffer.as_ref().to_i420().scale(l as i32, a as i32);
                     let reduzido: &dyn VideoBuffer = &reduzido;
-                    reduzido.to_argb(VideoFormatType::ABGR, &mut rgba, l * 4, l as i32, a as i32);
+                    reduzido.to_argb(formato, &mut rgba, l * 4, l as i32, a as i32);
                 }
                 av(EventoMidia::Quadro { de: de.clone(), quadro: Quadro { largura: l, altura: a, rgba } });
             }

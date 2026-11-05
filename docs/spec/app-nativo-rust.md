@@ -106,9 +106,16 @@ Decisão: seguir com o nativo ([ADR 0001](../adr/0001-app-nativo-rust.md)).
 Reduzir o quadro para o tamanho da área do vídeo e guardar o céu já desenhado baixou de 39 a 45% para 25 a 34%, e a
 memória para cerca de 230 MB. Em 4 rodadas, o app atual ficou em 10 a 14%, com um pico isolado de 39%: as medidas oscilam,
 e o nativo ainda gasta cerca do dobro. Guardar o painel lateral e reaproveitar uma textura OpenGL não trouxeram ganho
-medível e foram desfeitos. Como trocar o envio do quadro não mudou nada, a suspeita é a janela inteira ser redesenhada a
-cada quadro, o que ainda não foi provado. O próximo teste é desenhar o vídeo numa superfície própria, como o player do
-YouTube, sem redesenhar o resto da janela. A crate não decodifica pela placa no Windows, mas isso não é o gargalo medido.
+medível e foram desfeitos. A causa era a janela inteira ser redesenhada a cada quadro: com o vídeo numa janela filha só
+dele, pintada direto pela thread da mídia (`superficie.rs`), assistir caiu para 13 a 14% em 5 rodadas, com cerca de 235 MB.
+Isso fica na faixa do app atual, de 9 a 21% nas últimas rodadas. Como a GPU não foi medida, a comparação vale só para a
+CPU. Por ser outra janela, nada do Slint aparece sobre o vídeo: o aviso sobe para o topo do palco, e uma barra de
+controles por cima da tela, como a do app atual, vai precisar de outra solução. A crate não decodifica pela placa no
+Windows, mas isso não foi o gargalo.
+
+Uma rodada deu 3456 MB e CPU negativa, valores impossíveis. A suspeita é um processo sem relação que entrou na conta pela
+reutilização de números de processo. `medir.cjs` passou a exigir que o filho nasça depois do pai, e o valor não voltou em 5
+rodadas, mas a causa não foi provada. Um uso longo, de horas, ainda não foi medido.
 
 ## Restrições
 - Compatível com quem está no app atual: mesmo protocolo, sem campos novos.
@@ -129,8 +136,8 @@ YouTube, sem redesenhar o resto da janela. A crate não decodifica pela placa no
 - A voz fica só no canal geral: não entra em subsalas nem na voz do Modo Líder, e não escolhe microfone nem saída.
 - Não refaz a chamada quando o outro lado pede por atraso (`refazer` em `voice.js`).
 - O anel de quem fala só vale para os outros: o seu próprio microfone não acende.
-- Cada quadro é reduzido ao tamanho da área do vídeo, convertido para RGBA e copiado pela CPU até a janela: ainda não é o
-  desenho direto na GPU da meta final.
+- Cada quadro é reduzido ao tamanho da área do vídeo, convertido e pintado pela CPU, com GDI: ainda não é o desenho direto
+  na GPU da meta final.
 - Pede o vídeo com `once: false`. Se quem transmite estiver no modo NVENC, o app dele precisa abrir uma captura do
   Chromium só para o protótipo, como faz para versões antigas (`addWatcher` em `renderer/transmitir.js`).
 

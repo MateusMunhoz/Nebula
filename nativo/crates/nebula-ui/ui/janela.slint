@@ -922,7 +922,7 @@ export component Janela inherits Window {
 
             if root.aviso-sala != "": Rectangle {
                 x: 16px;
-                y: parent.height - 92px;
+                y: root.assistindo ? 0 : parent.height - 92px; // o vídeo é outra janela: nada aparece em cima dele
                 width: min(parent.width - 32px, 400px);
                 height: 44px;
                 border-radius: 10px;

@@ -1,6 +1,7 @@
 //! Deixa o app parado num cenário, para `nativo/medir.cjs` medir memória e CPU de fora:
 //! `medir PORTA sala|assistir|musica`. Diz "pronto" quando chegou no cenário e fica até ser fechado.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use nebula_ui::Tela;
@@ -20,6 +21,8 @@ fn main() {
     let mut passo = 0;
     let mut pronto_em = None;
     let foto = std::env::var("MEDIR_FOTO").ok();
+    let app = Rc::new(app);
+    let a = app.clone();
     let relogio = Timer::default();
     let j = janela.clone_strong();
     relogio.start(TimerMode::Repeated, Duration::from_millis(300), move || {
@@ -61,6 +64,7 @@ fn main() {
                 {
                     let imagem = j.window().take_snapshot().unwrap();
                     image::save_buffer(arquivo, imagem.as_bytes(), imagem.width(), imagem.height(), image::ExtendedColorType::Rgba8).unwrap();
+                    println!("cor no meio do video: {:?}", a.cor_do_video());
                     passo = 10;
                 }
             }

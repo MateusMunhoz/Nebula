@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -9,6 +10,7 @@ use nebula_core::{Comando, Conexao, Config, Evento, Membro, Musica, Sala, conect
 use nebula_media::{EventoMidia, FonteVoz, Midia, PessoaVoz, Quadro};
 use chrono::{Local, TimeZone};
 use crate::player::{Player, Situacao, id_do_link};
+use crate::superficie::Superficie;
 use crate::{Janela, LinhaUi, MembroUi, Tela, ceu, cor_da_pessoa, qr_do_convite};
 use serde_json::json;
 use slint::winit_030::WinitWindowAccessor;
@@ -39,6 +41,10 @@ struct Estado {
     voz_desde: Mutex<Option<Instant>>,
     /// Só o quadro mais novo: se a janela atrasar, os antigos são jogados fora
     quadro: Mutex<Option<Quadro>>,
+    /// A janela filha do vídeo. Sem ela, o vídeo vai como imagem para o Slint
+    superficie: Mutex<Option<Superficie>>,
+    /// Já chegou um quadro desta transmissão
+    tem_quadro: AtomicBool,
 }
 
 impl Estado {
@@ -368,6 +374,14 @@ fn ao_evento_da_midia(evento: EventoMidia, estado: &Arc<Estado>, janela: &slint:
             if estado.assistindo.lock().unwrap().as_deref() != Some(de.as_str()) {
                 return;
             }
+            // Com a superfície, o quadro é pintado aqui mesmo, sem passar pela janela do Slint
+            if let Some(superficie) = estado.superficie.lock().unwrap().as_ref() {
+                superficie.desenhar(quadro.largura, quadro.altura, &quadro.rgba);
+                if !estado.tem_quadro.swap(true, Ordering::Relaxed) {
+                    let _ = janela.upgrade_in_event_loop(|j| j.set_estado_video(SharedString::default()));
+                }
+                return;
+            }
             // Já tem um esperando a janela: ele é trocado pelo mais novo, sem pedir outro desenho
             if estado.quadro.lock().unwrap().replace(quadro).is_some() {
                 return;
@@ -459,9 +473,17 @@ fn ligar_a_janela(janela: &Janela) {
 /// A janela e os relógios que precisam ficar vivos junto com ela
 pub struct App {
     pub janela: Janela,
+    estado: Arc<Estado>,
     _musica: Timer,
     _area: Timer,
     _contador: Timer,
+}
+
+impl App {
+    /// A cor no meio do vídeo, para os testes conferirem o que apareceu
+    pub fn cor_do_video(&self) -> Option<(u8, u8, u8)> {
+        self.estado.superficie.lock().unwrap().as_ref().map(Superficie::cor_no_meio)
+    }
 }
 
 /// `sem_som`: o player abre sem som, para os testes
@@ -500,6 +522,15 @@ pub fn montar(sem_som: bool) -> Result<App, slint::PlatformError> {
         if let Some(antes) = assistindo.replace(id.to_string()) {
             m.parar(&antes);
         }
+        e.tem_quadro.store(false, Ordering::Relaxed);
+        let mut superficie = e.superficie.lock().unwrap();
+        if superficie.is_none() {
+            *superficie = Superficie::criar(&j);
+            if superficie.is_some() {
+                m.quadros_em_bgra();
+            }
+        }
+        drop(superficie);
         m.assistir(&id, ice);
         j.set_aviso_sala(SharedString::default());
         j.set_video(Image::default());
@@ -594,11 +625,23 @@ pub fn montar(sem_som: bool) -> Result<App, slint::PlatformError> {
 
     // A área do vídeo em pixels de verdade, para a mídia reduzir o quadro antes de mandar para a janela
     let area = Timer::default();
-    let (m, fraca) = (midia.clone(), janela.as_weak());
-    area.start(slint::TimerMode::Repeated, Duration::from_millis(250), move || {
-        if let Some(j) = fraca.upgrade() {
-            let escala = j.window().scale_factor();
-            m.area_do_video((j.get_player_largura() * escala) as u32, (j.get_video_altura() * escala) as u32);
+    let (e, m, fraca) = (estado.clone(), midia.clone(), janela.as_weak());
+    let mut lugar = None;
+    area.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
+        let Some(j) = fraca.upgrade() else { return };
+        let escala = j.window().scale_factor();
+        let (largura, altura) = ((j.get_player_largura() * escala) as i32, (j.get_video_altura() * escala) as i32);
+        m.area_do_video(largura as u32, altura as u32);
+        let superficie = e.superficie.lock().unwrap();
+        let Some(superficie) = superficie.as_ref() else { return };
+        // Só aparece com o primeiro quadro: até lá, a tela mostra "Conectando…"
+        let agora = (j.get_assistindo() && e.tem_quadro.load(Ordering::Relaxed)).then(|| ((j.get_player_x() * escala) as i32, (j.get_player_y() * escala) as i32, largura, altura));
+        if agora != lugar {
+            lugar = agora;
+            match agora {
+                Some((x, y, l, a)) => superficie.mostrar(x, y, l, a),
+                None => superficie.esconder(),
+            }
         }
     });
 
@@ -620,5 +663,5 @@ pub fn montar(sem_som: bool) -> Result<App, slint::PlatformError> {
         j.set_voz_tempo(format!("{:02}:{:02}", segundos / 60, segundos % 60).into());
     });
 
-    Ok(App { janela, _musica: musica, _area: area, _contador: contador })
+    Ok(App { janela, estado, _musica: musica, _area: area, _contador: contador })
 }

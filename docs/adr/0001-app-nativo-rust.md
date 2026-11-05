@@ -15,7 +15,9 @@ A recomendação técnica foi manter o Electron por enquanto, porque os ganhos m
 Seguir com o app nativo, por decisão do dono do projeto.
 
 ## Consequências
-- Antes da Fase 1, assistir precisa deixar de gastar mais CPU que o app atual, porque é a função principal.
+- Antes da Fase 1, assistir precisava deixar de gastar mais CPU que o app atual, porque é a função principal. Com o vídeo
+  numa janela própria, isso foi alcançado no teste: 13 a 14%, na faixa do app atual. Falta confirmar com uma transmissão de
+  tela real.
 - Ainda faltam confirmar ao vivo a transmissão de tela real, a voz numa call e a música com som.
 - A licença do Slint precisa ser confirmada antes da Fase 1.
 - O app atual segue como o app de todos até a Fase 5. Cada recurso novo nele aumenta o que falta migrar.

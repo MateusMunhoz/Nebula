@@ -18,17 +18,18 @@ const ASSENTAR_MS = 15000, JANELA_MS = 20000, AMOSTRAS = 5;
 const executar = promisify(execFile);
 
 async function processos() {
-  const comando = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,PrivatePageCount,KernelModeTime,UserModeTime | ConvertTo-Json -Compress';
+  const comando = `Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,PrivatePageCount,KernelModeTime,UserModeTime,@{n='Criado';e={$_.CreationDate.ToFileTimeUtc()}} | ConvertTo-Json -Compress`;
   const { stdout } = await executar('powershell', ['-NoProfile', '-Command', comando], { maxBuffer: 64 * 1024 * 1024 });
   return JSON.parse(stdout);
 }
 
 // A árvore de quem combina com `raiz`
 function arvore(lista, raiz) {
-  const ids = new Set(lista.filter(raiz).map((p) => p.ProcessId));
+  const ids = new Map(lista.filter(raiz).map((p) => [p.ProcessId, p.Criado]));
+  // O Windows reaproveita números de processo: filho de verdade nasce depois do pai
   for (let mudou = true; mudou;) {
     mudou = false;
-    for (const p of lista) if (ids.has(p.ParentProcessId) && !ids.has(p.ProcessId)) { ids.add(p.ProcessId); mudou = true; }
+    for (const p of lista) if (ids.has(p.ParentProcessId) && !ids.has(p.ProcessId) && p.Criado >= ids.get(p.ParentProcessId)) { ids.set(p.ProcessId, p.Criado); mudou = true; }
   }
   return lista.filter((p) => ids.has(p.ProcessId));
 }
