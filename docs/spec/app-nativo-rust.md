@@ -127,7 +127,10 @@ rodadas, mas a causa não foi provada. Um uso longo, de horas, ainda não foi me
 - Não assume a sala quando o host sai. Se ele for o próximo da fila, os outros perdem cerca de 15 s antes de passar para
   o seguinte (`migrateRoom` em `renderer/sala.js`). Em teste, entre depois das outras pessoas.
 - Não volta sozinho quando a conexão cai.
-- Não cria sala: só entra numa existente.
+- Cria sala só no modo Internet, com as opções padrão, e o nome não fica guardado entre uma abertura e outra.
+- O Início não tem as opções da sala nem o painel de novidades.
+- A conta não cria cadastro, não recupera senha e não edita o perfil: isso segue no app atual. Mensagens privadas e fotos
+  de perfil também ficam de fora.
 - Os cartões da sala não rolam: com muita gente, quem não cabe fica fora da tela.
 - Não transmite nem manda arquivos: esses botões, os do trilho, os ajustes da voz e Nova subsala só avisam que ainda não
   existem.
@@ -152,6 +155,26 @@ rodadas, mas a causa não foi provada. Um uso longo, de horas, ainda não foi me
 - A oferta usa `offer_to_receive_audio: None`. O padrão da crate deixa a oferta só de envio, e quem tem o menor número
   não ouviria ninguém.
 - O som das transmissões fica desligado, senão o alto-falante da voz tocaria esse som sozinho.
+
+## O Início
+O app abre no Início (`#home`), refeito com as medidas do app atual: Criar sala, Entrar numa sala, Salas dos seus amigos, a
+saudação com o nome, o aviso de novidades, Apoiar, a rede e o rodapé. O HUB antigo, a barra esquerda, já tinha saído do app
+(`sem-hub.md`). Criar sala é real: gera a senha no formato do app e cria a sala no servidor do modo Internet.
+
+## Conta e amigos
+`nebula-conta` fala com a RazzeAPI pelas mesmas rotas do app atual: login, 2FA, Google pelo navegador do sistema, amigos,
+pedidos, presença e salas dos amigos. A sessão é guardada com a DPAPI do Windows; a senha nunca é guardada, e o desafio do
+2FA e o ticket do Google não saem da thread da conta. A sessão do app atual não serve aqui, então cada app tem o seu login.
+
+A sala só é anunciada aos amigos com o passe da sala, e a senha nunca vai para a RazzeAPI. Quando um painel abre, o vídeo e o
+player saem da frente, porque são outras janelas; a música continua tocando.
+
+`examples/conta_real.rs` testa a janela de verdade com uma RazzeAPI e um servidor de salas locais, e contas de teste. Nos
+testes, `NEBULA_RAZZE_API` e `NEBULA_PASTA` apontam para fora da conta real. O login com Google não tem teste de ponta a
+ponta: só o PKCE e a volta pela porta local foram testados.
+
+Em 4 de 21 execuções, a janela de teste foi minimizada sozinha, sem ação do app naquele momento. Nas 10 execuções
+sem ninguém mexendo no PC, isso não aconteceu. A suspeita é um clique externo, mas a causa não foi provada.
 
 ## Decisões da Etapa 5
 - O player é uma janela filha do WebView2, pelo `wry`. Por ser outra janela, nada do Slint aparece em cima dele: a tela

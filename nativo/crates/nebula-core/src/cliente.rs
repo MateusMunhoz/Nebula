@@ -29,6 +29,10 @@ pub struct Config {
     pub senha: String,
     /// Código da sala no modo Internet. Sem ele, entra na sala do PC do host
     pub sala: Option<String>,
+    /// Cria a sala no servidor do modo Internet, com esta senha. O código vem na entrada
+    pub criar: bool,
+    /// Passe de convite: entra na sala de um amigo sem a senha
+    pub passe: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -98,7 +102,7 @@ async fn rodar(config: Config, mut comandos: mpsc::UnboundedReceiver<Comando>, a
         _ => return SEM_SERVIDOR.to_owned(),
     };
     let (mut escrita, mut leitura) = ws.split();
-    let hello = protocolo::hello(&config.nome, &config.senha, config.sala.as_deref(), &id_do_cliente());
+    let hello = protocolo::hello(&config.nome, &config.senha, config.sala.as_deref(), config.criar, config.passe.as_deref(), &id_do_cliente());
     if escrita.send(Message::text(hello)).await.is_err() {
         return SEM_SERVIDOR.to_owned();
     }
@@ -177,7 +181,7 @@ async fn rodar(config: Config, mut comandos: mpsc::UnboundedReceiver<Comando>, a
                 }
                 Some(Comando::Sair) | None => {
                     // Modo Internet: avisa que saiu de propósito, senão o servidor espera achando que a internet caiu
-                    if config.sala.is_some() {
+                    if config.sala.is_some() || config.criar {
                         let _ = escrita.send(Message::text(protocolo::sair())).await;
                     }
                     let quadro = CloseFrame { code: CloseCode::Normal, reason: "".into() };

@@ -75,7 +75,7 @@ fn conversar(quando: &str) {
     }));
     let (envia_sala, salas) = channel();
     let m = midia.clone();
-    let config = Config { url: format!("ws://127.0.0.1:{porta}"), nome: "Rust".into(), senha: String::new(), sala: None };
+    let config = Config { url: format!("ws://127.0.0.1:{porta}"), nome: "Rust".into(), senha: String::new(), sala: None, criar: false, passe: None };
     *conexao.lock().unwrap() = Some(conectar(config, move |evento| match evento {
         Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
         Evento::Entrou(s) | Evento::Mudou(s) => {

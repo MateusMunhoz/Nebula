@@ -63,12 +63,16 @@ impl Musica {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sala {
     pub eu: String,
+    /// Código da sala no modo Internet. Vazio na sala do PC do host
+    pub codigo: String,
     pub host: Option<String>,
     pub membros: Vec<Membro>,
     pub chat: Vec<LinhaChat>,
     pub recursos: Vec<String>,
     pub ice: Vec<IceServidor>,
     pub musicas: Vec<Musica>,
+    /// O passe da sala: com ele, os amigos entram sem a senha. Sem ele, a sala não aparece para os amigos
+    pub passe_sala: Option<String>,
     /// Relógio do servidor menos o deste PC, em milissegundos
     pub diferenca_do_relogio: f64,
 }
@@ -146,6 +150,11 @@ fn diferenca(agora_no_servidor: &Value) -> f64 {
     agora_no_servidor.as_f64().filter(|n| n.is_finite()).map_or(0.0, |n| n - agora_em_ms())
 }
 
+/// Passe de convite: 43 caracteres do base64 de URL
+fn ler_passe(v: &Value) -> Option<String> {
+    v.as_str().filter(|p| p.len() == 43 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).map(str::to_owned)
+}
+
 fn ler_ice(v: &Value) -> Option<IceServidor> {
     let ok = |u: &&str| u.len() <= 256 && ["stun:", "stuns:", "turn:", "turns:"].iter().any(|p| u.starts_with(p));
     let urls: Vec<String> = match &v["urls"] {
@@ -175,12 +184,39 @@ fn ler_chat(v: &Value) -> Option<LinhaChat> {
 }
 
 /// O pedido de entrada. Não manda `version`: nenhum app tenta baixar atualização do protótipo
-pub fn hello(nome: &str, senha: &str, sala: Option<&str>, cliente: &str) -> String {
+pub fn hello(nome: &str, senha: &str, sala: Option<&str>, criar: bool, passe: Option<&str>, cliente: &str) -> String {
     let mut msg = json!({ "type": "hello", "name": limpar(nome, MAX_NOME, false), "password": senha, "client": cliente, "addrs": [] });
     if let Some(codigo) = sala {
         msg["room"] = json!(codigo);
     }
+    if let Some(passe) = passe {
+        msg["passe"] = json!(passe);
+    }
+    if criar {
+        msg["create"] = json!(true);
+        msg["amigosMembros"] = json!(true);
+    }
     msg.to_string()
+}
+
+/// Senha legível, como K7P-4MX-Q2R, igual a novaSenhaSala (renderer/chamada.js): 9 caracteres sorteados
+pub fn senha_nova() -> String {
+    const ALFABETO: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // sem 0/O, 1/I/L, que confundem ao ditar
+    let mut senha = String::with_capacity(11);
+    let mut sorteados = 0;
+    while sorteados < 9 {
+        let mut byte = [0u8];
+        getrandom::fill(&mut byte).expect("o sistema sempre tem fonte de aleatoriedade");
+        if byte[0] >= 248 {
+            continue; // 248 = 8 × 31: sem viés
+        }
+        if sorteados == 3 || sorteados == 6 {
+            senha.push('-');
+        }
+        senha.push(char::from(ALFABETO[usize::from(byte[0]) % ALFABETO.len()]));
+        sorteados += 1;
+    }
+    senha
 }
 
 pub fn chat(texto: &str) -> String {
@@ -243,12 +279,14 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
             let inicio = conversa.len().saturating_sub(CHAT_GUARDADO);
             Some(Ok(Sala {
                 eu,
+                codigo: limpar(v["sala"].as_str().unwrap_or(""), 16, false),
                 host: ler_id(&v["hostId"]),
                 membros,
                 chat: conversa[inicio..].iter().filter_map(ler_chat).collect(),
                 recursos: v["features"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(Value::as_str).take(64).map(str::to_owned).collect(),
                 ice: v["iceServers"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(ler_ice).take(MAX_ICE).collect(),
                 musicas: ler_musicas(&v["musicas"]),
+                passe_sala: ler_passe(&v["passeSala"]),
                 diferenca_do_relogio: diferenca(&v["now"]),
             }))
         }
@@ -307,6 +345,10 @@ impl Sala {
                         m.canal_voz = canal;
                     })
                     .is_some()
+            }
+            "passe-sala" => {
+                self.passe_sala = ler_passe(&v["passe"]);
+                true
             }
             "musicas" => {
                 self.musicas = ler_musicas(&v["list"]);
@@ -460,8 +502,16 @@ mod testes {
     }
 
     #[test]
+    fn senha_nova_tem_o_formato_do_app() {
+        let senha = senha_nova();
+        assert_eq!(senha.len(), 11);
+        assert_eq!((senha.as_bytes()[3], senha.as_bytes()[7]), (b'-', b'-'));
+        assert!(!senha.contains(['0', 'O', '1', 'I', 'L']));
+    }
+
+    #[test]
     fn hello_nao_anuncia_versao() {
-        let v: Value = serde_json::from_str(&hello("Eu", "s", Some("ABC"), "c")).unwrap();
+        let v: Value = serde_json::from_str(&hello("Eu", "s", Some("ABC"), false, None, "c")).unwrap();
         assert_eq!(v["type"], "hello");
         assert_eq!(v["room"], "ABC");
         assert!(v.get("version").is_none());

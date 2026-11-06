@@ -1,5 +1,5 @@
 //! Abre a janela de verdade por dois segundos, com uma sala de mentira, e salva o que o renderizador real desenhou, na
-//! escala de tela do PC: `cargo run -p nebula-ui --example foto_real -- ARQUIVO.png [menu|entrar|sozinho]`
+//! escala de tela do PC: `cargo run -p nebula-ui --example foto_real -- ARQUIVO.png [menu|entrar|sozinho|inicio]`
 
 use std::time::Duration;
 
@@ -15,6 +15,7 @@ fn main() {
     match std::env::args().nth(2).as_deref() {
         Some("menu") => janela.set_menu_aberto(true),
         Some("entrar") => janela.set_tela(Tela::Entrar),
+        Some("inicio") => janela.set_tela(Tela::Inicio),
         Some("sozinho") => {
             janela.set_telas(Default::default());
             dados_sozinho(&janela);

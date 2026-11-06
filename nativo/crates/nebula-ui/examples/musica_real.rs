@@ -26,6 +26,7 @@ fn main() {
     let app = montar(true).unwrap();
     let janela = app.janela.clone_strong();
     janela.show().unwrap();
+    janela.set_nome("Rust".into());
     janela.invoke_entrar(format!("127.0.0.1:{porta}").into(), "Rust".into(), "".into(), "".into());
 
     let passo = Rc::new(Cell::new(0));

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/nebula-core", "crates/nebula-media", "crates/nebula-ui"]
+members = ["crates/nebula-conta", "crates/nebula-core", "crates/nebula-media", "crates/nebula-ui"]
 
 [workspace.package]
 version = "0.0.1"

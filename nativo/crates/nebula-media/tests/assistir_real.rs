@@ -38,7 +38,7 @@ fn assiste_uma_transmissao_do_chromium() {
     }));
     let (envia, eventos) = channel();
     let m = midia.clone();
-    let config = Config { url: format!("ws://127.0.0.1:{porta}"), nome: "Rust".into(), senha: String::new(), sala: None };
+    let config = Config { url: format!("ws://127.0.0.1:{porta}"), nome: "Rust".into(), senha: String::new(), sala: None, criar: false, passe: None };
     let conexao = conectar(config, move |e| match e {
         Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
         outro => {

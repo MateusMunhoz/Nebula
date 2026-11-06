@@ -8,6 +8,7 @@ publish.workspace = true
 arboard = { version = "3.7.0", default-features = false }
 base64 = "0.23.1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+nebula-conta = { version = "0.0.1", path = "../nebula-conta" }
 nebula-core = { version = "0.0.1", path = "../nebula-core" }
 nebula-media = { version = "0.0.1", path = "../nebula-media" }
 qrcode = { version = "0.14.1", default-features = false }

@@ -6,12 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use nebula_conta::{API_PADRAO, Conta, EstadoDaConta, EventoConta, MinhaSala};
 use nebula_core::{Comando, Conexao, Config, Evento, Membro, Musica, Sala, conectar, protocolo};
 use nebula_media::{EventoMidia, FonteVoz, Midia, PessoaVoz, Quadro};
 use chrono::{Local, TimeZone};
 use crate::player::{Player, Situacao, id_do_link};
 use crate::superficie::Superficie;
-use crate::{Janela, LinhaUi, MembroUi, Tela, ceu, cor_da_pessoa, qr_do_convite};
+use crate::{AmigoUi, EtapaConta, Janela, LinhaUi, MembroUi, PedidoUi, SalaAmigoUi, Tela, ceu, cor_da_pessoa, qr_do_convite};
 use serde_json::json;
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::window::ResizeDirection;
@@ -34,6 +35,10 @@ const NIVEL_DE_FALA: f32 = 0.02;
 #[derive(Default)]
 struct Estado {
     conexao: Mutex<Option<Conexao>>,
+    /// Sem conta nos testes que não apontam para uma RazzeAPI local
+    conta: Mutex<Option<Conta>>,
+    /// O servidor da sala em que estou, para anunciar aos amigos
+    servidor: Mutex<String>,
     sala: Mutex<Option<Sala>>,
     /// Quem está sendo assistido (o protótipo assiste uma pessoa de cada vez)
     assistindo: Mutex<Option<String>>,
@@ -166,7 +171,12 @@ fn acompanhar_a_musica(janela: &Janela, estado: &Estado, ouvinte: &mut Ouvinte) 
         janela.get_player_largura() as i64,
         janela.get_player_altura() as i64,
     );
-    if ouvinte.retangulo != Some(retangulo) {
+    // Painel aberto: o player sai da frente, mas continua tocando
+    if janela.get_cobre_palco() {
+        if ouvinte.retangulo.take().is_some() {
+            player.esconder();
+        }
+    } else if ouvinte.retangulo != Some(retangulo) {
         ouvinte.retangulo = Some(retangulo);
         player.mostrar(retangulo.0 as f64, retangulo.1 as f64, retangulo.2 as f64, retangulo.3 as f64);
     }
@@ -300,16 +310,155 @@ fn pessoas_da_voz(sala: &Sala) -> Vec<PessoaVoz> {
     sala.membros.iter().map(|m| PessoaVoz { id: m.id.clone(), sessao: m.sessao_voz.clone(), canal: m.canal_voz.clone() }).collect()
 }
 
+/// A sala em que estou, para os amigos. Só sala do modo Internet: a da rede local não tem como eles chegarem
+fn anunciar_sala(estado: &Estado, sala: Option<&Sala>) {
+    let conta = estado.conta.lock().unwrap();
+    let Some(conta) = conta.as_ref() else { return };
+    let minha = sala.filter(|s| !s.codigo.is_empty()).map(|s| MinhaSala {
+        servidor: estado.servidor.lock().unwrap().clone(),
+        codigo: s.codigo.clone(),
+        passe: s.passe_sala.clone(),
+        host: s.membros.iter().find(|m| s.host.as_deref() == Some(m.id.as_str())).map(|m| m.nome.clone()).unwrap_or_default(),
+        pessoas: s.membros.len() as u32,
+        na_voz: s.membros.iter().any(|m| m.id == s.eu && m.na_voz),
+    });
+    conta.minha_sala(minha);
+}
+
+fn mostrar_conta(janela: &Janela, conta: &EstadoDaConta) {
+    janela.set_conta_ocupada(false);
+    let usuario = conta.usuario.as_ref();
+    janela.set_conta_entrou(usuario.is_some());
+    janela.set_conta_nome(usuario.map(|u| u.nome.as_str()).unwrap_or_default().into());
+    janela.set_conta_identificador(usuario.map(|u| u.identificador.as_str()).unwrap_or_default().into());
+    if let Some(u) = usuario {
+        janela.set_conta_etapa(EtapaConta::Login);
+        janela.set_conta_erro(SharedString::default());
+        if janela.get_nome().is_empty() {
+            janela.set_nome(u.nome.as_str().into());
+        }
+    } else {
+        janela.set_amigos_aberto(false);
+    }
+    let amigos: Vec<AmigoUi> = conta
+        .amigos
+        .iter()
+        .map(|a| {
+            let situacao = if !a.sala.is_empty() { a.sala.as_str() } else if a.online { "Online" } else { "" };
+            AmigoUi { id: a.id.as_str().into(), nome: a.nome.as_str().into(), detalhe: situacao.into(), online: a.online }
+        })
+        .collect();
+    let pedido = |p: &nebula_conta::PedidoDeAmizade| PedidoUi { id: p.id.as_str().into(), nome: p.nome.as_str().into() };
+    let salas: Vec<SalaAmigoUi> = conta
+        .salas
+        .iter()
+        .map(|s| SalaAmigoUi {
+            servidor: s.servidor.as_str().into(),
+            codigo: s.codigo.as_str().into(),
+            passe: s.passe.as_deref().unwrap_or_default().into(),
+            host: s.host.as_str().into(),
+            detalhe: format!("{} {}", s.pessoas, if s.pessoas == 1 { "pessoa" } else { "pessoas" }).into(),
+        })
+        .collect();
+    janela.set_amigos(ModelRc::new(VecModel::from(amigos)));
+    janela.set_pedidos_recebidos(ModelRc::new(VecModel::from(conta.recebidos.iter().map(pedido).collect::<Vec<_>>())));
+    janela.set_pedidos_enviados(ModelRc::new(VecModel::from(conta.enviados.iter().map(pedido).collect::<Vec<_>>())));
+    janela.set_salas_amigos(ModelRc::new(VecModel::from(salas)));
+}
+
+fn ao_evento_da_conta(janela: &Janela, evento: EventoConta) {
+    match evento {
+        EventoConta::Mudou(conta) => mostrar_conta(janela, &conta),
+        EventoConta::Pede2fa => {
+            janela.set_conta_ocupada(false);
+            janela.set_conta_erro(SharedString::default());
+            janela.set_conta_etapa(EtapaConta::Codigo);
+        }
+        EventoConta::PedeNome { sugestao } => {
+            janela.set_conta_ocupada(false);
+            janela.set_conta_erro(SharedString::default());
+            janela.set_conta_campo_nome(sugestao.into());
+            janela.set_conta_etapa(EtapaConta::Nome);
+        }
+        EventoConta::Erro(texto) => {
+            janela.set_conta_ocupada(false);
+            janela.set_conta_erro(texto.into());
+        }
+        EventoConta::Aviso(texto) => janela.invoke_em_breve(texto.into()),
+    }
+}
+
+/// A RazzeAPI e a pasta da sessão. Os testes apontam para uma API local e uma pasta temporária, e nunca para a conta real
+fn ligar_a_conta(janela: &Janela, estado: &Arc<Estado>, sem_som: bool) {
+    let base = std::env::var("NEBULA_RAZZE_API").ok();
+    if base.is_none() && sem_som {
+        return;
+    }
+    let pasta = std::env::var_os("NEBULA_PASTA").map(std::path::PathBuf::from).unwrap_or_else(|| {
+        std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Nebula-nativo")
+    });
+    let fraca = janela.as_weak();
+    let conta = Conta::iniciar(base.as_deref().unwrap_or(API_PADRAO), &pasta, move |evento| {
+        let _ = fraca.upgrade_in_event_loop(move |j| ao_evento_da_conta(&j, evento));
+    });
+    if let Ok(conta) = conta {
+        *estado.conta.lock().unwrap() = Some(conta);
+    }
+
+    let e = estado.clone();
+    let com_a_conta = move |faz: &dyn Fn(&Conta)| {
+        if let Some(c) = e.conta.lock().unwrap().as_ref() {
+            faz(c);
+        }
+    };
+    let (c, fraca) = (com_a_conta.clone(), janela.as_weak());
+    janela.on_conta_entrar(move |login, senha| {
+        if let Some(j) = fraca.upgrade() {
+            j.set_conta_erro(SharedString::default());
+            j.set_conta_ocupada(true);
+        }
+        c(&|conta| conta.entrar(&login, &senha));
+    });
+    let c = com_a_conta.clone();
+    janela.on_conta_codigo(move |codigo| c(&|conta| conta.codigo(&codigo)));
+    let c = com_a_conta.clone();
+    janela.on_conta_nome_google(move |nome| c(&|conta| conta.nome_google(&nome)));
+    let (c, fraca) = (com_a_conta.clone(), janela.as_weak());
+    janela.on_conta_google(move || {
+        if let Some(j) = fraca.upgrade() {
+            j.set_conta_erro("Termine o login no navegador que abriu.".into());
+        }
+        c(&|conta| conta.google());
+    });
+    let c = com_a_conta.clone();
+    janela.on_conta_sair(move || c(&|conta| conta.sair()));
+    let (c, fraca) = (com_a_conta.clone(), janela.as_weak());
+    janela.on_amigo_adicionar(move |nome| {
+        if let Some(j) = fraca.upgrade() {
+            j.set_conta_erro(SharedString::default());
+        }
+        c(&|conta| conta.adicionar(&nome));
+    });
+    let c = com_a_conta.clone();
+    janela.on_pedido_aceitar(move |id| c(&|conta| conta.aceitar(&id)));
+    let c = com_a_conta.clone();
+    janela.on_pedido_cancelar(move |id| c(&|conta| conta.cancelar(&id)));
+    let c = com_a_conta;
+    janela.on_amigo_remover(move |id| c(&|conta| conta.remover(&id)));
+}
+
 fn ao_evento_da_sala(evento: Evento, estado: &Estado, midia: &Midia, janela: &slint::Weak<Janela>) {
     let acabou = match &evento {
         Evento::Sinal { .. } | Evento::Aviso(_) => false,
         Evento::Entrou(sala) | Evento::Mudou(sala) => {
             *estado.sala.lock().unwrap() = Some(sala.clone());
             midia.pessoas_da_voz(&sala.eu, pessoas_da_voz(sala));
+            anunciar_sala(estado, Some(sala));
             parar_se_acabou(estado, midia, sala)
         }
         Evento::Terminou(_) => {
             *estado.sala.lock().unwrap() = None;
+            anunciar_sala(estado, None);
             midia.sair_da_voz();
             if let Some(id) = estado.assistindo.lock().unwrap().take() {
                 midia.parar(&id);
@@ -327,14 +476,18 @@ fn ao_evento_da_sala(evento: Evento, estado: &Estado, midia: &Midia, janela: &sl
         }
         match evento {
             Evento::Entrou(sala) => {
+                if !sala.codigo.is_empty() {
+                    janela.set_codigo(sala.codigo.as_str().into());
+                }
                 mostrar_sala(&janela, &sala);
                 janela.set_aviso(SharedString::default());
+                janela.set_no_formulario(false);
                 janela.set_tela(Tela::Sala);
             }
             Evento::Mudou(sala) => mostrar_sala(&janela, &sala),
             Evento::Terminou(motivo) => {
                 janela.set_aviso(motivo.into());
-                janela.set_tela(Tela::Entrar);
+                janela.set_tela(if janela.get_no_formulario() { Tela::Entrar } else { Tela::Inicio });
                 janela.set_ouvindo(false);
                 janela.set_na_voz(false);
                 janela.set_mudo(false);
@@ -502,7 +655,43 @@ pub fn montar(sem_som: bool) -> Result<App, slint::PlatformError> {
         j.set_aviso(SharedString::default());
         j.set_tela(Tela::Conectando);
         let codigo = codigo.trim().to_owned();
-        let config = Config { url: endereco(&url), nome: nome.trim().to_owned(), senha: senha.to_string(), sala: (!codigo.is_empty()).then_some(codigo) };
+        *e.servidor.lock().unwrap() = endereco(&url);
+        let config = Config { url: endereco(&url), nome: nome.trim().to_owned(), senha: senha.to_string(), sala: (!codigo.is_empty()).then_some(codigo), criar: false, passe: None };
+        let (e2, m2, fraca2) = (e.clone(), m.clone(), j.as_weak());
+        let conexao = conectar(config, move |evento| ao_evento_da_sala(evento, &e2, &m2, &fraca2));
+        *e.conexao.lock().unwrap() = Some(conexao);
+    });
+
+    let (e, m, fraca) = (estado.clone(), midia.clone(), janela.as_weak());
+    janela.on_criar(move |nome| {
+        let Some(j) = fraca.upgrade() else { return };
+        j.set_aviso(SharedString::default());
+        j.set_tela(Tela::Conectando);
+        let senha = protocolo::senha_nova();
+        j.set_senha(senha.as_str().into());
+        j.set_codigo(SharedString::default());
+        *e.servidor.lock().unwrap() = endereco(&j.get_endereco());
+        let config = Config { url: endereco(&j.get_endereco()), nome: nome.trim().to_owned(), senha, sala: None, criar: true, passe: None };
+        let (e2, m2, fraca2) = (e.clone(), m.clone(), j.as_weak());
+        let conexao = conectar(config, move |evento| ao_evento_da_sala(evento, &e2, &m2, &fraca2));
+        *e.conexao.lock().unwrap() = Some(conexao);
+    });
+
+    // Entrar na sala de um amigo: pelo passe, sem a senha
+    let (e, m, fraca) = (estado.clone(), midia.clone(), janela.as_weak());
+    janela.on_sala_amigo_entrar(move |sala| {
+        let Some(j) = fraca.upgrade() else { return };
+        if j.get_nome().is_empty() {
+            j.invoke_em_breve("Digite o seu nome para entrar.".into());
+            return;
+        }
+        j.set_aviso(SharedString::default());
+        j.set_tela(Tela::Conectando);
+        j.set_senha(SharedString::default());
+        j.set_codigo(sala.codigo.clone());
+        *e.servidor.lock().unwrap() = sala.servidor.to_string();
+        let passe = (!sala.passe.is_empty()).then(|| sala.passe.to_string());
+        let config = Config { url: sala.servidor.to_string(), nome: j.get_nome().trim().to_owned(), senha: String::new(), sala: Some(sala.codigo.to_string()), criar: false, passe };
         let (e2, m2, fraca2) = (e.clone(), m.clone(), j.as_weak());
         let conexao = conectar(config, move |evento| ao_evento_da_sala(evento, &e2, &m2, &fraca2));
         *e.conexao.lock().unwrap() = Some(conexao);
@@ -625,6 +814,8 @@ pub fn montar(sem_som: bool) -> Result<App, slint::PlatformError> {
 
     // A área do vídeo em pixels de verdade, para a mídia reduzir o quadro antes de mandar para a janela
     let area = Timer::default();
+    ligar_a_conta(&janela, &estado, sem_som);
+
     let (e, m, fraca) = (estado.clone(), midia.clone(), janela.as_weak());
     let mut lugar = None;
     area.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
@@ -635,7 +826,7 @@ pub fn montar(sem_som: bool) -> Result<App, slint::PlatformError> {
         let superficie = e.superficie.lock().unwrap();
         let Some(superficie) = superficie.as_ref() else { return };
         // Só aparece com o primeiro quadro: até lá, a tela mostra "Conectando…"
-        let agora = (j.get_assistindo() && e.tem_quadro.load(Ordering::Relaxed)).then(|| ((j.get_player_x() * escala) as i32, (j.get_player_y() * escala) as i32, largura, altura));
+        let agora = (j.get_assistindo() && !j.get_cobre_palco() && e.tem_quadro.load(Ordering::Relaxed)).then(|| ((j.get_player_x() * escala) as i32, (j.get_player_y() * escala) as i32, largura, altura));
         if agora != lugar {
             lugar = agora;
             match agora {

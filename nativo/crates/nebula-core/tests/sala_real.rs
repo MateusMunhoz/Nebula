@@ -45,7 +45,7 @@ impl Host {
 
     fn entrar(&self) -> (Conexao, Receiver<Evento>) {
         let (envia, eventos) = channel();
-        let config = Config { url: format!("ws://127.0.0.1:{}", self.porta), nome: "Rust".into(), senha: String::new(), sala: None };
+        let config = Config { url: format!("ws://127.0.0.1:{}", self.porta), nome: "Rust".into(), senha: String::new(), sala: None, criar: false, passe: None };
         let conexao = conectar(config, move |e| {
             let _ = envia.send(e);
         });
@@ -89,6 +89,48 @@ fn entra_conversa_e_sai_de_uma_sala_real() {
 
     conexao.enviar(Comando::Sair);
     host.esperar("saiu");
+}
+
+/// Cria uma sala no servidor do modo Internet, como o Criar sala do Início, e outra pessoa entra nela com código e senha
+#[test]
+fn cria_sala_no_servidor_internet() {
+    let porta = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/servidor-teste.js");
+    let mut processo = Command::new("node").arg(script).arg(porta.to_string()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut pronto = String::new();
+    BufReader::new(processo.stdout.take().unwrap()).read_line(&mut pronto).unwrap();
+    let host = Servidor(processo);
+
+    let url = format!("ws://127.0.0.1:{porta}");
+    let senha = protocolo::senha_nova();
+    let (envia, eventos) = channel();
+    let config = Config { url: url.clone(), nome: "Rust".into(), senha: senha.clone(), sala: None, criar: true, passe: None };
+    let dono = conectar(config, move |e| {
+        let _ = envia.send(e);
+    });
+    let sala = esperar_sala(&eventos, |_| true);
+    assert_eq!(sala.codigo.len(), 6, "o servidor manda o código na entrada");
+
+    let (envia, outros) = channel();
+    let config = Config { url, nome: "Amiga".into(), senha, sala: Some(sala.codigo.clone()), criar: false, passe: None };
+    let amiga = conectar(config, move |e| {
+        let _ = envia.send(e);
+    });
+    let vista = esperar_sala(&outros, |s| s.membros.len() == 2);
+    assert_eq!(vista.codigo, sala.codigo);
+    esperar_sala(&eventos, |s| s.membros.iter().any(|m| m.nome == "Amiga"));
+
+    amiga.enviar(Comando::Sair);
+    dono.enviar(Comando::Sair);
+    drop(host);
+}
+
+struct Servidor(Child);
+
+impl Drop for Servidor {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+    }
 }
 
 /// O servidor derruba quem não responde ao ping dele em 20 s. Demora: `cargo test -- --ignored`

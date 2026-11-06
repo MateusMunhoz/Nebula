@@ -1,0 +1,80 @@
+//! A sessão guardada no PC, protegida pelo Windows (DPAPI): só este usuário do Windows consegue abrir. É o que o
+//! `safeStorage` do Electron faz no app atual. A senha nunca é guardada, só o token da sessão.
+
+use std::path::{Path, PathBuf};
+use std::ptr::{null, null_mut};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde_json::{Value, json};
+use windows_sys::Win32::Foundation::{HLOCAL, LocalFree};
+use windows_sys::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData};
+
+fn pelo_windows(dados: &[u8], proteger: bool) -> Option<Vec<u8>> {
+    let entrada = CRYPT_INTEGER_BLOB { cbData: u32::try_from(dados.len()).ok()?, pbData: dados.as_ptr().cast_mut() };
+    let mut saida = CRYPT_INTEGER_BLOB { cbData: 0, pbData: null_mut() };
+    // Segurança: a entrada vive durante a chamada, e a saída é copiada e devolvida ao Windows logo depois
+    unsafe {
+        let ok = if proteger {
+            CryptProtectData(&entrada, null(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut saida)
+        } else {
+            CryptUnprotectData(&entrada, null_mut(), null(), null(), null(), CRYPTPROTECT_UI_FORBIDDEN, &mut saida)
+        };
+        if ok == 0 || saida.pbData.is_null() {
+            return None;
+        }
+        let copia = std::slice::from_raw_parts(saida.pbData, saida.cbData as usize).to_vec();
+        LocalFree(saida.pbData as HLOCAL);
+        Some(copia)
+    }
+}
+
+pub struct Cofre {
+    arquivo: PathBuf,
+}
+
+impl Cofre {
+    pub fn new(pasta: &Path) -> Cofre {
+        Cofre { arquivo: pasta.join("conta.json") }
+    }
+
+    pub fn guardar(&self, base: &str, token: &str) -> bool {
+        let Some(fechado) = pelo_windows(token.as_bytes(), true) else { return false };
+        let conteudo = json!({ "base": base, "segredo": STANDARD.encode(fechado) }).to_string();
+        self.arquivo.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok()) && std::fs::write(&self.arquivo, conteudo).is_ok()
+    }
+
+    /// O token guardado para este servidor. Sessão de outro servidor não vale aqui
+    pub fn abrir(&self, base: &str) -> Option<String> {
+        let texto = std::fs::read_to_string(&self.arquivo).ok()?;
+        let v: Value = serde_json::from_str(&texto).ok()?;
+        if v["base"] != base {
+            return None;
+        }
+        let fechado = STANDARD.decode(v["segredo"].as_str()?).ok()?;
+        String::from_utf8(pelo_windows(&fechado, false)?).ok()
+    }
+
+    pub fn apagar(&self) {
+        let _ = std::fs::remove_file(&self.arquivo);
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn guarda_sem_deixar_o_token_legivel_e_so_para_o_mesmo_servidor() {
+        let pasta = std::env::temp_dir().join(format!("nebula-cofre-{}", std::process::id()));
+        let cofre = Cofre::new(&pasta);
+        assert!(cofre.guardar("https://a.exemplo", "token-de-teste-123"));
+        let no_disco = std::fs::read_to_string(pasta.join("conta.json")).unwrap();
+        assert!(!no_disco.contains("token-de-teste-123"));
+        assert_eq!(cofre.abrir("https://a.exemplo").as_deref(), Some("token-de-teste-123"));
+        assert_eq!(cofre.abrir("https://b.exemplo"), None);
+        cofre.apagar();
+        assert_eq!(cofre.abrir("https://a.exemplo"), None);
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+}

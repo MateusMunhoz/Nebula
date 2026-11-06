@@ -186,8 +186,11 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
 - `nativo/crates/nebula-core`: o protocolo da sala e a conexão, sem telas.
 - `nativo/crates/nebula-media`: assiste uma transmissão e entra na voz pelo libwebrtc da LiveKit (o binário pronto é
   baixado na primeira compilação).
+- `nativo/crates/nebula-conta`: login, sessão protegida pelo Windows, amigos e presença na RazzeAPI.
 - `nativo/crates/nebula-ui`: a janela em Slint.
 - **Abrir:** `cd nativo` e `cargo run -p nebula-ui`. Precisa de Rust e do Visual Studio Build Tools.
+- **Conta:** `cargo test -p nebula-conta` testa contra uma RazzeAPI local em memória, com contas de teste. `--example conta_real -- PASTA` faz o
+  caminho completo com a janela, e `--example criar_real` testa o Criar sala. Nenhum deles toca a conta real.
 - **Música:** `cargo run -p nebula-ui --example musica_real` abre a janela e testa, sem som, entrar, pôr música, ouvir, pausar e retomar.
   Precisa de internet e do WebView2. `--example youtube` testa só o player.
 - **Comparar com o app atual:** `cargo build --release -p nebula-ui --example medir` e depois `node nativo/medir.cjs` mede memória e CPU

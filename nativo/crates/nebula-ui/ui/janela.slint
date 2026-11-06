@@ -4,8 +4,12 @@
 import { ListView } from "std-widgets.slint";
 import "fontes/Sora.ttf";
 
-export enum Tela { entrar, conectando, sala }
+export enum Tela { inicio, entrar, conectando, sala }
 export struct MembroUi { id: string, nome: string, inicial: string, detalhe: string, pode-assistir: bool, falando: bool, eu: bool, cor: color, na-voz: bool, mudo: bool, host: bool }
+export enum EtapaConta { login, codigo, nome }
+export struct AmigoUi { id: string, nome: string, detalhe: string, online: bool }
+export struct PedidoUi { id: string, nome: string }
+export struct SalaAmigoUi { servidor: string, codigo: string, passe: string, host: string, detalhe: string }
 export struct LinhaUi { hora: string, nome: string, texto: string, cor: color }
 
 export global Tema {
@@ -63,6 +67,11 @@ export global Icones {
     out property <string> link: "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7";
     out property <string> coroa: "M12 6l4 6 5-4-2 10H5L3 8l5 4z";
     out property <string> envelope: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6";
+    out property <string> mais-simples: "M12 5v14M5 12h14";
+    out property <string> porta: "M14 4h5v16h-5M10 16l4-4-4-4M4 12h10";
+    out property <string> direita: "m9 6 6 6-6 6";
+    out property <string> casa-ajustes: "M3 11l9-7 9 7M5 9.5V20h7M17.5 15.5a2 2 0 1 0 0 4 2 2 0 1 0 0-4zM17.5 13v1.2M17.5 20.8V22M13 17.5h1.2M20.8 17.5H22";
+    out property <string> google: "M21 12.2c0-.7-.1-1.3-.2-1.9H12v3.6h5a4.3 4.3 0 0 1-1.9 2.8v2.3h3A9 9 0 0 0 21 12.2zM12 21c2.4 0 4.5-.8 6-2.2l-3-2.3a5.5 5.5 0 0 1-8.2-2.9H3.7v2.4A9 9 0 0 0 12 21zM6.8 13.6a5.4 5.4 0 0 1 0-3.4V7.8H3.7a9 9 0 0 0 0 8.1zM12 6.5c1.3 0 2.5.5 3.4 1.3l2.6-2.6A9 9 0 0 0 3.7 7.8l3.1 2.4A5.4 5.4 0 0 1 12 6.5z";
     out property <string> olho: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
     out property <string> minimizar: "M5 12h14";
     out property <string> maximizar: "M6 6h12v12H6z";
@@ -575,6 +584,443 @@ component Borda inherits TouchArea {
     }
 }
 
+// O cartão com as ações: uma linha de ação, com ícone e dois textos
+component Acao inherits Rectangle {
+    in property <string> icone;
+    in property <string> titulo;
+    in property <string> texto;
+    in property <bool> cheio;
+    in property <bool> seta;
+    callback clicado();
+    background: toque.has-hover ? Tema.text.with-alpha(0.04) : transparent;
+    animate background { duration: 150ms; }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 10px;
+                background: root.cheio ? Tema.accent : Tema.accent.with-alpha(0.14);
+                Icone { desenho: root.icone; cor: root.cheio ? #FFFFFF : Tema.accent; tamanho: 18px; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.titulo; color: Tema.text; font-size: 15px; font-weight: 700; }
+            Text { text: root.texto; color: Tema.muted; font-size: 13px; overflow: elide; }
+        }
+        if root.seta: VerticalLayout { alignment: center; Icone { desenho: Icones.direita; cor: Tema.muted; tamanho: 20px; } }
+    }
+    toque := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicado(); }
+    }
+}
+
+component Link inherits Text {
+    callback clicado();
+    color: Tema.muted;
+    font-size: 13px;
+    vertical-alignment: center;
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicado(); }
+    }
+}
+
+component CartaoInicio inherits Rectangle {
+    background: Tema.panel;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Tema.line;
+    clip: true;
+}
+
+// O Início (#home em index.html), com as medidas do app atual
+component Inicio inherits Rectangle {
+    in-out property <string> nome;
+    in property <bool> criando;
+    in property <bool> logado;
+    in property <[SalaAmigoUi]> salas;
+    callback criar();
+    callback ir-entrar();
+    callback em-breve(string);
+    callback abrir-conta();
+    callback entrar-sala(SalaAmigoUi);
+    property <bool> novidade: true;
+
+    // Topo: apoiar e a rede em uso
+    HorizontalLayout {
+        x: parent.width - 47px - 40px - 403px;
+        y: 32px;
+        width: 403px;
+        height: 40px;
+        spacing: 20px;
+        Rectangle {
+            width: 96px;
+            border-radius: 20px;
+            border-width: 1px;
+            border-color: #566C84;
+            background: Tema.accent.with-alpha(0.14);
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: center;
+                VerticalLayout { alignment: center; Icone { desenho: Icones.apoio; cor: Tema.accent; } }
+                Text { text: "Apoiar"; color: Tema.accent; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.em-breve("Apoiar ainda não existe no protótipo."); }
+            }
+        }
+        Rectangle {
+            border-radius: 20px;
+            border-width: 1px;
+            border-color: #485A6E;
+            background: Tema.accent.with-alpha(0.09);
+            HorizontalLayout {
+                padding-left: 13px;
+                padding-right: 14px;
+                spacing: 8px;
+                VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Tema.ok; } }
+                Text { text: "Rede"; color: Tema.muted; font-size: 14px; vertical-alignment: center; }
+                Text { text: "Internet"; color: Tema.text; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+                Text { text: "servidor da equipe"; color: Tema.muted; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                VerticalLayout { alignment: center; Icone { desenho: Icones.seta; tamanho: 15px; } }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.em-breve("Trocar de rede ainda não existe no protótipo."); }
+            }
+        }
+    }
+
+    // As colunas, no meio da altura
+    VerticalLayout {
+        x: 40px;
+        y: 76px;
+        width: parent.width - 47px - 80px;
+        height: parent.height - 76px - 54px;
+        alignment: center;
+        HorizontalLayout {
+            spacing: 22px;
+            alignment: stretch;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 19px;
+                alignment: start;
+                CartaoInicio {
+                    height: 179px;
+                    VerticalLayout {
+                        HorizontalLayout {
+                            height: 69px;
+                            Acao {
+                                horizontal-stretch: 1;
+                                icone: Icones.mais-simples;
+                                cheio: true;
+                                titulo: root.criando ? "Criando a sala…" : "Criar sala";
+                                texto: "Abre na hora, com senha gerada.";
+                                clicado => { root.criar(); }
+                            }
+                            Rectangle {
+                                width: 105px;
+                                Rectangle { x: 0; width: 1px; background: Tema.line; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: center;
+                                    VerticalLayout { alignment: center; Icone { desenho: Icones.casa-ajustes; cor: Tema.muted; tamanho: 18px; } }
+                                    Text { text: "Opções"; color: Tema.muted; font-size: 13px; vertical-alignment: center; }
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.em-breve("As opções da sala ainda não existem no protótipo."); }
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Tema.line; }
+                        Acao {
+                            height: 70px;
+                            icone: Icones.porta;
+                            seta: true;
+                            titulo: "Entrar numa sala";
+                            texto: "Digite o código e a senha da sala.";
+                            clicado => { root.ir-entrar(); }
+                        }
+                        Rectangle { height: 1px; background: Tema.line; }
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            alignment: start;
+                            Link { text: "Como entrar numa sala?"; clicado => { root.em-breve("O passo a passo ainda não existe no protótipo."); } }
+                        }
+                    }
+                }
+                CartaoInicio {
+                    height: root.salas.length > 0 ? 48px + min(root.salas.length, 3) * 46px : 76px;
+                    VerticalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 14px;
+                        padding-bottom: 8px;
+                        spacing: 9px;
+                        alignment: start;
+                        Text { text: "Salas dos seus amigos"; color: Tema.muted; font-family: Tema.titulo; font-size: 13px; font-weight: 600; }
+                        if root.salas.length == 0: Link {
+                            text: root.logado ? "Nenhum amigo com sala aberta agora." : "Entre na sua conta para ver as salas dos seus amigos aqui.";
+                            clicado => {
+                                if !root.logado {
+                                    root.abrir-conta();
+                                }
+                            }
+                        }
+                        for sala[i] in root.salas: HorizontalLayout {
+                            height: 40px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text { text: "Sala de " + sala.host; color: Tema.text; font-size: 14px; font-weight: 600; overflow: elide; }
+                                Text { text: sala.detalhe; color: Tema.muted; font-size: 12px; overflow: elide; }
+                            }
+                            VerticalLayout { alignment: center; Botao { texto: "Entrar"; altura: 32px; letra: 13px; primario: true; clicado => { root.entrar-sala(sala); } } }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                width: 339px;
+                spacing: 14px;
+                alignment: start;
+                CartaoInicio {
+                    height: 139px;
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+                        VerticalLayout { alignment: center; Avatar { tamanho: 44px; cor: Tema.ok; } }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 6px;
+                            alignment: center;
+                            Text { text: "Sua tela, direto no PC dos amigos."; color: Tema.text; font-family: Tema.titulo; font-size: 19px; font-weight: 700; wrap: word-wrap; }
+                            Text { text: "Você entra como"; color: Tema.muted; font-size: 14px; }
+                            Campo { height: 32px; width: 240px; valor <=> root.nome; dica: "Seu nome"; enviado => { root.criar(); } }
+                        }
+                    }
+                }
+                if root.novidade: CartaoInicio {
+                    height: 130px;
+                    VerticalLayout {
+                        padding: 16px;
+                        padding-top: 8px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            height: 32px;
+                            Text { text: "PROTÓTIPO NATIVO"; color: Tema.accent; font-family: Tema.titulo; font-size: 11px; font-weight: 700; letter-spacing: 0.88px; vertical-alignment: center; horizontal-stretch: 1; }
+                            BotaoIcone { lado: 32px; icone: 15px; desenho: Icones.fechar; cor: Tema.muted; clicado => { root.novidade = false; } }
+                        }
+                        Text { text: "Salas, voz, transmissão e música no app em Rust. O resto ainda vem."; color: Tema.text; font-size: 13px; wrap: word-wrap; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Link { text: "Ver todas as novidades"; color: Tema.accent; clicado => { root.em-breve("As novidades ainda não existem no protótipo."); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Rodapé
+    Rectangle { x: 40px; y: parent.height - 54px; width: parent.width - 47px - 80px; height: 1px; background: Tema.line; }
+    HorizontalLayout {
+        x: 40px;
+        y: parent.height - 39px;
+        width: parent.width - 47px - 80px;
+        height: 18px;
+        spacing: 10px;
+        Text { text: "Nebula 0.0.1"; color: Tema.muted; font-size: 14px; vertical-alignment: center; }
+        Text { text: "·"; color: Tema.muted; font-size: 14px; vertical-alignment: center; }
+        Text { text: "protótipo"; color: Tema.ok; font-size: 14px; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        Link { text: "Procurar atualização"; font-size: 14px; clicado => { root.em-breve("As atualizações ainda não existem no protótipo."); } }
+        Link { text: "Novidades"; font-size: 14px; clicado => { root.em-breve("As novidades ainda não existem no protótipo."); } }
+    }
+
+    // Trilho do Início
+    Rectangle {
+        x: parent.width - 47px;
+        y: 0;
+        width: 47px;
+        height: parent.height;
+        Rectangle { x: 0; width: 1px; background: Tema.line; }
+        Avatar { x: 9px; y: 10px; tamanho: 28px; cor: Tema.ok; }
+        TouchArea {
+            x: 5px;
+            y: 6px;
+            width: 38px;
+            height: 38px;
+            mouse-cursor: pointer;
+            clicked => { root.abrir-conta(); }
+        }
+        BotaoIcone { x: 5px; y: parent.height - 174px; desenho: Icones.gamer; clicado => { root.em-breve("O modo gamer ainda não existe no protótipo."); } }
+        BotaoIcone { x: 5px; y: parent.height - 132px; desenho: Icones.apoio; clicado => { root.em-breve("Apoiar ainda não existe no protótipo."); } }
+        BotaoIcone { x: 5px; y: parent.height - 90px; desenho: Icones.feedback; clicado => { root.em-breve("Feedback ainda não existe no protótipo."); } }
+        BotaoIcone { x: 5px; y: parent.height - 48px; desenho: Icones.ajustes; clicado => { root.em-breve("As configurações ainda não existem no protótipo."); } }
+    }
+}
+
+// A conta: entrar, o código do 2FA, o nome da conta nova pelo Google, ou quem está na conta
+component PainelConta inherits Rectangle {
+    in property <bool> logado;
+    in property <string> nome;
+    in property <string> identificador;
+    in property <EtapaConta> etapa;
+    in property <string> erro;
+    in property <bool> ocupado;
+    in-out property <string> campo-login;
+    in-out property <string> campo-senha;
+    in-out property <string> campo-codigo;
+    in-out property <string> campo-nome;
+    callback entrar();
+    callback confirmar-codigo();
+    callback confirmar-nome();
+    callback google();
+    callback sair();
+
+    background: Tema.panel-2;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Tema.line;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #00000073;
+    TouchArea { }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        alignment: start;
+        Titulo { texto: root.logado ? "Sua conta" : "Conta Razze"; }
+        if root.logado: HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout { alignment: center; Avatar { tamanho: 44px; cor: Tema.ok; } }
+            VerticalLayout {
+                alignment: center;
+                Text { text: root.nome; color: Tema.text; font-size: 15px; font-weight: 600; overflow: elide; }
+                Text { text: root.identificador; color: Tema.muted; font-family: Tema.mono; font-size: 12px; overflow: elide; }
+            }
+        }
+        if root.logado: Botao { texto: "Sair da conta"; clicado => { root.sair(); } }
+        if !root.logado && root.etapa == EtapaConta.login: Rotulado { rotulo: "E-mail ou identificador"; valor <=> root.campo-login; dica: "nome#1234"; enviado => { root.entrar(); } }
+        if !root.logado && root.etapa == EtapaConta.login: Rotulado { rotulo: "Senha"; valor <=> root.campo-senha; tipo: InputType.password; enviado => { root.entrar(); } }
+        if !root.logado && root.etapa == EtapaConta.codigo: Rotulado { rotulo: "Código do app autenticador"; valor <=> root.campo-codigo; dica: "6 dígitos"; enviado => { root.confirmar-codigo(); } }
+        if !root.logado && root.etapa == EtapaConta.nome: Rotulado { rotulo: "Escolha o seu nome"; valor <=> root.campo-nome; enviado => { root.confirmar-nome(); } }
+        if root.erro != "": Text { text: root.erro; color: Tema.danger; font-size: 13px; wrap: word-wrap; }
+        if !root.logado && root.etapa == EtapaConta.login: Botao { texto: root.ocupado ? "Entrando…" : "Entrar"; primario: true; pilula: true; altura: 40px; ativo: !root.ocupado; clicado => { root.entrar(); } }
+        if !root.logado && root.etapa == EtapaConta.login: Botao { texto: "Entrar com Google"; icone: Icones.google; pilula: true; contorno: true; altura: 40px; ativo: !root.ocupado; clicado => { root.google(); } }
+        if !root.logado && root.etapa == EtapaConta.codigo: Botao { texto: "Confirmar"; primario: true; pilula: true; altura: 40px; ativo: !root.ocupado; clicado => { root.confirmar-codigo(); } }
+        if !root.logado && root.etapa == EtapaConta.nome: Botao { texto: "Concluir"; primario: true; pilula: true; altura: 40px; ativo: !root.ocupado; clicado => { root.confirmar-nome(); } }
+        if !root.logado && root.etapa == EtapaConta.login: Rotulo { text: "Criar conta e recuperar a senha ficam no Nebula por enquanto."; wrap: word-wrap; }
+    }
+}
+
+// Uma linha da lista de amigos
+component LinhaAmigo inherits HorizontalLayout {
+    in property <string> nome;
+    in property <string> detalhe;
+    in property <bool> online;
+    height: 44px;
+    spacing: 10px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.online ? Tema.ok : Tema.line-strong; }
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Text { text: root.nome; color: Tema.text; font-size: 14px; overflow: elide; }
+        if root.detalhe != "": Text { text: root.detalhe; color: Tema.muted; font-size: 12px; overflow: elide; }
+    }
+    @children
+}
+
+// O envelope: amigos e pedidos. As conversas privadas são outro trabalho
+component PainelAmigos inherits Rectangle {
+    in property <[AmigoUi]> amigos;
+    in property <[PedidoUi]> recebidos;
+    in property <[PedidoUi]> enviados;
+    in property <string> erro;
+    callback adicionar(string);
+    callback aceitar(string);
+    callback cancelar(string);
+    callback remover(string);
+
+    background: Tema.panel-2;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Tema.line;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #00000073;
+    TouchArea { }
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        Titulo { texto: "Amigos"; }
+        HorizontalLayout {
+            spacing: 6px;
+            novo := Campo {
+                horizontal-stretch: 1;
+                dica: "Adicionar por identificador (nome#1234)";
+                enviado(texto) => {
+                    if texto != "" {
+                        root.adicionar(texto);
+                        novo.limpar();
+                    }
+                }
+            }
+            Botao {
+                texto: "Adicionar";
+                altura: 40px;
+                clicado => {
+                    if novo.valor != "" {
+                        root.adicionar(novo.valor);
+                        novo.limpar();
+                    }
+                }
+            }
+        }
+        if root.erro != "": Text { text: root.erro; color: Tema.danger; font-size: 13px; wrap: word-wrap; }
+        Flickable {
+            vertical-stretch: 1;
+            content-height: lista.preferred-height;
+            lista := VerticalLayout {
+                alignment: start;
+                spacing: 2px;
+                if root.recebidos.length > 0: Sobretitulo { text: "PEDIDOS RECEBIDOS · \{root.recebidos.length}"; }
+                for pedido in root.recebidos: LinhaAmigo {
+                    nome: pedido.nome;
+                    VerticalLayout { alignment: center; Botao { texto: "Aceitar"; primario: true; altura: 30px; letra: 12px; clicado => { root.aceitar(pedido.id); } } }
+                }
+                if root.enviados.length > 0: Sobretitulo { text: "PEDIDOS ENVIADOS · \{root.enviados.length}"; }
+                for pedido in root.enviados: LinhaAmigo {
+                    nome: pedido.nome;
+                    VerticalLayout { alignment: center; Botao { texto: "Cancelar"; altura: 30px; letra: 12px; clicado => { root.cancelar(pedido.id); } } }
+                }
+                Sobretitulo { text: "AMIGOS · \{root.amigos.length}"; }
+                if root.amigos.length == 0: Rotulo { text: "Adicione alguém pelo identificador."; }
+                for amigo in root.amigos: LinhaAmigo {
+                    nome: amigo.nome;
+                    detalhe: amigo.detalhe;
+                    online: amigo.online;
+                    VerticalLayout { alignment: center; Botao { texto: "Remover"; altura: 30px; letra: 12px; clicado => { root.remover(amigo.id); } } }
+                }
+            }
+        }
+    }
+}
+
 export component Janela inherits Window {
     title: "Nebula (protótipo nativo)";
     preferred-width: 1186px;
@@ -585,8 +1031,10 @@ export component Janela inherits Window {
     no-frame: true;
     default-font-family: Tema.corpo;
 
-    in property <Tela> tela: Tela.entrar;
-    in property <string> aviso;
+    in-out property <Tela> tela: Tela.inicio;
+    /// Na tela de entrar numa sala: o "Conectando…" e os erros ficam nela, e não no Início
+    in-out property <bool> no-formulario;
+    in-out property <string> aviso;
     in property <[MembroUi]> membros;
     in property <[MembroUi]> telas;
     in property <[MembroUi]> voz-lista;
@@ -610,6 +1058,7 @@ export component Janela inherits Window {
     in property <string> voz-tempo: "00:00";
 
     callback entrar(string, string, string, string);
+    callback criar(string);
     callback enviar(string);
     callback sair();
     callback assistir(string);
@@ -624,6 +1073,32 @@ export component Janela inherits Window {
     callback maximizar();
     callback fechar();
     callback puxar-borda(int);
+    callback conta-entrar(string, string);
+    callback conta-codigo(string);
+    callback conta-nome-google(string);
+    callback conta-google();
+    callback conta-sair();
+    callback amigo-adicionar(string);
+    callback pedido-aceitar(string);
+    callback pedido-cancelar(string);
+    callback amigo-remover(string);
+    callback sala-amigo-entrar(SalaAmigoUi);
+
+    in property <bool> conta-entrou;
+    in property <string> conta-nome;
+    in property <string> conta-identificador;
+    in-out property <EtapaConta> conta-etapa: EtapaConta.login;
+    in-out property <string> conta-erro;
+    in-out property <bool> conta-ocupada;
+    in-out property <string> conta-campo-nome;
+    in property <[AmigoUi]> amigos;
+    in property <[PedidoUi]> pedidos-recebidos;
+    in property <[PedidoUi]> pedidos-enviados;
+    in property <[SalaAmigoUi]> salas-amigos;
+    in-out property <bool> conta-aberta;
+    in-out property <bool> amigos-aberto;
+    // Painel aberto: o vídeo e o player são outras janelas e cobririam ele, então saem da frente
+    out property <bool> cobre-palco: root.conta-aberta || root.amigos-aberto;
     callback ouvir();
     callback parar-de-ouvir();
     callback musica-por(string);
@@ -639,9 +1114,17 @@ export component Janela inherits Window {
     out property <length> video-altura: root.height - 32px - 4px - 36px - 10px - 40px;
 
     in-out property <string> endereco: "2.25.253.140:8765";
-    in-out property <string> nome: "Protótipo";
+    in-out property <string> nome: "";
     in-out property <string> senha;
     in-out property <string> codigo;
+
+    function abrir-amigos() {
+        if root.conta-entrou {
+            root.amigos-aberto = !root.amigos-aberto;
+        } else {
+            root.conta-aberta = true;
+        }
+    }
 
     function convidar() {
         root.copiar(root.codigo != "" ? root.codigo : root.endereco);
@@ -675,7 +1158,7 @@ export component Janela inherits Window {
         }
         for canto[i] in 4: Image {
             x: mod(i, 2) * 1800px;
-            y: floor(i / 2) * 1100px;
+            y: 32px + floor(i / 2) * 1100px; // o céu começa abaixo da barra de título
             width: 1800px;
             height: 1100px;
             source: @image-url("estrelas.png");
@@ -684,6 +1167,7 @@ export component Janela inherits Window {
     }
 
     // Barra de título
+    Rectangle { y: 0; height: 32px; background: Tema.bg; }
     TouchArea {
         y: 0;
         height: 32px;
@@ -705,7 +1189,31 @@ export component Janela inherits Window {
         BotaoDaJanela { desenho: Icones.fechar; perigo: true; clicado => { root.fechar(); } }
     }
 
-    if root.tela != Tela.sala: Rectangle {
+    if root.tela == Tela.inicio || (root.tela == Tela.conectando && !root.no-formulario): Inicio {
+        y: 32px;
+        height: parent.height - 32px - (root.conta-entrou ? 32px : 0);
+        nome <=> root.nome;
+        criando: root.tela == Tela.conectando;
+        logado: root.conta-entrou;
+        salas: root.salas-amigos;
+        abrir-conta => { root.conta-aberta = !root.conta-aberta; }
+        entrar-sala(sala) => { root.sala-amigo-entrar(sala); }
+        criar => {
+            if root.nome == "" {
+                root.em-breve("Digite o seu nome para criar a sala.");
+            } else if root.tela == Tela.inicio {
+                root.criar(root.nome);
+            }
+        }
+        ir-entrar => {
+            root.aviso = "";
+            root.no-formulario = true;
+            root.tela = Tela.entrar;
+        }
+        em-breve(texto) => { root.em-breve(texto); }
+    }
+
+    if root.tela == Tela.entrar || (root.tela == Tela.conectando && root.no-formulario): Rectangle {
         y: 32px;
         height: parent.height - 32px;
         VerticalLayout {
@@ -715,7 +1223,17 @@ export component Janela inherits Window {
                 VerticalLayout {
                     width: 466px;
                     spacing: 14px;
-                    Text { text: "Entrar numa sala"; color: Tema.text; font-family: Tema.titulo; font-size: 24px; font-weight: 600; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text { text: "Entrar numa sala"; color: Tema.text; font-family: Tema.titulo; font-size: 24px; font-weight: 600; horizontal-stretch: 1; }
+                        Botao {
+                            texto: "Voltar";
+                            clicado => {
+                                root.no-formulario = false;
+                                root.tela = Tela.inicio;
+                            }
+                        }
+                    }
                     Rectangle {
                         background: Tema.panel;
                         border-color: Tema.line;
@@ -916,7 +1434,7 @@ export component Janela inherits Window {
                     icone: 16px;
                     desenho: Icones.envelope;
                     cor: Tema.text-2;
-                    clicado => { root.em-breve("As mensagens ainda não existem no protótipo."); }
+                    clicado => { root.abrir-amigos(); }
                 }
             }
 
@@ -1249,6 +1767,14 @@ export component Janela inherits Window {
             height: parent.height;
             background: Tema.bg;
             Avatar { x: 9px; y: 10px; tamanho: 28px; cor: Tema.ok; }
+            TouchArea {
+                x: 4px;
+                y: 6px;
+                width: 38px;
+                height: 38px;
+                mouse-cursor: pointer;
+                clicked => { root.conta-aberta = !root.conta-aberta; }
+            }
             Rectangle { x: 8px; y: 56px; width: 31px; height: 1px; background: Tema.line; }
             if !root.painel-aberto: BotaoIcone { x: 4px; y: 64px; desenho: Icones.recolher; cor: Tema.muted; clicado => { root.painel-aberto = true; } }
             BotaoIcone { x: 4px; y: parent.height - 368px; desenho: Icones.inicio; clicado => { root.em-breve("O Início ainda não existe no protótipo."); } }
@@ -1312,6 +1838,74 @@ export component Janela inherits Window {
                 }
             }
         }
+    }
+
+    if root.tela == Tela.inicio && (root.aviso != "" || root.aviso-sala != ""): Rectangle {
+        x: 40px;
+        y: parent.height - 104px;
+        width: 420px;
+        height: 44px;
+        border-radius: 10px;
+        background: Tema.panel-2;
+        border-width: 1px;
+        border-color: Tema.line;
+        Text { x: 14px; width: parent.width - 28px; text: root.aviso != "" ? root.aviso : root.aviso-sala; color: Tema.text; font-size: 13px; vertical-alignment: center; overflow: elide; }
+    }
+
+    // A barra das conversas no Início, com a conta aberta
+    if root.conta-entrou && (root.tela == Tela.inicio || (root.tela == Tela.conectando && !root.no-formulario)): Rectangle {
+        y: parent.height - 32px;
+        height: 32px;
+        background: Tema.bg;
+        BotaoIcone {
+            x: 10px;
+            y: 3px;
+            lado: 26px;
+            icone: 16px;
+            desenho: Icones.envelope;
+            cor: Tema.text-2;
+            clicado => { root.abrir-amigos(); }
+        }
+    }
+
+    // Painéis da conta e dos amigos, por cima de tudo
+    if root.cobre-palco: TouchArea {
+        clicked => {
+            root.conta-aberta = false;
+            root.amigos-aberto = false;
+        }
+    }
+    if root.conta-aberta: PainelConta {
+        x: parent.width - 47px - 348px;
+        y: 40px;
+        width: 340px;
+        height: self.preferred-height;
+        logado: root.conta-entrou;
+        nome: root.conta-nome;
+        identificador: root.conta-identificador;
+        etapa: root.conta-etapa;
+        erro: root.conta-erro;
+        ocupado: root.conta-ocupada;
+        campo-nome <=> root.conta-campo-nome;
+        entrar => { root.conta-entrar(self.campo-login, self.campo-senha); self.campo-senha = ""; }
+        confirmar-codigo => { root.conta-codigo(self.campo-codigo); self.campo-codigo = ""; }
+        confirmar-nome => { root.conta-nome-google(self.campo-nome); }
+        google => { root.conta-google(); }
+        sair => { root.conta-sair(); }
+    }
+    if root.amigos-aberto: PainelAmigos {
+        x: 10px;
+        y: max(40px, parent.height - 40px - 480px);
+        width: 400px;
+        height: min(480px, parent.height - 80px);
+        amigos: root.amigos;
+        recebidos: root.pedidos-recebidos;
+        enviados: root.pedidos-enviados;
+        erro: root.conta-erro;
+        adicionar(texto) => { root.amigo-adicionar(texto); }
+        aceitar(id) => { root.pedido-aceitar(id); }
+        cancelar(id) => { root.pedido-cancelar(id); }
+        remover(id) => { root.amigo-remover(id); }
     }
 
     // Janela sem moldura: as bordas e os cantos mudam o tamanho

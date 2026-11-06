@@ -34,6 +34,9 @@ fn o_primeiro_clique_vale() {
     let janela = Janela::new().unwrap();
     janela.show().unwrap();
 
+    let criadas = Rc::new(Cell::new(0));
+    let c = criadas.clone();
+    janela.on_criar(move |_| c.set(c.get() + 1));
     let entradas = Rc::new(Cell::new(0));
     let e = entradas.clone();
     janela.on_entrar(move |_, _, _, _| e.set(e.get() + 1));
@@ -50,6 +53,16 @@ fn o_primeiro_clique_vale() {
     let a = avisos.clone();
     janela.on_em_breve(move |_| a.set(a.get() + 1));
 
+    clicar(&tela, 300.0, 248.0); // Criar sala sem nome: avisa, em vez de não fazer nada
+    assert_eq!((criadas.get(), avisos.get()), (0, 1), "Criar sala sem nome tinha que avisar");
+    avisos.set(0);
+
+    janela.set_nome("Rust".into());
+    clicar(&tela, 300.0, 248.0); // Criar sala, no Início
+    assert_eq!(criadas.get(), 1, "o primeiro clique em Criar sala não valeu");
+
+    clicar(&tela, 300.0, 317.0); // Entrar numa sala, no Início
+    assert_eq!(janela.get_tela(), Tela::Entrar, "o clique em Entrar numa sala não abriu o formulário");
     clicar(&tela, 593.0, 508.0); // Entrar
     assert_eq!(entradas.get(), 1, "o primeiro clique em Entrar não valeu");
 
