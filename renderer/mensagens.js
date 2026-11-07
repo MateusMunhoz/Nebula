@@ -117,7 +117,7 @@ async function dmPoll() {
         if (!dmAdd(c, m)) continue;
         changed.add(c);
         if (!mine && !dmIsOpen(c.id)) { c.unread++; dmPutInBar(c.id, false); incoming = true; }
-        const cv = !mine && !m.locked && lerConvite(m.text);
+        const cv = !mine && conviteDaMensagem(m);
         if (cv?.chamada && Date.now() - m.createdAt < CHAMADA_AVISO_MS) ligando = { cv, quem: friendName(c.id) };
       }
       if (!res.more) break;
@@ -377,7 +377,7 @@ function dmMessageEl(c, m, prev) {
   if (mine) who.dataset.nameOf = 'me';
   const text = document.createElement('span');
   text.className = 'msg-text';
-  const convite = !m.locked && lerConvite(m.text); // convite para uma sala: vira um cartão com Entrar (salas-amigos.js)
+  const convite = conviteDaMensagem(m); // convite para uma sala: vira um cartão com Entrar (salas-amigos.js)
   if (m.locked) {
     text.classList.add('dm-locked');
     text.textContent = 'Mensagem criptografada para outro PC: não dá para abrir aqui.';
@@ -673,7 +673,7 @@ function dmDraggable(slot, chip, id) {
 // ---------- Lista das conversas (no painel da barra) ----------
 // Uma linha sobre a última mensagem: o texto, ou o que ela é (imagem, arquivo, convite, chamada)
 function dmPreview(last) {
-  return `${last.from === dm.account ? 'você: ' : ''}${last.locked ? 'Mensagem criptografada' : last.file && !last.text ? (CHAT_IMAGE_TYPES.includes(last.file.mime) ? 'Imagem' : `Arquivo: ${last.file.name}`) : lerConvite(last.text) ? (lerConvite(last.text).chamada ? 'Chamada' : 'Convite para a sala') : last.text.replace(/\s+/g, ' ')}`;
+  return `${last.from === dm.account ? 'você: ' : ''}${last.locked ? 'Mensagem criptografada' : last.file && !last.text ? (CHAT_IMAGE_TYPES.includes(last.file.mime) ? 'Imagem' : `Arquivo: ${last.file.name}`) : conviteDaMensagem(last) ? (conviteDaMensagem(last).chamada ? 'Chamada' : 'Convite para a sala') : last.text.replace(/\s+/g, ' ')}`;
 }
 // O grupo de uma conversa pela data da última mensagem: Hoje, Ontem, Esta semana, Antes (sem mensagem: Amigos)
 function dmGrupo(t, agora = new Date()) {

@@ -570,7 +570,8 @@ Conversa com um amigo (conta Razze), dentro ou fora da sala.
     [nome] mudou". Se não foi isso, confirme com ele por outro meio.
   - **"Não dá para abrir aqui":** a mensagem foi cifrada para outro PC da sua conta (ou para este PC antes de uma
     reinstalação). Cada PC só lê o que chegou para a chave dele.
-  - **"sem criptografia":** marca as mensagens de antes, que o servidor ainda guarda por até 30 dias.
+  - **"sem criptografia":** marca as mensagens de antes, que o servidor ainda guarda por até 30 dias. Um convite ou uma chamada
+    nelas fica só como texto, sem **Entrar** nem **Atender**: sem a criptografia, não dá para saber quem escreveu.
 - **Clicar fora** da janelinha minimiza a conversa. O **alfinete** no chip trava a janela aberta (clique de novo
   para destravar). A escolha fica salva.
 
