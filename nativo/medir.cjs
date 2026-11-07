@@ -73,7 +73,7 @@ async function nativo(cenario, porta) {
   const p = spawn(MEDIR, [String(porta), cenario], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((ok, falha) => {
     const limite = setTimeout(() => falha(new Error(`o nativo não chegou em ${cenario}`)), 60000);
-    p.stdout.on('data', (d) => { if (String(d).includes('pronto')) { clearTimeout(limite); ok(); } });
+    p.stdout.on('data', (d) => { if (process.env.MEDIR_FOTO) process.stdout.write(d); if (String(d).includes('pronto')) { clearTimeout(limite); ok(); } });
   });
   const r = await medirArvore((x) => x.ProcessId === p.pid);
   await fechar(p.pid);

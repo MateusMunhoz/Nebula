@@ -21,15 +21,15 @@ O código fica em `nativo/`, separado do app Electron. Ele não entra em `PACK_F
 |---|---|---|
 | `nebula-core` | Rust | Sala, protocolo, contas, mensagens, música e atualizações. Não conhece as telas |
 | `nebula-media` | Rust + C++ | libwebrtc, captura e NVENC, partindo do que existe em `native/` |
-| `nebula-ui` | Rust + Slint | Desenha e manda ações; recebe eventos do núcleo |
+| `nebula-iced` | Rust + iced | Desenha e manda ações; recebe eventos do núcleo |
 
-Os comandos e eventos tipados entre `nebula-ui` e `nebula-core` substituem os 145 handlers de IPC do app atual. Nos 58
+Os comandos e eventos tipados entre `nebula-iced` e `nebula-core` substituem os 145 handlers de IPC do app atual. Nos 58
 arquivos de `renderer/`, a lógica e a tela estão misturadas: cada arquivo precisa ser separado, não traduzido.
 
 ### Por que interface nativa, e não WebView2
 A interface web no WebView2 aproveitaria HTML, CSS e temas, mas continua sendo Chromium e dificulta levar o vídeo do
-libwebrtc até a página. A interface nativa desenha o vídeo direto na GPU, ao custo de refazer as telas. O Slint é a
-primeira opção por ser declarativo; o `iced` é o plano B. A licença do Slint precisa ser confirmada antes da Fase 1.
+libwebrtc até a página. A interface nativa desenha o vídeo direto na janela, ao custo de refazer as telas. A interface usa o
+`iced`, de licença MIT, no lugar do Slint (veja Licença da interface).
 
 ## O que o navegador faz hoje e terá que ser refeito
 - Texto: seleção, copiar e colar, links, emojis e corretor.
@@ -109,7 +109,7 @@ e o nativo ainda gasta cerca do dobro. Guardar o painel lateral e reaproveitar u
 medível e foram desfeitos. A causa era a janela inteira ser redesenhada a cada quadro: com o vídeo numa janela filha só
 dele, pintada direto pela thread da mídia (`superficie.rs`), assistir caiu para 13 a 14% em 5 rodadas, com cerca de 235 MB.
 Isso fica na faixa do app atual, de 9 a 21% nas últimas rodadas. Como a GPU não foi medida, a comparação vale só para a
-CPU. Por ser outra janela, nada do Slint aparece sobre o vídeo: o aviso sobe para o topo do palco, e uma barra de
+CPU. Por ser outra janela, nada da interface aparece sobre o vídeo: o aviso sobe para o topo do palco, e uma barra de
 controles por cima da tela, como a do app atual, vai precisar de outra solução. A crate não decodifica pela placa no
 Windows, mas isso não foi o gargalo.
 
@@ -129,8 +129,7 @@ rodadas, mas a causa não foi provada. Um uso longo, de horas, ainda não foi me
 - Não volta sozinho quando a conexão cai.
 - Cria sala só no modo Internet, com as opções padrão, e o nome não fica guardado entre uma abertura e outra.
 - O Início não tem as opções da sala nem o painel de novidades.
-- A conta não cria cadastro, não recupera senha e não edita o perfil: isso segue no app atual. Mensagens privadas e fotos
-  de perfil também ficam de fora.
+- Fotos de perfil ficam de fora: todo mundo aparece com a estrela.
 - Os cartões da sala não rolam: com muita gente, quem não cabe fica fora da tela.
 - Não transmite nem manda arquivos: esses botões, os do trilho, os ajustes da voz e Nova subsala só avisam que ainda não
   existem.
@@ -161,10 +160,219 @@ O app abre no Início (`#home`), refeito com as medidas do app atual: Criar sala
 saudação com o nome, o aviso de novidades, Apoiar, a rede e o rodapé. O HUB antigo, a barra esquerda, já tinha saído do app
 (`sem-hub.md`). Criar sala é real: gera a senha no formato do app e cria a sala no servidor do modo Internet.
 
+## Licença da interface
+O projeto vai ser proprietário (`licenca.md`), e o Slint exige GPL-3.0, a licença gratuita dele, com condições, ou a paga.
+Das 742 dependências do protótipo, só a família do Slint tinha restrição. Por isso a interface foi refeita em `iced`, de
+licença MIT, em `crates/nebula-iced`, e o Slint saiu do projeto. Das dependências de agora, nenhuma obriga GPL: as três
+que citam GPL ou LGPL deixam escolher MIT ou Apache.
+
+| Medida (release) | Slint | iced |
+|---|---:|---:|
+| Parado na sala, memória | 192 a 248 MB | 314 a 329 MB |
+| Parado na sala, CPU | 0,2 a 0,4% | 0,6% |
+| Assistindo, memória | 222 a 241 MB | 327 a 342 MB |
+| Assistindo, CPU | 13 a 14% | 9,5 a 16% |
+| Executável, comprimido com xz | cerca de 12 MB | cerca de 13 MB |
+
+Os números do iced são do app completo: 2 rodadas parado e 6 assistindo. Ouvindo música, o iced ficou em 674 a 680 MB e 4,4 a 6,7% de CPU, com o WebView2 na conta. O iced gasta cerca de 100 MB
+a mais que o Slint e continua abaixo do app atual, de 462 a 535 MB parado ou assistindo.
+
+O iced não tem espaçamento entre letras (imitado com espaços finos) nem gradiente radial no canvas (imitado com círculos).
+Mudar o tamanho pelas bordas e andar pelos campos com Tab ainda não foram usados à mão.
+
+O iced gera os ícones em SVG sem suavizar: com um tamanho fracionado na tela, como 22,5 pixels em 125%, o traço reto quase some.
+Por isso `lado_exato` arredonda os ícones para pixels inteiros. O vídeo é uma janela filha, e a cor lida na tela, com a janela
+na frente, confirmou que ele aparece por cima da superfície da GPU do iced. O player usa o mesmo tipo de janela, mas essa leitura
+não foi feita nele.
+
+`tests/cliques.rs` clica nos botões principais sem abrir janela. Os exemplos `criar_real`, `conta_real` e `musica_real`
+dirigem a janela de verdade por um roteiro, com as mesmas mensagens que os botões mandam.
+
+## Transmitir
+`nebula-media/src/tela.rs` captura a tela ou uma janela pelo `DesktopCapturer` do libwebrtc e fala a troca de mensagens de
+`renderer/transmitir.js`: anuncia com `share` e abre uma conexão por pessoa que pede para assistir. O vídeo vai como faixa WebRTC,
+o caminho do app atual para quem não usa o modo "uma vez só". O servidor e o protocolo não mudaram.
+
+`tests/transmitir_real.rs` e `examples/transmitir_real.rs` fazem o WebRTC do Chromium assistir a tela de verdade. Em release, com
+a tela quase parada, o Chromium recebeu 1920x1080 a 29 fps em 1080p30, com 23% de um núcleo, e a 56 fps em 1080p60, com 42%. A
+codificação é pelo processador (OpenH264), e o custo com jogo ou vídeo na tela ainda não foi medido. A imagem começa pequena e
+sobe com a conexão: chegou a 1280x720 em 17,7 s, com o Chromium assistindo no mesmo PC.
+
+Falta o som do PC, a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a escolha de quem pode assistir, Me ver e a
+miniatura para quem está na sala.
+
+## O som da voz
+A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu
+do Platform ADM e ganhou um motor próprio, `nebula-media/src/som.rs`:
+
+- **Ida:** microfone (`cpal`) → eco, ganho e ruído básico (APM do WebRTC) → RNNoise (`nnnoiseless`) → porta → sala.
+- **Volta:** cada pessoa com o seu volume → mistura → alto-falante. O que sai no alto-falante volta para o APM, para tirar o eco.
+
+A porta (`porta.rs`) tem as mesmas contas e cenários de teste de `renderer/porta-microfone.js`. O painel de ajustes traz microfone,
+saída, testar o microfone, supressão de ruído, eco, sensibilidade com medidor, volume das vozes e apertar para falar. Cada pessoa
+tem volume de 0 a 200% e Silenciar para mim, guardados pelo nome em `voz.json`. Tocam os toques de entrar, sair, mudo e fone, e
+Ctrl+Shift+M liga e desliga o microfone de qualquer lugar.
+
+`examples/som_real.rs` abre os dispositivos de verdade, e o teste ignorado de `voz_real.rs` leva o microfone real até o `voice.js`
+do Chromium e volta. A qualidade numa call não foi avaliada, e o eco não foi medido: o atraso de 50 ms é uma suposição fixa.
+
+Falta a atenuação das transmissões, o volume de cada toque, trocar os atalhos, o aviso de falar no mudo, lembrar o ruído de cada
+microfone e o volume pela conta Razze. As teclas só valem com o microfone aberto, porque são lidas no ritmo do som.
+
+## Assistir
+Dá para assistir várias telas ao mesmo tempo: uma grande e as outras numa coluna ao lado, cada uma na sua janela filha. Clicar numa
+pequena troca o destaque. **Só esta** deixa uma tela e pede para as outras pessoas pararem de mandar o vídeo (`{ side: "viewer", video }`,
+a mesma mensagem do app atual), e o nativo também atende esse pedido quando transmite. Clique duplo ou o botão põe em tela cheia, e Esc sai.
+
+O som da tela passa pela mistura em estéreo, com volume por pessoa guardado pelo nome. Como no app atual, começa em 0%, e o alto-falante
+liga em 100%. A roda do mouse sobre o vídeo muda de 5 em 5%.
+
+As janelas do vídeo deixam o mouse passar (`HTTRANSPARENT`), então os cliques chegam à janela do app. Nada do app aparece em cima do vídeo:
+por isso a barra fica acima dele, e não por cima, e a pílula de Em pausa tem um espaço só dela.
+
+`examples/assistir_real.rs` assiste duas pessoas e lê a cor de cada vídeo na tela. Com outro programa na frente, a leitura não vale, e ele
+pede o foco de novo. Numa rodada, a tela cheia não estava ligada na hora de conferir, e a causa não foi achada: as 6 rodadas seguintes
+passaram. A roda e os cliques sobre o vídeo só foram testados sem a janela de verdade, e o som da tela não foi ouvido.
+
+Falta a janela flutuante, os clipes, parar o vídeo com o app minimizado e o olho com os nomes de quem assiste.
+
+## Subsalas
+A voz tem a Voz geral e as subsalas, com as mesmas mensagens do app atual: `subsala-create`, `subsala-delete` e `subsala-move`. Clicar na
+linha ou no sol de um canal leva para lá: fora da voz, liga o microfone já nele; na voz, muda sem sair. Quem cria uma subsala entra nela.
+Se o servidor mudar o seu canal, porque a subsala foi apagada ou alguém moveu você, o app segue. No mapa, cada canal é um sol com quem
+está nele em volta.
+
+Mover alguém é pela lista **Canal** no cartão de volume, e não arrastando como no app atual.
+
+**Conexão sempre viva.** Destruir a última `PeerConnection` desliga o áudio do libwebrtc, e ele não volta nas seguintes: a faixa chega, mas
+nenhum quadro. Numa call, quem ficasse sozinho deixaria de ouvir quem chegasse depois. `rodar` em `nebula-media/src/lib.rs` guarda uma
+conexão vazia até o fim do app. `tests/subsalas_real.rs` falha sem ela e passou 3 de 3 com ela, contra o `voice.js` do Chromium. A causa
+exata dentro da biblioteca não foi encontrada: reiniciar a reprodução e recriar o ouvinte não resolveram.
+
+Falta o modo Líder (a subsala aparece com o selo, mas funciona como uma comum), arrastar pessoas, o tempo do canal
+contado pelo servidor e a animação do mapa.
+
+## Chat
+As linhas seguem o formato do console, com as mensagens seguidas da mesma pessoa juntas. Links `http` e `https` abrem no navegador, e
+`@nome` destaca e avisa (`nebula-core/src/chat.rs`). Enter envia, Shift+Enter quebra a linha, e `/musica link` põe a música.
+
+Arquivos usam a troca de mensagens de `renderer/chat.js`, em `nebula-core/src/arquivos.rs`: o chat só anuncia, e os pedaços de 48 KB vão
+pela sala para quem clicar em Baixar. Dá para anexar pelo clipe, arrastar para a janela ou colar um print. O que chega de outro PC é
+conferido: o nome nunca vira caminho, um pedaço fora de ordem ou a mais derruba o download, e a imagem passa por limites de tamanho antes
+de ser aberta. Imagens até 8 MB aparecem sozinhas.
+
+`tests/arquivos_real.rs` e `examples/chat_real.rs` trocam arquivos nos dois sentidos numa sala de verdade, com hash igual. O outro lado é um
+script em Node que segue o formato de `renderer/chat.js`, e não o próprio arquivo, que depende da página.
+
+Falta a capa dos vídeos do YouTube, "N mensagens novas", GIF animado (aparece parado), os sons do chat, a notificação do Windows e
+carregar além das últimas mensagens. O colar e o arrastar só foram testados pelo código, sem uso real.
+
+## Música
+Cada canal tem a sua música, e dá para ouvir a de outro canal. Com música tocando, o que entra vai para a fila do canal. O painel da fila
+mostra o que toca e **A seguir**, com **Tocar agora**, subir, descer e tirar, e aceita **Trocar**. O palco tem tocar e pausar, **Próxima**, a
+barra de progresso, o volume, que é só seu e fica salvo, e **Parar a música**. Vídeo que não toca pula para a próxima depois de 3 s. O título
+de um item novo vem do oEmbed do YouTube, como no app atual.
+
+`examples/fila_real.rs` passa pela fila contra a sala de verdade, sem abrir o player. `examples/musica_real.rs` toca, pausa e retoma pelo
+WebView2. Dois apps ouvindo juntos e a barra de progresso com o mouse ainda não foram testados.
+
+**Pôr música** e **Procurar no YouTube**, na fila, abrem o YouTube de verdade dentro do app (`nebula-iced/src/youtube.rs`), como
+`main/youtube-escolher.js`: um WebView2 só dele, em sessão que some ao fechar, mudo, sem janelas novas nem downloads, e sem sair do YouTube.
+Clicar num vídeo põe a música e abre a tela dela; com música no canal, vai para a fila, e o quadro fica aberto para escolher mais. O app
+não lê a página: olha o endereço a cada 250 ms, porque o YouTube troca o endereço sem carregar outra página. Antes de pôr, o oEmbed diz se
+o vídeo deixa tocar fora do YouTube. `examples/youtube_real.rs` busca e clica no YouTube de verdade.
+
+A música minimiza sem parar: o traço na tela dela, ou na linha da música no canal, devolve o palco, e essa linha fica com pausar, próxima,
+abrir e parar de ouvir. Assistir a uma transmissão minimiza a música em vez de parar. Enquanto minimizado ou com um painel na frente, o
+player fica fora da tela em vez de escondido, porque escondido o YouTube não começa a próxima da fila (`examples/minimizar_real.rs`).
+
+Os botões da música, da fila, dos amigos e da aba Testes são só o símbolo, com o nome ao parar o mouse em cima. No palco a dica fica
+abaixo do botão, porque em cima dele está o player, que cobre tudo.
+
+Esc e F6 não fecham nem trocam o foco com a página aberta, porque as teclas ficam com ela: fecha pelo X. Sem o WebView2, fica o campo de
+colar o link. O erro de rede é o do próprio WebView2, sem o Tentar de novo do app atual.
+
+Falta a live, o Desfazer ao tirar da fila, arrastar para reordenar e a
+música como uma tela no palco ao lado das transmissões.
+
+## Queda e troca de host
+Quando a conexão com a sala cai, o app volta sozinho com o mesmo número, a mesma voz e a mesma transmissão, pelos 30 s que a sala guarda
+o lugar. A voz e o vídeo são diretos entre os PCs e não caem junto. Se o host mudou a senha, a volta usa a nova.
+
+Na sala do PC do host, o app tenta o mesmo host e, se ele saiu, segue quem assumiu pelos endereços que a pessoa avisou. **O nativo não abre
+sala**, porque o servidor é o `signaling.js`, então ele nunca assume: se só sobrar ele, a sala acaba. Pela mesma razão não dá para criar
+sala no PC, só no modo Internet. Quem está na frente espera até 15 s por ele, como acontece com alguém que não responde.
+
+`tests/voltar_real.rs` corta a conexão num túnel, contra os servidores de verdade, e `subsalas_real.rs` prova que a voz com o `voice.js` segue
+durante e depois da queda. As Opções de criar têm a senha e os amigos. O menu da sala tem Mudar a senha e os amigos, só para o host. O
+Início abre sem sair da sala.
+
+Falta abrir sala no PC (Rust), salas abertas na rede, a escolha de rede, Encerrar para todos, o cancelar ao entrar e o aviso de Entrando
+com os passos.
+
+## O que falta para igualar o app atual
+A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro lado quando ele estiver envolvido.
+
+1. Voz: atenuação, volume de cada toque, trocar os atalhos e o que mais está em O som da voz.
+2. Assistir: janela flutuante, clipes e parar o vídeo com o app minimizado.
+3. Subsalas: modo Líder, arrastar pessoas e o mapa animado.
+4. Chat: capa do YouTube, "N mensagens novas", GIF animado, sons e notificação do Windows.
+5. Música: live e música ao lado das telas no palco.
+6. Sala: abrir sala no PC, salas abertas, escolha de rede e Encerrar para todos.
+7. Conta e perfil: foto, atividade, 2FA, e-mail e Google na aba Conta; nas mensagens, a conexão direta, arquivos e a ordem dos chips.
+8. Configurações, temas, modo gamer, chat por cima do jogo, clipes, comando de voz e diagnóstico.
+9. Janela e sistema: bandeja, notificações, atualização, primeira entrada, Linux e o `.exe` assinado.
+
+## Aba Testes
+A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores
+de verdade, o que os testes automáticos só veem com servidores locais. Cada item diz se passou, falhou ou foi pulado, com o motivo, e
+**Copiar relatório** gera um texto sem senha, e-mail nem código de sala.
+
+Dois robôs, cada um com a própria `Midia`, entram numa sala escondida (`nebula-iced/src/testes.rs`). Nada vai para os amigos, a conta só
+é lida, e a sala some ao terminar. Os itens são microfone (com e sem a supressão de ruído), fone e caixas, servidor da sala, voz entre
+os robôs, voz forçada pelo TURN, a sua voz de volta por um robô de eco, transmissão (fps e CPU), queda e volta, conta e música.
+
+**Os robôs estão no mesmo PC.** A conexão direta entre eles não prova nada sobre a rede de um amigo: é por isso que existe o item do TURN,
+e a call entre dois PCs continua sendo manual. Ouvir a qualidade também: a aba mede nível e atraso, e pergunta só o que a pessoa ouviu.
+
+`examples/testes_real.rs` roda tudo com a janela de verdade contra servidores locais, e `nebula-media/tests/eco_real.rs` prova o eco e que
+"só pelo TURN" fecha os outros caminhos. O TURN em si não foi testado até agora: o servidor local não tem, então esse item só roda
+contra o servidor de verdade.
+
+## Mensagens diretas e ligações
+`nebula-conta/src/mensagens.rs` segue o formato de `main/mensagens-cripto.js`, byte a byte: X25519, HKDF-SHA256 e AES-256-GCM, com as
+contas na derivação da chave e o cabeçalho autenticado. `tests/cripto_real.rs` roda o código de verdade do app atual nos dois sentidos,
+para mensagens, sinais e mensagem adulterada. O mesmo teste carrega `renderer/salas-amigos.js` e `renderer/chamada.js` para conferir
+convites e chamadas. O servidor só vê texto embaralhado, e `api_real.rs` confere isso no que ficou guardado nele.
+
+A chave privada e o histórico ficam em `mensagens/<conta>/`, protegidos pela DPAPI. A chave do amigo é fixada na primeira mensagem: se
+ela mudar, a conversa avisa. A leitura roda a cada 4 s, como no app atual, e só ela anda o ponto de leitura: a resposta de um envio
+pularia o que chegou antes. A primeira leitura neste PC é histórico e não conta como não lida.
+
+**Cada conta tem uma chave pública só no servidor** (`dm_keys`). Quem usa os dois apps troca a chave a cada vez que muda de app: os
+amigos veem "A chave de segurança mudou", e o que chegou para a outra chave aparece como "Não dá para abrir aqui". É o mesmo caso de
+dois PCs no app atual.
+
+O envelope abre os amigos, com quem conversou por último em cima. A conversa vira um chip na barra de baixo, com as não lidas, e abre
+numa janela que clicar fora minimiza. O convite vira um cartão com Entrar, e nada entra sozinho. Com passe, entra direto; sem ele, abre
+Entrar numa sala preenchido. **Ligar** cria uma sala escondida com senha gerada, entra na voz e manda a chamada pela mensagem.
+Atender entra com a senha que veio nela e vai para a voz. Já numa sala, pergunta antes de sair. Chamada de mais de 2 minutos não toca.
+Mensagem sem criptografia nunca vira cartão nem chamada, porque quem escreveu pode ser o próprio servidor.
+
+`examples/mensagens_real.rs` passa por tudo isso com a janela de verdade, contra servidores locais e contas de teste.
+
+Falta a conexão direta entre os PCs: hoje tudo vai pelo servidor, e por isso não há arquivos nem imagens. Também faltam Shift+Enter, o
+som e a notificação de mensagem, o som da chamada, os chips salvos entre aberturas, o +N, arrastar, a busca, e o prazo do histórico. A
+janela desenha as últimas 300 mensagens. Convite da Radmin ou da Razze aparece só como texto, porque o nativo só tem o modo Internet.
+
 ## Conta e amigos
 `nebula-conta` fala com a RazzeAPI pelas mesmas rotas do app atual: login, 2FA, Google pelo navegador do sistema, amigos,
 pedidos, presença e salas dos amigos. A sessão é guardada com a DPAPI do Windows; a senha nunca é guardada, e o desafio do
-2FA e o ticket do Google não saem da thread da conta. A sessão do app atual não serve aqui, então cada app tem o seu login.
+2FA e o ticket do Google não saem da thread da conta. A sessão do app atual não serve aqui, então cada app tem o seu login, e o
+servidor guarda **uma sessão por conta no PC**: entrar no nativo derruba a mesma conta no app atual, e vice-versa.
+
+O painel também cria conta, com o código do e-mail, e recupera a senha. Na conta dá para mudar a frase, o nome do identificador e
+a senha. `tests/api_real.rs` passa por tudo isso numa RazzeAPI local com e-mail falso (`cadastro-teste.js`): nenhum e-mail sai.
 
 A sala só é anunciada aos amigos com o passe da sala, e a senha nunca vai para a RazzeAPI. Quando um painel abre, o vídeo e o
 player saem da frente, porque são outras janelas; a música continua tocando.
@@ -173,17 +381,18 @@ player saem da frente, porque são outras janelas; a música continua tocando.
 testes, `NEBULA_RAZZE_API` e `NEBULA_PASTA` apontam para fora da conta real. O login com Google não tem teste de ponta a
 ponta: só o PKCE e a volta pela porta local foram testados.
 
-Em 4 de 21 execuções, a janela de teste foi minimizada sozinha, sem ação do app naquele momento. Nas 10 execuções
-sem ninguém mexendo no PC, isso não aconteceu. A suspeita é um clique externo, mas a causa não foi provada.
+Em 4 de 21 execuções em Slint, a janela de teste foi minimizada sozinha, sem ação do app naquele momento. Nas 10 execuções
+sem ninguém mexendo no PC, isso não aconteceu. A suspeita era um clique externo, mas a causa não foi provada. No iced, pedir
+`window::set_level` com sempre na frente minimizou a janela em 3 de 3 testes, e uma foto saiu minimizada sem esse pedido. Os dois
+usam o winit, então vale investigar se a causa está nele.
 
 ## Decisões da Etapa 5
-- O player é uma janela filha do WebView2, pelo `wry`. Por ser outra janela, nada do Slint aparece em cima dele: a tela
+- O player é uma janela filha do WebView2, pelo `wry`. Por ser outra janela, nada da interface aparece em cima dele: a tela
   reserva o retângulo do player e deixa controles e avisos fora dele. Por isso o palco mostra uma coisa de cada vez.
 - O YouTube recusa tocar como página principal (erro 153). O player fica num iframe de uma página nossa em
   `https://nebula.localhost/`, e é controlado pelo protocolo de mensagens dele, como em `renderer/musica.js`.
 - O WebView2 é Chromium e vem com o Windows: o app nativo não fica livre do motor, só não o carrega no download. No Linux
   o caminho precisa ser outro.
-- Limites do protótipo: volume fixo, sem barra de progresso, sem painel da fila e só na Voz geral.
 
 ## Riscos
 - **Funcionalidades paradas:** cada recurso novo do Electron aumenta o que falta migrar. Definir um congelamento parcial
@@ -200,7 +409,7 @@ sem ninguém mexendo no PC, isso não aconteceu. A suspeita é um clique externo
 ## Critérios de aceitação da Fase 0
 - [ ] Os três pontos do protótipo funcionam numa sala real com pessoas no app atual.
 - [ ] Memória, CPU e tamanho do download foram medidos contra o app atual.
-- [ ] A licença do Slint foi confirmada.
+- [x] A interface não depende de licença restritiva: o Slint saiu e o `iced` é MIT.
 - [ ] A decisão de seguir ou parar foi registrada num ADR em `docs/adr/`.
 
 ## Testes

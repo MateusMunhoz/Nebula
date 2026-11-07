@@ -3,6 +3,10 @@
 use serde_json::{Value, json};
 
 pub const MAX_MEMBROS: usize = 50;
+const MAX_SUBSALAS: usize = 50;
+/// `FILA_MAX` de sala-protocolo.js
+const MAX_FILA: usize = 30;
+const MAX_ARQUIVO: u64 = crate::arquivos::MAX_ARQUIVO;
 pub const MAX_NOME: usize = 32;
 pub const MAX_TEXTO_CHAT: usize = 2000;
 /// O app guarda só o fim da conversa, como o servidor
@@ -16,8 +20,12 @@ pub struct Membro {
     pub id: String,
     pub nome: String,
     pub transmitindo: bool,
+    /// A transmissão vai com o som do PC. Quem não diz, como versões antigas, conta como com som
+    pub som_da_tela: bool,
     pub na_voz: bool,
     pub mudo: bool,
+    /// Onde a pessoa abriria a sala se virasse host, só em IPv4
+    pub enderecos: Vec<String>,
     /// Sessão e canal de voz: quem está no mesmo canal se conecta (nebula-media)
     pub sessao_voz: String,
     pub canal_voz: String,
@@ -31,6 +39,30 @@ pub struct LinhaChat {
     pub texto: String,
     /// Quando foi mandada, em milissegundos desde 1970
     pub quando: i64,
+    pub arquivo: Option<ArquivoChat>,
+}
+
+/// O arquivo anunciado numa mensagem. Ele mesmo só vem quando alguém pede
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArquivoChat {
+    pub id: String,
+    pub nome: String,
+    pub tamanho: u64,
+    pub mime: String,
+}
+
+/// Um canal de voz da sala, além da Voz geral. O nome é sempre `Subsala_` e o número
+#[derive(Clone, Debug, PartialEq)]
+pub struct Subsala {
+    pub id: String,
+    /// Quem está nela fala para a sala toda
+    pub lider: bool,
+}
+
+impl Subsala {
+    pub fn nome(&self) -> String {
+        format!("Subsala_{}", self.id)
+    }
 }
 
 /// Um servidor STUN ou TURN que a sala do modo Internet indicou
@@ -50,7 +82,21 @@ pub struct Musica {
     pub tocando: bool,
     pub pos: f64,
     pub at: f64,
-    pub na_fila: usize,
+    /// Em segundos. 0 enquanto nenhum player contou
+    pub duracao: f64,
+    /// O número de quem pôs
+    pub por: String,
+    pub fila: Vec<ItemDaFila>,
+}
+
+/// Uma música esperando a vez no canal
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemDaFila {
+    /// O número do item na sala: separa duas cópias da mesma música
+    pub id: u32,
+    pub video: String,
+    pub titulo: String,
+    pub por: String,
 }
 
 impl Musica {
@@ -71,6 +117,9 @@ pub struct Sala {
     pub recursos: Vec<String>,
     pub ice: Vec<IceServidor>,
     pub musicas: Vec<Musica>,
+    pub subsalas: Vec<Subsala>,
+    /// Amigos de quem está na sala podem entrar. Só no modo Internet
+    pub amigos_membros: Option<bool>,
     /// O passe da sala: com ele, os amigos entram sem a senha. Sem ele, a sala não aparece para os amigos
     pub passe_sala: Option<String>,
     /// Relógio do servidor menos o deste PC, em milissegundos
@@ -107,8 +156,63 @@ fn ler_sessao(v: &Value) -> String {
     if valida { sessao.to_owned() } else { String::new() }
 }
 
+/// A lista vem de outros PCs: só números curtos, como `setSubsalas` (renderer/subsalas.js)
+fn ler_subsalas(v: &Value) -> Vec<Subsala> {
+    let lista = v.as_array().map(Vec::as_slice).unwrap_or(&[]);
+    lista
+        .iter()
+        .take(MAX_SUBSALAS)
+        .filter_map(|s| {
+            let id = match &s["id"] {
+                Value::String(t) => t.clone(),
+                Value::Number(n) => n.to_string(),
+                _ => return None,
+            };
+            (!id.is_empty() && id.len() <= 6 && id.bytes().all(|b| b.is_ascii_digit())).then(|| Subsala { id, lider: s["modo"] == "lider" })
+        })
+        .collect()
+}
+
+/// Anuncia um arquivo no chat, com ou sem texto
+pub fn chat_com_arquivo(texto: &str, arquivo: &ArquivoChat) -> Value {
+    let mut msg = json!({ "type": "chat", "file": { "id": arquivo.id, "name": arquivo.nome, "size": arquivo.tamanho, "mime": arquivo.mime } });
+    if !texto.trim().is_empty() {
+        msg["text"] = json!(limpar(texto.trim(), MAX_TEXTO_CHAT, true));
+    }
+    msg
+}
+
+/// Só o host muda a senha. Quem já está continua na sala
+pub fn mudar_senha(nova: &str) -> Value {
+    json!({ "type": "senha", "password": nova })
+}
+
+/// Só o host liga ou desliga
+pub fn amigos_membros(ligado: bool) -> Value {
+    json!({ "type": "amigos-membros", "on": ligado })
+}
+
+pub fn subsala_criar() -> Value {
+    json!({ "type": "subsala-create" })
+}
+
+pub fn subsala_apagar(id: &str) -> Value {
+    json!({ "type": "subsala-delete", "id": id })
+}
+
+/// Leva alguém que está na voz para outro canal. Canal vazio é a Voz geral
+pub fn subsala_mover(id: &str, canal: &str) -> Value {
+    json!({ "type": "subsala-move", "id": id, "channel": canal })
+}
+
 fn ler_canal(v: &Value) -> String {
     limpar(v.as_str().unwrap_or(""), 64, false)
+}
+
+/// Como `cleanAddrs` (sala-protocolo.js): vem de outro PC, e o app tenta conectar nesses endereços
+fn ler_enderecos(v: &Value) -> Vec<String> {
+    let lista = v.as_array().map(Vec::as_slice).unwrap_or(&[]);
+    lista.iter().filter_map(Value::as_str).filter(|a| a.parse::<std::net::Ipv4Addr>().is_ok()).take(8).map(str::to_owned).collect()
 }
 
 fn ler_membro(v: &Value) -> Option<Membro> {
@@ -117,6 +221,8 @@ fn ler_membro(v: &Value) -> Option<Membro> {
         id: ler_id(&v["id"])?,
         nome: ler_nome(&v["name"]),
         transmitindo: v["sharing"].as_bool().unwrap_or(false),
+        som_da_tela: v["shareInfo"]["audio"].as_bool().unwrap_or(true),
+        enderecos: ler_enderecos(&v["addrs"]),
         na_voz: !sessao.is_empty(),
         mudo: v["muted"].as_bool().unwrap_or(false),
         canal_voz: if sessao.is_empty() { String::new() } else { ler_canal(&v["voiceChannel"]) },
@@ -124,8 +230,21 @@ fn ler_membro(v: &Value) -> Option<Membro> {
     })
 }
 
+fn ler_video(v: &Value) -> Option<&str> {
+    v.as_str().filter(|id| id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+}
+
+fn ler_item(v: &Value) -> Option<ItemDaFila> {
+    Some(ItemDaFila {
+        id: v["id"].as_u64().filter(|i| (1..=999_999_999).contains(i))? as u32,
+        video: ler_video(&v["videoId"])?.to_owned(),
+        titulo: limpar(v["title"].as_str().unwrap_or(""), 200, false),
+        por: ler_id(&v["by"]).unwrap_or_default(),
+    })
+}
+
 fn ler_musica(v: &Value) -> Option<Musica> {
-    let video = v["videoId"].as_str().filter(|id| id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))?;
+    let video = ler_video(&v["videoId"])?;
     Some(Musica {
         canal: ler_canal(&v["ch"]),
         video: video.to_owned(),
@@ -133,7 +252,9 @@ fn ler_musica(v: &Value) -> Option<Musica> {
         tocando: v["playing"].as_bool().unwrap_or(false),
         pos: v["pos"].as_f64().filter(|p| p.is_finite() && *p >= 0.0).unwrap_or(0.0),
         at: v["at"].as_f64().filter(|a| a.is_finite()).unwrap_or(0.0),
-        na_fila: v["fila"].as_array().map_or(0, Vec::len).min(100),
+        duracao: v["dur"].as_f64().filter(|d| d.is_finite() && (0.0..=86_400.0).contains(d)).unwrap_or(0.0),
+        por: ler_id(&v["by"]).unwrap_or_default(),
+        fila: v["fila"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(ler_item).take(MAX_FILA).collect(),
     })
 }
 
@@ -174,13 +295,23 @@ fn ler_ice(v: &Value) -> Option<IceServidor> {
     Some(IceServidor { urls, usuario: texto("username"), senha: texto("credential") })
 }
 
+/// Como `chatFile` (sala-protocolo.js): vem de outro PC, e o id ainda vira nome de arquivo aqui
+fn ler_arquivo(v: &Value) -> Option<ArquivoChat> {
+    let id = v["id"].as_str().filter(|i| (8..=64).contains(&i.len()) && i.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))?;
+    let tamanho = v["size"].as_u64().filter(|t| (1..=MAX_ARQUIVO).contains(t))?;
+    let limpo: String = v["name"].as_str().unwrap_or("").chars().map(|c| if "\\/:*?\"<>|".contains(c) || c.is_control() { '_' } else { c }).collect();
+    let nome: String = limpo.trim_start_matches(['.', ' ']).chars().take(120).collect();
+    let mime = v["mime"].as_str().filter(|m| m.len() <= 100 && m.split_once('/').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && m.bytes().filter(|c| *c == b'/').count() == 1 && m.bytes().all(|c| c.is_ascii_alphanumeric() || b"/.+-_".contains(&c)))).unwrap_or("");
+    Some(ArquivoChat { id: id.to_owned(), nome: if nome.is_empty() { "arquivo".to_owned() } else { nome }, tamanho, mime: mime.to_owned() })
+}
+
 fn ler_chat(v: &Value) -> Option<LinhaChat> {
     let texto = match v["text"].as_str() {
         Some(t) => limpar(t, MAX_TEXTO_CHAT, true),
-        None if v["file"].is_object() => "enviou um arquivo".to_owned(),
+        None if v["file"].is_object() => String::new(),
         None => return None,
     };
-    Some(LinhaChat { id: limpar(v["id"].as_str()?, 16, false), de: ler_id(&v["from"])?, nome: ler_nome(&v["name"]), texto, quando: v["ts"].as_i64().unwrap_or(0) })
+    Some(LinhaChat { id: limpar(v["id"].as_str()?, 16, false), de: ler_id(&v["from"])?, nome: ler_nome(&v["name"]), texto, arquivo: ler_arquivo(&v["file"]), quando: v["ts"].as_i64().unwrap_or(0) })
 }
 
 /// O pedido de entrada. Não manda `version`: nenhum app tenta baixar atualização do protótipo
@@ -197,6 +328,43 @@ pub fn hello(nome: &str, senha: &str, sala: Option<&str>, criar: bool, passe: Op
         msg["amigosMembros"] = json!(true);
     }
     msg.to_string()
+}
+
+/// O que eu estava fazendo quando a conexão caiu: a sala devolve o meu lugar como estava
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Volta {
+    pub eu: String,
+    pub sessao_voz: String,
+    pub canal_voz: String,
+    pub mudo: bool,
+    pub surdo: bool,
+    pub transmitindo: bool,
+    pub info_da_tela: Value,
+    /// A senha nova, quando o host mudou depois que entrei
+    pub senha: Option<String>,
+}
+
+/// O pedido de entrada de quem caiu: o mesmo número e o mesmo PC, e o resto volta como estava
+pub fn hello_de_volta(nome: &str, senha: &str, sala: Option<&str>, passe: Option<&str>, cliente: &str, volta: &Volta) -> String {
+    let base = hello(nome, senha, sala, false, passe, cliente);
+    let mut msg: Value = serde_json::from_str(&base).unwrap_or(Value::Null);
+    msg["resume"] = json!(volta.eu);
+    msg["voiceSession"] = json!(volta.sessao_voz);
+    msg["voiceChannel"] = json!(volta.canal_voz);
+    msg["muted"] = json!(volta.mudo);
+    msg["deafened"] = json!(volta.surdo);
+    msg["sharing"] = json!(volta.transmitindo);
+    if volta.transmitindo {
+        msg["shareInfo"] = volta.info_da_tela.clone();
+    }
+    msg.to_string()
+}
+
+/// Quem assume se o host sair: o mais antigo, sem contar o host. Vai pelo número, que todos veem igual (`successors` em renderer/sala.js)
+pub fn sucessores(sala: &Sala) -> Vec<&Membro> {
+    let mut fila: Vec<&Membro> = sala.membros.iter().filter(|m| sala.host.as_deref() != Some(m.id.as_str())).collect();
+    fila.sort_by_key(|m| m.id.parse::<u32>().unwrap_or(u32::MAX));
+    fila
 }
 
 /// Senha legível, como K7P-4MX-Q2R, igual a novaSenhaSala (renderer/chamada.js): 9 caracteres sorteados
@@ -272,7 +440,7 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
         "error" => Some(Err(limpar(v["message"].as_str().unwrap_or("A sala recusou a entrada."), 200, false))),
         "welcome" => {
             let eu = ler_id(&v["id"])?;
-            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new() }];
+            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new() }];
             let outros = v["members"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             membros.extend(outros.iter().filter_map(ler_membro).filter(|m| m.id != eu).take(MAX_MEMBROS - 1));
             let conversa = v["chat"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -286,6 +454,8 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
                 recursos: v["features"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(Value::as_str).take(64).map(str::to_owned).collect(),
                 ice: v["iceServers"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(ler_ice).take(MAX_ICE).collect(),
                 musicas: ler_musicas(&v["musicas"]),
+                subsalas: ler_subsalas(&v["subsalas"]),
+                amigos_membros: v["amigosMembros"].as_bool(),
                 passe_sala: ler_passe(&v["passeSala"]),
                 diferenca_do_relogio: diferenca(&v["now"]),
             }))
@@ -331,7 +501,13 @@ impl Sala {
             }
             "share-state" => {
                 let transmitindo = v["sharing"].as_bool().unwrap_or(false);
-                self.membro(v).map(|m| m.transmitindo = transmitindo).is_some()
+                let som = v["info"]["audio"].as_bool().unwrap_or(true);
+                self.membro(v)
+                    .map(|m| {
+                        m.transmitindo = transmitindo;
+                        m.som_da_tela = som;
+                    })
+                    .is_some()
             }
             "voice-state" => {
                 let sessao = ler_sessao(&v["session"]);
@@ -346,8 +522,13 @@ impl Sala {
                     })
                     .is_some()
             }
+            "subsalas" => {
+                self.subsalas = ler_subsalas(&v["list"]);
+                true
+            }
             "passe-sala" => {
                 self.passe_sala = ler_passe(&v["passe"]);
+                self.amigos_membros = v["amigosMembros"].as_bool().or(self.amigos_membros);
                 true
             }
             "musicas" => {
@@ -393,6 +574,51 @@ mod testes {
         assert_eq!(s.membros.iter().map(|m| m.nome.as_str()).collect::<Vec<_>>(), ["Eu", "Ana"]);
         assert!(s.membros[1].na_voz && s.membros[1].mudo);
         assert!(s.tem_recurso("ping"));
+    }
+
+    #[test]
+    fn subsalas_chegam_e_o_que_nao_e_numero_fica_de_fora() {
+        let mut s = sala();
+        assert!(s.aplicar(&json!({ "type": "subsalas", "list": [{ "id": 1 }, { "id": "2", "modo": "lider" }, { "id": "../x" }, { "id": "1234567" }, {}] })));
+        assert_eq!(s.subsalas.len(), 2);
+        assert_eq!(s.subsalas[0].nome(), "Subsala_1");
+        assert!(!s.subsalas[0].lider && s.subsalas[1].lider);
+        assert!(s.aplicar(&json!({ "type": "subsalas", "list": "lixo" })));
+        assert!(s.subsalas.is_empty());
+    }
+
+    #[test]
+    fn arquivo_do_chat_e_conferido() {
+        let bom = ler_arquivo(&json!({ "id": "abcd-1234", "name": "../..\\a:b.txt", "size": 10, "mime": "image/png" })).unwrap();
+        assert_eq!((bom.nome.as_str(), bom.mime.as_str()), ("_.._a_b.txt".trim_start_matches('.'), "image/png"));
+        assert!(ler_arquivo(&json!({ "id": "../../x/y", "size": 10 })).is_none(), "id que sai da pasta");
+        assert!(ler_arquivo(&json!({ "id": "abcd1234", "size": 0 })).is_none());
+        assert!(ler_arquivo(&json!({ "id": "abcd1234", "size": MAX_ARQUIVO + 1 })).is_none());
+        assert_eq!(ler_arquivo(&json!({ "id": "abcd1234", "size": 1, "mime": "a b/c" })).unwrap().mime, "");
+        assert_eq!(ler_arquivo(&json!({ "id": "abcd1234", "size": 1, "name": "..." })).unwrap().nome, "arquivo");
+    }
+
+    #[test]
+    fn enderecos_de_outro_pc_sao_conferidos() {
+        let lista = ler_enderecos(&json!(["26.1.2.3", "evil.com", "1.2.3", 5, "127.0.0.1:80", "10.0.0.1"]));
+        assert_eq!(lista, ["26.1.2.3", "10.0.0.1"]);
+    }
+
+    #[test]
+    fn a_volta_leva_o_que_eu_estava_fazendo() {
+        let volta = Volta { eu: "7".into(), sessao_voz: "abc".into(), canal_voz: "2".into(), mudo: true, surdo: false, transmitindo: true, info_da_tela: json!({ "audio": false }), senha: None };
+        let v: Value = serde_json::from_str(&hello_de_volta("Eu", "s", Some("ABC"), None, "c", &volta)).unwrap();
+        assert_eq!((v["resume"].as_str(), v["room"].as_str(), v["voiceSession"].as_str(), v["voiceChannel"].as_str()), (Some("7"), Some("ABC"), Some("abc"), Some("2")));
+        assert_eq!((v["muted"].as_bool(), v["sharing"].as_bool(), v["shareInfo"]["audio"].as_bool()), (Some(true), Some(true), Some(false)));
+        assert!(v.get("create").is_none(), "voltar nunca cria outra sala");
+    }
+
+    #[test]
+    fn a_fila_de_quem_assume_vai_pelo_numero_e_nao_conta_o_host() {
+        let mut s = sala();
+        s.aplicar(&json!({ "type": "member-joined", "id": "10", "name": "Dez" }));
+        s.aplicar(&json!({ "type": "member-joined", "id": "9", "name": "Nove" }));
+        assert_eq!(sucessores(&s).iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["2", "9", "10"]);
     }
 
     #[test]
@@ -471,10 +697,11 @@ mod testes {
         let mut s = sala();
         let agora = s.agora();
         assert!(s.aplicar(&json!({ "type": "musicas", "now": agora, "list": [
-            { "ch": "", "videoId": "M7lc1UVf-VE", "title": "t", "playing": true, "pos": 10.0, "at": agora - 5000.0, "fila": [{}, {}] },
+            { "ch": "", "videoId": "M7lc1UVf-VE", "title": "t", "playing": true, "pos": 10.0, "at": agora - 5000.0, "fila": [{ "id": 1, "videoId": "bbbbbbbbbbb", "title": "Outra", "by": "1" }, { "id": 2, "videoId": "ccccccccccc", "by": "2" }, { "id": 0, "videoId": "ddddddddddd" }, { "id": 3, "videoId": "../../x" }] },
             { "ch": "x", "videoId": "../../etc/pa", "title": "ruim" }] })));
         assert_eq!(s.musicas.len(), 1);
-        assert_eq!(s.musicas[0].na_fila, 2);
+        assert_eq!(s.musicas[0].fila.len(), 2, "item sem número ou com vídeo inválido fica de fora");
+        assert_eq!((s.musicas[0].fila[0].titulo.as_str(), s.musicas[0].fila[0].por.as_str()), ("Outra", "1"));
         assert!((s.musicas[0].posicao(agora) - 15.0).abs() < 0.01);
         let mut pausada = s.musicas[0].clone();
         pausada.tocando = false;

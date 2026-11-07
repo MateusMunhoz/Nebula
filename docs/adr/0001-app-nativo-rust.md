@@ -19,7 +19,8 @@ Seguir com o app nativo, por decisão do dono do projeto.
   numa janela própria, isso foi alcançado no teste: 13 a 14%, na faixa do app atual. Falta confirmar com uma transmissão de
   tela real.
 - Ainda faltam confirmar ao vivo a transmissão de tela real, a voz numa call e a música com som.
-- A licença do Slint precisa ser confirmada antes da Fase 1.
+- A licença do Slint deixou de ser um problema: a interface passou para o `iced`, de licença MIT, porque o projeto vai ser
+  proprietário. Custou cerca de 100 MB a mais de memória, e o app segue abaixo do atual (detalhes na spec).
 - O app atual segue como o app de todos até a Fase 5. Cada recurso novo nele aumenta o que falta migrar.
 - Cada pessoa precisará instalar um `.exe` novo uma vez, e o sistema de atualização terá que ser refeito.
 - No Linux, a música precisa de outro caminho, porque não existe WebView2.

@@ -1,12 +1,12 @@
-// Roda na janela invisível de transmissor.cjs. Um quadro 1080p vermelho, com uma barra branca que anda para ter movimento.
-function transmitir(porta) {
+// Roda na janela invisível de transmissor.cjs. Um quadro 1080p colorido, com uma barra branca que anda para ter movimento, e um tom.
+function transmitir(porta, nome = 'Transmissor', cor = '#e01010', cliente = 'b'.repeat(32)) {
   const tela = document.createElement('canvas');
   tela.width = 1920;
   tela.height = 1080;
   const g = tela.getContext('2d');
   let x = 0;
   setInterval(() => {
-    g.fillStyle = '#e01010';
+    g.fillStyle = cor;
     g.fillRect(0, 0, 1920, 1080);
     g.fillStyle = '#ffffff';
     g.fillRect(x, 0, 40, 100);
@@ -14,6 +14,12 @@ function transmitir(porta) {
   }, 16);
   const stream = tela.captureStream(60);
   stream.getVideoTracks()[0].contentHint = 'motion'; // como renderer/transmitir.js
+  const som = new AudioContext();
+  const tom = som.createOscillator();
+  const destino = som.createMediaStreamDestination();
+  tom.connect(destino);
+  tom.start();
+  stream.addTrack(destino.stream.getAudioTracks()[0]);
 
   const ws = new WebSocket(`ws://127.0.0.1:${porta}`);
   const mandar = (m) => ws.send(JSON.stringify(m));
@@ -60,7 +66,7 @@ function transmitir(porta) {
     }
   }
 
-  ws.onopen = () => mandar({ type: 'hello', name: 'Transmissor', client: 'b'.repeat(32) });
+  ws.onopen = () => mandar({ type: 'hello', name: nome, client: cliente });
   ws.onmessage = async (e) => {
     const m = JSON.parse(e.data);
     if (m.type === 'welcome') {

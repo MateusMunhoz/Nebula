@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use nebula_core::{Comando, Conexao, Config, Evento, Sala, conectar};
-use nebula_media::{EventoMidia, FonteVoz, Midia, PessoaVoz};
+use nebula_media::{AjustesDeVoz, EventoMidia, FonteVoz, Midia, PessoaVoz, Ruido};
 
 struct Janela(Child);
 
@@ -24,7 +24,7 @@ fn pessoas(sala: &Sala) -> Vec<PessoaVoz> {
     sala.membros.iter().map(|m| PessoaVoz { id: m.id.clone(), sessao: m.sessao_voz.clone(), canal: m.canal_voz.clone() }).collect()
 }
 
-fn conversar(quando: &str) {
+fn conversar(quando: &str, fonte: FonteVoz) {
     let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let porta = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut processo = Command::new(raiz.join("node_modules/electron/dist/electron.exe"))
@@ -83,11 +83,15 @@ fn conversar(quando: &str) {
             let _ = envia_sala.send(s);
         }
         Evento::Terminou(motivo) => println!("terminou: {motivo}"),
-        Evento::Aviso(_) => {}
+        _ => {}
     }));
 
     let sala = salas.recv_timeout(Duration::from_secs(10)).expect("não entrou na sala");
-    midia.entrar_na_voz(FonteVoz::Tom, "", sala.ice.clone());
+    if fonte == FonteVoz::Microfone {
+        // A porta fica sempre aberta, para o ruído da sala bastar, e o volume em zero, para o tom do Chromium não tocar no PC
+        midia.ajustes_de_voz(AjustesDeVoz { ruido: Ruido::Desligado, eco: false, sensibilidade_automatica: false, limite_db: -100.0, volume_das_vozes: 0.0, ..AjustesDeVoz::default() });
+    }
+    midia.entrar_na_voz(fonte, "", sala.ice.clone());
 
     // Do Rust para o Chromium: o voice.js mede o som que chega
     esperar_linha(&linhas, "ouviu");
@@ -114,11 +118,19 @@ fn conversar(quando: &str) {
 /// O Chromium entra primeiro: ele tem o menor número e faz a oferta
 #[test]
 fn conversa_quando_o_chromium_faz_a_oferta() {
-    conversar("antes");
+    conversar("antes", FonteVoz::Tom);
 }
 
 /// O Rust entra primeiro: ele tem o menor número e faz a oferta
 #[test]
 fn conversa_quando_o_rust_faz_a_oferta() {
-    conversar("depois");
+    conversar("depois", FonteVoz::Tom);
+}
+
+/// O caminho inteiro do som, com o microfone e o alto-falante de verdade. Abre o microfone do PC por alguns segundos, sem gravar:
+/// `cargo test -p nebula-media --test voz_real -- --ignored`
+#[test]
+#[ignore = "abre o microfone e o alto-falante do PC"]
+fn o_microfone_de_verdade_chega_no_chromium() {
+    conversar("antes", FonteVoz::Microfone);
 }

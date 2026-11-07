@@ -110,6 +110,24 @@ impl Api {
         })
     }
 
+    /// PUT e PATCH, que só a chave das mensagens e o perfil usam
+    fn enviar(&self, metodo: &str, caminho: &str, corpo: &Value) -> Result<Value, ErroApi> {
+        let endereco = format!("{}{caminho}", self.base);
+        let mut pedido = if metodo == "PUT" { self.agente.put(endereco) } else { self.agente.patch(endereco) }.header("Accept", "application/json").header("Content-Type", "application/json");
+        if self.tem_token() {
+            pedido = pedido.header("Authorization", self.autorizacao());
+        }
+        Self::ler(pedido.send(corpo.to_string()))
+    }
+
+    pub fn put(&self, caminho: &str, corpo: &Value) -> Result<Value, ErroApi> {
+        self.enviar("PUT", caminho, corpo)
+    }
+
+    pub fn patch(&self, caminho: &str, corpo: &Value) -> Result<Value, ErroApi> {
+        self.enviar("PATCH", caminho, corpo)
+    }
+
     pub fn delete(&self, caminho: &str) -> Result<Value, ErroApi> {
         let mut pedido = self.agente.delete(format!("{}{caminho}", self.base)).header("Accept", "application/json");
         if self.tem_token() {

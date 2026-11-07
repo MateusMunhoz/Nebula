@@ -1,6 +1,5 @@
 //! A voz da sala, com a mesma troca de mensagens de `voice.js`: quem está no mesmo canal se conecta, e o menor número faz
-//! a oferta. O microfone e o alto-falante ficam com o próprio libwebrtc (Platform ADM), com o cancelamento de eco, a
-//! supressão de ruído e o ganho automático do WebRTC ligados, como no `getUserMedia` do app atual.
+//! a oferta. O microfone e o alto-falante ficam com `som.rs`, que trata o som antes de ele chegar aqui.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use libwebrtc::audio_frame::AudioFrame;
+use libwebrtc::stats::RtcStats;
+use libwebrtc::stats::{IceCandidatePairState, IceCandidateType};
 use libwebrtc::audio_source::AudioSourceOptions;
 use libwebrtc::audio_source::native::NativeAudioSource;
 use libwebrtc::audio_stream::native::NativeAudioStream;
@@ -16,7 +17,7 @@ use libwebrtc::audio_track::RtcAudioTrack;
 use libwebrtc::ice_candidate::IceCandidate;
 use libwebrtc::media_stream_track::MediaStreamTrack;
 use libwebrtc::peer_connection::{AnswerOptions, OfferOptions, PeerConnection, PeerConnectionState};
-use libwebrtc::peer_connection_factory::PeerConnectionFactory;
+use libwebrtc::peer_connection_factory::{IceTransportsType, PeerConnectionFactory};
 use libwebrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
 use libwebrtc::session_description::SdpType;
 use nebula_core::IceServidor;
@@ -25,12 +26,12 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
+use crate::som::{Som, TAXA, Toque};
 use crate::{Avisar, EventoMidia, MAX_PENDENTES, Pedido, configuracao, ler_candidato, ler_sdp};
 
 /// Nem conectou nesse tempo (a oferta pode ter se perdido com a sala reconectando): tenta de novo
 const SEM_CONECTAR: Duration = Duration::from_secs(20);
 const DESCONECTADO: Duration = Duration::from_secs(5);
-const TAXA: u32 = 48_000;
 const AVISOS_DE_NIVEL: Duration = Duration::from_millis(200);
 
 /// De onde vem o som que vai para a sala
@@ -39,6 +40,8 @@ pub enum FonteVoz {
     Microfone,
     /// Um tom de 440 Hz, sem abrir microfone nem alto-falante: para os testes automáticos
     Tom,
+    /// Devolve o que ouviu: o robô da aba Testes, para a pessoa ouvir a própria voz pelo caminho de verdade
+    Eco,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +92,11 @@ pub(crate) struct Voz {
     sessao: Option<Sessao>,
     conexoes: HashMap<String, Conexao>,
     surdo: Arc<AtomicBool>,
+    som: Arc<Som>,
+    /// Para onde vai o que o robô de eco ouviu
+    eco: Option<NativeAudioSource>,
+    /// Só pelo TURN, para a aba Testes conferir esse caminho
+    so_turn: bool,
 }
 
 fn ficha() -> String {
@@ -103,8 +111,8 @@ fn numero(id: &str) -> u32 {
 }
 
 impl Voz {
-    pub(crate) fn new(fabrica: PeerConnectionFactory, avisar: Avisar, interno: mpsc::UnboundedSender<Pedido>) -> Voz {
-        Voz { fabrica, avisar, interno, eu: String::new(), pessoas: Vec::new(), sessao: None, conexoes: HashMap::new(), surdo: Arc::default() }
+    pub(crate) fn new(fabrica: PeerConnectionFactory, avisar: Avisar, interno: mpsc::UnboundedSender<Pedido>, som: Arc<Som>) -> Voz {
+        Voz { fabrica, avisar, interno, eu: String::new(), pessoas: Vec::new(), sessao: None, conexoes: HashMap::new(), surdo: Arc::default(), eco: None, so_turn: false, som }
     }
 
     fn anunciar(&self) {
@@ -118,16 +126,14 @@ impl Voz {
     fn criar_faixa(&self, fonte: FonteVoz) -> Result<(RtcAudioTrack, Option<AbortHandle>), String> {
         match fonte {
             FonteVoz::Microfone => {
-                if !self.fabrica.acquire_platform_adm() {
-                    return Err("Não foi possível abrir o microfone e o alto-falante.".to_owned());
-                }
-                if self.fabrica.recording_devices() <= 0 {
-                    self.fabrica.release_platform_adm();
-                    return Err("Nenhum microfone encontrado.".to_owned());
-                }
-                self.fabrica.set_adm_recording_enabled(true);
-                self.fabrica.set_adm_playout_enabled(true);
-                Ok((self.fabrica.create_device_audio_track("voz"), None))
+                // Os filtros ficam em som.rs: a fonte só leva o que já foi tratado
+                let opcoes = AudioSourceOptions { echo_cancellation: false, noise_suppression: false, auto_gain_control: false };
+                let fonte = NativeAudioSource::new(opcoes, TAXA, 1, 50);
+                let faixa = self.fabrica.create_audio_track("voz", fonte.clone());
+                self.som.abrir(Some(fonte))?;
+                self.som.mudo(false);
+                self.som.tocar(Toque::Entrou);
+                Ok((faixa, None))
             }
             FonteVoz::Tom => {
                 let fonte = NativeAudioSource::new(AudioSourceOptions::default(), TAXA, 1, 100);
@@ -147,12 +153,36 @@ impl Voz {
                 });
                 Ok((faixa, Some(tarefa.abort_handle())))
             }
+            FonteVoz::Eco => Ok((self.fabrica.create_audio_track("voz", self.eco.clone().ok_or("O eco não abriu.")?), None)),
+        }
+    }
+
+    pub(crate) fn so_turn(&mut self, ligado: bool) {
+        self.so_turn = ligado;
+    }
+
+    /// Por onde a voz está passando e o tempo de ida e volta, com cada pessoa
+    pub(crate) async fn medir_rede(&self) {
+        for (id, conexao) in &self.conexoes {
+            let Ok(estatisticas) = conexao.pc.get_stats().await else { continue };
+            let par = estatisticas.iter().find_map(|e| match e {
+                RtcStats::CandidatePair(p) if p.candidate_pair.nominated && p.candidate_pair.state == Some(IceCandidatePairState::Succeeded) => Some(p),
+                _ => None,
+            });
+            let Some(par) = par else { continue };
+            let local = |id: &str| estatisticas.iter().find_map(|e| if let RtcStats::LocalCandidate(c) = e { (c.rtc.id == id).then_some(c.local_candidate.candidate_type) } else { None }).flatten();
+            let remoto = |id: &str| estatisticas.iter().find_map(|e| if let RtcStats::RemoteCandidate(c) = e { (c.rtc.id == id).then_some(c.remote_candidate.candidate_type) } else { None }).flatten();
+            let turn = local(&par.candidate_pair.local_candidate_id) == Some(IceCandidateType::Relay) || remoto(&par.candidate_pair.remote_candidate_id) == Some(IceCandidateType::Relay);
+            (self.avisar)(EventoMidia::RedeDaVoz { de: id.clone(), turn, atraso_ms: par.candidate_pair.current_round_trip_time * 1000.0 });
         }
     }
 
     pub(crate) fn entrar(&mut self, fonte: FonteVoz, canal: String, ice: Vec<IceServidor>) {
         if self.sessao.is_some() {
             return;
+        }
+        if fonte == FonteVoz::Eco {
+            self.eco = Some(NativeAudioSource::new(AudioSourceOptions::default(), TAXA, 1, 200));
         }
         match self.criar_faixa(fonte) {
             Ok((faixa, tom)) => {
@@ -165,6 +195,7 @@ impl Voz {
 
     pub(crate) fn sair(&mut self) {
         let Some(sessao) = self.sessao.take() else { return };
+        self.eco = None;
         for (_, conexao) in self.conexoes.drain() {
             conexao.fechar();
         }
@@ -172,21 +203,53 @@ impl Voz {
             tom.abort();
         }
         if sessao.fonte == FonteVoz::Microfone {
-            self.fabrica.release_platform_adm();
+            self.som.tocar(Toque::Saiu);
+            self.som.fechar();
         }
         self.anunciar();
+    }
+
+    /// Como `moveTo` (voice.js): as conexões são com quem está no canal, então todas fecham. As novas começam quando a sala
+    /// confirmar a mudança
+    pub(crate) fn trocar_canal(&mut self, canal: String) {
+        let Some(sessao) = &mut self.sessao else { return };
+        if sessao.canal == canal {
+            return;
+        }
+        sessao.canal = canal;
+        sessao.confirmada = false;
+        let microfone = sessao.fonte == FonteVoz::Microfone;
+        self.fechar_conexoes();
+        if microfone {
+            self.som.tocar(Toque::Entrou);
+        }
+        self.anunciar();
+    }
+
+    fn fechar_conexoes(&mut self) {
+        for (id, conexao) in self.conexoes.drain() {
+            conexao.fechar();
+            self.som.remover(&id);
+        }
     }
 
     pub(crate) fn mudo(&mut self, mudo: bool) {
         if let Some(s) = &mut self.sessao {
             s.mudo = mudo;
             s.faixa.set_enabled(!mudo);
+            if s.fonte == FonteVoz::Microfone {
+                self.som.mudo(mudo);
+                self.som.tocar(if mudo { Toque::Mutou } else { Toque::Desmutou });
+            }
             self.anunciar();
         }
     }
 
     pub(crate) fn surdo(&mut self, surdo: bool) {
         self.surdo.store(surdo, Ordering::Relaxed);
+        if self.sessao.as_ref().is_some_and(|s| s.fonte == FonteVoz::Microfone) {
+            self.som.tocar(if surdo { Toque::FoneDesligou } else { Toque::FoneLigou });
+        }
         for conexao in self.conexoes.values() {
             for faixa in conexao.faixas.lock().unwrap().iter() {
                 faixa.set_enabled(!surdo);
@@ -196,13 +259,32 @@ impl Voz {
     }
 
     pub(crate) async fn pessoas(&mut self, eu: String, pessoas: Vec<PessoaVoz>) {
+        // Os toques de quem entra e sai do meu canal só tocam comigo na voz
+        if let Some(s) = self.sessao.as_ref().filter(|s| s.fonte == FonteVoz::Microfone && s.confirmada) {
+            let no_canal = |lista: &[PessoaVoz]| -> Vec<String> { lista.iter().filter(|p| p.id != eu && !p.sessao.is_empty() && p.canal == s.canal).map(|p| p.id.clone()).collect() };
+            let (antes, depois) = (no_canal(&self.pessoas), no_canal(&pessoas));
+            if depois.iter().any(|id| !antes.contains(id)) {
+                self.som.tocar(Toque::Entrou);
+            } else if antes.iter().any(|id| !depois.contains(id)) {
+                self.som.tocar(Toque::Saiu);
+            }
+        }
         self.eu = eu;
         self.pessoas = pessoas;
         let Some(sessao) = &mut self.sessao else { return };
-        let (minha, canal) = (sessao.id.clone(), sessao.canal.clone());
-        if self.pessoas.iter().any(|p| p.id == self.eu && p.sessao == minha) {
-            sessao.confirmada = true;
+        let minha = sessao.id.clone();
+        if let Some(eu) = self.pessoas.iter().find(|p| p.id == self.eu && p.sessao == minha) {
+            if !sessao.confirmada {
+                sessao.confirmada = eu.canal == sessao.canal;
+            } else if eu.canal != sessao.canal {
+                // O servidor mudou o meu canal: a subsala foi apagada, ou alguém me arrastou. Segue o que ele diz
+                sessao.canal.clone_from(&eu.canal);
+                if sessao.fonte == FonteVoz::Microfone {
+                    self.som.tocar(Toque::Entrou);
+                }
+            }
         }
+        let canal = sessao.canal.clone();
         // Saiu da voz, mudou de canal ou entrou de novo: a conexão com essa pessoa acabou
         let velhas: Vec<String> = self
             .conexoes
@@ -214,6 +296,7 @@ impl Voz {
             if let Some(c) = self.conexoes.remove(&id) {
                 c.fechar();
             }
+            self.som.remover(&id);
         }
         self.sincronizar().await;
     }
@@ -259,7 +342,11 @@ impl Voz {
 
     fn conectar(&mut self, id: &str, sessao_dele: &str, chamada: &str) -> Result<(), String> {
         let sessao = self.sessao.as_ref().ok_or("fora da voz")?;
-        let pc = self.fabrica.create_peer_connection(configuracao(sessao.ice.clone())).map_err(|e| e.to_string())?;
+        let mut config = configuracao(sessao.ice.clone());
+        if self.so_turn {
+            config.ice_transport_type = IceTransportsType::Relay;
+        }
+        let pc = self.fabrica.create_peer_connection(config).map_err(|e| e.to_string())?;
         pc.add_track(MediaStreamTrack::Audio(sessao.faixa.clone()), &["voz"]).map_err(|e| e.to_string())?;
         let tarefas: Arc<Mutex<Vec<AbortHandle>>> = Arc::default();
         let faixas: Arc<Mutex<Vec<RtcAudioTrack>>> = Arc::default();
@@ -288,16 +375,24 @@ impl Voz {
         })));
 
         let (av, de, lista, sons, surdo, rt) = (self.avisar.clone(), id.to_owned(), tarefas.clone(), faixas.clone(), self.surdo.clone(), Handle::current());
+        let som = (sessao.fonte == FonteVoz::Microfone).then(|| self.som.clone());
+        let eco = self.eco.clone();
         pc.on_track(Some(Box::new(move |evento| {
             let MediaStreamTrack::Audio(faixa) = evento.track else { return };
             faixa.set_enabled(!surdo.load(Ordering::Relaxed));
             sons.lock().unwrap().push(faixa.clone());
-            let (av, de) = (av.clone(), de.clone());
+            let (av, de, som, eco) = (av.clone(), de.clone(), som.clone(), eco.clone());
             let tarefa = rt.spawn(async move {
                 let mut quadros = NativeAudioStream::new(faixa, TAXA as i32, 1);
                 let mut ultimo = Instant::now();
                 let mut pico = 0f32;
                 while let Some(quadro) = quadros.next().await {
+                    if let Some(som) = &som {
+                        som.empurrar(&de, &quadro.data);
+                    }
+                    if let Some(eco) = &eco {
+                        let _ = eco.capture_frame(&quadro).await;
+                    }
                     let soma: f64 = quadro.data.iter().map(|a| f64::from(*a) * f64::from(*a)).sum();
                     let nivel = ((soma / quadro.data.len().max(1) as f64).sqrt() / 32768.0) as f32;
                     pico = pico.max(nivel);

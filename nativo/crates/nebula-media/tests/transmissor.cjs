@@ -11,6 +11,7 @@ const porta = Number(process.argv[process.argv.length - 1]);
 
 app.setPath('userData', path.join(raiz, '.test-profile', 'nativo'));
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 setTimeout(() => app.exit(1), 90000);
 
 app.whenReady().then(async () => {
@@ -20,5 +21,7 @@ app.whenReady().then(async () => {
   janela.webContents.on('console-message', (_e, _nivel, texto) => console.log(texto));
   await janela.loadURL('about:blank');
   const pagina = fs.readFileSync(path.join(__dirname, 'transmissor-pagina.js'), 'utf8');
-  await janela.webContents.executeJavaScript(`${pagina}\ntransmitir(${porta});`);
+  // TRANSMISSORES=2: outra pessoa na mesma sala, com outra cor
+  const segundo = process.env.TRANSMISSORES === '2' ? `transmitir(${porta}, 'Segundo', '#10c040', '${'d'.repeat(32)}');` : '';
+  await janela.webContents.executeJavaScript(`${pagina}\ntransmitir(${porta});\n${segundo}`);
 });

@@ -1,0 +1,2887 @@
+//! O estado do app e o que muda ele. As threads da sala, da mídia e da conta mandam mensagens para cá, e a tela só desenha
+//! o estado (telas.rs). Os testes dirigem o app pelo `roteiro`, com as mesmas mensagens que os botões mandam.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use chrono::{Local, TimeZone};
+use iced::widget::{image, qr_code, svg, text_editor};
+use iced::{Color, Size, Subscription, Task, Theme, window};
+use nebula_conta::mensagens::{self, Convite, MensagemDireta};
+use nebula_conta::{API_PADRAO, Conta, EstadoDaConta, EventoConta, MinhaSala};
+
+use crate::youtube::{Escolhedor, EventoYoutube, VideoChecado, checar_video, video_da_url};
+use crate::testes::{self as bateria, Contexto, EventoTeste, Execucao, Resposta, Situacao as EstadoDoTeste, TESTES, Teste};
+use nebula_core::arquivos::{Arquivos, EventoArquivo, Saida};
+use nebula_core::chat::{Trecho, me_chamou, trechos};
+use nebula_core::{ArquivoChat, Comando, Conexao, Config, Evento, Musica, Sala, Subsala, conectar, protocolo};
+use nebula_media::{EventoMidia, FonteTela, FonteVoz, Midia, PessoaVoz, QUALIDADES, Ruido, dispositivos_de_voz, fontes_de_tela, miniatura_da_fonte, nome_da_tecla, tecla_apertada_agora};
+use serde_json::json;
+use tokio::sync::mpsc;
+
+use crate::player::{Player, Situacao, id_do_link};
+use crate::preferencias::{Preferencias, pasta_do_app};
+use crate::superficie::Superficie;
+use crate::tema::{CORPO, cor_da_pessoa};
+
+/// Segundos de diferença para o ponto da sala antes de corrigir, como em renderer/musica.js
+const DESVIO_DA_MUSICA: f64 = 1.5;
+/// O protótipo só tem a Voz geral
+const CANAL: &str = "";
+/// Vídeo que não toca: quem está ouvindo pula para a próxima da fila depois desse tempo
+const ESPERA_DO_ERRO: Duration = Duration::from_secs(3);
+/// Sem resposta do player nesse tempo, a página é carregada de novo (o WebView2 pode perder o primeiro pedido)
+const SEM_RESPOSTA_DO_PLAYER: Duration = Duration::from_secs(8);
+const TENTATIVAS_DO_PLAYER: u32 = 3;
+/// Abaixo disso é silêncio ou ruído de fundo
+const NIVEL_DE_FALA: f32 = 0.02;
+/// Até quando uma chamada que chegou ainda toca, como `CHAMADA_AVISO_MS`
+const CHAMADA_TOCA_MS: i64 = 2 * 60 * 1000;
+/// Onde o player fica enquanto a música está minimizada ou com um painel na frente
+const FORA_DA_TELA: (i64, i64, i64, i64) = (-4000, -4000, 320, 180);
+const AVISO_MS: u64 = 4000;
+pub const PADRAO_DO_WINDOWS: &str = "Padrão do Windows";
+const VK_ESC: i32 = 0x1B;
+/// Mensagens seguidas da mesma pessoa, em até 5 minutos, ficam juntas
+const AGRUPAR_MS: i64 = 5 * 60 * 1000;
+/// Até esse tamanho, as imagens do chat baixam sozinhas
+const IMAGEM_AUTOMATICA: u64 = 8 * 1024 * 1024;
+const LADO_MAXIMO_DA_IMAGEM: u32 = 16_384;
+const MEMORIA_DA_IMAGEM: u64 = 512 * 1024 * 1024;
+const LADO_NA_TELA: u32 = 1600;
+/// Depois disso, a subsala nova que aparecer não é mais a que eu pedi
+const ESPERA_DA_SUBSALA: Duration = Duration::from_secs(5);
+/// A coluna das telas pequenas
+const COLUNA_DE_VIDEOS: f32 = 240.0;
+const ALTURA_PEQUENA: f32 = 135.0;
+const FAIXA_PEQUENA: f32 = 40.0;
+pub const FAIXA_DE_PAUSA: f32 = 40.0;
+pub const TITULO: &str = "Nebula (protótipo nativo)";
+/// `QUALIDADES` em 1080p30, a opção inicial do app atual
+const QUALIDADE_INICIAL: usize = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tela {
+    Inicio,
+    Entrar,
+    Conectando,
+    Sala,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Etapa {
+    Login,
+    Codigo,
+    Nome,
+    Criar,
+    Confirmar,
+    Esqueci,
+    Redefinir,
+}
+
+#[derive(Clone, Debug)]
+pub struct Pessoa {
+    pub id: String,
+    pub nome: String,
+    pub detalhe: String,
+    pub eu: bool,
+    pub host: bool,
+    pub transmitindo: bool,
+    pub na_voz: bool,
+    pub mudo: bool,
+    pub falando: bool,
+    pub som_da_tela: bool,
+    /// O canal de voz. Vazio é a Voz geral
+    pub canal: String,
+}
+
+/// Uma tela que estou assistindo
+#[derive(Clone, Debug)]
+pub struct Video {
+    pub id: String,
+    pub nome: String,
+    pub estado: String,
+    pub tem_quadro: bool,
+    pub tem_som: bool,
+    /// Quantas pessoas assistem, comigo incluído
+    pub vendo: u32,
+}
+
+/// Onde cada vídeo fica na janela, em pixels lógicos
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lugar {
+    pub id: String,
+    pub x: f32,
+    pub y: f32,
+    pub largura: f32,
+    pub altura: f32,
+    pub grande: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Linha {
+    pub hora: String,
+    pub nome: String,
+    pub de: String,
+    pub trechos: Vec<Trecho>,
+    pub cor: Color,
+    /// Mensagem seguida da mesma pessoa, sem repetir nome e hora
+    pub agrupada: bool,
+    /// Chama você
+    pub me_chamou: bool,
+    pub arquivo: Option<ArquivoChat>,
+}
+
+/// Em que pé está um arquivo do chat. Sem estado, é só a oferta
+#[derive(Clone, Debug, PartialEq)]
+pub enum EstadoArquivo {
+    Baixando(u64),
+    Pronto(std::path::PathBuf),
+    Falhou(String),
+}
+
+/// Uma tela ou janela no diálogo de transmitir
+#[derive(Clone, Debug)]
+pub struct Fonte {
+    pub fonte: FonteTela,
+    pub miniatura: Option<image::Handle>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Mensagem {
+    Nada,
+    // Janela
+    Aberta(window::Id),
+    Tamanho(Size),
+    Escala(f32),
+    Numero(u64),
+    Arrastar,
+    Puxar(window::Direction),
+    Minimizar,
+    Maximizar,
+    Fechar,
+    /// Para os testes que leem a tela: a janela vem para a frente
+    PedirFoco,
+    Fotografar(String),
+    Foto(String, window::Screenshot),
+    Roteiro,
+    /// O roteiro acabou: o relógio dele para, para não pesar nas medidas
+    FimDoRoteiro,
+    Tique,
+    Segundo,
+    // Avisos
+    Tab(bool),
+    Avisar(String),
+    LimparAviso(u64),
+    EmBreve(&'static str),
+    Copiar(String),
+    // Início e entrada
+    Nome(String),
+    Endereco(String),
+    Codigo(String),
+    Senha(String),
+    IrEntrar,
+    Voltar,
+    Entrar,
+    Criar,
+    FecharNovidade,
+    // Sala
+    Sala(Evento),
+    Sair,
+    Assistir(String),
+    PararDeAssistir(String),
+    VideoConectado(String),
+    PrimeiroQuadro(String),
+    SomDaTela(String),
+    Vendo(String, u32),
+    Destacar(String),
+    SoEsta,
+    AlternarTelaCheia,
+    SairDaTelaCheia,
+    VolumeDaTela(String, f32),
+    AlternarSomDaTela(String),
+    RodaNaTela(String, f32),
+    VideoTerminou(String, String),
+    Aba(&'static str),
+    VerMapa(bool),
+    AlternarPainel,
+    AlternarMenu,
+    FecharPaineis,
+    AlternarSenha,
+    EditarChat(text_editor::Action),
+    Mencionar(String),
+    AbrirLink(String),
+    AnexarArquivo,
+    AnexosEscolhidos(Vec<std::path::PathBuf>),
+    TirarAnexo(usize),
+    Colar,
+    BaixarArquivo(String, ArquivoChat),
+    CancelarArquivo(String),
+    SalvarArquivo(String, String),
+    Arquivo(EventoArquivo),
+    ImagemPronta(String, image::Handle),
+    AbrirImagem(String),
+    FecharImagem,
+    EnviarChat,
+    Convidar,
+    // Transmitir
+    AbrirTransmitir,
+    FecharTransmitir,
+    FontesProntas(Vec<Fonte>),
+    AbaDeFontes(bool),
+    EscolherFonte(u64),
+    EscolherQualidade(usize),
+    AlternarCursor,
+    Transmitir,
+    PararDeTransmitir,
+    TelaAnunciada(bool),
+    Espectadores(Vec<String>),
+    // Ajustes da voz
+    AbrirAjustesDeVoz,
+    FecharAjustesDeVoz,
+    Dispositivos(Vec<String>, Vec<String>),
+    EscolherMicrofone(String),
+    EscolherSaida(String),
+    EscolherRuido(Ruido),
+    AlternarEco,
+    AlternarSensibilidade,
+    LimiteDb(f32),
+    VolumeDasVozes(f32),
+    SalvarVoz,
+    AlternarTeste,
+    ApertarParaFalar(bool),
+    EscolherTecla,
+    OlharTecla,
+    Medidor(f64, f64, f64, bool),
+    EuFalando(bool),
+    // Volume de uma pessoa
+    AbrirVolume(String),
+    FecharVolume,
+    VolumeDaPessoa(f32),
+    SilenciarPessoa,
+    VoltarVolume,
+    // Opções da sala
+    AlternarOpcoes,
+    SenhaDaSala(String),
+    AlternarAmigosAoCriar,
+    AlternarAmigosNaSala,
+    AlternarMudarSenha,
+    NovaSenha(String),
+    MudarSenha,
+    IrParaInicio,
+    VoltarParaSala,
+    // Subsalas
+    IrParaCanal(String),
+    NovaSubsala,
+    ApagarSubsala(String),
+    MoverPessoa(String),
+    // Voz
+    AlternarVoz,
+    /// Só entra: o segundo clique de um clique duplo no canal não pode tirar da voz
+    EntrarNaVoz,
+    Mudo,
+    Surdo,
+    EstadoDeVoz(bool, bool, bool),
+    Fala(String, bool),
+    // Música
+    AlternarPorMusica,
+    LinkMusica(String),
+    PorMusica,
+    /// O vídeo pronto para entrar, com o título quando deu para saber
+    PorVideo(String, String),
+    Ouvir(String),
+    TrocarMusica,
+    PararMusica,
+    AlternarFila,
+    FilaTocar(u32),
+    FilaMover(u32, i32),
+    FilaTirar(u32),
+    ArrastarMusica(f32),
+    SoltarMusica,
+    VolumeDaMusica(f32),
+    PararDeOuvir,
+    TocarOuPausar,
+    Proxima,
+    Player(Situacao),
+    // Conta
+    Conta(EventoConta),
+    /// Minimiza a tela da música, sem parar, ou traz de volta
+    MinimizarMusica,
+    AbrirYoutube(ModoDoYoutube),
+    FecharYoutube,
+    VoltarYoutube,
+    OlharYoutube,
+    DoYoutube(EventoYoutube),
+    VideoChecado(String, VideoChecado),
+    LimparAvisoDoYoutube(u32),
+    AlternarColarLink,
+    /// Para os exemplos: fazem na página o que a pessoa faria com o mouse
+    RodarNoYoutube(String),
+    PerguntarAoYoutube(String),
+    RespostaDoYoutube(String),
+    AbrirTestes,
+    FecharTestes,
+    /// Sem teste: roda todos
+    RodarTestes(Option<Teste>),
+    PararTestes,
+    ResponderTeste(bool),
+    CopiarRelatorio,
+    EventoDeTeste(EventoTeste),
+    PlayerDeTeste(crate::player::Situacao),
+    IrParaEtapa(Etapa),
+    CampoNovoNome(String),
+    CampoIdentificador(String),
+    CampoCodigo2(String),
+    CampoFrase(String),
+    CampoSenhaNova(String),
+    ContaCriar,
+    ContaConfirmar,
+    ContaReenviar,
+    ContaEsqueci,
+    ContaRedefinir,
+    SalvarFrase,
+    AlternarTrocarIdentificador,
+    TrocarIdentificador,
+    AlternarTrocarSenha,
+    TrocarSenha,
+    AbrirConversa(String),
+    FecharConversa(String),
+    MinimizarConversa,
+    CampoConversa(String),
+    EnviarConversa,
+    ConvidarAmigo(String),
+    EntrarPeloConvite(Convite),
+    Ligar(String),
+    ConfirmarLigar,
+    RecusarChamada,
+    ConfirmarTrocaDeSala,
+    AlternarConta,
+    AlternarAmigos,
+    CampoLogin(String),
+    CampoSenha(String),
+    CampoCodigo(String),
+    CampoNomeConta(String),
+    ContaEntrar,
+    ContaCodigo,
+    ContaNome,
+    ContaGoogle,
+    ContaSair,
+    AmigoNovo(String),
+    AdicionarAmigo,
+    AceitarPedido(String),
+    CancelarPedido(String),
+    RemoverAmigo(String),
+    EntrarNaSalaDoAmigo(usize),
+}
+
+/// Quem chega de fora: as threads da sala, da mídia e da conta mandam por aqui
+static ENTRADA: OnceLock<Mutex<Option<mpsc::UnboundedReceiver<Mensagem>>>> = OnceLock::new();
+
+fn eventos() -> impl iced::futures::Stream<Item = Mensagem> {
+    iced::stream::channel(100, async |mut saida: iced::futures::channel::mpsc::Sender<Mensagem>| {
+        use iced::futures::SinkExt;
+        let Some(mut entrada) = ENTRADA.get().and_then(|e| e.lock().unwrap().take()) else { return };
+        while let Some(m) = entrada.recv().await {
+            let _ = saida.send(m).await;
+        }
+    })
+}
+
+/// O que as threads dividem com a tela
+#[derive(Clone, Default)]
+struct Compartilhado {
+    superficies: Arc<Mutex<HashMap<String, Superficie>>>,
+    conexao: Arc<Mutex<Option<Conexao>>>,
+    com_quadro: Arc<Mutex<HashSet<String>>>,
+    falando: Arc<Mutex<HashMap<String, bool>>>,
+}
+
+impl Compartilhado {
+    fn enviar(&self, comando: Comando) {
+        if let Some(c) = self.conexao.lock().unwrap().as_ref() {
+            c.enviar(comando);
+        }
+    }
+}
+
+/// Os pedaços dos arquivos saem pela conexão da sala
+struct PelaSala(Arc<Mutex<Option<Conexao>>>);
+
+impl Saida for PelaSala {
+    fn sinal(&self, para: &str, dados: serde_json::Value) {
+        if let Some(c) = self.0.lock().unwrap().as_ref() {
+            c.enviar(Comando::Sinal { para: para.to_owned(), dados });
+        }
+    }
+
+    fn na_fila(&self) -> usize {
+        self.0.lock().unwrap().as_ref().map_or(0, Conexao::na_fila)
+    }
+}
+
+pub type Roteiro = Box<dyn FnMut(&App) -> Vec<Mensagem> + Send>;
+
+#[derive(Default)]
+pub struct Opcoes {
+    /// O player abre sem som, para os testes
+    pub sem_som: bool,
+    /// Roda a cada 300 ms e devolve as mensagens a mandar, como um usuário faria
+    pub roteiro: Option<Roteiro>,
+}
+
+/// O player e o que ele já contou à sala
+#[derive(Default)]
+struct Ouvinte {
+    canal: String,
+    erro_desde: Option<Instant>,
+    player: Option<Player>,
+    situacao: Situacao,
+    video: String,
+    lugar: Option<(i64, i64, i64, i64)>,
+    contou_titulo: bool,
+    contou_duracao: bool,
+    volume: Option<u8>,
+    aberto_em: Option<Instant>,
+    tentativas: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModoDoYoutube {
+    /// Toca no canal, ou vai para a fila se já tiver música
+    Por,
+    Trocar,
+}
+
+/// O quadro de escolher a música no YouTube
+pub struct Procura {
+    pub modo: ModoDoYoutube,
+    escolhedor: Escolhedor,
+    pub carregando: bool,
+    pub aviso: Option<String>,
+    pub colando: bool,
+    aviso_n: u32,
+    area: (f64, f64, f64, f64),
+    /// O mesmo vídeo aparece em mais de uma olhada: vale a primeira
+    visto: Option<(String, Instant)>,
+    checando: bool,
+}
+
+/// Entrar numa sala por um convite ou por uma chamada
+#[derive(Clone, Debug)]
+pub struct Entrada {
+    config: Config,
+    senha: String,
+    /// Vai direto para a voz
+    voz: bool,
+    /// Ao entrar, liga para este amigo
+    chamar: Option<String>,
+}
+
+pub struct App {
+    lembrar: bool,
+    pub tela: Tela,
+    pub no_formulario: bool,
+    pub tamanho: Size,
+    pub escala: f32,
+    pub nome: String,
+    pub endereco: String,
+    pub codigo: String,
+    pub senha: String,
+    pub aviso: Option<String>,
+    pub novidade: bool,
+    pub pessoas: Vec<Pessoa>,
+    pub chat: Vec<Linha>,
+    pub chat_texto: text_editor::Content,
+    /// O que vai junto com a próxima mensagem
+    pub anexos: Vec<std::path::PathBuf>,
+    pub estados: HashMap<String, EstadoArquivo>,
+    pub imagens: HashMap<String, image::Handle>,
+    pub imagem_aberta: Option<String>,
+    pub aba_voz: bool,
+    pub aba_chat: bool,
+    pub aba_pessoas: bool,
+    pub ver_mapa: bool,
+    pub painel_aberto: bool,
+    pub menu_aberto: bool,
+    pub senha_visivel: bool,
+    pub na_voz: bool,
+    pub mudo: bool,
+    pub surdo: bool,
+    pub voz_tempo: String,
+    /// O diálogo de Opções da sala, no Início
+    pub opcoes_abertas: bool,
+    /// A senha que a pessoa escolheu. Vazia, o app gera uma
+    pub senha_escolhida: String,
+    pub amigos_ao_criar: bool,
+    /// O campo de mudar a senha, no menu da sala
+    pub mudando_senha: bool,
+    pub nova_senha: String,
+    pub amigos_membros: Option<bool>,
+    /// Vendo o Início sem sair da sala
+    pub no_inicio: bool,
+    pub meu_canal: String,
+    pub subsalas: Vec<Subsala>,
+    /// A sala deixa criar subsalas e mover pessoas
+    pub tem_subsalas: bool,
+    pub pode_mover: bool,
+    pub videos: Vec<Video>,
+    pub destaque: Option<String>,
+    /// Só o destaque aparece, e os outros ficam em pausa
+    pub so_esta: bool,
+    pub tela_cheia: bool,
+    pub prefs: Preferencias,
+    pub ajustes_de_voz: bool,
+    pub microfones: Vec<String>,
+    pub saidas: Vec<String>,
+    pub testando: bool,
+    pub escolhendo_tecla: bool,
+    /// dB, limite, ruído do ambiente e porta aberta
+    pub medidor: Option<(f64, f64, f64, bool)>,
+    /// O id de quem está com o cartão de volume aberto
+    pub volume_de: Option<String>,
+    pub escolhendo_tela: bool,
+    pub fontes: Option<Vec<Fonte>>,
+    pub ver_janelas: bool,
+    pub fonte: Option<u64>,
+    pub qualidade: usize,
+    pub cursor: bool,
+    pub transmitindo: bool,
+    pub espectadores: Vec<String>,
+    pub ouvindo: bool,
+    /// As músicas da sala, uma por canal
+    pub musicas: Vec<Musica>,
+    /// A música do canal em que estou, ou da que estou ouvindo
+    pub musica: Option<Musica>,
+    pub fila_aberta: bool,
+    /// Onde a música está, em segundos, e quanto dura
+    pub musica_pos: f32,
+    pub musica_dur: f32,
+    /// A posição enquanto a pessoa arrasta a barra
+    pub arrastando: Option<f32>,
+    pub musica_estado: String,
+    pub musica_tempo: String,
+    pub pondo_musica: bool,
+    pub link_musica: String,
+    pub conta: EstadoDaConta,
+    pub conta_aberta: bool,
+    pub amigos_aberto: bool,
+    pub conta_etapa: Etapa,
+    pub conta_erro: String,
+    pub conta_ocupada: bool,
+    pub campo_login: String,
+    pub campo_senha: String,
+    pub campo_codigo: String,
+    pub campo_nome: String,
+    pub amigo_novo: String,
+    pub qr: Option<qr_code::Data>,
+    pub ceu: image::Handle,
+    pub estrelas: image::Handle,
+    pub logo: svg::Handle,
+    id: Option<window::Id>,
+    hwnd: u64,
+    sala: Option<Sala>,
+    servidor: String,
+    link_do_qr: String,
+    aviso_n: u64,
+    voz_desde: Option<Instant>,
+    /// As mensagens que já passaram por aqui: só as novas tocam aviso e baixam imagem
+    vistas: HashSet<String>,
+    aviso_pendente: Option<String>,
+    arquivos: Arquivos,
+    /// As subsalas de quando pedi uma nova: a que aparecer é a minha, e eu entro nela
+    esperando_subsala: Option<(Vec<String>, Instant)>,
+    lugares_mostrados: HashMap<String, (i32, i32, i32, i32)>,
+    ouvinte: Ouvinte,
+    conta_servico: Option<Conta>,
+    /// A música segue tocando, sem ocupar o palco
+    pub musica_minimizada: bool,
+    pub youtube: Option<Procura>,
+    /// Pus a música agora: quando ela chegar da sala, a tela dela abre
+    ouvir_ao_chegar: Option<String>,
+    pub resposta_do_youtube: Option<String>,
+    pub testes_abertos: bool,
+    pub resultados: Vec<(Teste, EstadoDoTeste)>,
+    execucao: Option<Execucao>,
+    player_de_teste: Option<Player>,
+    pub campo_novo_nome: String,
+    pub campo_identificador: String,
+    pub campo_codigo2: String,
+    pub campo_frase: String,
+    pub campo_senha_nova: String,
+    /// O e-mail esperando o código da confirmação
+    pub email_confirmando: String,
+    /// A conta tem verificação em dois fatores: trocar a senha pede o código do app
+    pub pede_dois_fatores: bool,
+    pub trocando_identificador: bool,
+    pub trocando_senha: bool,
+    pub conversas: HashMap<String, Vec<MensagemDireta>>,
+    pub nao_lidas: HashMap<String, u32>,
+    /// As conversas abertas na barra de baixo
+    pub chips: Vec<String>,
+    /// A conversa com a janela aberta. Só uma por vez
+    pub conversa: Option<String>,
+    pub texto_da_conversa: String,
+    pub erro_da_conversa: String,
+    /// Perguntando se quer ligar para este amigo
+    pub ligando_para: Option<String>,
+    /// A chamada tocando agora: quem liga e o convite com a senha
+    pub chamada: Option<(String, Convite)>,
+    /// Pedindo para sair da sala atual e entrar nesta
+    pub trocar_de_sala: Option<Entrada>,
+    depois_de_sair: Option<Entrada>,
+    voz_ao_entrar: bool,
+    chamar_ao_entrar: Option<String>,
+    /// Sala de chamada: não aparece para os amigos
+    sala_escondida: bool,
+    midia: Arc<Midia>,
+    partes: Compartilhado,
+    saida: mpsc::UnboundedSender<Mensagem>,
+    sem_som: bool,
+    roteiro: Option<Roteiro>,
+}
+
+fn pessoas_da_voz(sala: &Sala) -> Vec<PessoaVoz> {
+    sala.membros.iter().map(|m| PessoaVoz { id: m.id.clone(), sessao: m.sessao_voz.clone(), canal: m.canal_voz.clone() }).collect()
+}
+
+fn detalhe(sala: &Sala, m: &nebula_core::Membro) -> String {
+    let mut partes = Vec::new();
+    if m.id == sala.eu {
+        partes.push("você");
+    }
+    if sala.host.as_deref() == Some(m.id.as_str()) {
+        partes.push("host");
+    }
+    if m.transmitindo {
+        partes.push("transmitindo");
+    }
+    if m.na_voz {
+        partes.push(if m.mudo { "na voz, mudo" } else { "na voz" });
+    }
+    partes.join(" · ")
+}
+
+/// "1.2.3.4:8765" vira ws://1.2.3.4:8765
+fn com_esquema(texto: &str) -> String {
+    let texto = texto.trim();
+    if texto.starts_with("ws://") || texto.starts_with("wss://") { texto.to_owned() } else { format!("ws://{texto}") }
+}
+
+fn relogio(segundos: f64) -> String {
+    let s = segundos.max(0.0) as u64;
+    format!("{:02}:{:02}", s / 60, s % 60)
+}
+
+/// O link do convite, igual ao de renderConvitePalco (renderer/membros.js)
+fn link_do_convite(servidor: &str, codigo: &str, pessoas: usize) -> String {
+    let convite = if codigo.is_empty() {
+        json!({ "v": 1, "modo": "radmin", "endereco": servidor, "senha": false, "pessoas": pessoas })
+    } else {
+        json!({ "v": 1, "modo": "internet", "servidor": servidor, "codigo": codigo, "pessoas": pessoas })
+    };
+    format!("telap2p://sala?d={}", URL_SAFE_NO_PAD.encode(convite.to_string()))
+}
+
+/// Faz um trabalho demorado fora da thread da janela
+fn em_thread<T: Send + 'static>(trabalho: impl FnOnce() -> T + Send + 'static, depois: impl FnOnce(T) -> Mensagem + Send + 'static) -> Task<Mensagem> {
+    Task::future(async move {
+        let (envia, recebe) = iced::futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = envia.send(trabalho());
+        });
+        recebe.await.map_or(Mensagem::Nada, depois)
+    })
+}
+
+/// As fontes com as miniaturas. A janela do próprio app não entra: transmitir ela mostraria a si mesma
+fn listar_fontes() -> Vec<Fonte> {
+    fontes_de_tela()
+        .into_iter()
+        .filter(|f| f.titulo != TITULO)
+        .map(|fonte| {
+            let miniatura = miniatura_da_fonte(&fonte).map(|m| image::Handle::from_rgba(m.largura, m.altura, m.rgba));
+            Fonte { fonte, miniatura }
+        })
+        .collect()
+}
+
+pub fn e_imagem(arquivo: &ArquivoChat) -> bool {
+    ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(&arquivo.mime.as_str())
+}
+
+/// Lê a imagem aqui, com limites, em vez de deixar para a tela: ela vem de outro PC, e um arquivo pequeno pode virar gigabytes
+fn decodificar(caminho: &std::path::Path) -> Option<image::Handle> {
+    use image_crate::{ImageReader, Limits};
+    let mut limites = Limits::default();
+    limites.max_image_width = Some(LADO_MAXIMO_DA_IMAGEM);
+    limites.max_image_height = Some(LADO_MAXIMO_DA_IMAGEM);
+    limites.max_alloc = Some(MEMORIA_DA_IMAGEM);
+    let mut leitor = ImageReader::open(caminho).ok()?.with_guessed_format().ok()?;
+    leitor.limits(limites);
+    let imagem = leitor.decode().ok()?;
+    let imagem = if imagem.width() > LADO_NA_TELA || imagem.height() > LADO_NA_TELA { imagem.thumbnail(LADO_NA_TELA, LADO_NA_TELA) } else { imagem };
+    let rgba = imagem.to_rgba8();
+    Some(image::Handle::from_rgba(rgba.width(), rgba.height(), rgba.into_raw()))
+}
+
+/// Um print copiado vira arquivo, com um nome com a hora, como no app atual
+fn imagem_colada(pasta: std::path::PathBuf) -> Vec<std::path::PathBuf> {
+    let Some(imagem) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_image().ok()) else { return Vec::new() };
+    let _ = std::fs::create_dir_all(&pasta);
+    let caminho = pasta.join(format!("imagem-colada-{}.png", Local::now().format("%H-%M-%S")));
+    let ok = image_crate::save_buffer(&caminho, &imagem.bytes, imagem.width as u32, imagem.height as u32, image_crate::ExtendedColorType::Rgba8).is_ok();
+    if ok { vec![caminho] } else { Vec::new() }
+}
+
+/// O título pelo oEmbed do YouTube, como `checarVideo` (main/youtube-escolher.js). Sem internet ou vídeo privado, fica sem
+fn titulo_do_video(video: &str) -> Option<String> {
+    let endereco = format!("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D{video}");
+    let agente = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(4))).build().new_agent();
+    let texto = agente.get(&endereco).call().ok()?.into_body().with_config().limit(64 * 1024).read_to_string().ok()?;
+    let v: serde_json::Value = serde_json::from_str(&texto).ok()?;
+    Some(v["title"].as_str()?.chars().take(200).collect())
+}
+
+/// Só endereços da web saem daqui: o texto vem de outras pessoas, e o Windows abriria qualquer outra coisa
+pub fn link_seguro(endereco: &str) -> bool {
+    let minusculo = endereco.to_ascii_lowercase();
+    (minusculo.starts_with("http://") || minusculo.starts_with("https://")) && endereco.len() <= 2048 && !endereco.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+fn abrir_no_navegador(endereco: &str) {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    if !link_seguro(endereco) {
+        return;
+    }
+    let largo = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (acao, alvo) = (largo("open"), largo(endereco));
+    // Segurança: os textos terminam em zero e vivem durante a chamada
+    unsafe { ShellExecuteW(std::ptr::null_mut(), acao.as_ptr(), alvo.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
+}
+
+fn esperar(ms: u64, depois: Mensagem) -> Task<Mensagem> {
+    Task::future(async move {
+        let (envia, recebe) = iced::futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(ms));
+            let _ = envia.send(());
+        });
+        let _ = recebe.await;
+        depois
+    })
+}
+
+impl App {
+    pub fn nova(opcoes: Opcoes) -> (App, Task<Mensagem>) {
+        let (saida, entrada) = mpsc::unbounded_channel();
+        let _ = ENTRADA.set(Mutex::new(Some(entrada)));
+        let partes = Compartilhado::default();
+        let (p, s) = (partes.clone(), saida.clone());
+        let midia = Arc::new(Midia::iniciar(move |evento| match evento {
+            EventoMidia::Quadro { de, quadro } => {
+                let superficies = p.superficies.lock().unwrap();
+                let Some(superficie) = superficies.get(&de) else { return };
+                superficie.desenhar(quadro.largura, quadro.altura, &quadro.rgba);
+                drop(superficies);
+                // Só o primeiro: uma mensagem por quadro faria a tela ser recalculada 60 vezes por segundo
+                if p.com_quadro.lock().unwrap().insert(de.clone()) {
+                    let _ = s.send(Mensagem::PrimeiroQuadro(de));
+                }
+            }
+            EventoMidia::Sinal { para, dados } => p.enviar(Comando::Sinal { para, dados }),
+            EventoMidia::AnunciarVoz { sessao, canal, mudo, surdo } => {
+                let na_voz = !sessao.is_empty();
+                p.enviar(Comando::Voz { sessao, canal, mudo, surdo });
+                let _ = s.send(Mensagem::EstadoDeVoz(na_voz, mudo, surdo));
+            }
+            // Só quando muda: o nível chega várias vezes por segundo
+            EventoMidia::NivelDeVoz { de, nivel } => {
+                let fala = nivel > NIVEL_DE_FALA;
+                if p.falando.lock().unwrap().insert(de.clone(), fala) != Some(fala) {
+                    let _ = s.send(Mensagem::Fala(de, fala));
+                }
+            }
+            EventoMidia::EuFalando(fala) => {
+                let _ = s.send(Mensagem::EuFalando(fala));
+            }
+            EventoMidia::Medidor { db, limite, ruido, aberto } => {
+                let _ = s.send(Mensagem::Medidor(db, limite, ruido, aberto));
+            }
+            EventoMidia::AtalhoDeMudo => {
+                let _ = s.send(Mensagem::Mudo);
+            }
+            EventoMidia::ErroDeVoz(erro) => {
+                let _ = s.send(Mensagem::Avisar(erro));
+            }
+            EventoMidia::Terminou { de, motivo } => {
+                let _ = s.send(Mensagem::VideoTerminou(de, motivo));
+            }
+            EventoMidia::AnunciarTela { transmitindo, info } => {
+                p.enviar(Comando::Tela { transmitindo, info });
+                let _ = s.send(Mensagem::TelaAnunciada(transmitindo));
+            }
+            EventoMidia::Espectadores(ids) => {
+                let _ = s.send(Mensagem::Espectadores(ids));
+            }
+            EventoMidia::ErroDeTela(erro) => {
+                let _ = s.send(Mensagem::Avisar(erro));
+            }
+            EventoMidia::Conectado { de } => {
+                let _ = s.send(Mensagem::VideoConectado(de));
+            }
+            EventoMidia::RedeDaVoz { .. } => {}
+            EventoMidia::SomDaTela { de } => {
+                let _ = s.send(Mensagem::SomDaTela(de));
+            }
+            EventoMidia::Vendo { de, quantos } => {
+                let _ = s.send(Mensagem::Vendo(de, quantos));
+            }
+        }));
+
+        let base = std::env::var("NEBULA_RAZZE_API").ok();
+        let conta_servico = (base.is_some() || !opcoes.sem_som).then(|| {
+            // Os testes apontam para uma API local e uma pasta temporária, e nunca para a conta real
+            let pasta = std::env::var_os("NEBULA_PASTA").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Nebula-nativo"));
+            let s = saida.clone();
+            Conta::iniciar(base.as_deref().unwrap_or(API_PADRAO), &pasta, move |e| {
+                let _ = s.send(Mensagem::Conta(e));
+            })
+            .ok()
+        });
+
+        // Os testes sem pasta própria não mexem nas preferências de quem usa o PC
+        let lembrar = !opcoes.sem_som || std::env::var_os("NEBULA_PASTA").is_some();
+        let prefs = if lembrar { Preferencias::ler(&pasta_do_app()) } else { Preferencias::default() };
+        midia.ajustes_de_voz(prefs.voz.clone());
+
+        // Os recebidos ficam até a pessoa salvar. Nos testes, numa pasta só deles
+        let recebidos = if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("recebidos");
+        let s = saida.clone();
+        let arquivos = Arquivos::new(recebidos, PelaSala(partes.conexao.clone()), move |e| {
+            let _ = s.send(Mensagem::Arquivo(e));
+        });
+
+        let app = App {
+            lembrar,
+            tela: Tela::Inicio,
+            no_formulario: false,
+            tamanho: Size::new(1186.0, 718.0),
+            escala: 1.0,
+            nome: String::new(),
+            endereco: "2.25.253.140:8765".into(),
+            codigo: String::new(),
+            senha: String::new(),
+            aviso: None,
+            novidade: true,
+            pessoas: Vec::new(),
+            chat: Vec::new(),
+            chat_texto: text_editor::Content::new(),
+            anexos: Vec::new(),
+            estados: HashMap::new(),
+            imagens: HashMap::new(),
+            imagem_aberta: None,
+            vistas: HashSet::new(),
+            aviso_pendente: None,
+            arquivos,
+            aba_voz: true,
+            aba_chat: false,
+            aba_pessoas: false,
+            ver_mapa: false,
+            painel_aberto: true,
+            menu_aberto: false,
+            senha_visivel: false,
+            na_voz: false,
+            mudo: false,
+            surdo: false,
+            voz_tempo: "00:00".into(),
+            opcoes_abertas: false,
+            senha_escolhida: String::new(),
+            amigos_ao_criar: true,
+            mudando_senha: false,
+            nova_senha: String::new(),
+            amigos_membros: None,
+            no_inicio: false,
+            meu_canal: String::new(),
+            subsalas: Vec::new(),
+            tem_subsalas: false,
+            pode_mover: false,
+            esperando_subsala: None,
+            videos: Vec::new(),
+            destaque: None,
+            so_esta: false,
+            tela_cheia: false,
+            prefs,
+            ajustes_de_voz: false,
+            microfones: Vec::new(),
+            saidas: Vec::new(),
+            testando: false,
+            escolhendo_tecla: false,
+            medidor: None,
+            volume_de: None,
+            escolhendo_tela: false,
+            fontes: None,
+            ver_janelas: false,
+            fonte: None,
+            qualidade: QUALIDADE_INICIAL,
+            cursor: true,
+            transmitindo: false,
+            espectadores: Vec::new(),
+            ouvindo: false,
+            musicas: Vec::new(),
+            musica: None,
+            fila_aberta: false,
+            musica_pos: 0.0,
+            musica_dur: 0.0,
+            arrastando: None,
+            musica_estado: String::new(),
+            musica_tempo: String::new(),
+            pondo_musica: false,
+            link_musica: String::new(),
+            conta: EstadoDaConta::default(),
+            conta_aberta: false,
+            amigos_aberto: false,
+            conta_etapa: Etapa::Login,
+            conta_erro: String::new(),
+            conta_ocupada: false,
+            campo_login: String::new(),
+            campo_senha: String::new(),
+            campo_codigo: String::new(),
+            campo_nome: String::new(),
+            amigo_novo: String::new(),
+            qr: None,
+            ceu: crate::tema::ceu(),
+            estrelas: image::Handle::from_bytes(include_bytes!("../recursos/estrelas.png").as_slice()),
+            logo: svg::Handle::from_memory(include_bytes!("../recursos/logo.svg").as_slice()),
+            id: None,
+            hwnd: 0,
+            sala: None,
+            servidor: String::new(),
+            link_do_qr: String::new(),
+            aviso_n: 0,
+            voz_desde: None,
+            lugares_mostrados: HashMap::new(),
+            ouvinte: Ouvinte::default(),
+            conta_servico: conta_servico.flatten(),
+            musica_minimizada: false,
+            youtube: None,
+            ouvir_ao_chegar: None,
+            resposta_do_youtube: None,
+            testes_abertos: false,
+            resultados: TESTES.iter().map(|t| (*t, EstadoDoTeste::Parado)).collect(),
+            execucao: None,
+            player_de_teste: None,
+            campo_novo_nome: String::new(),
+            campo_identificador: String::new(),
+            campo_codigo2: String::new(),
+            campo_frase: String::new(),
+            campo_senha_nova: String::new(),
+            email_confirmando: String::new(),
+            pede_dois_fatores: false,
+            trocando_identificador: false,
+            trocando_senha: false,
+            conversas: HashMap::new(),
+            nao_lidas: HashMap::new(),
+            chips: Vec::new(),
+            conversa: None,
+            texto_da_conversa: String::new(),
+            erro_da_conversa: String::new(),
+            ligando_para: None,
+            chamada: None,
+            trocar_de_sala: None,
+            depois_de_sair: None,
+            voz_ao_entrar: false,
+            chamar_ao_entrar: None,
+            sala_escondida: false,
+            midia,
+            partes,
+            saida,
+            sem_som: opcoes.sem_som,
+            roteiro: opcoes.roteiro,
+        };
+        (app, window::oldest().and_then(|id| Task::done(Mensagem::Aberta(id))))
+    }
+
+    /// Com um painel aberto, o vídeo e o player são outras janelas e cobririam ele, então saem da frente
+    pub fn cobre_palco(&self) -> bool {
+        self.tem_painel() || self.no_inicio || self.chamada.is_some()
+    }
+
+    /// Algo aberto por cima da tela, que um clique fora fecha
+    pub fn tem_painel(&self) -> bool {
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some()
+    }
+
+    /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
+    pub fn area_do_youtube(&self) -> (f64, f64, f64, f64) {
+        let (l, a) = (f64::from(self.tamanho.width), f64::from(self.tamanho.height));
+        (36.0, 108.0, (l - 72.0).max(320.0), (a - 128.0).max(240.0))
+    }
+
+    pub fn frase_do_youtube(&self, p: &Procura) -> String {
+        let canal = self.canal_para_por();
+        let nome = self.nome_do_canal(&canal);
+        match p.modo {
+            ModoDoYoutube::Trocar => format!("Clique num vídeo para trocar a música de {nome}"),
+            ModoDoYoutube::Por if self.vai_para_a_fila() => format!("Clique num vídeo para pôr na fila de {nome}"),
+            ModoDoYoutube::Por => format!("Clique num vídeo para tocar em {nome}"),
+        }
+    }
+
+    /// Já tem música no canal: o que a pessoa escolher entra depois dela
+    pub fn vai_para_a_fila(&self) -> bool {
+        let canal = self.canal_para_por();
+        self.musicas.iter().any(|m| m.canal == canal) && self.sala.as_ref().is_some_and(|s| s.tem_recurso("fila"))
+    }
+
+    pub fn youtube_rotulo(&self, p: &Procura) -> &'static str {
+        match p.modo {
+            ModoDoYoutube::Trocar => "Trocar",
+            ModoDoYoutube::Por if self.vai_para_a_fila() => "Fila",
+            ModoDoYoutube::Por => "Tocar",
+        }
+    }
+
+    pub fn testes_rodando(&self) -> bool {
+        self.execucao.is_some()
+    }
+
+    /// A janela do Windows já existe: antes disso não dá para fotografar nem abrir o vídeo
+    /// O que o player disse por último, para os exemplos conferirem que a música segue tocando
+    pub fn situacao_do_player(&self) -> &Situacao {
+        &self.ouvinte.situacao
+    }
+
+    /// O número da janela no Windows, para os exemplos conferirem o que aparece nela
+    pub fn numero_da_janela(&self) -> u64 {
+        self.hwnd
+    }
+
+    pub fn pronta(&self) -> bool {
+        self.hwnd != 0
+    }
+
+    pub fn sou_host(&self) -> bool {
+        self.pessoas.iter().any(|p| p.eu && p.host)
+    }
+
+    pub fn logado(&self) -> bool {
+        self.conta.usuario.is_some()
+    }
+
+    pub fn nome_do_amigo(&self, id: &str) -> String {
+        self.conta.amigos.iter().find(|a| a.id == id).map_or_else(|| "Esse amigo".to_owned(), |a| a.nome.clone())
+    }
+
+    /// Dá para convidar: a sala tem código. Sala no PC do host só com a Radmin ou a Razze, que o nativo não tem
+    pub fn posso_convidar(&self) -> bool {
+        self.tela == Tela::Sala && !self.codigo.is_empty()
+    }
+
+    pub fn largura_do_palco(&self) -> f32 {
+        self.tamanho.width - 47.0 - if self.painel_aberto { 380.0 } else { 0.0 }
+    }
+
+    /// Onde cada vídeo fica. Com duas ou mais telas, uma fica grande à esquerda e as outras numa coluna ao lado, como o app atual.
+    /// O que não cabe na coluna continua conectado, mas não aparece
+    pub fn lugares(&self) -> Vec<Lugar> {
+        let Some(destaque) = self.videos.iter().find(|v| Some(&v.id) == self.destaque.as_ref()).or(self.videos.first()) else { return Vec::new() };
+        if self.tela_cheia {
+            return vec![Lugar { id: destaque.id.clone(), x: 0.0, y: 0.0, largura: self.tamanho.width, altura: self.tamanho.height, grande: true }];
+        }
+        let (x, y) = (16.0, 82.0);
+        let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - 122.0);
+        let outros: Vec<&Video> = self.videos.iter().filter(|v| v.id != destaque.id).collect();
+        if outros.is_empty() {
+            return vec![Lugar { id: destaque.id.clone(), x, y, largura, altura, grande: true }];
+        }
+        // Nada aparece em cima do vídeo: a pílula de quem está em pausa fica num espaço só dela, embaixo
+        if self.so_esta {
+            return vec![Lugar { id: destaque.id.clone(), x, y, largura, altura: altura - FAIXA_DE_PAUSA, grande: true }];
+        }
+        let grande = largura - COLUNA_DE_VIDEOS - 12.0;
+        let mut lugares = vec![Lugar { id: destaque.id.clone(), x, y, largura: grande, altura, grande: true }];
+        let cabem = (altura / (ALTURA_PEQUENA + FAIXA_PEQUENA)).floor() as usize;
+        for (i, v) in outros.iter().take(cabem).enumerate() {
+            lugares.push(Lugar { id: v.id.clone(), x: x + grande + 12.0, y: y + i as f32 * (ALTURA_PEQUENA + FAIXA_PEQUENA), largura: COLUNA_DE_VIDEOS, altura: ALTURA_PEQUENA, grande: false });
+        }
+        lugares
+    }
+
+    pub fn volume_de_tela(&self, nome: &str) -> f32 {
+        self.prefs.volumes_de_tela.get(nome).copied().unwrap_or(0.0)
+    }
+
+    /// Ouve quem aparece. Quem está em pausa fica sem som
+    fn aplicar_som_das_telas(&self) {
+        for v in &self.videos {
+            let pausado = self.so_esta && self.destaque.as_ref() != Some(&v.id);
+            self.midia.volume_da_tela(&v.id, if pausado { 0.0 } else { self.volume_de_tela(&v.nome) });
+        }
+    }
+
+    /// Com "Só esta", as outras telas param de vir: quem transmite deixa de mandar, e este PC de decodificar
+    fn aplicar_pausas(&self) {
+        for v in &self.videos {
+            self.midia.video_de(&v.id, !self.so_esta || self.destaque.as_ref() == Some(&v.id));
+        }
+        self.aplicar_som_das_telas();
+    }
+
+    pub fn area_do_player(&self) -> (f32, f32) {
+        (self.largura_do_palco() - 32.0, self.tamanho.height - 204.0)
+    }
+
+    /// A cor no meio do vídeo, para os testes conferirem o que apareceu
+    pub fn cor_do_video(&self, id: &str) -> Option<(u8, u8, u8)> {
+        self.partes.superficies.lock().unwrap().get(id).and_then(Superficie::cor_no_meio)
+    }
+
+    fn avisar(&mut self, texto: impl Into<String>) -> Task<Mensagem> {
+        self.aviso = Some(texto.into());
+        self.aviso_n += 1;
+        esperar(AVISO_MS, Mensagem::LimparAviso(self.aviso_n))
+    }
+
+    fn conectar(&mut self, config: Config) {
+        self.servidor.clone_from(&config.url);
+        self.tela = Tela::Conectando;
+        let (s, m, a) = (self.saida.clone(), self.midia.clone(), self.arquivos.clone());
+        let conexao = conectar(config, move |evento| match evento {
+            // Os pedaços de arquivo não passam pela tela: seriam centenas de mensagens
+            Evento::Sinal { de, dados } if dados["side"] == "file" => a.receber(&de, &dados),
+            Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
+            outro => {
+                let _ = s.send(Mensagem::Sala(outro));
+            }
+        });
+        *self.partes.conexao.lock().unwrap() = Some(conexao);
+    }
+
+    fn com_a_conta(&self, faz: impl FnOnce(&Conta)) {
+        if let Some(c) = &self.conta_servico {
+            faz(c);
+        }
+    }
+
+    fn anunciar_sala(&self) {
+        let minha = self.sala.as_ref().filter(|s| !s.codigo.is_empty() && !self.sala_escondida).map(|s| MinhaSala {
+            servidor: self.servidor.clone(),
+            codigo: s.codigo.clone(),
+            passe: s.passe_sala.clone(),
+            host: s.membros.iter().find(|m| s.host.as_deref() == Some(m.id.as_str())).map(|m| m.nome.clone()).unwrap_or_default(),
+            pessoas: s.membros.len() as u32,
+            na_voz: s.membros.iter().any(|m| m.id == s.eu && m.na_voz),
+        });
+        self.com_a_conta(|c| c.minha_sala(minha));
+    }
+
+    fn mostrar_sala(&mut self, sala: Sala) {
+        let falando = self.partes.falando.lock().unwrap().clone();
+        self.pessoas = sala
+            .membros
+            .iter()
+            .map(|m| Pessoa {
+                id: m.id.clone(),
+                nome: m.nome.clone(),
+                detalhe: detalhe(&sala, m),
+                eu: m.id == sala.eu,
+                host: sala.host.as_deref() == Some(m.id.as_str()),
+                transmitindo: m.transmitindo,
+                na_voz: m.na_voz,
+                mudo: m.mudo,
+                falando: falando.get(&m.id).copied().unwrap_or(false),
+                som_da_tela: m.som_da_tela,
+                canal: m.canal_voz.clone(),
+            })
+            .collect();
+        // Quem saiu leva os arquivos dele
+        for antes in self.sala.iter().flat_map(|s| &s.membros) {
+            if !sala.membros.iter().any(|m| m.id == antes.id) {
+                self.arquivos.saiu(&antes.id);
+            }
+        }
+        let nomes: Vec<String> = sala.membros.iter().map(|m| m.nome.clone()).collect();
+        let eu = sala.membros.iter().find(|m| m.id == sala.eu).map(|m| m.nome.clone()).unwrap_or_default();
+        let primeira_vez = self.sala.is_none();
+        let mut linhas: Vec<Linha> = Vec::with_capacity(sala.chat.len());
+        for (i, l) in sala.chat.iter().enumerate() {
+            let anterior = i.checked_sub(1).and_then(|a| sala.chat.get(a));
+            let agrupada = anterior.is_some_and(|a| a.de == l.de && l.quando - a.quando < AGRUPAR_MS);
+            let minha = l.de == sala.eu;
+            let chamou = !minha && me_chamou(&l.texto, &eu);
+            if self.vistas.insert(l.id.clone()) && !primeira_vez && !minha {
+                if chamou {
+                    self.aviso_pendente = Some(format!("{} mencionou você: {}", l.nome, l.texto.chars().take(80).collect::<String>()));
+                }
+                // Imagens pequenas aparecem sozinhas
+                if let Some(a) = l.arquivo.as_ref().filter(|a| e_imagem(a) && a.tamanho <= IMAGEM_AUTOMATICA) {
+                    self.estados.insert(a.id.clone(), EstadoArquivo::Baixando(0));
+                    self.arquivos.baixar(&l.de, a);
+                }
+            }
+            linhas.push(Linha {
+                hora: Local.timestamp_millis_opt(l.quando).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_default(),
+                nome: l.nome.clone(),
+                de: l.de.clone(),
+                trechos: trechos(&l.texto, &nomes, &eu),
+                cor: cor_da_pessoa(&l.de, minha),
+                agrupada,
+                me_chamou: chamou,
+                arquivo: l.arquivo.clone(),
+            });
+        }
+        self.chat = linhas;
+        if !sala.codigo.is_empty() {
+            self.codigo.clone_from(&sala.codigo);
+        }
+        self.meu_canal = sala.membros.iter().find(|m| m.id == sala.eu).map(|m| m.canal_voz.clone()).unwrap_or_default();
+        self.musicas.clone_from(&sala.musicas);
+        self.atualizar_musica();
+        self.subsalas.clone_from(&sala.subsalas);
+        self.amigos_membros = sala.amigos_membros;
+        self.tem_subsalas = sala.tem_recurso("subsalas");
+        self.pode_mover = sala.tem_recurso("subsala-move");
+        if let Some((conhecidas, quando)) = self.esperando_subsala.take() {
+            match sala.subsalas.iter().find(|s| !conhecidas.contains(&s.id)) {
+                Some(nova) if quando.elapsed() < ESPERA_DA_SUBSALA => {
+                    let canal = nova.id.clone();
+                    self.sala = Some(sala.clone());
+                    self.ir_para_canal(&canal);
+                }
+                _ if quando.elapsed() < ESPERA_DA_SUBSALA => self.esperando_subsala = Some((conhecidas, quando)),
+                _ => {}
+            }
+        }
+        self.aplicar_volumes();
+        let link = link_do_convite(&self.servidor, &self.codigo, sala.membros.len());
+        if link != self.link_do_qr {
+            self.qr = qr_code::Data::new(&link).ok();
+            self.link_do_qr = link;
+        }
+        self.midia.pessoas_da_voz(&sala.eu, pessoas_da_voz(&sala));
+        self.sala = Some(sala);
+        self.anunciar_sala();
+        // Parou de transmitir ou saiu da sala: larga o vídeo
+        let acabaram: Vec<String> = self.videos.iter().filter(|v| !self.pessoas.iter().any(|p| p.id == v.id && p.transmitindo)).map(|v| v.id.clone()).collect();
+        for id in acabaram {
+            self.parar_video(&id);
+        }
+    }
+
+    fn salvar_voz(&self) {
+        if self.lembrar {
+            self.prefs.salvar(&pasta_do_app());
+        }
+    }
+
+    fn aplicar_voz(&self) {
+        self.midia.ajustes_de_voz(self.prefs.voz.clone());
+    }
+
+    /// O volume guardado de cada pessoa da sala, que fica pelo nome: o id muda a cada sala
+    fn aplicar_volumes(&self) {
+        for p in &self.pessoas {
+            self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.nome));
+        }
+    }
+
+    fn volume_efetivo(&self, nome: &str) -> f32 {
+        if self.prefs.silenciados.contains(nome) { 0.0 } else { self.volume_guardado(nome) }
+    }
+
+    pub fn volume_guardado(&self, nome: &str) -> f32 {
+        self.prefs.volumes.get(nome).copied().unwrap_or(1.0)
+    }
+
+    pub fn pessoa_do_volume(&self) -> Option<&Pessoa> {
+        self.volume_de.as_ref().and_then(|id| self.pessoas.iter().find(|p| &p.id == id))
+    }
+
+    pub fn nome_da_tecla(&self) -> Option<String> {
+        self.prefs.voz.tecla_de_falar.map(nome_da_tecla)
+    }
+
+    fn entrar_na_voz(&mut self) {
+        self.ir_para_canal(CANAL);
+    }
+
+    /// Fora da voz, liga o microfone já no canal. Na voz, muda de canal sem sair
+    fn ir_para_canal(&mut self, canal: &str) {
+        if self.na_voz {
+            if self.meu_canal != canal {
+                self.midia.trocar_canal(canal);
+            }
+            return;
+        }
+        self.aviso = None;
+        let ice = self.sala.as_ref().map(|s| s.ice.clone()).unwrap_or_default();
+        self.midia.entrar_na_voz(FonteVoz::Microfone, canal, ice);
+    }
+
+    /// Os nomes que combinam com o @ que está sendo escrito
+    pub fn sugestoes_de_mencao(&self) -> Vec<String> {
+        let texto = self.chat_texto.text();
+        let Some((_, parte)) = texto.trim_end_matches('\n').rsplit_once('@').filter(|(antes, _)| antes.is_empty() || antes.ends_with(char::is_whitespace)) else { return Vec::new() };
+        if parte.len() > 24 || parte.contains('\n') {
+            return Vec::new();
+        }
+        let busca = parte.to_lowercase();
+        self.pessoas.iter().filter(|p| !p.eu).map(|p| p.nome.clone()).chain(["todos".to_owned()]).filter(|n| n.to_lowercase().starts_with(&busca)).take(6).collect()
+    }
+
+    /// Fora de uma sala, o que vem da área de transferência ou é arrastado não tem para onde ir
+    fn em_sala(&self) -> bool {
+        self.tela == Tela::Sala
+    }
+
+    fn ver_imagem_de(&self, id: String, caminho: std::path::PathBuf) -> Task<Mensagem> {
+        em_thread(move || decodificar(&caminho), move |h| h.map_or(Mensagem::Nada, |h| Mensagem::ImagemPronta(id, h)))
+    }
+
+    fn enviar_chat(&mut self) -> Task<Mensagem> {
+        let texto = self.chat_texto.text().trim().to_owned();
+        // /musica link: como no app atual, Enter é do comando, e não vai para o chat
+        if let Some(link) = texto.strip_prefix("/musica ").or_else(|| texto.strip_prefix("/música ")) {
+            self.link_musica = link.trim().to_owned();
+            self.chat_texto = text_editor::Content::new();
+            return Task::done(Mensagem::PorMusica);
+        }
+        if texto.is_empty() && self.anexos.is_empty() {
+            return Task::none();
+        }
+        self.chat_texto = text_editor::Content::new();
+        let anexos = std::mem::take(&mut self.anexos);
+        if anexos.is_empty() {
+            self.partes.enviar(Comando::Chat(texto));
+            return Task::none();
+        }
+        let mut tarefas = Vec::new();
+        for (i, caminho) in anexos.into_iter().enumerate() {
+            match self.arquivos.oferecer(&caminho) {
+                Ok(arquivo) => {
+                    self.partes.enviar(Comando::ChatComArquivo(protocolo::chat_com_arquivo(if i == 0 { &texto } else { "" }, &arquivo)));
+                    self.estados.insert(arquivo.id.clone(), EstadoArquivo::Pronto(caminho.clone()));
+                    if e_imagem(&arquivo) {
+                        tarefas.push(self.ver_imagem_de(arquivo.id, caminho));
+                    }
+                }
+                Err(e) => tarefas.push(self.avisar(e)),
+            }
+        }
+        Task::batch(tarefas)
+    }
+
+    /// O canal da música que aparece: a que estou ouvindo ou, sem isso, a do canal em que estou
+    pub fn canal_da_musica(&self) -> String {
+        if self.ouvindo { self.ouvinte.canal.clone() } else { self.canal_para_por() }
+    }
+
+    /// Onde uma música nova entra: no canal de quem põe, e fora da voz na Voz geral
+    pub fn canal_para_por(&self) -> String {
+        if self.na_voz { self.meu_canal.clone() } else { String::new() }
+    }
+
+    fn atualizar_musica(&mut self) {
+        let canal = self.canal_da_musica();
+        self.musica = self.musicas.iter().find(|m| m.canal == canal).cloned();
+        if self.musica.is_none() {
+            self.fila_aberta = false;
+        }
+    }
+
+    pub fn nome_da_pessoa(&self, id: &str) -> String {
+        self.pessoas.iter().find(|p| p.id == id).map_or_else(|| "Alguém".to_owned(), |p| p.nome.clone())
+    }
+
+    /// Manda um controle para a música que aparece
+    fn controlar(&self, acao: &str, extra: serde_json::Value) {
+        if let Some(m) = &self.musica {
+            self.partes.enviar(Comando::Musica(protocolo::musica_controle(&m.canal, acao, extra)));
+        }
+    }
+
+    pub fn nome_do_canal(&self, canal: &str) -> String {
+        if canal.is_empty() { "Voz geral".to_owned() } else { format!("Subsala_{canal}") }
+    }
+
+    /// A Voz geral primeiro, depois as subsalas
+    pub fn canais(&self) -> Vec<(String, String, bool)> {
+        std::iter::once((String::new(), "Voz geral".to_owned(), false)).chain(self.subsalas.iter().map(|s| (s.id.clone(), s.nome(), s.lider))).collect()
+    }
+
+    fn parar_video(&mut self, id: &str) {
+        self.midia.parar(id);
+        self.videos.retain(|v| v.id != id);
+        self.partes.superficies.lock().unwrap().remove(id);
+        self.partes.com_quadro.lock().unwrap().remove(id);
+        self.lugares_mostrados.remove(id);
+        if self.destaque.as_deref() == Some(id) {
+            self.destaque = self.videos.first().map(|v| v.id.clone());
+        }
+        if self.videos.len() < 2 {
+            self.so_esta = false;
+        }
+        if self.videos.is_empty() {
+            self.sair_da_tela_cheia();
+        }
+        self.aplicar_pausas();
+        self.atualizar_janelas();
+    }
+
+    fn parar_de_assistir(&mut self) {
+        for id in self.videos.iter().map(|v| v.id.clone()).collect::<Vec<_>>() {
+            self.parar_video(&id);
+        }
+    }
+
+    fn sair_da_tela_cheia(&mut self) {
+        self.tela_cheia = false;
+    }
+
+    /// Acerta a janela do vídeo. Ela só aparece com o primeiro quadro: até lá, a tela mostra "Conectando…"
+    fn atualizar_janelas(&mut self) {
+        let e = self.escala;
+        let lugares = self.lugares();
+        let cobre = self.cobre_palco();
+        let superficies = self.partes.superficies.lock().unwrap();
+        for video in &self.videos {
+            let lugar = lugares.iter().find(|l| l.id == video.id);
+            if let Some(l) = lugar {
+                self.midia.area_do_video(&video.id, (l.largura * e) as u32, (l.altura * e) as u32);
+            }
+            let agora = lugar.filter(|_| video.tem_quadro && !cobre).map(|l| ((l.x * e) as i32, (l.y * e) as i32, (l.largura * e) as i32, (l.altura * e) as i32));
+            if agora == self.lugares_mostrados.get(&video.id).copied() {
+                continue;
+            }
+            match agora {
+                Some(lugar) => {
+                    self.lugares_mostrados.insert(video.id.clone(), lugar);
+                }
+                None => {
+                    self.lugares_mostrados.remove(&video.id);
+                }
+            }
+            let Some(s) = superficies.get(&video.id) else { continue };
+            match agora {
+                Some((x, y, l, a)) => s.mostrar(x, y, l, a),
+                None => s.esconder(),
+            }
+        }
+    }
+
+    /// Um tique do player: abre o vídeo da sala, acompanha o ponto dela e acerta o lugar dele na janela
+    fn acompanhar_a_musica(&mut self) {
+        let (Some(sala), Some(musica), true) = (self.sala.clone(), self.musica.clone(), self.ouvindo) else {
+            if self.ouvindo {
+                self.ouvindo = false;
+            }
+            self.musica_minimizada = false;
+            if !self.ouvinte.video.is_empty() {
+                if let Some(p) = &self.ouvinte.player {
+                    p.fechar();
+                }
+                self.ouvinte.video.clear();
+                self.ouvinte.lugar = None;
+                self.partes.enviar(Comando::Musica(protocolo::musica_ouvindo(&self.ouvinte.canal, false)));
+            }
+            return;
+        };
+        if self.ouvinte.player.is_none() {
+            let s = self.saida.clone();
+            self.ouvinte.player = Player::criar(self.hwnd, move |nova| {
+                let _ = s.send(Mensagem::Player(nova));
+            });
+            if self.ouvinte.player.is_none() {
+                self.ouvindo = false;
+                self.musica_estado = "Não foi possível abrir o player. Confira se o WebView2 está instalado.".into();
+                return;
+            }
+        }
+        let (largura, altura) = self.area_do_player();
+        let cobre = self.cobre_palco() || self.musica_minimizada;
+        let posicao = musica.posicao(sala.agora());
+        let ouvinte = &mut self.ouvinte;
+        let Some(player) = &ouvinte.player else { return };
+
+        if ouvinte.video != musica.video {
+            if ouvinte.video.is_empty() {
+                self.partes.enviar(Comando::Musica(protocolo::musica_ouvindo(&musica.canal, true)));
+            }
+            ouvinte.video.clone_from(&musica.video);
+            ouvinte.contou_titulo = false;
+            ouvinte.contou_duracao = false;
+            ouvinte.volume = None;
+            ouvinte.tentativas = 0;
+            ouvinte.situacao = Situacao::default();
+            self.musica_estado = "Carregando o YouTube…".into();
+            player.abrir(&musica.video, posicao, self.sem_som);
+            ouvinte.aberto_em = Some(Instant::now());
+        }
+
+        let lugar = (16, 82, largura as i64, altura as i64);
+        if cobre {
+            if ouvinte.lugar != Some(FORA_DA_TELA) {
+                ouvinte.lugar = Some(FORA_DA_TELA);
+                player.estacionar();
+            }
+        } else if ouvinte.lugar != Some(lugar) {
+            ouvinte.lugar = Some(lugar);
+            player.mostrar(16.0, 82.0, f64::from(largura), f64::from(altura));
+        }
+
+        let agora = ouvinte.situacao.clone();
+        if agora.erro != 0 {
+            self.musica_estado = format!("O YouTube não deixou tocar este vídeo aqui (erro {}).", agora.erro);
+            // Com fila, quem está ouvindo pula sozinho para a próxima
+            let desde = *ouvinte.erro_desde.get_or_insert_with(Instant::now);
+            if !musica.fila.is_empty() && desde.elapsed() >= ESPERA_DO_ERRO {
+                ouvinte.erro_desde = None;
+                self.partes.enviar(Comando::Musica(protocolo::musica_controle(&musica.canal, "pular", json!({ "videoId": musica.video }))));
+            }
+            return;
+        }
+        ouvinte.erro_desde = None;
+        if agora.estado == -1 {
+            if ouvinte.aberto_em.is_some_and(|t| t.elapsed() > SEM_RESPOSTA_DO_PLAYER) {
+                if ouvinte.tentativas + 1 >= TENTATIVAS_DO_PLAYER {
+                    self.musica_estado = "O player não respondeu. Feche e tente ouvir de novo.".into();
+                    ouvinte.aberto_em = None;
+                } else {
+                    ouvinte.tentativas += 1;
+                    player.abrir(&musica.video, posicao, self.sem_som);
+                    ouvinte.aberto_em = Some(Instant::now());
+                }
+            }
+            return;
+        }
+        self.musica_estado.clear();
+        self.musica_tempo = format!("{} / {}", relogio(agora.tempo), relogio(agora.duracao));
+        self.musica_pos = agora.tempo as f32;
+        self.musica_dur = agora.duracao as f32;
+        let volume = if self.surdo { 0 } else { self.prefs.volume_da_musica };
+        if ouvinte.volume != Some(volume) {
+            ouvinte.volume = Some(volume);
+            player.volume(volume);
+        }
+        // O título e a duração quem conta é o player de quem ouve: o servidor não fala com o YouTube
+        if !ouvinte.contou_titulo && !agora.titulo.is_empty() {
+            ouvinte.contou_titulo = true;
+            self.partes.enviar(Comando::Musica(protocolo::musica_controle(&musica.canal, "titulo", json!({ "title": agora.titulo }))));
+        }
+        if !ouvinte.contou_duracao && agora.duracao >= 1.0 {
+            ouvinte.contou_duracao = true;
+            self.partes.enviar(Comando::Musica(protocolo::musica_controle(&musica.canal, "duracao", json!({ "dur": agora.duracao, "videoId": musica.video }))));
+        }
+        if agora.duracao >= 1.0 && posicao >= agora.duracao {
+            return; // acabou: a sala passa para a próxima
+        }
+        if (agora.tempo - posicao).abs() > DESVIO_DA_MUSICA {
+            player.ir_para(posicao);
+        }
+        let tocando = agora.estado == 1 || agora.estado == 3;
+        if musica.tocando && !tocando {
+            player.tocar();
+        } else if !musica.tocando && tocando {
+            player.pausar();
+        }
+    }
+
+    fn mudar_conta(&mut self, evento: EventoConta) -> Task<Mensagem> {
+        self.conta_ocupada = false;
+        match evento {
+            EventoConta::Mudou(novo) => {
+                if let Some(u) = &novo.usuario {
+                    self.conta_etapa = Etapa::Login;
+                    self.conta_erro.clear();
+                    if self.nome.is_empty() {
+                        self.nome.clone_from(&u.nome);
+                    }
+                    // A frase vem do servidor, mas não apaga o que a pessoa está digitando
+                    if self.conta.usuario.as_ref().is_none_or(|antes| antes.frase != u.frase) {
+                        self.campo_frase.clone_from(&u.frase);
+                    }
+                } else {
+                    self.amigos_aberto = false;
+                    self.conversas.clear();
+                    self.nao_lidas.clear();
+                    self.chips.clear();
+                    self.conversa = None;
+                    self.chamada = None;
+                }
+                self.conta = novo;
+            }
+            EventoConta::Conversas(lista) => self.conversas = lista.into_iter().collect(),
+            EventoConta::Mensagem { amigo, mensagem } => self.receber_mensagem(amigo, mensagem),
+            EventoConta::NaoEnviou { amigo, texto, motivo } => {
+                if self.conversa.as_deref() != Some(amigo.as_str()) {
+                    return self.avisar(motivo);
+                }
+                self.erro_da_conversa = motivo;
+                if self.texto_da_conversa.is_empty() {
+                    self.texto_da_conversa = texto;
+                }
+            }
+            EventoConta::Pede2fa => {
+                self.conta_erro.clear();
+                self.conta_etapa = Etapa::Codigo;
+            }
+            EventoConta::PedeNome { sugestao } => {
+                self.conta_erro.clear();
+                self.campo_nome = sugestao;
+                self.conta_etapa = Etapa::Nome;
+            }
+            EventoConta::Checagem(resultado) => {
+                if let Some(e) = &self.execucao {
+                    e.responder(Resposta::Conta(resultado));
+                }
+            }
+            EventoConta::PedeConfirmacao { email } => {
+                self.email_confirmando = email;
+                self.campo_codigo.clear();
+                self.conta_etapa = Etapa::Confirmar;
+            }
+            EventoConta::PedeCodigoDaSenha { dois_fatores } => {
+                self.conta_erro.clear();
+                self.pede_dois_fatores = dois_fatores;
+                self.campo_codigo.clear();
+                self.conta_etapa = Etapa::Redefinir;
+            }
+            EventoConta::SenhaRedefinida => {
+                self.campo_senha.clear();
+                self.conta_erro.clear();
+                self.conta_etapa = Etapa::Login;
+                return self.avisar("Senha trocada. Entre com a nova.");
+            }
+            EventoConta::Erro(texto) => self.conta_erro = texto,
+            EventoConta::Aviso(texto) => return self.avisar(texto),
+        }
+        Task::none()
+    }
+
+    fn abrir_youtube(&mut self, modo: ModoDoYoutube) {
+        self.fila_aberta = false;
+        self.pondo_musica = false;
+        self.link_musica.clear();
+        self.resposta_do_youtube = None;
+        let s = self.saida.clone();
+        let area = self.area_do_youtube();
+        let escolhedor = self.pronta().then(|| {
+            Escolhedor::criar(self.hwnd, area, move |e| {
+                let _ = s.send(Mensagem::DoYoutube(e));
+            })
+        });
+        match escolhedor.flatten() {
+            Some(escolhedor) => self.youtube = Some(Procura { modo, escolhedor, carregando: true, aviso: None, colando: false, aviso_n: 0, area, visto: None, checando: false }),
+            // Sem o WebView2 fica o campo de colar o link
+            None => self.pondo_musica = true,
+        }
+    }
+
+    fn avisar_no_youtube(&mut self, texto: impl Into<String>) -> Task<Mensagem> {
+        let Some(p) = &mut self.youtube else { return Task::none() };
+        p.aviso = Some(texto.into());
+        p.aviso_n += 1;
+        esperar(4000, Mensagem::LimparAvisoDoYoutube(p.aviso_n))
+    }
+
+    /// Clicou num vídeo: confere se ele deixa tocar antes de pôr
+    fn ver_video(&mut self, id: String) -> Task<Mensagem> {
+        let Some(p) = &mut self.youtube else { return Task::none() };
+        if p.checando || p.visto.as_ref().is_some_and(|(visto, quando)| *visto == id && quando.elapsed() < Duration::from_secs(3)) {
+            return Task::none();
+        }
+        p.checando = true;
+        p.visto = Some((id.clone(), Instant::now()));
+        let checar = id.clone();
+        em_thread(move || checar_video(&checar), move |r| Mensagem::VideoChecado(id, r))
+    }
+
+    fn video_checado(&mut self, id: String, resultado: VideoChecado) -> Task<Mensagem> {
+        let na_fila = self.vai_para_a_fila();
+        let Some(p) = &mut self.youtube else { return Task::none() };
+        p.checando = false;
+        let titulo = match resultado {
+            VideoChecado::NaoDeixa => {
+                p.escolhedor.voltar();
+                return self.avisar_no_youtube("Esse vídeo não deixa tocar fora do YouTube. Escolha outro.");
+            }
+            VideoChecado::Pode { titulo } => titulo,
+            VideoChecado::SemResposta => String::new(),
+        };
+        if p.modo == ModoDoYoutube::Trocar {
+            self.youtube = None;
+            self.controlar("trocar", json!({ "videoId": id, "title": titulo }));
+            return Task::none();
+        }
+        // Na fila, o quadro fica aberto para escolher mais
+        if na_fila {
+            p.escolhedor.voltar();
+            let aviso = self.avisar_no_youtube(if titulo.is_empty() { "Foi para a fila.".to_owned() } else { format!("Na fila: {titulo}") });
+            return Task::batch([aviso, Task::done(Mensagem::PorVideo(id, titulo))]);
+        }
+        self.youtube = None;
+        self.ouvir_ao_chegar = Some(self.canal_para_por());
+        Task::done(Mensagem::PorVideo(id, titulo))
+    }
+
+    fn evento_de_teste(&mut self, evento: EventoTeste) {
+        match evento {
+            EventoTeste::Mudou(teste, estado) => {
+                if let Some(linha) = self.resultados.iter_mut().find(|(t, _)| *t == teste) {
+                    linha.1 = estado;
+                }
+            }
+            EventoTeste::PedeConta => {
+                if self.logado() {
+                    self.com_a_conta(Conta::checar);
+                } else if let Some(e) = &self.execucao {
+                    e.responder(Resposta::Indisponivel("Entre na sua conta para testar.".to_owned()));
+                }
+            }
+            EventoTeste::PedeMusica => {
+                let motivo = if self.ouvindo { Some("Pare a música da sala para este teste.") } else if !self.pronta() { Some("A janela ainda não abriu.") } else { None };
+                let player = motivo.is_none().then(|| {
+                    let s = self.saida.clone();
+                    Player::criar(self.hwnd, move |nova| {
+                        let _ = s.send(Mensagem::PlayerDeTeste(nova));
+                    })
+                });
+                match player.flatten() {
+                    Some(p) => {
+                        // Escondido, o YouTube não começa a tocar
+                        p.abrir(bateria::VIDEO_DE_TESTE, 0.0, true);
+                        p.mostrar(16.0, 44.0, 320.0, 180.0);
+                        self.player_de_teste = Some(p);
+                    }
+                    None => {
+                        if let Some(e) = &self.execucao {
+                            e.responder(Resposta::Indisponivel(motivo.unwrap_or("Não foi possível abrir o player. Confira se o WebView2 está instalado.").to_owned()));
+                        }
+                    }
+                }
+            }
+            EventoTeste::FechaMusica => {
+                if let Some(p) = self.player_de_teste.take() {
+                    p.fechar();
+                }
+            }
+            EventoTeste::Fim => self.execucao = None,
+        }
+    }
+
+    fn rodar_testes(&mut self, lista: Vec<Teste>) {
+        if self.execucao.is_some() {
+            return;
+        }
+        for (teste, estado) in &mut self.resultados {
+            if lista.contains(teste) {
+                *estado = EstadoDoTeste::Parado;
+            }
+        }
+        let contexto = Contexto { servidor: com_esquema(&self.endereco), ajustes: self.prefs.voz.clone(), na_voz: self.na_voz };
+        let s = self.saida.clone();
+        self.execucao = Some(bateria::rodar(lista, contexto, move |e| {
+            let _ = s.send(Mensagem::EventoDeTeste(e));
+        }));
+    }
+
+    fn receber_mensagem(&mut self, amigo: String, mensagem: MensagemDireta) {
+        let minha = self.conta.usuario.as_ref().is_some_and(|u| u.id == mensagem.de);
+        if !minha {
+            if self.conversa.as_deref() != Some(amigo.as_str()) {
+                *self.nao_lidas.entry(amigo.clone()).or_default() += 1;
+                if !self.chips.contains(&amigo) {
+                    self.chips.push(amigo.clone());
+                }
+            }
+            // Chamada de agora toca. A que ficou esperando o app abrir só aparece na conversa
+            let recente = Local::now().timestamp_millis() - mensagem.quando < CHAMADA_TOCA_MS;
+            // Sem criptografia, quem escreveu pode ser o servidor: nunca vira chamada
+            let confiavel = recente && !mensagem.sem_criptografia;
+            if let Some(convite) = mensagens::ler_convite(&mensagem.texto).filter(|c| c.chave.is_some() && confiavel) {
+                self.chamada = Some((amigo.clone(), convite));
+            }
+        }
+        self.conversas.entry(amigo).or_default().push(mensagem);
+    }
+
+    /// Entra na sala do convite ou da chamada. Já numa sala, pergunta antes de sair
+    fn entrar_em(&mut self, entrada: Entrada) -> Task<Mensagem> {
+        if self.nome.trim().is_empty() {
+            return self.avisar("Digite o seu nome para entrar.");
+        }
+        match self.tela {
+            Tela::Sala => self.trocar_de_sala = Some(entrada),
+            Tela::Conectando => return self.avisar("Já tem uma sala abrindo. Espere um instante."),
+            _ => self.comecar(entrada),
+        }
+        Task::none()
+    }
+
+    fn comecar(&mut self, entrada: Entrada) {
+        self.aviso = None;
+        self.no_formulario = false;
+        self.conversa = None;
+        self.amigos_aberto = false;
+        self.chamada = None;
+        self.senha = entrada.senha;
+        self.codigo = entrada.config.sala.clone().unwrap_or_default();
+        self.voz_ao_entrar = entrada.voz;
+        self.sala_escondida = entrada.chamar.is_some();
+        self.chamar_ao_entrar = entrada.chamar;
+        self.conectar(entrada.config);
+    }
+
+    fn entrar_pelo_convite(&mut self, convite: Convite) -> Task<Mensagem> {
+        // Sem passe nem senha, só com a senha da sala: abre o Entrar numa sala já preenchido
+        if convite.passe.is_none() && convite.chave.is_none() {
+            if self.tela == Tela::Sala {
+                return self.avisar("Saia da sala para entrar em outra.");
+            }
+            self.endereco = convite.servidor;
+            self.codigo = convite.codigo;
+            self.senha.clear();
+            self.conversa = None;
+            self.aviso = None;
+            self.no_formulario = true;
+            self.tela = Tela::Entrar;
+            return Task::none();
+        }
+        let senha = convite.chave.clone().unwrap_or_default();
+        let config = Config { url: convite.servidor, nome: self.nome.trim().to_owned(), senha: senha.clone(), sala: Some(convite.codigo), criar: false, passe: convite.passe };
+        self.entrar_em(Entrada { config, senha, voz: convite.chave.is_some(), chamar: None })
+    }
+
+    pub fn update(&mut self, mensagem: Mensagem) -> Task<Mensagem> {
+        let antes = self.cobre_palco();
+        let tarefa = self.tratar(mensagem);
+        if antes != self.cobre_palco() {
+            self.atualizar_janelas();
+            self.acompanhar_a_musica();
+        }
+        tarefa
+    }
+
+    fn tratar(&mut self, mensagem: Mensagem) -> Task<Mensagem> {
+        match mensagem {
+            Mensagem::Nada => {}
+            Mensagem::Aberta(id) => {
+                self.id = Some(id);
+                return Task::batch([window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero)]);
+            }
+            Mensagem::Tamanho(tamanho) => {
+                self.tamanho = tamanho;
+                self.atualizar_janelas();
+                // Mudar de monitor troca a escala e também chega por aqui
+                return self.id.map_or(Task::none(), |id| window::scale_factor(id).map(Mensagem::Escala));
+            }
+            Mensagem::Escala(e) => {
+                if e != self.escala {
+                    self.escala = e;
+                    crate::tema::definir_escala(e);
+                    self.atualizar_janelas();
+                }
+            }
+            Mensagem::Numero(h) => self.hwnd = h,
+            Mensagem::Arrastar => return self.id.map_or(Task::none(), window::drag),
+            Mensagem::Puxar(direcao) => return self.id.map_or(Task::none(), |id| window::drag_resize(id, direcao)),
+            Mensagem::Minimizar => return self.id.map_or(Task::none(), |id| window::minimize(id, true)),
+            Mensagem::Maximizar => return self.id.map_or(Task::none(), window::toggle_maximize),
+            Mensagem::Fechar => return iced::exit(),
+            Mensagem::PedirFoco => return self.id.map_or(Task::none(), |id| window::gain_focus(id)),
+            Mensagem::Fotografar(arquivo) => return self.id.map_or(Task::none(), |id| window::screenshot(id).map(move |f| Mensagem::Foto(arquivo.clone(), f))),
+            Mensagem::Foto(arquivo, foto) => {
+                let _ = image_crate::save_buffer(arquivo, &foto.rgba, foto.size.width, foto.size.height, image_crate::ExtendedColorType::Rgba8);
+            }
+            Mensagem::Roteiro => {
+                if let Some(mut roteiro) = self.roteiro.take() {
+                    let mensagens = roteiro(self);
+                    self.roteiro = Some(roteiro);
+                    // Na ordem e na hora, como cliques seguidos
+                    return Task::batch(mensagens.into_iter().map(|m| self.update(m)).collect::<Vec<_>>());
+                }
+            }
+            Mensagem::FimDoRoteiro => self.roteiro = None,
+            Mensagem::Tique => self.acompanhar_a_musica(),
+            Mensagem::Segundo => {
+                if let Some(desde) = self.voz_desde {
+                    self.voz_tempo = relogio(desde.elapsed().as_secs_f64());
+                }
+            }
+            Mensagem::Tab(para_tras) => return if para_tras { iced::widget::operation::focus_previous() } else { iced::widget::operation::focus_next() },
+            Mensagem::Avisar(texto) => return self.avisar(texto),
+            Mensagem::LimparAviso(n) => {
+                if n == self.aviso_n {
+                    self.aviso = None;
+                }
+            }
+            Mensagem::EmBreve(texto) => return self.avisar(texto),
+            Mensagem::Copiar(texto) => {
+                let aviso = self.avisar("Copiado.");
+                return Task::batch([iced::clipboard::write(texto), aviso]);
+            }
+            Mensagem::Nome(t) => self.nome = t,
+            Mensagem::Endereco(t) => self.endereco = t,
+            Mensagem::Codigo(t) => self.codigo = t,
+            Mensagem::Senha(t) => self.senha = t,
+            Mensagem::AlternarOpcoes => self.opcoes_abertas = !self.opcoes_abertas,
+            Mensagem::SenhaDaSala(t) => self.senha_escolhida = t,
+            Mensagem::AlternarAmigosAoCriar => self.amigos_ao_criar = !self.amigos_ao_criar,
+            Mensagem::AlternarAmigosNaSala => {
+                let ligado = !self.amigos_membros.unwrap_or(true);
+                self.partes.enviar(Comando::Sala(protocolo::amigos_membros(ligado)));
+            }
+            Mensagem::AlternarMudarSenha => {
+                self.mudando_senha = !self.mudando_senha;
+                self.nova_senha.clear();
+            }
+            Mensagem::NovaSenha(t) => self.nova_senha = t,
+            Mensagem::MudarSenha => {
+                self.partes.enviar(Comando::Sala(protocolo::mudar_senha(self.nova_senha.trim())));
+                self.mudando_senha = false;
+                self.nova_senha.clear();
+            }
+            Mensagem::IrParaInicio => {
+                self.menu_aberto = false;
+                self.no_inicio = true;
+            }
+            Mensagem::VoltarParaSala => self.no_inicio = false,
+            Mensagem::IrEntrar => {
+                if self.tela == Tela::Sala {
+                    return self.avisar("Saia da sala para entrar em outra.");
+                }
+                self.aviso = None;
+                self.no_formulario = true;
+                self.tela = Tela::Entrar;
+            }
+            Mensagem::Voltar => {
+                self.no_formulario = false;
+                self.tela = Tela::Inicio;
+            }
+            Mensagem::Entrar => {
+                if self.tela != Tela::Entrar || self.nome.trim().is_empty() || self.endereco.trim().is_empty() {
+                    return Task::none();
+                }
+                self.aviso = None;
+                let codigo = self.codigo.trim().to_owned();
+                self.conectar(Config { url: com_esquema(&self.endereco), nome: self.nome.trim().to_owned(), senha: self.senha.clone(), sala: (!codigo.is_empty()).then_some(codigo), criar: false, passe: None });
+            }
+            Mensagem::Criar => {
+                if self.nome.trim().is_empty() {
+                    return self.avisar("Digite o seu nome para criar a sala.");
+                }
+                if self.tela == Tela::Sala {
+                    return self.avisar("Saia da sala para criar outra.");
+                }
+                if self.tela != Tela::Inicio {
+                    return Task::none();
+                }
+                self.aviso = None;
+                self.opcoes_abertas = false;
+                self.senha = if self.senha_escolhida.trim().len() >= 4 { self.senha_escolhida.trim().to_owned() } else { protocolo::senha_nova() };
+                self.codigo.clear();
+                self.conectar(Config { url: com_esquema(&self.endereco), nome: self.nome.trim().to_owned(), senha: self.senha.clone(), sala: None, criar: true, passe: None });
+            }
+            Mensagem::FecharNovidade => self.novidade = false,
+            Mensagem::Sala(evento) => match evento {
+                Evento::Entrou(sala) => {
+                    self.aviso = None;
+                    self.no_formulario = false;
+                    self.tela = Tela::Sala;
+                    self.mostrar_sala(sala);
+                    // A sala nasce aceitando os amigos: quem desligou nas opções manda desligar logo em seguida
+                    if (!self.amigos_ao_criar || self.sala_escondida) && self.amigos_membros == Some(true) {
+                        self.partes.enviar(Comando::Sala(protocolo::amigos_membros(false)));
+                    }
+                    if std::mem::take(&mut self.voz_ao_entrar) {
+                        self.entrar_na_voz();
+                    }
+                    if let Some(amigo) = self.chamar_ao_entrar.take() {
+                        let texto = mensagens::texto_de_chamada(&self.servidor, &self.codigo, &self.senha);
+                        self.com_a_conta(|c| c.enviar(&amigo, &texto));
+                    }
+                }
+                Evento::Mudou(sala) => {
+                    self.mostrar_sala(sala);
+                    if let Some(canal) = self.ouvir_ao_chegar.clone().filter(|c| self.musicas.iter().any(|m| m.canal == *c)) {
+                        self.ouvir_ao_chegar = None;
+                        return Task::done(Mensagem::Ouvir(canal));
+                    }
+                    if let Some(aviso) = self.aviso_pendente.take() {
+                        return self.avisar(aviso);
+                    }
+                }
+                Evento::Aviso(texto) => return self.avisar(texto),
+                Evento::SenhaMudou(nova) => {
+                    if let Some(nova) = nova {
+                        self.senha = nova;
+                    }
+                    return self.avisar("A senha da sala mudou.");
+                }
+                Evento::Caiu => return self.avisar("A conexão com a sala caiu. Tentando voltar…"),
+                Evento::Voltou(sala) => {
+                    self.mostrar_sala(sala);
+                    return self.avisar("Você voltou para a sala.");
+                }
+                Evento::Sinal { .. } => {}
+                Evento::Terminou(motivo) => {
+                    self.midia.sair_da_voz();
+                    self.midia.parar_de_transmitir();
+                    self.arquivos.limpar();
+                    self.estados.clear();
+                    self.imagens.clear();
+                    self.anexos.clear();
+                    self.vistas.clear();
+                    self.imagem_aberta = None;
+                    self.transmitindo = false;
+                    self.espectadores.clear();
+                    self.escolhendo_tela = false;
+                    self.parar_de_assistir();
+                    self.ouvindo = false;
+                    self.acompanhar_a_musica();
+                    self.sala = None;
+                    self.musica = None;
+                    self.musicas.clear();
+                    self.fila_aberta = false;
+                    self.youtube = None;
+                    self.ouvir_ao_chegar = None;
+                    self.pessoas.clear();
+                    self.chat.clear();
+                    self.anunciar_sala();
+                    self.menu_aberto = false;
+                    self.no_inicio = false;
+                    self.mudando_senha = false;
+                    self.na_voz = false;
+                    self.mudo = false;
+                    self.surdo = false;
+                    self.voz_desde = None;
+                    self.voz_ao_entrar = false;
+                    self.chamar_ao_entrar = None;
+                    self.sala_escondida = false;
+                    self.tela = if self.no_formulario { Tela::Entrar } else { Tela::Inicio };
+                    if let Some(entrada) = self.depois_de_sair.take() {
+                        self.comecar(entrada);
+                        return Task::none();
+                    }
+                    // No formulário o motivo fica até a próxima tentativa, para dar tempo de corrigir
+                    if self.no_formulario {
+                        self.aviso_n += 1;
+                        self.aviso = Some(motivo);
+                        return Task::none();
+                    }
+                    return self.avisar(motivo);
+                }
+            },
+            Mensagem::Sair => self.partes.enviar(Comando::Sair),
+            Mensagem::Assistir(id) => {
+                // Já assistindo: a tela vai para o destaque
+                if self.videos.iter().any(|v| v.id == id) {
+                    return Task::done(Mensagem::Destacar(id));
+                }
+                // A música segue tocando, minimizada: o palco fica com a transmissão
+                if self.ouvindo {
+                    self.musica_minimizada = true;
+                    self.acompanhar_a_musica();
+                }
+                let Some(nova) = Superficie::criar(self.hwnd) else { return self.avisar("Não foi possível abrir o vídeo.") };
+                self.partes.superficies.lock().unwrap().insert(id.clone(), nova);
+                self.midia.quadros_em_bgra();
+                self.aviso = None;
+                let nome = self.pessoas.iter().find(|p| p.id == id).map(|p| p.nome.clone()).unwrap_or_default();
+                self.videos.push(Video { id: id.clone(), nome, estado: "Conectando…".into(), tem_quadro: false, tem_som: false, vendo: 0 });
+                self.destaque = Some(id.clone());
+                self.aplicar_pausas();
+                self.atualizar_janelas();
+                let ice = self.sala.as_ref().map(|s| s.ice.clone()).unwrap_or_default();
+                self.midia.assistir(&id, ice);
+            }
+            Mensagem::PararDeAssistir(id) => self.parar_video(&id),
+            Mensagem::VideoConectado(id) => {
+                if let Some(v) = self.videos.iter_mut().find(|v| v.id == id && !v.tem_quadro) {
+                    v.estado = "Esperando o primeiro quadro…".into();
+                }
+            }
+            Mensagem::PrimeiroQuadro(id) => {
+                if let Some(v) = self.videos.iter_mut().find(|v| v.id == id) {
+                    v.tem_quadro = true;
+                    v.estado.clear();
+                }
+                self.atualizar_janelas();
+            }
+            Mensagem::SomDaTela(id) => {
+                if let Some(v) = self.videos.iter_mut().find(|v| v.id == id) {
+                    v.tem_som = true;
+                }
+                self.aplicar_som_das_telas();
+            }
+            Mensagem::Vendo(id, quantos) => {
+                if let Some(v) = self.videos.iter_mut().find(|v| v.id == id) {
+                    v.vendo = quantos;
+                }
+            }
+            Mensagem::Destacar(id) => {
+                self.destaque = Some(id);
+                self.aplicar_pausas();
+                self.atualizar_janelas();
+            }
+            Mensagem::SoEsta => {
+                self.so_esta = !self.so_esta;
+                self.aplicar_pausas();
+                self.atualizar_janelas();
+            }
+            Mensagem::AlternarTelaCheia => {
+                self.tela_cheia = !self.tela_cheia;
+                let modo = if self.tela_cheia { window::Mode::Fullscreen } else { window::Mode::Windowed };
+                self.atualizar_janelas();
+                return self.id.map_or(Task::none(), |id| window::set_mode(id, modo));
+            }
+            Mensagem::SairDaTelaCheia => {
+                if self.tela_cheia {
+                    return Task::done(Mensagem::AlternarTelaCheia);
+                }
+            }
+            Mensagem::VolumeDaTela(nome, volume) => {
+                self.prefs.volumes_de_tela.insert(nome, (volume / 100.0).clamp(0.0, 1.0));
+                self.aplicar_som_das_telas();
+            }
+            Mensagem::AlternarSomDaTela(nome) => {
+                // O alto-falante liga em 100%, como no app atual
+                let novo = if self.volume_de_tela(&nome) > 0.0 { 0.0 } else { 1.0 };
+                self.prefs.volumes_de_tela.insert(nome, novo);
+                self.aplicar_som_das_telas();
+                self.salvar_voz();
+            }
+            Mensagem::RodaNaTela(nome, passo) => {
+                let novo = (self.volume_de_tela(&nome) + passo * 0.05).clamp(0.0, 1.0);
+                self.prefs.volumes_de_tela.insert(nome, novo);
+                self.aplicar_som_das_telas();
+                self.salvar_voz();
+            }
+            Mensagem::VideoTerminou(de, motivo) => {
+                if self.videos.iter().any(|v| v.id == de) {
+                    self.parar_video(&de);
+                    return self.avisar(motivo);
+                }
+            }
+            Mensagem::Aba(nome) => match nome {
+                "voz" => {
+                    self.aba_pessoas = false;
+                    self.aba_voz = !self.aba_voz || !self.aba_chat;
+                }
+                "chat" => {
+                    self.aba_pessoas = false;
+                    self.aba_chat = !self.aba_chat || !self.aba_voz;
+                }
+                _ => self.aba_pessoas = !self.aba_pessoas,
+            },
+            Mensagem::VerMapa(sim) => self.ver_mapa = sim,
+            Mensagem::AlternarPainel => {
+                self.painel_aberto = !self.painel_aberto;
+                self.menu_aberto = false;
+                self.atualizar_janelas();
+                self.acompanhar_a_musica();
+            }
+            Mensagem::AlternarMenu => self.menu_aberto = !self.menu_aberto,
+            Mensagem::FecharPaineis => {
+                self.conta_aberta = false;
+                self.amigos_aberto = false;
+                self.menu_aberto = false;
+                self.escolhendo_tela = false;
+                self.conversa = None;
+                self.ligando_para = None;
+                self.trocar_de_sala = None;
+                self.testes_abertos = false;
+                self.youtube = None;
+                if self.volume_de.take().is_some() {
+                    self.salvar_voz();
+                }
+            }
+            Mensagem::AlternarSenha => self.senha_visivel = !self.senha_visivel,
+            Mensagem::EditarChat(acao) => self.chat_texto.perform(acao),
+            Mensagem::EnviarChat => return self.enviar_chat(),
+            Mensagem::Mencionar(nome) => {
+                let texto = self.chat_texto.text();
+                let antes = texto.trim_end_matches('\n').rsplit_once('@').map_or("", |(a, _)| a);
+                self.chat_texto = text_editor::Content::with_text(&format!("{antes}@{nome} "));
+                self.chat_texto.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+            }
+            Mensagem::AbrirLink(endereco) => abrir_no_navegador(&endereco),
+            Mensagem::AnexarArquivo => return em_thread(|| rfd::FileDialog::new().pick_files().unwrap_or_default(), Mensagem::AnexosEscolhidos),
+            Mensagem::AnexosEscolhidos(caminhos) => {
+                if self.em_sala() {
+                    self.anexos.extend(caminhos);
+                }
+            }
+            Mensagem::TirarAnexo(i) => {
+                if i < self.anexos.len() {
+                    self.anexos.remove(i);
+                }
+            }
+            Mensagem::Colar => {
+                if self.em_sala() {
+                    let pasta = if self.lembrar { pasta_do_app() } else { std::env::temp_dir() }.join("colados");
+                    return em_thread(move || imagem_colada(pasta), Mensagem::AnexosEscolhidos);
+                }
+            }
+            Mensagem::BaixarArquivo(de, arquivo) => {
+                self.estados.insert(arquivo.id.clone(), EstadoArquivo::Baixando(0));
+                self.arquivos.baixar(&de, &arquivo);
+            }
+            Mensagem::CancelarArquivo(id) => {
+                self.arquivos.cancelar(&id);
+                self.estados.remove(&id);
+            }
+            Mensagem::SalvarArquivo(id, nome) => {
+                let Some(EstadoArquivo::Pronto(origem)) = self.estados.get(&id).cloned() else { return Task::none() };
+                return em_thread(
+                    move || {
+                        let destino = rfd::FileDialog::new().set_file_name(&nome).save_file()?;
+                        Some(std::fs::copy(origem, destino).is_ok())
+                    },
+                    |salvou| match salvou {
+                        Some(true) => Mensagem::Avisar("Arquivo salvo.".to_owned()),
+                        Some(false) => Mensagem::Avisar("Não foi possível salvar o arquivo.".to_owned()),
+                        None => Mensagem::Nada,
+                    },
+                );
+            }
+            Mensagem::Arquivo(evento) => match evento {
+                EventoArquivo::Progresso { id, bytes } => {
+                    self.estados.insert(id, EstadoArquivo::Baixando(bytes));
+                }
+                EventoArquivo::Pronto { id, caminho } => {
+                    self.estados.insert(id.clone(), EstadoArquivo::Pronto(caminho.clone()));
+                    let imagem = self.chat.iter().filter_map(|l| l.arquivo.as_ref()).any(|a| a.id == id && e_imagem(a));
+                    if imagem {
+                        return self.ver_imagem_de(id, caminho);
+                    }
+                }
+                EventoArquivo::Falhou { id, motivo } => {
+                    self.estados.insert(id, EstadoArquivo::Falhou(motivo));
+                }
+            },
+            Mensagem::ImagemPronta(id, imagem) => {
+                self.imagens.insert(id, imagem);
+            }
+            Mensagem::AbrirImagem(id) => self.imagem_aberta = Some(id),
+            Mensagem::FecharImagem => self.imagem_aberta = None,
+            Mensagem::Convidar => {
+                let texto = if self.codigo.is_empty() { self.endereco.clone() } else { self.codigo.clone() };
+                let aviso = self.avisar(if self.codigo.is_empty() { "Endereço da sala copiado." } else { "Código da sala copiado." });
+                return Task::batch([iced::clipboard::write(texto), aviso]);
+            }
+            Mensagem::AbrirTransmitir => {
+                self.escolhendo_tela = true;
+                self.fontes = None;
+                return em_thread(listar_fontes, Mensagem::FontesProntas);
+            }
+            Mensagem::FecharTransmitir => self.escolhendo_tela = false,
+            Mensagem::FontesProntas(fontes) => {
+                // A escolha anterior só vale se a fonte ainda existe
+                if !self.fonte.is_some_and(|id| fontes.iter().any(|f| f.fonte.id == id)) {
+                    self.fonte = fontes.iter().find(|f| !f.fonte.janela).map(|f| f.fonte.id);
+                }
+                self.fontes = Some(fontes);
+            }
+            Mensagem::AbaDeFontes(janelas) => self.ver_janelas = janelas,
+            Mensagem::EscolherFonte(id) => self.fonte = Some(id),
+            Mensagem::EscolherQualidade(i) => self.qualidade = i.min(QUALIDADES.len() - 1),
+            Mensagem::AlternarCursor => self.cursor = !self.cursor,
+            Mensagem::Transmitir => {
+                let fonte = self.fontes.iter().flatten().find(|f| Some(f.fonte.id) == self.fonte).map(|f| f.fonte.clone());
+                let Some(fonte) = fonte else { return Task::none() };
+                self.escolhendo_tela = false;
+                let ice = self.sala.as_ref().map(|s| s.ice.clone()).unwrap_or_default();
+                self.midia.transmitir(fonte, QUALIDADES[self.qualidade], self.cursor, ice);
+            }
+            Mensagem::PararDeTransmitir => self.midia.parar_de_transmitir(),
+            Mensagem::TelaAnunciada(sim) => self.transmitindo = sim,
+            Mensagem::Espectadores(ids) => self.espectadores = ids,
+            Mensagem::AbrirAjustesDeVoz => {
+                self.ajustes_de_voz = true;
+                self.medidor = None;
+                self.midia.medir_microfone(true);
+                return em_thread(dispositivos_de_voz, |(m, s)| Mensagem::Dispositivos(m, s));
+            }
+            Mensagem::FecharAjustesDeVoz => {
+                self.ajustes_de_voz = false;
+                self.escolhendo_tecla = false;
+                self.midia.medir_microfone(false);
+                if self.testando {
+                    self.testando = false;
+                    self.midia.testar_microfone(false);
+                }
+                self.salvar_voz();
+            }
+            Mensagem::Dispositivos(microfones, saidas) => {
+                self.microfones = microfones;
+                self.saidas = saidas;
+            }
+            Mensagem::EscolherMicrofone(nome) => {
+                self.prefs.voz.microfone = (nome != PADRAO_DO_WINDOWS).then_some(nome);
+                self.aplicar_voz();
+                self.salvar_voz();
+            }
+            Mensagem::EscolherSaida(nome) => {
+                self.prefs.voz.saida = (nome != PADRAO_DO_WINDOWS).then_some(nome);
+                self.aplicar_voz();
+                self.salvar_voz();
+            }
+            Mensagem::EscolherRuido(ruido) => {
+                self.prefs.voz.ruido = ruido;
+                self.aplicar_voz();
+                self.salvar_voz();
+            }
+            Mensagem::AlternarEco => {
+                self.prefs.voz.eco = !self.prefs.voz.eco;
+                self.aplicar_voz();
+                self.salvar_voz();
+            }
+            Mensagem::AlternarSensibilidade => {
+                self.prefs.voz.sensibilidade_automatica = !self.prefs.voz.sensibilidade_automatica;
+                self.aplicar_voz();
+                self.salvar_voz();
+            }
+            Mensagem::LimiteDb(db) => {
+                self.prefs.voz.limite_db = f64::from(db);
+                self.aplicar_voz();
+            }
+            Mensagem::VolumeDasVozes(volume) => {
+                self.prefs.voz.volume_das_vozes = volume / 100.0;
+                self.aplicar_voz();
+            }
+            Mensagem::SalvarVoz => self.salvar_voz(),
+            Mensagem::AlternarTeste => {
+                self.testando = !self.testando;
+                self.midia.testar_microfone(self.testando);
+            }
+            Mensagem::ApertarParaFalar(sim) => {
+                if sim {
+                    self.escolhendo_tecla = self.prefs.voz.tecla_de_falar.is_none();
+                } else {
+                    self.escolhendo_tecla = false;
+                    self.prefs.voz.tecla_de_falar = None;
+                    self.aplicar_voz();
+                    self.salvar_voz();
+                }
+            }
+            Mensagem::EscolherTecla => self.escolhendo_tecla = true,
+            Mensagem::OlharTecla => {
+                if let Some(tecla) = tecla_apertada_agora() {
+                    self.escolhendo_tecla = false;
+                    if tecla != VK_ESC {
+                        self.prefs.voz.tecla_de_falar = Some(tecla);
+                        self.aplicar_voz();
+                        self.salvar_voz();
+                    }
+                }
+            }
+            Mensagem::Medidor(db, limite, ruido, aberto) => self.medidor = Some((db, limite, ruido, aberto)),
+            Mensagem::EuFalando(fala) => {
+                let eu = self.sala.as_ref().map(|s| s.eu.clone()).unwrap_or_default();
+                self.partes.falando.lock().unwrap().insert(eu.clone(), fala);
+                if let Some(p) = self.pessoas.iter_mut().find(|p| p.id == eu) {
+                    p.falando = fala;
+                }
+            }
+            Mensagem::AbrirVolume(id) => self.volume_de = Some(id),
+            Mensagem::FecharVolume => {
+                self.volume_de = None;
+                self.salvar_voz();
+            }
+            Mensagem::VolumeDaPessoa(volume) => {
+                if let Some(p) = self.pessoa_do_volume().cloned() {
+                    self.prefs.volumes.insert(p.nome.clone(), volume / 100.0);
+                    self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.nome));
+                }
+            }
+            Mensagem::SilenciarPessoa => {
+                if let Some(p) = self.pessoa_do_volume().cloned() {
+                    if !self.prefs.silenciados.remove(&p.nome) {
+                        self.prefs.silenciados.insert(p.nome.clone());
+                    }
+                    self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.nome));
+                    self.salvar_voz();
+                }
+            }
+            Mensagem::VoltarVolume => {
+                if let Some(p) = self.pessoa_do_volume().cloned() {
+                    self.prefs.volumes.remove(&p.nome);
+                    self.prefs.silenciados.remove(&p.nome);
+                    self.midia.volume_da_pessoa(&p.id, 1.0);
+                    self.salvar_voz();
+                }
+            }
+            Mensagem::IrParaCanal(canal) => self.ir_para_canal(&canal),
+            Mensagem::NovaSubsala => {
+                self.esperando_subsala = Some((self.subsalas.iter().map(|s| s.id.clone()).collect(), Instant::now()));
+                self.partes.enviar(Comando::Subsala(protocolo::subsala_criar()));
+            }
+            Mensagem::ApagarSubsala(id) => self.partes.enviar(Comando::Subsala(protocolo::subsala_apagar(&id))),
+            Mensagem::MoverPessoa(nome_do_canal) => {
+                let canal = self.canais().into_iter().find(|c| c.1 == nome_do_canal).map(|c| c.0);
+                if let (Some(canal), Some(id)) = (canal, self.volume_de.clone()) {
+                    self.partes.enviar(Comando::Subsala(protocolo::subsala_mover(&id, &canal)));
+                }
+            }
+            Mensagem::AlternarVoz => {
+                if self.na_voz {
+                    self.midia.sair_da_voz();
+                } else {
+                    self.entrar_na_voz();
+                }
+            }
+            Mensagem::EntrarNaVoz => {
+                if !self.na_voz {
+                    self.entrar_na_voz();
+                }
+            }
+            Mensagem::Mudo => self.midia.mudo(!self.mudo),
+            Mensagem::Surdo => self.midia.surdo(!self.surdo),
+            Mensagem::EstadoDeVoz(na_voz, mudo, surdo) => {
+                if na_voz && self.voz_desde.is_none() {
+                    self.voz_desde = Some(Instant::now());
+                    self.voz_tempo = "00:00".into();
+                } else if !na_voz {
+                    self.voz_desde = None;
+                }
+                self.na_voz = na_voz;
+                self.mudo = mudo;
+                self.surdo = surdo;
+            }
+            Mensagem::Fala(id, fala) => {
+                if let Some(p) = self.pessoas.iter_mut().find(|p| p.id == id) {
+                    p.falando = fala;
+                }
+            }
+            Mensagem::AlternarPorMusica => self.pondo_musica = !self.pondo_musica,
+            Mensagem::LinkMusica(t) => self.link_musica = t,
+            Mensagem::PorMusica => {
+                self.pondo_musica = false;
+                let Some(video) = id_do_link(&self.link_musica) else {
+                    return if self.youtube.is_some() { self.avisar_no_youtube("Não reconheci esse link. Cole o endereço de um vídeo do YouTube.") } else { self.avisar("Esse não parece um link do YouTube.") };
+                };
+                self.link_musica.clear();
+                // No quadro, o link colado entra como o clique num vídeo
+                if self.youtube.is_some() {
+                    return self.ver_video(video);
+                }
+                // O título vem do YouTube antes de entrar na fila, porque ninguém ouviu a música ainda. Nos testes, fica sem
+                if self.sem_som {
+                    return Task::done(Mensagem::PorVideo(video, String::new()));
+                }
+                let id = video.clone();
+                return em_thread(move || titulo_do_video(&id).unwrap_or_default(), move |titulo| Mensagem::PorVideo(video, titulo));
+            }
+            Mensagem::PorVideo(video, titulo) => {
+                let canal = self.canal_para_por();
+                let tem_fila = self.sala.as_ref().is_some_and(|s| s.tem_recurso("fila"));
+                let msg = if !self.musicas.iter().any(|m| m.canal == canal) {
+                    let mut msg = protocolo::musica_por(&video);
+                    msg["title"] = json!(titulo);
+                    msg
+                } else if tem_fila {
+                    protocolo::musica_controle(&canal, "fila-por", json!({ "videoId": video, "title": titulo }))
+                } else {
+                    protocolo::musica_controle(&canal, "trocar", json!({ "videoId": video }))
+                };
+                self.partes.enviar(Comando::Musica(msg));
+            }
+            Mensagem::TrocarMusica => {
+                let Some(video) = id_do_link(&self.link_musica) else { return self.avisar("Esse não parece um link do YouTube.") };
+                self.link_musica.clear();
+                self.pondo_musica = false;
+                self.controlar("trocar", json!({ "videoId": video }));
+            }
+            Mensagem::PararMusica => {
+                self.fila_aberta = false;
+                self.controlar("stop", json!({ "tudo": true }));
+            }
+            Mensagem::AlternarFila => self.fila_aberta = !self.fila_aberta,
+            Mensagem::FilaTocar(item) => {
+                if let Some(m) = &self.musica {
+                    self.controlar("pular", json!({ "videoId": m.video, "item": item }));
+                }
+            }
+            Mensagem::FilaMover(item, passo) => {
+                let posicao = self.musica.iter().flat_map(|m| &m.fila).position(|f| f.id == item);
+                if let Some(i) = posicao {
+                    self.controlar("fila-mover", json!({ "item": item, "para": i as i32 + passo }));
+                }
+            }
+            Mensagem::FilaTirar(item) => self.controlar("fila-tirar", json!({ "item": item })),
+            Mensagem::ArrastarMusica(segundos) => self.arrastando = Some(segundos),
+            Mensagem::SoltarMusica => {
+                if let Some(pos) = self.arrastando.take() {
+                    self.controlar("seek", json!({ "pos": pos }));
+                }
+            }
+            Mensagem::VolumeDaMusica(volume) => {
+                self.prefs.volume_da_musica = volume.clamp(0.0, 100.0) as u8;
+                self.ouvinte.volume = None; // o próximo tique aplica
+            }
+            Mensagem::Ouvir(canal) => {
+                // Só uma música por vez: se estava em outro canal, aquela para antes
+                if self.ouvindo && self.ouvinte.canal != canal {
+                    self.ouvindo = false;
+                    self.acompanhar_a_musica();
+                }
+                self.ouvinte.canal = canal;
+                self.musica_minimizada = false;
+                self.parar_de_assistir();
+                self.musica_estado = "Carregando o YouTube…".into();
+                self.musica_tempo.clear();
+                self.ouvindo = true;
+                self.atualizar_musica();
+                self.acompanhar_a_musica();
+            }
+            Mensagem::MinimizarMusica => {
+                self.musica_minimizada = !self.musica_minimizada;
+                // Trazer a música de volta tira a transmissão do palco, como Ouvir faz
+                if !self.musica_minimizada {
+                    self.parar_de_assistir();
+                }
+                self.acompanhar_a_musica();
+            }
+            Mensagem::PararDeOuvir => {
+                self.ouvindo = false;
+                self.acompanhar_a_musica();
+                self.atualizar_musica();
+                self.salvar_voz();
+            }
+            Mensagem::TocarOuPausar => {
+                if let (Some(m), Some(s)) = (&self.musica, &self.sala) {
+                    self.controlar(if m.tocando { "pause" } else { "play" }, json!({ "pos": m.posicao(s.agora()) }));
+                }
+            }
+            Mensagem::Proxima => {
+                if let Some(m) = &self.musica {
+                    self.controlar("pular", json!({ "videoId": m.video }));
+                }
+            }
+            Mensagem::Player(situacao) => self.ouvinte.situacao = situacao,
+            Mensagem::Conta(evento) => return self.mudar_conta(evento),
+            Mensagem::AbrirYoutube(modo) => self.abrir_youtube(modo),
+            Mensagem::FecharYoutube => self.youtube = None,
+            Mensagem::VoltarYoutube => {
+                if let Some(p) = &self.youtube {
+                    p.escolhedor.voltar();
+                }
+            }
+            Mensagem::OlharYoutube => {
+                let area = self.area_do_youtube();
+                let Some(p) = &mut self.youtube else { return Task::none() };
+                if p.area != area {
+                    p.area = area;
+                    p.escolhedor.mostrar(area);
+                }
+                if let Some(id) = p.escolhedor.endereco().and_then(|url| video_da_url(&url)) {
+                    return self.ver_video(id);
+                }
+            }
+            Mensagem::DoYoutube(evento) => match evento {
+                EventoYoutube::Carregou => {
+                    if let Some(p) = &mut self.youtube {
+                        p.carregando = false;
+                    }
+                }
+                EventoYoutube::Barrou { login } => return self.avisar_no_youtube(if login { "Entrar na conta Google não funciona aqui. A busca funciona sem conta." } else { "Links para fora do YouTube não abrem aqui." }),
+                EventoYoutube::Video(id) => return self.ver_video(id),
+            },
+            Mensagem::VideoChecado(id, resultado) => return self.video_checado(id, resultado),
+            Mensagem::LimparAvisoDoYoutube(n) => {
+                if let Some(p) = self.youtube.as_mut().filter(|p| p.aviso_n == n) {
+                    p.aviso = None;
+                }
+            }
+            Mensagem::AlternarColarLink => {
+                if let Some(p) = &mut self.youtube {
+                    p.colando = !p.colando;
+                }
+            }
+            Mensagem::RodarNoYoutube(script) => {
+                if let Some(p) = &self.youtube {
+                    p.escolhedor.rodar(&script);
+                }
+            }
+            Mensagem::PerguntarAoYoutube(script) => {
+                if let Some(p) = &self.youtube {
+                    let s = self.saida.clone();
+                    p.escolhedor.perguntar(&script, move |r| {
+                        let _ = s.send(Mensagem::RespostaDoYoutube(r));
+                    });
+                }
+            }
+            Mensagem::RespostaDoYoutube(r) => self.resposta_do_youtube = Some(r),
+            Mensagem::AbrirTestes => self.testes_abertos = true,
+            Mensagem::FecharTestes => self.testes_abertos = false,
+            Mensagem::RodarTestes(teste) => self.rodar_testes(teste.map_or_else(|| TESTES.to_vec(), |t| vec![t])),
+            Mensagem::PararTestes => {
+                if let Some(e) = &self.execucao {
+                    e.parar();
+                }
+            }
+            Mensagem::ResponderTeste(sim) => {
+                if let Some(e) = &self.execucao {
+                    e.responder(Resposta::Sim(sim));
+                }
+            }
+            Mensagem::CopiarRelatorio => {
+                let aviso = self.avisar("Relatório copiado.");
+                return Task::batch([iced::clipboard::write(bateria::relatorio(&self.resultados)), aviso]);
+            }
+            Mensagem::EventoDeTeste(evento) => self.evento_de_teste(evento),
+            Mensagem::PlayerDeTeste(situacao) => {
+                if let Some(e) = &self.execucao {
+                    e.responder(Resposta::Musica(situacao));
+                }
+            }
+            Mensagem::IrParaEtapa(etapa) => {
+                self.conta_erro.clear();
+                self.conta_etapa = etapa;
+            }
+            Mensagem::CampoNovoNome(t) => self.campo_novo_nome = t,
+            Mensagem::CampoIdentificador(t) => self.campo_identificador = t,
+            Mensagem::CampoCodigo2(t) => self.campo_codigo2 = t,
+            Mensagem::CampoFrase(t) => self.campo_frase = t.chars().take(160).collect(),
+            Mensagem::CampoSenhaNova(t) => self.campo_senha_nova = t,
+            Mensagem::ContaCriar => {
+                self.conta_erro.clear();
+                self.conta_ocupada = true;
+                let senha = std::mem::take(&mut self.campo_senha);
+                self.com_a_conta(|c| c.criar(&self.campo_login, &self.campo_novo_nome, &self.campo_identificador, &senha));
+            }
+            Mensagem::ContaConfirmar => {
+                self.conta_erro.clear();
+                self.conta_ocupada = true;
+                let codigo = std::mem::take(&mut self.campo_codigo);
+                self.com_a_conta(|c| c.confirmar_email(&self.email_confirmando, &codigo));
+            }
+            Mensagem::ContaReenviar => self.com_a_conta(|c| c.reenviar_codigo(&self.email_confirmando)),
+            Mensagem::ContaEsqueci => {
+                self.conta_erro.clear();
+                self.conta_ocupada = true;
+                self.com_a_conta(|c| c.esqueci(&self.campo_login));
+            }
+            Mensagem::ContaRedefinir => {
+                self.conta_erro.clear();
+                self.conta_ocupada = true;
+                let (codigo, senha, segundo) = (std::mem::take(&mut self.campo_codigo), std::mem::take(&mut self.campo_senha), std::mem::take(&mut self.campo_codigo2));
+                self.com_a_conta(|c| c.redefinir(&self.campo_login, &codigo, &senha, &segundo));
+            }
+            Mensagem::SalvarFrase => self.com_a_conta(|c| c.frase(&self.campo_frase)),
+            Mensagem::AlternarTrocarIdentificador => {
+                self.conta_erro.clear();
+                self.trocando_identificador = !self.trocando_identificador;
+            }
+            Mensagem::TrocarIdentificador => {
+                self.trocando_identificador = false;
+                let nome = std::mem::take(&mut self.campo_identificador);
+                self.com_a_conta(|c| c.trocar_identificador(&nome));
+            }
+            Mensagem::AlternarTrocarSenha => {
+                self.conta_erro.clear();
+                self.trocando_senha = !self.trocando_senha;
+            }
+            Mensagem::TrocarSenha => {
+                self.trocando_senha = false;
+                let (atual, nova, segundo) = (std::mem::take(&mut self.campo_senha), std::mem::take(&mut self.campo_senha_nova), std::mem::take(&mut self.campo_codigo2));
+                self.com_a_conta(|c| c.trocar_senha(&atual, &nova, &segundo));
+            }
+            Mensagem::AbrirConversa(id) => {
+                if self.conversa.as_deref() != Some(id.as_str()) {
+                    self.texto_da_conversa.clear();
+                }
+                self.erro_da_conversa.clear();
+                self.nao_lidas.remove(&id);
+                if !self.chips.contains(&id) {
+                    self.chips.push(id.clone());
+                }
+                self.amigos_aberto = false;
+                self.conversa = Some(id);
+            }
+            Mensagem::FecharConversa(id) => {
+                self.chips.retain(|c| *c != id);
+                if self.conversa.as_deref() == Some(id.as_str()) {
+                    self.conversa = None;
+                }
+            }
+            Mensagem::MinimizarConversa => self.conversa = None,
+            Mensagem::CampoConversa(t) => self.texto_da_conversa = t.chars().take(mensagens::MAX_TEXTO).collect(),
+            Mensagem::EnviarConversa => {
+                let texto = std::mem::take(&mut self.texto_da_conversa);
+                if let Some(amigo) = self.conversa.clone().filter(|_| !texto.trim().is_empty()) {
+                    self.erro_da_conversa.clear();
+                    self.com_a_conta(|c| c.enviar(&amigo, &texto));
+                }
+            }
+            Mensagem::ConvidarAmigo(id) => {
+                let Some(sala) = self.sala.as_ref().filter(|s| !s.codigo.is_empty()) else { return Task::none() };
+                let texto = mensagens::texto_de_convite(&self.servidor, &sala.codigo, sala.passe_sala.as_deref(), sala.membros.len() as u32);
+                self.com_a_conta(|c| c.enviar(&id, &texto));
+                let nome = self.nome_do_amigo(&id);
+                return self.avisar(format!("Convite enviado para {nome}."));
+            }
+            Mensagem::EntrarPeloConvite(convite) => return self.entrar_pelo_convite(convite),
+            Mensagem::Ligar(id) => {
+                self.amigos_aberto = false;
+                self.ligando_para = Some(id);
+            }
+            Mensagem::ConfirmarLigar => {
+                let Some(amigo) = self.ligando_para.take() else { return Task::none() };
+                if self.endereco.trim().is_empty() {
+                    return self.avisar("Falta o endereço do servidor da sala.");
+                }
+                let senha = protocolo::senha_nova();
+                let config = Config { url: com_esquema(&self.endereco), nome: self.nome.trim().to_owned(), senha: senha.clone(), sala: None, criar: true, passe: None };
+                return self.entrar_em(Entrada { config, senha, voz: true, chamar: Some(amigo) });
+            }
+            Mensagem::RecusarChamada => self.chamada = None,
+            Mensagem::ConfirmarTrocaDeSala => {
+                self.depois_de_sair = self.trocar_de_sala.take();
+                self.partes.enviar(Comando::Sair);
+            }
+            Mensagem::AlternarConta => self.conta_aberta = !self.conta_aberta,
+            Mensagem::AlternarAmigos => {
+                if self.logado() {
+                    self.amigos_aberto = !self.amigos_aberto;
+                } else {
+                    self.conta_aberta = true;
+                }
+            }
+            Mensagem::CampoLogin(t) => self.campo_login = t,
+            Mensagem::CampoSenha(t) => self.campo_senha = t,
+            Mensagem::CampoCodigo(t) => self.campo_codigo = t,
+            Mensagem::CampoNomeConta(t) => self.campo_nome = t,
+            Mensagem::ContaEntrar => {
+                self.conta_erro.clear();
+                self.conta_ocupada = true;
+                let senha = std::mem::take(&mut self.campo_senha);
+                self.com_a_conta(|c| c.entrar(&self.campo_login, &senha));
+            }
+            Mensagem::ContaCodigo => {
+                let codigo = std::mem::take(&mut self.campo_codigo);
+                self.com_a_conta(|c| c.codigo(&codigo));
+            }
+            Mensagem::ContaNome => self.com_a_conta(|c| c.nome_google(&self.campo_nome)),
+            Mensagem::ContaGoogle => {
+                self.conta_erro = "Termine o login no navegador que abriu.".into();
+                self.com_a_conta(Conta::google);
+            }
+            Mensagem::ContaSair => self.com_a_conta(Conta::sair),
+            Mensagem::AmigoNovo(t) => self.amigo_novo = t,
+            Mensagem::AdicionarAmigo => {
+                self.conta_erro.clear();
+                let nome = std::mem::take(&mut self.amigo_novo);
+                if !nome.trim().is_empty() {
+                    self.com_a_conta(|c| c.adicionar(&nome));
+                }
+            }
+            Mensagem::AceitarPedido(id) => self.com_a_conta(|c| c.aceitar(&id)),
+            Mensagem::CancelarPedido(id) => self.com_a_conta(|c| c.cancelar(&id)),
+            Mensagem::RemoverAmigo(id) => self.com_a_conta(|c| c.remover(&id)),
+            Mensagem::EntrarNaSalaDoAmigo(i) => {
+                let Some(sala) = self.conta.salas.get(i).cloned() else { return Task::none() };
+                if self.nome.trim().is_empty() {
+                    return self.avisar("Digite o seu nome para entrar.");
+                }
+                self.aviso = None;
+                self.senha.clear();
+                self.codigo.clone_from(&sala.codigo);
+                self.conectar(Config { url: sala.servidor, nome: self.nome.trim().to_owned(), senha: String::new(), sala: Some(sala.codigo), criar: false, passe: sala.passe });
+            }
+        }
+        Task::none()
+    }
+
+    pub fn subscription(&self) -> Subscription<Mensagem> {
+        let mut lista = vec![Subscription::run(eventos), window::resize_events().map(|(_, s)| Mensagem::Tamanho(s)), iced::event::listen_with(tecla)];
+        // Os relógios só rodam quando servem: cada tique recalcula a tela
+        if self.ouvindo {
+            lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::Tique));
+        }
+        if self.na_voz {
+            lista.push(iced::time::every(Duration::from_secs(1)).map(|_| Mensagem::Segundo));
+        }
+        if self.escolhendo_tecla {
+            lista.push(iced::time::every(Duration::from_millis(40)).map(|_| Mensagem::OlharTecla));
+        }
+        if self.youtube.is_some() {
+            lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::OlharYoutube));
+        }
+        if self.roteiro.is_some() {
+            lista.push(iced::time::every(Duration::from_millis(300)).map(|_| Mensagem::Roteiro));
+        }
+        Subscription::batch(lista)
+    }
+}
+
+/// Tab e Shift+Tab andam pelos campos, e Esc sai da tela cheia
+fn tecla(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
+    use iced::keyboard::{Event, Key, key::Named};
+    match evento {
+        iced::Event::Keyboard(Event::KeyPressed { key: Key::Named(Named::Tab), modifiers, .. }) => Some(Mensagem::Tab(modifiers.shift())),
+        iced::Event::Keyboard(Event::KeyPressed { key: Key::Named(Named::Escape), .. }) => Some(Mensagem::SairDaTelaCheia),
+        // Print ou arquivo copiado: o texto o campo já cola sozinho
+        iced::Event::Keyboard(Event::KeyPressed { key: Key::Character(letra), modifiers, .. }) if modifiers.command() && letra.as_str().eq_ignore_ascii_case("v") => Some(Mensagem::Colar),
+        iced::Event::Window(window::Event::FileDropped(caminho)) => Some(Mensagem::AnexosEscolhidos(vec![caminho])),
+        _ => None,
+    }
+}
+
+/// Abre o app. Volta quando a janela fecha
+pub fn rodar(opcoes: Opcoes) -> iced::Result {
+    let opcoes = Mutex::new(Some(opcoes));
+    iced::application(move || App::nova(opcoes.lock().unwrap().take().unwrap_or_default()), App::update, App::view)
+        .title(TITULO)
+        .subscription(App::subscription)
+        .theme(|_: &App| Theme::Dark)
+        .font(include_bytes!("../recursos/Sora.ttf").as_slice())
+        .default_font(CORPO)
+        .antialiasing(true)
+        .window(window::Settings { size: Size::new(1186.0, 718.0), min_size: Some(Size::new(820.0, 560.0)), decorations: false, ..window::Settings::default() })
+        .run()
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn endereco_ganha_o_esquema() {
+        assert_eq!(com_esquema("1.2.3.4:8765"), "ws://1.2.3.4:8765");
+        assert_eq!(com_esquema(" wss://x.com "), "wss://x.com");
+    }
+
+    #[test]
+    fn imagem_do_chat_passa_por_limites() {
+        let pasta = std::env::temp_dir().join(format!("nebula-imagem-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let boa = pasta.join("boa.png");
+        image_crate::save_buffer(&boa, &[255u8; 4 * 4 * 4], 4, 4, image_crate::ExtendedColorType::Rgba8).unwrap();
+        assert!(decodificar(&boa).is_some());
+
+        let lixo = pasta.join("lixo.png");
+        std::fs::write(&lixo, b"isso nao e imagem").unwrap();
+        assert!(decodificar(&lixo).is_none());
+
+        // Cabeçalho de PNG dizendo 100000 x 100000: uns bytes que virariam dezenas de gigabytes
+        let mut bomba = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        bomba.extend(100_000u32.to_be_bytes());
+        bomba.extend(100_000u32.to_be_bytes());
+        bomba.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        let grande = pasta.join("bomba.png");
+        std::fs::write(&grande, bomba).unwrap();
+        assert!(decodificar(&grande).is_none());
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn convite_tem_o_link_do_app() {
+        assert!(link_do_convite("ws://x", "ABC234", 1).starts_with("telap2p://sala?d="));
+    }
+}

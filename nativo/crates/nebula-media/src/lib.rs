@@ -3,9 +3,13 @@
 //! como eventos, e os sinais vão e vêm pela sala (nebula-core).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod porta;
+mod som;
+mod teclas;
+mod tela;
 mod voz;
 
 use futures_util::StreamExt;
@@ -15,6 +19,7 @@ use libwebrtc::peer_connection::{AnswerOptions, PeerConnection, PeerConnectionSt
 use libwebrtc::peer_connection_factory::{IceServer, PeerConnectionFactory, RtcConfiguration};
 use libwebrtc::session_description::{SdpType, SessionDescription};
 use libwebrtc::video_frame::{VideoBuffer, VideoFormatType};
+use libwebrtc::audio_stream::native::NativeAudioStream;
 use libwebrtc::video_stream::native::NativeVideoStream;
 use nebula_core::IceServidor;
 use serde_json::{Value, json};
@@ -22,7 +27,12 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
+pub use tela::{FonteTela, Miniatura, QUALIDADES, Qualidade, fontes_de_tela, miniatura_da_fonte};
+pub use som::{AjustesDeVoz, Ruido, dispositivos_de_voz, tocar_lado};
+pub use teclas::{nome_da_tecla, tecla_apertada_agora};
 pub use voz::{FonteVoz, PessoaVoz};
+use som::{Som, TAXA};
+use tela::Tela;
 use voz::Voz;
 
 /// O maior lado de um quadro aceito: o tamanho vem de outro PC, e cada quadro vira memória aqui
@@ -46,43 +56,70 @@ pub enum EventoMidia {
     Sinal { para: String, dados: Value },
     Conectado { de: String },
     Quadro { de: String, quadro: Quadro },
+    /// A tela de `de` tem som chegando
+    SomDaTela { de: String },
+    /// Quantas pessoas estão assistindo `de`
+    Vendo { de: String, quantos: u32 },
     Terminou { de: String, motivo: String },
     /// Avisar a sala de como estou na voz. Sessão vazia: saí
     AnunciarVoz { sessao: String, canal: String, mudo: bool, surdo: bool },
     /// O volume de quem fala, de 0 a 1, algumas vezes por segundo
     NivelDeVoz { de: String, nivel: f32 },
+    /// Resposta de `medir_rede`: se a voz passa pelo TURN e o tempo de ida e volta
+    RedeDaVoz { de: String, turn: bool, atraso_ms: f64 },
     ErroDeVoz(String),
+    /// Eu falando, com a porta do microfone aberta
+    EuFalando(bool),
+    /// O microfone, em dB, enquanto os ajustes estão abertos
+    Medidor { db: f64, limite: f64, ruido: f64, aberto: bool },
+    /// Ctrl+Shift+M, de qualquer lugar
+    AtalhoDeMudo,
+    /// Avisar a sala de que comecei ou parei de transmitir
+    AnunciarTela { transmitindo: bool, info: Value },
+    /// Quem está assistindo a minha tela
+    Espectadores(Vec<String>),
+    ErroDeTela(String),
 }
 
 pub(crate) enum Pedido {
     Assistir { id: String, ice: Vec<IceServidor> },
     Parar { id: String },
+    VideoDe { id: String, ligado: bool },
     Sinal { de: String, dados: Value },
     EntrarNaVoz { fonte: FonteVoz, canal: String, ice: Vec<IceServidor> },
+    MedirRede,
+    SoTurn(bool),
     SairDaVoz,
+    TrocarCanal(String),
     Mudo(bool),
     Surdo(bool),
     PessoasDaVoz { eu: String, pessoas: Vec<PessoaVoz> },
     VozCaiu { id: String, chamada: String },
+    Transmitir { fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor> },
+    PararDeTransmitir,
+    TelaAcabou(String),
+    EstadoDaTela { id: String, estado: PeerConnectionState },
+    ReligarTela { id: String },
 }
 
 /// Soltar a `Midia` encerra tudo
 pub struct Midia {
     pedidos: mpsc::UnboundedSender<Pedido>,
     ajustes: Arc<Ajustes>,
+    som: Arc<Som>,
 }
 
 /// O que a tela pede dos quadros
 #[derive(Default)]
 struct Ajustes {
-    /// Largura e altura em pixels da área do vídeo
-    area: AtomicU64,
+    /// Largura e altura em pixels da área de cada vídeo
+    areas: Mutex<HashMap<String, (u32, u32)>>,
     /// Bytes em B, G, R, A, como o Windows pinta, em vez de R, G, B, A
     bgra: AtomicBool,
 }
 
 /// O maior tamanho que cabe em `area` com a proporção do quadro, sem aumentar, em números pares (o I420 pede)
-fn tamanho_para(largura: u32, altura: u32, area: (u32, u32)) -> (u32, u32) {
+pub(crate) fn tamanho_para(largura: u32, altura: u32, area: (u32, u32)) -> (u32, u32) {
     if area.0 == 0 || area.1 == 0 || (largura <= area.0 && altura <= area.1) {
         return (largura, altura);
     }
@@ -97,16 +134,29 @@ impl Midia {
         let interno = pedidos.clone();
         let ajustes: Arc<Ajustes> = Arc::default();
         let da_thread = ajustes.clone();
+        let avisar: Avisar = Arc::new(ao_evento);
+        let som = Arc::new(Som::new(avisar.clone()));
+        let s = som.clone();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("o runtime sempre inicia");
-            rt.block_on(rodar(recebidos, interno, Arc::new(ao_evento), da_thread));
+            rt.block_on(rodar(recebidos, interno, avisar, da_thread, s));
         });
-        Midia { pedidos, ajustes }
+        Midia { pedidos, ajustes, som }
     }
 
-    /// O tamanho em pixels da área do vídeo. Mandar quadros maiores que isso para a janela só gasta CPU
-    pub fn area_do_video(&self, largura: u32, altura: u32) {
-        self.ajustes.area.store(u64::from(largura) << 32 | u64::from(altura), Ordering::Relaxed);
+    /// O tamanho em pixels da área do vídeo de uma pessoa. Mandar quadros maiores que isso para a janela só gasta CPU
+    pub fn area_do_video(&self, id: &str, largura: u32, altura: u32) {
+        self.ajustes.areas.lock().unwrap().insert(id.to_owned(), (largura, altura));
+    }
+
+    /// O volume do som da tela de uma pessoa, de 0 a 1. Toda tela começa em zero
+    pub fn volume_da_tela(&self, id: &str, volume: f32) {
+        self.som.volume_da_tela(id, volume);
+    }
+
+    /// Pede para a pessoa parar ou voltar a mandar o vídeo. A conexão e o som continuam
+    pub fn video_de(&self, id: &str, ligado: bool) {
+        let _ = self.pedidos.send(Pedido::VideoDe { id: id.to_owned(), ligado });
     }
 
     /// Os próximos quadros vêm com os bytes em B, G, R, A
@@ -126,6 +176,21 @@ impl Midia {
         let _ = self.pedidos.send(Pedido::EntrarNaVoz { fonte, canal: canal.to_owned(), ice });
     }
 
+    /// Muda de canal sem sair da voz. Canal vazio é a Voz geral
+    /// Pede por onde a voz está passando. A resposta vem em `EventoMidia::RedeDaVoz`
+    pub fn medir_rede(&self) {
+        let _ = self.pedidos.send(Pedido::MedirRede);
+    }
+
+    /// As próximas conexões de voz só passam pelo TURN: é como a aba Testes prova esse caminho
+    pub fn so_turn(&self, ligado: bool) {
+        let _ = self.pedidos.send(Pedido::SoTurn(ligado));
+    }
+
+    pub fn trocar_canal(&self, canal: &str) {
+        let _ = self.pedidos.send(Pedido::TrocarCanal(canal.to_owned()));
+    }
+
     pub fn sair_da_voz(&self) {
         let _ = self.pedidos.send(Pedido::SairDaVoz);
     }
@@ -143,6 +208,35 @@ impl Midia {
         let _ = self.pedidos.send(Pedido::PessoasDaVoz { eu: eu.to_owned(), pessoas });
     }
 
+    /// Os filtros, os dispositivos e o volume das vozes. Vale na hora, mesmo no meio da conversa
+    pub fn ajustes_de_voz(&self, ajustes: AjustesDeVoz) {
+        self.som.ajustar(ajustes);
+    }
+
+    /// O volume de uma pessoa, de 0 a 2. Só muda o que eu ouço
+    pub fn volume_da_pessoa(&self, id: &str, volume: f32) {
+        self.som.volume(id, volume);
+    }
+
+    /// Ouvir a minha voz como a sala ouve. Funciona fora da voz
+    pub fn testar_microfone(&self, ligado: bool) {
+        self.som.testar(ligado);
+    }
+
+    /// Manda `EventoMidia::Medidor` enquanto estiver ligado
+    pub fn medir_microfone(&self, ligado: bool) {
+        self.som.medir(ligado);
+    }
+
+    /// Começa a transmitir, ou troca a fonte de quem já está transmitindo. Quem assiste chega depois, pelos sinais da sala
+    pub fn transmitir(&self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>) {
+        let _ = self.pedidos.send(Pedido::Transmitir { fonte, qualidade, cursor, ice });
+    }
+
+    pub fn parar_de_transmitir(&self) {
+        let _ = self.pedidos.send(Pedido::PararDeTransmitir);
+    }
+
     /// Um sinal que chegou pela sala. Quem não está sendo assistido é ignorado
     pub fn receber_sinal(&self, de: String, dados: Value) {
         let _ = self.pedidos.send(Pedido::Sinal { de, dados });
@@ -154,10 +248,13 @@ struct Link {
     tem_oferta: bool,
     pendentes: Vec<IceCandidate>,
     tarefas: Arc<Mutex<Vec<AbortHandle>>>,
+    id: String,
+    som: Arc<Som>,
 }
 
 impl Link {
     fn fechar(self) {
+        self.som.fechar_tela(&self.id);
         for t in self.tarefas.lock().unwrap().drain(..) {
             t.abort();
         }
@@ -167,17 +264,21 @@ impl Link {
 
 pub(crate) type Avisar = Arc<dyn Fn(EventoMidia) + Send + Sync>;
 
-async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::UnboundedSender<Pedido>, avisar: Avisar, ajustes: Arc<Ajustes>) {
+async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::UnboundedSender<Pedido>, avisar: Avisar, ajustes: Arc<Ajustes>, som: Arc<Som>) {
     let fabrica = PeerConnectionFactory::default();
+    // Destruir a última conexão desliga o áudio do libwebrtc, e ele não volta nas seguintes: a faixa chega, mas nenhum quadro.
+    // Uma conexão vazia, viva até o fim, evita isso. Sem ela, quem sai da call e volta deixa de ouvir (tests/subsalas_real.rs)
+    let _sempre_viva = fabrica.create_peer_connection(RtcConfiguration::default());
     let mut links: HashMap<String, Link> = HashMap::new();
-    let mut voz = Voz::new(fabrica.clone(), avisar.clone(), interno);
+    let mut voz = Voz::new(fabrica.clone(), avisar.clone(), interno.clone(), som.clone());
+    let mut tela = Tela::new(fabrica.clone(), avisar.clone(), interno);
     while let Some(pedido) = pedidos.recv().await {
         match pedido {
             Pedido::Assistir { id, ice } => {
                 if links.contains_key(&id) {
                     continue;
                 }
-                match abrir(&fabrica, &id, ice, &avisar, &ajustes) {
+                match abrir(&fabrica, &id, ice, &avisar, &ajustes, &som) {
                     Ok(link) => {
                         links.insert(id.clone(), link);
                         // Sem "once": o vídeo vem como faixa WebRTC, e não pelo canal de dados do modo "uma vez só"
@@ -192,22 +293,41 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
                     avisar(EventoMidia::Sinal { para: id, dados: json!({ "side": "viewer", "unsubscribe": true }) });
                 }
             }
+            Pedido::VideoDe { id, ligado } => {
+                if links.contains_key(&id) {
+                    avisar(EventoMidia::Sinal { para: id, dados: json!({ "side": "viewer", "video": ligado }) });
+                }
+            }
             Pedido::EntrarNaVoz { fonte, canal, ice } => voz.entrar(fonte, canal, ice),
             Pedido::SairDaVoz => voz.sair(),
+            Pedido::MedirRede => voz.medir_rede().await,
+            Pedido::SoTurn(ligado) => voz.so_turn(ligado),
+            Pedido::TrocarCanal(canal) => voz.trocar_canal(canal),
             Pedido::Mudo(mudo) => voz.mudo(mudo),
             Pedido::Surdo(surdo) => voz.surdo(surdo),
             Pedido::PessoasDaVoz { eu, pessoas } => voz.pessoas(eu, pessoas).await,
             Pedido::VozCaiu { id, chamada } => voz.caiu(&id, &chamada).await,
+            Pedido::Transmitir { fonte, qualidade, cursor, ice } => tela.iniciar(fonte, qualidade, cursor, ice),
+            Pedido::PararDeTransmitir => tela.parar(),
+            Pedido::TelaAcabou(motivo) => tela.acabou(motivo),
+            Pedido::EstadoDaTela { id, estado } => tela.mudou(id, estado).await,
+            Pedido::ReligarTela { id } => tela.religar(&id).await,
             Pedido::Sinal { de, dados } => {
                 if dados["side"] == "voice" {
                     voz.receber(&de, &dados).await;
+                    continue;
+                }
+                if dados["side"] == "viewer" {
+                    tela.receber(&de, &dados).await;
                     continue;
                 }
                 if dados["side"] != "sharer" {
                     continue;
                 }
                 let Some(link) = links.get_mut(&de) else { continue };
-                if dados["unavailable"] == true {
+                if let Some(quantos) = dados["vendo"].as_u64() {
+                    avisar(EventoMidia::Vendo { de, quantos: quantos.min(1000) as u32 });
+                } else if dados["unavailable"] == true {
                     if let Some(link) = links.remove(&de) {
                         link.fechar();
                     }
@@ -225,6 +345,7 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
         link.fechar();
     }
     voz.sair();
+    tela.parar();
 }
 
 pub(crate) fn configuracao(ice: Vec<IceServidor>) -> RtcConfiguration {
@@ -233,7 +354,7 @@ pub(crate) fn configuracao(ice: Vec<IceServidor>) -> RtcConfiguration {
     config
 }
 
-fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisar: &Avisar, ajustes: &Arc<Ajustes>) -> Result<Link, String> {
+fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisar: &Avisar, ajustes: &Arc<Ajustes>, som: &Arc<Som>) -> Result<Link, String> {
     let pc = fabrica.create_peer_connection(configuracao(ice)).map_err(|e| e.to_string())?;
     let tarefas: Arc<Mutex<Vec<AbortHandle>>> = Arc::default();
 
@@ -251,13 +372,27 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
         _ => {}
     })));
 
-    let (de, av, lista, rt, ajustes) = (id.to_owned(), avisar.clone(), tarefas.clone(), Handle::current(), ajustes.clone());
+    let (de, av, lista, rt, ajustes, s) = (id.to_owned(), avisar.clone(), tarefas.clone(), Handle::current(), ajustes.clone(), som.clone());
     pc.on_track(Some(Box::new(move |evento| {
         let faixa = match evento.track {
             MediaStreamTrack::Video(faixa) => faixa,
-            // As telas começam mudas no app atual. Sem isso, o alto-falante da voz tocaria o som da tela sozinho
-            MediaStreamTrack::Audio(som) => {
-                som.set_enabled(false);
+            // O som da tela passa pela mistura: cada tela tem o seu volume, e todas começam em zero, como no app atual
+            MediaStreamTrack::Audio(faixa) => {
+                let (de, av, s) = (de.clone(), av.clone(), s.clone());
+                let tarefa = rt.spawn(async move {
+                    let aberta = (s.clone(), de.clone());
+                    let _ = tokio::task::spawn_blocking(move || aberta.0.abrir_tela(&aberta.1)).await;
+                    let mut quadros = NativeAudioStream::new(faixa, TAXA as i32, 2);
+                    let mut avisou = false;
+                    while let Some(quadro) = quadros.next().await {
+                        if !avisou {
+                            avisou = true;
+                            av(EventoMidia::SomDaTela { de: de.clone() });
+                        }
+                        s.empurrar_tela(&de, &quadro.data);
+                    }
+                });
+                lista.lock().unwrap().push(tarefa.abort_handle());
                 return;
             }
         };
@@ -269,8 +404,8 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
                 if largura == 0 || altura == 0 || largura > MAX_LADO || altura > MAX_LADO {
                     continue;
                 }
-                let medida = ajustes.area.load(Ordering::Relaxed);
-                let (l, a) = tamanho_para(largura, altura, ((medida >> 32) as u32, medida as u32));
+                let area = ajustes.areas.lock().unwrap().get(&de).copied().unwrap_or((0, 0));
+                let (l, a) = tamanho_para(largura, altura, area);
                 let mut rgba = vec![0u8; l as usize * a as usize * 4];
                 // Nomes do libyuv: ABGR fica na memória como R, G, B, A, e ARGB como B, G, R, A
                 let formato = if ajustes.bgra.load(Ordering::Relaxed) { VideoFormatType::ARGB } else { VideoFormatType::ABGR };
@@ -287,7 +422,7 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
         lista.lock().unwrap().push(tarefa.abort_handle());
     })));
 
-    Ok(Link { pc, tem_oferta: false, pendentes: Vec::new(), tarefas })
+    Ok(Link { pc, tem_oferta: false, pendentes: Vec::new(), tarefas, id: id.to_owned(), som: som.clone() })
 }
 
 pub(crate) fn ler_sdp(dados: &Value, tipo: SdpType) -> Result<Option<SessionDescription>, String> {

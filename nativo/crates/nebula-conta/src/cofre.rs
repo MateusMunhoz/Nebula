@@ -29,6 +29,22 @@ fn pelo_windows(dados: &[u8], proteger: bool) -> Option<Vec<u8>> {
     }
 }
 
+/// Fecha um texto para só este usuário do Windows abrir
+pub fn fechar_texto(texto: &str) -> Option<String> {
+    pelo_windows(texto.as_bytes(), true).map(|fechado| STANDARD.encode(fechado))
+}
+
+pub fn abrir_texto(fechado: &str) -> Option<String> {
+    let bytes = STANDARD.decode(fechado).ok()?;
+    String::from_utf8(pelo_windows(&bytes, false)?).ok()
+}
+
+/// Troca o arquivo de uma vez: um arquivo pela metade nunca fica no lugar do bom
+pub fn gravar_inteiro(arquivo: &Path, conteudo: &str) -> bool {
+    let provisorio = arquivo.with_extension("tmp");
+    arquivo.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok()) && std::fs::write(&provisorio, conteudo).is_ok() && std::fs::rename(&provisorio, arquivo).is_ok()
+}
+
 pub struct Cofre {
     arquivo: PathBuf,
 }

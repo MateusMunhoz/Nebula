@@ -1,0 +1,50 @@
+//! Abre a janela de verdade, passa pelas telas com salas de mentira e salva o que o renderizador real desenhou, na escala
+//! de tela do PC: `cargo run -p nebula-iced --example foto -- PASTA [TIQUES_POR_TELA]`
+
+use nebula_core::Evento;
+use nebula_iced::app::{App, Mensagem, Opcoes, rodar};
+use nebula_iced::exemplo::{sala_cheia, sala_sozinho};
+
+fn main() {
+    let pasta = std::env::args().nth(1).expect("diga a pasta das fotos");
+    let tiques: u32 = std::env::args().nth(2).map_or(1, |t| t.parse().expect("tiques por tela"));
+    let mut espera = 0;
+    let telas: Vec<(&str, Vec<Mensagem>)> = vec![
+        ("inicio", vec![Mensagem::PedirFoco]),
+        ("entrar", vec![Mensagem::Nome("Rust".into()), Mensagem::IrEntrar, Mensagem::Avisar("Sala não encontrada ou senha incorreta.".into())]),
+        ("sozinho", vec![Mensagem::Voltar, Mensagem::Sala(Evento::Entrou(sala_sozinho())), Mensagem::EstadoDeVoz(true, false, false)]),
+        ("sala", vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]),
+        ("ajustes-voz", vec![Mensagem::AbrirAjustesDeVoz, Mensagem::Medidor(-42.0, -50.0, -63.0, true)]),
+        ("volume", vec![Mensagem::FecharAjustesDeVoz, Mensagem::AbrirVolume("3".into())]),
+        ("fora-da-voz", vec![Mensagem::FecharVolume, Mensagem::EstadoDeVoz(false, false, false)]),
+        ("menu", vec![Mensagem::EstadoDeVoz(true, true, false), Mensagem::AlternarMenu]),
+        ("chat", vec![Mensagem::AlternarMenu, Mensagem::Aba("chat")]),
+        ("so-chat", vec![Mensagem::Aba("voz")]),
+        ("pessoas", vec![Mensagem::Aba("pessoas")]),
+        ("mapa", vec![Mensagem::Aba("pessoas"), Mensagem::Aba("voz"), Mensagem::Aba("chat"), Mensagem::VerMapa(true)]),
+        ("conta", vec![Mensagem::VerMapa(false), Mensagem::AlternarConta]),
+    ];
+    let mut telas = telas.into_iter();
+    let mut foto = None;
+    let roteiro = Box::new(move |a: &App| {
+        if !a.pronta() {
+            return vec![];
+        }
+        if espera > 0 {
+            espera -= 1;
+            return vec![];
+        }
+        espera = tiques - 1;
+        if let Some(nome) = foto.take() {
+            return vec![Mensagem::Fotografar(format!("{pasta}/{nome}.png"))];
+        }
+        match telas.next() {
+            Some((nome, mensagens)) => {
+                foto = Some(nome);
+                mensagens
+            }
+            None => vec![Mensagem::Fechar],
+        }
+    });
+    rodar(Opcoes { sem_som: true, roteiro: Some(roteiro) }).unwrap();
+}
