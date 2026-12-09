@@ -10,9 +10,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/MateusMunhoz/AmostradinhoScreenShare/releases/latest"><b>Baixar a versão mais nova</b></a>
+  <a href="https://github.com/MateusMunhoz/Nebula/releases/latest"><b>Baixar a versão mais nova</b></a>
   &nbsp;·&nbsp; <a href="docs/guia.md">Guia de uso</a>
+  &nbsp;·&nbsp; <a href="#destaques-técnicos">Destaques técnicos</a>
   &nbsp;·&nbsp; <a href="#problemas-comuns">Problemas comuns</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/MateusMunhoz/Nebula/actions/workflows/ci.yml"><img src="https://github.com/MateusMunhoz/Nebula/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Electron-33-47848F?logo=electron&logoColor=white" alt="Electron 33">
+  <img src="https://img.shields.io/badge/WebRTC-P2P-333?logo=webrtc" alt="WebRTC P2P">
+  <img src="https://img.shields.io/badge/C%2B%2B-D3D11%20%2B%20NVENC-00599C?logo=cplusplus&logoColor=white" alt="C++ com D3D11 e NVENC">
+  <img src="https://img.shields.io/badge/Windows%20%7C%20Linux-0078D6" alt="Windows e Linux">
 </p>
 
 <p align="center">
@@ -29,6 +38,8 @@ O Nebula é um app para Windows (e Linux) para assistir junto: cada um transmite
 - **Voz com supressão de ruído por IA**, apertar para falar e volume por pessoa.
 - **Feito para quem joga:** janelas flutuantes por cima do jogo, chat sem sair do jogo e um modo gamer que deixa o app leve.
 - **A sala não cai quando o host sai:** outra pessoa assume sozinha.
+- **Clipes dos últimos segundos** de qualquer transmissão, salvos em MP4 com um atalho.
+- **Mensagens diretas criptografadas de ponta a ponta** entre amigos.
 - **Temas completos**, que mudam o app inteiro, não só as cores.
 
 ## Como funciona
@@ -50,6 +61,38 @@ flowchart LR
 1. Os PCs ficam na mesma rede: pela **Radmin VPN** (grátis), pela **VPN WireGuard Razze** ou pelo **modo Internet**, sem VPN, com um servidor numa VPS.
 2. Uma pessoa cria a sala. O app dela vira o ponto de encontro: só apresenta quem está na sala.
 3. Depois de apresentadas, as pessoas se conectam **direto**, por WebRTC. O vídeo, o áudio e a voz não passam por nenhum servidor, então não há mensalidade nem limite de qualidade imposto por terceiros. No modo Internet, quando a rede de alguém não deixa a conexão direta (CGNAT, 4G), o vídeo passa por um servidor TURN (o da Cloudflare ou o da VPS), sempre criptografado de ponta a ponta.
+
+## Destaques técnicos
+
+O que tem de engenharia por trás (com o arquivo onde cada coisa mora):
+
+- **Mídia direto entre os PCs.** A sinalização roda num WebSocket no PC de quem cria a sala (`signaling.js`), com um
+  protocolo comum validado de ponta a ponta (`sala-protocolo.js`). Vídeo, som e voz vão por WebRTC entre as pessoas; se
+  o host sai, outra pessoa assume a sala sozinha.
+- **Codificar uma vez só para todos** (`encode-once.js`). Em vez de um codificador de vídeo por pessoa assistindo, o
+  vídeo é codificado uma vez e os mesmos pedaços H.264 vão para todos por canal de dados. Dois motores: NVENC direto ou
+  WebCodecs; se os dois falharem, volta para uma faixa WebRTC por pessoa.
+- **Ajudantes nativos em C++ para o Windows** (`native/`):
+  - `videocap.exe`: captura pelo Windows.Graphics.Capture (ou Duplicação da Área de Trabalho no Windows 10), escala e
+    converte para NV12 no processador de vídeo do D3D11 e codifica em H.264 no NVENC, sem a imagem sair da placa.
+  - `audiocap.exe`: som do PC pela API de *process loopback* do Windows, deixando apps escolhidos de fora (o Discord,
+    por exemplo), mais prioridade de processo e estatísticas de CPU e GPU.
+  - `teclas.exe`: apertar para falar com o app fora de foco, sem interceptar nada do jogo.
+- **Voz** com supressão de ruído RNNoise num AudioWorklet, detecção de voz, volume por pessoa e reconexão automática
+  quando a conexão cai.
+- **Atualizações assinadas com Ed25519** (`boot.js`): o app só instala pacotes assinados pela equipe.
+- **Mensagens diretas E2E** (`main/mensagens-cripto.js`): X25519 + HKDF-SHA256 + AES-256-GCM, chave privada só no
+  processo principal e chave do amigo fixada na primeira vez (TOFU).
+- **Electron endurecido:** `contextIsolation`, sem `nodeIntegration`, a página só fala com o sistema pela ponte de
+  `preload.js` e CSP sem `unsafe-*` nem CDN.
+- **Modo Internet:** servidor Node.js numa VPS para as salas por código e TURN (Cloudflare ou da VPS) para redes com
+  CGNAT ou 4G; quem não tem o app entra pelo navegador do celular.
+- **Multiplataforma e CI:** `.exe` portátil e instalador (NSIS) no Windows, AppImage no Linux e uma versão para iPhone
+  via Capacitor (sideload, em teste). O GitHub Actions roda os testes unitários no Linux, um teste de fumaça no Windows
+  (incluindo áudio WebRTC entre duas janelas) e gera o AppImage e o `.ipa`.
+- **Testes:** 50+ arquivos de `node:test` com mais de 400 casos, e testes ponta a ponta que abrem cópias reais do app.
+- **Fluxo com IA:** cada feature passa por issue, spec escrita (`docs/spec/`) e PR revisado, com o Claude Code como
+  ferramenta da equipe ([docs/fluxo-com-ia.md](docs/fluxo-com-ia.md)).
 
 ## Por dentro do app
 
@@ -141,7 +184,7 @@ No Ubuntu 22.04 e no Mint 21, troque `libfuse2t64` por `libfuse2`. O `wireguard-
 
 | Problema | O que fazer |
 | --- | --- |
-| "O servidor da conta está fora do ar ou reiniciando" | É no servidor da equipe, não no seu PC: espere uns minutos. Se continuar, avise o Andrick (ele cuida do servidor; [servidores](docs/servidores-producao.md)). |
+| "O servidor da conta está fora do ar ou reiniciando" | É no servidor da equipe, não no seu PC: espere uns minutos. Se continuar, avise a equipe ([servidores](docs/servidores-producao.md)). |
 | "Não foi possível conectar" (modo Internet) | Confira a sua internet e tente de novo. Se for com todo mundo ao mesmo tempo, é o servidor: veja a linha acima. |
 | "Não foi possível conectar" (Radmin) | Confira se a Radmin está ligada nos dois PCs e se o endereço está certo. Teste com um ping no IP 26.x. |
 | O amigo entra pelo navegador mas não consegue falar | O link tem que ser o `https://34-63-86-72.sslip.io/ver`: sem HTTPS o celular não libera o microfone. |
@@ -172,6 +215,19 @@ No Ubuntu 22.04 e no Mint 21, troque `libfuse2t64` por `libfuse2`. O `wireguard-
 
 ## Feito com
 
-Electron, WebRTC e Node.js na interface e nas conexões; C++ nos ajudantes nativos do Windows (captura de áudio por app, captura de vídeo com NVENC e teclas globais); Node.js, Docker e WireGuard na RazzeAPI.
+| Parte | Tecnologia |
+|---|---|
+| App desktop | Electron 33, JavaScript, HTML e CSS (sem framework) |
+| Conexões | WebRTC (vídeo, som, voz e canais de dados), WebSocket, STUN e TURN |
+| Nativo no Windows | C++ com Win32, D3D11, Windows.Graphics.Capture, NVENC e WASAPI *process loopback* |
+| Voz | Web Audio, AudioWorklet e RNNoise |
+| Servidores | Node.js 24, Docker, Caddy e WireGuard (RazzeAPI); Google Cloud e TURN da Cloudflare |
+| iPhone | Capacitor e WKWebView (sideload, em teste) |
+| Qualidade | `node:test`, testes ponta a ponta com Electron, GitHub Actions |
+
+## Equipe
+
+Feito por [Mateus Munhoz](https://github.com/MateusMunhoz), Andrick e Cristian.
+<!-- Troque os nomes acima pelos links do GitHub ou do LinkedIn de cada um. -->
 
 <sub>As imagens deste README são de uma sala de teste com três cópias do app conectadas de verdade. As transmissões mostram vídeos de exemplo desenhados para os prints.</sub>
