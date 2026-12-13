@@ -35,13 +35,12 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
 - **Já numa sala:** Criar sala e Entrar numa sala continuam ligados; o app pergunta antes de tirar você da sala em que está.
 - **Carregando:** criando ou entrando (pelo endereço, pelo código, na sala de um amigo, por um convite ou numa chamada), aparece **Entrando na sala…** com o passo da conexão até a sala abrir. Enquanto isso, clicar de novo não abre outra conexão. **Cancelar** (ou Esc) desiste da entrada.
 - **Tamanho:** até 12 pessoas.
-- **Senha:** é opcional, também no modo Internet (lá, sem senha, entra quem tiver o código). Recomendada se a rede
-  da Radmin tiver mais gente.
+- **Senha:** é opcional (sem senha, entra quem tiver o código).
 - **Nome da sala:** no topo do painel da sala, em cima das abas, o nome da sala ("Sua sala" ou "Sala de Ana");
   à direita, **Grade** / **Destaque** (com telas abertas). As telas começam no topo da janela. Quantas pessoas
   estão na sala fica na aba **Pessoas**. Com o painel recolhido, o nome some junto com ele.
 - **Menu da sala:** clicar no nome da sala abre:
-  - a **Conexão** da sala (Radmin, rede local, Razze ou Internet);
+  - a **Conexão** da sala (Internet);
   - o endereço da sala, com **Copiar**;
   - a **senha** da sala (para quem entrou com ela e para o host), escondida, com o **olho** para mostrar, **Copiar** e
     **Mudar**. Só o host muda: quem já está continua na sala e recebe a nova; quem entrar depois precisa dela. Vazia,
@@ -112,37 +111,18 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
 
 ### Como os PCs se conectam
 
-No botão **Rede**, no topo do Início: ele mostra a rede em uso e o estado dela (bolinha verde: pronta; laranja: falta
-algo, como "Radmin · sem IP 26.x" ou "Razze · desconectada"). Clicar abre as redes ligadas, cada uma com o que muda; escolher
-troca na hora. Se uma rede não dá para usar agora (sem conta Razze, por exemplo), o motivo aparece na linha dela. Numa
-sala, o app pergunta antes, porque trocar de rede tira você da sala. **Avançado** abre **Configurações › Rede**, com o
-servidor, a conta e as redes Razze. O padrão é **Internet (servidor)**: sem VPN, a sala fica num servidor (VPS) e os amigos
-entram por código e senha, pela lista de salas dos amigos ou por um convite nas mensagens. Também dá para usar
-**Radmin ou rede local** e **Razze (WireGuard)**, mas elas vêm **desligadas**: o menu mostra só a Internet. Para usar,
-em **Configurações › Rede**, ligue **Outras redes**; o app pede confirmação (com elas a sala fica no seu PC e os amigos entram
-pelo seu endereço). Desligar volta para a Internet (e sai da sala, se ela for por outra rede). Com elas desligadas, ligar
-ou atender por Radmin ou Razze avisa para ligar primeiro. Quem já usava o app antes do modo Internet virar o padrão, sem
-ter escolhido outro, continua na Radmin, com as outras redes já ligadas.
+Pela **Internet**, sempre: a sala fica no servidor da equipe e os amigos entram por código e senha, pela lista de salas
+dos amigos ou por um convite nas mensagens. Não precisa instalar VPN nenhuma. O botão **Rede**, no topo do Início, mostra
+o estado da conexão (bolinha verde: pronta; laranja: falta algo, como o endereço do servidor) e, ao clicar, abre
+**Configurações › Rede**, com o endereço do servidor e o mapa de conexões.
 
-### VPN Nebula
+A Radmin, a rede local e a VPN Razze (WireGuard) saíram da tela: o app usa só a Internet, também para quem estava numa
+delas. Convite, ligação ou link de rede vindo de alguém que ainda usa uma delas (app antigo) mostra um aviso pedindo
+para a pessoa criar a sala pela Internet. A "Última sala" do Início não aparece quando ela era por uma dessas redes.
+(Para a equipe: o código continua no app; para trazer de volta, `OUTRAS_REDES_NA_TELA` em `renderer/conectividade.js`.)
 
-Para usar uma rede virtual sem Radmin, todos precisam usar a mesma instalação da RazzeAPI. O administrador
-hospeda a API, configura a aprovação de contas e fornece o endereço HTTPS do servidor.
-
-1. Abra **Configurações**, escolha **VPN Razze (WireGuard)** e informe o endereço HTTPS.
-2. Crie uma conta. O administrador precisa aprová-la; depois disso, entre com e-mail e senha.
-3. Crie uma rede ou aceite um convite enviado pelo dono. Todos os PCs precisam entrar na mesma rede.
-4. Clique em **Conectar WireGuard**. O Windows pedirá permissão administrativa para criar a interface
-   VPN. O app guarda a chave privada localmente e publica somente a chave pública no servidor.
-5. Depois de conectar, crie ou entre numa sala normalmente; o endereço privado da rede Razze aparece
-   junto do endereço Radmin. A descoberta de salas pela lista inicial continua disponível apenas em LAN/Radmin.
-
-O dono pode copiar um link `telap2p://invite/...` na configuração da rede. No PC que receber o link, abra
-o Nebula pelo link e entre na conta Razze para aceitar o convite. Também é possível colar o link no campo
-**Entrar por convite**.
-
-O **Mapa de conexões** fica no mesmo lugar, em **Configurações › Rede**: este PC em cima e, embaixo, o servidor Razze e cada
-rede, em verde (conectado), vermelho (sem conexão) ou cinza (indisponível). Atualiza sozinho a cada 5 segundos
+O **Mapa de conexões** fica no mesmo lugar, em **Configurações › Rede**: este PC em cima e, embaixo, o servidor da conta e a
+sala atual, em verde (conectado), vermelho (sem conexão) ou cinza (indisponível). Atualiza sozinho a cada 5 segundos
 enquanto a aba está aberta. Transmitindo, o app sai da sua transmissão enquanto a aba está aberta, para os
 endereços não aparecerem para quem assiste.
 
@@ -152,21 +132,16 @@ tranco na rede, a voz de uma pessoa fica atrasada só para outra; quando a esper
 refaz sozinho a conexão entre as duas (a voz falha por cerca de 1 segundo e volta em dia), no máximo uma vez por minuto.
 A linha fica laranja enquanto está acima do limite.
 
-A conexão P2P WireGuard depende dos NATs dos dois lados permitirem hole punching. Redes com CGNAT restritivo
-  podem não conectar nesta versão; um relay WireGuard ainda não está incluído. Com o app aberto, a lista de peers
-  sincroniza a cada 30 segundos; depois de reabrir o Nebula, clique em **Atualizar peers** para sincronizar de novo.
-  A senha da sala continua sendo independente das permissões da VPN.
-
 ### Salas abertas
 
-A tela inicial mostra as **salas abertas** na rede em uso, com o nome da rede no título ("Salas abertas na Radmin · 2"):
+A tela inicial mostra as **salas abertas** dos seus amigos ("Salas dos seus amigos · 2"):
 as salas que alguém criou, com o nome de quem está com ela, quantas pessoas estão dentro e um cadeado se tiver senha.
 A sala em que você está não entra na lista: ela fica só na faixa de cima, com **Voltar para a sala**.
 
 - **Entrar:** o botão ao lado da sala entra direto. Se ela tiver senha, abre o **Entrar numa sala** com
   o endereço preenchido, e é só digitar a senha.
 - **Como aparece:** quem tem uma sala aberta avisa a rede a cada 3 segundos. A sala some da lista quando
-  a sala é encerrada, ou depois de uns 10 segundos sem aviso (PC desligado, Radmin caiu).
+  a sala é encerrada, ou depois de uns 10 segundos sem aviso (PC desligado, internet caiu).
 - **Troca de host:** a sala continua a mesma na lista, com o nome do novo host.
 - **Não mostrar a sua:** ao criar a sala (em **Opções da sala**), desmarque **Mostrar esta sala para quem está na rede**. Ela
   continua funcionando pelo endereço, só não aparece para os outros (e continua assim se o host mudar).
@@ -178,15 +153,14 @@ A sala em que você está não entra na lista: ela fica só na faixa de cima, co
 
 ### Salas dos amigos (modo Internet)
 
-No modo Internet, a lista da tela inicial vira **Salas dos seus amigos**: as salas que os seus amigos do Razze
-abriram pela internet. Basta estar logado na conta Razze (no seu **Perfil**, aba **Conta**); a VPN Razze não precisa estar ligada.
+No modo Internet, a lista da tela inicial vira **Salas dos seus amigos**: as salas que os seus amigos
+abriram pela internet. Basta estar logado na conta (no seu **Perfil**, aba **Conta**). Sem conta, a lista mostra o botão **Entrar na conta**, que leva direto ao login.
 Quando há uma sala aberta (de amigo ou, nos outros modos, na sua rede), ela sobe para cima dos amigos com o selo
 **AO VIVO**, quantas pessoas, se a voz está ligada, o jogo do dono e os rostos dos seus amigos que já estão dentro, e
 **Entrar**. **Criar sala** e **Entrar numa sala** ficam sempre no mesmo lugar, acima da lista.
 
-- **Quem instala agora:** o app já começa no modo Internet, com o servidor da equipe e a conta Razze prontos. É só criar
-  a conta na aba Rede, adicionar os amigos e criar ou entrar nas salas. Quem já usava o app continua na Radmin; para
-  mudar, escolha **Internet (servidor)** em **Como os PCs se conectam**.
+- **Quem instala agora:** o app já começa no modo Internet, com o servidor da equipe e a conta prontos. É só criar
+  a conta (Perfil › Conta), adicionar os amigos e criar ou entrar nas salas.
 
 - **Entrar:** o botão **Entrar** entra direto, sem senha, por um **passe de convite** que só os amigos de quem está
   na sala recebem. Se o passe não valer mais (o host fechou a sala para os amigos, ou o servidor é antigo), abre o
@@ -195,8 +169,8 @@ Quando há uma sala aberta (de amigo ou, nos outros modos, na sua rede), ela sob
 - **Salas em que o amigo é convidado:** não precisa ser a sala de um amigo. Se o seu amigo está na sala de outra
   pessoa, ela aparece como "Sala de Ciclano · com Fulano", e o **Entrar** também fica ao lado de "Na sala de Ciclano",
   na aba **Amigos** e nos **Amigos online** do Início. Continua valendo mesmo depois de quem criou a sala sair.
-- **A sua aparece para os seus amigos:** ao criar a sala, deixe marcado **Mostrar esta sala para meus amigos do
-  Razze**. Desmarcado, ela só funciona pelo código e senha.
+- **A sua aparece para os seus amigos:** ao criar a sala, deixe marcado **Mostrar esta sala para meus
+  amigos**. Desmarcado, ela só funciona pelo código e senha.
 - **Amigos de quem estiver na sala também podem entrar** (Criar sala, marcado por padrão): os amigos de qualquer
   pessoa da sala entram com um clique, mesmo que você não os conheça. O host liga e desliga no painel da sala (ao lado
   da senha); desligar não tira ninguém, só impede que entre gente nova sem a senha. Mudar a senha troca o passe.
@@ -206,8 +180,8 @@ Quando há uma sala aberta (de amigo ou, nos outros modos, na sua rede), ela sob
   entrarem na sala em que estou**. Eles continuam vendo "Na sala de Ciclano", sem o Entrar.
 - **Quanto tempo fica:** enquanto você está na sala. Saiu (ou fechou o app), ela some da lista dos amigos na hora;
   se o PC cair, em até 70 segundos. Se você sair e a sala continuar com os outros, o seu convite para de valer.
-- **Quem vê:** só os amigos aceitos no Razze. Nenhum IP vai junto, só o servidor, o código e quantas pessoas estão.
-- **Quem não tem conta Razze:** continua entrando pelo código e senha.
+- **Quem vê:** só os amigos aceitos. Nenhum IP vai junto, só o servidor, o código e quantas pessoas estão.
+- **Quem não tem conta:** continua entrando pelo código e senha.
 
 ### Quando a sua conexão cai
 
@@ -345,7 +319,7 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
   - **Voltar a 100%** (ou **Voltar ao padrão**), que só aparece quando algo mudou.
 
   No pé, **Mandar mensagem** (para amigos) e o botão que abre o perfil inteiro. Só muda o que você ouve ("Só para
-  você"). O volume só muda com esse cartão aberto: a roda do mouse no botão ou no nome não mexe nele. O app lembra o volume de cada pessoa para a próxima sala: pela conta Razze dela (vale mesmo se ela trocar o nome na sala ou o nick da conta); sem conta, pelo nome da sala.
+  você"). O volume só muda com esse cartão aberto: a roda do mouse no botão ou no nome não mexe nele. O app lembra o volume de cada pessoa para a próxima sala: pela conta dela (vale mesmo se ela trocar o nome na sala ou o nick da conta); sem conta, pelo nome da sala.
 - **Silenciar para a sala:** para quem saiu do PC e deixou o microfone ligado (como o "silenciar no servidor" do Discord,
   mas sem cargos). No cartão de volume e na página da pessoa (lista e coluna do perfil) de quem está na voz, ao lado do
   **Silenciar para mim**, ficam em laranja **Silenciar para a sala** (ninguém mais ouve o microfone dela) e
@@ -355,7 +329,7 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
     também libera, com **Liberar microfone** (ou **Liberar áudio**) no mesmo lugar. Liberado por outra pessoa, o microfone (ou o fone) volta a ligar sozinho, se foi o silêncio que desligou; quem já estava no mudo continua no mudo.
   - Cada ação entra no chat da sala ("Fulano silenciou Ciclano para a sala"): a transparência substitui a hierarquia.
   - Contra abuso: no máximo 3 ações por minuto por pessoa e 10 na sala inteira (contado no servidor da sala); quem está silenciado não
-    silencia nem libera os outros; o silêncio continua para quem sai e volta na sala (pela conta Razze ou, sem conta,
+    silencia nem libera os outros; o silêncio continua para quem sai e volta na sala (pela conta ou, sem conta,
     pelo nome) e na troca de host. Contra um app modificado, cada um zera do seu lado o volume de quem está silenciado.
   - Quem está numa versão antiga do Nebula continua ouvindo quem foi silenciado; o menu da sala mostra quantas pessoas
     estão assim. O **Silenciar para mim** continua igual e separado: só muda o que você ouve.
@@ -366,7 +340,7 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
   e avisa; sem nenhum microfone, você segue ouvindo e volta a falar sozinho quando conectar um.
 - **Microfone negado:** se o Windows negar o microfone, permita o acesso para aplicativos de desktop nas configurações de privacidade.
 - **Voz e transmissão juntas:** se a captura que exclui o som do app falhar durante a conversa, a tela é transmitida sem áudio do PC, para não retransmitir as vozes. Se uma transmissão já estiver capturando todo o som do PC, pare, entre na voz e recomece a transmissão.
-- **Como funciona:** a voz usa WebRTC direto pela Radmin, uma conexão por par de pessoas, sem servidor. Usa o microfone padrão.
+- **Como funciona:** a voz usa WebRTC direto entre os PCs, uma conexão por par de pessoas, sem servidor. Usa o microfone padrão.
 
 ### Subsalas de voz
 
@@ -387,7 +361,7 @@ No painel **Voz**, a voz fica dividida em canais: a **Voz geral** e as subsalas.
 - **Pessoa no mapa:** clicar num planeta abre o mesmo cartão de perfil da lista, subindo do pé do painel de voz (o mapa continua à vista em cima). Em volta da foto ficam, só com o ícone (o nome aparece ao parar o mouse em cima), **Assistir**, **Perfil** (volume e amizade), **Silenciar para mim** e **Mudar de canal**, e ao lado o canal, o nome e o volume da voz dela. O **X**, Esc ou um clique fora da faixa fecha. Na **Lista**, clicar na linha de quem está na voz (foto, nome ou estado) transforma o painel de voz na página da pessoa: o fundo do perfil em cima (ou a cor dela), a foto grande, o nome, o canal e as ações numa linha só: a principal com nome (**Mandar mensagem** para amigos, que ganham o selo
 **Amigos** ao lado do nome; para os outros, **Adicionar como amigo**) e, ao lado, só com o ícone, **Silenciar para mim** e
 **Mudar de canal** (o seu perfil não tem ações: microfone, fone e sair ficam no cartão Seu sinal, e para mudar de canal é só clicar nele), mais o volume. O **X** ao lado do nome, Esc ou um clique fora do painel volta para a lista. Se a pessoa escolheu um **fundo do perfil**, ele aparece atrás, só dentro da faixa ou da caixinha.
-- **Os nomes da pessoa:** quem está na conta Razze aparece no perfil com os dois nomes: em destaque o **nome na sala** (o que ela escolheu no app) e, embaixo dele, pequeno, o **nome da conta** (o do servidor Razze; ex.: "conta Flyleaf"). Se vocês já são amigos, o nome da conta vem da sua lista; senão, a dica dele diz "informado pelo app da pessoa". **Adicionar como amigo** manda o pedido para essa conta, não para o nome da sala (então funciona mesmo com os nomes diferentes ou com outro usuário de mesmo nome). Com um host ou servidor da sala em versão antiga, a conta não chega e vale o nome da sala, como antes.
+- **Os nomes da pessoa:** quem está na conta aparece no perfil com os dois nomes: em destaque o **nome na sala** (o que ela escolheu no app) e, embaixo dele, pequeno, o **nome da conta** (o do servidor; ex.: "conta Flyleaf"). Se vocês já são amigos, o nome da conta vem da sua lista; senão, a dica dele diz "informado pelo app da pessoa". **Adicionar como amigo** manda o pedido para essa conta, não para o nome da sala (então funciona mesmo com os nomes diferentes ou com outro usuário de mesmo nome). Com um host ou servidor da sala em versão antiga, a conta não chega e vale o nome da sala, como antes.
 - **Céu na Lista:** na Lista, o céu pequeno em cima é só enfeite. Para escondê-lo ou mostrá-lo, use **Configurações › Aparência › Céu da voz em cima da lista**. O Mapa não muda.
 - **Troca de host:** as subsalas continuam, e cada um fica no canal em que estava.
 - **Modo Internet:** o servidor da VPS precisa estar atualizado para ter subsalas; sem isso, o painel mostra só a lista de sempre.
@@ -490,8 +464,7 @@ No pé do Início fica a versão ("Nebula 1.18.10 · atualizado"), com **Procura
   outro e-mail), o Google (**Vincular**, **Trocar Google**, **Desvincular**) e a **verificação em dois fatores**.
 - **Trocar de conta:** no rodapé da aba **Conta** do Perfil. Sai desta conta e abre a tela **Sua conta** (a mesma da primeira
   entrada, sem os outros passos) para entrar com outra ou **Criar conta** nova; **Agora não** continua sem conta.
-- **Sair da conta:** no rodapé da aba **Conta** do Perfil, sempre à vista. Desliga as redes Razze conectadas
-  antes; amigos, mensagens e salas dos amigos somem até entrar de novo.
+- **Sair da conta:** no rodapé da aba **Conta** do Perfil, sempre à vista. Amigos, mensagens e salas dos amigos somem até entrar de novo.
 - **Confirmar o e-mail:** com o e-mail ligado no servidor, criar conta por senha manda um código de 6 dígitos para o e-mail (vale
   15 minutos; **Mandar outro código** depois de 1 minuto). Sem o código a conta não entra e some em 24 horas, liberando o e-mail.
 - **Verificação em dois fatores:** na aba Conta, **Ligar** mostra um QR code para o app autenticador do celular (Google
@@ -520,7 +493,7 @@ No pé do Início fica a versão ("Nebula 1.18.10 · atualizado"), com **Procura
 
 ## Feedback e bugs
 
-O balão com exclamação na barrinha da direita, logo acima da engrenagem, abre **Fale com a gente**. Precisa estar com a conta Razze entrada (Perfil › Conta). São três abas:
+O balão com exclamação na barrinha da direita, logo acima da engrenagem, abre **Fale com a gente**. Precisa estar com a conta entrada (Perfil › Conta). São três abas:
 
 - **Reportar bug:** onde aconteceu (Chat, Voz, Transmissão, Música, Mapa, Conta e login ou Outro), o que deu errado, como fazer acontecer de novo (opcional), com que frequência e quanto atrapalha. Dá para anexar um **print**: cole com Ctrl+V, arraste para a caixa ou clique para escolher. O app reduz a imagem antes de mandar.
 - **Sugestão:** qual é a ideia, que problema ela resolve, a parte do app e quanto você usaria.
@@ -577,7 +550,7 @@ online, com a bolinha verde; clicar abre a conversa) e, embaixo, as **Conversas*
 um anel na foto: com o mouse em cima, abre um cartão com o jogo (e a capa, se o jogo também está na sua Steam) ou a música
 e o artista. A fileira rola de lado com a roda do mouse. As conversas ficam em grupos (**Hoje**, **Ontem**, **Esta
 semana**, **Antes** e, sem mensagem, **Amigos**); a hora segue o grupo (22:14, seg, 10 out). Não lida fica com o nome
-forte e o número ao lado; a mensagem que não deu para abrir aparece como um cadeado e "mensagem". Precisa de conta Razze: sem ela, o envelope não aparece e a
+forte e o número ao lado; a mensagem que não deu para abrir aparece como um cadeado e "mensagem". Precisa de conta: sem ela, o envelope não aparece e a
 conta se faz no **Perfil**, aba **Conta**.
 
 O botão de **adicionar amigo**, ao lado da busca, mostra o número de pedidos que chegaram (também somado no envelope) e
@@ -600,13 +573,13 @@ O **balão** ao lado do nome abre a conversa.
   amigo, que aparece como um cartão com **Entrar** (veja abaixo).
 - **Remover:** no **⋯** da linha, **Remover [nome]**. A própria linha pergunta se é isso mesmo; **Não** ou Esc desiste.
   Remover desfaz a amizade dos dois lados: some também da lista do outro, sem precisar reabrir o app.
-- **Em que sala o amigo está:** no lugar de "Online", aparece "Na sala de Ciclano · Radmin · 4 pessoas" (ou "na voz"), em qualquer modo e mesmo que o amigo não seja o host; na mesma sala que você, "Na sua sala". Também nos **Amigos online** do Início. Não vai endereço. Nas salas pela internet (com o app no modo Internet), aparece um **Entrar** do lado, se o amigo e o host deixam (veja Salas dos amigos); nas outras, para entrar continua o convite ou o endereço. Quem não quer mostrar desliga em **Configurações › Atividade › Mostrar aos amigos em que sala estou** (ligado por padrão). Salas escondidas e chamadas não aparecem.
+- **Em que sala o amigo está:** no lugar de "Online", aparece "Na sala de Ciclano · 4 pessoas" (ou "na voz"), em qualquer modo e mesmo que o amigo não seja o host; na mesma sala que você, "Na sua sala". Também nos **Amigos online** do Início. Não vai endereço. Nas salas pela internet (com o app no modo Internet), aparece um **Entrar** do lado, se o amigo e o host deixam (veja Salas dos amigos); nas outras, para entrar continua o convite ou o endereço. Quem não quer mostrar desliga em **Configurações › Atividade › Mostrar aos amigos em que sala estou** (ligado por padrão). Salas escondidas e chamadas não aparecem.
 
 ## Mensagens diretas
 
-Conversa com um amigo (conta Razze), dentro ou fora da sala.
+Conversa com um amigo (conta), dentro ou fora da sala.
 
-- **Criptografadas de ponta a ponta:** só você e o amigo leem. O servidor Razze (e quem cuida dele) vê só texto
+- **Criptografadas de ponta a ponta:** só você e o amigo leem. O servidor (e quem cuida dele) vê só texto
   embaralhado. Cada PC tem a própria chave, guardada com a proteção da sua conta do Windows; o histórico neste PC
   também fica protegido.
   - **Amigo numa versão antiga:** a mensagem não sai. A janela avisa que ele precisa atualizar o Nebula, e o texto
@@ -626,10 +599,8 @@ Conversa com um amigo (conta Razze), dentro ou fora da sala.
   quantas pessoas estão, o modo e um **Entrar**. Só entra quando você clica, nunca sozinho.
   - **Pela internet:** entra direto, sem senha (o convite leva um passe que só abre aquela sala enquanto quem
     convidou está nela). Se o passe não valer mais, abre o **Entrar numa sala** já preenchido para a senha.
-  - **Radmin ou Razze:** preenche o endereço e entra; se a sala tiver senha, pede a senha (ela nunca vai no
-    convite). Na Razze, precisa estar com a mesma rede ligada.
-  - **Outro modo:** se você estiver em outro modo (por exemplo, na Radmin e o convite é pela internet), o cartão
-    avisa qual usar, no botão **Rede** do topo do Início. O app não troca o modo sozinho.
+  - **Convite de app antigo** (pela Radmin ou pela Razze): o cartão avisa que esse modo saiu e pede para a pessoa
+    criar a sala pela Internet.
   - **Já numa sala:** pergunta se quer sair dela e entrar na do amigo.
   - **App antigo:** quem ainda não atualizou vê o convite como texto, com o código ou o endereço, e entra à mão.
 
@@ -637,15 +608,14 @@ Conversa com um amigo (conta Razze), dentro ou fora da sala.
 
 O **telefone** no chip da conversa (ou ao lado do nome, na aba **Amigos** de **Adicionar amigo**) liga para o amigo.
 
-- **A única escolha:** o modo de rede (Internet, Radmin ou rede local, Razze). Vem marcado o que você usa agora; o
-  que não está pronto (sem servidor, sem conta Razze, VPN desligada) aparece desativado, com o motivo.
-- **O app faz o resto:** passa a usar esse modo, cria uma sala **escondida** (fora da lista de sessões e da lista dos
+- **Sem escolha nenhuma:** a janela só confirma (vai sempre pela Internet). Sem o endereço do servidor, ela avisa.
+- **O app faz o resto:** cria uma sala **escondida** (fora da lista de sessões e da lista dos
   amigos) com uma **senha gerada** (como `K7P-4MX-Q2R`), te põe na voz e manda a chamada pela mensagem privada. A
   senha vai junto, porque a mensagem é criptografada de ponta a ponta. Já numa sala, pergunta antes de sair dela.
 - **Quem recebe:** o aviso "[nome] está te ligando" com **Atender** (e um som), mesmo com a conversa fechada, e o
   cartão na conversa. Depois de 10 minutos o cartão vira "Chamada de [nome]", com **Entrar**.
-- **Atender:** entra com a senha da mensagem e vai direto para a voz. Se você estiver em outro modo, pergunta antes
-  de trocar. Na Razze, precisa estar com a mesma rede ligada.
+- **Atender:** entra com a senha da mensagem e vai direto para a voz. Chamada de app antigo pela Radmin ou pela Razze
+  mostra um aviso para ligar de novo.
 - **Os dois veem a senha** no menu da sala (o nome da sala, no cabeçalho), para passar a outra pessoa ou mudar.
 - **App antigo:** vê o convite comum, e o texto da mensagem traz o código ou o endereço e a senha.
 
@@ -654,10 +624,10 @@ O **telefone** no chip da conversa (ou ao lado do nome, na aba **Amigos** de **A
 - **Muitas conversas:** as que não cabem na largura vão para o **+N** no canto direito (fica destacado se alguma tem mensagem não lida). Clicar nele lista as escondidas; escolher uma traz ela de volta para a barra.
 - **Ordem:** arraste um chip para a esquerda ou para a direita de outro (ou **Alt+←** / **Alt+→** com ele selecionado). A ordem fica salva.
 - **Histórico:** fica salvo neste PC, um arquivo por amigo. Fechar a conversa no X não apaga nada: ao abrir de novo, tudo volta.
-- **Conexão direta:** com os dois online, abrir a conversa liga uma conexão direta entre os PCs, só da conversa (não tira ninguém da sala em que está). Embaixo do nome, no topo da janela, aparece online ou offline, o cadeado e o modo: **conexão direta** (texto e arquivos vão direto) ou **pelo servidor** (só texto, criptografado). Quando arquivos não vão agora, um aviso curto com o clipe aparece acima do campo (por exemplo, "Arquivos só vão com vocês dois online."). As mensagens ficam em blocos: o nome e a hora em cima, o texto embaixo; as seguidas da mesma pessoa só com o texto, e a hora aparece com o mouse em cima. Entre dias diferentes aparece uma linha com **Hoje**, **Ontem** ou a data. O campo é uma pílula com o clipe e o enviar dentro. Funciona com a Razze, a Radmin e a rede local; no modo Internet, com o STUN do servidor da aba Rede (atrás de algumas redes, não dá e fica pelo servidor).
-- **Amigo offline:** a mensagem fica no servidor Razze por até 30 dias e chega quando ele abrir o app.
+- **Conexão direta:** com os dois online, abrir a conversa liga uma conexão direta entre os PCs, só da conversa (não tira ninguém da sala em que está). Embaixo do nome, no topo da janela, aparece online ou offline, o cadeado e o modo: **conexão direta** (texto e arquivos vão direto) ou **pelo servidor** (só texto, criptografado). Quando arquivos não vão agora, um aviso curto com o clipe aparece acima do campo (por exemplo, "Arquivos só vão com vocês dois online."). As mensagens ficam em blocos: o nome e a hora em cima, o texto embaixo; as seguidas da mesma pessoa só com o texto, e a hora aparece com o mouse em cima. Entre dias diferentes aparece uma linha com **Hoje**, **Ontem** ou a data. O campo é uma pílula com o clipe e o enviar dentro. Usa o STUN do servidor da aba Rede (atrás de algumas redes, não dá e fica pelo servidor).
+- **Amigo offline:** a mensagem fica no servidor por até 30 dias e chega quando ele abrir o app.
 - **Prazo do histórico** (Configurações › **Privacidade**): **Guardar para sempre** (padrão) ou **Apagar depois de 30 dias**. Vale só para este PC; com 30 dias, o que passou do prazo (mensagens e imagens guardadas) sai na hora.
-- **Backup no celular:** em Configurações › **Backup no celular**, **Levar as mensagens privadas no backup** (desligado por padrão). Ligado, o **Guardar no celular** leva o texto das conversas da conta Razze, cifrado com a senha do backup (imagens e arquivos não vão). Ao trazer, se for a mesma conta Razze, junta com o histórico deste PC sem apagar nada. O arquivo tem até 16 MB: passando disso, vão as mensagens mais novas e o app avisa.
+- **Backup no celular:** em Configurações › **Backup no celular**, **Levar as mensagens privadas no backup** (desligado por padrão). Ligado, o **Guardar no celular** leva o texto das conversas da conta, cifrado com a senha do backup (imagens e arquivos não vão). Ao trazer, se for a mesma conta, junta com o histórico deste PC sem apagar nada. O arquivo tem até 16 MB: passando disso, vão as mensagens mais novas e o app avisa.
 - **Mensagem nova:** a conversa aparece na barra, minimizada, com o número de mensagens não lidas. O total aparece no envelope da barra.
 - **Arquivos e imagens:** pelo clipe, colando (Ctrl+V) ou arrastando para a janela, até 200 MB, sem metadados (como no chat da sala). Só pela conexão direta: arquivo nunca passa pelo servidor, então sem ela o clipe fica apagado. Imagem de até 8 MB chega sozinha, aparece na conversa e fica guardada, protegida, neste PC; outro arquivo chega com **Baixar**, que traz direto do PC de quem mandou enquanto o app dele estiver aberto, e depois **Salvar**.
 
@@ -724,7 +694,7 @@ Prefere tudo do outro lado? **Configurações › Aparência › Espelhar a inte
 
 **Largura do chat e da voz:** passe o mouse no vão entre o painel e o vídeo até aparecer uma linha; arraste para alargar ou estreitar (de 300 a 520 px, e nunca mais que pouco mais da metade da janela). O vídeo se ajusta e a largura fica salva. Dois cliques na linha voltam ao tamanho automático. Pelo teclado: Tab até a linha e as setas.
 
-O botão **Perfil** (no alto da barrinha) abre **Seu perfil**, com duas partes na barra da esquerda (como em Configurações; em janela estreita ficam em cima): **Perfil** (como os outros te veem) e **Conta** (a conta Razze: entrar ou criar, o identificador, e-mail, senha, Google, dois fatores e **Sair da conta**). Abre na última aba usada, ou na **Conta** quando falta algo nela (e-mail para confirmar, identificador para escolher), e aí a aba mostra uma bolinha e um aviso com o botão para resolver. Na aba Perfil, em cima, uma prévia de como os outros te veem na voz (o fundo, a foto, o nome na fonte escolhida, a conta e a frase, como no cartão da voz). Foto e fundo se trocam só por ela: clicar na foto troca a foto e **Trocar fundo** (ou **Escolher fundo**) fica no canto do fundo. O nome e a frase também se trocam no cartão: o lápis ao lado abre o campo ali mesmo (Enter ou Esc fecha); o nome só pode ser trocado fora da sala. O identificador aparece no cartão com **Copiar**. Embaixo, **Aparência** (as linhas Foto e Fundo só aparecem quando há **Ajustar** ou a lixeira, que tira a foto ou o fundo; e a fonte do nome) e **O que os amigos veem** (interruptores do jogo, da música e de em que sala estou, os mesmos de Configurações › Atividade). Nele também fica o **Fundo do perfil**: uma imagem (recortada em quadrado) ou um GIF de até 1 MB, que aparece atrás do seu perfil para quem clicar em você na voz; **Tirar fundo** volta ao normal. Ao escolher a foto ou uma imagem de fundo, abre o **editor de recorte**: arraste a imagem para enquadrar e use o zoom (roda do mouse, controle, setas e + / -); na foto a bolinha mostra o resultado, e no fundo a faixa tracejada é a parte que mais aparece no cartão. **Ajustar** abre de novo o editor com o enquadramento anterior, sem escolher a imagem outra vez (GIF não corta, então não tem Ajustar). O GIF do fundo só se mexe com o perfil aberto. A foto também pode ser um GIF de até 128 KB e 512 px: entra sem recorte e fica animada em todo lugar onde a sua bolinha aparece. Dentro da sala, Voz, Chat e Pessoas são as abas do painel (veja **Sala**).
+O botão **Perfil** (no alto da barrinha) abre **Seu perfil**, com duas partes na barra da esquerda (como em Configurações; em janela estreita ficam em cima): **Perfil** (como os outros te veem) e **Conta** (a conta: entrar ou criar, o identificador, e-mail, senha, Google, dois fatores e **Sair da conta**). Abre na última aba usada, ou na **Conta** quando falta algo nela (e-mail para confirmar, identificador para escolher), e aí a aba mostra uma bolinha e um aviso com o botão para resolver. Na aba Perfil, em cima, uma prévia de como os outros te veem na voz (o fundo, a foto, o nome na fonte escolhida, a conta e a frase, como no cartão da voz). Foto e fundo se trocam só por ela: clicar na foto troca a foto e **Trocar fundo** (ou **Escolher fundo**) fica no canto do fundo. O nome e a frase também se trocam no cartão: o lápis ao lado abre o campo ali mesmo (Enter ou Esc fecha); o nome só pode ser trocado fora da sala. O identificador aparece no cartão com **Copiar**. Embaixo, **Aparência** (as linhas Foto e Fundo só aparecem quando há **Ajustar** ou a lixeira, que tira a foto ou o fundo; e a fonte do nome) e **O que os amigos veem** (interruptores do jogo, da música e de em que sala estou, os mesmos de Configurações › Atividade). Nele também fica o **Fundo do perfil**: uma imagem (recortada em quadrado) ou um GIF de até 1 MB, que aparece atrás do seu perfil para quem clicar em você na voz; **Tirar fundo** volta ao normal. Ao escolher a foto ou uma imagem de fundo, abre o **editor de recorte**: arraste a imagem para enquadrar e use o zoom (roda do mouse, controle, setas e + / -); na foto a bolinha mostra o resultado, e no fundo a faixa tracejada é a parte que mais aparece no cartão. **Ajustar** abre de novo o editor com o enquadramento anterior, sem escolher a imagem outra vez (GIF não corta, então não tem Ajustar). O GIF do fundo só se mexe com o perfil aberto. A foto também pode ser um GIF de até 128 KB e 512 px: entra sem recorte e fica animada em todo lugar onde a sua bolinha aparece. Dentro da sala, Voz, Chat e Pessoas são as abas do painel (veja **Sala**).
 
 O painel **Voz** mostra os participantes, seus controles de volume e botões para entrar, sair, mutar e silenciar as vozes. Quem está transmitindo aparece em cima da lista, em **Transmitindo**, num cartão com a miniatura da tela (selo **Ao vivo**, **Assistindo** ou **Em pausa**): clicar assiste; assistindo, para. A mesma miniatura fica nos cartões do palco vazio, que só mostram quem está fazendo algo (transmitindo, jogando ou ouvindo música); quem só está na sala ou na voz não ganha cartão. No palco, os cartões ficam em seções pelo que cada um está fazendo, com quantos estão nela, das maiores para as menores: **Jogando** (uma seção por jogo, como **Jogando Deadlock**; quem transmite o jogo fica nela, com a tela no cartão), **Transmitindo** (só quem transmite sem jogo conhecido), **Spotify** e **Ouvindo música** (outros players). O volume de cada um aparece com o mouse em cima (ou sempre, se você mudou ou silenciou). Mostrar ou ocultar esse painel não liga nem desliga o microfone. Da mesma forma, ocultar **Transmissão** não encerra uma transmissão em andamento; use o botão **Parar** para encerrá-la.
 
@@ -839,7 +809,7 @@ no celular, e nada passa pela internet: o celular precisa estar no mesmo Wi-Fi d
   no PC, confira o resumo e clique em **Aplicar**: as configurações deste PC são trocadas e a interface recarrega.
   Fora de uma sala, porque a interface recarrega.
 - **O que vai:** tema e cores, nome, foto e fundo do perfil, microfone e voz, o volume de cada amigo, painéis, opções de transmissão e
-  os atalhos de teclado. **Não vai:** a conta Razze (entre nela de novo; os amigos voltam sozinhos), as mensagens
+  os atalhos de teclado. **Não vai:** a conta (entre nela de novo; os amigos voltam sozinhos), as mensagens
   diretas e o endereço das salas.
 - O código vale por 5 minutos e serve uma vez. Sem câmera, digite no navegador do celular o endereço que aparece ao
   lado do QR. Se a página não abrir, confira se o celular está no mesmo Wi-Fi e se o Windows deixa o Nebula
@@ -861,4 +831,4 @@ O Nebula fica com um ícone na bandeja do Windows (perto do relógio), na cor do
 - **Enquanto atualiza:** o card da logo animada da abertura cobre o app, com a etapa ("Etapa 1 de 3 · Baixando", "Conferindo", "Abrindo a versão nova"), uma barra e quanto já baixou ("4,2 de 9,8 MB"). Fica até o app reiniciar; se der erro, some e volta o aviso de sempre. Com "reduzir movimento", a logo fica parada e a barra continua.
 - **Obrigatória:** quando a versão nova é obrigatória, o Início mostra "Atualize para a 1.20.8" com só **Atualizar agora**. Numa sala nada aparece; a tela vem ao voltar para o Início.
 - **Na mão:** **Procurar atualização**, no rodapé do Início ou no menu do ícone da bandeja.
-- **Novidades:** depois de atualizar, o cartão **Novo na versão** aparece no pé da coluna da direita, com o primeiro item. **Ver todas as novidades** abre a lista; o X fecha, e ele não volta até a próxima versão. Para ver de novo, ou ver as versões anteriores, clique em **Novidades** no rodapé.
+- **Novidades:** depois de atualizar, o cartão **Novo na versão** aparece no pé da coluna da direita, com o primeiro item. **Ver todas as novidades** abre a lista; o X fecha, e ele não volta até a próxima versão. Para ver de novo, ou ver as versões anteriores, clique em **Novidades** no rodapé. A lista mostra só o que muda para quem usa o app: o que é da equipe (documentação, testes, servidores) fica de fora, e uma versão só com isso não aparece.

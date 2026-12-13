@@ -41,6 +41,7 @@ function tourLimparExemplos() {
 
 const passoRede = () => ({
         alvo: () => $('homeRede'),
+        pular: () => !OUTRAS_REDES_NA_TELA, // só a Internet: não há rede para conferir
         antes: () => { if ($('home').hidden) show('home'); tour.redeInicial = tourNaInternet(); },
         titulo: () => tour.redeInicial ? 'A rede está em Internet' : 'Escolha a rede Internet',
         texto: () => tour.redeInicial

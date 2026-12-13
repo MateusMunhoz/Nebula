@@ -137,7 +137,7 @@
       <!-- Conta Razze: entrar ou criar conta, ou quem está conectado (renderer/conectividade.js) e, embaixo, o que era a
            janela Conta e segurança (renderer/conta-seguranca.js). As redes ficam em Configurações › Rede; os amigos, no envelope -->
       <div id="profilePanelConta" class="profile-panel" role="region" aria-labelledby="profileTabConta" hidden>
-      <div id="profileAccount" class="profile-account" role="group" aria-label="Conta Razze">
+      <div id="profileAccount" class="profile-account" role="group" aria-label="Sua conta">
         <p id="razzeAccountStatus" class="razze-status" role="status" aria-live="polite"></p>
         <p id="profileAccountHint" class="hint"></p>
         <button id="profileOpenNetwork" class="btn small" type="button" hidden>Abrir Configurações › Rede</button>
@@ -344,7 +344,7 @@
     <aside class="dm-tela-lado">
       <h2 class="dm-tela-titulo">Mensagens</h2>
       <input id="dmTelaFilter" class="hub-filter" type="search" placeholder="Buscar" aria-label="Buscar conversa pelo nome" autocomplete="off">
-      <p id="dmTelaUnsupported" class="warn" hidden>O servidor Razze ainda não tem mensagens diretas.</p>
+      <p id="dmTelaUnsupported" class="warn" hidden>O servidor ainda não tem mensagens diretas.</p>
       <p id="dmTelaError" class="razze-status" role="status"></p>
       <ul id="dmTelaConvList" class="hub-list"></ul>
       <p id="dmTelaConvEmpty" class="hint" hidden></p>
@@ -379,7 +379,7 @@
           <div id="dmOnlinePop" class="dm-online-pop" aria-hidden="true" hidden></div>
         </div>
         <h3 class="hub-section">Conversas</h3>
-        <p id="dmPanelUnsupported" class="warn" hidden>O servidor Razze ainda não tem mensagens diretas. Quem cuida do servidor precisa atualizar a RazzeAPI.</p>
+        <p id="dmPanelUnsupported" class="warn" hidden>O servidor ainda não tem mensagens diretas. Avise quem cuida do servidor.</p>
         <p id="dmPanelError" class="razze-status" role="status"></p>
         <ul id="dmPanelConvList" class="hub-list"></ul>
         <p id="dmPanelConvEmpty" class="hint" hidden></p>
@@ -542,6 +542,8 @@
             <h2 class="sessions-title" id="sessionsTitle">Salas abertas</h2>
             <ul id="sessionList" class="session-list" aria-live="polite"></ul>
             <p id="sessionsEmpty" class="sessions-empty"></p>
+            <!-- Sem conta, a lista dos amigos fica vazia: o atalho leva direto ao login (renderer/sessoes.js) -->
+            <button id="sessionsEntrar" class="btn small primary sessions-entrar" type="button" hidden>Entrar na conta</button>
             <div id="lastRoom" class="last-room" hidden>
               <div class="last-room-info">
                 <strong id="lastRoomName"></strong>
@@ -1181,7 +1183,7 @@
              qualquer PC, pelo Wi-Fi, com QR code e senha (docs/spec/config-no-celular.md) -->
         <section id="settingsPanel-phone" class="settings-section phone-panel" role="tabpanel" aria-labelledby="settingsTab-phone" hidden>
           <h3>Backup no celular</h3>
-          <p class="hint">Guarde tema, nome, foto, voz, volumes e atalhos num arquivo no seu celular e traga de volta em qualquer PC. O celular precisa estar no mesmo Wi-Fi do PC; nada passa pela internet. A conta Razze não vai junto: entre nela de novo.</p>
+          <p class="hint">Guarde tema, nome, foto, voz, volumes e atalhos num arquivo no seu celular e traga de volta em qualquer PC. O celular precisa estar no mesmo Wi-Fi do PC; nada passa pela internet. A conta não vai junto: entre nela de novo.</p>
           <div class="extra-card">
             <div class="group-head">
               <span class="group-title" id="dmBackupLabel">Levar as mensagens privadas no backup</span>
@@ -1190,7 +1192,7 @@
                 <span class="track" aria-hidden="true"></span>
               </label>
             </div>
-            <p id="dmBackupHint" class="hint">Ligado, o Guardar no celular leva também o texto das conversas da sua conta Razze, cifrado com a mesma senha. Imagens e arquivos não vão. Ao trazer de volta, junta com o histórico do PC, sem apagar nada.</p>
+            <p id="dmBackupHint" class="hint">Ligado, o Guardar no celular leva também o texto das conversas da sua conta, cifrado com a mesma senha. Imagens e arquivos não vão. Ao trazer de volta, junta com o histórico do PC, sem apagar nada.</p>
           </div>
           <div id="phoneActions" class="phone-actions">
             <button id="phoneSave" class="btn primary" type="button">Guardar no celular</button>
@@ -1238,7 +1240,7 @@
             </div>
             <p class="hint" id="networkHint"></p>
             <!-- Outras redes: desligadas, o app usa só a Internet (renderer/conectividade.js: mudarOutrasRedes) -->
-            <div class="net-outras">
+            <div class="net-outras" id="netOutras" hidden>
               <span class="net-outras-texto"><strong id="outrasRedesLabel">Outras redes</strong><span class="hint" id="outrasRedesHint">Radmin, rede local e Razze (WireGuard). Desligadas, o app usa só a Internet.</span></span>
               <label class="switch"><input type="checkbox" id="outrasRedes" role="switch" aria-labelledby="outrasRedesLabel" aria-describedby="outrasRedesHint"><span class="track" aria-hidden="true"></span></label>
             </div>
@@ -1280,7 +1282,7 @@
             <p class="hint" id="connectionMapServer"></p>
             <div class="connection-legend"><span class="online">● Conectado</span><span class="offline">● Sem conexão</span><span class="unknown">● Indisponível</span></div>
             <svg id="connectionGraph" role="img" aria-label="Grafo de conexões do PC, servidor e redes"></svg>
-            <p id="connectionMapEmpty" class="hint">Nenhuma conexão local ou sala ativa foi encontrada.</p>
+            <p id="connectionMapEmpty" class="hint">Você não está numa sala agora.</p>
             <ul id="connectionMapDetails" class="connection-map-details"></ul>
             <!-- Na voz: o atraso da voz de cada pessoa até você (voice.js › medidaDaVoz) -->
             <h4 id="connectionMapVozTitle" hidden>Voz: atraso de cada pessoa até você</h4>
@@ -1378,7 +1380,7 @@
           <h3>Sua sala</h3>
           <div class="extra-card">
             <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="atvSalaLabel">Mostrar aos amigos em que sala estou</span><span class="hint" id="atvSalaHint">Vai só o nome de quem hospeda a sala, o modo (Radmin, Razze ou Internet), quantas pessoas e se você está na voz: nenhum endereço. Salas escondidas e chamadas não aparecem.</span></span>
+              <span class="switch-linha-texto"><span id="atvSalaLabel">Mostrar aos amigos em que sala estou</span><span class="hint" id="atvSalaHint">Vai só o nome de quem hospeda a sala, quantas pessoas e se você está na voz: nenhum endereço. Salas escondidas e chamadas não aparecem.</span></span>
               <label class="switch"><input type="checkbox" id="atvSala" role="switch" aria-labelledby="atvSalaLabel" aria-describedby="atvSalaHint"><span class="track" aria-hidden="true"></span></label>
             </div>
             <div class="switch-linha">
@@ -1394,7 +1396,7 @@
             </div>
           </div>
           <h3>Mensagens privadas</h3>
-          <p class="hint">Vale só para este PC. O servidor Razze guarda o texto por 30 dias de qualquer jeito, para chegar a quem está offline; imagens e arquivos nunca passam por ele.</p>
+          <p class="hint">Vale só para este PC. O servidor guarda o texto por 30 dias de qualquer jeito, para chegar a quem está offline; imagens e arquivos nunca passam por ele.</p>
           <div class="settings-row"><span class="settings-label" id="dmRetencaoLabel">Histórico neste PC</span>
             <div class="seg" role="radiogroup" aria-labelledby="dmRetencaoLabel" aria-describedby="dmRetencaoHint">
               <label><input type="radio" name="dmRetencao" value="sempre"><span>Guardar para sempre</span></label>
@@ -1503,7 +1505,7 @@
         </button>
         <button class="ob-card" id="obModeQuick" type="button">
           <strong>Sala rápida</strong>
-          <span>Só um nome, sem conta. Você abre a sala e passa o endereço.</span>
+          <span>Só um nome, sem conta. Você abre a sala e passa o código.</span>
         </button>
       </section>
       <section data-ob="2" hidden>
@@ -1597,7 +1599,7 @@
         <div><h2 id="feedbackTitle">Fale com a gente</h2><p class="hint">Leva menos de 2 minutos. A gente lê tudo.</p></div>
         <button id="feedbackClose" class="btn icon" type="button"></button>
       </div>
-      <p id="feedbackLogin" class="fb-login" hidden>Entre na sua conta Razze (Perfil › Conta) para mandar feedback.</p>
+      <p id="feedbackLogin" class="fb-login" hidden>Entre na sua conta (Perfil › Conta) para mandar feedback.</p>
       <div id="feedbackTabs" class="seg fb-tabs" role="tablist" aria-label="Tipo de feedback">
         <button type="button" role="tab" data-tipo="bug" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8V6a4 4 0 0 1 8 0v2M6 10h12v4a6 6 0 0 1-12 0zM12 12v8M3 13h3M18 13h3M4 7l3 3M20 7l-3 3M4 20l3-3M20 20l-3-3"/></svg>Reportar bug</button>
         <button type="button" role="tab" data-tipo="ideia" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>Sugestão</button>

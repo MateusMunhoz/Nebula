@@ -139,10 +139,11 @@ function renderSessoes() {
   if (typeof renderHomeTopo === 'function') renderHomeTopo(); // o resumo do topo fala da sala aberta
   if (typeof renderLastRoom === 'function') renderLastRoom(); // "Última sala" não repete uma sala da lista
   const rede = selectedNetworkProvider() === 'razze' ? 'nesta rede' : window.api.platform === 'linux' ? 'na rede local' : 'na Radmin';
+  $('sessionsEntrar').hidden = temSalas || sessoes.procurando || selectedNetworkProvider() !== 'internet' || !!razzeLive.updatedAt;
   $('sessionsEmpty').textContent = sessoes.procurando
     ? 'Procurando salas abertas na rede…'
     : selectedNetworkProvider() === 'internet'
-      ? (razzeLive.updatedAt ? 'Nenhum amigo com sala aberta pela internet agora. Crie uma e chame os amigos.' : 'Entre na sua conta Razze (no seu Perfil) para ver as salas dos seus amigos aqui.')
+      ? (razzeLive.updatedAt ? 'Nenhum amigo com sala aberta agora. Crie uma e chame os amigos.' : 'Entre na sua conta para ver as salas dos seus amigos aqui.')
     : selectedNetworkProvider() === 'razze'
       ? (razzeLive.error ? 'Não foi possível atualizar as salas: ' + razzeLive.error : networkPreferences().activeNetworkId ? `Nenhuma sala aberta ${rede} agora. Crie uma e chame os amigos.` : 'Conecte uma rede Razze para descobrir suas salas.')
       : `Nenhuma sala aberta ${rede} agora. Crie uma e chame os amigos.`;

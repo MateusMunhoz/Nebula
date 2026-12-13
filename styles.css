@@ -276,6 +276,8 @@ h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px;
 .home-rede-detalhe:not(:empty)::before { content: "· "; }
 .home-rede-seta, .home-versao-nova svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .home-rede[aria-expanded="true"] .home-rede-seta { transform: rotate(180deg); }
+.home-rede.sem-menu .home-rede-seta { display: none; }
+.sessions-entrar { align-self: flex-start; }
 .home-versao-nova { border: 1px solid var(--warn); background: var(--warn-soft); color: var(--warn); font-weight: 700; }
 .home-rede, .home-versao-nova { white-space: nowrap; flex: none; }
 .home-rede { flex: 0 1 auto; }
