@@ -238,9 +238,9 @@ const ROTEIROS = {
         depois: () => { setFriendsAddOpen(false); setDmPanel(false); },
       },
       {
-        alvo: () => $('dockAddr'),
+        alvo: () => $('salaConvidar'),
         titulo: 'Chamar a galera',
-        texto: () => 'Convidar, na barrinha da direita, copia o código da sala para você mandar por onde quiser, junto com a senha. '
+        texto: () => 'Convidar, no canto de cima das telas, copia o código da sala para você mandar por onde quiser, junto com a senha. '
           + (tourLogado() ? 'Os seus amigos também veem a sala na lista do Início.' : 'Com uma conta (Perfil › Conta), seus amigos veem a sala na lista e entram com um clique.'),
         aoClicarAlvo: true,
         botao: 'Pular',

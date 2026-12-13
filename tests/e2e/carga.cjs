@@ -52,6 +52,7 @@ app.whenReady().then(async () => {
     check('Entra na sala de mentira: lista e chat', await run(`!$('room').hidden && document.querySelectorAll('#members .member').length === 2 && $('chatList').querySelectorAll('.msg').length === 1`));
     check('Coluna do perfil: na sala mostra quem transmite, as fotos do pé são só de quem está na voz e trocam de pessoa, recolher devolve o espaço e clicar em alguém abre de novo', await run(`(() => {
       const corpo = $('perfilFixoCorpo');
+      setPerfilFixoAberto(true); // começa recolhida (redesenho simples); aqui, aberta
       const on = !$('perfilFixo').hidden && document.body.classList.contains('com-perfil-fixo') && corpo.dataset.for === '2'
         && !!corpo.querySelector('.sky-page-banner') && !corpo.querySelector('#skyFocusName') && !$('perfilFixoLista').hidden;
       const ninguem = !$('perfilFixoLista').querySelector('[data-person]'); // fora da voz não entra
@@ -67,7 +68,14 @@ app.whenReady().then(async () => {
       return on && trocou && fechou && voltou;
     })()`));
     if (win.webContents.getZoomFactor() !== 1) { win.webContents.setZoomFactor(1); await sleep(300); }
-    check('Barra da chamada: fora da voz não aparece', await run(`(() => { callbarAcordar(); return !$('callbar').classList.contains('on'); })()`));
+    check('Barra da chamada: na sala fica sempre à vista; fora da voz, com Entrar na voz, Volume e Sair', await run(`(() => { callbarAcordar();
+      return $('callbar').classList.contains('on') && !$('cbVoz').hidden && $('cbGrupoVoz').hidden
+        && ['cbVoz', 'cbShare', 'cbVolume', 'cbSair'].every((id) => $(id).getClientRects().length > 0 && !!$(id).querySelector('.cb-rotulo')); })()`));
+    check('Volume: abre com as vozes e cada pessoa, e fecha com Esc', await run(`(() => {
+      $('cbVolume').click();
+      const aberto = !$('volumePainel').hidden && $('vpPessoas').querySelectorAll('.vp-pessoa').length === 1 && !!$('vpGeral').querySelector('input[type=range]');
+      $('volumePainel').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return aberto && $('volumePainel').hidden; })()`));
     check('Barra da chamada: na voz aparece, com microfone, fone, transmitir e sair, e esses somem do painel; ao vivo, o monitor vira parar', await run(`(() => {
       const antes = voice.session; voice.session = 'teste';
       $('voiceMute').hidden = $('voiceDeafen').hidden = false;
@@ -81,8 +89,8 @@ app.whenReady().then(async () => {
       const live = $('cbShare').classList.contains('ao-vivo') && $('cbShare').title === 'Parar de transmitir'
         && $('cbShare').querySelectorAll('svg').length === 2 && !$('cbSwap').hidden && !$('cbAudience').hidden;
       state.sharing = sharing;
-      voice.session = antes; setCallbar(false); renderCallbar();
-      return r && live && !$('cbShare').classList.contains('ao-vivo') && !document.body.classList.contains('callbar-on');
+      voice.session = antes; renderCallbar();
+      return r && live && !$('cbShare').classList.contains('ao-vivo') && document.body.classList.contains('callbar-on') && !$('cbVoz').hidden;
     })()`));
     check('Falando com o microfone desligado: aviso aparece e some ao ligar', await run(`(() => {
       const [sessao, mudo, mic] = [voice.session, voice.muted, micNow];
@@ -102,14 +110,14 @@ app.whenReady().then(async () => {
     check('Voz abre no mesmo lugar, com a aba Sons ao lado', await run(`voiceSettingsOpen() && !$('settingsPanel-voice').hidden && $('settingsPanel-stats').hidden && !document.querySelector('.settings-tabs').hidden && !$('settingsTab-sounds').hidden && $('settingsTab-shortcuts').hidden`));
     await run(`$('settingsTab-sounds').click()`);
     check('Sons é aba de Voz e sons, e o medidor da voz para', await run(`!$('settingsPanel-sounds').hidden && !voiceSettingsOpen() && document.querySelector('.settings-nav [data-group=voz]').getAttribute('aria-current') === 'true'`));
-    await run(`document.querySelector('.settings-nav [data-group=transmissao]').click(); $('settingsTab-shortcuts').click()`);
-    check('Atalhos é aba de Transmissão e atalhos', await run(`!$('settingsPanel-shortcuts').hidden && $('settingsPanel-voice').hidden && settingsOpenOn('atalhos') && document.querySelector('.settings-nav [data-group=transmissao]').getAttribute('aria-current') === 'true'`));
-    await run(`$('settingsTab-transmissao').click()`);
+    await run(`document.querySelector('.settings-nav [data-group=avancado]').click(); $('settingsTab-shortcuts').click()`);
+    check('Atalhos é aba de Avançado, com o aviso', await run(`!$('settingsPanel-shortcuts').hidden && $('settingsPanel-voice').hidden && settingsOpenOn('atalhos') && !$('settingsAvancadoAviso').hidden && document.querySelector('.settings-nav [data-group=avancado]').getAttribute('aria-current') === 'true'`));
+    await run(`document.querySelector('.settings-nav [data-group=transmissao]').click()`);
     check('Transmissão tem o clipe e a prioridade', await run(`!$('settingsPanel-transmissao').hidden && !!$('settingsPanel-transmissao').querySelector('input[name=clipSeconds]') && !!$('settingsPanel-transmissao').querySelector('input[name=priority]')`));
     await run(`document.querySelector('.settings-nav [data-group=privacidade]').click()`);
     check('Privacidade junta atividade e mensagens', await run(`!$('settingsPanel-activity').hidden && $('settingsPanel-activity').contains($('atvSala')) && $('settingsPanel-activity').contains($('dmRetencaoLabel'))`));
-    await run(`document.querySelector('.settings-nav [data-group=extras]').click()`);
-    check('Grupo de uma aba só esconde as abas do topo', await run(`!$('settingsPanel-extras').hidden && document.querySelector('.settings-tabs').hidden && !voiceSettingsOpen()`));
+    await run(`document.querySelector('.settings-nav [data-group=transmissao]').click()`);
+    check('Grupo de uma aba só esconde as abas do topo', await run(`!$('settingsPanel-transmissao').hidden && document.querySelector('.settings-tabs').hidden && $('settingsAvancadoAviso').hidden && !voiceSettingsOpen()`));
     await run(`$('generalSettingsDialog').querySelector('.dialog').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
     check('Clicar dentro da janela não fecha', await run(`!$('generalSettingsDialog').hidden`));
     await run(`$('generalSettingsDialog').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);

@@ -54,8 +54,8 @@ run('Passo a passo guiado', 240000, async () => {
     await A.shot('tour-menu-da-sala.png');
     await clicarAcao(A, 'Entendi');
     await noPasso(A, 'host:7'); // sem conta, o Convidar da aba Amigos (host:6) fica de fora
-    check('Entendi fecha o menu e acende o Convidar da barrinha', (await passo(A)) === 'host:7' && await A.eval(`$('roomMenu').hidden`) && await anelEm(A, '#dockAddr'));
-    await A.eval(`$('dockAddr').click()`);
+    check('Entendi fecha o menu e acende o Convidar do topo da sala', (await passo(A)) === 'host:7' && await A.eval(`$('roomMenu').hidden`) && await anelEm(A, '#salaConvidar'));
+    await A.eval(`$('salaConvidar').click()`);
     await sleep(400);
     check('Fim: ficar na sala ou encerrar', (await passo(A)) === 'fim:Sua sala está aberta');
     await A.shot('tour-fim-host.png');
@@ -197,15 +197,16 @@ run('Passo a passo guiado', 240000, async () => {
     // ---------- Primeira entrada (Davi): a oferta, uma vez, e Configurações › Ajuda ----------
     const D = await openApp('tourD', 9794, { primeiraEntrada: true });
     await D.eval(useInternet);
-    await D.eval(`(() => { $('obModeQuick').click(); $('obName').value = 'Davi'; $('obNext2').click(); })()`);
+    await D.eval(`(() => { $('obName').value = 'Davi'; $('obStart').click(); })()`);
     await sleep(400);
-    check('Fim da primeira entrada: a oferta com os quatro roteiros e Agora não', await D.eval(`$('onboarding').hidden && !$('tour').hidden && $('tour').classList.contains('final')
-      && $('tourConteudo').querySelectorAll('.tour-roteiro').length === 4 && $('tourConteudo').firstElementChild.dataset.roteiro === 'codigo'
-      && [...$('tourAcoes').children].some((b) => b.textContent === 'Agora não')`));
-    await D.shot('tour-oferta.png');
-    await D.eval(`$('tourConteudo').querySelector('[data-roteiro=codigo]').click()`);
+    // Redesenho simples: sem a oferta por cima logo depois da entrada; o "Como entrar numa sala?" abre os roteiros
+    check('Fim da primeira entrada: nada por cima, os dois botões à vista', await D.eval(`$('onboarding').hidden && $('tour').hidden && !$('goQuick').hidden && !$('goJoin').hidden`));
+    await D.shot('tour-depois-da-entrada.png');
+    await D.eval(`$('tourAbrir').click()`);
+    await D.waitFor(`!$('tourLista').hidden && $('tourLista').querySelectorAll('.tour-roteiro').length === 4`, 3000);
+    await D.eval(`$('tourLista').querySelector('[data-roteiro=codigo]').click()`);
     await noPasso(D, 'codigo:0');
-    check('Escolher na oferta começa o roteiro', (await passo(D)) === 'codigo:0' && await anelEm(D, '#homeRede'));
+    check('"Como entrar numa sala?" começa o roteiro', (await passo(D)) === 'codigo:0' && await anelEm(D, '#homeRede'));
     await D.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await sleep(200);
     await D.eval(`(() => { abrirPrimeiraEntrada(3); $('obSkip').click(); })()`);

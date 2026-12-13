@@ -25,7 +25,8 @@ run('Sala: cabeçalho, abas e Seu sinal', 120000, async () => {
   check('Cabeçalho: "Sua sala" para quem criou, "Sala de Ana" para quem entrou, sem repetir quantas pessoas (está na aba)',
     await A.eval(`$('roomHeadTitle').textContent === 'Sua sala' && !$('roomHead').textContent.includes('pessoas') && !!$('roomMenuRede').textContent`)
     && await B.eval(`$('roomHeadTitle').textContent === 'Sala de Ana'`));
-  check('Convidar e Sair na barrinha, à vista', await B.eval(dentro(['dockAddr', 'leaveBtn'], 'workspaceNav')));
+  // Redesenho simples (docs/spec/redesenho-simples.md): sem a barrinha; Convidar no topo das telas e Sair na barra da chamada
+  check('Convidar no topo das telas e Sair na barra da chamada, à vista', await B.eval(`${dentro('salaConvidar', 'salaTopo')} && ${dentro('cbSair', 'callbar')} && $('workspaceNav').getClientRects().length === 0`));
   check('O nome da sala fica no topo do painel, em cima das abas, e o palco começa no topo',
     await B.eval(`${dentro('roomMenuBtn', 'workspacePanes')} && $('roomHead').getBoundingClientRect().bottom <= $('paneTabs').getBoundingClientRect().top + 1
       && $('streamArea').getBoundingClientRect().top - $('workspacePanes').getBoundingClientRect().top < 20`));
@@ -41,10 +42,12 @@ run('Sala: cabeçalho, abas e Seu sinal', 120000, async () => {
   await B.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 400, y: 400, button: 'left', clickCount: 1 });
   check('Clicar fora fecha o menu da sala', await B.eval(`$('roomMenu').hidden`));
 
-  // Barrinha: as coisas do app, Convidar e, por último, Sair
-  const rail = await B.eval(`[...$('workspaceNav').children].filter((e) => e.getClientRects().length).map((e) => e.id || e.className)`);
-  check('Barrinha: perfil, Início, Convidar, chat por cima do jogo, modo gamer, apoio, feedback, engrenagem e Sair',
-    rail.join(' ') === 'navProfile nav-sep nav-space dockHome dockAddr nav-sep overlayToggle navGamer navApoio navFeedback navSettings nav-sep rail-leave-sep leaveBtn', rail.join(' '));
+  // O "Mais" do topo da sala: o que antes ficava na barrinha
+  await B.eval(`$('salaMais').click()`);
+  const mais = await B.eval(`[...$('salaMaisMenu').querySelectorAll('.menu-item-texto')].map((e) => e.firstChild.textContent)`);
+  check('Mais: Início, chat por cima do jogo, modo gamer, perfil, configurações e feedback',
+    ['Ir para o Início', 'Chat por cima do jogo', 'Modo gamer', 'Seu perfil', 'Configurações', 'Feedback e bugs'].every((t) => mais.includes(t)), mais.join(', '));
+  await B.eval(`$('salaMaisMenu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 
   // Abas: com uma aberta, clicar na outra abre as duas; com as duas, clicar numa fecha essa
   await B.eval(`setPainelSala({ aba: 'voz', juntos: false, recolhido: false })`);
@@ -59,7 +62,7 @@ run('Sala: cabeçalho, abas e Seu sinal', 120000, async () => {
   await B.eval(`$('peopleBtn').click()`);
   await sleep(200);
   check('Aba Pessoas: a lista no lugar do chat e da voz', await B.eval(`$('voicePane').hidden && $('chatTab').hidden && !$('peoplePop').hidden && $('members').querySelectorAll('.member').length === 2`));
-  check('Seu sinal fica embaixo em qualquer aba, com Entrar na voz e Transmitir', await B.eval(`${visivel('seuSinal')} && ${dentro(['voiceJoin', 'shareBtn'], 'seuSinal')}`));
+  check('Fora da voz, Entrar na voz e Transmitir ficam na barra da chamada (e não se repetem no painel)', await B.eval(`${dentro(['cbVoz', 'cbShare'], 'callbar')} && $('voiceJoin').getClientRects().length === 0`));
   await B.eval(`$('navChat').click()`);
   await sleep(200);
   check('De Pessoas, clicar em Chat abre só o chat', await B.eval(`$('voicePane').hidden && !$('chatTab').hidden && $('peoplePop').hidden`));
@@ -79,24 +82,24 @@ run('Sala: cabeçalho, abas e Seu sinal', 120000, async () => {
   await B.shot('sala-na-voz.png');
 
   // Recolhido: a voz vai para a barrinha
-  await B.eval(`$('paneRecolher').click()`);
+  await B.eval(`$('salaPainel').click()`);
   await sleep(300);
-  check('Painel recolhido: o palco vai até a barrinha e a voz fica nela', await B.eval(`$('workspacePanes').hidden && ${visivel('seuSinalMini')} && ${visivel('miniMute')} && ${visivel('miniDeafen')}
-    && innerWidth - $('streamArea').getBoundingClientRect().right < 100`));
-  await B.eval(`$('miniMute').click()`);
+  check('Ocultar painel: o palco vai até a borda e a voz continua na barra da chamada', await B.eval(`$('workspacePanes').hidden && ${visivel('cbMic')} && ${visivel('cbDeafen')}
+    && innerWidth - $('streamArea').getBoundingClientRect().right < 100 && $('salaPainel').textContent.includes('Mostrar painel')`));
+  await B.eval(`$('cbMic').click()`);
   await sleep(200);
-  check('O microfone da barrinha desliga o microfone de verdade', await B.eval(`voice.muted && $('miniMute').getAttribute('aria-pressed') === 'true'`));
-  await B.eval(`$('miniMute').click()`);
+  check('O Microfone da barra desliga o microfone de verdade', await B.eval(`voice.muted && $('cbMic').getAttribute('aria-pressed') === 'true' && $('cbMic').textContent.includes('Mudo')`));
+  await B.eval(`$('cbMic').click()`);
   await B.shot('sala-recolhida.png');
-  await B.eval(`$('paneExpand').click()`);
+  await B.eval(`$('salaPainel').click()`);
   await sleep(200);
-  check('Abrir de novo pela barrinha', await B.eval(`!$('workspacePanes').hidden && $('seuSinalMini').hidden`));
+  check('Mostrar painel abre de novo', await B.eval(`!$('workspacePanes').hidden`));
   await B.eval(`$('dockHome').click()`);
   await sleep(200);
-  check('No Início, o painel vai sozinho para a barrinha', await B.eval(`$('workspacePanes').hidden && ${visivel('seuSinalMini')} && ${visivel('leaveBtn')}`));
-  await B.eval(`$('navBackToRoom').click()`);
+  check('No Início, a faixa de cima tem a sala, com microfone, fone e Voltar', await B.eval(`$('workspacePanes').hidden && ${visivel('homeCall')} && ${visivel('homeCallMute')} && ${visivel('homeCallBack')}`));
+  await B.eval(`$('homeCallBack').click()`);
   await sleep(200);
-  check('De volta à sala, o painel volta aberto', await B.eval(`!$('room').hidden && !$('workspacePanes').hidden && $('seuSinalMini').hidden`));
+  check('De volta à sala, o painel volta aberto', await B.eval(`!$('room').hidden && !$('workspacePanes').hidden`));
 
   // Palco vazio: a grade da chamada, uma tela por pessoa; a de quem transmite assiste
   await A.eval(`(() => { navigator.mediaDevices.getDisplayMedia = () => navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, frameRate: 30 }, audio: false });

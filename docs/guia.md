@@ -2,7 +2,9 @@
 
 Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, veja o [README](../README.md).
 
+- [Primeira entrada](#primeira-entrada) e [Início](#início)
 - [Sala](#sala)
+- [Configurações](#configurações)
 - [VPN Nebula](#vpn-nebula)
 - [Salas abertas](#salas-abertas)
 - [Transmitir](#transmitir)
@@ -57,10 +59,10 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   - **Pessoas:** quem está na sala, com **Assistir** e o volume de cada pessoa, e os detalhes da sua transmissão.
   - **Lado a lado:** com a Voz ou o Chat aberto, clicar na outra aba abre os dois, um em cima do outro, com a
     divisória para arrastar. Com os dois abertos, clicar numa aba fecha essa e fica a outra.
-  - **Recolher** (o último ícone, na caixa do Lista e Mapa): o painel some e as telas ocupam a largura toda. A sua voz e o Transmitir vão para a
-    barrinha da direita (o primeiro ícone ali abre o painel de novo).
-  - No **Início**, o painel vai sozinho para a barrinha, como recolhido. Abrir o painel por ali volta para a sala, e
-    na sala ele volta como estava.
+  - **Ocultar painel** (no topo das telas, ou o último ícone na caixa do Lista e Mapa): o painel some e as telas ocupam a
+    largura toda. A voz e o Transmitir continuam na barra da chamada; **Mostrar painel** abre de novo.
+  - No **Início**, o painel some e a faixa de cima mostra a sala, com microfone, fone e **Voltar para a sala**; na sala,
+    ele volta como estava.
   - Sem vãos: as telas, o painel, a barrinha e a barra de conversas encostam uns nos outros e nas bordas da janela,
     sem linhas nem cantos redondos entre eles; só o tom separa. O painel desce até o pé da janela, e a barra de
     conversas fica só embaixo das telas.
@@ -107,7 +109,17 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   canto do fundo recolhe a coluna e devolve o espaço às telas; o **Ver o perfil completo** abre de novo, e o app lembra. Com a
   janela estreita (menos de 1160 px) não há coluna: o perfil abre por cima do painel, como antes. O disco da música gira
   e as barrinhas pulam como no perfil aberto; param com o app fora de foco (num jogo, por exemplo) e no modo gamer.
-- **Barrinha da direita:** em cima, o perfil; no pé, **Início** (vai para o saguão sem sair da sala), **Convidar** (copia o endereço ou o código da sala), o **chat por cima do jogo**, o **modo gamer** (o controle), **Apoiar** (o coração), **Feedback e bugs** (o balão com exclamação), a engrenagem e, por último, depois de uma linha, **Sair** em vermelho (para o host sozinho, **Encerrar**). Convidar e Sair só aparecem numa sala. No saguão, com a sala aberta, o pé mostra **Voltar para a sala** no lugar do Início, com o número de mensagens novas; sair por ali, sendo o host com gente na sala, volta para a sala para perguntar se passa a sala adiante.
+- **Barra da chamada:** sempre à vista no pé das telas, com o nome em cada botão. Fora da voz: **Entrar na voz**; na voz,
+  **Microfone** (vira **Mudo**, em laranja), **Fone** (vira **Sem som**) e o telefone de **Sair da voz**. Depois,
+  **Transmitir minha tela** (ao vivo vira **Parar de transmitir**, com trocar e quem pode assistir ao lado), a câmera,
+  **Volume** e **Sair** (da sala, em vermelho). Em janela estreita, alguns botões ficam só com o ícone.
+- **Volume:** abre em cima do botão. **Volume das vozes** (todas de uma vez, até 200%), cada pessoa da sala com o
+  volume da voz dela (e o **Som da tela**, de quem transmite) e **Seu microfone**, com o medidor ao vivo na voz e
+  **Testar e ajustar** (Configurações › Áudio). Esc ou clicar fora fecha.
+- **Topo das telas:** **Convidar** (copia o código da sala), **Ocultar painel** / **Mostrar painel** e **Mais**: Ir para o
+  Início (sem sair da sala), Chat por cima do jogo, Modo gamer, Seu perfil, Configurações, Feedback e bugs, Apoiar e a
+  Nova versão, quando tem. A barrinha de ícones da direita saiu.
+- **Coluna do perfil:** começa recolhida; abre quando você pede o perfil completo de alguém.
 
 ### Como os PCs se conectam
 
@@ -206,6 +218,9 @@ Se o host sai, ou se o app dele fecha ou trava, a sala não acaba.
 - **O que transmitir:** na janela de transmitir, escolha a tela inteira ou uma janela (à esquerda), a qualidade e o
   áudio (à direita; numa janela estreita, um embaixo do outro). Um clique
   fora dela fecha sem mudar nada (trocando a tela, a transmissão continua com a de antes).
+- **Qualidade:** três botões grandes: **Leve** (internet fraca ou jogando junto, 720p 60 fps), **Normal** (a
+  recomendada, para filmes e séries, 1080p 30 fps) e **Alta** (jogos e vídeo rápido, 1080p 60 fps). O **4K** e a **Sua
+  câmera no canto** ficam em **Avançado**, no pé da janela. O botão de começar é **Começar a transmitir**.
 - **Sem prévia:** a prévia da sua própria tela não aparece na sala. Você vê o que escolheu ao começar.
 - **Só para o seu canal:** na janela de transmitir, em **Avançado**, **Outros canais podem assistir** diz se quem está em outra subsala (ou na Voz geral, se você está numa subsala) pode assistir. Vem ligado e fica salvo. Durante a transmissão, o ícone ao lado de **Trocar** (globo = a sala toda, cadeado = só o seu canal) abre **Quem pode assistir**, com as duas opções; a escolha muda só a transmissão atual; a próxima começa como está na janela. Fechada, quem está fora do seu canal vê o **Assistir** desligado, e quem já assistia de fora para de ver (também quando você ou a pessoa muda de canal).
 - **Trocar sem parar:** enquanto transmite, clique em **Trocar**, ao lado de "Ao vivo", e escolha outra tela ou janela (por exemplo, de uma janela do Chrome para a do Firefox, ou de uma janela para a tela inteira). Quem assiste passa a ver a fonte nova em um instante, sem reconectar. A qualidade, o som e a codificação continuam os mesmos. Funciona nos três modos (normal, WebCodecs e NVENC direto).
@@ -214,7 +229,7 @@ Se o host sai, ou se o app dele fecha ou trava, a sala não acaba.
 - **Você (a sua câmera para você):** com a câmera ligada você sempre se vê. Se o seu quadro não está aberto no palco (por exemplo, transmitindo a tela com a câmera no canto), a miniatura **Você** aparece num canto do palco, espelhada como num espelho (os outros veem normal). Arraste para outro canto (ou Alt + setas); ela gruda no mais perto e lembra. Com o mouse em cima: **Ver grande** (abre o seu quadro no palco), **Minimizar** (vira o botão **Você**; a sala continua vendo a sua câmera) e **Desligar a câmera**.
 - **Câmera e depois a tela:** só com a câmera ligada, o monitor da barra da chamada abre a janela de transmitir para pôr a tela junto; a câmera vai para o canto, sem parar. Para desligar só a câmera, clique no botão dela.
 - **Esconder a câmera de quem transmite:** na faixa do nome do quadro, o botão da câmera esconde ou mostra a câmera daquela pessoa, só para você. Clicar no quadrinho continua trocando a câmera e a tela de lugar.
-- **Câmera no canto:** para aparecer junto com a tela, escolha a câmera em **Sua câmera no canto** antes de começar, ou clique no botão da câmera ao lado de "Ao vivo" durante a transmissão (ele liga e desliga). Quem assiste vê você num quadrinho no canto de baixo da sua tela. Ela começa sempre desligada. Só aparece para quem assiste pelo app nesta versão ou mais nova: no navegador, no celular, na janela flutuante e nos clipes fica só a tela. Clique no quadrinho para trocar: a câmera fica grande e a tela vai para o canto (só para você; outro clique desfaz).
+- **Câmera no canto:** para aparecer junto com a tela, escolha a câmera em **Sua câmera no canto** antes de começar, (em **Avançado**) ou clique no botão da câmera ao lado de "Ao vivo" durante a transmissão (ele liga e desliga). Quem assiste vê você num quadrinho no canto de baixo da sua tela. Ela começa sempre desligada. Só aparece para quem assiste pelo app nesta versão ou mais nova: no navegador, no celular, na janela flutuante e nos clipes fica só a tela. Clique no quadrinho para trocar: a câmera fica grande e a tela vai para o canto (só para você; outro clique desfaz).
 - **Firewall:** na primeira vez, o Windows pergunta se o app pode acessar a rede. Marque **redes privadas e públicas**.
 
 ### Áudio e apps ignorados
@@ -286,7 +301,7 @@ Para ver uma transmissão enquanto joga.
 
 ## Chat por cima do jogo
 
-O botão da barrinha da direita com a tela e as linhas de texto (acima do modo gamer) abre o chat numa janela transparente, sempre por cima, até do jogo (em janela sem bordas).
+**Mais › Chat por cima do jogo**, no topo da sala, abre o chat numa janela transparente, sempre por cima, até do jogo (em janela sem bordas).
 
 - **O que mostra:** as últimas mensagens, que somem 20 s depois de chegar, e quem está falando na voz.
 - **Ajustar:** abre no modo de ajuste. Arraste para mover, puxe as bordas para redimensionar e escreva no campo para responder.
@@ -425,31 +440,34 @@ Uma música por canal (Voz geral ou subsala), que todo mundo ouve junto, no mesm
 
 ## Primeira entrada
 
-Na primeira vez que o app abre, uma tela de cada vez (três no máximo):
+Na primeira vez que o app abre, uma tela só: **Bem-vindo ao Nebula**, o campo do nome e **Começar**. Pronto: o Início
+abre, sem conta e sem nada por cima. Embaixo do Começar, **Entrar com Google** (quando o servidor tem) e **Já tenho conta**
+guardam o nome e levam à tela da conta (entrar ou criar com e-mail e senha; **Continuar sem conta por enquanto** volta ao
+Início). A foto e o que o perfil mostra (jogo e música, os dois ligados) ficam para depois, no Perfil e em
+Configurações › Conta e privacidade. O passo a passo não aparece sozinho: fica no **Como entrar numa sala?**, embaixo dos
+dois botões do Início.
 
-1. **Como você quer usar?** *Com amigos* (conta, lista de amigos, ligar com um clique) ou *Sala rápida* (só um nome, sem conta).
-2. **Quem é você?** O nome (obrigatório), a foto (opcional) e se o perfil mostra o jogo e a música (os dois vêm marcados).
-3. **Sua conta** (só em *Com amigos*): entrar ou criar conta com e-mail e senha. **Continuar sem conta por enquanto** leva
-   direto ao Início. Se o servidor exigir aprovação da conta, o app avisa e você usa como sala rápida até ser aprovado.
+Quem já usava o app não vê essa tela.
 
-Quem já usava o app não vê essa tela. Quem escolheu *Com amigos* e ainda não entrou vê no Início uma faixa **Entrar na conta**.
+## Início
 
-No **Início**, com conta, a coluna da direita mostra **Amigos online** (até 5, com o envelope de convidar para a sala, **Mensagem** e **Ligar** em ícones; com mais de 5, **Ver todos os N online** mostra a lista inteira ali mesmo, e **Mostrar menos** volta), **Convidar** (um menu com **Copiar meu link** e **Adicionar amigo**) e **Ver todos** (abre **Adicionar amigo** no envelope).
-Cada amigo mostra em etiquetas onde está, o jogo e a música (clique na música para ver a faixa). Passando o mouse na linha
-aparece **Chamar para minha sala**: manda o convite da sala em que você está pelas mensagens; fora de sala, abre a sua antes.
+Uma coluna só, no meio da janela (docs/spec/redesenho-simples.md):
 
-Na coluna da direita, em cima dos amigos, fica o seu cartão: a foto, **Bom dia/Boa tarde/Boa noite** e o seu nome (o
-lápis ao lado muda o nome; sem nome, aparece o campo) e, se alguém abriu uma sala, quem abriu. No cartão dos amigos, embaixo do título e numa janela larga, uma constelação parada:
-você no meio e os amigos online em volta; quem está numa sala brilha na cor de "ao vivo". Janela estreita: a coluna da
-direita desce para baixo das salas.
-No modo Internet, **Criar sala** diz quais amigos online vão ver a sala. Numa sala, a linha embaixo do nome vira "O que
-você quer fazer agora?".
-**Última sala** (só fora de sala), no mesmo painel das salas, mostra de quem era, quando e o modo (o endereço fica na dica), com **Entrar de novo**;
-se ela está aberta na lista, vira só informação. A barra de baixo mostra a última conversa: clicar abre ela. Uma bolinha verde ao lado do nome diz que a pessoa está online; se a última mensagem foi sua, a linha fica mais apagada.
-**Criar sala** e **Entrar numa sala** são as duas linhas de um mesmo painel (o conteúdo do Início fica no meio da altura
-da janela). **Criar sala** cria a sala em um clique (com senha gerada e visível para os amigos); **Opções** (a casinha com
-engrenagem), à direita na mesma linha, abre a tela com porta, senha e visibilidade. Sem sala aberta de amigos, embaixo aparece um painel
-com a frase no lugar da lista.
+- **No topo, à esquerda,** o ponto da conexão com uma palavra: **Conectado**, **Sem conexão** ou **Conectando…**.
+  Clicar abre Configurações › Avançado › Rede. **À direita,** a **Nova versão** (quando tem) e a sua conta: a foto, o nome
+  e a setinha. O menu dela tem **Seu perfil**, **Configurações**, **Modo gamer**, **Novidades**, **Feedback e bugs**,
+  **Apoiar o Nebula** (com a chave Pix configurada) e **Entrar na conta** ou **Sair da conta**. É ali que ficou o que antes
+  morava na barrinha da direita.
+- **No meio,** a saudação (**Boa noite, Ana**, com o lápis para mudar o nome; sem nome, o campo), uma frase curta e os dois
+  botões grandes: **Criar sala** (o principal: abre na hora, com senha gerada) e **Entrar com código**. Embaixo deles,
+  **Opções** (a tela com a senha e quem pode entrar) e **Como entrar numa sala?** (o passo a passo).
+- **Embaixo,** as **Salas dos seus amigos** em cartões lado a lado, cada um com **Entrar**. Sem conta, no lugar delas fica
+  o cartão **Entre na sua conta para ver os amigos**, com **Entrar**. Depois vêm os **Amigos online** (com conta) e o
+  **Novo na versão** (depois de atualizar).
+- Numa sala, pelo Início, a faixa de cima mostra a sala com **Voltar para a sala**.
+
+Os **Amigos online** mostram até 5 (com mais, **Ver todos os N online**), cada um com onde está, o jogo e a música, e os
+botões de convidar, **Mensagem** e **Ligar**. **Última sala** (só fora de sala) mostra de quem era, com **Entrar de novo**.
 No pé do Início fica a versão ("Nebula 1.18.10 · atualizado"), com **Procurar atualização** e **Novidades**.
 
 ## Senha e frase do perfil
@@ -493,7 +511,7 @@ No pé do Início fica a versão ("Nebula 1.18.10 · atualizado"), com **Procura
 
 ## Feedback e bugs
 
-O balão com exclamação na barrinha da direita, logo acima da engrenagem, abre **Fale com a gente**. Precisa estar com a conta entrada (Perfil › Conta). São três abas:
+**Feedback e bugs** (no menu da sua conta, no Início, ou em **Mais**, na sala) abre **Fale com a gente**. Precisa estar com a conta entrada (Perfil › Conta). São três abas:
 
 - **Reportar bug:** onde aconteceu (Chat, Voz, Transmissão, Música, Mapa, Conta e login ou Outro), o que deu errado, como fazer acontecer de novo (opcional), com que frequência e quanto atrapalha. Dá para anexar um **print**: cole com Ctrl+V, arraste para a caixa ou clique para escolher. O app reduz a imagem antes de mandar.
 - **Sugestão:** qual é a ideia, que problema ela resolve, a parte do app e quanto você usaria.
@@ -503,7 +521,7 @@ No rodapé, **Enviar dados técnicos** (marcado) manda a versão do app, o siste
 
 ## Apoiar o Nebula
 
-O coração na barrinha e o botão **Apoiar** no topo do Início abrem a janela de apoio com Pix: escolha um valor (R$ 5, 10, 20 ou 50) ou **Outro** (você digita o valor no banco), e leia o QR code no app do banco ou use **Copiar código Pix** em **Pix copia e cola**. Antes de confirmar, o banco mostra quem recebe: confira se é **CRISTIAN D VILELA**. É opcional: transmitir, a voz e a conexão pelo servidor continuam de graça. O Pix vai direto do seu banco para a conta, sem passar pelo app.
+**Apoiar o Nebula** (no menu da sua conta ou em **Mais**) abre a janela de apoio com Pix: escolha um valor (R$ 5, 10, 20 ou 50) ou **Outro** (você digita o valor no banco), e leia o QR code no app do banco ou use **Copiar código Pix** em **Pix copia e cola**. Antes de confirmar, o banco mostra quem recebe: confira se é **CRISTIAN D VILELA**. É opcional: transmitir, a voz e a conexão pelo servidor continuam de graça. O Pix vai direto do seu banco para a conta, sem passar pelo app.
 
 ## Atividade no perfil
 
@@ -631,6 +649,13 @@ O **telefone** no chip da conversa (ou ao lado do nome, na aba **Amigos** de **A
 - **Mensagem nova:** a conversa aparece na barra, minimizada, com o número de mensagens não lidas. O total aparece no envelope da barra.
 - **Arquivos e imagens:** pelo clipe, colando (Ctrl+V) ou arrastando para a janela, até 200 MB, sem metadados (como no chat da sala). Só pela conexão direta: arquivo nunca passa pelo servidor, então sem ela o clipe fica apagado. Imagem de até 8 MB chega sozinha, aparece na conversa e fica guardada, protegida, neste PC; outro arquivo chega com **Baixar**, que traz direto do PC de quem mandou enquanto o app dele estiver aberto, e depois **Salvar**.
 
+## Configurações
+
+Cinco botões na esquerda: **Áudio** (microfone, ruído, sensibilidade, volume das vozes e os sons do app), **Vídeo e
+transmissão** (clipes e prioridade), **Conta e privacidade** (quem vê o quê e o backup no celular), **Aparência** (tema,
+janela e cores) e, separado, **Avançado**: Atalhos, Rede, Recursos extras, Desempenho, Transmissão (os números) e
+Ajuda, com o aviso **Você não precisa mexer aqui**. Abre em Áudio na primeira vez; depois, na última aba usada.
+
 ## Voz e atalhos
 
 Ficam nas **Configurações** (a engrenagem), nos grupos **Voz e sons** e **Transmissão e atalhos** (aba **Atalhos**). O botão de ajustes no **Seu sinal** abre a **Voz**. 
@@ -729,7 +754,7 @@ Fontes do próprio Windows: Segoe UI Variable no app e Tahoma no chat.
 
 ## Modo gamer
 
-O controle na barrinha da direita (logo acima da engrenagem) liga o **modo gamer**, para o jogo ter o máximo do PC
+**Modo gamer** (no menu da sua conta ou em **Mais**) liga o **modo gamer**, para o jogo ter o máximo do PC
 enquanto o Nebula fica aberto. Ligado, o controle fica aceso e o app:
 
 - baixa a própria prioridade para **normal** (a escolhida em Configurações › Transmissão volta ao desligar);

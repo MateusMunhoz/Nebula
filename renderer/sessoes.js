@@ -139,7 +139,8 @@ function renderSessoes() {
   if (typeof renderHomeTopo === 'function') renderHomeTopo(); // o resumo do topo fala da sala aberta
   if (typeof renderLastRoom === 'function') renderLastRoom(); // "Última sala" não repete uma sala da lista
   const rede = selectedNetworkProvider() === 'razze' ? 'nesta rede' : window.api.platform === 'linux' ? 'na rede local' : 'na Radmin';
-  $('sessionsEntrar').hidden = temSalas || sessoes.procurando || selectedNetworkProvider() !== 'internet' || !!razzeLive.updatedAt;
+  // Sem conta e sem nada para mostrar: a seção some e fica só o cartão "Entre na sua conta" (homeSignin)
+  $('homeSessoes').hidden = !temSalas && !sessoes.procurando && selectedNetworkProvider() === 'internet' && !razzeLive.updatedAt && $('lastRoom').hidden;
   $('sessionsEmpty').textContent = sessoes.procurando
     ? 'Procurando salas abertas na rede…'
     : selectedNetworkProvider() === 'internet'

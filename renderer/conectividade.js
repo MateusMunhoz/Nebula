@@ -12,8 +12,9 @@ const NETWORK_PREF_KEY = 'connectivity.v1';
 const INTERNET_URL_PADRAO = 'ws://34.63.86.72:8765';
 // Radmin, rede local e a VPN Razze (WireGuard) saíram da tela: o código delas continua aqui e no processo principal,
 // mas com false o app usa só a Internet, para todos (inclusive quem estava numa delas), e nada da interface fala delas.
-// Para trazê-las de volta, mude para true.
-const OUTRAS_REDES_NA_TELA = false;
+// Para trazê-las de volta, mude o padrão para true. Os testes de ponta a ponta (tests/e2e/ajuda.js), que criam salas na
+// rede local, ligam pela chave outrasRedesNaTela; ninguém mais a usa.
+let OUTRAS_REDES_NA_TELA = load('outrasRedesNaTela', '') === '1';
 let razzeUser = null;
 // A conta Razze vai para a sala (perfil e Adicionar dos outros; sala-protocolo.js › cleanRazze): a id e o nome do servidor
 function contaSala() {

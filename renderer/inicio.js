@@ -287,6 +287,7 @@ function renderLastRoom() {
   // Sala da Radmin ou da Razze (endereço IP:porta): com só a Internet na tela, não dá para voltar a ela
   const redeQueSaiu = !OUTRAS_REDES_NA_TELA && !!last && (info?.modo ? info.modo !== 'internet' : /:\d+$/.test(last));
   $('lastRoom').hidden = !last || !!state.myId || redeQueSaiu;
+  if (!$('lastRoom').hidden) $('homeSessoes').hidden = false; // a seção pode ter sumido sem conta (sessoes.js)
   // Na lista pelo mesmo endereço, ou (a lista mostra o IP da rede, e o guardado pode ser outro, como 127.0.0.1) pelo
   // mesmo host na mesma porta
   const porta = Number(String(last).split(':')[1]);
@@ -342,7 +343,6 @@ $('hvDepois').onclick = () => {
 $('homeRede').classList.toggle('sem-menu', !OUTRAS_REDES_NA_TELA);
 if (!OUTRAS_REDES_NA_TELA) for (const a of ['aria-haspopup', 'aria-expanded', 'aria-controls']) $('homeRede').removeAttribute(a);
 $('homeRede').onclick = () => (OUTRAS_REDES_NA_TELA ? setRedeMenuOpen($('homeRedeMenu').hidden) : openGeneralSettings('network'));
-$('sessionsEntrar').onclick = openRazzeLogin;
 $('homeRedeAvancado').onclick = () => { setRedeMenuOpen(false); openGeneralSettings('network'); };
 // Fecham com Esc (o foco volta ao botão), clique fora; no menu da rede, as setas andam entre as redes
 for (const [pop, btn, fechar] of [['homeRedeMenu', 'homeRede', setRedeMenuOpen], ['homeVersaoPainel', 'homeVersaoNova', setVersaoPainelOpen]]) {

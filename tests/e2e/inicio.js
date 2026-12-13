@@ -58,8 +58,8 @@ run('Início novo', 150000, async () => {
   check('Fora da sala: a última sala aberta na lista vira só informação', await B.eval(`!$('lastRoom').hidden && $('rejoinBtn').hidden && $('lastRoomMeta').textContent.includes('aberta na lista')`));
 
   // Novo na versão: aparece com o primeiro item da versão, fecha e não volta
-  await O.eval(`(() => { save('novidadesVistas', ''); NOVIDADES.unshift({ version: update.myVersion, date: '2026-10-09', items: ['Teste: primeira linha', 'outra'] }); showNewsIfNew(); })()`);
-  check('"Novo na versão" na coluna da direita, com o primeiro item', await O.eval(`!$('homeNovo').hidden && $('homeNovoTitulo').textContent === 'Novo na ' + update.myVersion && $('homeNovoTexto').textContent.startsWith('Teste: Primeira linha') && $('homeNovo').closest('.home-lado') !== null`));
+  await O.eval(`(() => { save('novidadesVistas', ''); NOVIDADES.unshift({ version: update.myVersion, date: '2026-10-09', items: ['Sala: primeira linha', 'outra'] }); showNewsIfNew(); })()`);
+  check('"Novo na versão" na coluna da direita, com o primeiro item', await O.eval(`!$('homeNovo').hidden && $('homeNovoTitulo').textContent === 'Novo na ' + update.myVersion && $('homeNovoTexto').textContent.startsWith('Sala: Primeira linha') && $('homeNovo').closest('#homeCard') !== null`));
   await O.shot('inicio-novo.png');
   await O.eval(`$('homeNovoFechar').click()`);
   await O.eval(`showNewsIfNew()`);

@@ -106,6 +106,7 @@ async function googleAtualizar() {
   } catch { google.ligado = false; google.soGoogle = false; }
   googleAplicarModo();
   $('obGoogle').hidden = !google.ligado;
+  $('obStartGoogle').hidden = !google.ligado; // o atalho da primeira tela (primeira-entrada.js)
   $('razzeGoogle').hidden = !google.ligado;
 }
 

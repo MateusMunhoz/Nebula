@@ -62,6 +62,51 @@ function toastComAcao(text, kind, acoes) {
 
 function save(key, val) { try { localStorage.setItem(key, val); } catch {} }
 function load(key, def = '') { try { return localStorage.getItem(key) ?? def; } catch { return def; } }
+// Menu de botões (o da sua conta no Início e o "Mais" da sala, docs/spec/redesenho-simples.md). itens(): lista de
+// { rotulo, icone, acao, detalhe?, perigo?, marcado? } ou '-' (linha). Abre embaixo do botão; Esc, clique fora ou escolher fecha.
+function ligarMenu(botao, menu, itens) {
+  const fechar = (foco) => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    botao.setAttribute('aria-expanded', 'false');
+    if (foco) botao.focus();
+  };
+  const abrir = () => {
+    menu.textContent = '';
+    for (const it of itens()) {
+      if (it === '-') { const sep = document.createElement('span'); sep.className = 'menu-sep'; sep.setAttribute('aria-hidden', 'true'); menu.append(sep); continue; }
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', it.marcado === undefined ? 'menuitem' : 'menuitemcheckbox');
+      if (it.marcado !== undefined) b.setAttribute('aria-checked', String(!!it.marcado));
+      b.className = 'menu-item' + (it.perigo ? ' perigo' : '');
+      b.innerHTML = it.icone ? ICON[it.icone] || '' : '';
+      const t = document.createElement('span');
+      t.className = 'menu-item-texto';
+      t.textContent = it.rotulo;
+      if (it.detalhe) { const d = document.createElement('small'); d.textContent = it.detalhe; t.append(d); }
+      b.append(t);
+      if (it.marcado !== undefined) { const m = document.createElement('span'); m.className = 'menu-item-marca'; m.textContent = it.marcado ? 'Ligado' : 'Desligado'; b.append(m); }
+      b.onclick = () => { fechar(false); it.acao(); };
+      menu.append(b);
+    }
+    menu.hidden = false;
+    botao.setAttribute('aria-expanded', 'true');
+    menu.querySelector('button')?.focus();
+  };
+  botao.addEventListener('click', () => (menu.hidden ? abrir() : fechar(false)));
+  menu.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); fechar(true); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const bs = [...menu.querySelectorAll('button')];
+      bs[(bs.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length]?.focus();
+    }
+  });
+  document.addEventListener('click', (e) => { if (!menu.contains(e.target) && !botao.contains(e.target)) fechar(false); });
+  return { abrir, fechar };
+}
+
 function getName() { return $('name').value.trim() || 'Anônimo'; }
 function nameOf(id) { return state.members.get(id)?.name || 'Alguém'; }
 function setBusy(btn, busy, label) { btn.disabled = busy; btn.textContent = label; }
@@ -156,6 +201,11 @@ const ICON = {
   stop: svg('M7 7h10v10H7z'),
   camera: svg('M3 7h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3zM16 10.5l5-3v9l-5-3'),
   scissors: svg('M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12'), // tesoura: salvar clipe
+  settings: svg('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'),
+  heart: svg('M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z'),
+  feedback: svg('M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM12 7v4M12 14h.01'),
+  sparkle: svg('M12 3c.4 4.6 2.4 6.6 7 7-4.6.4-6.6 2.4-7 7-.4-4.6-2.4-6.6-7-7 4.6-.4 6.6-2.4 7-7z'),
+  login: svg('M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3'),
   edit: svg('M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'),                 // lápis: mudar o nome
   plus: svg('M12 5v14M5 12h14'),
   game: svg('M7 7h10a5 5 0 0 1 0 10H7A5 5 0 0 1 7 7zM7 11v3M5.5 12.5h3M16 12h.01M18 14h.01'), // controle: jogando

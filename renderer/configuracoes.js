@@ -171,7 +171,7 @@ function openGeneralSettings(tab) {
   settingsReturnFocus = document.activeElement;
   renderGeneralSettings();
   $('generalSettingsDialog').hidden = false;
-  const name = tab || settingsTabNow || load('settingsTab') || 'appearance';
+  const name = tab || settingsTabNow || load('settingsTab') || 'voice';
   settingsTabNow = null; // o grupo entra de novo (liga o medidor do microfone ou os números das estatísticas)
   showSettingsTab(name);
   syncWorkspace();
@@ -442,7 +442,8 @@ const settingsGroupOf = (name) => settingsTabs().find((t) => t.dataset.tab === n
 const settingsOpenOn = (group) => !$('generalSettingsDialog').hidden && settingsGroupOf(settingsTabNow) === group;
 // Grupos que dividem um botão da esquerda com outro (menos botões na barra): as abas dos dois aparecem juntas no topo.
 // O data-group das abas continua o de antes: é ele que liga e desliga o que só corre com o grupo à vista
-const SETTINGS_NAV = { sons: 'voz', atalhos: 'transmissao', backup: 'privacidade', stats: 'rede' };
+// Redesenho simples: Rede, Desempenho, Atalhos, Recursos extras e Ajuda dividem o botão Avançado
+const SETTINGS_NAV = { sons: 'voz', backup: 'privacidade', atalhos: 'avancado', stats: 'avancado', rede: 'avancado', extras: 'avancado', ajuda: 'avancado' };
 const settingsNavOf = (group) => SETTINGS_NAV[group] || group;
 function showSettingsTab(name, focus = false) {
   const tabs = settingsTabs();
@@ -457,6 +458,7 @@ function showSettingsTab(name, focus = false) {
   }
   for (const id of new Set(tabs.map(panel))) $('settingsPanel-' + id).hidden = id !== panel(tab);
   document.querySelector('.settings-tabs').hidden = tabs.filter((t) => !t.hidden).length < 2;
+  $('settingsAvancadoAviso').hidden = nav !== 'avancado';
   for (const b of document.querySelectorAll('.settings-nav [data-group]')) {
     if (b.dataset.group === nav) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   }
@@ -505,7 +507,7 @@ function setupSettingsTabs() {
       groups[(next + groups.length) % groups.length].focus();
     };
   }
-  showSettingsTab(load('settingsTab') || 'appearance');
+  showSettingsTab(load('settingsTab') || 'voice');
 }
 function setupGeneralSettings() {
   setupConnectivitySettings();

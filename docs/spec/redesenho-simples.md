@@ -1,0 +1,59 @@
+# Redesenho simples (botões e uso, com a arte de sempre)
+
+Issue: — · Pedido do Andrick, com as telas do Stitch como referência (dezembro de 2026)
+
+## Objetivo
+Quem chega no Nebula pela primeira vez reclama da usabilidade: muitos ícones sem nome, a barrinha da direita cheia,
+três perguntas antes de usar e as opções todas à vista. Este redesenho mantém a arte (cores, logo, céu, temas e
+fontes) e muda os botões, a forma de entrar e o que fica à vista: chegar e usar, pensando só em voz, volume e
+qualidade da transmissão.
+
+## Escopo
+- Entra: a primeira entrada, o Início, a barra da chamada, o topo da sala, o painel Volume, a janela Transmitir e a
+  barra da esquerda das Configurações.
+- Fica de fora: as cores e os temas (`styles-<tema>.css`), o palco, o chat, a voz em mapa, as mensagens e o servidor.
+  Nada do protocolo muda; versões antigas na mesma sala continuam iguais.
+
+## Comportamento esperado
+- **Entrada:** uma tela só, com o nome e **Começar**. **Entrar com Google** e **Já tenho conta** guardam o nome e vão
+  para a tela da conta (a de sempre). Sem a oferta do passo a passo por cima depois de entrar.
+- **Início:** uma coluna, centralizada. Topo: o ponto da conexão com uma palavra (Conectado, Sem conexão, Conectando…);
+  à direita, a conta (foto, nome e um menu com perfil, configurações, modo gamer, novidades, feedback, apoiar e
+  entrar/sair). No meio: a saudação, uma frase e dois botões grandes, **Criar sala** e **Entrar com código**. Embaixo: as
+  salas dos amigos em cartões; sem conta, o cartão **Entre na sua conta para ver os amigos**.
+- **Barrinha da direita:** some. O que ela tinha vai para o menu da conta (Início) e para o **Mais** (sala). Os botões
+  dela continuam no HTML, escondidos, e são eles que fazem o trabalho (os menus só clicam neles).
+- **Sala:** a barra da chamada fica sempre à vista e fixa, com o nome em cada botão: Entrar na voz (ou Microfone, Fone
+  e Sair da voz), Transmitir minha tela, Volume e Sair (da sala, no vermelho já aprovado). No topo das telas:
+  **Convidar**, **Ocultar painel** e **Mais**. A coluna do perfil começa recolhida.
+- **Volume:** as vozes de uma vez (`voiceCfg.vozes`), cada pessoa (voz e, de quem transmite, o som da tela, por
+  `setVol`) e o medidor do seu microfone (só com o painel aberto), com o atalho para Configurações › Áudio. Não cria
+  ganho de microfone novo.
+- **Transmitir:** Leve, Normal (recomendada) e Alta, lado a lado; 4K e a câmera no canto em Avançado.
+- **Configurações:** Áudio, Vídeo e transmissão, Conta e privacidade, Aparência e Avançado (Atalhos, Rede, Recursos
+  extras, Desempenho, Transmissão e Ajuda), com o aviso "Você não precisa mexer aqui". Abre em Áudio na primeira vez.
+
+## Restrições
+- Cores só por `var(--...)` (o vermelho do Sair é a exceção aprovada do `.rail-leave`), sem animação contínua (o medidor
+  do microfone anda só com o painel aberto), CSP sem `style=""` no HTML, texto corrido de 12 px ou mais.
+- Os ids que o código e os testes usam continuam os mesmos.
+
+## Dependências
+`index.html`, `styles.css` (bloco "Redesenho simples", no fim), `renderer/util.js` (`ligarMenu` e ícones),
+`renderer/primeira-entrada.js`, `renderer/navegacao.js` (barra, Volume, topo da sala), `renderer/configuracoes.js`
+(`SETTINGS_NAV`), `renderer/transmitir.js`, `renderer/perfil-fixo.js`, `renderer/sessoes.js`, `renderer/inicio.js`,
+`renderer/conta.js`, `renderer/tour.js`.
+
+## Critérios de aceitação
+- [x] Primeira abertura: nome + Começar leva ao Início sem nada por cima.
+- [x] Sem a barrinha da direita; tudo o que ela fazia continua alcançável (menu da conta e Mais).
+- [x] Na sala, a barra fica à vista dentro e fora da voz, com nomes nos botões.
+- [x] Volume muda a voz de cada pessoa e das vozes juntas, e fecha com Esc ou clicando fora.
+- [x] Configurações com cinco botões e o aviso em Avançado.
+- [ ] Testado no Windows com uma sala de verdade (voz, transmissão e volume).
+
+## Testes
+- Automáticos: `tests/e2e/carga.cjs` (barra sempre à vista, Volume, Avançado), `tests/e2e/tour.js` (entrada sem oferta,
+  Convidar no topo), `tests/e2e/inicio.js`; o `tests/e2e/ajuda.js` liga as outras redes (`outrasRedesNaTela`) para os
+  testes de sala na rede local.
+- Manuais: entrar na voz, mudo, fone, transmitir em Leve/Normal/Alta, Volume com duas pessoas, Mais › cada item.

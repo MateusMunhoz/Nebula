@@ -1,5 +1,5 @@
 'use strict';
-// Primeira entrada (3 telas: como usar, nome e foto, conta) e o Início de quem tem conta: amigos online com Ligar e
+// Primeira entrada (docs/spec/redesenho-simples.md: o nome e Começar; a conta é opcional, na tela da conta) e o Início de quem tem conta: amigos online com Ligar e
 // Mensagem, e "Abrir minha sala" em um clique. Plano e motivos: docs/auditoria-fluxo.md.
 // Script clássico: só declara; quem liga é renderer/inicio.js (setupPrimeiraEntrada). Usa: util, conectividade
 // (razzeUser, refreshRazzeState), hub (friendsData, hubAvatar, openFriendsDialog), chamada (ligarPara, novaSenhaSala),
@@ -12,14 +12,11 @@ const modoDeUso = () => load('modoUso', '');
 function entradaIrPara(n) {
   entrada.passo = n;
   for (const s of $('onboarding').querySelectorAll('[data-ob]')) s.hidden = Number(s.dataset.ob) !== n;
-  [...$('obDots').children].forEach((d, i) => d.classList.toggle('on', i < n));
-  $({ 1: 'obModeFriends', 2: 'obName', 3: 'obEmail' }[n]).focus();
+  $({ 1: 'obName', 3: 'obEmail' }[n]).focus();
 }
 
 function abrirPrimeiraEntrada(passo = 1) {
   $('obName').value = $('name').value || '';
-  $('obAtvJogo').checked = atvLigada('Jogo');
-  $('obAtvMusica').checked = atvLigada('Musica');
   $('onboarding').hidden = false;
   entradaIrPara(passo);
 }
@@ -33,7 +30,7 @@ async function trocarDeConta() {
   abrirPrimeiraEntrada(3);
   entradaAba(false);
   $('obEmail').value = $('obPassword').value = '';
-  $('obBack3').hidden = $('obDots').hidden = true; // sem os 3 passinhos: é só a conta
+  $('obBack3').hidden = true; // sem Voltar: é só a conta
   $('obSkip').textContent = 'Agora não, continuar sem conta';
   $('obStatus').textContent = 'Você saiu da conta. Entre com outra ou crie uma nova.';
 }
@@ -43,7 +40,7 @@ function fecharPrimeiraEntrada() {
   const primeiraVez = !entrada.troca && load('primeiraEntrada') !== '1';
   if (entrada.troca) {
     entrada.troca = false;
-    $('obBack3').hidden = $('obDots').hidden = false;
+    $('obBack3').hidden = false;
     $('obSkip').textContent = 'Continuar sem conta por enquanto';
   }
   $('onboarding').hidden = true;
@@ -51,33 +48,28 @@ function fecharPrimeiraEntrada() {
   renderHomeAmigos();
   void retomarConviteAmigo();
   if (!$('home').hidden) $('goQuick').focus();
-  // A oferta do passo a passo (tour.js), uma vez; com um convite de amigo esperando, a pergunta dele vem antes e a oferta fica para o Início
-  if (primeiraVez && !$('home').hidden && !load('amigoPendente', '')) oferecerTour();
+  // Sem a oferta do passo a passo logo de cara (docs/spec/redesenho-simples.md): quem chega já vê os dois botões;
+  // o "Como entrar numa sala?" embaixo deles abre o passo a passo quando a pessoa quiser
+  void primeiraVez;
 }
 
-function entradaEscolher(modo) {
+// Começar (sem conta) ou ir para a conta: os dois guardam o nome antes
+function entradaContinuarNome(modo = 'rapida') {
   entrada.modo = modo;
   save('modoUso', modo);
-  entradaIrPara(2);
-}
-
-function entradaContinuarNome() {
   const nome = $('obName').value.trim();
   if (!nome) {
     $('obNameHint').textContent = 'Escolha um nome para os amigos te reconhecerem.';
-    return $('obName').focus();
+    $('obName').focus();
+    return false;
   }
   $('name').value = nome;
   save('name', nome);
-  // A atividade do perfil (conta.js): a mesma escolha de Configurações › Atividade
-  for (const [id, k] of [['obAtvJogo', 'Jogo'], ['obAtvMusica', 'Musica']]) {
-    save('atividade' + k, $(id).checked ? '1' : '0');
-    $('atv' + k).checked = $(id).checked;
-  }
-  atvAgendar();
-  atvAgendarProcura();
-  if (entrada.modo === 'amigos' && !razzeUser) return entradaIrPara(3);
+  $('obNameHint').textContent = '';
+  renderHomeTopo();
+  if (entrada.modo === 'amigos' && !razzeUser) { entradaIrPara(3); return true; }
   fecharPrimeiraEntrada();
+  return true;
 }
 
 function entradaAba(registrar) {
@@ -149,6 +141,8 @@ function renderHomeTopo() {
   $('homeTitle').textContent = nome ? `${saudacao(new Date().getHours())}, ${nome}` : SLOGAN;
   $('homeNameLabel').hidden = !!nome && !editando;
   $('homeNameEdit').hidden = !nome || editando;
+  $('homeSub').hidden = !nome || editando;
+  renderHomeConta();
 
   const logado = !!razzeUser;
   const online = logado ? friendsData.friends.filter((f) => f.online) : [];
@@ -266,7 +260,7 @@ function renderHomeAmigos() {
   if (!$('homeFriends')) return;
   renderHomeTopo();
   const logado = !!razzeUser;
-  $('homeSignin').hidden = logado || modoDeUso() !== 'amigos';
+  $('homeSignin').hidden = logado; // sem conta, o cartão Entrar fica no lugar das salas dos amigos
   $('homeFriends').hidden = !logado;
   if (!logado) return;
   const online = friendsData.friends.filter((f) => f.online);
@@ -353,20 +347,12 @@ function setHomeConvidarOpen(open) {
 function setupPrimeiraEntrada() {
   // Quem já usava o app não passa pela primeira entrada
   if (load('primeiraEntrada') !== '1' && (load('name') || load('roomAddr'))) save('primeiraEntrada', '1');
-  $('obModeFriends').onclick = () => entradaEscolher('amigos');
-  $('obModeQuick').onclick = () => entradaEscolher('rapida');
-  $('obNext2').onclick = entradaContinuarNome;
-  $('obName').addEventListener('keydown', (e) => { if (e.key === 'Enter') entradaContinuarNome(); });
-  $('obBack2').onclick = () => entradaIrPara(1);
-  $('obBack3').onclick = () => entradaIrPara(2);
-  $('obPhoto').onclick = () => $('obPhotoFile').click();
-  $('obPhotoFile').onchange = async () => {
-    const f = $('obPhotoFile').files[0];
-    $('obPhotoFile').value = '';
-    if (!f) return;
-    try { await setMyPhoto(f); $('obPhotoNote').textContent = 'Foto adicionada.'; }
-    catch { $('obPhotoNote').textContent = 'Não deu para abrir essa imagem.'; }
-  };
+  $('obStart').onclick = () => entradaContinuarNome('rapida');
+  $('obName').addEventListener('keydown', (e) => { if (e.key === 'Enter') entradaContinuarNome('rapida'); });
+  $('obStartConta').onclick = () => entradaContinuarNome('amigos');
+  // Google direto da primeira tela: guarda o nome, vai para a conta e já abre o login do Google (conta.js: obGoogle)
+  $('obStartGoogle').onclick = () => { if (entradaContinuarNome('amigos') && !$('onboarding').hidden) $('obGoogle').click(); };
+  $('obBack3').onclick = () => entradaIrPara(1);
   $('obTabLogin').onclick = () => entradaAba(false);
   $('obTabRegister').onclick = () => entradaAba(true);
   $('obSubmit').onclick = entradaEnviarConta;
@@ -399,9 +385,33 @@ function setupPrimeiraEntrada() {
   $('name').addEventListener('input', renderHomeTopo);
   $('name').addEventListener('blur', pararDeEditar);
   $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { pararDeEditar(); $('homeNameEdit').focus(); } });
+  ligarMenu($('homeConta'), $('homeContaMenu'), itensDaConta);
   entradaAba(false);
   if (load('primeiraEntrada') !== '1') abrirPrimeiraEntrada();
   renderHomeAmigos();
+}
+
+// ---------- Sua conta no topo do Início (docs/spec/redesenho-simples.md) ----------
+// A foto e o nome; o menu leva ao que antes ficava na barrinha da direita (os botões dela continuam e fazem o trabalho)
+function itensDaConta() {
+  const itens = [
+    { rotulo: 'Seu perfil', icone: 'user', acao: () => $('navProfile').click() },
+    { rotulo: 'Configurações', icone: 'settings', acao: () => $('navSettings').click() },
+    { rotulo: 'Modo gamer', icone: 'game', detalhe: 'Deixa o app mais leve durante o jogo', marcado: $('navGamer').getAttribute('aria-pressed') === 'true', acao: () => $('navGamer').click() },
+    '-',
+    { rotulo: 'Novidades', icone: 'sparkle', acao: () => $('showNews').click() },
+    { rotulo: 'Feedback e bugs', icone: 'feedback', acao: () => $('navFeedback').click() },
+  ];
+  if (!$('homeApoio').hidden) itens.push({ rotulo: 'Apoiar o Nebula', icone: 'heart', acao: () => $('homeApoio').click() });
+  itens.push('-');
+  itens.push(razzeUser
+    ? { rotulo: 'Sair da conta', icone: 'leave', perigo: true, acao: () => void sairDaConta() }
+    : { rotulo: 'Entrar na conta', icone: 'login', detalhe: 'Amigos, mensagens e as salas deles aqui', acao: () => abrirPrimeiraEntrada(3) });
+  return itens;
+}
+function renderHomeConta() {
+  $('homeContaNome').textContent = $('name').value.trim() || 'Você';
+  $('homeConta').setAttribute('aria-label', `Sua conta: ${$('homeContaNome').textContent}`);
 }
 
 // ---------- Convite de amigo recebido (docs/spec/convite-por-link.md) ----------

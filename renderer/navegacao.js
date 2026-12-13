@@ -26,6 +26,7 @@ function aplicarPainelSala() {
 // Muda a aba, o lado a lado ou o recolhido, e redesenha. O chat aberto e à vista marca as mensagens como lidas.
 function setPainelSala(mudar = {}) {
   Object.assign(painelSala, mudar);
+  if (typeof renderSalaTopo === 'function' && $('salaPainel')) queueMicrotask(renderSalaTopo);
   save('painelSala.v1', JSON.stringify(painelSala));
   aplicarPainelSala();
   chat.open = workspaceViews.chat;
@@ -159,6 +160,7 @@ function syncWorkspace() {
   $('workspaceContext').textContent = inRoom ? 'Na sala' : 'Início';
   $('dockHome').hidden = !inRoom; // no menu, o Voltar para a sala fica no lugar do Início (renderHomeCall)
   $('dockAddr').hidden = !inCall || !state.roomAddr;
+  if (typeof renderSalaTopo === 'function' && $('salaConvidar').innerHTML) renderSalaTopo();
   $('leaveBtn').hidden = !inCall;
   $('navVoice').setAttribute('aria-pressed', String(workspaceViews.voice));
   $('navChat').setAttribute('aria-pressed', String(workspaceViews.chat));
@@ -300,8 +302,9 @@ function setupSeuSinal() {
 // botões só clicam nos de verdade (os do Seu sinal), que somem do painel enquanto a barra está à vista.
 // Com a grade de pessoas no palco (renderPalcoGente, membros.js), ela fica fixa, embaixo da grade.
 const callbar = { timer: 0, fixa: false };
-function callbarPode() { return !!voice.session && !!state.myId && !$('room').hidden; }
-function callbarFixa() { return callbarPode() && !$('emptyStage').hidden && $('emptyStage').classList.contains('com-grade'); }
+// Redesenho simples (docs/spec/redesenho-simples.md): na sala, a barra fica sempre à vista e fixa (dentro ou fora da voz)
+function callbarPode() { return !!state.myId && !$('room').hidden; }
+function callbarFixa() { return callbarPode(); }
 function syncCallbarFixa() {
   const fixa = callbarFixa();
   if (fixa) setCallbar(true);
@@ -330,29 +333,52 @@ function callbarAcordar() {
 // Segue a voz e a música, não a barra à vista, para o palco não mudar de tamanho a cada mexida do mouse
 function syncCallbarReserva() {
   const musica = [...state.in.keys()].some((k) => k.startsWith('musica:'));
-  document.body.classList.toggle('callbar-reserva', !!voice.session && !!state.myId && musica);
+  void musica; // a barra fica sempre à vista: as telas terminam sempre acima dela
+  document.body.classList.toggle('callbar-reserva', callbarPode());
 }
 function renderCallbar() {
   if (!callbarPode()) setCallbar(false);
   syncCallbarReserva();
   syncCallbarFixa(); // entrou ou saiu da voz
+  // Fora da voz: Entrar na voz no lugar do microfone e do fone
+  const naVoz = !!voice.session;
+  $('cbVoz').hidden = naVoz;
+  $('cbGrupoVoz').hidden = !naVoz;
+  setIcon($('cbVoz'), voice.pending ? 'phoneOff' : 'mic', voice.pending ? 'Cancelar a entrada na voz' : 'Entrar na voz e falar com a sala');
+  cbRotulo($('cbVoz'), voice.pending ? 'Cancelar' : 'Entrar na voz');
+  $('cbVoz').disabled = !voice.supported;
   setIcon($('cbMic'), voice.muted ? micOffIcon() : 'mic', voice.muted ? micOffLabel(null, 'Ligar o microfone', true) : 'Desligar o microfone');
+  cbRotulo($('cbMic'), voice.muted ? 'Mudo' : 'Microfone');
   $('cbMic').setAttribute('aria-pressed', String(voice.muted));
   $('cbMic').classList.toggle('off', voice.muted);
   setIcon($('cbDeafen'), voice.deafened ? foneOffIcon() : 'headphones', voice.deafened ? 'Ouvir as vozes' : 'Silenciar as vozes');
   $('cbDeafen').setAttribute('aria-pressed', String(voice.deafened));
   $('cbDeafen').classList.toggle('off', voice.deafened);
+  cbRotulo($('cbDeafen'), voice.deafened ? 'Sem som' : 'Fone');
   // O monitor: parado, transmite; ao vivo, cheio de azul, e com o mouse em cima vira o monitor cortado (parar)
   // Só com a câmera ligada, o monitor continua "parado": ele põe a tela junto e a câmera vai para o canto
   const soCamera = !!state.sharing && isCamera(state.sharingSource);
   const live = !!state.sharing && !soCamera;
   setIcon($('cbShare'), 'monitor', live ? 'Parar de transmitir' : soCamera ? 'Transmitir também a tela (a câmera vai para o canto)' : 'Escolher a tela ou a janela para transmitir');
   if (live) $('cbShare').insertAdjacentHTML('beforeend', ICON.monitorOff);
+  cbRotulo($('cbShare'), live ? 'Parar de transmitir' : 'Transmitir minha tela');
   $('cbShare').classList.toggle('ao-vivo', live);
   $('cbSwap').hidden = !live;
   renderCam();
   $('cbAudience').hidden = !state.sharing;
-  setIcon($('cbLeave'), 'phoneOff', 'Sair da voz');
+  setIcon($('cbLeave'), 'phoneOff', 'Sair da voz (continua na sala)');
+  setIcon($('cbVolume'), 'volume', 'Volume das vozes, de cada pessoa e do seu microfone');
+  cbRotulo($('cbVolume'), 'Volume');
+  setIcon($('cbSair'), 'leave', $('leaveBtn').getAttribute('aria-label') || 'Sair da sala');
+  cbRotulo($('cbSair'), 'Sair');
+  if (!$('volumePainel').hidden) renderVolumePainel();
+}
+// O nome do botão, à vista, depois do ícone (o setIcon põe o ícone e a dica)
+function cbRotulo(btn, texto) {
+  const span = document.createElement('span');
+  span.className = 'cb-rotulo';
+  span.textContent = texto;
+  btn.append(span);
 }
 function setupCallbar() {
   const area = $('streamArea');
@@ -369,8 +395,147 @@ function setupCallbar() {
   setIcon($('cbSwap'), 'swap', 'Trocar a tela ou janela transmitida, sem parar');
   $('cbSwap').onclick = () => $('switchShareBtn').click();
   $('cbCam').onclick = () => toggleCamera();
-  $('cbLeave').onclick = () => { setCallbar(false); $('voiceJoin').click(); }; // na voz, o voiceJoin é o Sair
+  $('cbLeave').onclick = () => $('voiceJoin').click(); // na voz, o voiceJoin é o Sair da voz
+  $('cbVoz').onclick = () => $('voiceJoin').click();
+  $('cbSair').onclick = () => $('leaveBtn').click();
+  $('cbVolume').onclick = () => setVolumePainel($('volumePainel').hidden);
+  setIcon($('volumeFechar'), 'close', 'Fechar o volume');
+  $('volumeFechar').onclick = () => setVolumePainel(false, true);
+  $('volumePainel').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); setVolumePainel(false, true); } });
+  document.addEventListener('pointerdown', (e) => { if (!$('volumePainel').hidden && !e.target.closest('#volumePainel, #cbVolume, #personCard')) setVolumePainel(false); });
+  setupSalaTopo();
   renderCallbar();
+}
+
+// ---------- Volume (o botão Volume da barra) ----------
+// As vozes de uma vez (voiceCfg.vozes), cada pessoa (a voz e, de quem transmite, o som da tela: setVol em voz.js) e o
+// medidor do seu microfone. Só mexe no que já existia; o resto do áudio continua em Configurações › Voz.
+const volumeMeter = { raf: 0 };
+function setVolumePainel(open, foco) {
+  $('volumePainel').hidden = !open;
+  $('cbVolume').setAttribute('aria-expanded', String(open));
+  $('cbVolume').classList.toggle('aberto', open);
+  cancelAnimationFrame(volumeMeter.raf);
+  if (open) { renderVolumePainel(); medirVolumeMic(); $('volumePainel').querySelector('input, button')?.focus(); }
+  else if (foco) $('cbVolume').focus();
+}
+function vpSlider(rotulo, valor, max, aoMudar, aoSoltar) {
+  const linha = document.createElement('label');
+  linha.className = 'vp-slider';
+  const topo = document.createElement('span');
+  topo.className = 'vp-slider-topo';
+  const nome = document.createElement('span');
+  nome.textContent = rotulo;
+  const out = document.createElement('output');
+  out.textContent = `${valor}%`;
+  topo.append(nome, out);
+  const input = document.createElement('input');
+  input.type = 'range';
+  input.min = '0'; input.max = String(max); input.step = '5';
+  input.value = String(valor);
+  const pinta = () => { input.style.setProperty('--fill', `${(Number(input.value) / max) * 100}%`); out.textContent = `${input.value}%`; };
+  input.oninput = () => { pinta(); aoMudar(Number(input.value)); };
+  if (aoSoltar) input.onchange = () => aoSoltar(Number(input.value));
+  pinta();
+  linha.append(topo, input);
+  return linha;
+}
+function renderVolumePainel() {
+  const geral = $('vpGeral');
+  geral.textContent = '';
+  geral.append(vpSlider('Volume das vozes', voiceCfg.vozes, 200, (n) => { voiceCfg.vozes = n; for (const id of mixer.nodes.keys()) mixer.apply(id); }, (n) => setVozes(n)));
+  const lista = $('vpPessoas');
+  lista.textContent = '';
+  const outros = [...state.members.keys()].filter((id) => id !== state.myId);
+  $('vpPessoasTitulo').hidden = !outros.length;
+  for (const id of outros) {
+    const v = volOf(id);
+    const pessoa = document.createElement('div');
+    pessoa.className = 'vp-pessoa';
+    const ava = document.createElement('span');
+    ava.className = 'avatar';
+    ava.dataset.owner = id;
+    ava.setAttribute('aria-hidden', 'true');
+    ava.textContent = [...nameOf(id)][0]?.toUpperCase() || '?';
+    paintAvatar(ava, id);
+    const sliders = document.createElement('div');
+    sliders.className = 'vp-pessoa-sliders';
+    const salvar = (k) => (n) => { volumes[volKey(id)] = { ...volOf(id), [k]: n, muted: false }; mixer.apply(id); applyScreenVolume(id); };
+    sliders.append(vpSlider(nameOf(id), v.voice, 200, salvar('voice'), (n) => setVol(id, { voice: n, muted: false })));
+    if (state.in.has(id)) sliders.append(vpSlider(`Som da tela de ${nameOf(id)}`, v.screen, 100, salvar('screen'), (n) => setVol(id, { screen: n, muted: false })));
+    pessoa.append(ava, sliders);
+    lista.append(pessoa);
+  }
+  if (!outros.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Quando mais gente entrar, o volume de cada um aparece aqui.'; lista.append(p); }
+  const mic = $('vpMic');
+  mic.textContent = '';
+  const topo = document.createElement('span');
+  topo.className = 'vp-slider-topo';
+  const t = document.createElement('span');
+  t.textContent = 'Seu microfone';
+  const ajustes = document.createElement('button');
+  ajustes.type = 'button';
+  ajustes.className = 'link-btn';
+  ajustes.textContent = 'Testar e ajustar';
+  ajustes.onclick = () => { setVolumePainel(false); openVoiceDialog(); };
+  topo.append(t, ajustes);
+  const barra = document.createElement('div');
+  barra.className = 'vp-medidor';
+  barra.innerHTML = '<span id="vpMedidor"></span>';
+  const estado = document.createElement('span');
+  estado.className = 'hint vp-mic-estado';
+  estado.id = 'vpMicEstado';
+  mic.append(topo, barra, estado);
+}
+// O medidor só anda com o painel aberto (como o de Configurações › Voz)
+function medirVolumeMic() {
+  if ($('volumePainel').hidden) return;
+  const m = $('vpMedidor');
+  if (m) {
+    const ativo = !!voice.session && !!micNow;
+    m.style.width = `${ativo ? dbToPct(micNow.level) : 0}%`;
+    m.classList.toggle('falando', ativo && micNow.gateOpen && !voice.muted);
+    $('vpMicEstado').textContent = !voice.session ? 'Entre na voz para ver o seu microfone.' : voice.muted ? 'Microfone desligado.' : 'Ao vivo';
+  }
+  volumeMeter.raf = requestAnimationFrame(medirVolumeMic);
+}
+
+// ---------- Topo da sala: Ocultar painel e Mais ----------
+// O "Mais" leva ao que antes ficava na barrinha da direita (os botões dela continuam e fazem o trabalho)
+function itensDoMais() {
+  const itens = [
+    { rotulo: 'Ir para o Início', icone: 'prev', detalhe: 'Sem sair da sala', acao: () => $('dockHome').click() },
+  ];
+  itens.push(
+    { rotulo: 'Chat por cima do jogo', icone: 'overlay', marcado: $('overlayToggle').getAttribute('aria-pressed') === 'true', acao: () => $('overlayToggle').click() },
+    { rotulo: 'Modo gamer', icone: 'game', marcado: $('navGamer').getAttribute('aria-pressed') === 'true', acao: () => $('navGamer').click() },
+    '-',
+    { rotulo: 'Seu perfil', icone: 'user', acao: () => $('navProfile').click() },
+    { rotulo: 'Configurações', icone: 'settings', acao: () => $('navSettings').click() },
+    { rotulo: 'Feedback e bugs', icone: 'feedback', acao: () => $('navFeedback').click() },
+  );
+  if (!$('navApoio').hidden) itens.push({ rotulo: 'Apoiar o Nebula', icone: 'heart', acao: () => $('navApoio').click() });
+  if (!$('navUpdate').hidden) itens.push({ rotulo: 'Nova versão', icone: 'sparkle', detalhe: 'Ver e atualizar', acao: () => $('navUpdate').click() });
+  return itens;
+}
+function renderSalaTopo() {
+  const aberto = !painelSala.recolhido;
+  setIcon($('salaPainel'), aberto ? 'panelClose' : 'panelOpen', aberto ? 'Ocultar o painel da sala' : 'Mostrar o painel da sala');
+  cbRotulo($('salaPainel'), aberto ? 'Ocultar painel' : 'Mostrar painel');
+  $('salaPainel').setAttribute('aria-pressed', String(aberto));
+  // Convidar: o do antigo botão da barrinha (copia o código ou o endereço), à vista no topo
+  $('salaConvidar').hidden = $('dockAddr').hidden;
+  $('salaConvidar').title = $('dockAddr').title;
+}
+function setupSalaTopo() {
+  $('salaPainel').onclick = () => { setPainelSala({ recolhido: !painelSala.recolhido }); renderSalaTopo(); };
+  setIcon($('salaConvidar'), 'link', 'Convidar');
+  cbRotulo($('salaConvidar'), 'Convidar');
+  $('salaConvidar').onclick = () => $('dockAddr').click();
+  setIcon($('salaMais'), 'more', 'Mais opções');
+  cbRotulo($('salaMais'), 'Mais');
+  ligarMenu($('salaMais'), $('salaMaisMenu'), itensDoMais);
+  renderSalaTopo();
 }
 
 // Barrinha sem espaço (janela baixa, fonte larga): marca para o CSS apertar
