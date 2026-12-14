@@ -3,6 +3,17 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.26",
+    "date": "2026-12-14",
+    "items": [
+      "UI: Início no formato do redesenho também logado",
+      "UI: Início mais limpo (amigos em fileira, Como entrar numa sala em cartões)",
+      "UI: redesenho simples (Stitch) com a arte de sempre",
+      "UI: tira Radmin e Razze da tela, só Internet; novidades sem itens da equipe; atalho Entrar na conta",
+      "README: destaques técnicos, stack, equipe e link de download do Nebula"
+    ]
+  },
+  {
     "version": "1.20.25",
     "date": "2026-11-22",
     "items": [
@@ -89,15 +100,6 @@ const NOVIDADES = [
       "Atalho de mutar aceita uma tecla sozinha",
       "Música: reenvio do \"ouvindo\" de todos os canais e subsala recriada sem herdar o \"sozinha desde\"",
       "Coluna do perfil fixa e modo dev sem loop de atualização"
-    ]
-  },
-  {
-    "version": "1.20.16",
-    "date": "2026-11-10",
-    "items": [
-      "feat(chamada): qualquer pessoa da ligação convida, e ela continua oculta",
-      "fix(conta): sessão só cai quando o servidor recusa; pedidos de amizade na hora",
-      "fix(razze-api): até 5 sessões por conta e renovação com o uso"
     ]
   }
 ];
