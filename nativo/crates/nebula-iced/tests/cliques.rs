@@ -770,3 +770,21 @@ fn o_ceu_nota_quem_chega_sai_muda_e_transmite() {
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Terminou("Você saiu da sala.".into()))]);
     assert!(app.ceu_eventos.is_empty() && app.ceu_antes.is_none());
 }
+
+#[test]
+fn o_sol_do_mapa_abre_o_balao_do_canal() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::VerMapa(true), Mensagem::AbrirSol("1".into())]);
+    // Subsala_1: o Andrick, com o nome do canal que é o Entrar
+    assert!(ve(&app, "Subsala_1") && ve(&app, "Andrick") && ve(&app, "1 na voz"));
+    let m = clicar(&app, "1 na voz");
+    assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "{m:?}");
+    // A Voz geral mostra quem transmite, com o olho de Assistir
+    aplicar(&mut app, vec![Mensagem::AbrirSol(String::new())]);
+    assert!(ve(&app, "2 na voz · 1 ao vivo") && ve(&app, "AO VIVO"), "a Voz geral, com quem transmite");
+    aplicar(&mut app, vec![Mensagem::FecharSol]);
+    assert!(app.sol_aberto.is_none());
+    // Clicar de novo no mesmo sol fecha
+    aplicar(&mut app, vec![Mensagem::AbrirSol("1".into()), Mensagem::AbrirSol("1".into())]);
+    assert!(app.sol_aberto.is_none());
+}

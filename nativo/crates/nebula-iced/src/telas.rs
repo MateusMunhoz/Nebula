@@ -144,6 +144,8 @@ impl App {
         }
         if self.pessoa_do_volume().is_some() {
             camadas = camadas.push(opaque(self.cartao_de_volume()));
+        } else if let Some(cartao) = self.cartao_do_sol() {
+            camadas = camadas.push(opaque(cartao));
         }
         if self.menu_aberto {
             camadas = camadas.push(pin(opaque(self.menu_da_sala())).x(self.largura_do_palco() + 4.0).y(80.0));
@@ -1809,6 +1811,79 @@ impl App {
         let lugar = crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho);
         let cartao = container(opaque(container(coluna).width(340).style(elevado()))).padding(Padding { top: lugar.y, left: lugar.x, right: 0.0, bottom: 0.0 });
         stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].into()
+    }
+
+    /// O balão de um canal no mapa, como `skyCard`: o nome, que é também o Entrar, quantos estão e quantos ao vivo, a música e quem
+    /// está nele. Clicar na pessoa abre o cartão dela; quem transmite tem o olho de Assistir
+    fn cartao_do_sol(&self) -> Option<Element<'_, Mensagem>> {
+        let canal = self.sol_aberto.clone()?;
+        let (_, nome, _) = self.canais().into_iter().find(|(c, _, _)| *c == canal)?;
+        if !self.ver_mapa {
+            return None;
+        }
+        let gente: Vec<&Pessoa> = self.pessoas.iter().filter(|p| p.na_voz && p.canal == canal).collect();
+        let aqui = self.na_voz && self.meu_canal == canal;
+        let ao_vivo = gente.iter().filter(|p| p.transmitindo).count();
+        let vivo = if ao_vivo > 0 { format!(" · {ao_vivo} ao vivo") } else { String::new() };
+        let linha = if aqui {
+            if ao_vivo > 0 { format!("{ao_vivo} ao vivo") } else { "Você está aqui".to_owned() }
+        } else if gente.is_empty() {
+            "Ninguém aqui ainda".to_owned()
+        } else {
+            format!("{} na voz{vivo}", gente.len())
+        };
+        let sol = container(Space::new()).width(14).height(14).style(caixa(SOL(), Color { a: 0.5, ..SOL() }, 7.0));
+        let mut cabeca = row![sol, column![rotulo(nome.clone(), 15.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(linha, 12.0, MUTED())].spacing(2)].spacing(10).align_y(Alignment::Center);
+        if !aqui {
+            cabeca = cabeca.push(Space::new().width(Length::Fill)).push(icone(SETA, ACCENT(), 16.0));
+        }
+        let dica_de_entrar = if self.na_voz { format!("Ir para {nome}") } else { format!("Entrar na voz, em {nome}") };
+        let entrar = botao(container(cabeca).padding(Padding::from([8, 10])).width(Length::Fill), None, PANEL_2(), Color::TRANSPARENT, 8.0, (!aqui).then(|| Mensagem::IrParaCanal(canal.clone())));
+        let mut topo = row![if aqui { Element::from(entrar) } else { dica(entrar, dica_de_entrar) }].spacing(4).align_y(Alignment::Center);
+        if !canal.is_empty() {
+            topo = topo.push(botao_com_dica(J_FECHAR, MUTED(), 30.0, 13.0, "Apagar a subsala", false, Mensagem::ApagarSubsala(canal.clone())));
+        }
+        let mut coluna = column![topo].spacing(8).padding(12);
+        // A música: tocando, o título e Ouvir; sem música, no seu canal, Pôr uma
+        if let Some(m) = self.musicas.iter().find(|m| m.canal == canal) {
+            let titulo = if m.titulo.is_empty() { "Música do YouTube".to_owned() } else { m.titulo.clone() };
+            let mut linha = row![icone(MUSICA, ACCENT(), 14.0), container(rotulo(titulo, 13.0, TEXTO())).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
+            if !(self.ouvindo && self.canal_da_musica() == canal) {
+                linha = linha.push(botao_com_dica(FONE, TEXTO(), 28.0, 14.0, "Ouvir", false, Mensagem::Ouvir(canal.clone())));
+            }
+            coluna = coluna.push(container(linha).padding(Padding::from([6, 10])).style(caixa(PANEL_2(), LINE(), 8.0)));
+        } else if canal == self.canal_para_por() {
+            coluna = coluna.push(botao_texto("Pôr uma música", Tipo::Contorno, 32.0, 13.0, Some(MUSICA), Some(Mensagem::AbrirYoutube(ModoDoYoutube::Por))).width(Length::Fill));
+        }
+        for p in gente {
+            let pessoa = botao(
+                container(row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando && !p.mudo, false, false), rotulo(p.nome.clone(), 13.5, TEXTO()).font(self.fonte_de(&p.id, CORPO))].spacing(8).align_y(Alignment::Center)).padding(Padding::from([4, 6])).width(Length::Fill),
+                None,
+                PANEL_2(),
+                Color::TRANSPARENT,
+                6.0,
+                Some(Mensagem::AbrirVolume(p.id.clone())),
+            );
+            let mut linha = row![crate::onde::ao_apertar(dica(pessoa, format!("{}: volume e perfil", p.nome)), Mensagem::Apertou)].spacing(6).align_y(Alignment::Center);
+            if p.mudo {
+                linha = linha.push(icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, AMBAR(), 15.0));
+            }
+            if p.transmitindo {
+                linha = linha.push(container(text("AO VIVO").size(9).color(TINTA()).font(peso(CORPO, font_extra()))).padding(Padding::from([3, 6])).style(caixa(ACCENT(), ACCENT(), 5.0)));
+                if !p.eu {
+                    let vendo = self.videos.iter().any(|v| v.id == p.id);
+                    let (aperta, texto) = if vendo { (Mensagem::PararDeAssistir(p.id.clone()), "Parar de assistir") } else { (Mensagem::Assistir(p.id.clone()), "Assistir") };
+                    linha = linha.push(botao_com_dica(OLHO, AMBAR(), 28.0, 15.0, texto, false, aperta));
+                }
+            } else if p.host {
+                linha = linha.push(rotulo("Host", 11.0, MUTED()));
+            }
+            coluna = coluna.push(linha);
+        }
+        let fundo_escuro = mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill)).on_press(Mensagem::FecharSol);
+        let lugar = crate::onde::lugar_do_cartao(self.cartao_em, 300.0, 120.0 + 36.0 * self.pessoas.iter().filter(|p| p.na_voz && p.canal == canal).count() as f32, self.tamanho);
+        let cartao = container(opaque(container(coluna).width(300).style(elevado()))).padding(Padding { top: lugar.y, left: lugar.x, right: 0.0, bottom: 0.0 });
+        Some(stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].into())
     }
 
     /// O diálogo de transmitir, como `#shareDialog`. Som do PC, quem pode assistir e o modo de codificação ainda não existem

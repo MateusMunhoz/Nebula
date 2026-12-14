@@ -756,8 +756,11 @@ impl canvas::Program<Mensagem> for Orbita {
                 if let Some((n, j)) = self.planeta_em(&lugares, ponto) {
                     return Some(canvas::Action::publish(Mensagem::AbrirVolume(self.sistemas[n].planetas[j].id.clone())).and_capture());
                 }
-                let sistema = self.sistemas.get(self.sistema_em(&lugares, ponto)?).filter(|s| !s.aqui)?;
-                Some(canvas::Action::publish(Mensagem::IrParaCanal(sistema.canal.clone())).and_capture())
+                let sistema = self.sistemas.get(self.sistema_em(&lugares, ponto)?)?;
+                if self.nomes {
+                    return Some(canvas::Action::publish(Mensagem::AbrirSol(sistema.canal.clone())).and_capture());
+                }
+                (!sistema.aqui).then(|| canvas::Action::publish(Mensagem::IrParaCanal(sistema.canal.clone())).and_capture())
             }
             _ => None,
         }
@@ -766,7 +769,7 @@ impl canvas::Program<Mensagem> for Orbita {
     fn mouse_interaction(&self, _: &(), bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
         let Some(ponto) = cursor.position_in(bounds) else { return mouse::Interaction::default() };
         let lugares = self.lugares(bounds);
-        let sobre_sol = self.sistema_em(&lugares, ponto).is_some_and(|n| !self.sistemas[n].aqui);
+        let sobre_sol = self.sistema_em(&lugares, ponto).is_some_and(|n| self.nomes || !self.sistemas[n].aqui);
         if self.planeta_em(&lugares, ponto).is_some() || sobre_sol { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }
 
@@ -809,6 +812,7 @@ impl canvas::Program<Mensagem> for Orbita {
             quadro.stroke(&canvas::Path::circle(centro, raio * (1.0 + 2.4 * suave)), traco(Color { a: 0.75 * (1.0 - fase), ..cor }, 1.0));
         };
         self.desenhar_fundo(&mut quadro, &lugares, bounds, sol_sob);
+        self.desenhar_pontes(&mut quadro, &lugares);
         for (n, (sistema, l)) in self.sistemas.iter().zip(&lugares).enumerate() {
             let k = l.k;
             let quente = sol_sob == Some(n);
@@ -974,11 +978,31 @@ impl Orbita {
                         continue;
                     }
                     let tingida = (hh >> 14) % 5 == 0;
-                    let opacidade = 0.35 + ((h2 >> 20) % 100) as f32 / 100.0 * 0.4;
+                    let mut opacidade = 0.35 + ((h2 >> 20) % 100) as f32 / 100.0 * 0.4;
+                    // Uma em cada seis cintila (`sky-tw`): some quase toda e volta, cada uma no seu ritmo
+                    if (hh >> 27) % 6 == 0 {
+                        let periodo = 3.0 + (h2 % 60) as f32 / 10.0;
+                        let fase = (self.t + (hh % 50) as f32 / 10.0) / periodo * std::f32::consts::TAU;
+                        opacidade = 0.2 + 0.8 * (0.5 - 0.5 * fase.cos());
+                    }
                     let cor = if tingida { Color { a: 0.55 * opacidade, ..ACCENT() } } else { Color { a: opacidade * 0.6, ..MUTED() } };
                     pontinho(quadro, Point::new(x, y), 0.8 + ((hh >> 20) % 100) as f32 / 100.0 * 0.8, cor);
                 }
             }
+        }
+        // Duas estrelas cadentes de vez em quando (`drawSkyShooting`): cada uma passa no fim do seu ciclo de 13 e 17 s
+        for (fx, fy, dur, atraso) in [(0.88f32, 0.08f32, 13.0f32, 2.0f32), (0.5, 0.14, 17.0, 9.0)] {
+            let fase = ((self.t + atraso) / dur).rem_euclid(1.0);
+            if fase < 0.91 {
+                continue;
+            }
+            let q = (fase - 0.91) / 0.09;
+            let q2 = q * q;
+            let inicio = Point::new(w * fx - w * 0.45 * q2, h * fy + w * 0.22 * q2);
+            let tamanho = (w * 0.1).max(20.0);
+            let fim = Point::new(inicio.x + tamanho * 0.9, inicio.y - tamanho * 0.45);
+            let cauda = canvas::Gradient::Linear(canvas::gradient::Linear::new(inicio, fim).add_stop(0.0, Color { a: 1.0 - q, ..TEXTO() }).add_stop(1.0, Color::TRANSPARENT));
+            quadro.stroke(&canvas::Path::line(inicio, fim), canvas::Stroke { style: canvas::Style::Gradient(cauda), width: 1.0, line_cap: canvas::LineCap::Round, ..canvas::Stroke::default() });
         }
         // A nebulosa de cada canal com gente: manchas de fumaça na cor dele, que acendem com o mouse no sol
         for (n, (sistema, l)) in self.sistemas.iter().zip(lugares).enumerate() {
@@ -1000,6 +1024,43 @@ impl Orbita {
                 for i in 0..8 {
                     quadro.fill(&canvas::Path::circle(centro, raio * (1.0 - i as f32 / 9.0)), Color { a: forca, ..cor });
                 }
+            }
+        }
+    }
+
+    /// As pontes entre os sóis, como `drawSkyBridges`: cada sol liga ao mais perto dos que vêm antes. No mapa, a ponte é um arco
+    /// e uma fila de luzinhas corre por ela na cor da nebulosa de onde sai; na Lista, uma linha reta e fraca
+    fn desenhar_pontes(&self, quadro: &mut canvas::Frame, lugares: &[Lugar]) {
+        for i in 1..lugares.len() {
+            let b = lugares[i].centro;
+            let j = (0..i).min_by(|x, y| lugares[*x].centro.distance(b).total_cmp(&lugares[*y].centro.distance(b))).unwrap_or(0);
+            let a = lugares[j].centro;
+            let d = a.distance(b).max(1.0);
+            let (ux, uy) = ((b.x - a.x) / d, (b.y - a.y) / d);
+            // Começa e termina um pouco longe de cada sol, fora da órbita de dentro
+            let folga = 9.0 * lugares[i].k.min(lugares[j].k);
+            let (pa, pb) = (Point::new(a.x + ux * folga, a.y + uy * folga), Point::new(b.x - ux * folga, b.y - uy * folga));
+            let traco = |c: Color, w: f32| canvas::Stroke::default().with_color(c).with_width(w);
+            if !self.nomes {
+                quadro.stroke(&canvas::Path::line(pa, pb), traco(Color { a: 0.35, ..LINE_STRONG() }, 1.0));
+                continue;
+            }
+            let curva = d * 0.14;
+            let c = Point::new((pa.x + pb.x) / 2.0 - uy * curva, (pa.y + pb.y) / 2.0 + ux * curva);
+            let ponto_em = |s: f32| Point::new((1.0 - s).powi(2) * pa.x + 2.0 * (1.0 - s) * s * c.x + s * s * pb.x, (1.0 - s).powi(2) * pa.y + 2.0 * (1.0 - s) * s * c.y + s * s * pb.y);
+            quadro.stroke(&canvas::Path::new(|p| {
+                p.move_to(pa);
+                p.quadratic_curve_to(c, pb);
+            }), traco(Color { a: 0.5, ..LINE_STRONG() }, 1.0));
+            // As luzinhas: uma a cada 12 unidades, andando 12 a cada 3,2 s
+            let comprimento = (0..16).map(|n| ponto_em(n as f32 / 16.0).distance(ponto_em((n + 1) as f32 / 16.0))).sum::<f32>();
+            let passo = 12.0 * lugares[i].k.min(lugares[j].k);
+            let cor = cor_da_nebulosa(&self.sistemas[j].canal);
+            let anda = (self.t + i as f32) / 3.2 * passo;
+            let mut x = anda.rem_euclid(passo);
+            while x < comprimento {
+                pontinho(quadro, ponto_em(x / comprimento), 1.6, Color { a: 0.8, ..cor });
+                x += passo;
             }
         }
     }

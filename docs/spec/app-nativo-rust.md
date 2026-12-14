@@ -490,8 +490,14 @@ Como `renderer/ceu-voz.js` (`Orbita` em `nebula-iced/src/tema.rs`, um canvas).
   no mapa, a galáxia de dois braços em espiral em volta da Voz geral, uma volta a cada 7 minutos, e a nebulosa de cada canal com gente,
   na cor dele (a Voz geral na de destaque, cada subsala numa de quatro), que acende com o mouse no sol. Sem gradiente radial e sem o
   filtro de ruído, a fumaça é feita de manchas em camadas; o resultado é mais liso que o do app atual.
-- **Falta:** pontes com a luz correndo, cintilar das estrelas e estrela cadente, zoom e arraste do mapa, arrastar planeta até outro
-  sol, o balão do sol, Mapa grande e Fixar, e a abertura (logo animada).
+- **Pontes,** como `drawSkyBridges`: cada sol liga ao mais perto dos que vêm antes. No mapa, um arco com luzinhas correndo na cor da
+  nebulosa de onde sai; na Lista, uma linha reta e fraca.
+- **Estrelas:** uma em cada seis da galáxia cintila no seu ritmo, e duas estrelas cadentes passam no fim de ciclos de 13 e 17 s.
+- **Balão do sol,** como `skyCard`: no mapa, clicar num sol abre o balão no ponto do clique (de novo no mesmo sol, fecha). O nome do
+  canal é o Entrar, com quantos estão e quantos ao vivo; a música com Ouvir, ou Pôr uma no seu canal; quem está nele, com o microfone
+  desligado, AO VIVO e o olho de Assistir, ou Host. Clicar na pessoa abre o cartão dela; o X apaga a subsala. Na Lista, clicar no sol
+  continua levando para o canal.
+- **Falta:** zoom e arraste do mapa, arrastar planeta até outro sol, Mapa grande e Fixar, e a abertura (logo animada).
 
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores

@@ -401,6 +401,9 @@ pub enum Mensagem {
     VoltarParaSala,
     // Subsalas
     IrParaCanal(String),
+    /// O balão de um canal no mapa: abrir (clicou no sol) e fechar
+    AbrirSol(String),
+    FecharSol,
     NovaSubsala,
     /// Arrastar alguém da voz até outro canal: apertou na linha, o mouse passou por um canal, soltou
     SegurouPessoa(String, String),
@@ -768,6 +771,8 @@ pub struct App {
     pub ceu_antes: Option<(crate::tema::CeuDeAntes, HashSet<String>)>,
     /// O que está acontecendo no céu: o evento, quando começou e o relógio do céu naquela hora
     pub ceu_eventos: Vec<(crate::tema::EventoDoCeu, Instant, f32)>,
+    /// O balão do canal aberto no mapa, como `skyCard`
+    pub sol_aberto: Option<String>,
     /// Arrastando alguém da voz: quem e de qual canal. E o canal debaixo do mouse
     pub arrasto_voz: Option<(String, String)>,
     pub sobre_canal: Option<String>,
@@ -1137,6 +1142,7 @@ impl App {
             ouvindo_lider: false,
             arrasto_voz: None,
             ceu_antes: None,
+            sol_aberto: None,
             ceu_eventos: Vec::new(),
             sobre_canal: None,
             pedir_ao_entrar: false,
@@ -1294,7 +1300,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -2784,6 +2790,7 @@ impl App {
                     self.acompanhar_a_musica();
                     self.sala = None;
                     self.ceu_antes = None;
+                    self.sol_aberto = None;
                     self.ceu_eventos.clear();
                     self.ouvindo_lider = false;
                     self.pedir_ao_entrar = false;
@@ -3339,6 +3346,12 @@ impl App {
                 self.cartao_em = self.apertou_em.take();
                 self.volume_de = Some(id);
             }
+            Mensagem::AbrirSol(canal) => {
+                self.cartao_em = self.apertou_em.take();
+                // Clicar de novo no mesmo sol fecha
+                self.sol_aberto = if self.sol_aberto.as_deref() == Some(canal.as_str()) { None } else { Some(canal) };
+            }
+            Mensagem::FecharSol => self.sol_aberto = None,
             Mensagem::FecharVolume => {
                 self.volume_de = None;
                 self.salvar_voz();
