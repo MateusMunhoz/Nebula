@@ -364,7 +364,7 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   barrinhas. A miniatura da tela e a imagem do jogo no fundo ainda não existem.
 - **Entrando na sala…** com Cancelar (e Esc).
 
-## Fase C: pessoas e perfil (em andamento)
+## Fase C: pessoas e perfil
 - **Foto de perfil,** como `renderer/fotos.js`, escolhida em Configurações › Perfil e conta.
   - Vira o quadrado do meio, 128 × 128, em JPEG. GIF de até 128 KB e 512 px vai como é. Fica em `fotos/minha.img`.
   - Na sala só passa o SHA-256: `avatar` no hello de volta e na mensagem `avatar`, e `avatar-state` avisa a troca.
@@ -407,11 +407,14 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
     `ABCD-EFGH-JK`, também no meio de uma mensagem colada (`token_de_amigo`, igual a `amigoTokenDe`).
   - Antes de aceitar aparece "Fulano quer ser seu amigo" com Aceitar e Agora não. Próprio convite e já amigos avisam.
   - Aberto pelo `telap2p://amigo/…`, o convite espera a conta e pergunta assim que ela entra.
+  - Os links ainda válidos aparecem no painel Amigos (até quando valem e os usos), cada um com Revogar. A lista vem ao abrir o painel
+    e depois de criar ou revogar.
+- **Cartão da pessoa no ponto do clique,** como `posicionarPerfilFixo`: à esquerda do clique, senão à direita, alinhado ao topo do
+  clique e sem passar da janela (`onde.rs`). O clique é lido por um envoltório que não segura o botão de dentro.
 - **Ainda não feito:**
-  - o cartão flutuante no ponto do clique: hoje o cartão da pessoa abre no meio;
   - o fundo do perfil, que no app atual não passa pela sala;
   - vincular o Google (só desvincular existe) e o código do administrador (fase I);
-  - a lista dos links ativos com Revogar.
+  - o cartão abrir pelo palco e pelo céu da voz (hoje só pela lista da voz).
 
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores

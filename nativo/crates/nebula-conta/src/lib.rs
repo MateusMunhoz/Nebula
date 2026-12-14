@@ -149,6 +149,17 @@ pub struct EstadoDaConta {
     pub recebidos: Vec<PedidoDeAmizade>,
     pub enviados: Vec<PedidoDeAmizade>,
     pub salas: Vec<SalaDeAmigo>,
+    /// Meus links de amigo ainda válidos (preenchido ao abrir o painel Amigos)
+    pub links: Vec<LinkAtivo>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkAtivo {
+    pub id: String,
+    /// Até quando vale, em ms desde 1970
+    pub ate: i64,
+    pub usos: u32,
+    pub maximo: u32,
 }
 
 /// Como a conta está no servidor de verdade, para a aba Testes. Só lê
@@ -208,6 +219,8 @@ enum Pedido {
     AdicionarConta(String),
     Seguranca(Seguranca),
     CriarLink,
+    ListarLinks,
+    RevogarLink(String),
     PreverLink(String),
     AceitarLink(String),
     Aceitar(String),
@@ -273,6 +286,15 @@ impl Conta {
     /// Cria um link de amigo (7 dias, 1 pessoa)
     pub fn criar_link(&self) {
         self.pedir(Pedido::CriarLink);
+    }
+
+    /// Os meus links ainda válidos, para revogar
+    pub fn listar_links(&self) {
+        self.pedir(Pedido::ListarLinks);
+    }
+
+    pub fn revogar_link(&self, id: &str) {
+        self.pedir(Pedido::RevogarLink(id.to_owned()));
     }
 
     /// Quem convidou, antes de aceitar
@@ -412,6 +434,12 @@ fn ler_crua(v: &Value) -> Option<Crua> {
         return None;
     }
     Some(Crua { id: id.to_owned(), seq: v["seq"].as_u64()?, de: de.to_owned(), para: para.to_owned(), carga: v["text"].as_str()?.chars().take(9000).collect(), quando: v["createdAt"].as_i64().unwrap_or(0) })
+}
+
+fn ler_link(v: &Value) -> Option<LinkAtivo> {
+    let id = texto(&v["id"], 32);
+    let numero = |c: &str| v[c].as_u64().map_or(0, |n| n.min(1000) as u32);
+    id_valido(&id).then(|| LinkAtivo { id, ate: v["expiresAt"].as_i64().unwrap_or(0), usos: numero("uses"), maximo: numero("maxUses") })
 }
 
 fn ler_pedido(v: &Value) -> Option<PedidoDeAmizade> {
@@ -618,10 +646,21 @@ impl Servico {
                     }
                     let mensagem = format!("Me adiciona no Nebula: {endereco}\n(ou cole o código {codigo} em Adicionar amigo)");
                     (self.avisar)(EventoConta::LinkDeAmigo { mensagem, codigo, ate: v["expiresAt"].as_i64().unwrap_or(0) });
+                    self.links();
                 }
                 Err(e) if e.status == 404 => (self.avisar)(EventoConta::Erro("Seu servidor ainda não tem links de amigo. Adicione pelo identificador.".to_owned())),
                 Err(e) => self.erro(&e),
             },
+            Pedido::ListarLinks => self.links(),
+            Pedido::RevogarLink(id) => {
+                if !id_valido(&id) {
+                    return;
+                }
+                if let Err(e) = self.api.delete(&format!("/v1/friends/links/{id}")) {
+                    self.erro(&e);
+                }
+                self.links();
+            }
             Pedido::PreverLink(token) => {
                 let Some(token) = token_de_amigo(&token) else { return (self.avisar)(EventoConta::Erro("Esse link ou código de convite não parece certo.".to_owned())) };
                 let caminho = format!("/v1/friends/links/preview?token={}", token.replace('-', "%2D"));
@@ -924,6 +963,13 @@ impl Servico {
     }
 
     /// O batimento da presença e as listas. Sessão recusada: sai da conta
+    fn links(&mut self) {
+        if let Ok(v) = self.api.get("/v1/friends/links") {
+            self.estado.links = lista(&v["links"], ler_link).into_iter().take(20).collect();
+            (self.avisar)(EventoConta::Mudou(self.estado.clone()));
+        }
+    }
+
     fn atualizar(&mut self) {
         if !self.api.tem_token() {
             return;

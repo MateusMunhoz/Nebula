@@ -28,7 +28,7 @@ fn main() {
         ("tema-neon", vec![Mensagem::EscolherTemaDeCores("neon".into()), Mensagem::FecharConfiguracoes]),
         ("tema-claro", vec![Mensagem::EscolherTemaDeCores("claro".into())]),
         ("perfil", vec![Mensagem::EscolherTemaDeCores("grafiteaco".into()), Mensagem::EscolherFonteDoNome("Chakra Petch · painel de controle".into()), Mensagem::AbrirConfiguracoes(Aba::Conta)]),
-        ("pessoa", vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Mudou(sala_com_perfis())), Mensagem::AbrirVolume("2".into())]),
+        ("pessoa", vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Mudou(sala_com_perfis())), Mensagem::Apertou(iced::Point::new(1000.0, 300.0)), Mensagem::AbrirVolume("2".into())]),
         ("silenciado", vec![Mensagem::AbrirVolume("3".into())]),
         ("seguranca", vec![Mensagem::FecharVolume, Mensagem::Conta(EventoConta::Mudou(conta_de_exemplo())), Mensagem::AbrirConfiguracoes(Aba::Conta)]),
         ("seguranca-email", vec![Mensagem::AbrirSeguranca(AcaoDeSeguranca::TrocarEmail)]),

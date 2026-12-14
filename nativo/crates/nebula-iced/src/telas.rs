@@ -1072,7 +1072,7 @@ impl App {
         let mudou = silenciado || self.prefs.volumes.contains_key(&p.nome);
         linha = linha.push(container(icone(if silenciado { SEM_SOM } else { ALTO_FALANTE }, if mudou { ACCENT() } else { MUTED() }, 15.0)).width(28).height(22).center_x(28).center_y(22).style(caixa(Color::TRANSPARENT, if mudou { ACCENT() } else { Color::TRANSPARENT }, 11.0)));
         linha = linha.push(Space::new().width(4));
-        botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill).into()
+        crate::onde::ao_apertar(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), Mensagem::Apertou)
     }
 
     fn secao_voz(&self) -> Element<'_, Mensagem> {
@@ -1649,7 +1649,11 @@ impl App {
             }
         }
         let fundo_escuro = mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.35, ..Color::BLACK }))).on_press(Mensagem::FecharVolume);
-        stack![fundo_escuro, container(opaque(container(coluna).width(340).style(elevado()))).width(Length::Fill).height(Length::Fill).center(Length::Fill)].into()
+        // Ao lado de onde clicou, como a miniatura do app atual; a altura é estimada pelo que o cartão mostra
+        let altura = if self.silencio_na_sala() { 470.0 } else { 380.0 };
+        let lugar = crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho);
+        let cartao = container(opaque(container(coluna).width(340).style(elevado()))).padding(Padding { top: lugar.y, left: lugar.x, right: 0.0, bottom: 0.0 });
+        stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].into()
     }
 
     /// O diálogo de transmitir, como `#shareDialog`. Som do PC, quem pode assistir e o modo de codificação ainda não existem
@@ -1862,6 +1866,20 @@ impl App {
         let adicionar = row![campo("Identificador (nome#1234), link ou código", &self.amigo_novo, CORPO, false, Mensagem::AmigoNovo, Some(Mensagem::AdicionarAmigo)), botao_texto("Adicionar", Tipo::Normal, 40.0, 14.0, None, Some(Mensagem::AdicionarAmigo)).width(100)].spacing(6).align_y(Alignment::Center);
         let cabeca = row![container(titulo("Amigos")).width(Length::Fill), botao_texto("Copiar meu link", Tipo::Normal, 32.0, 12.0, Some(LINK), Some(Mensagem::CopiarMeuLink)).width(150)].align_y(Alignment::Center);
         let mut coluna = column![cabeca, adicionar].spacing(10).padding(14);
+        // Links ativos, como no app atual: até quando valem e Revogar
+        for l in &self.conta.links {
+            let dias = ((l.ate - crate::app::agora_ms()) / 86_400_000).max(0);
+            let quando = if dias == 0 { "vence hoje".to_owned() } else { format!("vale mais {dias} {}", if dias == 1 { "dia" } else { "dias" }) };
+            coluna = coluna.push(
+                row![
+                    icone(LINK, MUTED(), 14.0),
+                    rotulo(format!("Link · {quando} · {}/{} uso", l.usos, l.maximo), 12.0, TEXTO_2()).width(Length::Fill),
+                    botao_texto("Revogar", Tipo::Normal, 28.0, 12.0, None, Some(Mensagem::RevogarLink(l.id.clone()))).width(84),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        }
         if !self.conta_erro.is_empty() {
             coluna = coluna.push(rotulo(self.conta_erro.as_str(), 13.0, DANGER()));
         }

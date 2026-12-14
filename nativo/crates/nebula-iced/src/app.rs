@@ -9,7 +9,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{Local, TimeZone};
 use iced::widget::{image, qr_code, svg, text_editor};
-use iced::{Color, Size, Subscription, Task, Theme, window};
+use iced::{Color, Point, Size, Subscription, Task, Theme, window};
 use nebula_conta::mensagens::{self, Convite, MensagemDireta};
 use nebula_conta::{API_PADRAO, Conta, EstadoDaConta, EventoConta, MinhaSala, Confirmacao, Seguranca};
 
@@ -345,6 +345,7 @@ pub enum Mensagem {
     SalvarCodigos,
     TrocarDeConta,
     CopiarMeuLink,
+    RevogarLink(String),
     AceitarConviteDeAmigo,
     RecusarConviteDeAmigo,
     LiberarParaSala,
@@ -367,6 +368,8 @@ pub enum Mensagem {
     DivisoriaAutomatica,
     // Volume de uma pessoa
     AbrirVolume(String),
+    /// O botão esquerdo apertou numa pessoa: o cartão dela nasce ali
+    Apertou(Point),
     FecharVolume,
     VolumeDaPessoa(f32),
     SilenciarPessoa,
@@ -747,6 +750,9 @@ pub struct App {
     pub testes_abertos: bool,
     pub mais_aberto: bool,
     pub protecao: Option<Protecao>,
+    /// Onde foi o último aperto numa pessoa, e onde o cartão aberto nasceu
+    pub apertou_em: Option<Point>,
+    pub cartao_em: Option<Point>,
     /// Convite de amigo por link: o token esperando a conta, e depois quem convidou (token, nome, identificador)
     pub amigo_pendente: Option<String>,
     pub convite_de_amigo: Option<(String, String, String)>,
@@ -1161,6 +1167,8 @@ impl App {
             testes_abertos: false,
             mais_aberto: false,
             protecao: None,
+            apertou_em: None,
+            cartao_em: None,
             amigo_pendente,
             convite_de_amigo: None,
             seg_senha: String::new(),
@@ -3003,7 +3011,11 @@ impl App {
                     p.falando = fala;
                 }
             }
-            Mensagem::AbrirVolume(id) => self.volume_de = Some(id),
+            Mensagem::Apertou(p) => self.apertou_em = Some(p),
+            Mensagem::AbrirVolume(id) => {
+                self.cartao_em = self.apertou_em.take();
+                self.volume_de = Some(id);
+            }
             Mensagem::FecharVolume => {
                 self.volume_de = None;
                 self.salvar_voz();
@@ -3449,6 +3461,9 @@ impl App {
             Mensagem::AlternarAmigos => {
                 if self.logado() {
                     self.amigos_aberto = !self.amigos_aberto;
+                    if self.amigos_aberto {
+                        self.com_a_conta(Conta::listar_links);
+                    }
                 } else {
                     self.conta_aberta = true;
                 }
@@ -3485,6 +3500,7 @@ impl App {
                 }
             }
             Mensagem::CopiarMeuLink => self.com_a_conta(Conta::criar_link),
+            Mensagem::RevogarLink(id) => self.com_a_conta(|c| c.revogar_link(&id)),
             Mensagem::AceitarConviteDeAmigo => {
                 if let Some((token, ..)) = self.convite_de_amigo.take() {
                     self.com_a_conta(|c| c.aceitar_link(&token));
@@ -3663,6 +3679,6 @@ fn ler_conta_minha(id: &str, nome: &str) -> Option<protocolo::ContaNaSala> {
     protocolo::ler_conta(&json!({ "id": id, "nome": nome }))
 }
 
-fn agora_ms() -> i64 {
+pub fn agora_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }

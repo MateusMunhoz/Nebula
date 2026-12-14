@@ -133,8 +133,9 @@ fn o_primeiro_clique_vale() {
 
     // O volume de uma pessoa: fica pelo nome, multiplica as vozes e não mexe em mais ninguém
     let m = clicar(&app, "Andrick");
-    assert!(matches!(&m[..], [Mensagem::AbrirVolume(id)] if id == "3"), "{m:?}");
+    assert!(matches!(&m[..], [Mensagem::Apertou(_), Mensagem::AbrirVolume(id)] if id == "3"), "{m:?}");
     aplicar(&mut app, m);
+    assert!(app.cartao_em.is_some_and(|p| p.y > 400.0), "o cartão nasce no ponto do clique");
     assert!(clicar(&app, "Só para você").is_empty(), "clique no cartão não fecha ele");
     aplicar(&mut app, vec![Mensagem::VolumeDaPessoa(150.0)]);
     assert_eq!(app.volume_guardado("Andrick"), 1.5);

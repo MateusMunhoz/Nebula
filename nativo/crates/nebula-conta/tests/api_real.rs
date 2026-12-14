@@ -136,6 +136,14 @@ fn login_sessao_amigos_e_salas() {
     // O link vale para 1 pessoa
     beto.prever_link(&codigo);
     assert!(matches!(evento(&beto_eventos, "já amigos", |e| matches!(e, EventoConta::Aviso(_))), EventoConta::Aviso(t) if t.contains("já é seu amigo")));
+    // O link usado some da lista; um novo aparece e Revogar tira
+    ana.listar_links();
+    esperar(&ana_eventos, |e| e.links.is_empty());
+    ana.criar_link();
+    let novo = esperar(&ana_eventos, |e| e.links.len() == 1).links[0].clone();
+    assert_eq!((novo.usos, novo.maximo), (0, 1));
+    ana.revogar_link(&novo.id);
+    esperar(&ana_eventos, |e| e.links.is_empty());
     ana.sair();
     esperar(&ana_eventos, |e| e.usuario.is_none());
     assert!(!pasta_ana.join("conta.json").exists());
