@@ -460,14 +460,17 @@ Uma coluna só, no meio da janela (docs/spec/redesenho-simples.md):
   morava na barrinha da direita.
 - **No meio,** a saudação (**Boa noite, Ana**, com o lápis para mudar o nome; sem nome, o campo), uma frase curta e os dois
   botões grandes: **Criar sala** (o principal: abre na hora, com senha gerada) e **Entrar com código**. Embaixo deles,
-  **Opções** (a tela com a senha e quem pode entrar) e **Como entrar numa sala?** (o passo a passo).
+  **Opções** (a tela com a senha e quem pode entrar) e **Como entrar numa sala?**: uma caixa, por cima da saudação,
+  com "Como você quer entrar?" e os quatro passos a passo em cartões, dois a dois.
 - **Embaixo,** as **Salas dos seus amigos** em cartões lado a lado, cada um com **Entrar**. Sem conta, no lugar delas fica
   o cartão **Entre na sua conta para ver os amigos**, com **Entrar**. Depois vêm os **Amigos online** (com conta) e o
   **Novo na versão** (depois de atualizar).
 - Numa sala, pelo Início, a faixa de cima mostra a sala com **Voltar para a sala**.
 
-Os **Amigos online** mostram até 5 (com mais, **Ver todos os N online**), cada um com onde está, o jogo e a música, e os
-botões de convidar, **Mensagem** e **Ligar**. **Última sala** (só fora de sala) mostra de quem era, com **Entrar de novo**.
+Os **Amigos online** são uma fileira de fotos, até 8 (com mais, **Ver todos os N online**), cada uma com o nome e uma
+palavra: **Na sala**, o jogo, **Ouvindo música** ou **Online**. Clicar na foto abre as ações: **Entrar na sala de…**
+(quando dá), **Mensagem**, **Ligar** e **Chamar para a minha sala**. A linha "Fulano abriu uma sala", embaixo da
+saudação, saiu: a sala já aparece no cartão. **Última sala** (só fora de sala) mostra de quem era, com **Entrar de novo**.
 No pé do Início fica a versão ("Nebula 1.18.10 · atualizado"), com **Procurar atualização** e **Novidades**.
 
 ## Senha e frase do perfil

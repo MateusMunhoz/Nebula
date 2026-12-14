@@ -594,12 +594,14 @@
                 </span>
               </span>
             </div>
-            <!-- Constelação: você e os amigos online, parada (sem animação) -->
+            <!-- Constelação: saiu do Início no redesenho simples (renderHomeCeu esconde) -->
             <svg id="homeCeu" class="home-ceu" viewBox="0 0 220 84" role="img" hidden></svg>
             <ul id="homeFriendsList" class="home-friends-list"></ul>
             <p id="homeFriendsEmpty" class="hint"></p>
             <!-- Mais de 5 online: mostra todos ali mesmo (e volta para 5) -->
             <button class="link-btn home-friends-mais" id="homeFriendsMais" type="button" aria-controls="homeFriendsList" aria-expanded="false" hidden></button>
+            <!-- As ações do amigo clicado (renderer/primeira-entrada.js: abrirMenuAmigo) -->
+            <div id="homeAmigoMenu" class="menu-pop home-amigo-menu" role="menu" aria-label="Ações do amigo" hidden></div>
           </section>
           <!-- Depois de atualizar: o primeiro item da versão; "Ver todas" abre a lista completa (renderer/atualizacao.js) -->
           <section id="homeNovo" class="home-novo" aria-labelledby="homeNovoTitulo" hidden>

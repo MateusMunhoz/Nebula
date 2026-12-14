@@ -25,10 +25,10 @@ run('Passo a passo guiado', 240000, async () => {
     await A.eval(useInternet);
     await A.eval(`(() => { $('name').value = 'Ana'; })()`);
     await A.eval(`$('tourAbrir').click()`);
-    check('Início: "Como entrar numa sala?" abre os quatro roteiros', await A.eval(`!$('tourLista').hidden && $('tourLista').children.length === 4 && $('tourLista').textContent.includes('Criar sala e chamar os amigos')`));
+    check('Início: "Como entrar numa sala?" abre os quatro roteiros', await A.eval(`!$('tourLista').hidden && $('tourLista').querySelectorAll('.tour-roteiro').length === 4 && $('tourLista').textContent.includes('Criar sala e chamar os amigos')`));
 
     // ---------- Criar sala (Ana, de verdade) ----------
-    await A.eval(`[...$('tourLista').children].find((b) => b.textContent.includes('Criar sala')).click()`);
+    await A.eval(`[...$('tourLista').querySelectorAll('.tour-roteiro')].find((b) => b.textContent.includes('Criar sala')).click()`);
     await sleep(400);
     check('Roteiro começa: camada à vista, lista fechada, anel em Opções da sala', await A.eval(`!$('tour').hidden && $('tourLista').hidden`) && await anelEm(A, '#goCreate'));
     // Clique fora do alvo cai na faixa escura: o app não recebe

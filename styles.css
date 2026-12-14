@@ -4235,3 +4235,42 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .settings-aviso strong { color: var(--text); }
 .dialog.general-settings { border-radius: 24px; }
 .general-settings .settings-tabs [role=tab] { border-radius: 999px; }
+
+/* Amigos online no Início (redesenho simples): uma fileira de fotos com o nome e uma palavra; clicar abre as ações */
+.home-screen .home-friends { padding: 18px 20px; }
+.home-screen .home-friends-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.home-amigo { width: 92px; }
+.home-amigo-btn { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px 8px; border: 0; border-radius: 14px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.home-amigo-btn:hover, .home-amigo-btn[aria-expanded="true"] { background: var(--panel-2); }
+.home-amigo-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.home-amigo-btn .avatar { width: 48px; height: 48px; font-size: 18px; }
+.home-amigo-nome { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.home-amigo-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.home-amigo-sub.na-sala { color: var(--live); }
+.home-amigo-menu { position: fixed; top: var(--y, 0); left: var(--x, 0); right: auto; width: 240px; }
+.home-amigo-menu-titulo { padding: 6px 12px 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.home-screen .home-friends .home-ceu { display: none; }
+/* A linha "Fulano abriu uma sala" repetia o cartão de baixo */
+.home-screen .home-hello .home-resumo { display: none; }
+/* Respiro entre os links de baixo dos botões e as salas */
+.home-screen .home-card > .sessions { margin-top: 8px; }
+
+/* "Como entrar numa sala?": uma caixa com o título e os quatro jeitos em cartões, dois a dois */
+.home-acoes-pe .tour-lista { width: min(560px, calc(100vw - 48px)); top: calc(100% + 10px); gap: 10px; padding: 16px; border-radius: 20px; box-shadow: var(--shadow-3); }
+.tour-lista-titulo { font-size: 15px; padding: 0 4px; color: var(--text); }
+.tour-lista-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tour-lista-grade .tour-roteiro { gap: 6px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
+.tour-lista-grade .tour-roteiro strong { font-size: 14px; }
+.tour-lista-grade .tour-roteiro small { font-size: 12.5px; line-height: 1.45; }
+.tour-roteiro-icone { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--panel-2); color: var(--accent); margin-bottom: 2px; }
+.tour-roteiro-icone:empty { display: none; }
+.tour-roteiro-icone svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tour-lista-grade .tour-roteiro:hover, .tour-lista-grade .tour-roteiro:focus-visible { border-color: var(--line-strong); background: var(--panel-2); }
+.home-screen .home-friends { align-self: stretch; width: 100%; box-sizing: border-box; }
+.home-screen .home-friends .home-friends-list { flex-direction: row; }
+/* A caixa dos roteiros centralizada embaixo da linha toda (e não do link) */
+.home-acoes-pe { position: relative; }
+.home-acoes-pe .tour-abrir-wrap { position: static; }
+.home-acoes-pe .tour-lista { left: 50%; right: auto; transform: translateX(-50%); }
+/* A caixa abre para cima, por cima da saudação: embaixo dela vêm as salas e os amigos */
+.home-acoes-pe .tour-lista { top: auto; bottom: calc(100% + 12px); }

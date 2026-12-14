@@ -222,29 +222,6 @@ function renderHomeCeu(logado, online) {
   ceu.setAttribute('aria-label', amigos.length ? `Você e ${amigos.map((f) => f.displayName).join(', ')} online` : 'Nenhum amigo online agora');
 }
 
-// Etiqueta com ícone (jogo, música, sala) na linha do amigo
-function homeChip(icone, texto, cls = '') {
-  const chip = document.createElement('span');
-  chip.className = 'home-chip' + (cls ? ' ' + cls : '');
-  if (icone) chip.innerHTML = ICON[icone];
-  // O texto num span: numa coluna estreita ele corta com "…" (o inteiro fica na dica)
-  const t = document.createElement('span');
-  t.className = 'home-chip-texto';
-  t.textContent = texto;
-  chip.append(t);
-  chip.title = texto;
-  return chip;
-}
-
-function homeIconBtn(icone, label, onclick, cls = '') {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'btn icon small' + (cls ? ' ' + cls : '');
-  setIcon(b, icone, label);
-  b.onclick = onclick;
-  return b;
-}
-
 // "Chamar para minha sala": manda o convite da sala em que você está; fora de sala, abre a sua antes
 async function chamarParaMinhaSala(f) {
   if (!state.myId) {
@@ -254,8 +231,63 @@ async function chamarParaMinhaSala(f) {
   await convidarPorMensagem(f, toast);
 }
 
-// Com mais de 5 online, o Início mostra 5; "Ver todos os N online" abre a lista inteira ali mesmo
+// Com mais de HOME_AMIGOS_MAX online, o Início mostra esses; "Ver todos os N online" abre a fileira inteira ali mesmo
+const HOME_AMIGOS_MAX = 8;
 let homeFriendsTodos = false;
+
+// As ações de um amigo do Início (um menu só, embaixo da foto clicada): entrar na sala dele, mensagem, ligar e chamar
+function abrirMenuAmigo(f, botao) {
+  const menu = $('homeAmigoMenu');
+  if (!menu.hidden && menu.dataset.amigo === f.id) return fecharMenuAmigo(true);
+  const sala = typeof salaDoAmigo === 'function' ? salaDoAmigo(f) : null;
+  const itens = [];
+  if (sala) itens.push({ rotulo: `Entrar na sala de ${sala.host}`, icone: 'login', acao: () => void entrarPeloAmigo(f) });
+  itens.push(
+    { rotulo: 'Mensagem', icone: 'chat', acao: () => openDm(f.id) },
+    { rotulo: 'Ligar', icone: 'phone', detalhe: 'Cria uma sala só para vocês', acao: () => void ligarPara(f.id) },
+    { rotulo: state.myId ? 'Chamar para a minha sala' : 'Abrir sala e chamar', icone: 'envelope', acao: () => void chamarParaMinhaSala(f) },
+  );
+  menu.textContent = '';
+  const titulo = document.createElement('strong');
+  titulo.className = 'home-amigo-menu-titulo';
+  titulo.textContent = f.displayName;
+  menu.append(titulo);
+  for (const it of itens) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'menu-item';
+    b.setAttribute('role', 'menuitem');
+    b.innerHTML = ICON[it.icone] || '';
+    const t = document.createElement('span');
+    t.className = 'menu-item-texto';
+    t.textContent = it.rotulo;
+    if (it.detalhe) { const d = document.createElement('small'); d.textContent = it.detalhe; t.append(d); }
+    b.append(t);
+    b.onclick = () => { fecharMenuAmigo(false); it.acao(); };
+    menu.append(b);
+  }
+  // Fixo na janela, mas o body pode começar abaixo da barra de título: desconta onde ele começa
+  const b0 = document.body.getBoundingClientRect();
+  const r0 = botao.getBoundingClientRect();
+  const r = { left: r0.left - b0.left, width: r0.width, bottom: r0.bottom - b0.top };
+  menu.dataset.amigo = f.id;
+  menu.hidden = false;
+  const w = menu.offsetWidth;
+  menu.style.setProperty('--x', `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`);
+  menu.style.setProperty('--y', `${r.bottom + 6}px`);
+  menuAmigoBotao = botao;
+  botao.setAttribute('aria-expanded', 'true');
+  menu.querySelector('button')?.focus();
+}
+let menuAmigoBotao = null;
+function fecharMenuAmigo(foco) {
+  const menu = $('homeAmigoMenu');
+  if (menu.hidden) return;
+  menu.hidden = true;
+  delete menu.dataset.amigo;
+  menuAmigoBotao?.setAttribute('aria-expanded', 'false');
+  if (foco) menuAmigoBotao?.focus();
+}
 function renderHomeAmigos() {
   if (!$('homeFriends')) return;
   renderHomeTopo();
@@ -266,72 +298,37 @@ function renderHomeAmigos() {
   const online = friendsData.friends.filter((f) => f.online);
   const total = friendsData.friends.length;
   $('homeFriendsTitle').textContent = online.length ? `Amigos online · ${online.length}` : 'Amigos';
+  // Redesenho simples: uma fileira de amigos (foto, nome e uma palavra do que fazem); clicar abre as ações. Quem está numa
+  // sala já aparece nos cartões de Salas dos seus amigos, em cima
+  renderHomeCeu(false, online);
   const lista = $('homeFriendsList');
   lista.textContent = '';
-  for (const f of homeFriendsTodos ? online : online.slice(0, 5)) {
+  for (const f of homeFriendsTodos ? online : online.slice(0, HOME_AMIGOS_MAX)) {
     const li = document.createElement('li');
-    li.className = 'home-friend';
+    li.className = 'home-amigo';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'home-amigo-btn';
+    b.setAttribute('aria-haspopup', 'menu');
+    const naSala = typeof salaDoAmigo === 'function' && !!salaDoAmigo(f);
+    const fazendo = naSala ? 'Na sala' : f.activity?.game || (f.activity?.artist ? 'Ouvindo música' : '');
     const nome = document.createElement('span');
-    nome.className = 'home-friend-name';
-    const quem = document.createElement('strong');
-    quem.textContent = f.displayName;
-    const chips = document.createElement('span');
-    chips.className = 'home-friend-chips';
-    // Em que sala o amigo está, em qualquer modo (salas-amigos.js: textoSalaDoAmigo)
-    const naSala = typeof textoSalaDoAmigo === 'function' ? textoSalaDoAmigo(f) : '';
-    if (naSala) chips.append(homeChip('', naSala, 'home-friend-sala'));
-    const atividade = f.activity;
-    if (atividade?.game) chips.append(homeChip('game', atividade.game));
-    if (atividade?.artist) {
-      // A música: clicar mostra a faixa
-      const musica = document.createElement('button');
-      musica.type = 'button';
-      musica.className = 'home-chip home-friend-music';
-      musica.innerHTML = ICON.music;
-      const texto = document.createTextNode(atividade.artist);
-      const completo = atividade.title ? atividade.title + ' — ' + atividade.artist : atividade.artist;
-      musica.append(texto);
-      musica.title = 'Clique para ver a música';
-      musica.onclick = () => { texto.textContent = texto.textContent === atividade.artist ? completo : atividade.artist; };
-      chips.append(musica);
-    }
-    if (f.bio && !naSala && !atividade?.game && !atividade?.artist) {
-      const frase = document.createElement('span');
-      frase.className = 'hint home-friend-bio';
-      frase.textContent = f.bio;
-      chips.append(frase);
-    }
-    // A sala pela internet em que o amigo está e que ele deixa entrar: Entrar, sem código nem senha (salas-amigos.js).
-    // Fica na linha das etiquetas, logo depois de "Na sala de…": a etiqueta usa a largura toda e o botão desce de linha
-    // quando não cabe (coluna estreita), em vez de espremer o texto
-    const salaDele = typeof salaDoAmigo === 'function' ? salaDoAmigo(f) : null;
-    if (salaDele) {
-      const entrar = document.createElement('button');
-      entrar.type = 'button';
-      entrar.className = 'btn small primary home-friend-entrar';
-      entrar.textContent = 'Entrar';
-      entrar.title = `Entrar na sala de ${salaDele.host}, onde ${f.displayName} está`;
-      entrar.onclick = () => void entrarPeloAmigo(f);
-      const sala = chips.querySelector('.home-friend-sala');
-      if (sala) sala.after(entrar); else chips.prepend(entrar);
-    }
-    nome.append(quem);
-    if (chips.childNodes.length) nome.append(chips);
-    const acoes = document.createElement('span');
-    acoes.className = 'home-friend-actions';
-    // "Chamar para minha sala" é o envelope do convite (a dica diz o resto): na coluna estreita, o nome e o que o amigo faz têm espaço
-    const chamar = homeIconBtn('envelope', state.myId ? `Chamar ${f.displayName} para a sua sala (manda o convite)` : `Chamar ${f.displayName}: abre a sua sala e manda o convite`,
-      () => void chamarParaMinhaSala(f), 'home-friend-chamar');
-    acoes.append(chamar,
-      homeIconBtn('chat', `Mensagem para ${f.displayName}`, () => openDm(f.id)),
-      homeIconBtn('phone', `Ligar para ${f.displayName}: cria uma sala só para vocês e entra na voz`, () => void ligarPara(f.id), 'home-friend-ligar'));
-    li.append(hubAvatar(f.displayName, true), nome, acoes);
+    nome.className = 'home-amigo-nome';
+    nome.textContent = f.displayName;
+    const sub = document.createElement('small');
+    sub.className = 'home-amigo-sub' + (naSala ? ' na-sala' : '');
+    sub.textContent = fazendo || 'Online';
+    b.append(hubAvatar(f.displayName, true), nome, sub);
+    b.setAttribute('aria-label', `${f.displayName}, ${fazendo || 'online'}. Abrir as ações`);
+    b.title = [f.displayName, typeof textoSalaDoAmigo === 'function' ? textoSalaDoAmigo(f) : '', f.activity?.game].filter(Boolean).join(' · ');
+    b.onclick = () => abrirMenuAmigo(f, b);
+    li.append(b);
     lista.append(li);
   }
   $('homeFriendsEmpty').textContent = !total ? 'Você ainda não tem amigos aqui. Adicione o primeiro.'
     : !online.length ? 'Ninguém online agora.' : '';
   $('homeFriendsEmpty').hidden = !$('homeFriendsEmpty').textContent;
-  $('homeFriendsMais').hidden = online.length <= 5;
+  $('homeFriendsMais').hidden = online.length <= HOME_AMIGOS_MAX;
   $('homeFriendsMais').textContent = homeFriendsTodos ? 'Mostrar menos' : `Ver todos os ${online.length} online`;
   $('homeFriendsMais').setAttribute('aria-expanded', String(homeFriendsTodos));
   $('homeFriendsAll').hidden = !total;
@@ -364,6 +361,17 @@ function setupPrimeiraEntrada() {
   $('homeSigninBtn').onclick = () => abrirPrimeiraEntrada(3);
   $('homeFriendsAll').onclick = () => openFriendsDialog();
   $('homeFriendsMais').onclick = () => { homeFriendsTodos = !homeFriendsTodos; renderHomeAmigos(); };
+  document.body.append($('homeAmigoMenu')); // fixo na janela: fora de caixas com efeitos (blur) que mudariam a posição
+  $('homeAmigoMenu').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); fecharMenuAmigo(true); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const bs = [...$('homeAmigoMenu').querySelectorAll('button')];
+      bs[(bs.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length]?.focus();
+    }
+  });
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#homeAmigoMenu, .home-amigo-btn')) fecharMenuAmigo(false); });
+  $('home').addEventListener('scroll', () => fecharMenuAmigo(false), true);
   $('homeFriendsLink').onclick = () => { setHomeConvidarOpen(false); copiarMeuLink(); };
   $('friendsLinkCopy').onclick = copiarMeuLink;
   $('homeFriendsAdd').onclick = () => { setHomeConvidarOpen(false); openFriendsDialog(); if (typeof setFriendsAddOpen === 'function') setFriendsAddOpen(true); };

@@ -457,7 +457,12 @@ function tourBotaoRoteiro(id, aoEscolher = () => iniciarTour(id)) {
   t.textContent = r.titulo;
   const s = document.createElement('small');
   s.textContent = `${r.resumo} ${r.passos.length} passos.`;
-  b.append(t, s);
+  // O ícone de cada jeito de entrar (no Início, os quatro ficam em cartões lado a lado)
+  const ic = document.createElement('span');
+  ic.className = 'tour-roteiro-icone';
+  ic.setAttribute('aria-hidden', 'true');
+  ic.innerHTML = ICON[{ codigo: 'login', amigos: 'user', convite: 'envelope', host: 'plus' }[id]] || '';
+  b.append(ic, t, s);
   b.onclick = aoEscolher;
   return b;
 }
@@ -484,7 +489,13 @@ function oferecerTour() {
 }
 
 function setupTour() {
-  $('tourLista').replaceChildren(...Object.keys(ROTEIROS).map((id) => tourBotaoRoteiro(id)));
+  const titulo = document.createElement('strong');
+  titulo.className = 'tour-lista-titulo';
+  titulo.textContent = 'Como você quer entrar?';
+  const grade = document.createElement('div');
+  grade.className = 'tour-lista-grade';
+  grade.append(...Object.keys(ROTEIROS).map((id) => tourBotaoRoteiro(id)));
+  $('tourLista').replaceChildren(titulo, grade);
   // Configurações › Ajuda: a mesma lista; fecha as configurações e começa no Início
   $('tourListaAjuda').replaceChildren(...Object.keys(ROTEIROS).map((id) => tourBotaoRoteiro(id, () => { closeGeneralSettings(); iniciarTour(id); })));
   $('tourAbrir').onclick = () => setTourLista($('tourLista').hidden);
