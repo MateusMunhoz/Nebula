@@ -7,7 +7,7 @@ const { app } = require('electron');
 const os = require('os');
 const { spawn } = require('child_process');
 
-// ---------- Estatísticas ----------
+// ---------- Estatísticas (Linux e Mac) ----------
 function cpuTimes() {
   let idle = 0, total = 0;
   for (const c of os.cpus()) {
@@ -34,6 +34,7 @@ function startStatsLinux(send, labelsFor) {
       cpu: (m.cpu?.percentCPUUsage || 0) / cores, // o Electron conta por núcleo; aqui é do PC inteiro, como no Windows
       gpu: {},
       gpuMemMB: 0,
+      memMB: Math.round((m.memory?.workingSetSize || 0) / 1024), // RAM em uso (o Electron dá em KB)
     }));
     send({ procs, cpuPC, gpuAvailable: false, gpuPC: {} });
   }, 1000);

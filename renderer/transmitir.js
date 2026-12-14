@@ -1063,6 +1063,12 @@ function startOutStats() {
     for (const link of links) {
       let report;
       try { report = await link.pc.getStats(); } catch { continue; }
+      // Como chega em cada pessoa (o que ela devolve: perda e ping), para saber se o problema é de uma pessoa ou de todas
+      const rede = redeDoLink(report);
+      report.forEach((r) => {
+        if (r.type !== 'remote-inbound-rtp' || r.kind !== 'video') return;
+        link.chegada = { perda: typeof r.fractionLost === 'number' ? Math.max(0, r.fractionLost * 100) : null, pingMs: typeof r.roundTripTime === 'number' ? Math.round(r.roundTripTime * 1000) : rede.pingMs, relay: rede.relay, envioMbps: rede.envioMbps };
+      });
       report.forEach((r) => {
         if (r.type === 'media-source' && r.kind === 'video' && r.trackIdentifier !== cam.track?.id) captureFps = Math.max(captureFps, r.framesPerSecond || 0);
         if (r.type !== 'outbound-rtp' || r.kind !== 'video' || isCamStat(link, r)) return;
@@ -1077,7 +1083,11 @@ function startOutStats() {
         link.lastTs = r.timestamp;
       });
     }
-    Object.assign(perf.live, { captureFps, sentFps, upMbps: mbps });
+    // O motivo do WebRTC oscila (e começa em "bandwidth" enquanto a conexão ainda está medindo a rede): o diagnóstico
+    // só culpa a internet ou o processador quando isso dura (8 das últimas 10 medidas, uns 20 s)
+    perf.limites = (perf.limites || []).concat(limit).slice(-10);
+    const dura = (x) => perf.limites.length >= 10 && perf.limites.filter((l) => l === x).length >= 8;
+    Object.assign(perf.live, { captureFps, sentFps, upMbps: mbps, limite: dura('cpu') ? 'cpu' : dura('bandwidth') ? 'bandwidth' : 'none' });
     sendShareInfo(hw); // a placa de vídeo só aparece depois das primeiras medidas
     if (document.hidden) {
       away.samples.push({ captureFps, sentFps, mbps, limit }); // ninguém está vendo o painel agora
@@ -1103,7 +1113,8 @@ function startOutStats() {
 function stopOutStats() {
   clearInterval(state.outStatsTimer);
   state.outStatsTimer = null;
-  Object.assign(perf.live, { captureFps: null, sentFps: null, upMbps: 0 });
+  Object.assign(perf.live, { captureFps: null, sentFps: null, upMbps: 0, limite: 'none' });
+  perf.limites = [];
   $('encoderInfo').textContent = '';
   $('awayInfo').textContent = '';
   away.samples = [];

@@ -40,6 +40,7 @@ function onPerfSample(s) {
   const live = perf.live;
   perf.samples.push({
     cpu: sum((p) => p.cpu), cpuPC: s.cpuPC,
+    ram: s.procs.some((p) => typeof p.memMB === 'number') ? sum((p) => p.memMB || 0) : null, // memória do app inteiro
     gpu3d: gpu('3D'), gpu3dPC: gpuPC('3D'),
     enc: gpu('VideoEncode'), encPC: gpuPC('VideoEncode'),
     dec: gpu('VideoDecode'), decPC: gpuPC('VideoDecode'),
@@ -62,6 +63,7 @@ function perfWindow(key, secs = PERF_AVG) {
 
 const STAT_CARDS = [
   { id: 'stCpu', key: 'cpu', pc: 'cpuPC', fmt: pct, max: 100, label: 'Processador' },
+  { id: 'stRam', key: 'ram', fmt: (v) => (v >= 1024 ? `${(v / 1024).toFixed(1).replace('.', ',')} GB` : `${Math.round(v)} MB`), label: 'Memória (RAM)' },
   { id: 'stGpu', key: 'gpu3d', pc: 'gpu3dPC', fmt: pct, max: 100, label: 'Placa de vídeo' },
   { id: 'stEnc', key: 'enc', pc: 'encPC', fmt: pct, max: 100, label: 'Codificação de vídeo' },
   { id: 'stDec', key: 'dec', pc: 'decPC', fmt: pct, max: 100, label: 'Decodificação de vídeo' },
@@ -161,6 +163,8 @@ function streamCard(id) {
     rows.push(['Taxa', mbpsText(r.mbps)]);
     rows.push(['Codec', r.codec ? `${r.codec}${r.decoder ? `, decodificando pela ${r.decoder}` : ''}` : '–']);
     if (typeof r.lost === 'number') rows.push(['Pacotes perdidos', `${r.lost.toFixed(1).replace('.', ',')}%`]);
+    if (typeof r.pingMs === 'number') rows.push(['Ping até a pessoa', `${r.pingMs} ms${r.relay ? ', pelo servidor (sem conexão direta)' : ', direto'}`]);
+    if (typeof r.travadas30s === 'number') rows.push(['Travadas', r.travadas30s ? `${r.travadas30s} nos últimos 30 s` : 'nenhuma nos últimos 30 s']);
   }
   const dl = document.createElement('dl');
   dl.className = 'stream-grid';
@@ -175,6 +179,20 @@ function streamCard(id) {
   }
   card.append(head);
   if (rows.length) card.append(dl);
+  // Diagnóstico: em palavras, se o problema parece ser a sua internet, a de quem assiste/transmite ou o processador
+  const d = me ? diagnosticoDoEnvio() : link?.rx ? diagnosticoDaChegada(id) : null;
+  if (d) {
+    const p = document.createElement('p');
+    p.className = 'diag ' + d.nivel;
+    p.textContent = d.texto;
+    card.append(p);
+    for (const linha of d.linhas || []) {
+      const li = document.createElement('p');
+      li.className = 'hint diag-linha';
+      li.textContent = linha;
+      card.append(li);
+    }
+  }
   if (!me && !info) {
     const p = document.createElement('p');
     p.className = 'hint';
@@ -182,6 +200,36 @@ function streamCard(id) {
     card.append(p);
   }
   return card;
+}
+
+// Limites do diagnóstico: acima disso, a imagem trava ou cai de qualidade de um jeito que dá para notar
+const DIAG_PERDA = 3, DIAG_PING = 250, DIAG_TRAVADAS = 3;
+const linkRuim = (c) => !!c && ((c.perda ?? 0) > DIAG_PERDA || (c.pingMs ?? 0) > DIAG_PING);
+// Quem transmite: o que cada pessoa devolve (perda e ping) e o motivo do WebRTC para baixar a qualidade
+function diagnosticoDoEnvio() {
+  const vendo = [...state.out].filter(([, l]) => !l.dc && l.pc.connectionState === 'connected' && l.chegada);
+  const linhas = vendo.map(([id, l]) => `${nameOf(id)}: ping ${l.chegada.pingMs ?? '–'} ms, perda ${(l.chegada.perda ?? 0).toFixed(1).replace('.', ',')}%${l.chegada.relay ? ', pelo servidor' : ''}`);
+  const ruins = vendo.filter(([, l]) => linkRuim(l.chegada));
+  if (perf.live.limite === 'cpu') return { nivel: 'ruim', texto: 'O seu processador está no limite: o app baixou a qualidade. Tente a qualidade Leve ou feche programas pesados.', linhas };
+  if (perf.live.limite === 'bandwidth' || (ruins.length > 1 && ruins.length === vendo.length)) {
+    return { nivel: 'ruim', texto: 'A sua internet de envio parece ser o gargalo: chega mal para todos que assistem. Tente a qualidade Leve ou Normal, ou pause downloads.', linhas };
+  }
+  if (ruins.length) return { nivel: 'atencao', texto: `Chega mal só para ${ruins.map(([id]) => nameOf(id)).join(', ')}; para os outros está bem. O problema é a internet de quem está com a imagem ruim.`, linhas };
+  if (vendo.length) return { nivel: 'bom', texto: 'A sua tela está chegando bem para todos que assistem.', linhas };
+  return null;
+}
+// Quem assiste: perda, ping e travadas agora; comparando com as outras telas que assiste, dá para ver de quem é
+function diagnosticoDaChegada(id) {
+  const ruim = (rx) => !!rx && (rx.perdaAgora > DIAG_PERDA || (rx.pingMs ?? 0) > DIAG_PING || (rx.travadas30s ?? 0) >= DIAG_TRAVADAS);
+  const rx = state.in.get(id)?.rx;
+  if (!rx || rx.once) return null;
+  if (!ruim(rx)) return { nivel: 'bom', texto: `A tela de ${nameOf(id)} está chegando bem.` };
+  const outras = [...state.in].filter(([oid, l]) => oid !== id && l.rx && !l.rx.once);
+  if (outras.length && outras.every(([, l]) => ruim(l.rx))) {
+    return { nivel: 'ruim', texto: 'Todas as telas que você assiste estão chegando mal: o problema parece ser a sua internet (download ou Wi-Fi).' };
+  }
+  if (outras.length) return { nivel: 'atencao', texto: `Só a tela de ${nameOf(id)} chega mal; as outras estão bem. O problema parece ser a internet de envio de ${nameOf(id)}.` };
+  return { nivel: 'atencao', texto: `A tela de ${nameOf(id)} está chegando instável. Pode ser a internet de envio de ${nameOf(id)} ou a sua: se ${nameOf(id)} abrir as Estatísticas e vir "chega mal para todos", é a internet dele.` };
 }
 
 function renderStreamStats() {
@@ -214,7 +262,7 @@ function renderStats() {
     $(`${c.id}Avg`).textContent = w
       ? `Média 30 s: ${c.fmt(w.avg)} · mín. ${c.fmt(w.min)} · pico ${c.fmt(w.max)}`
       : c.only === 'sharing' ? (state.sharing ? 'Ninguém assistindo agora' : 'Só enquanto você transmite')
-        : s && !s.gpuAvailable && c.max ? 'O Windows não informou' : '';
+        : s && !s.gpuAvailable && c.max && c.key !== 'cpu' ? (/^Win/.test(navigator.platform) ? 'O Windows não informou' : 'Não dá para medir neste sistema') : '';
     if (c.pc) {
       const pc = perfWindow(c.pc);
       $(`${c.id}PC`).textContent = pc ? `PC inteiro, média 30 s: ${c.fmt(pc.avg)}` : '';
@@ -231,7 +279,7 @@ function renderStats() {
   body.innerHTML = '';
   for (const p of rows) {
     const tr = document.createElement('tr');
-    const cells = [p.label, pct(p.cpu), pct(p.gpu['3D']), pct(p.gpu.VideoEncode), pct(p.gpu.VideoDecode), `${p.gpuMemMB} MB`];
+    const cells = [p.label, pct(p.cpu), typeof p.memMB === 'number' ? `${p.memMB} MB` : '–', pct(p.gpu['3D']), pct(p.gpu.VideoEncode), pct(p.gpu.VideoDecode), `${p.gpuMemMB} MB`];
     for (const c of cells) {
       const td = document.createElement('td');
       td.textContent = c;

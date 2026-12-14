@@ -1345,6 +1345,7 @@
         <!-- À vista só o essencial; o resto (vídeo, quadros, codificador e a tabela de processos) fica em Mais detalhes -->
         <div class="stat-cards">
           <div class="stat-card"><span class="stat-label">Processador</span><strong id="stCpu">–</strong><span id="stCpuAvg" class="stat-avg"></span><span id="stCpuPC" class="stat-sub" hidden></span><svg id="stCpuChart" class="spark" viewBox="0 0 600 60" preserveAspectRatio="none" role="img"></svg></div>
+          <div class="stat-card"><span class="stat-label">Memória (RAM)</span><strong id="stRam">–</strong><span id="stRamAvg" class="stat-avg"></span><svg id="stRamChart" class="spark" viewBox="0 0 600 60" preserveAspectRatio="none" role="img"></svg></div>
           <div class="stat-card"><span class="stat-label">Placa de vídeo</span><strong id="stGpu">–</strong><span id="stGpuAvg" class="stat-avg"></span><span id="stGpuPC" class="stat-sub" hidden></span><svg id="stGpuChart" class="spark" viewBox="0 0 600 60" preserveAspectRatio="none" role="img"></svg></div>
           <div class="stat-card"><span class="stat-label">Enviando</span><strong id="stUp">–</strong><span id="stUpAvg" class="stat-avg"></span><svg id="stUpChart" class="spark" viewBox="0 0 600 60" preserveAspectRatio="none" role="img"></svg></div>
           <div class="stat-card"><span class="stat-label">Recebendo</span><strong id="stDown">–</strong><span id="stDownAvg" class="stat-avg"></span><svg id="stDownChart" class="spark" viewBox="0 0 600 60" preserveAspectRatio="none" role="img"></svg></div>
@@ -1362,7 +1363,7 @@
           <div class="stat-scroll">
             <table class="stat-table">
               <thead>
-                <tr><th>Processo</th><th>Processador</th><th>Placa 3D</th><th>Codif. vídeo</th><th>Decodif. vídeo</th><th>Memória de vídeo</th></tr>
+                <tr><th>Processo</th><th>Processador</th><th>Memória</th><th>Placa 3D</th><th>Codif. vídeo</th><th>Decodif. vídeo</th><th>Memória de vídeo</th></tr>
               </thead>
               <tbody id="stRows"></tbody>
             </table>

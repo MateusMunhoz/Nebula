@@ -651,6 +651,7 @@ function ensureStats() {
       }
       let report;
       try { report = await link.pc.getStats(); } catch { continue; }
+      const rede = redeDoLink(report); // ping e se passa pelo servidor TURN (diagnóstico nas Estatísticas)
       report.forEach((r) => {
         if (r.type !== 'inbound-rtp' || r.kind !== 'video' || isCamStat(link, r)) return;
         const mbps = link.lastTs ? ((r.bytesReceived - link.lastBytes) * 8) / (r.timestamp - link.lastTs) / 1000 : 0;
@@ -658,15 +659,35 @@ function ensureStats() {
         link.lastTs = r.timestamp;
         total += mbps;
         const got = (r.packetsReceived || 0) + (r.packetsLost || 0);
+        // Perda e travadas nos últimos segundos (os contadores do WebRTC são desde o começo da conexão)
+        const antes = link.rxAntes || { lost: r.packetsLost || 0, got, freezes: r.freezeCount || 0 };
+        const dGot = got - antes.got, dLost = (r.packetsLost || 0) - antes.lost;
+        link.rxAntes = { lost: r.packetsLost || 0, got, freezes: r.freezeCount || 0 };
+        link.rxTravadas = (link.rxTravadas || []).concat((r.freezeCount || 0) - antes.freezes).slice(-30); // por segundo, últimos 30 s
         link.rx = {
           codec: codecName(report, r.codecId), width: r.frameWidth, height: r.frameHeight, fps: r.framesPerSecond || 0, mbps,
           lost: got ? (100 * (r.packetsLost || 0)) / got : null, decoder: null, once: false,
+          perdaAgora: dGot > 0 ? (100 * Math.max(0, dLost)) / dGot : 0, jitterMs: typeof r.jitter === 'number' ? Math.round(r.jitter * 1000) : null,
+          travadas30s: link.rxTravadas.reduce((a, b) => a + b, 0), pingMs: rede.pingMs, relay: rede.relay,
         };
       });
     }
     perf.live.downMbps = total;
     if (paint) $('downloadInfo').textContent = `Baixando ${total.toFixed(1)} Mbps no total`;
   }, 1000);
+}
+
+// O par de candidatos em uso: o ping (ida e volta) e se a conexão passa pelo servidor TURN (relay) em vez de direta
+function redeDoLink(report) {
+  let par = null;
+  report.forEach((r) => { if (r.type === 'transport' && r.selectedCandidatePairId) par = report.get(r.selectedCandidatePairId); });
+  if (!par) report.forEach((r) => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') par = r; });
+  const local = par && report.get(par.localCandidateId), remoto = par && report.get(par.remoteCandidateId);
+  return {
+    pingMs: typeof par?.currentRoundTripTime === 'number' ? Math.round(par.currentRoundTripTime * 1000) : null,
+    relay: local?.candidateType === 'relay' || remoto?.candidateType === 'relay',
+    envioMbps: typeof par?.availableOutgoingBitrate === 'number' ? par.availableOutgoingBitrate / 1e6 : null,
+  };
 }
 
 function stopStats() {

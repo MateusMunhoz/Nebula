@@ -4443,3 +4443,9 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 :root[data-gamer="on"] .watch-btn { width: 32px; height: 28px; padding: 0; justify-content: center; background: transparent; border: 1px solid color-mix(in srgb, var(--live) 55%, var(--line)); color: var(--live); }
 :root[data-gamer="on"] .watch-btn svg { display: block; width: 16px; height: 16px; }
 :root[data-gamer="on"] .watch-btn .wb-texto { display: none; }
+
+/* Estatísticas › Transmissão: o diagnóstico em palavras (de quem parece ser o problema) */
+.stream-card .diag { margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.4; border: 1px solid var(--line); }
+.stream-card .diag.bom { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.stream-card .diag.atencao, .stream-card .diag.ruim { border-color: var(--warn); color: var(--text); }
+.stream-card .diag-linha { margin: 0; font-size: 12px; }

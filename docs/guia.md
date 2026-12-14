@@ -741,7 +741,7 @@ Tem duas abas: **Desempenho** e **Transmissão**.
 ### Desempenho
 
 - **Cada cartão** mostra o número de agora, a **média dos últimos 30 s** com mínimo e pico, e um **gráfico dos últimos 10 minutos**. A faixa no fim do gráfico marca os 30 s da média.
-- **À vista:** quanto o app usa do **processador** e da **placa de vídeo**, e quanto está **enviando** e **recebendo** pela rede (Mbps). São os mesmos números do Gerenciador de Tarefas.
+- **À vista:** quanto o app usa do **processador**, da **memória (RAM)** e da **placa de vídeo**, e quanto está **enviando** e **recebendo** pela rede (Mbps). São os mesmos números do Gerenciador de Tarefas. No Mac e no Linux, processador e memória vêm do próprio app (a placa de vídeo não dá para medir lá); antes, no Mac, esta aba ficava vazia.
 - **Mais detalhes** (fechado, clique para abrir): codificação e decodificação de vídeo (com a média do PC inteiro, que inclui o jogo), quadros capturados e enviados, o codificador de verdade (por exemplo, "H.264 com OpenH264 (processador)"; para quem só assiste, o Chromium não diz qual é o decodificador) e cada processo do app com a memória de vídeo.
   - Se "capturados" cai durante o jogo, a placa de vídeo estava ocupada.
   - Se "enviados" cai e "capturados" não, o problema é a internet ou a codificação.
@@ -753,6 +753,10 @@ Um cartão para cada pessoa que está transmitindo (você primeiro, se estiver):
 - **Configuração de quem transmite:** a qualidade escolhida, a codificação (uma vez só para todos ou uma por pessoa, e se é pela placa de vídeo) e se o som do PC vai junto.
 - **O que chega até você,** nas telas que você está assistindo: resolução, quadros por segundo, Mbps, codec e pacotes perdidos. Atualiza a cada segundo.
 - **A sua transmissão:** quantas pessoas estão assistindo, quadros capturados e o que sai daqui.
+- **Ping e travadas** (nas telas que você assiste): o ping até quem transmite, se a conexão é direta ou pelo servidor, e quantas vezes a imagem travou nos últimos 30 s.
+- **Diagnóstico, em palavras,** de quem parece ser o problema:
+  - Transmitindo: uma linha por pessoa que assiste (ping e perda). Se chega mal para **todos**, é a **sua internet de envio** (ou o processador, quando ele está no limite); se só para **uma** pessoa, é a internet **dela**. O app só culpa a internet ou o processador quando isso dura uns 20 s, porque no começo da conexão o WebRTC ainda está medindo a rede.
+  - Assistindo: "chegando bem", ou, se trava ou perde pacotes, compara com as outras telas que você assiste: todas ruins é a **sua** internet; só uma ruim é a internet de envio de **quem transmite**.
 
 A configuração de outra pessoa só aparece se ela e o host estiverem na versão 1.9.0 ou mais nova.
 
