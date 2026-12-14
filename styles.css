@@ -4344,3 +4344,12 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .stage-area.controles-ocultos .tile-topo, .stage-area.controles-ocultos .tile-bar { opacity: 0; pointer-events: none; }
 .stage-area.controles-ocultos, .stage-area.controles-ocultos * { cursor: none; }
 :root[data-gamer="on"] .stage-area.assistindo .callbar, :root[data-gamer="on"] .stage-area.assistindo .sala-topo { transition: none; }
+
+/* Chat e voz juntos: a voz sempre em cima e o chat embaixo (as mensagens e a caixa de escrever não empurram os
+   canais para fora da vista). Só a ordem na tela muda (order); no HTML continuam chat, divisória, voz, e os seletores
+   de "juntos" acima seguem valendo */
+#workspacePanes > #voicePane { order: 1; }
+#workspacePanes > .pane-split { order: 2; }
+#workspacePanes > #mapChatStrip, #workspacePanes > #chatTab { order: 3; }
+#workspacePanes > #peoplePop, #workspacePanes > .pane-resize { order: 4; }
+#workspacePanes > #seuSinal { order: 5; }

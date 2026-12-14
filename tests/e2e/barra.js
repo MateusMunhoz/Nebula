@@ -49,20 +49,19 @@ run('Sala: cabeçalho, abas e Seu sinal', 120000, async () => {
     ['Ir para o Início', 'Chat por cima do jogo', 'Modo gamer', 'Seu perfil', 'Configurações', 'Feedback e bugs'].every((t) => mais.includes(t)), mais.join(', '));
   await B.eval(`$('salaMaisMenu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 
-  // Abas (Opção A do redesenho): Pessoas e Chat, uma de cada vez; a lista de todos abre por "Ver todos na sala"
+  // Abas: Pessoas e Chat; com uma aberta, clicar na outra abre as duas (a voz sempre em cima); a lista de todos abre por "Ver todos na sala"
   await B.eval(`setPainelSala({ aba: 'voz', juntos: false, recolhido: false })`);
   await sleep(200);
   check('Aba Pessoas: a voz, com o número de pessoas na aba', await B.eval(`!$('voicePane').hidden && $('chatTab').hidden && $('peoplePop').hidden && $('navVoice').getAttribute('aria-pressed') === 'true'
     && $('navVoice').textContent.includes('Pessoas') && $('navVoiceCount').textContent === '2' && $('peopleBtn').getClientRects().length === 0 && $('paneRecolher').getClientRects().length === 0`));
   await B.eval(`$('navChat').click()`);
   await sleep(300);
-  check('Pessoas aberta + clicar em Chat: só o chat (nunca os dois juntos), sem o título repetido', await B.eval(`$('voicePane').hidden && !$('chatTab').hidden && $('peoplePop').hidden && $('navChat').getAttribute('aria-pressed') === 'true'
-    && document.querySelector('#chatTab .chat-head').getClientRects().length === 0`));
+  check('Pessoas aberta + clicar em Chat: os dois, a voz em cima e o chat embaixo, com a divisória entre eles', await B.eval(`!$('voicePane').hidden && !$('chatTab').hidden
+    && getComputedStyle(document.querySelector('.pane-split')).display !== 'none'
+    && $('voicePane').getBoundingClientRect().top < $('chatTab').getBoundingClientRect().top && $('voicePane').getBoundingClientRect().bottom < $('chatTab').getBoundingClientRect().top + 20`));
   await B.eval(`$('navChat').click()`);
   await sleep(200);
-  check('Clicar em Chat de novo não fecha o chat', await B.eval(`!$('chatTab').hidden && $('voicePane').hidden`));
-  await B.eval(`$('navVoice').click()`);
-  await sleep(200);
+  check('Com os dois, clicar em Chat fecha o chat e fica a voz', await B.eval(`!$('voicePane').hidden && $('chatTab').hidden && $('peoplePop').hidden`));
   await B.eval(`$('voiceTodos').click()`);
   await sleep(200);
   check('Ver todos na sala: a lista no lugar do chat e da voz, com a aba Pessoas marcada', await B.eval(`$('voicePane').hidden && $('chatTab').hidden && !$('peoplePop').hidden && $('members').querySelectorAll('.member').length === 2 && $('navVoice').getAttribute('aria-pressed') === 'true'`));

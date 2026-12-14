@@ -53,8 +53,10 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   - **Desempenho** (as estatísticas) e **Sair da sala**.
 
   Clicar fora ou apertar Esc fecha o menu.
-- **Painel da sala, com duas abas:** **Pessoas** (com o total) e **Chat**, uma de cada vez (o chat e a voz não
-  ficam mais juntos).
+- **Painel da sala, com duas abas:** **Pessoas** (com o total) e **Chat**. Com uma aberta, clicar na outra abre as
+  duas: a voz sempre em cima e o chat embaixo, com a divisória para arrastar no meio (muita mensagem não esconde os
+  canais). Com as duas abertas, clicar numa fecha essa e fica a outra. Toda sala começa na **Lista** (o **Mapa** é o
+  ícone ao lado).
   - **Pessoas:** quem transmite em cima, depois os canais de voz e quem está em cada um, com **Pôr música** e as
     subsalas, e quem está fora da voz. **Lista** e **Mapa** são os dois ícones à direita das abas. No fim, **Ver todos
     na sala · N** abre a lista de todo mundo, com **Assistir** e o volume de cada pessoa.
@@ -120,7 +122,7 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   alguns botões ficam só com o ícone.
 - **Controles que somem:** assistindo, a tela vai até o pé da janela e a barra da chamada fica por cima dela. A
   barra, o topo (Convidar, Ocultar painel, Mais) e os botões da tela aparecem quando o mouse mexe em cima das telas
-  e somem, junto com o cursor, quando o mouse sai delas ou fica 1 minuto parado (como no Discord). Com o Volume, o
+  e somem, junto com o cursor, quando o mouse sai delas ou fica 3 segundos parado (como no Discord). Com o Volume, o
   Mais ou o menu do botão direito aberto, ou com o Tab num botão, ficam à vista.
 - **Tela que você assiste:** no canto de cima, **Janela flutuante**, **Tela cheia** e o **X** (fecha a tela). Clicar
   com o botão direito na tela abre um menu com o volume só dessa transmissão (clicar no alto-falante silencia ou

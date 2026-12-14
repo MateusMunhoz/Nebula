@@ -776,7 +776,7 @@ async function receberMiniatura(from, data) {
 // Assistindo, como no Discord: a barra da chamada, o topo da sala e os botões da tela aparecem quando o mouse mexe
 // em cima das telas e somem (junto com o cursor) quando o mouse sai delas ou fica parado CONTROLES_OCIOSO_MS. Com um
 // menu aberto (Volume, Mais, botão direito) ou o foco do teclado num botão, ficam à vista.
-const CONTROLES_OCIOSO_MS = 60000;
+const CONTROLES_OCIOSO_MS = 3000; // como no Discord
 const controles = { timer: 0, dentro: false };
 function assistindoTela() { return state.in.size > 0 && !state.minimizado && !$('room').hidden; }
 function controlesPresos() {

@@ -14,7 +14,7 @@ const workspaceViews = (() => {
 const painelSala = (() => {
   let s; try { s = JSON.parse(load('painelSala.v1', '{}')); } catch {}
   return { aba: ['voz', 'chat', 'pessoas'].includes(s?.aba) ? s.aba : workspaceViews.voice || !workspaceViews.chat ? 'voz' : 'chat',
-    juntos: false, // redesenho simples (Opção A): Pessoas e Chat, uma aba de cada vez; o lado a lado saiu
+    juntos: s?.juntos === true, // com Pessoas aberta, clicar em Chat abre os dois: a voz em cima, o chat embaixo
     recolhido: s?.recolhido === true };
 })();
 function aplicarPainelSala() {
@@ -268,8 +268,9 @@ function renderSeuSinal() {
 // com as duas abertas, fecha a clicada e fica a outra. Clicar na única aberta não muda nada.
 function clicarAbaSala(aba) {
   const outra = aba === 'voz' ? 'chat' : 'voz';
-  void outra; // redesenho simples (Opção A): uma aba de cada vez, sem o lado a lado
-  setPainelSala({ aba, juntos: false, recolhido: false });
+  if (painelSala.recolhido || painelSala.aba === 'pessoas') setPainelSala({ aba, juntos: false, recolhido: false });
+  else if (painelSala.juntos) setPainelSala({ aba: outra, juntos: false });
+  else if (painelSala.aba !== aba) setPainelSala({ aba, juntos: true });
 }
 function setupSeuSinal() {
   setIcon($('paneExpand'), 'panelOpen', 'Abrir o painel da sala');
@@ -812,11 +813,11 @@ function setupPaneSplit(host) {
     e.preventDefault();
     bar.setPointerCapture(e.pointerId);
     bar.classList.add('dragging');
-    // A voz fica com a altura do mouse até o pé dela (não até o pé da coluna): a linha acompanha o mouse desde o clique
-    const fundo = $('voicePane').getBoundingClientRect().bottom;
+    // A voz fica em cima (styles.css: order): a altura dela vai do topo dela até o mouse, e a linha acompanha o mouse
+    const topo = $('voicePane').getBoundingClientRect().top;
     const move = (ev) => {
       if (!(ev.buttons & 1)) return up(); // soltou fora da janela: não fica arrastando sozinho
-      apply((fundo - ev.clientY) / host.clientHeight);
+      apply((ev.clientY - topo) / host.clientHeight);
     };
     const up = () => {
       if (!bar.classList.contains('dragging')) return;
@@ -831,7 +832,7 @@ function setupPaneSplit(host) {
     bar.addEventListener('lostpointercapture', up, { once: true });
   });
   bar.addEventListener('keydown', (e) => {
-    const step = e.key === 'ArrowUp' ? 0.05 : e.key === 'ArrowDown' ? -0.05 : 0;
+    const step = e.key === 'ArrowDown' ? 0.05 : e.key === 'ArrowUp' ? -0.05 : 0; // a linha vai para onde a seta aponta
     if (!step) return;
     e.preventDefault();
     save('voiceSplit', String(apply(current() + step)));

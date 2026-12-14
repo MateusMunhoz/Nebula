@@ -274,6 +274,7 @@ async function joinInternetRoom() {
 // cloud: modo Internet ({ url, code }); a lista de STUN/TURN vem do servidor, só para esta sala
 function enterRoom(welcome, owner, host, port, cloud = null) {
   state.cloud = cloud;
+  if (voiceMapOn()) setVoiceView('lista'); // toda sala começa na Lista (o Mapa é um clique ao lado)
   if (cloud) cloud.passeOn = (welcome.features || []).includes('passe'); // servidor antigo: os amigos entram com a senha
   if (cloud && welcome.chamada === true) cloud.chamada = true; // ligação: não anuncia a sala aos amigos (salas-amigos.js)
   receberPasseSala(welcome, welcome.features || []); // o passe da sala inteira (salas-amigos.js)
