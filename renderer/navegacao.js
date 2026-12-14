@@ -764,11 +764,10 @@ function voiceLiveCards(ids) {
     rot.append(nome);
     const jogo = atvDe(id)?.jogo;
     if (jogo) { const j = document.createElement('span'); j.textContent = jogo; rot.append(j); }
-    // A ação à vista, com o nome (antes, só um ícone que aparecia com o mouse)
+    // A ação à vista, só o ícone (o nome vai na dica); antes, só aparecia com o mouse
     const play = document.createElement('span');
     play.className = 'voz-tela-play' + (watching && !paused ? ' parar' : '');
     play.innerHTML = watching && !paused ? ICON.monitorStop : ICON.play;
-    play.append(eu ? (watching ? 'Esconder' : 'Ver minha tela') : paused ? 'Voltar' : watching ? 'Parar' : 'Assistir');
     b.append(selo, rot, play);
     const fechada = !eu && !watching && !canWatch(id);
     const acao = eu ? (watching ? 'Tirar a sua tela da sala' : 'Ver a sua própria transmissão')

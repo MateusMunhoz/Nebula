@@ -63,10 +63,10 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   canais). Com as duas abertas, clicar numa fecha essa e fica a outra. Toda sala começa na **Lista** (o **Mapa** é o
   ícone ao lado).
   - **Pessoas:** a sala inteira. Em cima, **Transmitindo · N**: um cartão para cada tela ao vivo (a sua também, como
-    **Você ao vivo**), com a miniatura e a ação escrita (**Assistir**, **Parar**, **Voltar** ou **Ver minha tela**).
+    **Você ao vivo**), com a miniatura e o botão de assistir (só o ícone; o nome da ação aparece com o mouse em cima).
     Depois os canais de voz e quem está em cada um, com **Pôr música** e as subsalas, e em **Fora da voz** todo mundo
-    que está na sala sem entrar na voz. Quem transmite tem **● Ao vivo** embaixo do nome e o botão **Assistir** (ou
-    **Ver**, na sua linha) com o nome. **Lista** e **Mapa** são os dois ícones à direita das abas.
+    que está na sala sem entrar na voz. Quem transmite tem **● Ao vivo** embaixo do nome e o botão de assistir (o
+    ícone da tela; na sua linha, ver a sua tela). **Lista** e **Mapa** são os dois ícones à direita das abas.
   - **Com o chat junto,** as pessoas ficam com mais espaço (62% da coluna, o chat com o resto; a divisória muda) e o
     céu de enfeite da Lista sai, para sobrar lugar.
   - **Ao vivo · Ver minha tela:** a pílula no pé do painel, enquanto você transmite. Clicar põe a sua própria tela no
@@ -135,6 +135,12 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   barra, o topo (Convidar, Ocultar painel, Mais) e os botões da tela aparecem quando o mouse mexe em cima das telas
   e somem, junto com o cursor, quando o mouse sai delas ou fica 3 segundos parado (como no Discord). Com o Volume, o
   Mais ou o menu do botão direito aberto, ou com o Tab num botão, ficam à vista.
+- **Cartão da pessoa:** clicar na foto ou no nome de alguém (ou clicar com o botão direito na pessoa, na lista ou no
+  palco) abre o cartão com o volume dela, **Silenciar** e **Ensurdecer para a sala** e **Mandar mensagem**, ao lado do
+  clique, sem sair da janela. O botão da pessoa, no canto do cartão, abre o **perfil em miniatura**: um cartão que
+  flutua ao lado (como no Discord), com o fundo, a frase, o que está fazendo, os jogos e músicas recentes e o volume,
+  e o **X** no canto. Fecha com o X, Esc ou um clique fora. Ele não ocupa mais uma coluna nem empurra as telas.
+- **Modo gamer:** a barra da chamada e o topo das telas ficam só com os ícones (o nome aparece com o mouse em cima).
 - **Tela que você assiste:** no canto de cima, **Janela flutuante**, **Tela cheia** e o **X** (fecha a tela). Clicar
   com o botão direito na tela abre um menu com o volume só dessa transmissão (clicar no alto-falante silencia ou
   volta o som), **Silenciar a transmissão**, **Tela cheia**, **Janela flutuante** e **Sair da transmissão**.

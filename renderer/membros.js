@@ -155,7 +155,6 @@ function memberRow(id, name, sharing) {
     const btn = document.createElement('button');
     btn.className = watching ? 'watch-btn on' : 'watch-btn';
     setIcon(btn, watching ? 'monitorStop' : 'monitorPlay', watching ? 'Tirar a sua tela da sala' : 'Ver a sua própria transmissão, como um quadro na sala');
-    btn.append(watching ? 'Esconder' : 'Ver'); // com o nome: só o ícone não dizia o que fazia
     btn.onclick = toggleSelfView;
     li.append(btn);
   }
@@ -165,7 +164,6 @@ function memberRow(id, name, sharing) {
     const btn = document.createElement('button');
     btn.className = watching ? 'watch-btn on' : 'watch-btn';
     setIcon(btn, watching ? 'monitorStop' : 'monitorPlay', watching ? `Parar de assistir ${name}` : `Assistir ${name}`);
-    btn.append(watching ? 'Parar' : 'Assistir'); // como no Discord: um botão à vista na linha de quem está ao vivo
     btn.onclick = () => (watching ? stopWatching(id) : watch(id));
     if (!watching && !canWatch(id)) { btn.disabled = true; btn.title = closedShareText(id); btn.setAttribute('aria-label', closedShareText(id)); }
     li.append(btn);

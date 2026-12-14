@@ -1085,7 +1085,7 @@ function guardarSkyFocus(de) {
   $('voicePane').append(box);
 }
 function openSkyProfile(id, at, from = null) {
-  if (mostrarNoPerfilFixo(id)) return closeSkyPop(); // com a coluna do perfil (perfil-fixo.js), o perfil abre nela
+  if (mostrarNoPerfilFixo(id, at)) return closeSkyPop(); // na sala, o perfil abre na miniatura que flutua (perfil-fixo.js)
   closeSkyPop();
   skyProfileBack = null;
   skyFocusFrom = from;
@@ -1349,7 +1349,7 @@ function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, cha
   const banner = el('div', 'sky-page-banner');
   const back = el('button', 'btn small icon ghost sky-page-back');
   back.type = 'button';
-  if (fixo) { setIcon(back, 'chevron', 'Recolher o perfil'); back.onclick = () => setPerfilFixoAberto(false); }
+  if (fixo) { setIcon(back, 'close', 'Fechar o perfil'); back.onclick = () => fecharPerfilFixo(); }
   else { setIcon(back, 'close', 'Fechar o perfil e voltar para a lista'); back.onclick = leaveSkyProfile; }
   const av = avatar(me ? getName() : name, pid);
   av.dataset.person = id;

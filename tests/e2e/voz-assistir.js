@@ -24,7 +24,7 @@ run('Assistir pelo painel Voz', 90000, async () => {
   await B.eval(`setPainelSala({ aba: 'voz', juntos: false, recolhido: false })`);
   await B.waitFor(`!!${ROW(anaId)}`, 5000);
   check('Ana transmite fora da voz: aparece em "Fora da voz"', await B.eval(`$('voicePaneMembers').querySelector('.members-sub')?.textContent === 'Fora da voz'`));
-  check('O cartão "Transmitindo" da Ana em cima, com o Assistir escrito, e a linha dela também tem o Assistir com o nome', await B.eval(`!!$('voicePaneMembers').querySelector('.voz-tela[data-person="${anaId}"] .voz-tela-play')?.textContent.includes('Assistir') && ${BTN(anaId)}?.getAttribute('aria-label') === 'Assistir Ana' && ${BTN(anaId)}.textContent.includes('Assistir')`));
+  check('O cartão "Transmitindo" da Ana em cima, com o Assistir (ícone), e a linha dela também tem o Assistir', await B.eval(`$('voicePaneMembers').querySelector('.voz-tela[data-person="${anaId}"]')?.title === 'Assistir Ana' && !!$('voicePaneMembers').querySelector('.voz-tela[data-person="${anaId}"] .voz-tela-play svg') && ${BTN(anaId)}?.getAttribute('aria-label') === 'Assistir Ana'`));
   check('Fora da voz, a Ana não aparece na grade do palco (ela é da chamada de quem está na voz)', await B.eval(`!${CARD(anaId)}`));
   await B.eval(`${BTN(anaId)}.click()`);
   await B.waitFor(`state.in.size === 1 && [...state.in.values()][0].tile.video.videoWidth > 0`, 20000);

@@ -44,6 +44,7 @@ qualidade da transmissão.
 - **Barra:** **Sair da voz** com o nome; o último botão assistindo é **Fechar tela**.
 - **Volume, ordem fixa:** vozes → Som da tela (cada transmissão) → Pessoas → microfone; o alto-falante de cada linha
   silencia e volta ao volume de antes.
+- **Perfil em miniatura:** a coluna do perfil (`#perfilFixo`) virou um cartão que flutua ao lado de onde abriu (`posicionarPerfilFixo`), com X, Esc e clique fora; começa sempre fechada. O cartão da pessoa abre no ponto do clique quando o alvo é grande, e o botão direito numa pessoa da chamada abre o cartão. Linhas e cartões ao vivo: só ícones. Modo gamer: barra e topo só com ícones.
 - **Pessoas sem o "Ver todos":** a aba mostra a sala inteira (Fora da voz com todos), cartões ao vivo com a ação escrita (o seu também), "● Ao vivo" e Assistir/Ver com o nome nas linhas; com o chat junto, a voz fica com 62% e o céu de enfeite da Lista sai.
 - **Painel (Opção A):** abas **Pessoas · N** (`navVoice`) e **Chat**; com uma aberta, clicar na outra abre as duas, a voz sempre em cima e o chat embaixo (CSS `order` no `#workspacePanes`; a divisória mede a voz do topo dela até o mouse); toda sala começa na Lista (`enterRoom`); a lista
   completa abre por **Ver todos na sala** (`voiceTodos`), o `peopleBtn` e o Recolher ficam escondidos, o cartão Você
