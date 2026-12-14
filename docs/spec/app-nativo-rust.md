@@ -497,7 +497,11 @@ Como `renderer/ceu-voz.js` (`Orbita` em `nebula-iced/src/tema.rs`, um canvas).
   canal é o Entrar, com quantos estão e quantos ao vivo; a música com Ouvir, ou Pôr uma no seu canal; quem está nele, com o microfone
   desligado, AO VIVO e o olho de Assistir, ou Host. Clicar na pessoa abre o cartão dela; o X apaga a subsala. Na Lista, clicar no sol
   continua levando para o canal.
-- **Falta:** zoom e arraste do mapa, arrastar planeta até outro sol, Mapa grande e Fixar, e a abertura (logo animada).
+- **Arrastar planeta,** como `skyPointerDown`: apertar num planeta e soltar sem mexer abre a pessoa; mexendo mais de 5 px, o planeta
+  segue o mouse, o sol debaixo dele acende, e soltar nele muda a pessoa (ou você) de canal pelo mesmo caminho do arraste da Lista.
+- **Zoom e andar,** como a câmera do mapa: a roda do mouse aproxima até 4 vezes, em volta do ponto debaixo dele; com zoom, arrastar
+  o fundo anda pelo mapa sem sair da área. Afastar tudo volta ao tamanho normal. Falta o + e o − e o "ver tudo".
+- **Falta:** Mapa grande e Fixar, e a abertura (logo animada).
 
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores

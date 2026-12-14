@@ -561,6 +561,43 @@ pub struct Orbita {
     pub t: f32,
     /// O que está acontecendo agora no mapa: o evento, quanto já andou (0 a 1) e o relógio do céu quando aconteceu
     pub eventos: Vec<(EventoDoCeu, f32, f32)>,
+    /// Arrastando alguém até outro canal: o canal debaixo do mouse, que acende
+    pub alvo: Option<String>,
+}
+
+/// O que o céu guarda entre um quadro e outro: a câmera do mapa (zoom e deslocamento) e o que o mouse está segurando
+#[derive(Debug, Default)]
+pub struct EstadoDoCeu {
+    zoom: f32,
+    desloca: iced::Vector,
+    segurando: Option<Segurando>,
+    sobre: Option<String>,
+}
+
+#[derive(Debug)]
+enum Segurando {
+    /// Um planeta: sem mexer é um clique (abre a pessoa); mexendo mais de 5 px, arrasta até outro sol
+    Planeta { id: String, canal: String, inicio: Point, arrastou: bool },
+    /// O fundo do mapa: anda com ele
+    Fundo { ultimo: Point },
+}
+
+impl EstadoDoCeu {
+    fn zoom(&self) -> f32 {
+        if self.zoom <= 0.0 { 1.0 } else { self.zoom }
+    }
+
+    /// Da tela para o desenho, desfazendo o zoom e o deslocamento
+    fn no_desenho(&self, p: Point) -> Point {
+        Point::new((p.x - self.desloca.x) / self.zoom(), (p.y - self.desloca.y) / self.zoom())
+    }
+
+    /// O desenho não sai da área: com zoom, dá para andar só até as bordas
+    fn prender(&mut self, area: iced::Size) {
+        let z = self.zoom();
+        self.desloca.x = self.desloca.x.clamp(area.width * (1.0 - z), 0.0);
+        self.desloca.y = self.desloca.y.clamp(area.height * (1.0 - z), 0.0);
+    }
 }
 
 /// Os canais e quem estava em cada um, na ordem do desenho: para achar onde alguém estava antes de sair ou mudar
@@ -743,42 +780,127 @@ impl Orbita {
 }
 
 impl canvas::Program<Mensagem> for Orbita {
-    type State = ();
+    type State = EstadoDoCeu;
 
-    fn update(&self, _: &mut (), evento: &canvas::Event, bounds: Rectangle, cursor: mouse::Cursor) -> Option<canvas::Action<Mensagem>> {
+    fn update(&self, estado: &mut EstadoDoCeu, evento: &canvas::Event, bounds: Rectangle, cursor: mouse::Cursor) -> Option<canvas::Action<Mensagem>> {
+        if !self.nomes {
+            // Na Lista não há câmera nem arraste
+            *estado = EstadoDoCeu::default();
+        }
         match evento {
-            // O mouse andando: redesenha para o planeta e o sol embaixo dele crescerem
-            canvas::Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) => Some(canvas::Action::request_redraw()),
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let no_desenho = cursor.position_in(bounds).map(|p| estado.no_desenho(p));
+                match &mut estado.segurando {
+                    Some(Segurando::Fundo { ultimo }) => {
+                        let agora = cursor.position()?;
+                        estado.desloca = estado.desloca + (agora - *ultimo);
+                        *ultimo = agora;
+                        estado.prender(bounds.size());
+                        Some(canvas::Action::request_redraw())
+                    }
+                    Some(Segurando::Planeta { id, canal, inicio, arrastou }) => {
+                        let agora = cursor.position()?;
+                        if !*arrastou && agora.distance(*inicio) > 5.0 {
+                            *arrastou = true;
+                            return Some(canvas::Action::publish(Mensagem::SegurouPessoa(id.clone(), canal.clone())));
+                        }
+                        // O sol debaixo do mouse vira o alvo (soltar fora de qualquer sol não muda nada)
+                        let lugares = self.lugares(bounds);
+                        let sob = no_desenho.and_then(|p| self.sistema_em(&lugares, p)).map(|n| self.sistemas[n].canal.clone());
+                        if *arrastou && sob != estado.sobre {
+                            let antes = std::mem::replace(&mut estado.sobre, sob.clone());
+                            return Some(canvas::Action::publish(match (sob, antes) {
+                                (Some(c), _) => Mensagem::SobreCanal(c),
+                                (None, Some(c)) => Mensagem::SaiuDoCanal(c),
+                                (None, None) => return Some(canvas::Action::request_redraw()),
+                            }));
+                        }
+                        Some(canvas::Action::request_redraw())
+                    }
+                    // O mouse andando: redesenha para o planeta e o sol embaixo dele crescerem
+                    None => Some(canvas::Action::request_redraw()),
+                }
+            }
+            canvas::Event::Mouse(mouse::Event::CursorLeft) => Some(canvas::Action::request_redraw()),
+            canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                estado.sobre = None;
+                match estado.segurando.take()? {
+                    // Sem mexer, foi um clique: abre a pessoa. Arrastando, quem solta é o app (o sol debaixo do mouse)
+                    Segurando::Planeta { id, arrastou: false, .. } => Some(canvas::Action::publish(Mensagem::AbrirVolume(id))),
+                    _ => Some(canvas::Action::request_redraw()),
+                }
+            }
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
-                let ponto = cursor.position_in(bounds)?;
+                let ponto = estado.no_desenho(cursor.position_in(bounds)?);
                 let lugares = self.lugares(bounds);
-                // Clicar num planeta abre a pessoa; num sol (ou em volta dele), vai para o canal
+                // Num planeta: espera para ver se é clique ou arraste
                 if let Some((n, j)) = self.planeta_em(&lugares, ponto) {
-                    return Some(canvas::Action::publish(Mensagem::AbrirVolume(self.sistemas[n].planetas[j].id.clone())).and_capture());
+                    let (id, canal) = (self.sistemas[n].planetas[j].id.clone(), self.sistemas[n].canal.clone());
+                    estado.segurando = Some(Segurando::Planeta { id, canal, inicio: cursor.position()?, arrastou: false });
+                    return Some(canvas::Action::capture());
                 }
-                let sistema = self.sistemas.get(self.sistema_em(&lugares, ponto)?)?;
-                if self.nomes {
-                    return Some(canvas::Action::publish(Mensagem::AbrirSol(sistema.canal.clone())).and_capture());
+                // Num sol (ou em volta dele): no mapa, o balão do canal; na Lista, vai para o canal
+                if let Some(sistema) = self.sistema_em(&lugares, ponto).and_then(|n| self.sistemas.get(n)) {
+                    if self.nomes {
+                        return Some(canvas::Action::publish(Mensagem::AbrirSol(sistema.canal.clone())).and_capture());
+                    }
+                    return (!sistema.aqui).then(|| canvas::Action::publish(Mensagem::IrParaCanal(sistema.canal.clone())).and_capture());
                 }
-                (!sistema.aqui).then(|| canvas::Action::publish(Mensagem::IrParaCanal(sistema.canal.clone())).and_capture())
+                // No fundo do mapa, com zoom: anda com ele
+                if self.nomes && estado.zoom() > 1.0 {
+                    estado.segurando = Some(Segurando::Fundo { ultimo: cursor.position()? });
+                    return Some(canvas::Action::capture());
+                }
+                None
+            }
+            // A roda do mouse aproxima e afasta, em volta do ponto debaixo dele (do tamanho normal até 4 vezes)
+            canvas::Event::Mouse(mouse::Event::WheelScrolled { delta }) if self.nomes => {
+                let tela = cursor.position_in(bounds)?;
+                let linhas = match delta {
+                    mouse::ScrollDelta::Lines { y, .. } => *y,
+                    mouse::ScrollDelta::Pixels { y, .. } => *y / 40.0,
+                };
+                let antes = estado.zoom();
+                let depois = (antes * 1.15f32.powf(linhas)).clamp(1.0, 4.0);
+                if (depois - antes).abs() < f32::EPSILON {
+                    return None;
+                }
+                let base = estado.no_desenho(tela);
+                estado.zoom = depois;
+                estado.desloca = iced::Vector::new(tela.x - base.x * depois, tela.y - base.y * depois);
+                estado.prender(bounds.size());
+                Some(canvas::Action::request_redraw().and_capture())
             }
             _ => None,
         }
     }
 
-    fn mouse_interaction(&self, _: &(), bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
-        let Some(ponto) = cursor.position_in(bounds) else { return mouse::Interaction::default() };
+    fn mouse_interaction(&self, estado: &EstadoDoCeu, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        match estado.segurando {
+            Some(Segurando::Fundo { .. }) | Some(Segurando::Planeta { arrastou: true, .. }) => return mouse::Interaction::Grabbing,
+            _ => {}
+        }
+        let Some(ponto) = cursor.position_in(bounds).map(|p| estado.no_desenho(p)) else { return mouse::Interaction::default() };
         let lugares = self.lugares(bounds);
         let sobre_sol = self.sistema_em(&lugares, ponto).is_some_and(|n| self.nomes || !self.sistemas[n].aqui);
-        if self.planeta_em(&lugares, ponto).is_some() || sobre_sol { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
+        if self.planeta_em(&lugares, ponto).is_some() || sobre_sol {
+            mouse::Interaction::Pointer
+        } else if self.nomes && estado.zoom() > 1.0 {
+            mouse::Interaction::Grab
+        } else {
+            mouse::Interaction::default()
+        }
     }
 
-    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, cursor: mouse::Cursor) -> Vec<canvas::Geometry> {
+    fn draw(&self, estado: &EstadoDoCeu, renderer: &Renderer, _: &Theme, bounds: Rectangle, cursor: mouse::Cursor) -> Vec<canvas::Geometry> {
         use std::f32::consts::TAU;
         let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        // A câmera do mapa: tudo é desenhado aproximado e deslocado
+        quadro.translate(estado.desloca);
+        quadro.scale(estado.zoom());
         let traco = |c: Color, w: f32| canvas::Stroke::default().with_color(c).with_width(w);
         let lugares = self.lugares(bounds);
-        let ponto = cursor.position_in(bounds);
+        let ponto = cursor.position_in(bounds).map(|p| estado.no_desenho(p));
         let planeta_sob = ponto.and_then(|p| self.planeta_em(&lugares, p));
         let sol_sob = ponto.and_then(|p| self.sistema_em(&lugares, p)).filter(|_| planeta_sob.is_none());
         // Os eventos mexem em planetas e sóis: quanto aparece, deslocado quanto, e o tamanho do sol que nasce
@@ -815,7 +937,7 @@ impl canvas::Program<Mensagem> for Orbita {
         self.desenhar_pontes(&mut quadro, &lugares);
         for (n, (sistema, l)) in self.sistemas.iter().zip(&lugares).enumerate() {
             let k = l.k;
-            let quente = sol_sob == Some(n);
+            let quente = sol_sob == Some(n) || self.alvo.as_deref() == Some(sistema.canal.as_str());
             // As órbitas com gente
             let mut raios: Vec<f32> = l.planetas.iter().map(|(_, r, _)| *r).collect();
             raios.sort_by(f32::total_cmp);
@@ -929,6 +1051,12 @@ impl canvas::Program<Mensagem> for Orbita {
         }
         if self.nomes {
             self.desenhar_eventos(&mut quadro, &lugares, bounds);
+        }
+        if let (Some(Segurando::Planeta { id, arrastou: true, .. }), Some(p)) = (&estado.segurando, ponto) {
+            let cor = self.sistemas.iter().flat_map(|s| &s.planetas).find(|pl| pl.id == *id).map_or(ACCENT(), |pl| pl.cor);
+            let k = lugares.first().map_or(1.0, |l| l.k);
+            quadro.fill(&canvas::Path::circle(p, 4.5 * k), Color { a: 0.3, ..cor });
+            quadro.fill(&canvas::Path::circle(p, 2.2 * k), cor);
         }
         vec![quadro.into_geometry()]
     }
@@ -1173,7 +1301,7 @@ mod testes_do_ceu {
 
     fn orbita(t: f32, n: usize) -> Orbita {
         let planetas = (0..n).map(|i| Planeta { id: i.to_string(), nome: format!("P{i}"), cor: Color::WHITE, eu: i == 0, falando: false, transmitindo: false }).collect();
-        Orbita { sistemas: vec![Sistema { canal: String::new(), nome: "Voz geral".into(), planetas, aqui: true, musica: false }], nomes: true, t, eventos: Vec::new() }
+        Orbita { sistemas: vec![Sistema { canal: String::new(), nome: "Voz geral".into(), planetas, aqui: true, musica: false }], nomes: true, t, eventos: Vec::new(), alvo: None }
     }
 
     #[test]
@@ -1189,6 +1317,58 @@ mod testes_do_ceu {
         assert!(onde_estava(&antes, Some("9"), None, true, 3.0, area).is_none());
         assert_eq!((chega(0.0), chega(1.0)), (0.0, 1.0));
         assert!(chega(0.3) > 0.6, "começa rápido");
+    }
+
+    /// Manda um evento do mouse ao céu e devolve a mensagem que ele publicou
+    fn mouse(o: &Orbita, estado: &mut EstadoDoCeu, area: Rectangle, onde: Point, evento: mouse::Event) -> Option<Mensagem> {
+        use canvas::Program;
+        let cursor = mouse::Cursor::Available(Point::new(area.x + onde.x, area.y + onde.y));
+        o.update(estado, &canvas::Event::Mouse(evento), area, cursor).and_then(|a| a.into_inner().0)
+    }
+
+    #[test]
+    fn clicar_no_planeta_abre_e_arrastar_leva_a_outro_sol() {
+        let area = Rectangle { x: 0.0, y: 0.0, width: 440.0, height: 230.0 };
+        let mut o = orbita(0.0, 2);
+        o.sistemas.push(Sistema { canal: "1".into(), nome: "Subsala_1".into(), planetas: Vec::new(), aqui: false, musica: false });
+        let lugares = o.lugares(area);
+        let (planeta, outro_sol) = (lugares[0].planetas[1].0, lugares[1].centro);
+        let aperta = mouse::Event::ButtonPressed(mouse::Button::Left);
+        let solta = mouse::Event::ButtonReleased(mouse::Button::Left);
+        let anda = |p: Point| mouse::Event::CursorMoved { position: p };
+        // Sem mexer: um clique, que abre a pessoa ao soltar
+        let mut e = EstadoDoCeu::default();
+        assert!(mouse(&o, &mut e, area, planeta, aperta).is_none());
+        assert!(matches!(mouse(&o, &mut e, area, planeta, solta), Some(Mensagem::AbrirVolume(id)) if id == "1"));
+        // Mexendo: segura a pessoa, o outro sol vira o alvo e soltar fica com o app
+        let mut e = EstadoDoCeu::default();
+        mouse(&o, &mut e, area, planeta, aperta);
+        let meio = Point::new(planeta.x + 20.0, planeta.y);
+        assert!(matches!(mouse(&o, &mut e, area, meio, anda(meio)), Some(Mensagem::SegurouPessoa(id, c)) if id == "1" && c.is_empty()));
+        assert!(matches!(mouse(&o, &mut e, area, outro_sol, anda(outro_sol)), Some(Mensagem::SobreCanal(c)) if c == "1"));
+        assert!(mouse(&o, &mut e, area, outro_sol, solta).is_none(), "arrastando, soltar não abre a pessoa");
+    }
+
+    #[test]
+    fn a_roda_aproxima_em_volta_do_mouse_e_o_mapa_anda_sem_sair_da_area() {
+        let area = Rectangle { x: 0.0, y: 0.0, width: 440.0, height: 230.0 };
+        let o = orbita(0.0, 3);
+        let mut e = EstadoDoCeu::default();
+        let ali = Point::new(300.0, 150.0);
+        mouse(&o, &mut e, area, ali, mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: 3.0 } });
+        assert!(e.zoom() > 1.4);
+        // O ponto debaixo do mouse continua debaixo do mouse
+        let base = e.no_desenho(ali);
+        assert!((base.x * e.zoom() + e.desloca.x - ali.x).abs() < 0.01 && (base.y * e.zoom() + e.desloca.y - ali.y).abs() < 0.01);
+        // Andar com o fundo para muito longe para na borda
+        let vazio = Point::new(5.0, 5.0);
+        mouse(&o, &mut e, area, vazio, mouse::Event::ButtonPressed(mouse::Button::Left));
+        let longe = Point::new(2000.0, 2000.0);
+        mouse(&o, &mut e, area, longe, mouse::Event::CursorMoved { position: longe });
+        assert_eq!((e.desloca.x, e.desloca.y), (0.0, 0.0));
+        // Afastar tudo volta ao tamanho normal, sem deslocamento
+        mouse(&o, &mut e, area, ali, mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: -30.0 } });
+        assert_eq!((e.zoom(), e.desloca.x, e.desloca.y), (1.0, 0.0, 0.0));
     }
 
     #[test]

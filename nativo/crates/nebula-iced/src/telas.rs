@@ -1102,7 +1102,7 @@ impl App {
                 nome,
             })
             .collect();
-        let orbita = container(crate::onde::ao_apertar(canvas(Orbita { sistemas, nomes: self.ver_mapa, t: self.tempo_do_ceu(), eventos: if self.ver_mapa { self.eventos_do_ceu() } else { Vec::new() } }).width(Length::Fill).height(altura), Mensagem::Apertou)).clip(true).style(caixa(Color::TRANSPARENT, LINE(), 6.0));
+        let orbita = container(crate::onde::ao_apertar(canvas(Orbita { sistemas, nomes: self.ver_mapa, t: self.tempo_do_ceu(), eventos: if self.ver_mapa { self.eventos_do_ceu() } else { Vec::new() }, alvo: self.arrasto_voz.as_ref().and(self.sobre_canal.clone()) }).width(Length::Fill).height(altura), Mensagem::Apertou)).clip(true).style(caixa(Color::TRANSPARENT, LINE(), 6.0));
         let mut coluna = column![].spacing(10).padding(Padding { top: 14.0, left: 14.0, right: 14.0, bottom: 14.0 });
         coluna = coluna.push(orbita);
         let telas: Vec<&Pessoa> = self.pessoas.iter().filter(|p| p.transmitindo && !p.eu).collect();
