@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+pub mod avisos;
 mod porta;
 mod som;
 mod teclas;
@@ -70,6 +71,8 @@ pub enum EventoMidia {
     ErroDeVoz(String),
     /// Eu falando, com a porta do microfone aberta
     EuFalando(bool),
+    /// Falando com o microfone desligado: o app avisa
+    FalandoNoMudo(bool),
     /// O microfone, em dB, enquanto os ajustes estão abertos
     Medidor { db: f64, limite: f64, ruido: f64, aberto: bool },
     /// Ctrl+Shift+M, de qualquer lugar
@@ -105,6 +108,7 @@ pub(crate) enum Pedido {
 /// Soltar a `Midia` encerra tudo
 pub struct Midia {
     pedidos: mpsc::UnboundedSender<Pedido>,
+    avisos: Arc<avisos::Avisos>,
     ajustes: Arc<Ajustes>,
     som: Arc<Som>,
 }
@@ -137,11 +141,13 @@ impl Midia {
         let avisar: Avisar = Arc::new(ao_evento);
         let som = Arc::new(Som::new(avisar.clone()));
         let s = som.clone();
+        let avisos: Arc<avisos::Avisos> = Arc::default();
+        let a = avisos.clone();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("o runtime sempre inicia");
-            rt.block_on(rodar(recebidos, interno, avisar, da_thread, s));
+            rt.block_on(rodar(recebidos, interno, avisar, da_thread, s, a));
         });
-        Midia { pedidos, ajustes, som }
+        Midia { pedidos, avisos, ajustes, som }
     }
 
     /// O tamanho em pixels da área do vídeo de uma pessoa. Mandar quadros maiores que isso para a janela só gasta CPU
@@ -180,6 +186,11 @@ impl Midia {
     /// Pede por onde a voz está passando. A resposta vem em `EventoMidia::RedeDaVoz`
     pub fn medir_rede(&self) {
         let _ = self.pedidos.send(Pedido::MedirRede);
+    }
+
+    /// Os sons de aviso, para a janela tocar os dela e mudar os ajustes
+    pub fn avisos(&self) -> Arc<avisos::Avisos> {
+        self.avisos.clone()
     }
 
     /// As próximas conexões de voz só passam pelo TURN: é como a aba Testes prova esse caminho
@@ -264,13 +275,13 @@ impl Link {
 
 pub(crate) type Avisar = Arc<dyn Fn(EventoMidia) + Send + Sync>;
 
-async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::UnboundedSender<Pedido>, avisar: Avisar, ajustes: Arc<Ajustes>, som: Arc<Som>) {
+async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::UnboundedSender<Pedido>, avisar: Avisar, ajustes: Arc<Ajustes>, som: Arc<Som>, avisos: Arc<avisos::Avisos>) {
     let fabrica = PeerConnectionFactory::default();
     // Destruir a última conexão desliga o áudio do libwebrtc, e ele não volta nas seguintes: a faixa chega, mas nenhum quadro.
     // Uma conexão vazia, viva até o fim, evita isso. Sem ela, quem sai da call e volta deixa de ouvir (tests/subsalas_real.rs)
     let _sempre_viva = fabrica.create_peer_connection(RtcConfiguration::default());
     let mut links: HashMap<String, Link> = HashMap::new();
-    let mut voz = Voz::new(fabrica.clone(), avisar.clone(), interno.clone(), som.clone());
+    let mut voz = Voz::new(fabrica.clone(), avisar.clone(), interno.clone(), som.clone(), avisos);
     let mut tela = Tela::new(fabrica.clone(), avisar.clone(), interno);
     while let Some(pedido) = pedidos.recv().await {
         match pedido {

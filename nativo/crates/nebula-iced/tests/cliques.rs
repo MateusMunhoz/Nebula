@@ -7,7 +7,7 @@ use iced_test::simulator::click;
 use nebula_conta::mensagens::{MensagemDireta, texto_de_chamada, texto_de_convite};
 use nebula_conta::{Amigo, EstadoDaConta, EventoConta, Usuario};
 use nebula_core::{Evento, Musica};
-use nebula_iced::app::{App, Etapa, Fonte, Mensagem, ModoDoYoutube, Opcoes, Tela, Video, link_seguro};
+use nebula_iced::app::{Aba, App, Etapa, Fonte, Mensagem, ModoDoYoutube, Opcoes, Tela, Video, link_seguro};
 use nebula_iced::exemplo::sala_cheia;
 use nebula_iced::testes::{EventoTeste, Situacao, Teste, relatorio};
 use nebula_media::{FonteTela, Ruido};
@@ -50,7 +50,7 @@ fn o_primeiro_clique_vale() {
     assert!(app.aviso.is_some(), "Criar sala sem nome tinha que avisar");
     assert_eq!(app.tela, Tela::Inicio);
 
-    let m = clicar(&app, "Entrar numa sala");
+    let m = clicar(&app, "Entrar com código");
     assert!(matches!(m[..], [Mensagem::IrEntrar]), "{m:?}");
     aplicar(&mut app, m);
     assert_eq!(app.tela, Tela::Entrar);
@@ -66,9 +66,9 @@ fn o_primeiro_clique_vale() {
     // Sala, fora da voz
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     assert_eq!(app.tela, Tela::Sala);
-    let m = clicar(&app, "Entrar");
+    let m = clicar(&app, "Entrar na voz");
     assert!(matches!(m[..], [Mensagem::AlternarVoz]), "{m:?}");
-    let m = clicar(&app, "Transmitir tela");
+    let m = clicar(&app, "Transmitir minha tela");
     assert!(matches!(m[..], [Mensagem::AbrirTransmitir]), "{m:?}");
     let m = clicar(&app, "Transmitindo");
     assert!(matches!(&m[..], [Mensagem::Assistir(id)] if id == "2"), "{m:?}");
@@ -78,9 +78,9 @@ fn o_primeiro_clique_vale() {
     // O canal inteiro entra na voz: a linha, o mapa e o "Ninguém aqui"
     let m = clicar(&app, "Voz geral");
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c.is_empty()), "o clique na linha do canal não valeu: {m:?}");
-    let m = clicar_em(&app, 850.0, 190.0);
+    let m = clicar_em(&app, 897.0, 190.0);
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c.is_empty()), "o clique no sol da Voz geral não valeu: {m:?}");
-    let m = clicar_em(&app, 1050.0, 190.0);
+    let m = clicar_em(&app, 1097.0, 190.0);
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "o clique no sol da subsala não valeu: {m:?}");
     let m = clicar(&app, "Subsala_1");
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "{m:?}");
@@ -98,25 +98,28 @@ fn o_primeiro_clique_vale() {
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c.is_empty()), "{m:?}");
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
 
-    // Na voz: o pé troca para Você, microfone, fone, ajustes e desligar
+    // Na voz: a barra da chamada troca para microfone, fone e sair da voz
     aplicar(&mut app, vec![Mensagem::EstadoDeVoz(true, false, false)]);
-    let m = clicar_em(&app, 953.0, 626.0);
+    let m = clicar(&app, "Microfone");
     assert!(matches!(m[..], [Mensagem::Mudo]), "o clique no microfone não valeu: {m:?}");
-    let m = clicar_em(&app, 1001.0, 626.0);
+    let m = clicar(&app, "Fone");
     assert!(matches!(m[..], [Mensagem::Surdo]), "o clique no fone não valeu: {m:?}");
-    let m = clicar_em(&app, 1097.0, 626.0);
-    assert!(matches!(m[..], [Mensagem::AlternarVoz]), "o clique em desligar não valeu: {m:?}");
+    let m = clicar(&app, "Sair da voz");
+    assert!(matches!(m[..], [Mensagem::AlternarVoz]), "o clique em sair da voz não valeu: {m:?}");
+    let m = clicar(&app, "Volume");
+    assert!(matches!(m[..], [Mensagem::AlternarVolumeDaSala]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(clicar(&app, "Volume das vozes").is_empty(), "o painel Volume abriu");
+    aplicar(&mut app, vec![Mensagem::AlternarVolumeDaSala]);
 
     // Já no canal, clicar nele não faz nada
     assert!(clicar(&app, "Voz geral").is_empty());
-    assert!(clicar_em(&app, 850.0, 190.0).is_empty());
-    let m = clicar_em(&app, 1050.0, 190.0);
+    assert!(clicar_em(&app, 897.0, 190.0).is_empty());
+    let m = clicar_em(&app, 1097.0, 190.0);
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "na voz, o outro sol muda de canal: {m:?}");
 
     // Os ajustes da voz: sem abrir microfone nenhum
-    let m = clicar_em(&app, 1049.0, 626.0);
-    assert!(matches!(m[..], [Mensagem::AbrirAjustesDeVoz]), "o clique nos ajustes não valeu: {m:?}");
-    aplicar(&mut app, m);
+    aplicar(&mut app, vec![Mensagem::AbrirAjustesDeVoz]);
     let m = clicar(&app, "Básica");
     assert!(matches!(m[..], [Mensagem::EscolherRuido(Ruido::Basico)]), "{m:?}");
     let m = clicar(&app, "Ouvir minha voz");
@@ -166,7 +169,7 @@ fn o_primeiro_clique_vale() {
 
     // Transmitindo: o pé troca para a pílula, com quantos assistem e o parar
     aplicar(&mut app, vec![Mensagem::TelaAnunciada(true), Mensagem::Espectadores(vec!["2".into()])]);
-    let m = clicar_em(&app, 1098.0, 676.0);
+    let m = clicar(&app, "Parar de transmitir");
     assert!(matches!(m[..], [Mensagem::PararDeTransmitir]), "o clique em parar não valeu: {m:?}");
     aplicar(&mut app, vec![Mensagem::TelaAnunciada(false)]);
 
@@ -237,7 +240,10 @@ fn o_primeiro_clique_vale() {
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
 
     // O Início sem sair da sala, e o que só o host faz
-    let m = clicar_em(&app, 1163.0, 369.0);
+    let m = clicar(&app, "Mais");
+    assert!(matches!(m[..], [Mensagem::AlternarMais]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Ir para o Início");
     assert!(matches!(m[..], [Mensagem::IrParaInicio]), "o clique no Início não valeu: {m:?}");
     aplicar(&mut app, m);
     assert!(app.no_inicio && app.tela == Tela::Sala, "continua na sala");
@@ -275,6 +281,8 @@ fn ve(app: &App, texto: &str) -> bool {
 #[test]
 fn criar_conta_e_esqueci_a_senha_abrem_pelo_painel() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // No formulário, o cartão Criar conta do Início não aparece: só o do painel
+    app.tela = Tela::Entrar;
     aplicar(&mut app, vec![Mensagem::AlternarConta]);
     let m = clicar(&app, "Criar conta");
     assert!(matches!(m[..], [Mensagem::IrParaEtapa(Etapa::Criar)]), "{m:?}");
@@ -289,8 +297,8 @@ fn criar_conta_e_esqueci_a_senha_abrem_pelo_painel() {
     assert!(ve(&app, "Mandamos um código para a@b.c. Ele vale 15 minutos."));
     assert!(matches!(clicar(&app, "Mandar outro código")[..], [Mensagem::ContaReenviar]));
 
-    let m = clicar(&app, "Voltar");
-    aplicar(&mut app, m);
+    // O Voltar do formulário vem antes do Voltar do painel
+    aplicar(&mut app, vec![Mensagem::IrParaEtapa(Etapa::Login)]);
     let m = clicar(&app, "Esqueci a senha");
     aplicar(&mut app, m);
     assert!(matches!(clicar(&app, "Mandar o código")[..], [Mensagem::ContaEsqueci]));
@@ -404,5 +412,42 @@ fn a_aba_testes_abre_pela_engrenagem_e_mostra_cada_resultado() {
     // Clicar fora fecha, e a resposta sem rodada nenhuma não faz nada
     aplicar(&mut app, vec![Mensagem::ResponderTeste(true), Mensagem::FecharPaineis]);
     assert!(!app.testes_abertos && !app.testes_rodando());
+}
+
+#[test]
+fn primeira_entrada_novidades_e_configuracoes() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.primeira_entrada = true;
+    assert!(clicar(&app, "Começar").is_empty(), "sem nome não começa");
+    aplicar(&mut app, vec![Mensagem::Nome("Ana".into())]);
+    let m = clicar(&app, "Começar");
+    assert!(matches!(m[..], [Mensagem::Comecar]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.primeira_entrada && app.prefs.nome == "Ana");
+
+    let m = clicar(&app, "Novidades");
+    assert!(matches!(m[..], [Mensagem::AbrirNovidades]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Bandeja do Windows"));
+    aplicar(&mut app, vec![Mensagem::FecharPaineis, Mensagem::AbrirConfiguracoes(Aba::Sons)]);
+    assert!(ve(&app, "Volume geral") && ve(&app, "Te mencionaram"));
+    let m = clicar(&app, "Cores");
+    assert!(matches!(m[..], [Mensagem::AbrirConfiguracoes(Aba::Cores)]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Neon");
+    assert!(matches!(&m[..], [Mensagem::EscolherTemaDeCores(id)] if id == "neon"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.tema_de_cores, "neon");
+    aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("grafiteaco".into()), Mensagem::FecharConfiguracoes]);
+    assert!(app.configuracoes.is_none());
+}
+
+#[test]
+fn o_link_de_convite_ao_abrir_o_app() {
+    let link = nebula_conta::mensagens::texto_de_convite("wss://sala.exemplo:8765", "ABC234", None, 2);
+    let so_o_link = link.lines().last().unwrap().to_owned();
+    let c = nebula_iced::app::convite_da_linha_de_comando(["nebula.exe".to_owned(), so_o_link].into_iter()).unwrap();
+    assert_eq!(c.codigo, "ABC234");
+    assert!(nebula_iced::app::convite_da_linha_de_comando(["--x".to_owned(), "telap2p://amigo/abc".to_owned()].into_iter()).is_none());
 }
 

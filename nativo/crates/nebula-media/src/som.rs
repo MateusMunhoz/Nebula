@@ -33,7 +33,6 @@ const ATRASO_DO_ECO_MS: i32 = 50;
 const SOLTAR_MS: u64 = 200;
 const ABRIR_S: f32 = 0.004;
 const FECHAR_S: f32 = 0.04;
-const VOLUME_DOS_TOQUES: f32 = 0.3;
 const MEDIDOR_A_CADA_MS: u64 = 100;
 const TESTE: &str = "__teste";
 /// O som de uma tela fica na mistura com esse prefixo, e o volume das vozes não mexe nele
@@ -66,48 +65,6 @@ pub struct AjustesDeVoz {
 impl Default for AjustesDeVoz {
     fn default() -> Self {
         AjustesDeVoz { microfone: None, saida: None, ruido: Ruido::Ia, eco: true, sensibilidade_automatica: true, limite_db: -50.0, volume_das_vozes: 1.0, tecla_de_falar: None }
-    }
-}
-
-/// Os toques da voz, com as notas de `SOUNDS` (renderer/preferencias-modelo.js): frequência, começo, duração, força
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Toque {
-    Entrou,
-    Saiu,
-    Mutou,
-    Desmutou,
-    FoneDesligou,
-    FoneLigou,
-}
-
-impl Toque {
-    fn notas(self) -> [(f32, f32, f32, f32); 2] {
-        match self {
-            Toque::Entrou => [(660.0, 0.0, 0.13, 1.0), (880.0, 0.09, 0.2, 1.0)],
-            Toque::Saiu => [(880.0, 0.0, 0.13, 1.0), (587.0, 0.09, 0.22, 1.0)],
-            Toque::Mutou => [(659.0, 0.0, 0.07, 0.8), (523.0, 0.055, 0.11, 0.8)],
-            Toque::Desmutou => [(523.0, 0.0, 0.07, 0.8), (659.0, 0.055, 0.11, 0.8)],
-            Toque::FoneDesligou => [(440.0, 0.0, 0.09, 0.8), (330.0, 0.07, 0.16, 0.8)],
-            Toque::FoneLigou => [(330.0, 0.0, 0.09, 0.8), (440.0, 0.07, 0.16, 0.8)],
-        }
-    }
-
-    fn amostras(self) -> Vec<f32> {
-        let taxa = TAXA as f32;
-        let notas = self.notas();
-        let total = notas.iter().map(|(_, c, d, _)| ((c + d) * taxa) as usize + 1).max().unwrap_or(0);
-        let mut saida = vec![0f32; total + 1];
-        for (frequencia, comeco, duracao, forca) in notas {
-            let inicio = (comeco * taxa) as usize;
-            let pico = forca * VOLUME_DOS_TOQUES;
-            for i in 0..(duracao * taxa) as usize {
-                let t = i as f32 / taxa;
-                // Sobe em 8 ms e cai exponencialmente, como o Web Audio do app atual
-                let envelope = if t < 0.008 { t / 0.008 } else { (0.0001f32 / 1.0).powf((t - 0.008) / (duracao - 0.008)) };
-                saida[inicio + i] += (std::f32::consts::TAU * frequencia * t).sin() * pico * envelope;
-            }
-        }
-        saida
     }
 }
 
@@ -146,16 +103,6 @@ impl Mistura {
         entrada.fila.drain(..sobra);
     }
 
-    fn tocar(&mut self, amostras: &[f32]) {
-        for (i, a) in amostras.iter().enumerate() {
-            match self.toques.get_mut(i) {
-                Some(x) => *x += a,
-                None => self.toques.push_back(*a),
-            }
-        }
-    }
-
-    /// A próxima amostra a 48 kHz, em esquerda e direita
     fn proxima(&mut self) -> (f32, f32) {
         let (mut esquerda, mut direita) = (0f32, 0f32);
         for (id, entrada) in &mut self.entradas {
@@ -703,10 +650,6 @@ impl Som {
         self.mistura.lock().unwrap().entradas.remove(id);
     }
 
-    pub(crate) fn tocar(&self, toque: Toque) {
-        self.mistura.lock().unwrap().tocar(&toque.amostras());
-    }
-
     pub(crate) fn mudo(&self, mudo: bool) {
         self.mudo.store(mudo, Ordering::Relaxed);
     }
@@ -753,6 +696,7 @@ impl Tarefa {
         let Ok(relogio) = tokio::runtime::Builder::new_current_thread().enable_time().build() else { return };
         let mut acumulado: VecDeque<f32> = VecDeque::with_capacity(QUADRO * 4);
         let mut falando = false;
+        let mut falando_no_mudo = false;
         let mut desde_o_medidor = 0;
         let mut atalho = false;
 
@@ -787,6 +731,11 @@ impl Tarefa {
                 if fala != falando {
                     falando = fala;
                     (self.avisar)(EventoMidia::EuFalando(fala));
+                }
+                let no_mudo = processador.aberta() && mudo;
+                if no_mudo != falando_no_mudo {
+                    falando_no_mudo = no_mudo;
+                    (self.avisar)(EventoMidia::FalandoNoMudo(no_mudo));
                 }
                 desde_o_medidor += 10;
                 if desde_o_medidor >= MEDIDOR_A_CADA_MS {
@@ -871,16 +820,6 @@ mod testes {
         assert_eq!(m.proxima(), (0.0, 0.0), "toda tela começa muda");
         m.ganhos.insert("tela:2".into(), 1.0);
         assert_eq!(m.proxima(), (0.4, 0.2));
-    }
-
-    #[test]
-    fn os_toques_sobem_descem_e_terminam() {
-        for toque in [Toque::Entrou, Toque::Saiu, Toque::Mutou, Toque::Desmutou, Toque::FoneDesligou, Toque::FoneLigou] {
-            let a = toque.amostras();
-            assert!(a.len() > 4800 && a.iter().all(|x| x.abs() <= 1.0));
-            assert!(a.iter().any(|x| x.abs() > 0.1), "{toque:?} ficou mudo");
-            assert!(a.last().unwrap().abs() < 0.01, "{toque:?} termina com estalo");
-        }
     }
 
     #[test]

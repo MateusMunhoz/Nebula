@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use nebula_media::avisos::{AjustesDeSom, EVENTOS, som};
 use nebula_media::{AjustesDeVoz, Ruido};
 use serde_json::{Value, json};
 
@@ -25,11 +26,17 @@ pub struct Preferencias {
     pub volumes_de_tela: HashMap<String, f32>,
     /// De 0 a 100. Só o que eu ouço
     pub volume_da_musica: u8,
+    /// O tema de cores (Aparência), pelo id de `TEMAS_DE_CORES`
+    pub tema_de_cores: String,
+    /// Os sons de aviso, com os nomes de `sounds` do app atual
+    pub sons: AjustesDeSom,
+    /// O nome na sala, guardado entre uma abertura e outra. Vazio: a primeira entrada pergunta
+    pub nome: String,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), volumes_de_tela: HashMap::new(), volume_da_musica: 60 }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60 }
     }
 }
 
@@ -69,7 +76,10 @@ impl Preferencias {
         let silenciados = v["silenciados"].as_array().map(|l| l.iter().take(MAX_PESSOAS).filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default();
         let volumes_de_tela = v["volumesDeTela"].as_object().map(|o| o.iter().take(MAX_PESSOAS).filter_map(|(k, x)| x.as_f64().filter(|d| (0.0..=1.0).contains(d)).map(|d| (k.clone(), d as f32))).collect()).unwrap_or_default();
         let volume_da_musica = v["volumeDaMusica"].as_u64().filter(|d| *d <= 100).map_or(60, |d| d as u8);
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica }
+        let tema_de_cores = v["temaDeCores"].as_str().filter(|id| crate::tema::TEMAS_DE_CORES.iter().any(|t| t.id == *id)).unwrap_or("grafiteaco").to_owned();
+        let sons = ler_sons(&v["sons"]);
+        let nome = v["nome"].as_str().map(|n| n.trim().chars().filter(|c| !c.is_control()).take(32).collect()).unwrap_or_default();
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, sons, nome }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -89,10 +99,42 @@ impl Preferencias {
             "silenciados": silenciados,
             "volumesDeTela": self.volumes_de_tela,
             "volumeDaMusica": self.volume_da_musica,
+            "temaDeCores": self.tema_de_cores,
+            "sons": sons_em_json(&self.sons),
+            "nome": self.nome,
         });
         let _ = std::fs::create_dir_all(pasta);
         let _ = std::fs::write(pasta.join(ARQUIVO), texto.to_string());
     }
+}
+
+/// Os sons como `sounds` do app atual: o id do som por evento, `levels`, `volume`, `chatMuted` e `salaGente`. Som desconhecido
+/// volta ao padrão; vazio desliga o evento
+fn ler_sons(v: &Value) -> AjustesDeSom {
+    let mut sons = AjustesDeSom::default();
+    for e in EVENTOS {
+        if let Some(id) = v[e.id()].as_str().filter(|id| id.is_empty() || som(id).is_some()) {
+            sons.escolhidos.insert(e, id.to_owned());
+        }
+        if let Some(n) = v["levels"][e.id()].as_u64().filter(|n| *n <= 100) {
+            sons.volumes.insert(e, n as u8);
+        }
+    }
+    if let Some(n) = v["volume"].as_u64().filter(|n| *n <= 100) {
+        sons.geral = n as u8;
+    }
+    sons.chat_mudo = v["chatMuted"].as_bool().unwrap_or(false);
+    sons.sala_gente = v["salaGente"].as_bool().unwrap_or(false);
+    sons
+}
+
+fn sons_em_json(sons: &AjustesDeSom) -> Value {
+    let mut v = json!({ "volume": sons.geral, "chatMuted": sons.chat_mudo, "salaGente": sons.sala_gente, "levels": {} });
+    for e in EVENTOS {
+        v[e.id()] = json!(sons.escolhidos.get(&e).cloned().unwrap_or_default());
+        v["levels"][e.id()] = json!(sons.volumes.get(&e).copied().unwrap_or(100));
+    }
+    v
 }
 
 #[cfg(test)]

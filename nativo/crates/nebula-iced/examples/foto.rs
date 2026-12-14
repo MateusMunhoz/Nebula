@@ -2,7 +2,7 @@
 //! de tela do PC: `cargo run -p nebula-iced --example foto -- PASTA [TIQUES_POR_TELA]`
 
 use nebula_core::Evento;
-use nebula_iced::app::{App, Mensagem, Opcoes, rodar};
+use nebula_iced::app::{Aba, App, Mensagem, Opcoes, rodar};
 use nebula_iced::exemplo::{sala_cheia, sala_sozinho};
 
 fn main() {
@@ -22,7 +22,11 @@ fn main() {
         ("so-chat", vec![Mensagem::Aba("voz")]),
         ("pessoas", vec![Mensagem::Aba("pessoas")]),
         ("mapa", vec![Mensagem::Aba("pessoas"), Mensagem::Aba("voz"), Mensagem::Aba("chat"), Mensagem::VerMapa(true)]),
-        ("conta", vec![Mensagem::VerMapa(false), Mensagem::AlternarConta]),
+        ("sons", vec![Mensagem::VerMapa(false), Mensagem::AbrirConfiguracoes(Aba::Sons)]),
+        ("cores", vec![Mensagem::AbrirConfiguracoes(Aba::Cores)]),
+        ("tema-neon", vec![Mensagem::EscolherTemaDeCores("neon".into()), Mensagem::FecharConfiguracoes]),
+        ("tema-claro", vec![Mensagem::EscolherTemaDeCores("claro".into())]),
+        ("conta", vec![Mensagem::EscolherTemaDeCores("grafiteaco".into()), Mensagem::AlternarConta]),
     ];
     let mut telas = telas.into_iter();
     let mut foto = None;

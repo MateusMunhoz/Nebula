@@ -26,7 +26,8 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
-use crate::som::{Som, TAXA, Toque};
+use crate::avisos::{Avisos, EventoDeSom};
+use crate::som::{Som, TAXA};
 use crate::{Avisar, EventoMidia, MAX_PENDENTES, Pedido, configuracao, ler_candidato, ler_sdp};
 
 /// Nem conectou nesse tempo (a oferta pode ter se perdido com a sala reconectando): tenta de novo
@@ -93,6 +94,7 @@ pub(crate) struct Voz {
     conexoes: HashMap<String, Conexao>,
     surdo: Arc<AtomicBool>,
     som: Arc<Som>,
+    avisos: Arc<Avisos>,
     /// Para onde vai o que o robô de eco ouviu
     eco: Option<NativeAudioSource>,
     /// Só pelo TURN, para a aba Testes conferir esse caminho
@@ -111,8 +113,8 @@ fn numero(id: &str) -> u32 {
 }
 
 impl Voz {
-    pub(crate) fn new(fabrica: PeerConnectionFactory, avisar: Avisar, interno: mpsc::UnboundedSender<Pedido>, som: Arc<Som>) -> Voz {
-        Voz { fabrica, avisar, interno, eu: String::new(), pessoas: Vec::new(), sessao: None, conexoes: HashMap::new(), surdo: Arc::default(), eco: None, so_turn: false, som }
+    pub(crate) fn new(fabrica: PeerConnectionFactory, avisar: Avisar, interno: mpsc::UnboundedSender<Pedido>, som: Arc<Som>, avisos: Arc<Avisos>) -> Voz {
+        Voz { fabrica, avisar, interno, eu: String::new(), pessoas: Vec::new(), sessao: None, conexoes: HashMap::new(), surdo: Arc::default(), eco: None, so_turn: false, avisos, som }
     }
 
     fn anunciar(&self) {
@@ -132,7 +134,7 @@ impl Voz {
                 let faixa = self.fabrica.create_audio_track("voz", fonte.clone());
                 self.som.abrir(Some(fonte))?;
                 self.som.mudo(false);
-                self.som.tocar(Toque::Entrou);
+                self.avisos.tocar(EventoDeSom::VozEntrou);
                 Ok((faixa, None))
             }
             FonteVoz::Tom => {
@@ -203,7 +205,7 @@ impl Voz {
             tom.abort();
         }
         if sessao.fonte == FonteVoz::Microfone {
-            self.som.tocar(Toque::Saiu);
+            self.avisos.tocar(EventoDeSom::VozSaiu);
             self.som.fechar();
         }
         self.anunciar();
@@ -221,7 +223,7 @@ impl Voz {
         let microfone = sessao.fonte == FonteVoz::Microfone;
         self.fechar_conexoes();
         if microfone {
-            self.som.tocar(Toque::Entrou);
+            self.avisos.tocar(EventoDeSom::VozEntrou);
         }
         self.anunciar();
     }
@@ -239,7 +241,7 @@ impl Voz {
             s.faixa.set_enabled(!mudo);
             if s.fonte == FonteVoz::Microfone {
                 self.som.mudo(mudo);
-                self.som.tocar(if mudo { Toque::Mutou } else { Toque::Desmutou });
+                self.avisos.tocar(if mudo { EventoDeSom::Mutou } else { EventoDeSom::Desmutou });
             }
             self.anunciar();
         }
@@ -248,7 +250,7 @@ impl Voz {
     pub(crate) fn surdo(&mut self, surdo: bool) {
         self.surdo.store(surdo, Ordering::Relaxed);
         if self.sessao.as_ref().is_some_and(|s| s.fonte == FonteVoz::Microfone) {
-            self.som.tocar(if surdo { Toque::FoneDesligou } else { Toque::FoneLigou });
+            self.avisos.tocar(if surdo { EventoDeSom::FoneDesligou } else { EventoDeSom::FoneLigou });
         }
         for conexao in self.conexoes.values() {
             for faixa in conexao.faixas.lock().unwrap().iter() {
@@ -264,9 +266,9 @@ impl Voz {
             let no_canal = |lista: &[PessoaVoz]| -> Vec<String> { lista.iter().filter(|p| p.id != eu && !p.sessao.is_empty() && p.canal == s.canal).map(|p| p.id.clone()).collect() };
             let (antes, depois) = (no_canal(&self.pessoas), no_canal(&pessoas));
             if depois.iter().any(|id| !antes.contains(id)) {
-                self.som.tocar(Toque::Entrou);
+                self.avisos.tocar(EventoDeSom::VozEntrou);
             } else if antes.iter().any(|id| !depois.contains(id)) {
-                self.som.tocar(Toque::Saiu);
+                self.avisos.tocar(EventoDeSom::VozSaiu);
             }
         }
         self.eu = eu;
@@ -280,7 +282,7 @@ impl Voz {
                 // O servidor mudou o meu canal: a subsala foi apagada, ou alguém me arrastou. Segue o que ele diz
                 sessao.canal.clone_from(&eu.canal);
                 if sessao.fonte == FonteVoz::Microfone {
-                    self.som.tocar(Toque::Entrou);
+                    self.avisos.tocar(EventoDeSom::VozEntrou);
                 }
             }
         }

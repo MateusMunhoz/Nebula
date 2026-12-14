@@ -323,6 +323,47 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
 8. Configurações, temas, modo gamer, chat por cima do jogo, clipes, comando de voz e diagnóstico.
 9. Janela e sistema: bandeja, notificações, atualização, primeira entrada, Linux e o `.exe` assinado.
 
+## Fase A: base (`nativo-paridade.md`)
+- **Ícone** da janela e do .exe (`build.rs`, winresource), o mesmo de `assets/icone`.
+- **Paleta:** as cores do tema viraram funções (`ACCENT()`) que leem a paleta escolhida. Entram os 8 temas de cores do app atual, com as
+  mesmas contas de `palette`: a mistura e o contraste APCA para o texto em cima do destaque. O padrão continua idêntico ao de antes. Ficam
+  para depois as cores personalizadas e o céu claro no tema Claro (hoje o céu continua escuro nele).
+- **Animação:** um relógio de 30 quadros por segundo, ligado só enquanto algo mexe (o aviso entrando, alguém falando). Para com o app fora
+  de foco e com "Mostrar animações" desligado no Windows. Por enquanto, anima o aviso que entra subindo e as barrinhas e o brilho de quem
+  fala.
+- **Sons de aviso** (`nebula-media/src/avisos.rs`): o catálogo inteiro do app atual. Os MP3 abrem pelo nanomp3, as falas de rádio são WAV,
+  e os tons são gerados com os timbres sino, marimba, bolha e triângulo. Há um som e um volume por evento, o volume geral, 180 ms entre
+  repetições e falas sem repetir a última. Tocam ao entrar na sala, nas mensagens e menções, na voz (entrar, sair, mutar e ensurdecer) e ao
+  transmitir. Os toques fixos da voz saíram, e os robôs da aba Testes não tocam.
+- **Configurações:** um diálogo com os grupos do app atual: Áudio (Microfone e vozes, Sons), Aparência (Cores), Conta e privacidade e
+  Avançado (Testes, Ajuda). Vídeo, Rede e Recursos extras entram quando os recursos deles existirem.
+- **Bandeja** (`bandeja.rs`, direto pela API do Windows, porque o crate tray-icon briga com o GTK do wry): o clique abre, o menu tem mutar,
+  ensurdecer e sair, e o X da janela minimiza. As notificações saem pelo mesmo ícone, sem registrar o app, só com o app fora de foco: menção
+  no chat e chamada. Falta "Procurar atualização" (fase K) e a opção do X esconder na bandeja.
+- **Primeira entrada** com o nome, que agora fica salvo, e **Novidades** do nativo.
+- **`telap2p://sala`:** o app aberto com o link entra pelo convite. O registro do protocolo no Windows fica para o instalador, porque o app
+  atual registra o mesmo e o nativo tomaria os links dele.
+
+## Fase B: o redesenho
+- **Sala sem a barrinha da direita.** No alto do palco ficam Convidar, Ocultar painel e Mais (Ir para o Início, Seu perfil, Configurações,
+  Novidades e Sair da sala).
+- **Barra da chamada no pé:** fora da voz, Entrar na voz; na voz, Microfone ou Mudo, Fone ou Sem som e Sair da voz. Depois vêm
+  Transmitir minha tela (ou Parar de transmitir e Trocar), Volume e Sair (ou Fechar tela, assistindo). Com o palco estreito, ficam só os
+  ícones, com o nome na dica. O vídeo é outra janela, e por isso a barra fica abaixo das telas, e não por cima: as telas reservam o pé.
+  Os controles que somem com o mouse parado esperam a decisão sobre os controles por cima do vídeo.
+- **Painel Volume:** o volume das vozes, o som de cada tela, o volume de cada pessoa e o medidor do microfone, que só anda com ele aberto.
+- **Aviso de falar no mudo,** com Ligar microfone e o X que esconde até desligar o microfone de novo. A mídia avisa quando a porta do
+  microfone abre com o mudo ligado (`EventoMidia::FalandoNoMudo`).
+- **Painel com 2 abas:** Pessoas (a voz, os canais e quem está fora da voz) e Chat. As duas juntas dividem a coluna, com 62% para a voz e
+  uma divisória arrastável (dois cliques voltam ao automático). A fração ainda não fica salva.
+- **Início novo:** a conexão e a conta no topo (com o menu da conta), a saudação com o nome e o lápis, Criar sala e Entrar com código,
+  as salas dos amigos em cartões, os amigos online (clicar abre a conversa) e, sem conta, o cartão "Crie sua conta grátis". O menu de
+  cada amigo online (Entrar na sala, Ligar, Chamar) e o "Como entrar" 2×2 ainda não existem.
+- **Palco em grade:** na voz, com mais alguém no meu canal, uma tela por pessoa, do maior tamanho que cabe em 7:5, como
+  `ajustarPalcoGrade`. Quem transmite vem primeiro, com o selo Ao vivo e o clique para assistir; quem fala ganha a borda verde e as
+  barrinhas. A miniatura da tela e a imagem do jogo no fundo ainda não existem.
+- **Entrando na sala…** com Cancelar (e Esc).
+
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores
 de verdade, o que os testes automáticos só veem com servidores locais. Cada item diz se passou, falhou ou foi pulado, com o motivo, e

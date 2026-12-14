@@ -18,6 +18,7 @@ use crate::testes::{self as bateria, Contexto, EventoTeste, Execucao, Resposta, 
 use nebula_core::arquivos::{Arquivos, EventoArquivo, Saida};
 use nebula_core::chat::{Trecho, me_chamou, trechos};
 use nebula_core::{ArquivoChat, Comando, Conexao, Config, Evento, Musica, Sala, Subsala, conectar, protocolo};
+use nebula_media::avisos::EventoDeSom;
 use nebula_media::{EventoMidia, FonteTela, FonteVoz, Midia, PessoaVoz, QUALIDADES, Ruido, dispositivos_de_voz, fontes_de_tela, miniatura_da_fonte, nome_da_tecla, tecla_apertada_agora};
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -42,6 +43,15 @@ const NIVEL_DE_FALA: f32 = 0.02;
 const CHAMADA_TOCA_MS: i64 = 2 * 60 * 1000;
 /// Onde o player fica enquanto a música está minimizada ou com um painel na frente
 const FORA_DA_TELA: (i64, i64, i64, i64) = (-4000, -4000, 320, 180);
+/// O zero do relógio das animações
+static INICIO_DAS_ANIMACOES: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+
+/// Quanto o aviso leva para entrar, como `toast-entra`
+const ENTRADA_DO_AVISO: Duration = Duration::from_millis(180);
+/// A coluna da direita, com Pessoas e Chat
+pub const LARGURA_DO_PAINEL: f32 = 380.0;
+/// O pé do palco: a barra da chamada (62 px e as folgas) e a barra das conversas
+pub const ESPACO_DA_BARRA: f32 = 84.0 + 32.0;
 const AVISO_MS: u64 = 4000;
 pub const PADRAO_DO_WINDOWS: &str = "Padrão do Windows";
 const VK_ESC: i32 = 0x1B;
@@ -163,6 +173,13 @@ pub enum Mensagem {
     Minimizar,
     Maximizar,
     Fechar,
+    /// O X da janela: minimiza, e a call continua. Sair é pelo menu da bandeja
+    FecharJanela,
+    /// A primeira entrada: o nome digitado vira o nome de sempre
+    Comecar,
+    AbrirNovidades,
+    FecharNovidades,
+    DaBandeja(crate::bandeja::EventoBandeja),
     /// Para os testes que leem a tela: a janela vem para a frente
     PedirFoco,
     Fotografar(String),
@@ -171,6 +188,10 @@ pub enum Mensagem {
     /// O roteiro acabou: o relógio dele para, para não pesar nas medidas
     FimDoRoteiro,
     Tique,
+    /// Um quadro de animação
+    Quadro(Instant),
+    /// A janela ganhou ou perdeu o foco: fora de foco, nada anima
+    Foco(bool),
     Segundo,
     // Avisos
     Tab(bool),
@@ -257,6 +278,23 @@ pub enum Mensagem {
     OlharTecla,
     Medidor(f64, f64, f64, bool),
     EuFalando(bool),
+    FalandoNoMudo(bool),
+    /// Esconde o aviso de falar no mudo até desligar o microfone de novo
+    IgnorarMudo,
+    AlternarMais,
+    AlternarMenuDaConta,
+    /// Desiste de entrar na sala que está abrindo
+    CancelarEntrada,
+    /// Criar conta, do Início: abre o painel da conta já no cadastro
+    CriarConta,
+    EditarNome,
+    AlternarVolumeDaSala,
+    /// O volume de uma pessoa pelo painel Volume
+    VolumeDe(String, f32),
+    ArrastarDivisoria,
+    MoverDivisoria(f32),
+    SoltarDivisoria,
+    DivisoriaAutomatica,
     // Volume de uma pessoa
     AbrirVolume(String),
     FecharVolume,
@@ -323,6 +361,15 @@ pub enum Mensagem {
     PerguntarAoYoutube(String),
     RespostaDoYoutube(String),
     AbrirTestes,
+    AbrirConfiguracoes(Aba),
+    FecharConfiguracoes,
+    EscolherSom(EventoDeSom, String),
+    VolumeDoSom(EventoDeSom, f32),
+    VolumeGeralDosSons(f32),
+    OuvirSom(EventoDeSom),
+    AlternarChatMudo,
+    AlternarSonsDaSala,
+    EscolherTemaDeCores(String),
     FecharTestes,
     /// Sem teste: roda todos
     RodarTestes(Option<Teste>),
@@ -469,6 +516,17 @@ pub struct Procura {
     checando: bool,
 }
 
+/// As abas das Configurações, nos grupos do app atual
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aba {
+    Voz,
+    Sons,
+    Cores,
+    Conta,
+    Testes,
+    Ajuda,
+}
+
 /// Entrar numa sala por um convite ou por uma chamada
 #[derive(Clone, Debug)]
 pub struct Entrada {
@@ -491,7 +549,19 @@ pub struct App {
     pub codigo: String,
     pub senha: String,
     pub aviso: Option<String>,
+    /// Quando o aviso apareceu: ele entra subindo
+    pub aviso_desde: Instant,
+    /// O relógio das animações, atualizado a cada quadro
+    pub agora: Instant,
+    /// "Mostrar animações" desligado no Windows
+    pub reduzir_movimento: bool,
+    pub em_foco: bool,
     pub novidade: bool,
+    /// A tela de boas-vindas, na primeira vez
+    pub primeira_entrada: bool,
+    pub novidades_abertas: bool,
+    /// O convite de `telap2p://sala` com que o app abriu: entra assim que a janela estiver pronta
+    convite_ao_abrir: Option<Convite>,
     pub pessoas: Vec<Pessoa>,
     pub chat: Vec<Linha>,
     pub chat_texto: text_editor::Content,
@@ -583,7 +653,7 @@ pub struct App {
     id: Option<window::Id>,
     hwnd: u64,
     sala: Option<Sala>,
-    servidor: String,
+    pub servidor: String,
     link_do_qr: String,
     aviso_n: u64,
     voz_desde: Option<Instant>,
@@ -596,6 +666,8 @@ pub struct App {
     lugares_mostrados: HashMap<String, (i32, i32, i32, i32)>,
     ouvinte: Ouvinte,
     conta_servico: Option<Conta>,
+    /// O ícone perto do relógio. Os testes não põem
+    bandeja: Option<crate::bandeja::Bandeja>,
     /// A música segue tocando, sem ocupar o palco
     pub musica_minimizada: bool,
     pub youtube: Option<Procura>,
@@ -603,6 +675,17 @@ pub struct App {
     ouvir_ao_chegar: Option<String>,
     pub resposta_do_youtube: Option<String>,
     pub testes_abertos: bool,
+    pub mais_aberto: bool,
+    pub menu_da_conta: bool,
+    pub editando_nome: bool,
+    pub volume_aberto: bool,
+    pub falando_no_mudo: bool,
+    pub mudo_ignorado: bool,
+    /// Quanto da coluna a voz ocupa com o chat aberto junto, de 0,15 a 0,85, como `.pane-split`
+    pub fracao_da_voz: f32,
+    pub arrastando_divisoria: bool,
+    /// As Configurações abertas, na aba
+    pub configuracoes: Option<Aba>,
     pub resultados: Vec<(Teste, EstadoDoTeste)>,
     execucao: Option<Execucao>,
     player_de_teste: Option<Player>,
@@ -805,6 +888,9 @@ impl App {
                     let _ = s.send(Mensagem::Fala(de, fala));
                 }
             }
+            EventoMidia::FalandoNoMudo(sim) => {
+                let _ = s.send(Mensagem::FalandoNoMudo(sim));
+            }
             EventoMidia::EuFalando(fala) => {
                 let _ = s.send(Mensagem::EuFalando(fala));
             }
@@ -842,6 +928,8 @@ impl App {
             }
         }));
 
+        let s = saida.clone();
+        let bandeja = (!opcoes.sem_som).then(|| crate::bandeja::Bandeja::criar(move |e| drop(s.send(Mensagem::DaBandeja(e))))).flatten();
         let base = std::env::var("NEBULA_RAZZE_API").ok();
         let conta_servico = (base.is_some() || !opcoes.sem_som).then(|| {
             // Os testes apontam para uma API local e uma pasta temporária, e nunca para a conta real
@@ -856,7 +944,13 @@ impl App {
         // Os testes sem pasta própria não mexem nas preferências de quem usa o PC
         let lembrar = !opcoes.sem_som || std::env::var_os("NEBULA_PASTA").is_some();
         let prefs = if lembrar { Preferencias::ler(&pasta_do_app()) } else { Preferencias::default() };
+        crate::tema::usar_paleta(crate::tema::paleta_do_tema(&prefs.tema_de_cores));
+        // Nos testes, sem pasta própria, não aparece a primeira entrada
+        let primeira_entrada = lembrar && prefs.nome.is_empty();
+        let nome_salvo = prefs.nome.clone();
+        let convite_ao_abrir = if opcoes.sem_som { None } else { convite_da_linha_de_comando(std::env::args()) };
         midia.ajustes_de_voz(prefs.voz.clone());
+        midia.avisos().ajustar(nebula_media::avisos::AjustesDeSom { saida: prefs.voz.saida.clone(), ..prefs.sons.clone() });
 
         // Os recebidos ficam até a pessoa salvar. Nos testes, numa pasta só deles
         let recebidos = if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("recebidos");
@@ -871,12 +965,19 @@ impl App {
             no_formulario: false,
             tamanho: Size::new(1186.0, 718.0),
             escala: 1.0,
-            nome: String::new(),
+            nome: nome_salvo,
             endereco: "2.25.253.140:8765".into(),
             codigo: String::new(),
             senha: String::new(),
             aviso: None,
+            aviso_desde: Instant::now(),
+            agora: Instant::now(),
+            reduzir_movimento: reduzir_movimento(),
+            em_foco: true,
             novidade: true,
+            primeira_entrada,
+            novidades_abertas: false,
+            convite_ao_abrir,
             pessoas: Vec::new(),
             chat: Vec::new(),
             chat_texto: text_editor::Content::new(),
@@ -966,11 +1067,21 @@ impl App {
             lugares_mostrados: HashMap::new(),
             ouvinte: Ouvinte::default(),
             conta_servico: conta_servico.flatten(),
+            bandeja,
             musica_minimizada: false,
             youtube: None,
             ouvir_ao_chegar: None,
             resposta_do_youtube: None,
             testes_abertos: false,
+            mais_aberto: false,
+            menu_da_conta: false,
+            editando_nome: false,
+            volume_aberto: false,
+            falando_no_mudo: false,
+            mudo_ignorado: false,
+            fracao_da_voz: 0.62,
+            arrastando_divisoria: false,
+            configuracoes: None,
             resultados: TESTES.iter().map(|t| (*t, EstadoDoTeste::Parado)).collect(),
             execucao: None,
             player_de_teste: None,
@@ -1012,7 +1123,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some()
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -1082,7 +1193,7 @@ impl App {
     }
 
     pub fn largura_do_palco(&self) -> f32 {
-        self.tamanho.width - 47.0 - if self.painel_aberto { 380.0 } else { 0.0 }
+        self.tamanho.width - if self.painel_aberto { LARGURA_DO_PAINEL } else { 0.0 }
     }
 
     /// Onde cada vídeo fica. Com duas ou mais telas, uma fica grande à esquerda e as outras numa coluna ao lado, como o app atual.
@@ -1093,7 +1204,8 @@ impl App {
             return vec![Lugar { id: destaque.id.clone(), x: 0.0, y: 0.0, largura: self.tamanho.width, altura: self.tamanho.height, grande: true }];
         }
         let (x, y) = (16.0, 82.0);
-        let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - 122.0);
+        // Embaixo ficam a barra da chamada e a das conversas: nada do app aparece em cima do vídeo
+        let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - 82.0 - ESPACO_DA_BARRA);
         let outros: Vec<&Video> = self.videos.iter().filter(|v| v.id != destaque.id).collect();
         if outros.is_empty() {
             return vec![Lugar { id: destaque.id.clone(), x, y, largura, altura, grande: true }];
@@ -1131,8 +1243,22 @@ impl App {
         self.aplicar_som_das_telas();
     }
 
+/// Quantas colunas e o tamanho de cada cartão do palco: o maior que cabe, em 7:5, sem rolar, como `ajustarPalcoGrade`
+    pub fn grade_do_palco(&self, quantos: usize) -> (usize, f32) {
+        let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - 32.0 - 32.0 - 84.0 - 32.0);
+        let mut melhor = (1, 0.0f32);
+        for colunas in 1..=quantos.max(1) {
+            let linhas = quantos.div_ceil(colunas).max(1);
+            let w = ((largura - 8.0 * (colunas as f32 - 1.0)) / colunas as f32).min((altura - 8.0 * (linhas as f32 - 1.0)) / linhas as f32 * 7.0 / 5.0);
+            if w > melhor.1 {
+                melhor = (colunas, w);
+            }
+        }
+        melhor
+    }
+
     pub fn area_do_player(&self) -> (f32, f32) {
-        (self.largura_do_palco() - 32.0, self.tamanho.height - 204.0)
+        (self.largura_do_palco() - 32.0, self.tamanho.height - 204.0 - 76.0)
     }
 
     /// A cor no meio do vídeo, para os testes conferirem o que apareceu
@@ -1142,6 +1268,7 @@ impl App {
 
     fn avisar(&mut self, texto: impl Into<String>) -> Task<Mensagem> {
         self.aviso = Some(texto.into());
+        self.aviso_desde = Instant::now();
         self.aviso_n += 1;
         esperar(AVISO_MS, Mensagem::LimparAviso(self.aviso_n))
     }
@@ -1208,14 +1335,17 @@ impl App {
         let eu = sala.membros.iter().find(|m| m.id == sala.eu).map(|m| m.nome.clone()).unwrap_or_default();
         let primeira_vez = self.sala.is_none();
         let mut linhas: Vec<Linha> = Vec::with_capacity(sala.chat.len());
+        let mut som_do_chat = None;
         for (i, l) in sala.chat.iter().enumerate() {
             let anterior = i.checked_sub(1).and_then(|a| sala.chat.get(a));
             let agrupada = anterior.is_some_and(|a| a.de == l.de && l.quando - a.quando < AGRUPAR_MS);
             let minha = l.de == sala.eu;
             let chamou = !minha && me_chamou(&l.texto, &eu);
             if self.vistas.insert(l.id.clone()) && !primeira_vez && !minha {
+                som_do_chat = Some(if chamou { EventoDeSom::Mencao } else { som_do_chat.unwrap_or(EventoDeSom::Chat) });
                 if chamou {
                     self.aviso_pendente = Some(format!("{} mencionou você: {}", l.nome, l.texto.chars().take(80).collect::<String>()));
+                    self.notificar(&format!("{} mencionou você", l.nome), &l.texto.chars().take(140).collect::<String>());
                 }
                 // Imagens pequenas aparecem sozinhas
                 if let Some(a) = l.arquivo.as_ref().filter(|a| e_imagem(a) && a.tamanho <= IMAGEM_AUTOMATICA) {
@@ -1235,6 +1365,18 @@ impl App {
             });
         }
         self.chat = linhas;
+        if let Some(evento) = som_do_chat {
+            self.tocar(evento);
+        }
+        // Quem só entrou na sala, sem a voz, faz som só com "Sons da sala" ligado; a voz tem os dela
+        if self.prefs.sons.sala_gente && !primeira_vez {
+            let antes: Vec<&str> = self.sala.iter().flat_map(|s| &s.membros).map(|m| m.id.as_str()).collect();
+            if sala.membros.iter().any(|m| m.id != sala.eu && !antes.contains(&m.id.as_str())) {
+                self.tocar(EventoDeSom::AlguemEntrou);
+            } else if antes.iter().any(|id| !sala.membros.iter().any(|m| m.id == *id)) {
+                self.tocar(EventoDeSom::AlguemSaiu);
+            }
+        }
         if !sala.codigo.is_empty() {
             self.codigo.clone_from(&sala.codigo);
         }
@@ -1272,6 +1414,40 @@ impl App {
         }
     }
 
+    /// Toca um aviso. Nos testes, nada toca
+    fn tocar(&self, evento: EventoDeSom) {
+        if !self.sem_som {
+            self.midia.avisos().tocar(evento);
+        }
+    }
+
+    fn fechar_ajustes_de_voz(&mut self) {
+        self.ajustes_de_voz = false;
+        self.escolhendo_tecla = false;
+        self.midia.medir_microfone(false);
+        if self.testando {
+            self.testando = false;
+            self.midia.testar_microfone(false);
+        }
+        self.salvar_voz();
+    }
+
+    fn fechar_configuracoes(&mut self) {
+        if self.ajustes_de_voz {
+            self.fechar_ajustes_de_voz();
+        }
+        self.salvar_voz();
+        self.testes_abertos = false;
+        self.configuracoes = None;
+    }
+
+    /// Notificação do Windows, só com o app fora de foco, como `notifyMention`
+    fn notificar(&self, titulo: &str, texto: &str) {
+        if let Some(b) = self.bandeja.as_ref().filter(|_| !self.em_foco) {
+            b.notificar(titulo, texto);
+        }
+    }
+
     fn salvar_voz(&self) {
         if self.lembrar {
             self.prefs.salvar(&pasta_do_app());
@@ -1280,6 +1456,8 @@ impl App {
 
     fn aplicar_voz(&self) {
         self.midia.ajustes_de_voz(self.prefs.voz.clone());
+        // Os avisos saem no mesmo alto-falante da voz
+        self.midia.avisos().ajustar(nebula_media::avisos::AjustesDeSom { saida: self.prefs.voz.saida.clone(), ..self.prefs.sons.clone() });
     }
 
     /// O volume guardado de cada pessoa da sala, que fica pelo nome: o id muda a cada sala
@@ -1803,6 +1981,7 @@ impl App {
             // Sem criptografia, quem escreveu pode ser o servidor: nunca vira chamada
             let confiavel = recente && !mensagem.sem_criptografia;
             if let Some(convite) = mensagens::ler_convite(&mensagem.texto).filter(|c| c.chave.is_some() && confiavel) {
+                self.notificar(&format!("{} está te ligando", self.nome_do_amigo(&amigo)), "Abra o Nebula para atender.");
                 self.chamada = Some((amigo.clone(), convite));
             }
         }
@@ -1858,7 +2037,15 @@ impl App {
 
     pub fn update(&mut self, mensagem: Mensagem) -> Task<Mensagem> {
         let antes = self.cobre_palco();
+        // Escolher um item do menu Mais fecha o menu
+        if (self.mais_aberto || self.menu_da_conta) && matches!(mensagem, Mensagem::IrParaInicio | Mensagem::AlternarConta | Mensagem::AbrirConfiguracoes(_) | Mensagem::AbrirNovidades | Mensagem::Sair | Mensagem::ContaSair) {
+            self.mais_aberto = false;
+            self.menu_da_conta = false;
+        }
         let tarefa = self.tratar(mensagem);
+        if let Some(b) = &self.bandeja {
+            b.em_call(self.na_voz);
+        }
         if antes != self.cobre_palco() {
             self.atualizar_janelas();
             self.acompanhar_a_musica();
@@ -1886,12 +2073,46 @@ impl App {
                     self.atualizar_janelas();
                 }
             }
-            Mensagem::Numero(h) => self.hwnd = h,
+            Mensagem::Numero(h) => {
+                self.hwnd = h;
+                // Aberto por um link de convite: entra assim que a janela existe
+                if let Some(convite) = self.convite_ao_abrir.take() {
+                    return self.entrar_pelo_convite(convite);
+                }
+            }
             Mensagem::Arrastar => return self.id.map_or(Task::none(), window::drag),
             Mensagem::Puxar(direcao) => return self.id.map_or(Task::none(), |id| window::drag_resize(id, direcao)),
             Mensagem::Minimizar => return self.id.map_or(Task::none(), |id| window::minimize(id, true)),
             Mensagem::Maximizar => return self.id.map_or(Task::none(), window::toggle_maximize),
             Mensagem::Fechar => return iced::exit(),
+            Mensagem::Comecar => {
+                let nome = self.nome.trim().chars().take(32).collect::<String>();
+                if nome.is_empty() {
+                    return self.avisar("Digite o seu nome para começar.");
+                }
+                self.nome.clone_from(&nome);
+                self.prefs.nome = nome;
+                self.primeira_entrada = false;
+                self.salvar_voz();
+            }
+            Mensagem::AbrirNovidades => self.novidades_abertas = true,
+            Mensagem::FecharNovidades => self.novidades_abertas = false,
+            Mensagem::FecharJanela => {
+                if self.bandeja.is_none() {
+                    return iced::exit();
+                }
+                return self.id.map_or(Task::none(), |id| window::minimize(id, true));
+            }
+            Mensagem::DaBandeja(evento) => match evento {
+                crate::bandeja::EventoBandeja::Abrir => {
+                    let Some(id) = self.id else { return Task::none() };
+                    return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
+                }
+                crate::bandeja::EventoBandeja::Mutar if self.na_voz => return self.tratar(Mensagem::Mudo),
+                crate::bandeja::EventoBandeja::Ensurdecer if self.na_voz => return self.tratar(Mensagem::Surdo),
+                crate::bandeja::EventoBandeja::Mutar | crate::bandeja::EventoBandeja::Ensurdecer => {}
+                crate::bandeja::EventoBandeja::Sair => return iced::exit(),
+            },
             Mensagem::PedirFoco => return self.id.map_or(Task::none(), |id| window::gain_focus(id)),
             Mensagem::Fotografar(arquivo) => return self.id.map_or(Task::none(), |id| window::screenshot(id).map(move |f| Mensagem::Foto(arquivo.clone(), f))),
             Mensagem::Foto(arquivo, foto) => {
@@ -1907,6 +2128,14 @@ impl App {
             }
             Mensagem::FimDoRoteiro => self.roteiro = None,
             Mensagem::Tique => self.acompanhar_a_musica(),
+            Mensagem::Quadro(agora) => self.agora = agora,
+            Mensagem::Foco(foco) => {
+                self.em_foco = foco;
+                // A pessoa pode ter mudado "Mostrar animações" com o app fora de foco
+                if foco {
+                    self.reduzir_movimento = reduzir_movimento();
+                }
+            }
             Mensagem::Segundo => {
                 if let Some(desde) = self.voz_desde {
                     self.voz_tempo = relogio(desde.elapsed().as_secs_f64());
@@ -1989,6 +2218,7 @@ impl App {
             Mensagem::FecharNovidade => self.novidade = false,
             Mensagem::Sala(evento) => match evento {
                 Evento::Entrou(sala) => {
+                    self.tocar(EventoDeSom::Entrei);
                     self.aviso = None;
                     self.no_formulario = false;
                     self.tela = Tela::Sala;
@@ -2140,6 +2370,10 @@ impl App {
                 return self.id.map_or(Task::none(), |id| window::set_mode(id, modo));
             }
             Mensagem::SairDaTelaCheia => {
+                // Esc também desiste de entrar numa sala
+                if self.tela == Tela::Conectando {
+                    return self.tratar(Mensagem::CancelarEntrada);
+                }
                 if self.tela_cheia {
                     return Task::done(Mensagem::AlternarTelaCheia);
                 }
@@ -2194,8 +2428,17 @@ impl App {
                 self.conversa = None;
                 self.ligando_para = None;
                 self.trocar_de_sala = None;
-                self.testes_abertos = false;
+                self.novidades_abertas = false;
                 self.youtube = None;
+                self.mais_aberto = false;
+                self.menu_da_conta = false;
+                if self.volume_aberto {
+                    self.volume_aberto = false;
+                    self.midia.medir_microfone(false);
+                }
+                if self.configuracoes.is_some() {
+                    self.fechar_configuracoes();
+                }
                 if self.volume_de.take().is_some() {
                     self.salvar_voz();
                 }
@@ -2299,22 +2542,57 @@ impl App {
                 self.midia.transmitir(fonte, QUALIDADES[self.qualidade], self.cursor, ice);
             }
             Mensagem::PararDeTransmitir => self.midia.parar_de_transmitir(),
-            Mensagem::TelaAnunciada(sim) => self.transmitindo = sim,
+            Mensagem::TelaAnunciada(sim) => {
+                if sim != self.transmitindo {
+                    self.tocar(if sim { EventoDeSom::Transmitiu } else { EventoDeSom::ParouDeTransmitir });
+                }
+                self.transmitindo = sim;
+            }
             Mensagem::Espectadores(ids) => self.espectadores = ids,
-            Mensagem::AbrirAjustesDeVoz => {
+            Mensagem::AbrirAjustesDeVoz => return self.tratar(Mensagem::AbrirConfiguracoes(Aba::Voz)),
+            Mensagem::AbrirConfiguracoes(aba) => {
+                if aba != Aba::Voz && self.ajustes_de_voz {
+                    self.fechar_ajustes_de_voz();
+                }
+                self.configuracoes = Some(aba);
+                self.testes_abertos = aba == Aba::Testes;
+                if aba != Aba::Voz || self.ajustes_de_voz {
+                    return Task::none();
+                }
                 self.ajustes_de_voz = true;
                 self.medidor = None;
                 self.midia.medir_microfone(true);
                 return em_thread(dispositivos_de_voz, |(m, s)| Mensagem::Dispositivos(m, s));
             }
-            Mensagem::FecharAjustesDeVoz => {
-                self.ajustes_de_voz = false;
-                self.escolhendo_tecla = false;
-                self.midia.medir_microfone(false);
-                if self.testando {
-                    self.testando = false;
-                    self.midia.testar_microfone(false);
-                }
+            Mensagem::FecharAjustesDeVoz | Mensagem::FecharTestes | Mensagem::FecharConfiguracoes => self.fechar_configuracoes(),
+            Mensagem::EscolherSom(evento, id) => {
+                self.prefs.sons.escolhidos.insert(evento, id);
+                self.aplicar_voz();
+                self.salvar_voz();
+                self.midia.avisos().previa_do_evento(evento);
+            }
+            Mensagem::VolumeDoSom(evento, volume) => {
+                self.prefs.sons.volumes.insert(evento, volume.clamp(0.0, 100.0) as u8);
+                self.aplicar_voz();
+            }
+            Mensagem::VolumeGeralDosSons(volume) => {
+                self.prefs.sons.geral = volume.clamp(0.0, 100.0) as u8;
+                self.aplicar_voz();
+            }
+            Mensagem::OuvirSom(evento) => self.midia.avisos().previa_do_evento(evento),
+            Mensagem::AlternarChatMudo => {
+                self.prefs.sons.chat_mudo = !self.prefs.sons.chat_mudo;
+                self.aplicar_voz();
+                self.salvar_voz();
+            }
+            Mensagem::AlternarSonsDaSala => {
+                self.prefs.sons.sala_gente = !self.prefs.sons.sala_gente;
+                self.aplicar_voz();
+                self.salvar_voz();
+            }
+            Mensagem::EscolherTemaDeCores(id) => {
+                crate::tema::usar_paleta(crate::tema::paleta_do_tema(&id));
+                self.prefs.tema_de_cores = id;
                 self.salvar_voz();
             }
             Mensagem::Dispositivos(microfones, saidas) => {
@@ -2381,6 +2659,53 @@ impl App {
                 }
             }
             Mensagem::Medidor(db, limite, ruido, aberto) => self.medidor = Some((db, limite, ruido, aberto)),
+            Mensagem::FalandoNoMudo(sim) => self.falando_no_mudo = sim,
+            Mensagem::IgnorarMudo => self.mudo_ignorado = true,
+            Mensagem::AlternarMais => {
+                self.mais_aberto = !self.mais_aberto;
+                self.volume_aberto = false;
+            }
+            Mensagem::AlternarMenuDaConta => self.menu_da_conta = !self.menu_da_conta,
+            Mensagem::CancelarEntrada => {
+                if self.tela == Tela::Conectando {
+                    self.partes.enviar(Comando::Sair);
+                }
+            }
+            Mensagem::CriarConta => {
+                self.conta_erro.clear();
+                self.conta_etapa = Etapa::Criar;
+                self.conta_aberta = true;
+            }
+            Mensagem::EditarNome => {
+                // Ao terminar de editar, o nome fica salvo
+                if self.editando_nome && !self.nome.trim().is_empty() {
+                    self.prefs.nome = self.nome.trim().chars().take(32).collect();
+                    self.salvar_voz();
+                }
+                self.editando_nome = !self.editando_nome;
+            }
+            Mensagem::AlternarVolumeDaSala => {
+                self.volume_aberto = !self.volume_aberto;
+                self.mais_aberto = false;
+                // O medidor do microfone só anda com o painel aberto
+                self.midia.medir_microfone(self.volume_aberto);
+            }
+            Mensagem::VolumeDe(id, volume) => {
+                if let Some(p) = self.pessoas.iter().find(|p| p.id == id).cloned() {
+                    self.prefs.volumes.insert(p.nome.clone(), volume / 100.0);
+                    self.prefs.silenciados.remove(&p.nome);
+                    self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.nome));
+                }
+            }
+            Mensagem::ArrastarDivisoria => self.arrastando_divisoria = true,
+            Mensagem::MoverDivisoria(y) if self.arrastando_divisoria => {
+                // Do topo da voz (abaixo do cabeçalho e das abas) até o mouse
+                let (topo, total) = (32.0 + 46.0 + 42.0, self.tamanho.height - 32.0 - 46.0 - 42.0);
+                self.fracao_da_voz = ((y - topo) / total.max(1.0)).clamp(0.15, 0.85);
+            }
+            Mensagem::MoverDivisoria(_) => {}
+            Mensagem::SoltarDivisoria => self.arrastando_divisoria = false,
+            Mensagem::DivisoriaAutomatica => self.fracao_da_voz = 0.62,
             Mensagem::EuFalando(fala) => {
                 let eu = self.sala.as_ref().map(|s| s.eu.clone()).unwrap_or_default();
                 self.partes.falando.lock().unwrap().insert(eu.clone(), fala);
@@ -2440,7 +2765,10 @@ impl App {
                     self.entrar_na_voz();
                 }
             }
-            Mensagem::Mudo => self.midia.mudo(!self.mudo),
+            Mensagem::Mudo => {
+                self.mudo_ignorado = false;
+                self.midia.mudo(!self.mudo);
+            }
             Mensagem::Surdo => self.midia.surdo(!self.surdo),
             Mensagem::EstadoDeVoz(na_voz, mudo, surdo) => {
                 if na_voz && self.voz_desde.is_none() {
@@ -2617,8 +2945,7 @@ impl App {
                 }
             }
             Mensagem::RespostaDoYoutube(r) => self.resposta_do_youtube = Some(r),
-            Mensagem::AbrirTestes => self.testes_abertos = true,
-            Mensagem::FecharTestes => self.testes_abertos = false,
+            Mensagem::AbrirTestes => return self.tratar(Mensagem::AbrirConfiguracoes(Aba::Testes)),
             Mensagem::RodarTestes(teste) => self.rodar_testes(teste.map_or_else(|| TESTES.to_vec(), |t| vec![t])),
             Mensagem::PararTestes => {
                 if let Some(e) = &self.execucao {
@@ -2798,6 +3125,29 @@ impl App {
         Task::none()
     }
 
+    /// Pode animar: com o app em foco e as animações do Windows ligadas
+    pub fn pode_animar(&self) -> bool {
+        self.em_foco && !self.reduzir_movimento
+    }
+
+    /// Algo está mexendo agora: o aviso entrando ou alguém falando na voz
+    pub fn animando(&self) -> bool {
+        self.pode_animar() && (self.aviso.is_some() && self.aviso_desde.elapsed() < ENTRADA_DO_AVISO || self.pessoas.iter().any(|p| p.na_voz && p.falando))
+    }
+
+    /// De 0 a 1: quanto o aviso já entrou. Sem animação, entra inteiro
+    pub fn entrada_do_aviso(&self) -> f32 {
+        if !self.pode_animar() {
+            return 1.0;
+        }
+        (self.agora.saturating_duration_since(self.aviso_desde).as_secs_f32() / ENTRADA_DO_AVISO.as_secs_f32()).clamp(0.0, 1.0)
+    }
+
+    /// O tempo das animações em segundos, para o que oscila
+    pub fn segundos(&self) -> f32 {
+        if self.pode_animar() { self.agora.saturating_duration_since(*INICIO_DAS_ANIMACOES).as_secs_f32() } else { 0.0 }
+    }
+
     pub fn subscription(&self) -> Subscription<Mensagem> {
         let mut lista = vec![Subscription::run(eventos), window::resize_events().map(|(_, s)| Mensagem::Tamanho(s)), iced::event::listen_with(tecla)];
         // Os relógios só rodam quando servem: cada tique recalcula a tela
@@ -2816,7 +3166,23 @@ impl App {
         if self.roteiro.is_some() {
             lista.push(iced::time::every(Duration::from_millis(300)).map(|_| Mensagem::Roteiro));
         }
+        if self.arrastando_divisoria {
+            lista.push(iced::event::listen_with(arrasto));
+        }
+        // 30 quadros por segundo bastam para os enfeites, e só enquanto há algo mexendo
+        if self.animando() {
+            lista.push(iced::time::every(Duration::from_millis(33)).map(Mensagem::Quadro));
+        }
         Subscription::batch(lista)
+    }
+}
+
+/// O mouse enquanto arrasta a divisória entre a voz e o chat
+fn arrasto(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
+    match evento {
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Mensagem::MoverDivisoria(position.y)),
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => Some(Mensagem::SoltarDivisoria),
+        _ => None,
     }
 }
 
@@ -2829,8 +3195,24 @@ fn tecla(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<M
         // Print ou arquivo copiado: o texto o campo já cola sozinho
         iced::Event::Keyboard(Event::KeyPressed { key: Key::Character(letra), modifiers, .. }) if modifiers.command() && letra.as_str().eq_ignore_ascii_case("v") => Some(Mensagem::Colar),
         iced::Event::Window(window::Event::FileDropped(caminho)) => Some(Mensagem::AnexosEscolhidos(vec![caminho])),
+        iced::Event::Window(window::Event::Focused) => Some(Mensagem::Foco(true)),
+        iced::Event::Window(window::Event::Unfocused) => Some(Mensagem::Foco(false)),
         _ => None,
     }
+}
+
+/// "Mostrar animações no Windows" desligado: o app não anima, como `prefers-reduced-motion` no app atual
+fn reduzir_movimento() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
+    let mut ligado: i32 = 1;
+    // Segurança: o ponteiro é de uma variável viva aqui, do tamanho que essa consulta pede
+    let certo = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut ligado).cast(), 0) };
+    certo != 0 && ligado == 0
+}
+
+/// O convite de um link `telap2p://sala?d=…` passado ao abrir o app, como o atalho do Windows faz
+pub fn convite_da_linha_de_comando(argumentos: impl Iterator<Item = String>) -> Option<Convite> {
+    argumentos.filter(|a| a.starts_with("telap2p://sala?d=") && a.len() <= 2000).find_map(|a| mensagens::ler_convite(&a))
 }
 
 /// Abre o app. Volta quando a janela fecha
@@ -2843,7 +3225,7 @@ pub fn rodar(opcoes: Opcoes) -> iced::Result {
         .font(include_bytes!("../recursos/Sora.ttf").as_slice())
         .default_font(CORPO)
         .antialiasing(true)
-        .window(window::Settings { size: Size::new(1186.0, 718.0), min_size: Some(Size::new(820.0, 560.0)), decorations: false, ..window::Settings::default() })
+        .window(window::Settings { size: Size::new(1186.0, 718.0), min_size: Some(Size::new(820.0, 560.0)), decorations: false, icon: window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(), ..window::Settings::default() })
         .run()
 }
 
