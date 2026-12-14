@@ -75,8 +75,6 @@ pub enum EventoMidia {
     FalandoNoMudo(bool),
     /// O microfone, em dB, enquanto os ajustes estão abertos
     Medidor { db: f64, limite: f64, ruido: f64, aberto: bool },
-    /// Ctrl+Shift+M, de qualquer lugar
-    AtalhoDeMudo,
     /// Avisar a sala de que comecei ou parei de transmitir
     AnunciarTela { transmitindo: bool, info: Value },
     /// Quem está assistindo a minha tela

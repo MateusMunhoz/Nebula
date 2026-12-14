@@ -1,18 +1,11 @@
-//! As teclas que valem de qualquer lugar, até de dentro do jogo: o apertar para falar e o atalho de mudo. Olha o estado da tecla
-//! a cada quadro de som, sem gancho no teclado, e por isso só funciona enquanto o microfone está aberto.
+//! A tecla do apertar para falar, que vale de qualquer lugar, até de dentro do jogo. Olha o estado da tecla a cada quadro de som,
+//! sem gancho no teclado. Os atalhos globais (mudo, ensurdecer) ficam no app, registrados no Windows.
 
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyNameTextW, MAPVK_VK_TO_VSC, MapVirtualKeyW, VK_CONTROL, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_SHIFT, VK_XBUTTON1, VK_XBUTTON2};
-
-const TECLA_M: i32 = 0x4D;
 
 pub(crate) fn apertada(tecla: i32) -> bool {
     // Segurança: só lê o estado de uma tecla
     (unsafe { GetAsyncKeyState(tecla) } as u16 & 0x8000) != 0
-}
-
-/// Ctrl+Shift+M, o padrão do app atual
-pub(crate) fn atalho_de_mudo() -> bool {
-    apertada(i32::from(VK_CONTROL)) && apertada(i32::from(VK_SHIFT)) && apertada(TECLA_M)
 }
 
 /// A primeira tecla apertada agora, para escolher a do apertar para falar. Os botões principais do mouse e as teclas Ctrl, Shift e

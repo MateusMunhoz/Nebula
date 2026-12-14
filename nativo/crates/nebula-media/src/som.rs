@@ -698,7 +698,6 @@ impl Tarefa {
         let mut falando = false;
         let mut falando_no_mudo = false;
         let mut desde_o_medidor = 0;
-        let mut atalho = false;
 
         while !self.parar.load(Ordering::Relaxed) {
             let Ok(pedaco) = self.recebe.recv_timeout(Duration::from_millis(100)) else { continue };
@@ -718,13 +717,6 @@ impl Tarefa {
                 };
                 let segurando = ajustes.tecla_de_falar.map(teclas::apertada);
                 processador.quadro(&mut quadro, &mut reversa, segurando);
-
-                // O atalho global de mudo, enquanto a voz está aberta
-                let combinacao = teclas::atalho_de_mudo();
-                if combinacao && !atalho {
-                    (self.avisar)(EventoMidia::AtalhoDeMudo);
-                }
-                atalho = combinacao;
 
                 let mudo = self.mudo.load(Ordering::Relaxed);
                 let fala = processador.aberta() && segurando.unwrap_or(true) && !mudo;

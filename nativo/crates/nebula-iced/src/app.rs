@@ -268,6 +268,16 @@ pub enum Mensagem {
     AlternarTelaCheia,
     SairDaTelaCheia,
     VolumeDaTela(String, f32),
+    /// A atenuação: quanto abaixa (0 a 100), e se abaixa também quando eu falo
+    Atenuacao(u8),
+    AlternarAtenuarQuandoEuFalo,
+    /// O relógio da atenuação (20 ms), só enquanto ela está mexendo
+    PassoDaAtenuacao,
+    /// Atalhos: escolher a tecla de uma ação, a tecla apertada, tirar e usar os sugeridos
+    TrocarAtalho(crate::atalhos::Acao),
+    TeclaDoAtalho(iced::keyboard::key::Physical, iced::keyboard::Modifiers),
+    TirarAtalho(crate::atalhos::Acao),
+    AtalhosSugeridos,
     AlternarSomDaTela(String),
     RodaNaTela(String, f32),
     VideoTerminou(String, String),
@@ -597,6 +607,7 @@ pub enum Aba {
     Cores,
     Conta,
     Testes,
+    Atalhos,
     Ajuda,
 }
 
@@ -750,6 +761,12 @@ pub struct App {
     pub testes_abertos: bool,
     pub mais_aberto: bool,
     pub protecao: Option<Protecao>,
+    /// Quanto o som das telas está agora (1 = inteiro) e até quando segura abaixado depois que a fala parou
+    pub atenuado: f32,
+    /// A ação esperando a tecla, em Configurações › Atalhos, e o aviso de cada atalho (ocupado, tecla sozinha)
+    pub trocando_atalho: Option<crate::atalhos::Acao>,
+    pub aviso_do_atalho: HashMap<crate::atalhos::Acao, String>,
+    soltar_atenuacao: Option<Instant>,
     /// Onde foi o último aperto numa pessoa, e onde o cartão aberto nasceu
     pub apertou_em: Option<Point>,
     pub cartao_em: Option<Point>,
@@ -987,9 +1004,6 @@ impl App {
             EventoMidia::Medidor { db, limite, ruido, aberto } => {
                 let _ = s.send(Mensagem::Medidor(db, limite, ruido, aberto));
             }
-            EventoMidia::AtalhoDeMudo => {
-                let _ = s.send(Mensagem::Mudo);
-            }
             EventoMidia::ErroDeVoz(erro) => {
                 let _ = s.send(Mensagem::Avisar(erro));
             }
@@ -1167,6 +1181,10 @@ impl App {
             testes_abertos: false,
             mais_aberto: false,
             protecao: None,
+            atenuado: 1.0,
+            trocando_atalho: None,
+            aviso_do_atalho: HashMap::new(),
+            soltar_atenuacao: None,
             apertou_em: None,
             cartao_em: None,
             amigo_pendente,
@@ -1401,6 +1419,37 @@ impl App {
         lugares
     }
 
+    /// Os atalhos só ficam presos numa sala, como `roomKeysOn`; fora dela a tecla volta para os outros programas
+    pub fn registrar_atalhos(&self) {
+        let Some(bandeja) = &self.bandeja else { return };
+        let lista = if self.sala.is_some() {
+            crate::atalhos::Acao::TODAS
+                .into_iter()
+                .filter_map(|a| self.prefs.atalhos.get(a.chave()).and_then(|t| crate::atalhos::Combinacao::ler(t)).map(|c| (a.id(), c.modificadores, c.tecla)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        bandeja.atalhos(lista);
+    }
+
+    /// Para onde a atenuação vai agora, como `duckTarget`: alguém (ou eu, se escolhido) falando na voz abaixa; volta meio segundo
+    /// depois do silêncio
+    fn alvo_da_atenuacao(&mut self) -> f32 {
+        let falando = self.pessoas.iter().any(|p| p.na_voz && p.falando && (!p.eu || self.prefs.atenuar_quando_eu_falo));
+        if falando {
+            self.soltar_atenuacao = Some(Instant::now() + Duration::from_millis(500));
+        }
+        let segurando = self.soltar_atenuacao.is_some_and(|t| Instant::now() < t);
+        if self.prefs.atenuacao > 0 && (falando || segurando) { 1.0 - f32::from(self.prefs.atenuacao) / 100.0 } else { 1.0 }
+    }
+
+    /// O relógio só roda com a atenuação ligada e algo para mexer: alguém falando ou o som ainda fora do lugar
+    pub fn atenuando(&self) -> bool {
+        self.prefs.atenuacao > 0 && !self.videos.is_empty() && (self.atenuado < 1.0 || self.pessoas.iter().any(|p| p.na_voz && p.falando && (!p.eu || self.prefs.atenuar_quando_eu_falo)))
+            || self.atenuado < 1.0
+    }
+
     pub fn volume_de_tela(&self, nome: &str) -> f32 {
         self.prefs.volumes_de_tela.get(nome).copied().unwrap_or(0.0)
     }
@@ -1409,7 +1458,7 @@ impl App {
     fn aplicar_som_das_telas(&self) {
         for v in &self.videos {
             let pausado = self.so_esta && self.destaque.as_ref() != Some(&v.id);
-            self.midia.volume_da_tela(&v.id, if pausado { 0.0 } else { self.volume_de_tela(&v.nome) });
+            self.midia.volume_da_tela(&v.id, if pausado { 0.0 } else { self.volume_de_tela(&v.nome) * self.atenuado });
         }
     }
 
@@ -1586,7 +1635,11 @@ impl App {
             self.link_do_qr = link;
         }
         self.midia.pessoas_da_voz(&sala.eu, pessoas_da_voz(&sala));
+        let entrou = self.sala.is_none();
         self.sala = Some(sala);
+        if entrou {
+            self.registrar_atalhos();
+        }
         self.pedir_fotos();
         self.conferir_meu_silencio(silencio_antes);
         self.anunciar_conta();
@@ -2375,6 +2428,17 @@ impl App {
                 crate::bandeja::EventoBandeja::Ensurdecer if self.na_voz => return self.tratar(Mensagem::Surdo),
                 crate::bandeja::EventoBandeja::Mutar | crate::bandeja::EventoBandeja::Ensurdecer => {}
                 crate::bandeja::EventoBandeja::Sair => return iced::exit(),
+                crate::bandeja::EventoBandeja::Atalho(id) => match crate::atalhos::Acao::do_id(id) {
+                    Some(crate::atalhos::Acao::Mudo) if self.na_voz => return self.tratar(Mensagem::Mudo),
+                    Some(crate::atalhos::Acao::Surdo) if self.na_voz => return self.tratar(Mensagem::Surdo),
+                    _ => {}
+                },
+                crate::bandeja::EventoBandeja::AtalhoOcupado(id) => {
+                    if let Some(acao) = crate::atalhos::Acao::do_id(id) {
+                        let texto = self.prefs.atalhos.get(acao.chave()).cloned().unwrap_or_default();
+                        self.aviso_do_atalho.insert(acao, format!("Outro programa já usa {texto}. Escolha outra combinação."));
+                    }
+                }
             },
             Mensagem::PedirFoco => return self.id.map_or(Task::none(), |id| window::gain_focus(id)),
             Mensagem::Fotografar(arquivo) => return self.id.map_or(Task::none(), |id| window::screenshot(id).map(move |f| Mensagem::Foto(arquivo.clone(), f))),
@@ -2548,6 +2612,7 @@ impl App {
                     self.ouvindo = false;
                     self.acompanhar_a_musica();
                     self.sala = None;
+                    self.registrar_atalhos();
                     self.musica = None;
                     self.musicas.clear();
                     self.fila_aberta = false;
@@ -2650,6 +2715,63 @@ impl App {
                 }
                 if self.tela_cheia {
                     return Task::done(Mensagem::AlternarTelaCheia);
+                }
+            }
+            Mensagem::TrocarAtalho(acao) => {
+                self.trocando_atalho = Some(acao);
+                ESCOLHENDO_ATALHO.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            Mensagem::TeclaDoAtalho(fisica, modificadores) => {
+                let Some(acao) = self.trocando_atalho else { return Task::none() };
+                // Esc sem modificador desiste, como no app atual
+                if fisica == iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::Escape) && modificadores.is_empty() {
+                    self.trocando_atalho = None;
+                    ESCOLHENDO_ATALHO.store(false, std::sync::atomic::Ordering::Relaxed);
+                    return Task::none();
+                }
+                let Some(c) = crate::atalhos::Combinacao::da_tecla(&fisica, modificadores) else { return Task::none() };
+                self.trocando_atalho = None;
+                ESCOLHENDO_ATALHO.store(false, std::sync::atomic::Ordering::Relaxed);
+                self.aviso_do_atalho.remove(&acao);
+                // A mesma combinação em outra ação sai de lá
+                let texto = c.texto();
+                self.prefs.atalhos.retain(|_, t| *t != texto);
+                self.prefs.atalhos.insert(acao.chave().to_owned(), texto);
+                if c.sozinha() {
+                    self.aviso_do_atalho.insert(acao, "Uma tecla sozinha fica só para o Nebula enquanto você está numa sala.".to_owned());
+                }
+                self.salvar_voz();
+                self.registrar_atalhos();
+            }
+            Mensagem::TirarAtalho(acao) => {
+                self.prefs.atalhos.remove(acao.chave());
+                self.aviso_do_atalho.remove(&acao);
+                self.salvar_voz();
+                self.registrar_atalhos();
+            }
+            Mensagem::AtalhosSugeridos => {
+                for acao in crate::atalhos::Acao::TODAS {
+                    self.prefs.atalhos.insert(acao.chave().to_owned(), acao.sugerido().to_owned());
+                }
+                self.aviso_do_atalho.clear();
+                self.salvar_voz();
+                self.registrar_atalhos();
+            }
+            Mensagem::Atenuacao(n) => {
+                self.prefs.atenuacao = n.min(100);
+                self.salvar_voz();
+            }
+            Mensagem::AlternarAtenuarQuandoEuFalo => {
+                self.prefs.atenuar_quando_eu_falo = !self.prefs.atenuar_quando_eu_falo;
+                self.salvar_voz();
+            }
+            // Abaixa rápido (~150 ms) e volta devagar (~500 ms), como `updateDuck`
+            Mensagem::PassoDaAtenuacao => {
+                let alvo = self.alvo_da_atenuacao();
+                let antes = self.atenuado;
+                self.atenuado = if alvo < antes { (antes - 0.12).max(alvo) } else { (antes + 0.035).min(alvo) };
+                if self.atenuado != antes {
+                    self.aplicar_som_das_telas();
                 }
             }
             Mensagem::VolumeDaTela(nome, volume) => {
@@ -3569,6 +3691,9 @@ impl App {
             lista.push(iced::event::listen_with(arrasto));
         }
         // 30 quadros por segundo bastam para os enfeites, e só enquanto há algo mexendo
+        if self.atenuando() {
+            lista.push(iced::time::every(Duration::from_millis(20)).map(|_| Mensagem::PassoDaAtenuacao));
+        }
         if self.animando() {
             lista.push(iced::time::every(Duration::from_millis(33)).map(Mensagem::Quadro));
         }
@@ -3585,11 +3710,18 @@ fn arrasto(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option
     }
 }
 
+/// Escolhendo a tecla de um atalho: as teclas vão para a escolha (o `tecla` é uma função solta, sem acesso ao App)
+static ESCOLHENDO_ATALHO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn escolhendo_atalho() -> bool {
+    ESCOLHENDO_ATALHO.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Tab e Shift+Tab andam pelos campos, e Esc sai da tela cheia
 fn tecla(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
     use iced::keyboard::{Event, Key, key::Named};
     match evento {
         iced::Event::Keyboard(Event::KeyPressed { key: Key::Named(Named::Tab), modifiers, .. }) => Some(Mensagem::Tab(modifiers.shift())),
+        iced::Event::Keyboard(Event::KeyPressed { physical_key, modifiers, .. }) if escolhendo_atalho() => Some(Mensagem::TeclaDoAtalho(physical_key, modifiers)),
         iced::Event::Keyboard(Event::KeyPressed { key: Key::Named(Named::Escape), .. }) => Some(Mensagem::SairDaTelaCheia),
         // Print ou arquivo copiado: o texto o campo já cola sozinho
         iced::Event::Keyboard(Event::KeyPressed { key: Key::Character(letra), modifiers, .. }) if modifiers.command() && letra.as_str().eq_ignore_ascii_case("v") => Some(Mensagem::Colar),

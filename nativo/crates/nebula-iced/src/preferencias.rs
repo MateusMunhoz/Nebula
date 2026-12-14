@@ -34,11 +34,17 @@ pub struct Preferencias {
     pub sons: AjustesDeSom,
     /// O nome na sala, guardado entre uma abertura e outra. Vazio: a primeira entrada pergunta
     pub nome: String,
+    /// Atenuação, como `voiceCfg.duck`: quanto o som das transmissões abaixa enquanto alguém fala, de 0 (desligada) a 100
+    pub atenuacao: u8,
+    /// `duckSelf`: abaixa também quando eu falo
+    pub atenuar_quando_eu_falo: bool,
+    /// Os atalhos globais, como `atalhos.json` do app atual: a chave da ação e o texto (`Ctrl+Shift+M`). Sem a ação, desligado
+    pub atalhos: HashMap<String, String>,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60 }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new() }
     }
 }
 
@@ -82,7 +88,18 @@ impl Preferencias {
         let sons = ler_sons(&v["sons"]);
         let fonte_do_nome = crate::fonte_do_nome::limpar(v["nameFont"].as_str().unwrap_or("")).to_owned();
         let nome = v["nome"].as_str().map(|n| n.trim().chars().filter(|c| !c.is_control()).take(32).collect()).unwrap_or_default();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome }
+        let atenuacao = v["duck"].as_u64().filter(|d| *d <= 100).map_or(0, |d| d as u8);
+        let atenuar_quando_eu_falo = v["duckSelf"].as_bool().unwrap_or(false);
+        let atalhos = v["atalhos"]
+            .as_object()
+            .map(|o| {
+                crate::atalhos::Acao::TODAS
+                    .iter()
+                    .filter_map(|a| o.get(a.chave()).and_then(Value::as_str).and_then(crate::atalhos::Combinacao::ler).map(|c| (a.chave().to_owned(), c.texto())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -106,6 +123,9 @@ impl Preferencias {
             "nameFont": self.fonte_do_nome,
             "sons": sons_em_json(&self.sons),
             "nome": self.nome,
+            "duck": self.atenuacao,
+            "duckSelf": self.atenuar_quando_eu_falo,
+            "atalhos": self.atalhos,
         });
         let _ = std::fs::create_dir_all(pasta);
         let _ = std::fs::write(pasta.join(ARQUIVO), texto.to_string());
@@ -180,5 +200,30 @@ mod testes {
         assert_eq!(lido.voz, AjustesDeVoz::default());
         assert!(lido.volumes.is_empty());
         let _ = std::fs::remove_dir_all(p);
+    }
+}
+
+#[cfg(test)]
+mod testes_dos_atalhos {
+    use super::*;
+
+    #[test]
+    fn os_atalhos_e_a_atenuacao_voltam_ao_abrir() {
+        let pasta = std::env::temp_dir().join(format!("nebula-atalhos-{}", std::process::id()));
+        let mut antes = Preferencias::default();
+        antes.atalhos.insert("mute".into(), "Ctrl+Shift+M".into());
+        antes.atenuacao = 70;
+        antes.atenuar_quando_eu_falo = true;
+        antes.salvar(&pasta);
+        let depois = Preferencias::ler(&pasta);
+        assert_eq!(depois.atalhos, antes.atalhos);
+        assert_eq!((depois.atenuacao, depois.atenuar_quando_eu_falo), (70, true));
+        // Texto estranho ou ação desconhecida não entra
+        std::fs::write(pasta.join(ARQUIVO), r#"{"atalhos":{"mute":"Hyper+Q","deafen":"ctrl+shift+d","outra":"F1"},"duck":250}"#).unwrap();
+        let lido = Preferencias::ler(&pasta);
+        assert_eq!(lido.atalhos.len(), 1);
+        assert_eq!(lido.atalhos["deafen"], "Ctrl+Shift+D");
+        assert_eq!(lido.atenuacao, 0);
+        let _ = std::fs::remove_dir_all(&pasta);
     }
 }

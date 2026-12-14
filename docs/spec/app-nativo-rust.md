@@ -416,6 +416,23 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   - vincular o Google (só desvincular existe) e o código do administrador (fase I);
   - o cartão abrir pelo palco e pelo céu da voz (hoje só pela lista da voz).
 
+## Fase D: voz completa (em andamento)
+- **Atenuação** (`duck`, `duckSelf`), em Configurações › Microfone e vozes: de 0 (desligada) a 100%, como `duckTarget` e
+  `updateDuck`. Alguém na voz falando abaixa o som das telas que eu assisto; parou, segura meio segundo e volta. Abaixa 12% a cada
+  20 ms e sobe 3,5%. "Abaixar também quando eu falo" inclui a minha fala. O relógio só roda enquanto há algo para mexer, e não
+  mexe na música nem em outros programas.
+- **Atalhos globais,** em Configurações › Avançado › Atalhos, como `main/atalhos.js`:
+  - Todos começam desligados. Trocar espera a tecla (Esc desiste); só um modificador não vale; uma tecla sozinha ganha o aviso.
+    A mesma combinação sai da outra ação. Usar os atalhos sugeridos liga todos.
+  - Guardados como texto do app atual (`Ctrl+Shift+M`) em `atalhos` das preferências, com as chaves `mute` e `deafen`.
+    O sugerido de ensurdecer (Ctrl+Shift+D) é do nativo: o app atual não sugere um.
+  - Registrados no Windows (`RegisterHotKey`, sem repetir) na janela da bandeja, só enquanto estou numa sala. Se outro programa
+    já usa, a aba avisa. Valem com o jogo na frente.
+  - Saiu o Ctrl+Shift+M fixo, que só funcionava com o microfone aberto.
+  - Faltam as ações da fase G (chat por cima do jogo, janelas flutuantes, clipe) e o comando de voz (fase J).
+- **Ainda não feito:** ruído lembrado por microfone, volume pela conta, troca automática de microfone, refazer a voz atrasada,
+  Modo Líder, tempo do canal e arrastar pessoas entre canais.
+
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores
 de verdade, o que os testes automáticos só veem com servidores locais. Cada item diz se passou, falhou ou foi pulado, com o motivo, e

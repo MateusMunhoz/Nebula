@@ -529,3 +529,76 @@ fn seguranca_da_conta_e_convite_de_amigo() {
     aplicar(&mut app, m);
     assert!(app.convite_de_amigo.is_none());
 }
+
+#[test]
+fn a_atenuacao_abaixa_as_telas_enquanto_alguem_fala() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 2 });
+    for p in &mut app.pessoas {
+        p.falando = false;
+    }
+    // Desligada: ninguém falando e nada a fazer
+    assert!(!app.atenuando());
+    aplicar(&mut app, vec![Mensagem::Atenuacao(60)]);
+    assert!(!app.atenuando(), "sem ninguém falando, o relógio não roda");
+    // Alguém na voz fala: abaixa rápido até 40%
+    let outro = app.pessoas.iter().position(|p| p.na_voz && !p.eu).expect("alguém na voz");
+    app.pessoas[outro].falando = true;
+    assert!(app.atenuando());
+    aplicar(&mut app, vec![Mensagem::PassoDaAtenuacao; 2]);
+    assert!((app.atenuado - 0.76).abs() < 0.001, "abaixa 12% por passo: {}", app.atenuado);
+    aplicar(&mut app, vec![Mensagem::PassoDaAtenuacao; 5]);
+    assert!((app.atenuado - 0.4).abs() < 0.001);
+    // Parou de falar: segura meio segundo, depois volta devagar
+    app.pessoas[outro].falando = false;
+    aplicar(&mut app, vec![Mensagem::PassoDaAtenuacao]);
+    assert!((app.atenuado - 0.4).abs() < 0.001, "segura depois do silêncio");
+    std::thread::sleep(std::time::Duration::from_millis(550));
+    aplicar(&mut app, vec![Mensagem::PassoDaAtenuacao]);
+    assert!((app.atenuado - 0.435).abs() < 0.001, "volta 3,5% por passo: {}", app.atenuado);
+    aplicar(&mut app, vec![Mensagem::PassoDaAtenuacao; 20]);
+    assert_eq!(app.atenuado, 1.0);
+    assert!(!app.atenuando());
+    // Eu falando só abaixa se escolhido
+    let eu = app.pessoas.iter().position(|p| p.eu).unwrap();
+    app.pessoas[eu].na_voz = true;
+    app.pessoas[eu].falando = true;
+    assert!(!app.atenuando());
+    aplicar(&mut app, vec![Mensagem::AlternarAtenuarQuandoEuFalo]);
+    assert!(app.atenuando());
+}
+
+#[test]
+fn escolher_os_atalhos_nas_configuracoes() {
+    use iced::keyboard::{Modifiers, key::Code, key::Physical};
+    use nebula_iced::atalhos::Acao;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Atalhos)]);
+    // Todos começam desligados
+    assert!(app.prefs.atalhos.is_empty());
+    assert!(ve(&app, "Desligado"));
+    let m = clicar(&app, "Trocar");
+    assert!(matches!(m[..], [Mensagem::TrocarAtalho(Acao::Mudo)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Aperte a tecla… (Esc cancela)"));
+    // Só o Shift não vale; Ctrl+Alt+K vale
+    aplicar(&mut app, vec![Mensagem::TeclaDoAtalho(Physical::Code(Code::ShiftLeft), Modifiers::SHIFT)]);
+    assert_eq!(app.trocando_atalho, Some(Acao::Mudo));
+    aplicar(&mut app, vec![Mensagem::TeclaDoAtalho(Physical::Code(Code::KeyK), Modifiers::CTRL | Modifiers::ALT)]);
+    assert_eq!(app.prefs.atalhos.get("mute").map(String::as_str), Some("Ctrl+Alt+K"));
+    assert!(app.trocando_atalho.is_none());
+    // Uma tecla sozinha ganha o aviso; a mesma combinação sai da outra ação
+    aplicar(&mut app, vec![Mensagem::TrocarAtalho(Acao::Surdo), Mensagem::TeclaDoAtalho(Physical::Code(Code::F9), Modifiers::empty())]);
+    assert!(ve(&app, "Uma tecla sozinha fica só para o Nebula enquanto você está numa sala."));
+    aplicar(&mut app, vec![Mensagem::TrocarAtalho(Acao::Surdo), Mensagem::TeclaDoAtalho(Physical::Code(Code::KeyK), Modifiers::CTRL | Modifiers::ALT)]);
+    assert_eq!(app.prefs.atalhos.get("deafen").map(String::as_str), Some("Ctrl+Alt+K"));
+    assert!(!app.prefs.atalhos.contains_key("mute"));
+    // Esc desiste, e Usar os sugeridos liga todos
+    aplicar(&mut app, vec![Mensagem::TrocarAtalho(Acao::Mudo), Mensagem::TeclaDoAtalho(Physical::Code(Code::Escape), Modifiers::empty())]);
+    assert!(app.trocando_atalho.is_none() && !app.prefs.atalhos.contains_key("mute"));
+    let m = clicar(&app, "Usar os atalhos sugeridos");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.atalhos.get("mute").map(String::as_str), Some("Ctrl+Shift+M"));
+    assert_eq!(app.prefs.atalhos.get("deafen").map(String::as_str), Some("Ctrl+Shift+D"));
+}

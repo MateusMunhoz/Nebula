@@ -4,22 +4,27 @@
 //!
 //! O ícone vive numa thread própria, com uma janela só de mensagens. Ela recebe os cliques e o aviso de que o Explorer reiniciou,
 //! para pôr o ícone de volta.
+//!
+//! Os atalhos globais também moram nessa janela: o Windows manda o WM_HOTKEY para quem registrou.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NOSOUND, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_BALLOONUSERCLICK, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindowLongPtrW, HICON, HWND_MESSAGE, IDI_APPLICATION,
     LoadIconW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetWindowLongPtrW, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_NULL, WNDCLASSW,
+    TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_NULL, WNDCLASSW,
 };
 
 const AVISO_DO_ICONE: u32 = WM_APP + 1;
+/// Pede para registrar de novo os atalhos da lista
+const TROCAR_ATALHOS: u32 = WM_APP + 2;
 const ID_DO_ICONE: u32 = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +33,14 @@ pub enum EventoBandeja {
     Mutar,
     Ensurdecer,
     Sair,
+    /// Um atalho global foi apertado (o id de `atalhos::Acao`)
+    Atalho(i32),
+    /// Outro programa já usa a combinação desse atalho
+    AtalhoOcupado(i32),
 }
+
+/// Um atalho para registrar: id, modificadores (`MOD_*`) e tecla virtual
+pub type AtalhoDoWindows = (i32, u32, u32);
 
 const ITENS: [(usize, &str); 4] = [(1, "Abrir o Nebula"), (2, "Mutar / desmutar microfone"), (3, "Ensurdecer / voltar a ouvir"), (4, "Sair do Nebula")];
 
@@ -52,11 +64,33 @@ struct Estado {
     em_call: Arc<AtomicBool>,
     icone: HICON,
     explorer_voltou: u32,
+    /// A lista pedida e a que está registrada agora
+    atalhos: Arc<Mutex<Vec<AtalhoDoWindows>>>,
+    registrados: Mutex<Vec<i32>>,
 }
 
 pub struct Bandeja {
     janela: Arc<AtomicIsize>,
     em_call: Arc<AtomicBool>,
+    atalhos: Arc<Mutex<Vec<AtalhoDoWindows>>>,
+}
+
+/// Tira os atalhos de antes e registra os pedidos. Os que outro programa já usa viram aviso
+fn trocar_atalhos(janela: HWND, estado: &Estado) {
+    let mut registrados = estado.registrados.lock().unwrap();
+    for id in registrados.drain(..) {
+        // Segurança: o atalho foi registrado nesta janela, por esta thread
+        unsafe { UnregisterHotKey(janela, id) };
+    }
+    let pedidos = estado.atalhos.lock().unwrap().clone();
+    for (id, modificadores, tecla) in pedidos {
+        // Segurança: só pede ao Windows o atalho para esta janela
+        if unsafe { RegisterHotKey(janela, id, modificadores | MOD_NOREPEAT, tecla) } != 0 {
+            registrados.push(id);
+        } else {
+            (estado.ao_evento)(EventoBandeja::AtalhoOcupado(id));
+        }
+    }
 }
 
 fn dados(janela: HWND, icone: HICON) -> NOTIFYICONDATAW {
@@ -128,6 +162,14 @@ unsafe extern "system" fn tratar(janela: HWND, mensagem: u32, w: WPARAM, l: LPAR
             }
             return 0;
         }
+        if mensagem == WM_HOTKEY {
+            (estado.ao_evento)(EventoBandeja::Atalho(w as i32));
+            return 0;
+        }
+        if mensagem == TROCAR_ATALHOS {
+            trocar_atalhos(janela, estado);
+            return 0;
+        }
         if mensagem == estado.explorer_voltou {
             por_o_icone(janela, estado.icone);
             return 0;
@@ -165,7 +207,8 @@ impl Bandeja {
     pub fn criar(ao_evento: impl Fn(EventoBandeja) + Send + 'static) -> Option<Bandeja> {
         let janela = Arc::new(AtomicIsize::new(0));
         let em_call: Arc<AtomicBool> = Arc::default();
-        let (j, c) = (janela.clone(), em_call.clone());
+        let atalhos: Arc<Mutex<Vec<AtalhoDoWindows>>> = Arc::default();
+        let (j, c, a) = (janela.clone(), em_call.clone(), atalhos.clone());
         let (pronto, resposta) = std::sync::mpsc::sync_channel(1);
         std::thread::spawn(move || {
             // Segurança: tudo é criado e usado só nesta thread, com textos que vivem até o fim das chamadas
@@ -184,7 +227,7 @@ impl Bandeja {
                 if icone.is_null() {
                     icone = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
                 }
-                let estado = Box::new(Estado { ao_evento: Box::new(ao_evento), em_call: c, icone, explorer_voltou: RegisterWindowMessageW(largo("TaskbarCreated").as_ptr()) });
+                let estado = Box::new(Estado { ao_evento: Box::new(ao_evento), em_call: c, icone, explorer_voltou: RegisterWindowMessageW(largo("TaskbarCreated").as_ptr()), atalhos: a, registrados: Mutex::default() });
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(estado) as isize);
                 j.store(hwnd as isize, Ordering::Relaxed);
                 let _ = pronto.send(por_o_icone(hwnd, icone));
@@ -198,12 +241,27 @@ impl Bandeja {
         if !resposta.recv().unwrap_or(false) {
             return None;
         }
-        Some(Bandeja { janela, em_call })
+        Some(Bandeja { janela, em_call, atalhos })
     }
 
     /// Mutar e ensurdecer só valem na call
     pub fn em_call(&self, call: bool) {
         self.em_call.store(call, Ordering::Relaxed);
+    }
+
+    /// Os atalhos que valem agora. Lista vazia solta todos
+    pub fn atalhos(&self, lista: Vec<AtalhoDoWindows>) {
+        let mut atual = self.atalhos.lock().unwrap();
+        if *atual == lista {
+            return;
+        }
+        *atual = lista;
+        drop(atual);
+        let janela = self.janela.load(Ordering::Relaxed) as HWND;
+        if !janela.is_null() {
+            // Segurança: só pede para a thread do ícone trocar os atalhos dela
+            unsafe { PostMessageW(janela, TROCAR_ATALHOS, 0, 0) };
+        }
     }
 
     /// Uma notificação do Windows, sem som: o som é o do app
@@ -245,6 +303,19 @@ mod testes {
     }
 
     /// Põe o ícone de verdade na bandeja por um instante: o Windows tem que aceitar
+    /// Registra um atalho de verdade e solta: o Windows tem que aceitar (combinação pouco usada)
+    #[test]
+    fn o_windows_aceita_o_atalho() {
+        let (envia, recebe) = std::sync::mpsc::channel();
+        let bandeja = Bandeja::criar(move |e| { let _ = envia.send(e); }).expect("o Windows recusou o ícone");
+        bandeja.atalhos(vec![(1, 0x2 | 0x4 | 0x1, 0x7B)]); // Ctrl+Alt+Shift+F12
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(recebe.try_recv().is_err(), "o atalho foi recusado");
+        bandeja.atalhos(Vec::new());
+        drop(bandeja);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+
     #[test]
     fn o_windows_aceita_o_icone() {
         let bandeja = Bandeja::criar(|_| {}).expect("o Windows recusou o ícone");

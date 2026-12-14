@@ -1257,7 +1257,7 @@ impl App {
             ("Áudio", &[(Aba::Voz, "Microfone e vozes"), (Aba::Sons, "Sons")]),
             ("Aparência", &[(Aba::Cores, "Cores")]),
             ("Conta e privacidade", &[(Aba::Conta, "Perfil e conta")]),
-            ("Avançado", &[(Aba::Testes, "Testes"), (Aba::Ajuda, "Ajuda")]),
+            ("Avançado", &[(Aba::Atalhos, "Atalhos"), (Aba::Testes, "Testes"), (Aba::Ajuda, "Ajuda")]),
         ];
         let mut nav = column![].spacing(2).width(200);
         for (grupo, abas) in grupos {
@@ -1272,6 +1272,7 @@ impl App {
         let corpo = match aba {
             Aba::Voz => self.corpo_da_voz(),
             Aba::Sons => self.corpo_dos_sons(),
+            Aba::Atalhos => self.corpo_dos_atalhos(),
             Aba::Cores => self.corpo_das_cores(),
             // Com um formulário da segurança aberto, ele ocupa a aba, para não abrir fora da vista
             Aba::Conta if self.protecao.is_some() && self.conta.usuario.is_some() => {
@@ -1314,7 +1315,7 @@ impl App {
             Aba::Testes => self.corpo_dos_testes(),
             Aba::Ajuda => column![
                 rotulo(format!("Nebula nativo {}, em Rust.", env!("CARGO_PKG_VERSION")), 13.0, TEXTO()),
-                rotulo("Ctrl+Shift+M liga e desliga o microfone de qualquer lugar, com você na voz.", 13.0, TEXTO_2()),
+                rotulo("Os atalhos de ligar o microfone e ensurdecer ficam em Atalhos e valem até com o jogo na frente.", 13.0, TEXTO_2()),
                 rotulo("Algo não funciona? Rode os Testes e use Copiar relatório.", 13.0, TEXTO_2()),
             ]
             .spacing(10)
@@ -1448,12 +1449,49 @@ impl App {
             linha_fina(),
             column![row![secao("Volume das vozes").width(Length::Fill), rotulo(format!("{:.0}%", voz.volume_das_vozes * 100.0), 12.0, MUTED())], deslizante(0.0..=200.0, voz.volume_das_vozes * 100.0, Mensagem::VolumeDasVozes, Mensagem::SalvarVoz)].spacing(8),
             como_falar,
-            dica("Ctrl+Shift+M liga e desliga o microfone de qualquer lugar, enquanto você estiver na voz."),
+            linha_fina(),
+            column![
+                row![secao("Atenuação").width(Length::Fill), rotulo(if self.prefs.atenuacao == 0 { "Desligada".to_owned() } else { format!("{}%", self.prefs.atenuacao) }, 12.0, MUTED())],
+                deslizante(0.0..=100.0, f32::from(self.prefs.atenuacao), |v| Mensagem::Atenuacao(v.round() as u8), Mensagem::SalvarVoz),
+                dica("Abaixa o som das transmissões enquanto alguém fala na voz, e volta meio segundo depois. Não mexe em outros programas."),
+            ]
+            .spacing(8),
+            ligavel("Abaixar também quando eu falo", self.prefs.atenuar_quando_eu_falo && self.prefs.atenuacao > 0, Mensagem::AlternarAtenuarQuandoEuFalo),
         ]
         .spacing(16)
         .padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 });
 
         rolagem(corpo).height(Length::Fill).into()
+    }
+
+    /// Atalhos, como Configurações › Avançado › Atalhos do app atual: todos começam desligados
+    fn corpo_dos_atalhos(&self) -> Element<'_, Mensagem> {
+        let mut coluna = column![
+            rotulo("Valem de qualquer lugar, até com o jogo na frente, enquanto você está numa sala. Fora dela, a tecla fica livre para os outros programas.", 13.0, TEXTO_2()),
+            botao_texto("Usar os atalhos sugeridos", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::AtalhosSugeridos)).width(230),
+            linha_fina(),
+        ]
+        .spacing(14);
+        for acao in crate::atalhos::Acao::TODAS {
+            let atual = self.prefs.atalhos.get(acao.chave());
+            let esperando = self.trocando_atalho == Some(acao);
+            let texto = if esperando { "Aperte a tecla… (Esc cancela)".to_owned() } else { atual.cloned().unwrap_or_else(|| "Desligado".to_owned()) };
+            let mut linha = row![
+                column![rotulo(acao.nome(), 14.0, TEXTO()), rotulo(format!("Sugerido: {}", acao.sugerido()), 12.0, MUTED())].spacing(2).width(Length::Fill),
+                rotulo(texto, 13.0, if atual.is_some() || esperando { TEXTO() } else { MUTED() }).font(MONO),
+                botao_texto("Trocar", Tipo::Normal, 32.0, 12.0, None, (!esperando).then_some(Mensagem::TrocarAtalho(acao))).width(84),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center);
+            if atual.is_some() {
+                linha = linha.push(botao_icone(J_FECHAR, MUTED(), 30.0, 14.0, false, Mensagem::TirarAtalho(acao)));
+            }
+            coluna = coluna.push(linha);
+            if let Some(aviso) = self.aviso_do_atalho.get(&acao) {
+                coluna = coluna.push(rotulo(aviso.clone(), 12.0, AVISO()));
+            }
+        }
+        rolagem(coluna.padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 })).height(Length::Fill).into()
     }
 
     /// Segurança da conta, como a aba Conta do Perfil no app atual: e-mail, formas de entrar, dois fatores e trocar de conta
