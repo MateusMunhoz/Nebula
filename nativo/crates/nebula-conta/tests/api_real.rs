@@ -1,0 +1,341 @@
+//! A conta contra uma RazzeAPI de verdade, local e em memória, com contas de teste: login, 2FA, sessão guardada, amigos,
+//! presença e salas dos amigos.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use nebula_conta::api::Api;
+use nebula_conta::mensagens::MensagemDireta;
+use nebula_conta::{Conta, EstadoDaConta, EventoConta, MinhaSala};
+use serde_json::Value;
+
+const ESPERA: Duration = Duration::from_secs(10);
+
+struct Servidor {
+    processo: Child,
+    entrada: ChildStdin,
+    linhas: Receiver<String>,
+    dados: Value,
+}
+
+impl Drop for Servidor {
+    fn drop(&mut self) {
+        let _ = self.processo.kill();
+    }
+}
+
+fn abrir() -> Servidor {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/api-teste.js");
+    let mut processo = Command::new("node").arg(script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let saida = BufReader::new(processo.stdout.take().unwrap());
+    let entrada = processo.stdin.take().unwrap();
+    let (envia, linhas) = channel();
+    std::thread::spawn(move || {
+        for linha in saida.lines().map_while(Result::ok) {
+            let _ = envia.send(linha);
+        }
+    });
+    let dados = serde_json::from_str(&linhas.recv_timeout(Duration::from_secs(20)).expect("a API não abriu")).unwrap();
+    Servidor { processo, entrada, linhas, dados }
+}
+
+fn pasta(nome: &str) -> PathBuf {
+    let p = std::env::temp_dir().join(format!("nebula-conta-{}-{nome}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    p
+}
+
+fn conta(api: &Servidor, pasta: &PathBuf) -> (Conta, Receiver<EventoConta>) {
+    let (envia, eventos) = channel();
+    let base = format!("http://127.0.0.1:{}", api.dados["porta"]);
+    let c = Conta::iniciar(&base, pasta, move |e| {
+        let _ = envia.send(e);
+    })
+    .unwrap();
+    (c, eventos)
+}
+
+fn esperar(eventos: &Receiver<EventoConta>, condicao: impl Fn(&EstadoDaConta) -> bool) -> EstadoDaConta {
+    let limite = Instant::now() + ESPERA;
+    loop {
+        match eventos.recv_timeout(limite.saturating_duration_since(Instant::now())).expect("o estado esperado não chegou") {
+            EventoConta::Mudou(e) if condicao(&e) => return e,
+            EventoConta::Erro(e) => panic!("{e}"),
+            _ => {}
+        }
+    }
+}
+
+fn entrar(api: &Servidor, quem: &str, nome: &str) -> (Conta, Receiver<EventoConta>, PathBuf) {
+    let p = pasta(nome);
+    let (c, eventos) = conta(api, &p);
+    c.entrar(api.dados[quem]["email"].as_str().unwrap(), api.dados[quem]["senha"].as_str().unwrap());
+    esperar(&eventos, |e| e.usuario.is_some());
+    (c, eventos, p)
+}
+
+#[test]
+fn login_sessao_amigos_e_salas() {
+    let mut api = abrir();
+
+    // Senha errada: mostra o erro do servidor
+    let p = pasta("errada");
+    let (c, eventos) = conta(&api, &p);
+    c.entrar(api.dados["ana"]["email"].as_str().unwrap(), "senha-errada");
+    assert!(matches!(eventos.recv_timeout(ESPERA).unwrap(), EventoConta::Erro(e) if e.contains("incorretos")));
+    drop(c);
+
+    // Entrar e voltar sem digitar: a sessão ficou guardada, sem o token legível no disco
+    let (ana, ana_eventos, pasta_ana) = entrar(&api, "ana", "ana");
+    drop(ana);
+    drop(ana_eventos);
+    let no_disco = std::fs::read_to_string(pasta_ana.join("conta.json")).unwrap();
+    assert!(!no_disco.contains(api.dados["ana"]["senha"].as_str().unwrap()));
+    std::thread::sleep(Duration::from_millis(300));
+    let (ana, ana_eventos) = conta(&api, &pasta_ana);
+    let estado = esperar(&ana_eventos, |e| e.usuario.is_some());
+    assert_eq!(estado.usuario.unwrap().nome, "Ana");
+
+    // Pedido de amizade pelo identificador, e aceite
+    let (beto, beto_eventos, _) = entrar(&api, "beto", "beto");
+    ana.adicionar(api.dados["beto"]["identificador"].as_str().unwrap());
+    esperar(&ana_eventos, |e| e.enviados.len() == 1);
+    beto.atualizar();
+    let estado = esperar(&beto_eventos, |e| e.recebidos.len() == 1);
+    assert_eq!(estado.recebidos[0].nome, "Ana");
+    beto.aceitar(&estado.recebidos[0].id);
+    let estado = esperar(&beto_eventos, |e| e.amigos.len() == 1);
+    assert_eq!(estado.amigos[0].nome, "Ana");
+
+    // Presença e sala: o que a Ana anuncia aparece para o Beto, com o passe, sem senha nenhuma
+    ana.minha_sala(Some(MinhaSala { servidor: "ws://1.2.3.4:8765".into(), codigo: "ABC234".into(), passe: Some("p".repeat(43)), host: "Ana".into(), pessoas: 2, na_voz: true }));
+    std::thread::sleep(Duration::from_millis(500));
+    beto.atualizar();
+    let estado = esperar(&beto_eventos, |e| e.salas.len() == 1 && e.amigos[0].online);
+    assert_eq!(estado.salas[0].codigo, "ABC234");
+    assert_eq!(estado.salas[0].passe.as_deref().map(str::len), Some(43));
+    assert_eq!(estado.amigos[0].sala, "Na sala de Ana");
+
+    // Remover o amigo e sair: sair apaga a sessão guardada
+    beto.remover(&estado.amigos[0].id);
+    esperar(&beto_eventos, |e| e.amigos.is_empty());
+    ana.sair();
+    esperar(&ana_eventos, |e| e.usuario.is_none());
+    assert!(!pasta_ana.join("conta.json").exists());
+
+    // Conta com 2FA: a senha certa pede o código, e só o código certo entra
+    let p = pasta("caio");
+    let (caio, caio_eventos) = conta(&api, &p);
+    caio.entrar(api.dados["caio"]["email"].as_str().unwrap(), api.dados["caio"]["senha"].as_str().unwrap());
+    assert_eq!(caio_eventos.recv_timeout(ESPERA).unwrap(), EventoConta::Pede2fa);
+    caio.codigo("000000");
+    assert!(matches!(caio_eventos.recv_timeout(ESPERA).unwrap(), EventoConta::Erro(_)));
+    writeln!(api.entrada).unwrap();
+    let codigo = api.linhas.recv_timeout(ESPERA).unwrap();
+    caio.codigo(&codigo);
+    let estado = esperar(&caio_eventos, |e| e.usuario.is_some());
+    assert_eq!(estado.usuario.unwrap().nome, "Caio");
+}
+
+/// Espera a próxima mensagem da conversa, que chega pela leitura de 4 em 4 segundos
+fn mensagem(eventos: &Receiver<EventoConta>) -> (String, MensagemDireta) {
+    let limite = Instant::now() + ESPERA;
+    loop {
+        match eventos.recv_timeout(limite.saturating_duration_since(Instant::now())).expect("a mensagem não chegou") {
+            EventoConta::Mensagem { amigo, mensagem } => return (amigo, mensagem),
+            EventoConta::NaoEnviou { motivo, .. } => panic!("{motivo}"),
+            _ => {}
+        }
+    }
+}
+
+fn amigos(api: &Servidor) -> (Conta, Receiver<EventoConta>, Conta, Receiver<EventoConta>, String, String, PathBuf) {
+    let (ana, ana_eventos, _) = entrar(api, "ana", "ana-dm");
+    let (beto, beto_eventos, pasta_beto) = entrar(api, "beto", "beto-dm");
+    ana.adicionar(api.dados["beto"]["identificador"].as_str().unwrap());
+    esperar(&ana_eventos, |e| e.enviados.len() == 1);
+    beto.atualizar();
+    let pedido = esperar(&beto_eventos, |e| e.recebidos.len() == 1).recebidos[0].id.clone();
+    beto.aceitar(&pedido);
+    let id_da_ana = esperar(&beto_eventos, |e| e.amigos.len() == 1).amigos[0].id.clone();
+    ana.atualizar();
+    let id_do_beto = esperar(&ana_eventos, |e| e.amigos.len() == 1).amigos[0].id.clone();
+    (ana, ana_eventos, beto, beto_eventos, id_da_ana, id_do_beto, pasta_beto)
+}
+
+#[test]
+fn mensagens_cifradas_de_ponta_a_ponta() {
+    let api = abrir();
+    let (ana, ana_eventos, beto, beto_eventos, id_da_ana, id_do_beto, pasta_beto) = amigos(&api);
+
+    // Ida e volta. Quem manda vê a própria mensagem, e quem recebe vê o mesmo texto
+    ana.enviar(&id_do_beto, "oi, tudo bem? ação 🎮");
+    let (conversa, enviada) = mensagem(&ana_eventos);
+    assert_eq!((conversa.as_str(), enviada.texto.as_str()), (id_do_beto.as_str(), "oi, tudo bem? ação 🎮"));
+    let (conversa, recebida) = mensagem(&beto_eventos);
+    assert_eq!((conversa.as_str(), recebida.texto.as_str(), recebida.de.as_str()), (id_da_ana.as_str(), "oi, tudo bem? ação 🎮", id_da_ana.as_str()));
+    assert!(!recebida.trancada && !recebida.sem_criptografia && !recebida.chave_mudou);
+    beto.enviar(&id_da_ana, "tudo!");
+    assert_eq!(mensagem(&beto_eventos).1.texto, "tudo!");
+    assert_eq!(mensagem(&ana_eventos).1.texto, "tudo!");
+
+    // Nada legível no disco, e o histórico volta sem repetir nada
+    let arquivo = pasta_beto.join("mensagens").join(id_do_beto.as_str()).join(format!("{id_da_ana}.conversa"));
+    assert!(!std::fs::read_to_string(&arquivo).unwrap().contains("tudo"));
+    drop(beto);
+    drop(beto_eventos);
+    std::thread::sleep(Duration::from_millis(300));
+    let (beto, beto_eventos) = conta(&api, &pasta_beto);
+    let limite = Instant::now() + ESPERA;
+    let historico = loop {
+        match beto_eventos.recv_timeout(limite.saturating_duration_since(Instant::now())).expect("o histórico não voltou") {
+            EventoConta::Conversas(c) => break c,
+            _ => {}
+        }
+    };
+    assert_eq!(historico.len(), 1);
+    assert_eq!(historico[0].1.iter().map(|m| m.texto.as_str()).collect::<Vec<_>>(), ["oi, tudo bem? ação 🎮", "tudo!"]);
+
+    // O que chegou com o app fechado aparece como mensagem nova
+    drop(beto);
+    drop(beto_eventos);
+    std::thread::sleep(Duration::from_millis(300));
+    ana.enviar(&id_do_beto, "chegou enquanto você estava fora");
+    mensagem(&ana_eventos);
+    let (beto, beto_eventos) = conta(&api, &pasta_beto);
+    assert_eq!(mensagem(&beto_eventos).1.texto, "chegou enquanto você estava fora");
+
+    // Quem não é amigo não recebe, e o texto volta para o campo
+    ana.enviar(&"c".repeat(32), "volta");
+    let limite = Instant::now() + ESPERA;
+    loop {
+        match ana_eventos.recv_timeout(limite.saturating_duration_since(Instant::now())).expect("não avisou") {
+            EventoConta::NaoEnviou { texto, motivo, .. } => {
+                assert_eq!(texto, "volta");
+                assert!(motivo.contains("precisa atualizar"), "{motivo}");
+                break;
+            }
+            EventoConta::Mensagem { .. } => panic!("não podia ter saído"),
+            _ => {}
+        }
+    }
+
+    // Beto reinstala: a chave muda, a conversa avisa, e o que era da chave antiga não abre mais aqui
+    drop(beto);
+    drop(beto_eventos);
+    std::thread::sleep(Duration::from_millis(300));
+    let p = pasta("beto-de-novo");
+    let (beto, beto_eventos) = conta(&api, &p);
+    beto.entrar(api.dados["beto"]["email"].as_str().unwrap(), api.dados["beto"]["senha"].as_str().unwrap());
+    let limite = Instant::now() + ESPERA;
+    let antigas = loop {
+        match beto_eventos.recv_timeout(limite.saturating_duration_since(Instant::now())).expect("o histórico do servidor não veio") {
+            EventoConta::Conversas(c) if !c.is_empty() => break c,
+            _ => {}
+        }
+    };
+    assert_eq!(antigas[0].1.len(), 3);
+    assert!(antigas[0].1.iter().all(|m| m.trancada && m.texto.is_empty()), "cifradas para a chave de antes");
+    ana.atualizar();
+    ana.enviar(&id_do_beto, "chave nova");
+    let (_, avisada) = mensagem(&ana_eventos);
+    assert!(avisada.chave_mudou, "quem manda fica sabendo");
+    let (_, chegou) = mensagem(&beto_eventos);
+    assert_eq!(chegou.texto, "chave nova");
+    beto.enviar(&id_da_ana, "sou eu");
+    mensagem(&beto_eventos);
+    let (_, resposta) = mensagem(&ana_eventos);
+    assert!(!resposta.chave_mudou, "a chave nova já estava fixada");
+
+    // O servidor só viu texto embaralhado. Entrar de novo derruba a sessão do mesmo PC, por isso fica para o fim
+    drop(ana);
+    drop(beto);
+    let mut olhar = Api::new(&format!("http://127.0.0.1:{}", api.dados["porta"])).unwrap();
+    let sessao = olhar.post("/v1/auth/login", Some(&serde_json::json!({ "email": api.dados["ana"]["email"], "password": api.dados["ana"]["senha"] }))).unwrap();
+    olhar.usar_token(sessao["accessToken"].as_str().unwrap().to_owned());
+    let no_servidor = olhar.get("/v1/messages?after=0").unwrap();
+    let lista = no_servidor["messages"].as_array().unwrap();
+    assert_eq!(lista.len(), 5);
+    assert!(lista.iter().all(|m| m["text"].as_str().unwrap().starts_with("e2e1:")), "{no_servidor}");
+    assert!(!no_servidor.to_string().contains("tudo"));
+}
+
+/// Espera um evento, e falha com o erro da conta se vier um
+fn evento(eventos: &Receiver<EventoConta>, oque: &str, achar: impl Fn(&EventoConta) -> bool) -> EventoConta {
+    let limite = Instant::now() + ESPERA;
+    loop {
+        let e = eventos.recv_timeout(limite.saturating_duration_since(Instant::now())).unwrap_or_else(|_| panic!("não chegou: {oque}"));
+        if achar(&e) {
+            return e;
+        }
+        if let EventoConta::Erro(texto) = e {
+            panic!("{oque}: {texto}");
+        }
+    }
+}
+
+#[test]
+fn criar_conta_recuperar_a_senha_e_mudar_o_perfil() {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cadastro-teste.js");
+    let mut processo = Command::new("node").arg(script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let saida = BufReader::new(processo.stdout.take().unwrap());
+    let entrada = processo.stdin.take().unwrap();
+    let (envia, linhas) = channel();
+    std::thread::spawn(move || {
+        for linha in saida.lines().map_while(Result::ok) {
+            let _ = envia.send(linha);
+        }
+    });
+    let dados: Value = serde_json::from_str(&linhas.recv_timeout(Duration::from_secs(20)).expect("a API não abriu")).unwrap();
+    let mut api = Servidor { processo, entrada, linhas, dados };
+    let codigo = |api: &mut Servidor| {
+        writeln!(api.entrada).unwrap();
+        api.linhas.recv_timeout(ESPERA).unwrap()
+    };
+
+    let p = pasta("cadastro");
+    let (c, eventos) = conta(&api, &p);
+    let email = "dani@teste.local";
+
+    // Senha curta: o servidor recusa e a mensagem aparece
+    c.criar(email, "Dani", "dani", "curta");
+    assert!(matches!(eventos.recv_timeout(ESPERA).unwrap(), EventoConta::Erro(_)));
+
+    // Conta nova: o código vai para o e-mail, com ou sem espaço no meio
+    c.criar(email, "Dani", "dani", "senha-de-teste-123");
+    assert_eq!(evento(&eventos, "pedir o código", |e| matches!(e, EventoConta::PedeConfirmacao { .. })), EventoConta::PedeConfirmacao { email: email.to_owned() });
+    c.confirmar_email(email, "000000");
+    assert!(matches!(eventos.recv_timeout(ESPERA).unwrap(), EventoConta::Erro(_)), "código errado");
+    let certo = codigo(&mut api);
+    c.confirmar_email(email, &format!("{} {}", &certo[..3], &certo[3..]));
+    let estado = esperar(&eventos, |e| e.usuario.is_some());
+    let usuario = estado.usuario.unwrap();
+    assert_eq!(usuario.nome, "Dani");
+    assert!(usuario.identificador.starts_with("dani#"), "{}", usuario.identificador);
+
+    // O perfil: a frase, o nome do identificador e a senha
+    c.frase("  na voz às 21h  ");
+    assert_eq!(esperar(&eventos, |e| e.usuario.as_ref().is_some_and(|u| !u.frase.is_empty())).usuario.unwrap().frase, "na voz às 21h");
+    c.trocar_identificador("dani2");
+    assert!(esperar(&eventos, |e| e.usuario.as_ref().is_some_and(|u| u.identificador.starts_with("dani2#"))).usuario.is_some());
+    c.trocar_senha("senha-errada", "senha-nova-456", "");
+    assert!(matches!(evento(&eventos, "recusar a senha atual errada", |e| matches!(e, EventoConta::Erro(_))), EventoConta::Erro(t) if t.contains("incorreta")));
+    c.trocar_senha("senha-de-teste-123", "senha-nova-456", "");
+    evento(&eventos, "trocar a senha", |e| matches!(e, EventoConta::Aviso(t) if t == "Senha trocada."));
+
+    // Esqueci a senha: o código troca, e a senha antiga para de valer
+    c.sair();
+    esperar(&eventos, |e| e.usuario.is_none());
+    c.esqueci(email);
+    assert_eq!(evento(&eventos, "mandar o código", |e| matches!(e, EventoConta::PedeCodigoDaSenha { .. })), EventoConta::PedeCodigoDaSenha { dois_fatores: false });
+    let certo = codigo(&mut api);
+    c.redefinir(email, &certo, "senha-de-novo-789", "");
+    evento(&eventos, "redefinir", |e| *e == EventoConta::SenhaRedefinida);
+    c.entrar(email, "senha-nova-456");
+    assert!(matches!(evento(&eventos, "recusar a senha antiga", |e| matches!(e, EventoConta::Erro(_))), EventoConta::Erro(_)));
+    c.entrar(email, "senha-de-novo-789");
+    assert_eq!(esperar(&eventos, |e| e.usuario.is_some()).usuario.unwrap().frase, "na voz às 21h");
+}

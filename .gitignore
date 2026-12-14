@@ -43,3 +43,6 @@ prototipo-ui/
 .idea/
 dist-*/
 .aider*
+
+# App nativo em Rust (docs/spec/app-nativo-rust.md)
+nativo/target/

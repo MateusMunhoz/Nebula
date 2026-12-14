@@ -1,0 +1,437 @@
+//! O tema Estelar do app atual (styles.css e styles-estelar.css): cores, ícones e os pedaços de tela de todas as telas.
+
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use iced::widget::{Space, button, canvas, column, container, pick_list, row, scrollable, slider, svg, text, text_input, tooltip};
+use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding, Point, Rectangle, Renderer, Shadow, Theme, font, mouse};
+
+use crate::app::Mensagem;
+
+static ESCALA: AtomicU32 = AtomicU32::new(0x3F80_0000); // 1.0
+
+pub fn definir_escala(escala: f32) {
+    ESCALA.store(escala.to_bits(), Ordering::Relaxed);
+}
+
+/// O lado que dá um número inteiro de pixels na tela. O iced gera o SVG com `ceil(lado × escala)` pixels e desenha sem suavizar:
+/// com 22,5 pixels, a imagem de 23 perde uma fileira, e o traço reto que estava nela quase some. Em posição fracionada ainda pode
+/// perder uma: por isso o traço padrão tem 2, como no app atual, e sobra outra fileira
+pub fn lado_exato(lado: f32) -> f32 {
+    let escala = f32::from_bits(ESCALA.load(Ordering::Relaxed));
+    ((lado * escala).round() - 0.01) / escala
+}
+
+pub const fn cor(hex: u32) -> Color {
+    Color::from_rgb(((hex >> 16) & 255) as f32 / 255.0, ((hex >> 8) & 255) as f32 / 255.0, (hex & 255) as f32 / 255.0)
+}
+
+pub const BG: Color = cor(0x0B0D10);
+pub const PANEL: Color = cor(0x13161B);
+pub const PE: Color = cor(0x191C21);
+pub const CAMPO: Color = cor(0x101317);
+pub const PANEL_2: Color = cor(0x212429);
+pub const PANEL_3: Color = cor(0x2C3035);
+pub const LINE: Color = cor(0x232932);
+pub const LINE_STRONG: Color = cor(0x3E444D);
+pub const TEXTO: Color = cor(0xD7DCE3);
+pub const TEXTO_2: Color = cor(0xB8BDC3);
+pub const MUTED: Color = cor(0x989DA3);
+pub const ACCENT: Color = cor(0x7FA3C7);
+pub const OK: Color = cor(0x39FF9F);
+pub const DANGER: Color = cor(0xE26B6B);
+pub const AMBAR: Color = cor(0xD9A66C);
+pub const AVISO: Color = cor(0xE0B96A);
+pub const COROA: Color = cor(0xE5C07B);
+pub const SOL: Color = cor(0xE8B27A);
+const CORES: [u32; 6] = [0xE3A76F, 0x8FC1E3, 0xD59BD0, 0x7FD1C1, 0xB9C7F2, 0xE6C3A0];
+
+pub const CORPO: Font = Font::with_name("Segoe UI Variable Text");
+pub const TITULO: Font = Font::with_name("Segoe UI Variable Display");
+pub const MONO: Font = Font::with_name("Cascadia Mono");
+pub const CHAT: Font = Font::with_name("Tahoma");
+pub const SORA: Font = Font::with_name("Sora");
+
+pub fn peso(base: Font, weight: font::Weight) -> Font {
+    Font { weight, ..base }
+}
+
+pub const SEMI: font::Weight = font::Weight::Semibold;
+pub const BOLD: font::Weight = font::Weight::Bold;
+
+pub mod icones {
+    pub const MONITOR: &str = "M3 5h18v12H3zM8 21h8M12 17v4";
+    pub const ENVIAR: &str = "M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z";
+    pub const SAIR: &str = "M9 21H5V3h4M16 17l5-5-5-5M21 12H9";
+    pub const SETA: &str = "m6 9 6 6 6-6";
+    pub const ESQUERDA: &str = "m15 6-6 6 6 6";
+    pub const DIREITA: &str = "m9 6 6 6-6 6";
+    pub const MIC: &str = "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3";
+    pub const MIC_OFF: &str = "M2 2l20 20 M9 9v3a3 3 0 0 0 5.12 2.12 M15 9.34V5a3 3 0 0 0-5.94-.6 M17 16.95A7 7 0 0 1 5 12v-2 M19 10v2a7 7 0 0 1-.11 1.23 M12 19v3";
+    pub const FONE: &str = "M3 18v-6a9 9 0 0 1 18 0v6M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z";
+    pub const FONE_OFF: &str = "M3 18v-6a9 9 0 0 1 18 0v6M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3zM3 3l18 18";
+    pub const DESLIGAR: &str = "M3 11a15 15 0 0 1 18 0l-2 3-3-1v-2a10 10 0 0 0-8 0v2l-3 1z";
+    pub const CONTROLES: &str = "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6";
+    pub const ONDA: &str = "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4";
+    pub const MUSICA: &str = "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
+    pub const MAIS: &str = "M12 5v14M5 12h14";
+    pub const LINK: &str = "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7";
+    pub const INICIO: &str = "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10";
+    pub const SOBREPOSTO: &str = "M3 4h18v14H3zM6 12h7M6 15h5";
+    pub const GAMER: &str = "M6 11h4M8 9v4M15 12h.01M18 10h.01M17.3 5H6.7a4 4 0 0 0-4 3.6l-.9 7.8A2.5 2.5 0 0 0 6.2 18l1.6-1.6a2 2 0 0 1 1.4-.4h5.6a2 2 0 0 1 1.4.4l1.6 1.6a2.5 2.5 0 0 0 4.4-1.6l-.9-7.8a4 4 0 0 0-4-3.6z";
+    pub const APOIO: &str = "M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z";
+    pub const FEEDBACK: &str = "M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM12 7v4M12 14h.01";
+    pub const AJUSTES: &str = "m9 3 1-2h4l1 2 2 1 2 0 2 3-1 2v3l1 2-2 3h-2l-2 1-1 3h-4l-1-3-2-1H5l-2-3 1-2V9L3 7l2-3h2zM15 11a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
+    pub const LISTA: &str = "M4 6h16M4 12h16M4 18h16";
+    pub const MAPA: &str = "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM5 7.6c1.5.2 2.3 1.2 2.1 2.4-.2 1.3.9 1.9 1.9 2.4 1 .6.8 2-.3 2.4-1 .4-1.4 1.4-1 2.5M14.2 3.4c-.7 1.2-.2 2.4 1 2.9 1.3.5 2 1.4 1.4 2.6M20.8 13.4c-1.3-.5-2.7.1-3.1 1.3-.4 1.3-1.5 1.8-2.6 1.5";
+    pub const RECOLHER: &str = "M3 4h18v16H3zM15 4v16M7 9l3 3-3 3";
+    pub const ANEXO: &str = "M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48";
+    pub const TELEFONE: &str = "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z";
+    pub const CADEADO: &str = "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4";
+    pub const TOCAR: &str = "M7 4v16l13-8z";
+    pub const PAUSAR: &str = "M8 5v14M16 5v14";
+    pub const PROXIMA: &str = "M5 5l11 7-11 7zM19 5v14";
+    pub const MINIMIZAR: &str = "M5 19h14";
+    pub const RESTAURAR: &str = "M4 5h16v14H4zM4 9h16";
+    pub const CONFIRMAR: &str = "m5 12 5 5 9-10";
+    pub const LIXEIRA: &str = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
+    pub const ENVELOPE: &str = "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6";
+    pub const TELA_CHEIA: &str = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5";
+    pub const SUBIR: &str = "m6 15 6-6 6 6";
+    pub const DESCER: &str = "m6 9 6 6 6-6";
+    pub const ARQUIVO: &str = "M14 3H6v18h12V7zM14 3v4h4";
+    pub const ALTO_FALANTE: &str = "M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13";
+    pub const SEM_SOM: &str = "M11 5 6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6";
+    pub const ATUALIZAR: &str = "M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5";
+    pub const TROCAR: &str = "M4 8h15l-3-3M20 16H5l3 3";
+    pub const PARAR: &str = "M6 6h12v12H6z";
+    pub const OLHO: &str = "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
+    pub const PORTA: &str = "M14 4h5v16h-5M10 16l4-4-4-4M4 12h10";
+    pub const CASA_AJUSTES: &str = "M3 11l9-7 9 7M5 9.5V20h7M17.5 15.5a2 2 0 1 0 0 4 2 2 0 1 0 0-4zM17.5 13v1.2M17.5 20.8V22M13 17.5h1.2M20.8 17.5H22";
+    pub const COROA: &str = "M12 6l4 6 5-4-2 10H5L3 8l5 4z";
+    pub const GOOGLE: &str = "M21 12.2c0-.7-.1-1.3-.2-1.9H12v3.6h5a4.3 4.3 0 0 1-1.9 2.8v2.3h3A9 9 0 0 0 21 12.2zM12 21c2.4 0 4.5-.8 6-2.2l-3-2.3a5.5 5.5 0 0 1-8.2-2.9H3.7v2.4A9 9 0 0 0 12 21zM6.8 13.6a5.4 5.4 0 0 1 0-3.4V7.8H3.7a9 9 0 0 0 0 8.1zM12 6.5c1.3 0 2.5.5 3.4 1.3l2.6-2.6A9 9 0 0 0 3.7 7.8l3.1 2.4A5.4 5.4 0 0 1 12 6.5z";
+    pub const J_MINIMIZAR: &str = "M5 12h14v.5H5z";
+    pub const J_MAXIMIZAR: &str = "M6 6h12v12H6z";
+    pub const J_FECHAR: &str = "M6 6l12 12M18 6L6 18";
+}
+
+const ESTRELA: &str = "M 0 -10 Q 1.5 -1.5 10 0 Q 1.5 1.5 0 10 Q -1.5 1.5 -10 0 Q -1.5 -1.5 0 -10 Z";
+
+/// O iced não tem espaçamento entre letras: espaços finos entre elas imitam
+pub fn espacado(t: &str) -> String {
+    t.chars().map(String::from).collect::<Vec<_>>().join("\u{200A}")
+}
+
+fn hex(c: Color) -> String {
+    let [r, g, b, _] = c.into_rgba8();
+    format!("#{r:02X}{g:02X}{b:02X}")
+}
+
+pub fn icone<'a>(desenho: &str, c: Color, lado: f32) -> Element<'a, Mensagem> {
+    traco(desenho, c, lado, 2.0)
+}
+
+/// O ícone com a grossura do traço escolhida
+pub fn traco<'a>(desenho: &str, c: Color, lado: f32, grossura: f32) -> Element<'a, Mensagem> {
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='{}' stroke-width='{grossura}' stroke-linecap='round' stroke-linejoin='round'><path d='{desenho}'/></svg>", hex(c));
+    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).into()
+}
+
+pub fn estrela<'a>(c: Color, lado: f32) -> Element<'a, Mensagem> {
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'><path fill='{}' d='{ESTRELA}'/></svg>", hex(c));
+    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).into()
+}
+
+pub fn rotulo<'a>(t: impl text::IntoFragment<'a>, tamanho: f32, c: Color) -> text::Text<'a> {
+    text(t).size(tamanho).color(c).font(CORPO)
+}
+
+pub fn caixa(fundo: Color, borda: Color, raio: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style { background: Some(Background::Color(fundo)), border: Border { color: borda, width: 1.0, radius: raio.into() }, ..container::Style::default() }
+}
+
+pub fn fundo(c: Color) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style { background: Some(Background::Color(c)), ..container::Style::default() }
+}
+
+pub fn elevado() -> impl Fn(&Theme) -> container::Style {
+    |_| container::Style {
+        background: Some(Background::Color(PANEL_2)),
+        border: Border { color: LINE, width: 1.0, radius: 10.0.into() },
+        shadow: Shadow { color: Color { a: 0.45, ..Color::BLACK }, offset: iced::Vector::new(0.0, 8.0), blur_radius: 24.0 },
+        ..container::Style::default()
+    }
+}
+
+pub fn linha_fina<'a>() -> Element<'a, Mensagem> {
+    container(Space::new()).width(Length::Fill).height(1).style(fundo(LINE)).into()
+}
+
+/// Um botão sem o desenho padrão: o conteúdo manda, e o mouse em cima clareia
+pub fn botao<'a>(conteudo: impl Into<Element<'a, Mensagem>>, normal: Option<Color>, em_cima: Color, borda: Color, raio: f32, aperta: Option<Mensagem>) -> button::Button<'a, Mensagem> {
+    button(conteudo).padding(0).on_press_maybe(aperta).style(move |_, status| button::Style {
+        background: match status {
+            button::Status::Hovered | button::Status::Pressed => Some(Background::Color(em_cima)),
+            _ => normal.map(Background::Color),
+        },
+        text_color: TEXTO,
+        border: Border { color: borda, width: if borda.a > 0.0 { 1.0 } else { 0.0 }, radius: raio.into() },
+        shadow: Shadow::default(),
+        snap: true,
+    })
+}
+
+pub fn botao_icone<'a>(desenho: &str, c: Color, lado: f32, tamanho: f32, ligado: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
+    let conteudo = container(icone(desenho, c, tamanho)).width(lado).height(lado).center(lado);
+    botao(conteudo, ligado.then_some(PANEL_2), PANEL_2, Color::TRANSPARENT, 6.0, Some(aperta)).into()
+}
+
+/// Só o símbolo, com o nome ao parar o mouse em cima. No palco a dica vai para baixo: em cima dos botões fica o player, que cobre tudo
+pub fn botao_com_dica<'a>(desenho: &str, c: Color, lado: f32, tamanho: f32, dica: &'a str, abaixo: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
+    let balao = container(rotulo(dica, 12.0, TEXTO)).padding(Padding::from([4, 8])).style(caixa(PANEL_3, LINE, 6.0));
+    tooltip(botao_icone(desenho, c, lado, tamanho, false, aperta), balao, if abaixo { tooltip::Position::Bottom } else { tooltip::Position::Top }).gap(4).into()
+}
+
+pub fn botao_redondo<'a>(desenho: &str, c: Color, cheio: bool, ligado: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
+    let conteudo = container(icone(desenho, if ligado { AVISO } else { c }, 18.0)).width(40).height(40).center(40);
+    let (normal, borda) = if ligado { (Some(Color { a: 0.1, ..AVISO }), AVISO) } else { (cheio.then_some(PANEL_3), Color::TRANSPARENT) };
+    botao(conteudo, normal, LINE_STRONG, borda, 20.0, Some(aperta)).into()
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tipo {
+    Primario,
+    Normal,
+    Pilula,
+    Contorno,
+}
+
+/// O botão de texto do app, com ícone opcional
+pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f32, letra: f32, icone_opcional: Option<&str>, aperta: Option<Mensagem>) -> button::Button<'a, Mensagem> {
+    let ativo = aperta.is_some();
+    let cor_texto = if !ativo {
+        MUTED
+    } else if tipo == Tipo::Primario {
+        Color::WHITE
+    } else {
+        TEXTO
+    };
+    let mut linha = row![].spacing(8).align_y(Alignment::Center);
+    if let Some(d) = icone_opcional {
+        linha = linha.push(icone(d, cor_texto, 18.0));
+    }
+    linha = linha.push(rotulo(texto, letra, cor_texto).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None));
+    let dentro = container(linha).height(altura).center_y(altura).center_x(Length::Fill).padding(Padding::from([0, 14]));
+    let raio = if matches!(tipo, Tipo::Pilula | Tipo::Contorno) { altura / 2.0 } else { 6.0 };
+    let (normal, em_cima, borda) = match tipo {
+        Tipo::Primario => (Some(if ativo { ACCENT } else { PANEL_3 }), ACCENT, ACCENT),
+        Tipo::Normal => (Some(PANEL_2), PANEL_3, LINE),
+        Tipo::Pilula => (Some(Color { a: 0.1, ..TEXTO }), Color { a: 0.16, ..TEXTO }, Color::TRANSPARENT),
+        Tipo::Contorno => (None, Color { a: 0.1, ..ACCENT }, ACCENT),
+    };
+    botao(dentro, normal, em_cima, borda, raio, aperta)
+}
+
+/// O controle deslizante do app
+pub fn deslizante<'a>(faixa: std::ops::RangeInclusive<f32>, valor: f32, muda: impl Fn(f32) -> Mensagem + 'a, solta: Mensagem) -> slider::Slider<'a, f32, Mensagem> {
+    slider(faixa, valor, muda).on_release(solta).step(1.0f32).style(|_, _| slider::Style {
+        rail: slider::Rail { backgrounds: (Background::Color(ACCENT), Background::Color(PANEL_3)), width: 4.0, border: Border { radius: 2.0.into(), ..Border::default() } },
+        handle: slider::Handle { shape: slider::HandleShape::Circle { radius: 7.0 }, background: Background::Color(Color::WHITE), border_width: 0.0, border_color: Color::TRANSPARENT },
+    })
+}
+
+/// A lista de escolher uma opção
+pub fn lista<'a>(opcoes: Vec<String>, escolhida: Option<String>, muda: impl Fn(String) -> Mensagem + 'a) -> Element<'a, Mensagem> {
+    pick_list(opcoes, escolhida, muda)
+        .text_size(13)
+        .font(CORPO)
+        .padding(10)
+        .width(Length::Fill)
+        .style(|_, status| pick_list::Style {
+            text_color: TEXTO,
+            placeholder_color: MUTED,
+            handle_color: MUTED,
+            background: Background::Color(CAMPO),
+            border: Border { color: if matches!(status, pick_list::Status::Opened { .. }) { ACCENT } else { LINE }, width: 1.0, radius: 6.0.into() },
+        })
+        .into()
+}
+
+/// Opções lado a lado, uma ligada
+pub fn segmentos<'a>(opcoes: Vec<(&'static str, bool, Mensagem)>) -> Element<'a, Mensagem> {
+    let botoes = opcoes.into_iter().map(|(nome, ligada, aperta)| {
+        let dentro = container(rotulo(nome, 13.0, if ligada { TEXTO } else { MUTED }).font(peso(CORPO, SEMI))).padding(Padding::from([0, 12])).height(32).center_y(32);
+        botao(dentro, ligada.then_some(PANEL_3), PANEL_3, Color::TRANSPARENT, 6.0, Some(aperta)).into()
+    });
+    container(iced::widget::Row::from_iter(botoes).spacing(2)).padding(2).style(caixa(CAMPO, LINE, 8.0)).into()
+}
+
+/// O interruptor de ligar e desligar
+pub fn chave<'a>(ligada: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
+    let bolinha = container(Space::new()).width(14).height(14).style(caixa(Color::WHITE, Color::WHITE, 7.0));
+    let dentro = container(bolinha).width(36).height(20).padding(3).align_x(if ligada { Alignment::End } else { Alignment::Start });
+    botao(dentro, Some(if ligada { ACCENT } else { PANEL_3 }), if ligada { ACCENT } else { LINE_STRONG }, Color::TRANSPARENT, 10.0, Some(aperta)).into()
+}
+
+pub fn campo<'a>(dica: &str, valor: &str, fonte: Font, secreto: bool, muda: impl Fn(String) -> Mensagem + 'a, envia: Option<Mensagem>) -> text_input::TextInput<'a, Mensagem> {
+    let mut entrada = text_input(dica, valor).on_input(muda).size(13).font(fonte).padding(11).secure(secreto).style(|_, status| text_input::Style {
+        background: Background::Color(CAMPO),
+        border: Border { color: if matches!(status, text_input::Status::Focused { .. }) { ACCENT } else { LINE }, width: 1.0, radius: 6.0.into() },
+        icon: MUTED,
+        placeholder: MUTED,
+        value: TEXTO,
+        selection: Color { a: 0.5, ..ACCENT },
+    });
+    if let Some(m) = envia {
+        entrada = entrada.on_submit(m);
+    }
+    entrada
+}
+
+pub fn rotulado<'a>(nome: &'a str, entrada: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mensagem> {
+    let entrada: Element<'a, Mensagem> = entrada.into();
+    column![rotulo(nome, 12.0, MUTED), entrada].spacing(5).into()
+}
+
+/// Rolagem com a barra fina do app
+pub fn rolagem<'a>(conteudo: impl Into<Element<'a, Mensagem>>) -> scrollable::Scrollable<'a, Mensagem> {
+    scrollable(conteudo).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4))).style(|tema, status| {
+        let trilho = |em_cima: bool| scrollable::Rail { background: None, border: Border::default(), scroller: scrollable::Scroller { background: Background::Color(if em_cima { MUTED } else { LINE_STRONG }), border: Border { radius: 2.0.into(), ..Border::default() } } };
+        let em_cima = !matches!(status, scrollable::Status::Active { .. });
+        scrollable::Style { vertical_rail: trilho(em_cima), horizontal_rail: trilho(em_cima), ..scrollable::default(tema, status) }
+    })
+}
+
+pub fn titulo<'a>(texto: impl text::IntoFragment<'a>) -> Element<'a, Mensagem> {
+    row![estrela(ACCENT, 11.0), text(texto).size(15).color(TEXTO).font(peso(TITULO, SEMI))].spacing(8).align_y(Alignment::Center).into()
+}
+
+/// A bolinha da pessoa, sempre com o espaço do anel, para as listas não pularem
+pub fn avatar<'a>(c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> Element<'a, Mensagem> {
+    let dentro = container(estrela(c, lado * 0.56)).width(lado).height(lado).center(lado).style(caixa(CAMPO, LINE, lado / 2.0));
+    let volta = if fala { OK } else if anel { ACCENT } else { Color::TRANSPARENT };
+    let externo = lado + 6.0;
+    let base = container(dentro).width(externo).height(externo).center(externo).style(move |_| container::Style { border: Border { color: volta, width: 2.0, radius: (externo / 2.0).into() }, ..container::Style::default() });
+    if !coroa {
+        return base.into();
+    }
+    let selo = container(icone(icones::COROA, COROA, 10.0)).width(15).height(15).center(15).style(caixa(PANEL, PANEL, 8.0));
+    iced::widget::stack![base, iced::widget::pin(selo).x(lado - 8.0).y(lado - 8.0)].width(externo + 4.0).height(externo + 4.0).into()
+}
+
+pub fn cor_da_pessoa(id: &str, eu: bool) -> Color {
+    if eu {
+        return ACCENT;
+    }
+    let soma = id.bytes().fold(0u32, |h, c| h.wrapping_mul(31).wrapping_add(u32::from(c)));
+    cor(CORES[soma as usize % CORES.len()])
+}
+
+/// A voz como um sistema: o sol no meio e, na órbita, quem está na voz
+pub struct Orbita {
+    pub sistemas: Vec<Sistema>,
+    /// No mapa, cada sol leva o nome do canal
+    pub nomes: bool,
+}
+
+/// Um canal no mapa: um sol com quem está nele em volta
+pub struct Sistema {
+    pub canal: String,
+    pub nome: String,
+    pub planetas: Vec<Color>,
+    /// Estou neste canal, e clicar nele não muda nada
+    pub aqui: bool,
+}
+
+impl Orbita {
+    /// O canal embaixo do cursor. Cada sol fica com uma fatia da largura
+    fn canal_em(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<&Sistema> {
+        let ponto = cursor.position_in(bounds)?;
+        let fatia = bounds.width / self.sistemas.len().max(1) as f32;
+        self.sistemas.get((ponto.x / fatia) as usize).filter(|s| !s.aqui)
+    }
+}
+
+impl canvas::Program<Mensagem> for Orbita {
+    type State = ();
+
+    fn update(&self, _: &mut (), evento: &canvas::Event, bounds: Rectangle, cursor: mouse::Cursor) -> Option<canvas::Action<Mensagem>> {
+        if !matches!(evento, canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))) {
+            return None;
+        }
+        let sistema = self.canal_em(bounds, cursor)?;
+        Some(canvas::Action::publish(Mensagem::IrParaCanal(sistema.canal.clone())).and_capture())
+    }
+
+    fn mouse_interaction(&self, _: &(), bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
+        if self.canal_em(bounds, cursor).is_some() { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
+    }
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        let traco = |c: Color| canvas::Stroke::default().with_color(c).with_width(1.0);
+        let meio = bounds.height / 2.0;
+        quadro.stroke(&canvas::Path::line(Point::new(0.0, meio), Point::new(bounds.width, meio)), traco(LINE));
+        let total = self.sistemas.len().max(1) as f32;
+        let fatia = bounds.width / total;
+        // Com muitos canais, os sistemas encolhem para caber lado a lado
+        let e = (fatia / 170.0).clamp(0.4, 1.0);
+        for (n, sistema) in self.sistemas.iter().enumerate() {
+            let centro = Point::new(fatia * (n as f32 + 0.5), meio);
+            for raio in [71.0 * e, 36.0 * e] {
+                quadro.stroke(&canvas::Path::circle(centro, raio), traco(LINE_STRONG));
+            }
+            // O halo do sol: sem gradiente radial no canvas, são círculos cada vez mais fracos
+            for i in 0..13 {
+                quadro.fill(&canvas::Path::circle(centro, (26.0 - i as f32 / 12.0 * 15.0) * e), Color { a: 0.03, ..SOL });
+            }
+            quadro.stroke(&canvas::Path::circle(centro, 17.0 * e), traco(Color { a: if sistema.aqui { 0.9 } else { 0.55 }, ..SOL }));
+            quadro.fill(&canvas::Path::circle(centro, 10.0 * e), if sistema.planetas.is_empty() { Color { a: 0.5, ..SOL } } else { SOL });
+            for (i, c) in sistema.planetas.iter().enumerate() {
+                let angulo = i as f32 * std::f32::consts::TAU / sistema.planetas.len() as f32;
+                quadro.fill(&canvas::Path::circle(Point::new(centro.x + 36.0 * e * angulo.cos(), centro.y + 36.0 * e * angulo.sin()), 5.0 * e.max(0.7)), *c);
+            }
+            if self.nomes {
+                quadro.fill_text(canvas::Text {
+                    content: sistema.nome.clone(),
+                    position: Point::new(centro.x, bounds.height - 22.0),
+                    color: if sistema.aqui { TEXTO } else { MUTED },
+                    size: 12.0.into(),
+                    font: CORPO,
+                    align_x: text::Alignment::Center,
+                    ..canvas::Text::default()
+                });
+            }
+        }
+        for (x, y) in [(30.0, 20.0), (38.0, 38.0), (35.0, 53.0), (47.0, 74.0)] {
+            quadro.fill(&canvas::Path::circle(Point::new(x, y), 2.5), Color { a: 0.45, ..MUTED });
+        }
+        vec![quadro.into_geometry()]
+    }
+}
+
+/// O fundo do tema (`body::before`), sem as estrelas, como bytes RGBA de 593 x 359
+pub fn ceu() -> iced::widget::image::Handle {
+    const L: usize = 593;
+    const A: usize = 359;
+    let mistura = |p: &mut [f32; 3], c: [f32; 3], a: f32| {
+        for i in 0..3 {
+            p[i] = p[i] * (1.0 - a) + c[i] * a;
+        }
+    };
+    let nebulosa = |x: f32, y: f32, cx: f32, cy: f32, rx: f32, ry: f32, f: f32| f * (1.0 - (((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2)).sqrt() / 0.7).max(0.0);
+    let mut bytes = Vec::with_capacity(L * A * 4);
+    for i in 0..L * A {
+        let (x, y) = ((i % L) as f32 / L as f32, (i / L) as f32 / A as f32);
+        let angulo = 156f32.to_radians();
+        let comprimento = (1186.0 * angulo.sin()).abs() + (718.0 * angulo.cos()).abs();
+        let t = 0.5 + ((x - 0.5) * 1186.0 * angulo.sin() - (y - 0.5) * 718.0 * angulo.cos()) / comprimento;
+        let faixa = [(0.30, 0.0), (0.44, 0.03), (0.50, 0.05), (0.56, 0.03), (0.70, 0.0)].windows(2).find_map(|p: &[(f32, f32)]| (p[0].0..=p[1].0).contains(&t).then(|| p[0].1 + (p[1].1 - p[0].1) * (t - p[0].0) / (p[1].0 - p[0].0))).unwrap_or(0.0);
+        let mut p = [11.0, 13.0, 16.0];
+        mistura(&mut p, [215.0, 220.0, 227.0], faixa);
+        mistura(&mut p, [255.0, 107.0, 97.0], nebulosa(x, y, 0.56, 0.50, 0.24, 0.18, 0.04));
+        mistura(&mut p, [34.0, 229.0, 250.0], nebulosa(x, y, 0.82, 0.18, 0.34, 0.26, 0.07));
+        mistura(&mut p, [139.0, 147.0, 255.0], nebulosa(x, y, 0.20, 0.80, 0.45, 0.32, 0.09));
+        bytes.extend([p[0] as u8, p[1] as u8, p[2] as u8, 255]);
+    }
+    iced::widget::image::Handle::from_rgba(L as u32, A as u32, bytes)
+}

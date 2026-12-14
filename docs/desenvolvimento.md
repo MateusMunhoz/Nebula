@@ -189,6 +189,44 @@ Cliente só das salas do modo Internet, instalado por sideload (SideStore, AltSt
   `npx playwright install webkit` uma vez). O WebKit do Playwright no Windows não tem `mediaDevices` nem WebRTC: o teste põe um
   `mediaDevices` mínimo; voz e telas de verdade só se provam num iPhone.
 
+## Protótipo nativo em Rust (`nativo/`)
+
+Avaliação de um app sem Electron. Spec e fases: [`spec/app-nativo-rust.md`](spec/app-nativo-rust.md). É um projeto à parte: nada dele
+entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa dele.
+
+- `nativo/crates/nebula-core`: o protocolo da sala e a conexão, sem telas.
+- `nativo/crates/nebula-media`: assiste uma transmissão e entra na voz pelo libwebrtc da LiveKit (o binário pronto é
+  baixado na primeira compilação).
+- `nativo/crates/nebula-conta`: login, sessão protegida pelo Windows, amigos e presença na RazzeAPI.
+- `nativo/crates/nebula-iced`: a janela em iced.
+- **Abrir:** `cd nativo` e `cargo run -p nebula-iced`. Precisa de Rust e do Visual Studio Build Tools.
+- **Conta:** `cargo test -p nebula-conta` testa contra uma RazzeAPI local em memória, com contas de teste. `--example conta_real -- PASTA` faz o
+  caminho completo com a janela, e `--example criar_real` testa o Criar sala. Nenhum deles toca a conta real.
+- **Música:** `cargo run -p nebula-iced --example musica_real` abre a janela e testa, sem som, entrar, pôr música, ouvir, pausar e retomar.
+  Precisa de internet e do WebView2. `--example fila_real -- PASTA` passa pela fila contra a sala de verdade, sem o player.
+- **Voz:** `cargo test -p nebula-media --test voz_real` conversa com o `voice.js` usando um tom, sem abrir dispositivos. `-- --ignored` usa o microfone
+  de verdade, e `cargo run -p nebula-media --example som_real` abre o microfone e o alto-falante por 3 s e mostra o volume. Nenhum deles grava.
+- **Assistir:** `cargo run -p nebula-iced --example assistir_real -- PASTA` faz duas pessoas transmitirem e confere pela cor na tela se cada vídeo está
+  no lugar. Traz a janela para a frente e passa por tela cheia. Nas fotos o vídeo sai preto: ele é outra janela, e a foto só pega a do app.
+- **Subsalas:** `cargo test -p nebula-media --test subsalas_real` cria, muda de canal, move e apaga com o `voice.js` do Chromium.
+- **Chat:** `cargo test -p nebula-core --test arquivos_real` troca arquivos numa sala de verdade. `cargo run -p nebula-iced --example chat_real` faz o mesmo pela janela.
+- **Aba Testes:** `cargo run -p nebula-iced --example testes_real -- PASTA` roda a aba com a janela contra servidores locais, respondendo Sim às perguntas. Toca dois tons baixos e abre o microfone.
+- **Conta e mensagens:** `cargo test -p nebula-conta` roda contra uma RazzeAPI local em memória e abre o que o `main/mensagens-cripto.js` cifrou, e vice-versa. `cargo run -p nebula-iced --example mensagens_real -- PASTA` faz o mesmo com a janela: mensagem, convite, ligar e atender.
+- **Queda:** `cargo test -p nebula-core --test voltar_real` corta a conexão num túnel e confere a volta, a senha nova e a troca de host.
+- **Transmitir:** `cargo test -p nebula-media --test transmitir_real` faz o Chromium, numa janela invisível, assistir a tela deste PC.
+  `cargo run --release -p nebula-iced --example transmitir_real -- PASTA [QUALIDADE]` faz o mesmo pela janela e mede a CPU. A imagem não sai do PC,
+  mas as fotos em PASTA mostram a tela.
+- **Comparar com o app atual:** `cargo build --release -p nebula-iced --example medir` e depois `node nativo/medir.cjs` mede memória e CPU
+  nos dois apps. Abre janelas e leva uns 5 minutos por rodada.
+- **Ver as telas:** `cargo run -p nebula-iced --example foto -- PASTA 5` abre a janela, passa pelas telas com dados de exemplo e salva
+  o que o renderizador real desenhou, na escala do PC. O número é o tempo em cada tela, em tiques de 300 ms: com 1, a foto pode sair
+  antes de a tela terminar de desenhar.
+- **Cliques:** `cargo test -p nebula-iced` clica nos botões principais com eventos de mouse, sem abrir janela.
+- **Testes:** `cargo test -p nebula-core` entra numa sala de verdade pelo `signaling.js` (precisa do Node e do `npm ci`).
+  `cargo test -p nebula-core -- --ignored` confere, em 25 s, que ele continua na sala depois do ping do servidor.
+  `cargo test -p nebula-media` assiste, em 1080p, uma transmissão do Chromium feita numa janela invisível do Electron e
+  conversa com o `voice.js` por um tom, sem abrir o microfone (só Windows).
+
 ## Ajudantes nativos
 
 - **Compilar:** `native\build.cmd`, com o Visual Studio Build Tools (C++ e o SDK do Windows).

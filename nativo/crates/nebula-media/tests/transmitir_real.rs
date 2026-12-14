@@ -1,0 +1,109 @@
+//! Transmite a tela de verdade para o WebRTC do Chromium (Electron), passando pela sala de verdade (signaling.js). É a prova
+//! de que quem usa o app atual consegue assistir o app nativo. A imagem só vai para a janela invisível do teste, neste PC.
+
+use std::io::{BufRead, BufReader};
+use std::net::TcpListener;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
+
+use nebula_core::{Comando, Config, Evento, conectar};
+use nebula_media::{EventoMidia, Midia, QUALIDADES, fontes_de_tela};
+
+#[test]
+fn o_chromium_assiste_a_tela_do_nativo() {
+    let fontes = fontes_de_tela();
+    println!("fontes: {} telas, {} janelas", fontes.iter().filter(|f| !f.janela).count(), fontes.iter().filter(|f| f.janela).count());
+    let fonte = fontes.iter().find(|f| !f.janela).expect("o PC devia ter uma tela").clone();
+
+    let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let porta = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut processo = Command::new(raiz.join("node_modules/electron/dist/electron.exe"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/espectador.cjs"))
+        .arg(porta.to_string())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let saida = BufReader::new(processo.stdout.take().unwrap());
+    let (envia_linha, linhas) = channel();
+    std::thread::spawn(move || {
+        for linha in saida.lines().map_while(Result::ok) {
+            println!("[espectador] {linha}");
+            let _ = envia_linha.send(linha);
+        }
+    });
+    while linhas.recv_timeout(Duration::from_secs(30)).expect("o espectador não abriu") != "pronto" {}
+
+    // A mídia fala com a sala pela conexão, como no app
+    let (envia_midia, eventos_midia) = channel();
+    let midia = Arc::new(Midia::iniciar(move |e| {
+        let _ = envia_midia.send(e);
+    }));
+    let (envia, eventos) = channel();
+    let m = midia.clone();
+    let config = Config { url: format!("ws://127.0.0.1:{porta}"), nome: "Rust".into(), senha: String::new(), sala: None, criar: false, passe: None };
+    let conexao = conectar(config, move |e| match e {
+        Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
+        outro => {
+            let _ = envia.send(outro);
+        }
+    });
+    loop {
+        match eventos.recv_timeout(Duration::from_secs(10)).expect("não entrou na sala") {
+            Evento::Entrou(_) => break,
+            Evento::Terminou(motivo) => panic!("{motivo}"),
+            _ => {}
+        }
+    }
+    let qualidade = *QUALIDADES.iter().find(|q| q.nome == "1080p60").unwrap();
+    midia.transmitir(fonte, qualidade, true, Vec::new());
+
+    let inicio = Instant::now();
+    let mut quadros = (0u32, String::new());
+    let mut largura = 0u32;
+    let mut espectadores = 0;
+    while inicio.elapsed() < Duration::from_secs(40) {
+        while let Ok(evento) = eventos_midia.try_recv() {
+            match evento {
+                EventoMidia::Sinal { para, dados } => conexao.enviar(Comando::Sinal { para, dados }),
+                EventoMidia::AnunciarTela { transmitindo, info } => conexao.enviar(Comando::Tela { transmitindo, info }),
+                EventoMidia::Espectadores(ids) => espectadores = ids.len(),
+                EventoMidia::ErroDeTela(erro) => panic!("{erro}"),
+                _ => {}
+            }
+        }
+        while let Ok(linha) = linhas.try_recv() {
+            let mut partes = linha.split(' ');
+            if partes.next() == Some("quadros") {
+                quadros = (partes.next().unwrap().parse().unwrap(), linha.clone());
+                largura = partes.next().and_then(|t| t.split('x').next()).and_then(|t| t.parse().ok()).unwrap_or(0);
+            }
+        }
+        // A conexão começa baixa e sobe sozinha: o teste só acaba com a imagem em tamanho de gente
+        if quadros.0 >= 120 && largura >= 1280 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(quadros.0 >= 120 && largura >= 1280, "o Chromium ficou em {} depois de {:?}", quadros.1, inicio.elapsed());
+    assert_eq!(espectadores, 1, "a tela devia contar quem assiste");
+    println!("{} em {:.1} s", quadros.1, inicio.elapsed().as_secs_f32());
+
+    // Parar avisa a sala, e quem assiste fica sabendo
+    midia.parar_de_transmitir();
+    let fim = Instant::now();
+    let mut parou = false;
+    while !parou && fim.elapsed() < Duration::from_secs(10) {
+        while let Ok(evento) = eventos_midia.try_recv() {
+            if let EventoMidia::AnunciarTela { transmitindo, info } = evento {
+                conexao.enviar(Comando::Tela { transmitindo, info });
+            }
+        }
+        parou = linhas.try_iter().any(|l| l == "parou");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(parou, "quem assiste devia saber que a transmissão parou");
+    let _ = processo.kill();
+}

@@ -1,0 +1,476 @@
+//! As mensagens diretas, cifradas de ponta a ponta, com o mesmo formato de `main/mensagens-cripto.js`: quem usa o app atual lê o que
+//! sai daqui, e vice-versa. O servidor só vê texto embaralhado.
+//!
+//! ECDH X25519 entre a minha privada e a pública do amigo, HKDF-SHA256 com sal aleatório e as contas no "info", e AES-256-GCM.
+//! Formato: `e2e1:` e, em base64url, [versão 1][pública de quem manda 32][pública de quem recebe 32][sal 16][iv 12][cifrado][tag 16].
+//! O cabeçalho vai como dado autenticado. Quem mandou também abre a própria mensagem, pelo mesmo segredo.
+
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+
+use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Nonce};
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use hkdf::Hkdf;
+use serde_json::{Value, json};
+use sha2::Sha256;
+use x25519_dalek::{PublicKey, StaticSecret};
+
+use crate::cofre;
+
+const PREFIXO: &str = "e2e1:";
+const CABECALHO: usize = 1 + 32 + 32 + 16 + 12;
+const TAG: usize = 16;
+/// Mensagens por conversa guardadas no PC, como `main/mensagens.js`
+const GUARDADAS: usize = 10000;
+/// O que o campo aceita, em letras
+pub const MAX_TEXTO: usize = 2000;
+/// O que o servidor aceita depois de cifrar
+const MAX_CIFRADA: usize = 9000;
+
+/// Para que serve a mensagem. Muda a chave: um sinal não abre como mensagem, nem o contrário
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tipo {
+    Mensagem,
+    Sinal,
+}
+
+impl Tipo {
+    fn nome(self) -> &'static str {
+        match self {
+            Tipo::Mensagem => "telap2p-dm-v1",
+            Tipo::Sinal => "telap2p-dm-sinal-v1",
+        }
+    }
+}
+
+/// O par de chaves de uma conta neste PC. A privada nunca sai daqui
+pub struct Par {
+    segredo: StaticSecret,
+    pub publica: [u8; 32],
+}
+
+fn aleatorio<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
+    getrandom::fill(&mut bytes).expect("o sistema sempre tem fonte de aleatoriedade");
+    bytes
+}
+
+impl Par {
+    pub fn novo() -> Par {
+        Par::de_bytes(aleatorio())
+    }
+
+    pub fn de_bytes(privada: [u8; 32]) -> Par {
+        let segredo = StaticSecret::from(privada);
+        let publica = PublicKey::from(&segredo).to_bytes();
+        Par { segredo, publica }
+    }
+
+    /// A chave da mensagem. Sem resposta se a pública do outro lado for de ordem baixa: o segredo seria previsível
+    fn chave(&self, dele: &[u8; 32], sal: &[u8], de: &str, para: &str, tipo: Tipo) -> Option<[u8; 32]> {
+        let comum = self.segredo.diffie_hellman(&PublicKey::from(*dele));
+        if !comum.was_contributory() {
+            return None;
+        }
+        let mut chave = [0u8; 32];
+        let info = format!("{}|{de}|{para}", tipo.nome());
+        Hkdf::<Sha256>::new(Some(sal), comum.as_bytes()).expand(info.as_bytes(), &mut chave).ok()?;
+        Some(chave)
+    }
+}
+
+/// Cabe no servidor depois de cifrada? Letras com acento e emoji ocupam mais
+pub fn cabe(carga: &str) -> bool {
+    carga.len() <= MAX_CIFRADA
+}
+
+/// Cifra para o amigo. `de` e `para` são os ids das contas
+pub fn selar(par: &Par, dele: &[u8; 32], de: &str, para: &str, texto: &str, tipo: Tipo) -> Option<String> {
+    let (sal, iv): ([u8; 16], [u8; 12]) = (aleatorio(), aleatorio());
+    let mut cabeca = Vec::with_capacity(CABECALHO);
+    cabeca.push(1);
+    cabeca.extend_from_slice(&par.publica);
+    cabeca.extend_from_slice(dele);
+    cabeca.extend_from_slice(&sal);
+    cabeca.extend_from_slice(&iv);
+    let chave = par.chave(dele, &sal, de, para, tipo)?;
+    let cifra = Aes256Gcm::new_from_slice(&chave).ok()?;
+    let corpo = cifra.encrypt(&Nonce::try_from(iv.as_slice()).ok()?, Payload { msg: texto.as_bytes(), aad: &cabeca }).ok()?;
+    cabeca.extend_from_slice(&corpo);
+    Some(format!("{PREFIXO}{}", URL_SAFE_NO_PAD.encode(cabeca)))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Aberta {
+    /// Não tem o prefixo: mensagem de antes da criptografia
+    NaoCifrada,
+    /// Foi cifrada para outra chave, foi mexida ou veio quebrada
+    Trancada,
+    Texto { texto: String, remetente: [u8; 32] },
+}
+
+/// Abre uma mensagem em que eu sou quem recebe ou quem mandou
+pub fn abrir(par: &Par, eu: &str, de: &str, para: &str, carga: &str, tipo: Tipo) -> Aberta {
+    let Some(base) = carga.strip_prefix(PREFIXO) else { return Aberta::NaoCifrada };
+    let Ok(bytes) = URL_SAFE_NO_PAD.decode(base) else { return Aberta::Trancada };
+    if bytes.len() < CABECALHO + TAG || bytes[0] != 1 {
+        return Aberta::Trancada;
+    }
+    let (Ok(remetente), Ok(destino)) = (<[u8; 32]>::try_from(&bytes[1..33]), <[u8; 32]>::try_from(&bytes[33..65])) else { return Aberta::Trancada };
+    let (sal, iv) = (&bytes[65..81], &bytes[81..CABECALHO]);
+    let minha = de == eu;
+    if (if minha { remetente } else { destino }) != par.publica {
+        return Aberta::Trancada;
+    }
+    let outro = if minha { destino } else { remetente };
+    let aberto = (|| {
+        let chave = par.chave(&outro, sal, de, para, tipo)?;
+        let cifra = Aes256Gcm::new_from_slice(&chave).ok()?;
+        cifra.decrypt(&Nonce::try_from(iv).ok()?, Payload { msg: &bytes[CABECALHO..], aad: &bytes[..CABECALHO] }).ok()
+    })();
+    match aberto.and_then(|t| String::from_utf8(t).ok()) {
+        Some(texto) => Aberta::Texto { texto, remetente },
+        None => Aberta::Trancada,
+    }
+}
+
+pub fn publica_em_base64(chave: &[u8; 32]) -> String {
+    STANDARD.encode(chave)
+}
+
+/// A pública em base64, com a mesma regra de `KEY_RE`: vem do servidor
+pub fn ler_publica(texto: &str) -> Option<[u8; 32]> {
+    if texto.len() != 44 {
+        return None;
+    }
+    STANDARD.decode(texto).ok()?.try_into().ok()
+}
+
+/// O par da conta e as chaves fixadas dos amigos, na pasta da conta. A privada fica protegida pelo Windows
+pub struct Chaveiro {
+    arquivo: PathBuf,
+    pub par: Par,
+    amigos: HashMap<String, String>,
+}
+
+impl Chaveiro {
+    pub fn abrir(pasta: &Path) -> Chaveiro {
+        let arquivo = pasta.join("chave.json");
+        let lido = std::fs::read_to_string(&arquivo).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        if let Some(v) = lido {
+            let privada = v["privada"].as_str().and_then(cofre::abrir_texto).and_then(|t| STANDARD.decode(t).ok()).and_then(|b| <[u8; 32]>::try_from(b).ok());
+            if let Some(privada) = privada {
+                let amigos = v["amigos"].as_object().map(|o| o.iter().filter_map(|(k, x)| x.as_str().filter(|c| ler_publica(c).is_some()).map(|c| (k.clone(), c.to_owned()))).collect()).unwrap_or_default();
+                return Chaveiro { arquivo, par: Par::de_bytes(privada), amigos };
+            }
+        }
+        // Primeira vez, ou o arquivo não abre mais neste usuário do Windows: chave nova
+        let chaveiro = Chaveiro { arquivo, par: Par::novo(), amigos: HashMap::new() };
+        chaveiro.salvar();
+        chaveiro
+    }
+
+    fn salvar(&self) {
+        let privada = STANDARD.encode(self.par.segredo.to_bytes());
+        let Some(fechada) = cofre::fechar_texto(&privada) else { return };
+        let dados = json!({ "publica": STANDARD.encode(self.par.publica), "privada": fechada, "amigos": self.amigos });
+        cofre::gravar_inteiro(&self.arquivo, &dados.to_string());
+    }
+
+    pub fn publica_em_base64(&self) -> String {
+        STANDARD.encode(self.par.publica)
+    }
+
+    pub fn fixada(&self, amigo: &str) -> Option<&str> {
+        self.amigos.get(amigo).map(String::as_str)
+    }
+
+    /// Fixa a chave do amigo na primeira vez. Devolve se ela mudou desde então
+    pub fn fixar(&mut self, amigo: &str, chave: &str) -> bool {
+        let antes = self.amigos.insert(amigo.to_owned(), chave.to_owned());
+        if antes.as_deref() == Some(chave) {
+            return false;
+        }
+        self.salvar();
+        antes.is_some()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MensagemDireta {
+    pub id: String,
+    pub seq: u64,
+    pub de: String,
+    pub texto: String,
+    pub quando: i64,
+    /// Foi cifrada para outra chave: outro PC da conta, ou este antes de reinstalar
+    pub trancada: bool,
+    /// Mensagem de antes da criptografia, que o servidor ainda guarda
+    pub sem_criptografia: bool,
+    /// A chave do amigo mudou nesta mensagem
+    pub chave_mudou: bool,
+}
+
+impl MensagemDireta {
+    fn em_json(&self) -> Value {
+        json!({ "id": self.id, "seq": self.seq, "de": self.de, "texto": self.texto, "quando": self.quando, "trancada": self.trancada, "semCriptografia": self.sem_criptografia, "chaveMudou": self.chave_mudou })
+    }
+
+    fn de_json(v: &Value) -> Option<MensagemDireta> {
+        Some(MensagemDireta {
+            id: v["id"].as_str()?.chars().take(64).collect(),
+            seq: v["seq"].as_u64().unwrap_or(0),
+            de: v["de"].as_str()?.to_owned(),
+            texto: v["texto"].as_str()?.chars().take(4000).collect(),
+            quando: v["quando"].as_i64().unwrap_or(0),
+            trancada: v["trancada"].as_bool().unwrap_or(false),
+            sem_criptografia: v["semCriptografia"].as_bool().unwrap_or(false),
+            chave_mudou: v["chaveMudou"].as_bool().unwrap_or(false),
+        })
+    }
+}
+
+/// O histórico neste PC, um arquivo protegido por amigo. O servidor só guarda 30 dias
+pub struct Historico {
+    pasta: PathBuf,
+    conversas: HashMap<String, VecDeque<MensagemDireta>>,
+    /// Até onde já li do servidor. Só a leitura avança: a resposta de um envio pularia o que chegou antes dele
+    pub apos: u64,
+    /// Já leu do servidor alguma vez neste PC. A primeira leitura é histórico, não mensagem nova
+    pub ja_leu: bool,
+}
+
+impl Historico {
+    pub fn abrir(pasta: &Path) -> Historico {
+        let mut conversas = HashMap::new();
+        for entrada in std::fs::read_dir(pasta).into_iter().flatten().flatten() {
+            let nome = entrada.file_name().to_string_lossy().into_owned();
+            let Some(amigo) = nome.strip_suffix(".conversa") else { continue };
+            let lido = std::fs::read_to_string(entrada.path()).ok().and_then(|t| cofre::abrir_texto(t.trim())).and_then(|t| serde_json::from_str::<Value>(&t).ok());
+            if let Some(v) = lido {
+                let lista: VecDeque<MensagemDireta> = v.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(MensagemDireta::de_json).collect();
+                conversas.insert(amigo.to_owned(), lista);
+            }
+        }
+        let leitura: Option<u64> = std::fs::read_to_string(pasta.join("leitura.txt")).ok().and_then(|t| t.trim().parse().ok());
+        Historico { pasta: pasta.to_owned(), conversas, apos: leitura.unwrap_or(0), ja_leu: leitura.is_some() }
+    }
+
+    pub fn conversas(&self) -> impl Iterator<Item = (&String, &VecDeque<MensagemDireta>)> {
+        self.conversas.iter()
+    }
+
+    pub fn conversa(&self, amigo: &str) -> Vec<MensagemDireta> {
+        self.conversas.get(amigo).map(|c| c.iter().cloned().collect()).unwrap_or_default()
+    }
+
+    /// Guarda a mensagem. `false` se ela já estava aqui
+    pub fn guardar(&mut self, amigo: &str, mensagem: MensagemDireta) -> bool {
+        let conversa = self.conversas.entry(amigo.to_owned()).or_default();
+        if conversa.iter().any(|m| m.id == mensagem.id) {
+            return false;
+        }
+        conversa.push_back(mensagem);
+        if conversa.len() > GUARDADAS {
+            conversa.pop_front();
+        }
+        true
+    }
+
+    pub fn li_ate(&mut self, seq: u64) {
+        if seq > self.apos || !self.ja_leu {
+            self.apos = self.apos.max(seq);
+            self.ja_leu = true;
+            cofre::gravar_inteiro(&self.pasta.join("leitura.txt"), &self.apos.to_string());
+        }
+    }
+
+    pub fn salvar(&self, amigo: &str) {
+        let Some(conversa) = self.conversas.get(amigo) else { return };
+        let dados: Vec<Value> = conversa.iter().map(MensagemDireta::em_json).collect();
+        if let Some(fechado) = cofre::fechar_texto(&Value::Array(dados).to_string()) {
+            cofre::gravar_inteiro(&self.pasta.join(format!("{amigo}.conversa")), &fechado);
+        }
+    }
+}
+
+/// O convite para uma sala que chega numa mensagem, como `lerConvite` (renderer/salas-amigos.js). A chamada leva a senha junto
+#[derive(Clone, Debug, PartialEq)]
+pub struct Convite {
+    pub servidor: String,
+    pub codigo: String,
+    pub passe: Option<String>,
+    pub pessoas: u32,
+    /// A senha da sala, numa chamada. A mensagem é cifrada de ponta a ponta
+    pub chave: Option<String>,
+}
+
+/// Lê o convite do modo Internet de uma mensagem. Os outros modos precisam da Radmin ou da Razze, que o nativo ainda não tem
+pub fn ler_convite(texto: &str) -> Option<Convite> {
+    // Como CONVITE_RE: o link é o fim da mensagem
+    const LINK: &str = "telap2p://sala?d=";
+    let texto = texto.trim_end();
+    let inicio = texto.rfind(LINK)?;
+    let base = &texto[inicio + LINK.len()..];
+    let colado = texto[..inicio].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_');
+    if colado || !(10..=1200).contains(&base.len()) || !base.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return None;
+    }
+    let bytes = URL_SAFE_NO_PAD.decode(base).ok()?;
+    let v: Value = serde_json::from_slice(&bytes).ok()?;
+    if v["v"] != 1 || v["modo"] != "internet" {
+        return None;
+    }
+    let servidor = v["servidor"].as_str().filter(|s| s.len() <= 200 && (s.starts_with("ws://") || s.starts_with("wss://")) && !s.contains(['@', '?', '#', ' ']))?;
+    let codigo = v["codigo"].as_str().filter(|c| c.len() == 6 && c.bytes().all(|b| b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(&b)))?;
+    let passe = v["passe"].as_str().filter(|p| p.len() == 43 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).map(str::to_owned);
+    let chave = (v["chamada"] == true).then(|| v["chave"].as_str()).flatten().filter(|c| (4..=64).contains(&c.chars().count()) && !c.chars().any(char::is_control)).map(str::to_owned);
+    let pessoas = v["pessoas"].as_u64().unwrap_or(1).clamp(1, 99) as u32;
+    Some(Convite { servidor: servidor.to_owned(), codigo: codigo.to_owned(), passe, pessoas, chave })
+}
+
+/// O texto do convite, legível para quem ainda não tem o cartão, como `textoConvite`
+pub fn texto_de_convite(servidor: &str, codigo: &str, passe: Option<&str>, pessoas: u32) -> String {
+    let mut dados = json!({ "v": 1, "modo": "internet", "servidor": servidor, "codigo": codigo, "pessoas": pessoas });
+    if let Some(passe) = passe {
+        dados["passe"] = json!(passe);
+    }
+    format!("Te convidei para a minha sala no Nebula: código {codigo}, no servidor {servidor} (modo Internet).\ntelap2p://sala?d={}", URL_SAFE_NO_PAD.encode(dados.to_string()))
+}
+
+/// O texto da chamada, como `textoChamada`. A senha vai junto, porque a mensagem é cifrada
+pub fn texto_de_chamada(servidor: &str, codigo: &str, senha: &str) -> String {
+    let dados = json!({ "v": 1, "modo": "internet", "servidor": servidor, "codigo": codigo, "pessoas": 1, "chamada": true, "chave": senha });
+    format!("Te liguei pelo Nebula: código {codigo}, no servidor {servidor} (modo Internet), senha {senha}.\ntelap2p://sala?d={}", URL_SAFE_NO_PAD.encode(dados.to_string()))
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    const ANA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const BETO: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    #[test]
+    fn os_dois_lados_abrem() {
+        let (ana, beto) = (Par::novo(), Par::novo());
+        let carga = selar(&ana, &beto.publica, ANA, BETO, "oi, tudo bem? ção 🎮", Tipo::Mensagem).unwrap();
+        assert!(carga.starts_with(PREFIXO) && !carga.contains("tudo"));
+        let esperado = Aberta::Texto { texto: "oi, tudo bem? ção 🎮".into(), remetente: ana.publica };
+        assert_eq!(abrir(&beto, BETO, ANA, BETO, &carga, Tipo::Mensagem), esperado);
+        assert_eq!(abrir(&ana, ANA, ANA, BETO, &carga, Tipo::Mensagem), esperado, "quem mandou também lê");
+    }
+
+    #[test]
+    fn cada_mensagem_sai_diferente() {
+        let (ana, beto) = (Par::novo(), Par::novo());
+        assert_ne!(selar(&ana, &beto.publica, ANA, BETO, "oi", Tipo::Mensagem), selar(&ana, &beto.publica, ANA, BETO, "oi", Tipo::Mensagem));
+    }
+
+    #[test]
+    fn mensagem_mexida_nao_abre() {
+        let (ana, beto) = (Par::novo(), Par::novo());
+        let carga = selar(&ana, &beto.publica, ANA, BETO, "pague 10", Tipo::Mensagem).unwrap();
+        let mut bytes = URL_SAFE_NO_PAD.decode(carga.strip_prefix(PREFIXO).unwrap()).unwrap();
+        for posicao in [CABECALHO, bytes.len() - 1, 70, 85] {
+            bytes[posicao] ^= 1;
+            let mexida = format!("{PREFIXO}{}", URL_SAFE_NO_PAD.encode(&bytes));
+            assert_eq!(abrir(&beto, BETO, ANA, BETO, &mexida, Tipo::Mensagem), Aberta::Trancada, "byte {posicao}");
+            bytes[posicao] ^= 1;
+        }
+    }
+
+    #[test]
+    fn quem_nao_e_da_conversa_nao_abre() {
+        let (ana, beto, caio) = (Par::novo(), Par::novo(), Par::novo());
+        let carga = selar(&ana, &beto.publica, ANA, BETO, "segredo", Tipo::Mensagem).unwrap();
+        assert_eq!(abrir(&caio, BETO, ANA, BETO, &carga, Tipo::Mensagem), Aberta::Trancada);
+    }
+
+    #[test]
+    fn as_contas_fazem_parte_da_chave() {
+        let (ana, beto) = (Par::novo(), Par::novo());
+        let carga = selar(&ana, &beto.publica, ANA, BETO, "oi", Tipo::Mensagem).unwrap();
+        assert_eq!(abrir(&beto, BETO, "cccccccccccccccccccccccccccccccc", BETO, &carga, Tipo::Mensagem), Aberta::Trancada, "outro remetente");
+    }
+
+    #[test]
+    fn sinal_nao_abre_como_mensagem() {
+        let (ana, beto) = (Par::novo(), Par::novo());
+        let carga = selar(&ana, &beto.publica, ANA, BETO, "{}", Tipo::Sinal).unwrap();
+        assert_eq!(abrir(&beto, BETO, ANA, BETO, &carga, Tipo::Mensagem), Aberta::Trancada);
+    }
+
+    #[test]
+    fn chave_de_ordem_baixa_nao_passa() {
+        let ana = Par::novo();
+        assert!(selar(&ana, &[0u8; 32], ANA, BETO, "oi", Tipo::Mensagem).is_none(), "a pública toda zerada daria um segredo conhecido");
+    }
+
+    #[test]
+    fn lixo_nao_quebra() {
+        let ana = Par::novo();
+        for carga in ["", "oi"] {
+            assert_eq!(abrir(&ana, ANA, BETO, ANA, carga, Tipo::Mensagem), Aberta::NaoCifrada, "{carga}");
+        }
+        for carga in ["e2e1:", "e2e1:!!!", "e2e1:AAAA"] {
+            assert_eq!(abrir(&ana, ANA, BETO, ANA, carga, Tipo::Mensagem), Aberta::Trancada, "{carga}");
+        }
+    }
+
+    #[test]
+    fn chaveiro_lembra_a_chave_e_avisa_quando_a_do_amigo_muda() {
+        let pasta = std::env::temp_dir().join(format!("nebula-chaveiro-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let publica = {
+            let mut c = Chaveiro::abrir(&pasta);
+            let chave = STANDARD.encode([7u8; 32]);
+            assert!(!c.fixar(BETO, &chave), "a primeira vez não é mudança");
+            assert!(!c.fixar(BETO, &chave));
+            c.par.publica
+        };
+        assert!(!std::fs::read_to_string(pasta.join("chave.json")).unwrap().contains(&STANDARD.encode(Chaveiro::abrir(&pasta).par.segredo.to_bytes())), "a privada não fica legível");
+        let mut c = Chaveiro::abrir(&pasta);
+        assert_eq!(c.par.publica, publica, "a chave continua a mesma");
+        assert!(c.fixar(BETO, &STANDARD.encode([8u8; 32])), "chave nova do amigo avisa");
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn historico_volta_igual_sem_repetir_e_nao_fica_legivel() {
+        let pasta = std::env::temp_dir().join(format!("nebula-historico-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let m = MensagemDireta { id: "1".into(), seq: 5, de: BETO.into(), texto: "texto secreto".into(), quando: 9, trancada: false, sem_criptografia: false, chave_mudou: true };
+        let mut h = Historico::abrir(&pasta);
+        assert!(h.guardar(BETO, m.clone()));
+        assert!(!h.guardar(BETO, m.clone()), "a mesma mensagem não entra duas vezes");
+        assert_eq!(h.apos, 0, "guardar o que eu mandei não conta como leitura");
+        h.li_ate(5);
+        h.li_ate(3);
+        h.salvar(BETO);
+        let arquivo = std::fs::read_to_string(pasta.join(format!("{BETO}.conversa"))).unwrap();
+        assert!(!arquivo.contains("secreto"));
+        let lido = Historico::abrir(&pasta);
+        assert_eq!(lido.conversa(BETO), [m]);
+        assert_eq!(lido.apos, 5);
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn convite_e_conferido() {
+        let texto = texto_de_convite("wss://sala.exemplo:8765", "ABC234", Some(&"p".repeat(43)), 3);
+        let c = ler_convite(&texto).unwrap();
+        assert_eq!((c.codigo.as_str(), c.pessoas, c.chave.is_none(), c.passe.is_some()), ("ABC234", 3, true, true));
+        let chamada = ler_convite(&texto_de_chamada("ws://1.2.3.4:8765", "ABC234", "K7P-4MX-Q2R")).unwrap();
+        assert_eq!(chamada.chave.as_deref(), Some("K7P-4MX-Q2R"));
+        let ruim = |d: Value| format!("telap2p://sala?d={}", URL_SAFE_NO_PAD.encode(d.to_string()));
+        assert!(ler_convite(&ruim(json!({ "v": 1, "modo": "internet", "servidor": "http://x", "codigo": "ABC234" }))).is_none());
+        assert!(ler_convite(&ruim(json!({ "v": 1, "modo": "internet", "servidor": "ws://x", "codigo": "abc" }))).is_none());
+        assert!(ler_convite(&ruim(json!({ "v": 1, "modo": "internet", "servidor": "ws://a@b", "codigo": "ABC234" }))).is_none());
+        assert!(ler_convite(&ruim(json!({ "v": 2, "modo": "internet" }))).is_none());
+        assert!(ler_convite("oi").is_none());
+        assert!(ler_convite("telap2p://sala?d=!!!").is_none());
+    }
+}

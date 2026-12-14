@@ -1,0 +1,450 @@
+//! Transmite a tela ou uma janela, com a mesma troca de mensagens de `renderer/transmitir.js`: anuncia pela sala e, a cada
+//! pessoa que clica em Assistir, abre uma conexão só para ela. O vídeo vai como faixa WebRTC, o caminho que o app atual usa
+//! com quem não tem o modo "uma vez só". O som do PC ainda não vai junto.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use libwebrtc::desktop_capturer::{CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions, DesktopFrame};
+use libwebrtc::ice_candidate::IceCandidate;
+use libwebrtc::media_stream_track::MediaStreamTrack;
+use libwebrtc::prelude::MediaType;
+use libwebrtc::native::yuv_helper::argb_to_i420;
+use libwebrtc::peer_connection::{OfferOptions, PeerConnection, PeerConnectionState};
+use libwebrtc::peer_connection_factory::PeerConnectionFactory;
+use libwebrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
+use libwebrtc::rtp_parameters::RtpCodecCapability;
+use libwebrtc::session_description::SdpType;
+use libwebrtc::video_frame::{I420Buffer, VideoBuffer, VideoFormatType, VideoFrame, VideoRotation};
+use libwebrtc::video_source::VideoResolution;
+use libwebrtc::video_source::native::NativeVideoSource;
+use libwebrtc::video_track::RtcVideoTrack;
+use nebula_core::IceServidor;
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use crate::{Avisar, EventoMidia, MAX_PENDENTES, Pedido, configuracao, ler_candidato, ler_sdp, tamanho_para};
+
+/// `MAX_MEMBERS` da sala: ninguém mais cabe nela
+const MAX_ESPECTADORES: usize = 50;
+/// Como `scheduleIceRestart`: procura um caminho novo a cada 5 s, por até 3 minutos
+const RELIGAR_A_CADA: Duration = Duration::from_secs(5);
+const RELIGAR_POR: Duration = Duration::from_secs(180);
+const ESPERA_DA_QUEDA: Duration = Duration::from_secs(4);
+
+/// Uma tela ou janela que dá para transmitir
+#[derive(Clone, Debug, PartialEq)]
+pub struct FonteTela {
+    pub id: u64,
+    pub titulo: String,
+    pub janela: bool,
+}
+
+/// As opções de `QUALITY` (renderer/estado.js)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Qualidade {
+    pub nome: &'static str,
+    pub largura: u32,
+    pub altura: u32,
+    pub fps: u32,
+    pub bitrate: u64,
+}
+
+pub const QUALIDADES: [Qualidade; 5] = [
+    Qualidade { nome: "720p30", largura: 1280, altura: 720, fps: 30, bitrate: 2_500_000 },
+    Qualidade { nome: "720p60", largura: 1280, altura: 720, fps: 60, bitrate: 4_000_000 },
+    Qualidade { nome: "1080p30", largura: 1920, altura: 1080, fps: 30, bitrate: 4_500_000 },
+    Qualidade { nome: "1080p60", largura: 1920, altura: 1080, fps: 60, bitrate: 7_000_000 },
+    Qualidade { nome: "2160p30", largura: 3840, altura: 2160, fps: 30, bitrate: 20_000_000 },
+];
+
+/// A imagem pequena de uma fonte, em R, G, B, A
+#[derive(Clone, Debug)]
+pub struct Miniatura {
+    pub largura: u32,
+    pub altura: u32,
+    pub rgba: Vec<u8>,
+}
+
+const LADO_DA_MINIATURA: (u32, u32) = (320, 180);
+
+fn em_i420(quadro: &DesktopFrame) -> Option<I420Buffer> {
+    let (largura, altura) = (quadro.width() as u32 & !1, quadro.height() as u32 & !1);
+    if largura == 0 || altura == 0 {
+        return None;
+    }
+    let mut imagem = I420Buffer::new(largura, altura);
+    let (passo_y, passo_u, passo_v) = imagem.strides();
+    let (y, u, v) = imagem.data_mut();
+    argb_to_i420(quadro.data(), quadro.stride(), y, passo_y, u, passo_u, v, passo_v, largura as i32, altura as i32);
+    Some(imagem)
+}
+
+/// Tira uma foto da fonte, para o diálogo de transmitir. Janela minimizada pode não dar imagem
+pub fn miniatura_da_fonte(fonte: &FonteTela) -> Option<Miniatura> {
+    let tipo = if fonte.janela { DesktopCaptureSourceType::Window } else { DesktopCaptureSourceType::Screen };
+    let mut capturador = DesktopCapturer::new(DesktopCapturerOptions::new(tipo))?;
+    let alvo = capturador.get_source_list().into_iter().find(|s| s.id() == fonte.id)?;
+    let foto: Arc<Mutex<Option<Miniatura>>> = Arc::default();
+    let f = foto.clone();
+    capturador.start_capture(Some(alvo), move |resultado| {
+        let Some(imagem) = resultado.ok().as_ref().and_then(em_i420) else { return };
+        let (l, a) = tamanho_para(imagem.width(), imagem.height(), LADO_DA_MINIATURA);
+        let mut imagem = imagem;
+        let reduzida = imagem.scale(l as i32, a as i32);
+        let mut rgba = vec![0u8; l as usize * a as usize * 4];
+        // Nome do libyuv: ABGR fica na memória como R, G, B, A
+        let saida: &dyn VideoBuffer = &reduzida;
+        saida.to_argb(VideoFormatType::ABGR, &mut rgba, l * 4, l as i32, a as i32);
+        *f.lock().unwrap() = Some(Miniatura { largura: l, altura: a, rgba });
+    });
+    // O primeiro quadro pode vir vazio enquanto a captura começa
+    for _ in 0..5 {
+        capturador.capture_frame();
+        if foto.lock().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    foto.lock().unwrap().take()
+}
+
+/// As telas primeiro, depois as janelas abertas
+pub fn fontes_de_tela() -> Vec<FonteTela> {
+    let mut fontes = Vec::new();
+    for (tipo, janela) in [(DesktopCaptureSourceType::Screen, false), (DesktopCaptureSourceType::Window, true)] {
+        let Some(capturador) = DesktopCapturer::new(DesktopCapturerOptions::new(tipo)) else { continue };
+        for (i, fonte) in capturador.get_source_list().into_iter().enumerate() {
+            let titulo: String = fonte.title().chars().take(120).collect();
+            if janela && titulo.trim().is_empty() {
+                continue;
+            }
+            let titulo = if janela { titulo } else { format!("Tela {}", i + 1) };
+            fontes.push(FonteTela { id: fonte.id(), titulo, janela });
+        }
+    }
+    fontes
+}
+
+fn mandar_quadro(quadro: &DesktopFrame, qualidade: Qualidade, origem: &NativeVideoSource) {
+    let Some(mut imagem) = em_i420(quadro) else { return };
+    let (largura, altura) = (imagem.width(), imagem.height());
+    let (l, a) = tamanho_para(largura, altura, (qualidade.largura, qualidade.altura));
+    let imagem = if (l, a) == (largura, altura) { imagem } else { imagem.scale(l as i32, a as i32) };
+    // Sem carimbo de tempo: o libwebrtc usa o relógio dele
+    origem.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, imagem));
+}
+
+/// Roda numa thread só dela. Sai quando `parar` liga ou quando a fonte some, como uma janela fechada
+fn capturar(fonte: FonteTela, qualidade: Qualidade, cursor: bool, origem: NativeVideoSource, parar: Arc<AtomicBool>, interno: mpsc::UnboundedSender<Pedido>) {
+    let tipo = if fonte.janela { DesktopCaptureSourceType::Window } else { DesktopCaptureSourceType::Screen };
+    let mut opcoes = DesktopCapturerOptions::new(tipo);
+    opcoes.set_include_cursor(cursor);
+    let acabou = |motivo: &str| {
+        let _ = interno.send(Pedido::TelaAcabou(motivo.to_owned()));
+    };
+    let Some(mut capturador) = DesktopCapturer::new(opcoes) else { return acabou("Não foi possível capturar a tela.") };
+    let Some(alvo) = capturador.get_source_list().into_iter().find(|s| s.id() == fonte.id) else { return acabou("Essa tela ou janela não existe mais.") };
+
+    let caiu = Arc::new(AtomicBool::new(false));
+    let c = caiu.clone();
+    capturador.start_capture(Some(alvo), move |resultado| match resultado {
+        Ok(quadro) => mandar_quadro(&quadro, qualidade, &origem),
+        Err(CaptureError::Permanent) => c.store(true, Ordering::Relaxed),
+        Err(CaptureError::Temporary) => {}
+    });
+    let passo = Duration::from_secs(1) / qualidade.fps;
+    while !parar.load(Ordering::Relaxed) {
+        let comeco = Instant::now();
+        capturador.capture_frame();
+        if caiu.load(Ordering::Relaxed) {
+            return acabou("A captura parou: a tela ou a janela não está mais disponível.");
+        }
+        std::thread::sleep(passo.saturating_sub(comeco.elapsed()));
+    }
+}
+
+/// Coloca o H.264 primeiro, como `preferH264` (renderer/rtc.js). Sem ele, fica o padrão do WebRTC
+fn ordem_dos_codecs(codecs: Vec<RtpCodecCapability>) -> Vec<RtpCodecCapability> {
+    let nota = |c: &RtpCodecCapability| {
+        let mime = c.mime_type.to_lowercase();
+        match mime.as_str() {
+            "video/h264" if c.sdp_fmtp_line.as_deref().is_some_and(|l| l.contains("packetization-mode=1")) => 0,
+            "video/h264" => 1,
+            "video/vp8" => 2,
+            "video/rtx" | "video/red" | "video/ulpfec" | "video/flexfec-03" => 9,
+            _ => 5,
+        }
+    };
+    let mut codecs = codecs;
+    codecs.sort_by_key(nota);
+    codecs
+}
+
+struct Espectador {
+    pc: PeerConnection,
+    tem_resposta: bool,
+    pendentes: Vec<IceCandidate>,
+    religar_ate: Option<Instant>,
+}
+
+struct Ativa {
+    origem: NativeVideoSource,
+    faixa: RtcVideoTrack,
+    parar: Arc<AtomicBool>,
+    qualidade: Qualidade,
+    ice: Vec<IceServidor>,
+    espectadores: HashMap<String, Espectador>,
+}
+
+pub(crate) struct Tela {
+    fabrica: PeerConnectionFactory,
+    avisar: Avisar,
+    interno: mpsc::UnboundedSender<Pedido>,
+    ativa: Option<Ativa>,
+}
+
+impl Tela {
+    pub(crate) fn new(fabrica: PeerConnectionFactory, avisar: Avisar, interno: mpsc::UnboundedSender<Pedido>) -> Tela {
+        Tela { fabrica, avisar, interno, ativa: None }
+    }
+
+    fn anunciar(&self, qualidade: Qualidade) {
+        let info = json!({ "quality": qualidade.nome, "mode": "per", "engine": "WebRTC", "audio": false, "open": true });
+        (self.avisar)(EventoMidia::AnunciarTela { transmitindo: true, info });
+    }
+
+    /// Já transmitindo, troca a fonte sem derrubar quem assiste: a faixa é a mesma, só muda o que entra nela
+    pub(crate) fn iniciar(&mut self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>) {
+        if let Some(ativa) = &mut self.ativa {
+            ativa.parar.store(true, Ordering::Relaxed);
+            let parar = Arc::new(AtomicBool::new(false));
+            ativa.parar = parar.clone();
+            ativa.qualidade = qualidade;
+            for espectador in ativa.espectadores.values() {
+                aplicar_qualidade(&espectador.pc, qualidade);
+            }
+            let (origem, interno) = (ativa.origem.clone(), self.interno.clone());
+            std::thread::spawn(move || capturar(fonte, qualidade, cursor, origem, parar, interno));
+            self.anunciar(qualidade);
+            return;
+        }
+        // Não é "screencast": como o contentHint "motion" do app atual, prefere manter os quadros por segundo
+        let origem = NativeVideoSource::new(VideoResolution { width: qualidade.largura, height: qualidade.altura }, false);
+        let faixa = self.fabrica.create_video_track("tela", origem.clone());
+        let parar = Arc::new(AtomicBool::new(false));
+        let (p, interno, o) = (parar.clone(), self.interno.clone(), origem.clone());
+        std::thread::spawn(move || capturar(fonte, qualidade, cursor, o, p, interno));
+        self.ativa = Some(Ativa { origem, faixa, parar, qualidade, ice, espectadores: HashMap::new() });
+        self.anunciar(qualidade);
+    }
+
+    pub(crate) fn parar(&mut self) {
+        let Some(ativa) = self.ativa.take() else { return };
+        ativa.parar.store(true, Ordering::Relaxed);
+        for (_, espectador) in ativa.espectadores {
+            espectador.pc.close();
+        }
+        (self.avisar)(EventoMidia::AnunciarTela { transmitindo: false, info: Value::Null });
+        (self.avisar)(EventoMidia::Espectadores(Vec::new()));
+    }
+
+    /// A captura parou sozinha
+    pub(crate) fn acabou(&mut self, motivo: String) {
+        if self.ativa.is_some() {
+            self.parar();
+            (self.avisar)(EventoMidia::ErroDeTela(motivo));
+        }
+    }
+
+    fn recusar(&self, para: &str) {
+        (self.avisar)(EventoMidia::Sinal { para: para.to_owned(), dados: json!({ "side": "sharer", "unavailable": true }) });
+    }
+
+    /// Conta para a tela e para quem assiste quantos estão vendo
+    fn contar(&self) {
+        let Some(ativa) = &self.ativa else { return };
+        let ids: Vec<String> = ativa.espectadores.keys().cloned().collect();
+        for id in &ids {
+            (self.avisar)(EventoMidia::Sinal { para: id.clone(), dados: json!({ "side": "sharer", "vendo": ids.len() }) });
+        }
+        (self.avisar)(EventoMidia::Espectadores(ids));
+    }
+
+    fn fechar(&mut self, id: &str) {
+        if let Some(espectador) = self.ativa.as_mut().and_then(|a| a.espectadores.remove(id)) {
+            espectador.pc.close();
+            self.contar();
+        }
+    }
+
+    pub(crate) async fn receber(&mut self, de: &str, dados: &Value) {
+        if self.ativa.is_none() {
+            if dados["subscribe"] == true {
+                self.recusar(de);
+            }
+            return;
+        }
+        if dados["subscribe"] == true {
+            if let Err(e) = self.novo_espectador(de).await {
+                self.fechar(de);
+                self.recusar(de);
+                (self.avisar)(EventoMidia::ErroDeTela(format!("Não foi possível atender quem quer assistir: {e}")));
+            }
+        } else if dados["unsubscribe"] == true {
+            self.fechar(de);
+        } else if dados["restart"] == true {
+            self.religar(de).await;
+        } else if let Some(video) = dados["video"].as_bool() {
+            // Quem assiste não está vendo esta tela: para de mandar o vídeo para essa pessoa
+            if let Some(espectador) = self.ativa.as_ref().and_then(|a| a.espectadores.get(de)) {
+                ligar_video(&espectador.pc, video);
+            }
+        } else if let Err(e) = self.tratar_sinal(de, dados).await {
+            (self.avisar)(EventoMidia::ErroDeTela(format!("A conexão com quem assiste falhou: {e}")));
+            self.fechar(de);
+        }
+    }
+
+    async fn novo_espectador(&mut self, id: &str) -> Result<(), String> {
+        self.fechar(id);
+        let Some(ativa) = &mut self.ativa else { return Ok(()) };
+        if ativa.espectadores.len() >= MAX_ESPECTADORES {
+            return Err("a transmissão está cheia".to_owned());
+        }
+        let pc = self.fabrica.create_peer_connection(configuracao(ativa.ice.clone())).map_err(|e| e.to_string())?;
+        pc.add_track(MediaStreamTrack::Video(ativa.faixa.clone()), &["tela"]).map_err(|e| e.to_string())?;
+        let codecs = self.fabrica.get_rtp_sender_capabilities(MediaType::Video).codecs;
+        if let Some(transceptor) = pc.transceivers().into_iter().next() {
+            let _ = transceptor.set_codec_preferences(ordem_dos_codecs(codecs));
+        }
+
+        let (de, av) = (id.to_owned(), self.avisar.clone());
+        pc.on_ice_candidate(Some(Box::new(move |c: IceCandidate| {
+            let candidato = json!({ "candidate": c.candidate(), "sdpMid": c.sdp_mid(), "sdpMLineIndex": c.sdp_mline_index() });
+            av(EventoMidia::Sinal { para: de.clone(), dados: json!({ "side": "sharer", "candidate": candidato }) });
+        })));
+        let (de, interno) = (id.to_owned(), self.interno.clone());
+        pc.on_connection_state_change(Some(Box::new(move |estado| {
+            let _ = interno.send(Pedido::EstadoDaTela { id: de.clone(), estado });
+        })));
+
+        let oferta = pc.create_offer(OfferOptions::default()).await.map_err(|e| e.to_string())?;
+        let texto = oferta.to_string();
+        pc.set_local_description(oferta).await.map_err(|e| e.to_string())?;
+        ativa.espectadores.insert(id.to_owned(), Espectador { pc, tem_resposta: false, pendentes: Vec::new(), religar_ate: None });
+        (self.avisar)(EventoMidia::Sinal { para: id.to_owned(), dados: json!({ "side": "sharer", "sdp": { "type": "offer", "sdp": texto } }) });
+        self.contar();
+        Ok(())
+    }
+
+    async fn tratar_sinal(&mut self, de: &str, dados: &Value) -> Result<(), String> {
+        let Some(espectador) = self.ativa.as_mut().and_then(|a| a.espectadores.get_mut(de)) else { return Ok(()) };
+        if let Some(resposta) = ler_sdp(dados, SdpType::Answer)? {
+            espectador.pc.set_remote_description(resposta).await.map_err(|e| e.to_string())?;
+            espectador.tem_resposta = true;
+            for candidato in std::mem::take(&mut espectador.pendentes) {
+                let _ = espectador.pc.add_ice_candidate(candidato).await;
+            }
+        } else if let Some(candidato) = ler_candidato(dados) {
+            if espectador.tem_resposta {
+                let _ = espectador.pc.add_ice_candidate(candidato).await;
+            } else if espectador.pendentes.len() < MAX_PENDENTES {
+                espectador.pendentes.push(candidato);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn mudou(&mut self, id: String, estado: PeerConnectionState) {
+        let Some(ativa) = &mut self.ativa else { return };
+        let qualidade = ativa.qualidade;
+        let Some(espectador) = ativa.espectadores.get_mut(&id) else { return };
+        match estado {
+            PeerConnectionState::Connected => {
+                espectador.religar_ate = None;
+                aplicar_qualidade(&espectador.pc, qualidade);
+            }
+            PeerConnectionState::Failed => self.religar(&id).await,
+            PeerConnectionState::Disconnected => {
+                let interno = self.interno.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(ESPERA_DA_QUEDA).await;
+                    let _ = interno.send(Pedido::ReligarTela { id });
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// A rede piscou: procura um caminho novo sem fechar a conexão, e quem assiste não precisa clicar em nada
+    pub(crate) async fn religar(&mut self, id: &str) {
+        let Some(espectador) = self.ativa.as_mut().and_then(|a| a.espectadores.get_mut(id)) else { return };
+        if espectador.pc.connection_state() == PeerConnectionState::Connected {
+            return;
+        }
+        let limite = *espectador.religar_ate.get_or_insert_with(|| Instant::now() + RELIGAR_POR);
+        if Instant::now() > limite {
+            return;
+        }
+        let mut opcoes = OfferOptions::default();
+        opcoes.ice_restart = true;
+        if let Ok(oferta) = espectador.pc.create_offer(opcoes).await {
+            let texto = oferta.to_string();
+            if espectador.pc.set_local_description(oferta).await.is_ok() {
+                (self.avisar)(EventoMidia::Sinal { para: id.to_owned(), dados: json!({ "side": "sharer", "sdp": { "type": "offer", "sdp": texto } }) });
+            }
+        }
+        let (de, interno) = (id.to_owned(), self.interno.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(RELIGAR_A_CADA).await;
+            let _ = interno.send(Pedido::ReligarTela { id: de });
+        });
+    }
+}
+
+fn ligar_video(pc: &PeerConnection, ligado: bool) {
+    for envio in pc.senders() {
+        let mut parametros = envio.parameters();
+        if let Some(codificacao) = parametros.encodings.first_mut() {
+            codificacao.active = ligado;
+        }
+        let _ = envio.set_parameters(parametros);
+    }
+}
+
+/// Como `applyBitrate` (renderer/rtc.js)
+fn aplicar_qualidade(pc: &PeerConnection, qualidade: Qualidade) {
+    for envio in pc.senders() {
+        let mut parametros = envio.parameters();
+        if let Some(codificacao) = parametros.encodings.first_mut() {
+            codificacao.max_bitrate = Some(qualidade.bitrate);
+            codificacao.max_framerate = Some(f64::from(qualidade.fps));
+        }
+        let _ = envio.set_parameters(parametros);
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn codec(mime: &str, fmtp: &str) -> RtpCodecCapability {
+        RtpCodecCapability { mime_type: mime.to_owned(), clock_rate: Some(90000), channels: None, sdp_fmtp_line: Some(fmtp.to_owned()) }
+    }
+
+    #[test]
+    fn h264_vem_primeiro_e_os_auxiliares_por_ultimo() {
+        let lista = ordem_dos_codecs(vec![codec("video/rtx", ""), codec("video/VP8", ""), codec("video/H264", "packetization-mode=0"), codec("video/H264", "packetization-mode=1")]);
+        let ordem: Vec<_> = lista.iter().map(|c| (c.mime_type.as_str(), c.sdp_fmtp_line.as_deref().unwrap_or(""))).collect();
+        assert_eq!(ordem, [("video/H264", "packetization-mode=1"), ("video/H264", "packetization-mode=0"), ("video/VP8", ""), ("video/rtx", "")]);
+    }
+
+    #[test]
+    fn qualidades_iguais_as_do_app() {
+        let q = QUALIDADES.iter().find(|q| q.nome == "1080p60").unwrap();
+        assert_eq!((q.largura, q.altura, q.fps, q.bitrate), (1920, 1080, 60, 7_000_000));
+    }
+}
