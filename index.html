@@ -205,7 +205,7 @@
     <!-- Abas do painel da sala: Voz, Chat e Pessoas. Com Voz ou Chat aberto, clicar no outro abre os dois lado a lado
          (com a divisória de sempre); recolher esconde o painel e a sua voz vai para a barrinha (renderer/navegacao.js: painelSala) -->
     <div id="paneTabs" class="pane-tabs" role="group" aria-label="Painel da sala">
-      <button id="navVoice" type="button" class="pane-tab" aria-pressed="true" aria-controls="voicePane"><span class="pane-tab-star" aria-hidden="true">✦</span><span>Voz</span><span class="pane-tab-pedidos" id="navVoicePedidos" hidden></span></button>
+      <button id="navVoice" type="button" class="pane-tab" aria-pressed="true" aria-controls="voicePane"><span class="pane-tab-star" aria-hidden="true">✦</span><span>Pessoas</span><span class="pane-tab-count" id="navVoiceCount">1</span><span class="pane-tab-pedidos" id="navVoicePedidos" hidden></span></button>
       <button id="navChat" type="button" class="pane-tab" aria-pressed="false" aria-controls="chatTab"><span class="pane-tab-star" aria-hidden="true">✦</span><span>Chat</span><span id="navUnread" class="unread" hidden></span></button>
       <button id="peopleBtn" type="button" class="pane-tab" aria-pressed="false" aria-controls="peoplePop"><span class="pane-tab-star" aria-hidden="true">✦</span><span>Pessoas</span><span id="memberCount" class="pane-tab-n">1</span><span class="people-speak" id="peopleSpeak" title="Alguém está falando" hidden></span></button>
       <span class="pane-tabs-space"></span>
@@ -230,6 +230,8 @@
         <div id="voiceMapPop" class="voice-map-pop" hidden><ul class="members"></ul></div>
       </div>
       <ul id="voicePaneMembers" class="members"></ul>
+      <!-- Opção A: a lista de todos na sala (dentro e fora da voz), o antigo Pessoas -->
+      <button id="voiceTodos" class="voice-todos" type="button">Ver todos na sala<span id="voiceTodosN"></span></button>
       <!-- Fora da voz: Entrar. Na voz: faixa de controles embaixo da lista (microfone, fone, Voz e atalhos | Sair da voz) -->
       <div class="pane-voice-actions"><button id="paneVoiceSettings" class="btn small icon" type="button" hidden></button><button id="paneVoiceJoin" class="btn primary small" type="button">Entrar na voz</button><button id="paneVoiceSubsala" class="btn small pane-subsala" type="button" title="Criar uma subsala e entrar nela" hidden></button></div>
     </section>
@@ -735,6 +737,8 @@
                 <section id="volumePainel" class="volume-painel" role="dialog" aria-labelledby="volumeTitulo" hidden>
                   <header class="vp-head"><h2 id="volumeTitulo">Volume</h2><button id="volumeFechar" type="button" class="btn icon small ghost"></button></header>
                   <div class="vp-bloco" id="vpGeral"></div>
+                  <span class="vp-kicker" id="vpTelasTitulo" hidden>Som da tela</span>
+                  <div class="vp-pessoas" id="vpTelas"></div>
                   <span class="vp-kicker" id="vpPessoasTitulo">Pessoas na sala</span>
                   <div class="vp-pessoas" id="vpPessoas"></div>
                   <div class="vp-bloco vp-mic" id="vpMic"></div>
@@ -742,6 +746,8 @@
               </span>
               <button id="cbSair" type="button" class="cb cb-sair"></button>
             </div>
+            <!-- Botão direito numa tela assistida (renderer/assistir.js: abrirMenuTela) -->
+            <div id="telaMenu" class="menu-pop tela-menu" role="menu" aria-label="Tela" hidden></div>
             <!-- Topo da sala: esconder ou mostrar o painel da direita e o "Mais" (o que antes ficava na barrinha) -->
             <div id="salaTopo" class="sala-topo" role="group" aria-label="Sala">
               <button id="salaConvidar" type="button" class="btn sala-topo-btn sala-convidar" hidden></button>

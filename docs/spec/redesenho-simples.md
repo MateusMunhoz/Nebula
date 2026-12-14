@@ -29,6 +29,16 @@ qualidade da transmissão.
 - **Volume:** as vozes de uma vez (`voiceCfg.vozes`), cada pessoa (voz e, de quem transmite, o som da tela, por
   `setVol`) e o medidor do seu microfone (só com o painel aberto), com o atalho para Configurações › Áudio. Não cria
   ganho de microfone novo.
+- **Assistindo:** no canto de cima da tela, janela flutuante, tela cheia e um X só com o ícone; o botão direito abre o
+  menu da tela (`#telaMenu`, `abrirMenuTela` em `assistir.js`) com o volume só dela, silenciar, tela cheia, janela
+  flutuante e Sair da transmissão. O último botão da barra vira **Sair da tela** (`stopWatching`); Sair da sala vai
+  para o Mais e o menu da sala.
+- **Controles que somem (assistindo):** `setupControlesOcultos` (`assistir.js`) põe `.assistindo` e `.controles-ocultos` no `#streamArea`: a barra fica por cima da tela e some com o cursor quando o mouse sai ou fica `CONTROLES_OCIOSO_MS` (60 s) parado; menus abertos seguram.
+- **Volume, ordem fixa:** vozes → Som da tela (cada transmissão) → Pessoas → microfone; o alto-falante de cada linha
+  silencia e volta ao volume de antes.
+- **Painel (Opção A):** abas **Pessoas · N** (`navVoice`) e **Chat**, uma de cada vez (`juntos` sempre falso); a lista
+  completa abre por **Ver todos na sala** (`voiceTodos`), o `peopleBtn` e o Recolher ficam escondidos, o cartão Você
+  só aparece com algo a mostrar e o chat não repete o título.
 - **Transmitir:** Leve, Normal (recomendada) e Alta, lado a lado; 4K e a câmera no canto em Avançado.
 - **Configurações:** Áudio, Vídeo e transmissão, Conta e privacidade, Aparência e Avançado (Atalhos, Rede, Recursos
   extras, Desempenho, Transmissão e Ajuda), com o aviso "Você não precisa mexer aqui". Abre em Áudio na primeira vez.
@@ -42,7 +52,7 @@ qualidade da transmissão.
 `index.html`, `styles.css` (bloco "Redesenho simples", no fim), `renderer/util.js` (`ligarMenu` e ícones),
 `renderer/primeira-entrada.js`, `renderer/navegacao.js` (barra, Volume, topo da sala), `renderer/configuracoes.js`
 (`SETTINGS_NAV`), `renderer/transmitir.js`, `renderer/perfil-fixo.js`, `renderer/sessoes.js`, `renderer/inicio.js`,
-`renderer/conta.js`, `renderer/tour.js`.
+`renderer/conta.js`, `renderer/tour.js`, `renderer/assistir.js` (topo da tela e menu do botão direito), `renderer/membros.js`.
 
 ## Critérios de aceitação
 - [x] Primeira abertura: nome + Começar leva ao Início sem nada por cima.

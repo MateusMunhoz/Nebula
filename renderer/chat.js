@@ -300,7 +300,7 @@ function fileCard(m, live) {
   } else if (mine) {
     setCardGone(parts, 'enviado antes de você reabrir o app, não está mais disponível');
   } else if (!state.members.has(m.from)) {
-    setCardGone(parts, 'Quem mandou saiu da sala');
+    setCardGone(parts, 'não está mais aqui: quem mandou saiu da sala');
   } else {
     meta.textContent = formatBytes(f.size);
     btn.onclick = () => requestFile(m.from, f);

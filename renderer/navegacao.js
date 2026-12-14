@@ -14,7 +14,7 @@ const workspaceViews = (() => {
 const painelSala = (() => {
   let s; try { s = JSON.parse(load('painelSala.v1', '{}')); } catch {}
   return { aba: ['voz', 'chat', 'pessoas'].includes(s?.aba) ? s.aba : workspaceViews.voice || !workspaceViews.chat ? 'voz' : 'chat',
-    juntos: typeof s?.juntos === 'boolean' ? s.juntos : workspaceViews.chat && workspaceViews.voice,
+    juntos: false, // redesenho simples (Opção A): Pessoas e Chat, uma aba de cada vez; o lado a lado saiu
     recolhido: s?.recolhido === true };
 })();
 function aplicarPainelSala() {
@@ -162,7 +162,7 @@ function syncWorkspace() {
   $('dockAddr').hidden = !inCall || !state.roomAddr;
   if (typeof renderSalaTopo === 'function' && $('salaConvidar').innerHTML) renderSalaTopo();
   $('leaveBtn').hidden = !inCall;
-  $('navVoice').setAttribute('aria-pressed', String(workspaceViews.voice));
+  $('navVoice').setAttribute('aria-pressed', String(workspaceViews.voice || pessoas)); // a lista de todos é parte de Pessoas
   $('navChat').setAttribute('aria-pressed', String(workspaceViews.chat));
   $('peopleBtn').setAttribute('aria-pressed', String(pessoas));
   $('navSettings').setAttribute('aria-expanded', String(settings));
@@ -268,9 +268,8 @@ function renderSeuSinal() {
 // com as duas abertas, fecha a clicada e fica a outra. Clicar na única aberta não muda nada.
 function clicarAbaSala(aba) {
   const outra = aba === 'voz' ? 'chat' : 'voz';
-  if (painelSala.recolhido || painelSala.aba === 'pessoas') setPainelSala({ aba, juntos: false, recolhido: false });
-  else if (painelSala.juntos) setPainelSala({ aba: outra, juntos: false });
-  else if (painelSala.aba !== aba) setPainelSala({ aba, juntos: true });
+  void outra; // redesenho simples (Opção A): uma aba de cada vez, sem o lado a lado
+  setPainelSala({ aba, juntos: false, recolhido: false });
 }
 function setupSeuSinal() {
   setIcon($('paneExpand'), 'panelOpen', 'Abrir o painel da sala');
@@ -280,10 +279,12 @@ function setupSeuSinal() {
   $('navVoice').onclick = () => clicarAbaSala('voz');
   $('navChat').onclick = () => clicarAbaSala('chat');
   $('peopleBtn').onclick = () => setPainelSala({ aba: 'pessoas', recolhido: false });
+  // Opção A: a aba Pessoas é a da voz; "Todos na sala" abre a lista de todos (o antigo Pessoas)
+  $('voiceTodos').onclick = () => setPainelSala({ aba: 'pessoas', recolhido: false });
   // Setas trocam de aba (como numa lista de abas)
   $('paneTabs').addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    const tabs = [$('navVoice'), $('navChat'), $('peopleBtn')], at = tabs.indexOf(document.activeElement);
+    const tabs = [$('navVoice'), $('navChat')], at = tabs.indexOf(document.activeElement);
     if (at < 0) return;
     e.preventDefault();
     const next = tabs[(at + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
@@ -369,9 +370,23 @@ function renderCallbar() {
   setIcon($('cbLeave'), 'phoneOff', 'Sair da voz (continua na sala)');
   setIcon($('cbVolume'), 'volume', 'Volume das vozes, de cada pessoa e do seu microfone');
   cbRotulo($('cbVolume'), 'Volume');
-  setIcon($('cbSair'), 'leave', $('leaveBtn').getAttribute('aria-label') || 'Sair da sala');
-  cbRotulo($('cbSair'), 'Sair');
+  // Assistindo alguém, o último botão fecha a tela (a que está grande); sem tela aberta, sai da sala (redesenho simples)
+  const tela = telaParaSair();
+  $('cbSair').classList.toggle('cb-sair-tela', !!tela);
+  if (tela) {
+    setIcon($('cbSair'), 'close', state.in.get(tela)?.self ? 'Fechar a sua tela' : `Sair da tela de ${nameOf(tela)} (continua na sala)`);
+    cbRotulo($('cbSair'), 'Sair da tela');
+  } else {
+    setIcon($('cbSair'), 'leave', $('leaveBtn').getAttribute('aria-label') || 'Sair da sala');
+    cbRotulo($('cbSair'), 'Sair');
+  }
   if (!$('volumePainel').hidden) renderVolumePainel();
+}
+// A tela que o "Sair da tela" fecha: a grande (ou a destacada), senão a primeira aberta
+function telaParaSair() {
+  if (!state.in.size || state.minimizado) return null;
+  for (const id of [state.focus, state.main]) if (id && state.in.has(id)) return id;
+  return state.in.keys().next().value || null;
 }
 // O nome do botão, à vista, depois do ícone (o setIcon põe o ícone e a dica)
 function cbRotulo(btn, texto) {
@@ -397,7 +412,7 @@ function setupCallbar() {
   $('cbCam').onclick = () => toggleCamera();
   $('cbLeave').onclick = () => $('voiceJoin').click(); // na voz, o voiceJoin é o Sair da voz
   $('cbVoz').onclick = () => $('voiceJoin').click();
-  $('cbSair').onclick = () => $('leaveBtn').click();
+  $('cbSair').onclick = () => { const tela = telaParaSair(); if (tela) stopWatching(tela); else $('leaveBtn').click(); };
   $('cbVolume').onclick = () => setVolumePainel($('volumePainel').hidden);
   setIcon($('volumeFechar'), 'close', 'Fechar o volume');
   $('volumeFechar').onclick = () => setVolumePainel(false, true);
@@ -419,52 +434,109 @@ function setVolumePainel(open, foco) {
   if (open) { renderVolumePainel(); medirVolumeMic(); $('volumePainel').querySelector('input, button')?.focus(); }
   else if (foco) $('cbVolume').focus();
 }
-function vpSlider(rotulo, valor, max, aoMudar, aoSoltar) {
-  const linha = document.createElement('label');
-  linha.className = 'vp-slider';
+// Uma linha do Volume: o nome, o alto-falante (clicar muta e desmuta) e o controle. mudo: { ligado, alternar }
+function vpSlider(rotulo, valor, max, aoMudar, aoSoltar, mudo) {
+  const linha = document.createElement('div');
+  linha.className = 'vp-slider' + (mudo?.ligado ? ' mudo' : '');
   const topo = document.createElement('span');
   topo.className = 'vp-slider-topo';
   const nome = document.createElement('span');
   nome.textContent = rotulo;
   const out = document.createElement('output');
-  out.textContent = `${valor}%`;
   topo.append(nome, out);
+  const controle = document.createElement('span');
+  controle.className = 'vp-controle';
   const input = document.createElement('input');
   input.type = 'range';
   input.min = '0'; input.max = String(max); input.step = '5';
   input.value = String(valor);
-  const pinta = () => { input.style.setProperty('--fill', `${(Number(input.value) / max) * 100}%`); out.textContent = `${input.value}%`; };
+  input.setAttribute('aria-label', rotulo);
+  const pinta = () => {
+    input.style.setProperty('--fill', `${(Number(input.value) / max) * 100}%`);
+    out.textContent = mudo?.ligado ? 'Mudo' : `${input.value}%`;
+  };
   input.oninput = () => { pinta(); aoMudar(Number(input.value)); };
   if (aoSoltar) input.onchange = () => aoSoltar(Number(input.value));
+  if (mudo) {
+    const alto = document.createElement('button');
+    alto.type = 'button';
+    alto.className = 'vp-mudo';
+    setIcon(alto, mudo.ligado ? 'muted' : 'volume', mudo.ligado ? `Tirar o mudo: ${rotulo}` : `Mutar: ${rotulo}`);
+    alto.setAttribute('aria-pressed', String(!!mudo.ligado));
+    alto.dataset.vp = rotulo;
+    // Desenha de novo e devolve o foco ao mesmo alto-falante
+    alto.onclick = () => { mudo.alternar(); renderVolumePainel(); $('volumePainel').querySelector(`.vp-mudo[data-vp="${CSS.escape(rotulo)}"]`)?.focus(); };
+    controle.append(alto);
+  }
+  controle.append(input);
   pinta();
-  linha.append(topo, input);
+  linha.append(topo, controle);
   return linha;
 }
+// O volume de antes do mudo (vozes e a voz de cada pessoa), para o segundo clique voltar a ele
+const volumeAntesDoMudo = new Map();
+function alternarMudoDe(chave, atual, definir, padrao = 100) {
+  if (atual > 0) { volumeAntesDoMudo.set(chave, atual); definir(0); }
+  else definir(volumeAntesDoMudo.get(chave) || padrao);
+}
+function vpAvatar(id) {
+  const ava = document.createElement('span');
+  ava.className = 'avatar';
+  ava.dataset.owner = id;
+  ava.setAttribute('aria-hidden', 'true');
+  ava.textContent = [...nameOf(id)][0]?.toUpperCase() || '?';
+  paintAvatar(ava, id);
+  return ava;
+}
+function vpLinha(id, ...sliders) {
+  const pessoa = document.createElement('div');
+  pessoa.className = 'vp-pessoa';
+  const col = document.createElement('div');
+  col.className = 'vp-pessoa-sliders';
+  col.append(...sliders);
+  pessoa.append(vpAvatar(id), col);
+  return pessoa;
+}
+// A ordem é sempre a mesma: as vozes juntas, o som de cada tela transmitida e, depois, a voz de cada pessoa
 function renderVolumePainel() {
   const geral = $('vpGeral');
   geral.textContent = '';
-  geral.append(vpSlider('Volume das vozes', voiceCfg.vozes, 200, (n) => { voiceCfg.vozes = n; for (const id of mixer.nodes.keys()) mixer.apply(id); }, (n) => setVozes(n)));
+  const definirVozes = (n) => { voiceCfg.vozes = n; for (const id of mixer.nodes.keys()) mixer.apply(id); };
+  geral.append(vpSlider('Volume das vozes', voiceCfg.vozes, 200, definirVozes, (n) => setVozes(n),
+    { ligado: voiceCfg.vozes === 0, alternar: () => alternarMudoDe('vozes', voiceCfg.vozes, (n) => { definirVozes(n); setVozes(n); }) }));
+  const outros = [...state.members.keys()].filter((id) => id !== state.myId);
+  // Som das telas
+  const telas = $('vpTelas');
+  telas.textContent = '';
+  const transmitindo = outros.filter((id) => state.in.has(id) && !state.in.get(id)?.self);
+  $('vpTelasTitulo').hidden = !transmitindo.length;
+  for (const id of transmitindo) {
+    const v = volOf(id);
+    const t = state.in.get(id)?.tile;
+    const mudo = !!(v.muted || t?.userMuted);
+    const salvar = (n) => { volumes[volKey(id)] = { ...volOf(id), screen: n, muted: false }; if (t && n > 0) t.userMuted = false; applyScreenVolume(id); };
+    telas.append(vpLinha(id, vpSlider(`Tela de ${nameOf(id)}`, v.screen, 100, salvar, (n) => setVol(id, { screen: n, muted: false }), {
+      ligado: mudo,
+      alternar: () => {
+        if (v.muted) return setVol(id, { muted: false }); // estava em "Silenciar para mim"
+        if (!t) return;
+        if (mudo) { t.userMuted = false; if (!v.screen) return setVol(id, { screen: 100 }); }
+        else t.userMuted = true;
+        applyScreenVolume(id);
+      },
+    })));
+  }
+  // A voz de cada pessoa
   const lista = $('vpPessoas');
   lista.textContent = '';
-  const outros = [...state.members.keys()].filter((id) => id !== state.myId);
   $('vpPessoasTitulo').hidden = !outros.length;
   for (const id of outros) {
     const v = volOf(id);
-    const pessoa = document.createElement('div');
-    pessoa.className = 'vp-pessoa';
-    const ava = document.createElement('span');
-    ava.className = 'avatar';
-    ava.dataset.owner = id;
-    ava.setAttribute('aria-hidden', 'true');
-    ava.textContent = [...nameOf(id)][0]?.toUpperCase() || '?';
-    paintAvatar(ava, id);
-    const sliders = document.createElement('div');
-    sliders.className = 'vp-pessoa-sliders';
-    const salvar = (k) => (n) => { volumes[volKey(id)] = { ...volOf(id), [k]: n, muted: false }; mixer.apply(id); applyScreenVolume(id); };
-    sliders.append(vpSlider(nameOf(id), v.voice, 200, salvar('voice'), (n) => setVol(id, { voice: n, muted: false })));
-    if (state.in.has(id)) sliders.append(vpSlider(`Som da tela de ${nameOf(id)}`, v.screen, 100, salvar('screen'), (n) => setVol(id, { screen: n, muted: false })));
-    pessoa.append(ava, sliders);
-    lista.append(pessoa);
+    const salvar = (n) => { volumes[volKey(id)] = { ...volOf(id), voice: n, muted: false }; mixer.apply(id); };
+    lista.append(vpLinha(id, vpSlider(nameOf(id), v.voice, 200, salvar, (n) => setVol(id, { voice: n, muted: false }), {
+      ligado: v.muted || v.voice === 0,
+      alternar: () => (v.muted ? setVol(id, { muted: false }) : alternarMudoDe('voz:' + volKey(id), v.voice, (n) => setVol(id, { voice: n }))),
+    })));
   }
   if (!outros.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Quando mais gente entrar, o volume de cada um aparece aqui.'; lista.append(p); }
   const mic = $('vpMic');
@@ -516,6 +588,7 @@ function itensDoMais() {
   );
   if (!$('navApoio').hidden) itens.push({ rotulo: 'Apoiar o Nebula', icone: 'heart', acao: () => $('navApoio').click() });
   if (!$('navUpdate').hidden) itens.push({ rotulo: 'Nova versão', icone: 'sparkle', detalhe: 'Ver e atualizar', acao: () => $('navUpdate').click() });
+  itens.push('-', { rotulo: $('roomMenuLeave').textContent || 'Sair da sala', icone: 'leave', perigo: true, acao: () => $('leaveBtn').click() });
   return itens;
 }
 function renderSalaTopo() {

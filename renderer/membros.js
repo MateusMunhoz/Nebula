@@ -175,7 +175,8 @@ function renderMembers() {
   if (typeof publicarSalaAtual === 'function') publicarSalaAtual(); // em que sala estou, para os amigos (salas-amigos.js)
   const list = $('members');
   list.innerHTML = '';
-  $('memberCount').textContent = $('memberTitleCount').textContent = state.members.size + 1;
+  $('memberCount').textContent = $('memberTitleCount').textContent = $('navVoiceCount').textContent = state.members.size + 1;
+  $('voiceTodosN').textContent = ` · ${state.members.size + 1}`;
   $('peopleBtn').setAttribute('aria-label', `Pessoas na sala (${state.members.size + 1})`);
   $('peopleBtn').title = 'Pessoas na sala';
   const inVoiceCount = [...voice.members.values()].filter((m) => m.session).length + (voice.session ? 1 : 0);

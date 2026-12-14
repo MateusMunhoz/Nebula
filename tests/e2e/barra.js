@@ -49,19 +49,23 @@ run('Sala: cabeçalho, abas e Seu sinal', 120000, async () => {
     ['Ir para o Início', 'Chat por cima do jogo', 'Modo gamer', 'Seu perfil', 'Configurações', 'Feedback e bugs'].every((t) => mais.includes(t)), mais.join(', '));
   await B.eval(`$('salaMaisMenu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 
-  // Abas: com uma aberta, clicar na outra abre as duas; com as duas, clicar numa fecha essa
+  // Abas (Opção A do redesenho): Pessoas e Chat, uma de cada vez; a lista de todos abre por "Ver todos na sala"
   await B.eval(`setPainelSala({ aba: 'voz', juntos: false, recolhido: false })`);
   await sleep(200);
-  check('Aba Voz: só a voz', await B.eval(`!$('voicePane').hidden && $('chatTab').hidden && $('peoplePop').hidden && $('navVoice').getAttribute('aria-pressed') === 'true'`));
+  check('Aba Pessoas: a voz, com o número de pessoas na aba', await B.eval(`!$('voicePane').hidden && $('chatTab').hidden && $('peoplePop').hidden && $('navVoice').getAttribute('aria-pressed') === 'true'
+    && $('navVoice').textContent.includes('Pessoas') && $('navVoiceCount').textContent === '2' && $('peopleBtn').getClientRects().length === 0 && $('paneRecolher').getClientRects().length === 0`));
   await B.eval(`$('navChat').click()`);
   await sleep(300);
-  check('Voz aberta + clicar em Chat: os dois lado a lado, com a divisória', await B.eval(`!$('voicePane').hidden && !$('chatTab').hidden && getComputedStyle(document.querySelector('.pane-split')).display !== 'none'`));
+  check('Pessoas aberta + clicar em Chat: só o chat (nunca os dois juntos), sem o título repetido', await B.eval(`$('voicePane').hidden && !$('chatTab').hidden && $('peoplePop').hidden && $('navChat').getAttribute('aria-pressed') === 'true'
+    && document.querySelector('#chatTab .chat-head').getClientRects().length === 0`));
+  await B.eval(`$('navChat').click()`);
+  await sleep(200);
+  check('Clicar em Chat de novo não fecha o chat', await B.eval(`!$('chatTab').hidden && $('voicePane').hidden`));
   await B.eval(`$('navVoice').click()`);
   await sleep(200);
-  check('Clicar em Voz de novo fecha a Voz: só o chat', await B.eval(`$('voicePane').hidden && !$('chatTab').hidden && $('peoplePop').hidden && $('navChat').getAttribute('aria-pressed') === 'true'`));
-  await B.eval(`$('peopleBtn').click()`);
+  await B.eval(`$('voiceTodos').click()`);
   await sleep(200);
-  check('Aba Pessoas: a lista no lugar do chat e da voz', await B.eval(`$('voicePane').hidden && $('chatTab').hidden && !$('peoplePop').hidden && $('members').querySelectorAll('.member').length === 2`));
+  check('Ver todos na sala: a lista no lugar do chat e da voz, com a aba Pessoas marcada', await B.eval(`$('voicePane').hidden && $('chatTab').hidden && !$('peoplePop').hidden && $('members').querySelectorAll('.member').length === 2 && $('navVoice').getAttribute('aria-pressed') === 'true'`));
   check('Fora da voz, Entrar na voz e Transmitir ficam na barra da chamada (e não se repetem no painel)', await B.eval(`${dentro(['cbVoz', 'cbShare'], 'callbar')} && $('voiceJoin').getClientRects().length === 0`));
   await B.eval(`$('navChat').click()`);
   await sleep(200);
@@ -76,9 +80,9 @@ run('Sala: cabeçalho, abas e Seu sinal', 120000, async () => {
   await B.waitFor(`voice.session && voice.members.get([...state.members.keys()][0])?.session`, 15000);
   await sleep(300);
   // Com a grade da chamada no palco, a barra da chamada fica fixa embaixo dela e leva microfone, fone e sair do cartão
-  check('Na voz com a grade: a barra da chamada fixa com microfone, fone e sair; Voz e atalhos fica no cartão',
+  check('Na voz com a grade: a barra da chamada fixa com microfone, fone e sair; sem o "Você" repetido no pé do painel',
     await B.eval(`$('emptyStage').classList.contains('com-grade') && $('callbar').classList.contains('fixa') && ${dentro(['cbMic', 'cbDeafen', 'cbLeave'], 'callbar')}
-      && ${dentro('voiceSettingsBtn', 'seuSinal')} && $('voiceMute').getBoundingClientRect().width === 0`));
+      && $('seuSinal').getClientRects().length === 0 && $('voiceMute').getBoundingClientRect().width === 0`));
   await B.shot('sala-na-voz.png');
 
   // Recolhido: a voz vai para a barrinha

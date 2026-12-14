@@ -53,12 +53,13 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   - **Desempenho** (as estatísticas) e **Sair da sala**.
 
   Clicar fora ou apertar Esc fecha o menu.
-- **Painel da sala, com abas:** **Voz**, **Chat** e **Pessoas** (com o total e uma bolinha verde quando alguém fala).
-  - **Voz:** os canais e quem está em cada um, com **Pôr música** e as subsalas. **Lista** e **Mapa** são os dois ícones à direita das abas (só com a Voz à vista).
-  - **Chat:** as mensagens; a aba mostra quantas chegaram.
-  - **Pessoas:** quem está na sala, com **Assistir** e o volume de cada pessoa, e os detalhes da sua transmissão.
-  - **Lado a lado:** com a Voz ou o Chat aberto, clicar na outra aba abre os dois, um em cima do outro, com a
-    divisória para arrastar. Com os dois abertos, clicar numa aba fecha essa e fica a outra.
+- **Painel da sala, com duas abas:** **Pessoas** (com o total) e **Chat**, uma de cada vez (o chat e a voz não
+  ficam mais juntos).
+  - **Pessoas:** quem transmite em cima, depois os canais de voz e quem está em cada um, com **Pôr música** e as
+    subsalas, e quem está fora da voz. **Lista** e **Mapa** são os dois ícones à direita das abas. No fim, **Ver todos
+    na sala · N** abre a lista de todo mundo, com **Assistir** e o volume de cada pessoa.
+  - **Chat:** só as mensagens (sem título repetido); a aba mostra quantas chegaram. Um arquivo que não está mais
+    disponível fica numa linha só, apagada: o nome e "não está mais aqui: quem mandou saiu da sala".
   - **Ocultar painel** (no topo das telas, ou o último ícone na caixa do Lista e Mapa): o painel some e as telas ocupam a
     largura toda. A voz e o Transmitir continuam na barra da chamada; **Mostrar painel** abre de novo.
   - No **Início**, o painel some e a faixa de cima mostra a sala, com microfone, fone e **Voltar para a sala**; na sala,
@@ -66,8 +67,10 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   - Sem vãos: as telas, o painel, a barrinha e a barra de conversas encostam uns nos outros e nas bordas da janela,
     sem linhas nem cantos redondos entre eles; só o tom separa. O painel desce até o pé da janela, e a barra de
     conversas fica só embaixo das telas.
-  - As setas do teclado levam o foco de uma aba para outra; Enter ou espaço abre. A aba aberta, o lado a lado e o
-    recolhido ficam salvos.
+  - As setas do teclado levam o foco de uma aba para outra; Enter ou espaço abre. A aba aberta e o painel oculto
+    ficam salvos.
+  - O cartão **Você** no pé do painel só aparece quando tem algo a mostrar (sua transmissão ao vivo, a janela
+    flutuante, quem lidera): microfone e fone já estão na barra da chamada.
 - **Seu sinal:** o cartão no pé do painel, à vista em qualquer aba:
   - fora da voz, **Entrar na voz** (com as bolinhas de quem já está conversando, entra no canal com mais gente; com
     gente em mais de uma subsala, a setinha ao lado abre a lista desses canais); dentro, a sua foto (com o anel verde quando você
@@ -112,13 +115,23 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
 - **Barra da chamada:** sempre à vista no pé das telas, com o nome em cada botão. Fora da voz: **Entrar na voz**; na voz,
   **Microfone** (vira **Mudo**, em laranja), **Fone** (vira **Sem som**) e o telefone de **Sair da voz**. Depois,
   **Transmitir minha tela** (ao vivo vira **Parar de transmitir**, com trocar e quem pode assistir ao lado), a câmera,
-  **Volume** e **Sair** (da sala, em vermelho). Em janela estreita, alguns botões ficam só com o ícone.
-- **Volume:** abre em cima do botão. **Volume das vozes** (todas de uma vez, até 200%), cada pessoa da sala com o
-  volume da voz dela (e o **Som da tela**, de quem transmite) e **Seu microfone**, com o medidor ao vivo na voz e
-  **Testar e ajustar** (Configurações › Áudio). Esc ou clicar fora fecha.
+  **Volume** e **Sair** (da sala, em vermelho). Assistindo a uma tela, o último botão vira **Sair da tela** (fecha só
+  a tela; você continua na sala). **Sair da sala** fica em vermelho no **Mais** e no menu da sala. Em janela estreita,
+  alguns botões ficam só com o ícone.
+- **Controles que somem:** assistindo, a tela vai até o pé da janela e a barra da chamada fica por cima dela. A
+  barra, o topo (Convidar, Ocultar painel, Mais) e os botões da tela aparecem quando o mouse mexe em cima das telas
+  e somem, junto com o cursor, quando o mouse sai delas ou fica 1 minuto parado (como no Discord). Com o Volume, o
+  Mais ou o menu do botão direito aberto, ou com o Tab num botão, ficam à vista.
+- **Tela que você assiste:** no canto de cima, **Janela flutuante**, **Tela cheia** e o **X** (fecha a tela). Clicar
+  com o botão direito na tela abre um menu com o volume só dessa transmissão (clicar no alto-falante silencia ou
+  volta o som), **Silenciar a transmissão**, **Tela cheia**, **Janela flutuante** e **Sair da transmissão**.
+- **Volume:** abre em cima do botão, sempre nesta ordem: **Volume das vozes** (todas de uma vez, até 200%), **Som da
+  tela** (uma linha para cada pessoa que transmite), **Pessoas** (a voz de cada uma) e **Seu microfone**, com o
+  medidor ao vivo na voz e **Testar e ajustar** (Configurações › Áudio). Em cada linha, clicar no alto-falante
+  silencia (fica **Mudo**, em laranja) e clicar de novo volta ao volume de antes. Esc ou clicar fora fecha.
 - **Topo das telas:** **Convidar** (copia o código da sala), **Ocultar painel** / **Mostrar painel** e **Mais**: Ir para o
-  Início (sem sair da sala), Chat por cima do jogo, Modo gamer, Seu perfil, Configurações, Feedback e bugs, Apoiar e a
-  Nova versão, quando tem. A barrinha de ícones da direita saiu.
+  Início (sem sair da sala), Chat por cima do jogo, Modo gamer, Seu perfil, Configurações, Feedback e bugs, Apoiar, a
+  Nova versão, quando tem, e **Sair da sala** (em vermelho). A barrinha de ícones da direita saiu.
 - **Coluna do perfil:** começa recolhida; abre quando você pede o perfil completo de alguém.
 
 ### Como os PCs se conectam

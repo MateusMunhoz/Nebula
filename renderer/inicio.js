@@ -389,6 +389,8 @@ $('entradaCarregando').addEventListener('keydown', (e) => {
 });
 setupPrimeiraEntrada(); // primeira entrada e amigos no Início (renderer/primeira-entrada.js)
 setupTour(); // passo a passo guiado (renderer/tour.js)
+setupMenuTela();
+setupControlesOcultos(); // botão direito numa tela assistida (renderer/assistir.js)
 // Aberto (e fora de sala), o botão fecha o painel; numa sala, pergunta antes de sair dela
 $('goJoin').onclick = () => (!$('joinPanel').hidden && !state.myId ? setJoinOpen(false) : foraDaSala('entrar em outra sala', () => setJoinOpen(true)));
 $('cancelJoin').onclick = () => setJoinOpen(false);
