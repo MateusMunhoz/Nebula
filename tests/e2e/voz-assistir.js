@@ -24,7 +24,7 @@ run('Assistir pelo painel Voz', 90000, async () => {
   await B.eval(`setPainelSala({ aba: 'voz', juntos: false, recolhido: false })`);
   await B.waitFor(`!!${ROW(anaId)}`, 5000);
   check('Ana transmite fora da voz: aparece em "Fora da voz"', await B.eval(`$('voicePaneMembers').querySelector('.members-sub')?.textContent === 'Fora da voz'`));
-  check('Sem os cartões "Transmitindo" no painel; a linha da Ana tem o Assistir', await B.eval(`!$('voicePaneMembers').querySelector('.voz-telas-li') && ${BTN(anaId)}?.getAttribute('aria-label') === 'Assistir Ana'`));
+  check('O cartão "Transmitindo" da Ana em cima, com o Assistir escrito, e a linha dela também tem o Assistir com o nome', await B.eval(`!!$('voicePaneMembers').querySelector('.voz-tela[data-person="${anaId}"] .voz-tela-play')?.textContent.includes('Assistir') && ${BTN(anaId)}?.getAttribute('aria-label') === 'Assistir Ana' && ${BTN(anaId)}.textContent.includes('Assistir')`));
   check('Fora da voz, a Ana não aparece na grade do palco (ela é da chamada de quem está na voz)', await B.eval(`!${CARD(anaId)}`));
   await B.eval(`${BTN(anaId)}.click()`);
   await B.waitFor(`state.in.size === 1 && [...state.in.values()][0].tile.video.videoWidth > 0`, 20000);
@@ -34,7 +34,8 @@ run('Assistir pelo painel Voz', 90000, async () => {
   await A.eval(`$('voiceJoin').click()`);
   await B.waitFor(`voice.members.get('${anaId}')?.session`, 10000);
   await sleep(300);
-  check('Ana entra na voz: ela vai para a lista da voz, ainda com o Parar', await B.eval(`!$('voicePaneMembers').querySelector('.members-sub') && ${BTN(anaId)}?.getAttribute('aria-label') === 'Parar de assistir Ana'`));
+  // A Bia continua fora da voz (em "Fora da voz"); a Ana sai de lá e fica acima do título
+  check('Ana entra na voz: ela vai para a lista da voz, ainda com o Parar', await B.eval(`(() => { const sub = $('voicePaneMembers').querySelector('.members-sub'); return (!sub || !!(${ROW(anaId)}.compareDocumentPosition(sub) & Node.DOCUMENT_POSITION_FOLLOWING)) && ${BTN(anaId)}?.getAttribute('aria-label') === 'Parar de assistir Ana'; })()`));
   await B.eval(`${BTN(anaId)}.click()`);
   await sleep(500);
   check('Parar tira a tela e volta o Assistir', await B.eval(`state.in.size === 0 && ${BTN(anaId)}?.getAttribute('aria-label') === 'Assistir Ana'`));

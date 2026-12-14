@@ -62,9 +62,15 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   duas: a voz sempre em cima e o chat embaixo, com a divisória para arrastar no meio (muita mensagem não esconde os
   canais). Com as duas abertas, clicar numa fecha essa e fica a outra. Toda sala começa na **Lista** (o **Mapa** é o
   ícone ao lado).
-  - **Pessoas:** quem transmite em cima, depois os canais de voz e quem está em cada um, com **Pôr música** e as
-    subsalas, e quem está fora da voz. **Lista** e **Mapa** são os dois ícones à direita das abas. No fim, **Ver todos
-    na sala · N** abre a lista de todo mundo, com **Assistir** e o volume de cada pessoa.
+  - **Pessoas:** a sala inteira. Em cima, **Transmitindo · N**: um cartão para cada tela ao vivo (a sua também, como
+    **Você ao vivo**), com a miniatura e a ação escrita (**Assistir**, **Parar**, **Voltar** ou **Ver minha tela**).
+    Depois os canais de voz e quem está em cada um, com **Pôr música** e as subsalas, e em **Fora da voz** todo mundo
+    que está na sala sem entrar na voz. Quem transmite tem **● Ao vivo** embaixo do nome e o botão **Assistir** (ou
+    **Ver**, na sua linha) com o nome. **Lista** e **Mapa** são os dois ícones à direita das abas.
+  - **Com o chat junto,** as pessoas ficam com mais espaço (62% da coluna, o chat com o resto; a divisória muda) e o
+    céu de enfeite da Lista sai, para sobrar lugar.
+  - **Ao vivo · Ver minha tela:** a pílula no pé do painel, enquanto você transmite. Clicar põe a sua própria tela no
+    palco (para conferir o que os outros veem); de novo, **Esconder minha tela** tira.
   - **Chat:** só as mensagens (sem título repetido); a aba mostra quantas chegaram. Um arquivo que não está mais
     disponível fica numa linha só, apagada: o nome e "não está mais aqui: quem mandou saiu da sala".
   - **Ocultar painel** (no topo das telas, ou o último ícone na caixa do Lista e Mapa): o painel some e as telas ocupam a

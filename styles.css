@@ -4322,9 +4322,6 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 #peopleBtn { display: none; }
 #paneRecolher { display: none; }
 .pane-tab-count { margin-left: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.voice-todos { display: block; width: calc(100% - 24px); margin: 10px 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
-.voice-todos:hover { border-color: var(--line-strong); background: var(--panel-2); color: var(--text); }
-.voice-todos span { color: var(--muted); font-weight: 400; }
 .callbar-on .seu-sinal .ss-voz { display: none; }
 .callbar-on .seu-sinal:not(:has(.live-chip:not([hidden]), .pip-chip:not([hidden]), #ssLider:not([hidden]))) { display: none; }
 /* Chat limpo: sem o título repetido (a aba já diz Chat) e o arquivo que não está mais aqui numa linha só, sem o cartão */
@@ -4363,3 +4360,27 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .home-screen .home-signin-vantagens { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .home-screen .home-signin-vantagens span { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); font-size: 12.5px; }
 .home-signin-botoes { flex: none; display: flex; flex-direction: column; gap: 8px; }
+
+/* Pessoas e chat juntos: por padrão a voz fica com mais espaço (62%) e o chat com o resto, nunca menos que o mínimo
+   dele; arrastar a divisória continua mudando (voice-sized) */
+.workspace-in-room.has-workspace-pane:not(.workspace-wide) #workspacePanes:not(.voice-sized) #chatTab:not([hidden]) ~ #voicePane:not(.voice-map) { flex: 0 1 62%; max-height: none; }
+.workspace-in-room.has-workspace-pane:not(.workspace-wide) #chatTab:not([hidden]):has(~ #voicePane:not([hidden])) { min-height: var(--chat-min); }
+
+/* Quem está ao vivo, mais à vista (como no Discord): o "Ao vivo" com bolinha, o botão Assistir com o nome na linha e,
+   nos cartões de cima, a ação escrita sempre à vista */
+.member.live .mstatus { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
+.member.live .mstatus::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.watch-btn { width: auto; height: 28px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--live) 55%, var(--line)); border-radius: 999px; color: var(--live); font: inherit; font-size: 12px; font-weight: 700; }
+.watch-btn svg { width: 16px; height: 16px; }
+.watch-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--live); }
+.watch-btn.on { border-color: var(--accent); color: var(--accent); }
+.voz-tela-play { inset: auto 8px 8px auto; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; opacity: 1;
+  background: color-mix(in srgb, var(--accent) 92%, transparent); color: var(--accent-ink); font-size: 12px; font-weight: 700; }
+.voz-tela-play svg { width: 14px; height: 14px; padding: 0; border-radius: 0; background: none; }
+.voz-tela-play.parar { background: rgba(0, 0, 0, .7); color: var(--accent); }
+.voz-tela-rot { right: 110px; }
+/* Com o chat junto, o céu de enfeite da Lista sai (o espaço fica para as pessoas); o Mapa e o perfil aberto ficam */
+#workspacePanes.juntos #voicePane:not(.voice-map) > .voice-sky-box:not(.only-profile) { display: none; }
+.voz-telas { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+#workspacePanes.juntos .voz-tela { aspect-ratio: 16 / 7; } /* com o chat junto, cartões mais baixos: sobra lugar para a lista */
+#workspacePanes.juntos .voz-tela > .avatar { width: 28px; height: 28px; top: 50%; font-size: 12px; } /* no cartão baixo, a foto menor não cobre o selo */

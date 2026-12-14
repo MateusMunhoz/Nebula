@@ -62,9 +62,9 @@ run('Sala: cabeçalho, abas e Seu sinal', 120000, async () => {
   await B.eval(`$('navChat').click()`);
   await sleep(200);
   check('Com os dois, clicar em Chat fecha o chat e fica a voz', await B.eval(`!$('voicePane').hidden && $('chatTab').hidden && $('peoplePop').hidden`));
-  await B.eval(`$('voiceTodos').click()`);
+  await B.eval(`$('peopleBtn').click()`); // a lista de todos (o botão está escondido; o Ver todos saiu)
   await sleep(200);
-  check('Ver todos na sala: a lista no lugar do chat e da voz, com a aba Pessoas marcada', await B.eval(`$('voicePane').hidden && $('chatTab').hidden && !$('peoplePop').hidden && $('members').querySelectorAll('.member').length === 2 && $('navVoice').getAttribute('aria-pressed') === 'true'`));
+  check('A lista de todos (peopleBtn, escondido): a lista no lugar do chat e da voz, com a aba Pessoas marcada', await B.eval(`$('voicePane').hidden && $('chatTab').hidden && !$('peoplePop').hidden && $('members').querySelectorAll('.member').length === 2 && $('navVoice').getAttribute('aria-pressed') === 'true'`));
   check('Fora da voz, Entrar na voz e Transmitir ficam na barra da chamada (e não se repetem no painel)', await B.eval(`${dentro(['cbVoz', 'cbShare'], 'callbar')} && $('voiceJoin').getClientRects().length === 0`));
   await B.eval(`$('navChat').click()`);
   await sleep(200);

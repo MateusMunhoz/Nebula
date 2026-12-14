@@ -78,7 +78,7 @@ function memberRow(id, name, sharing) {
   // Fone silenciado ("Silenciar vozes"): a pessoa não está ouvindo ninguém
   const deafOn = voiceOn && (id ? !!voice.members.get(id)?.deafened : voice.deafened);
   const parts = [];
-  if (sharing) parts.push(inPip ? 'Transmitindo · na janela flutuante' : paused ? 'Transmitindo, em pausa para você' : 'Transmitindo');
+  if (sharing) parts.push(inPip ? 'Ao vivo · na janela flutuante' : paused ? 'Ao vivo, em pausa para você' : 'Ao vivo');
   // Na voz não vira texto: os ícones de microfone e fone desligados (logo abaixo) já dizem
   status.textContent = parts.join(' · ') || (voiceOn ? '' : 'Na sala');
   status.hidden = !status.textContent;
@@ -155,6 +155,7 @@ function memberRow(id, name, sharing) {
     const btn = document.createElement('button');
     btn.className = watching ? 'watch-btn on' : 'watch-btn';
     setIcon(btn, watching ? 'monitorStop' : 'monitorPlay', watching ? 'Tirar a sua tela da sala' : 'Ver a sua própria transmissão, como um quadro na sala');
+    btn.append(watching ? 'Esconder' : 'Ver'); // com o nome: só o ícone não dizia o que fazia
     btn.onclick = toggleSelfView;
     li.append(btn);
   }
@@ -164,6 +165,7 @@ function memberRow(id, name, sharing) {
     const btn = document.createElement('button');
     btn.className = watching ? 'watch-btn on' : 'watch-btn';
     setIcon(btn, watching ? 'monitorStop' : 'monitorPlay', watching ? `Parar de assistir ${name}` : `Assistir ${name}`);
+    btn.append(watching ? 'Parar' : 'Assistir'); // como no Discord: um botão à vista na linha de quem está ao vivo
     btn.onclick = () => (watching ? stopWatching(id) : watch(id));
     if (!watching && !canWatch(id)) { btn.disabled = true; btn.title = closedShareText(id); btn.setAttribute('aria-label', closedShareText(id)); }
     li.append(btn);
@@ -176,7 +178,6 @@ function renderMembers() {
   const list = $('members');
   list.innerHTML = '';
   $('memberCount').textContent = $('memberTitleCount').textContent = $('navVoiceCount').textContent = state.members.size + 1;
-  $('voiceTodosN').textContent = ` · ${state.members.size + 1}`;
   $('peopleBtn').setAttribute('aria-label', `Pessoas na sala (${state.members.size + 1})`);
   $('peopleBtn').title = 'Pessoas na sala';
   const inVoiceCount = [...voice.members.values()].filter((m) => m.session).length + (voice.session ? 1 : 0);

@@ -281,7 +281,6 @@ function setupSeuSinal() {
   $('navChat').onclick = () => clicarAbaSala('chat');
   $('peopleBtn').onclick = () => setPainelSala({ aba: 'pessoas', recolhido: false });
   // Opção A: a aba Pessoas é a da voz; "Todos na sala" abre a lista de todos (o antigo Pessoas)
-  $('voiceTodos').onclick = () => setPainelSala({ aba: 'pessoas', recolhido: false });
   // Setas trocam de aba (como numa lista de abas)
   $('paneTabs').addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -707,7 +706,10 @@ function renderVoicePane() {
   // Quem transmite vem em cima, em cartões com a miniatura da tela (assistir.js: pedirMiniaturas); na lista embaixo,
   // a linha dessas pessoas fica enxuta, sem o Assistir e o "Transmitindo" (o cartão já diz)
   const live = map ? [] : [...state.members.keys()].filter(sharing);
-  if (live.length) { pedirMiniaturas(live); list.append(voiceLiveCards(live)); }
+  // O seu cartão também, transmitindo: quem transmite vê que está ao vivo e abre a própria tela dali
+  const cartoes = !map && state.sharing && state.myId ? [state.myId, ...live] : live;
+  if (live.length) pedirMiniaturas(live);
+  if (cartoes.length) list.append(voiceLiveCards(cartoes));
   if (map) { /* no mapa, os canais e as pessoas estão no céu */ }
   else if (channels) renderVoiceChannels(list);
   else {
@@ -716,20 +718,18 @@ function renderVoicePane() {
     if (!active && !ids.length) list.append(emptyVoiceSlot(() => $('voiceJoin').click(), 'Entrar na voz')); // subsalas.js
   }
   renderVoiceSky(); // o céu (pequeno, em cima da lista) ou o mapa (no lugar da lista): renderer/ceu-voz.js
-  const outside = [...state.members.keys()].filter((id) => sharing(id) && !ids.includes(id));
-  if (!active && state.sharing) outside.unshift(null);
+  // Todo mundo que está na sala e fora da voz (o "Ver todos na sala" saiu: a aba Pessoas mostra a sala inteira)
+  const outside = [...state.members.keys()].filter((id) => !ids.includes(id) && !inVoice(id));
+  if (!active) outside.unshift(null);
   if (outside.length) {
     const head = document.createElement('li');
     head.className = 'members-sub';
     head.textContent = 'Fora da voz';
     list.append(head);
-    for (const id of outside) list.append(id ? memberRow(id, nameOf(id), true) : memberRow(null, getName(), true));
+    for (const id of outside) list.append(id ? memberRow(id, nameOf(id), sharing(id)) : memberRow(null, getName(), !!state.sharing));
   }
-  for (const li of list.querySelectorAll('li.member.live')) {
-    if (!live.includes(li.dataset.person)) continue;
-    li.querySelector('.watch-btn')?.remove();
-    li.querySelector('.mstatus')?.setAttribute('hidden', '');
-  }
+  // A linha de quem está ao vivo continua com o botão Assistir (com o nome) e o "Ao vivo": o cartão de cima é a
+  // miniatura, a linha é onde a pessoa está na voz
 }
 // Os cartões de quem transmite: a miniatura (ou a foto da pessoa na cor dela, enquanto não chega), o selo (Ao vivo,
 // Assistindo, Em pausa), o nome e o jogo. Clicar assiste; assistindo, para; em pausa (outra em destaque), volta para ela
@@ -742,7 +742,8 @@ function voiceLiveCards(ids) {
   const grade = document.createElement('div');
   grade.className = 'voz-telas';
   for (const id of ids) {
-    const name = nameOf(id);
+    const eu = id === state.myId;
+    const name = eu ? 'Você' : nameOf(id);
     const watching = state.in.has(id);
     const paused = watching && state.focus && state.focus !== id;
     const b = document.createElement('button');
@@ -750,12 +751,12 @@ function voiceLiveCards(ids) {
     b.className = 'voz-tela' + (watching ? ' assistindo' : '');
     b.dataset.person = id;
     b.style.setProperty('--person', personColor(id));
-    const m = minis.get(id);
+    const m = eu ? { url: $('liveThumb').hidden ? '' : $('liveThumb').src } : minis.get(id);
     if (m?.url) { const img = document.createElement('img'); img.className = 'voz-tela-img'; img.src = m.url; img.alt = ''; b.append(img); }
     else { const img = document.createElement('img'); img.className = 'voz-tela-img'; img.alt = ''; img.hidden = true; b.append(img, avatar(name, id)); }
     const selo = document.createElement('span');
     selo.className = 'voz-tela-selo' + (paused ? ' pausa' : watching ? ' vendo' : '');
-    selo.textContent = paused ? 'Em pausa' : watching ? 'Assistindo' : 'Ao vivo';
+    selo.textContent = eu ? 'Você ao vivo' : paused ? 'Em pausa' : watching ? 'Assistindo' : 'Ao vivo';
     const rot = document.createElement('span');
     rot.className = 'voz-tela-rot';
     const nome = document.createElement('strong');
@@ -763,16 +764,19 @@ function voiceLiveCards(ids) {
     rot.append(nome);
     const jogo = atvDe(id)?.jogo;
     if (jogo) { const j = document.createElement('span'); j.textContent = jogo; rot.append(j); }
+    // A ação à vista, com o nome (antes, só um ícone que aparecia com o mouse)
     const play = document.createElement('span');
-    play.className = 'voz-tela-play';
+    play.className = 'voz-tela-play' + (watching && !paused ? ' parar' : '');
     play.innerHTML = watching && !paused ? ICON.monitorStop : ICON.play;
+    play.append(eu ? (watching ? 'Esconder' : 'Ver minha tela') : paused ? 'Voltar' : watching ? 'Parar' : 'Assistir');
     b.append(selo, rot, play);
-    const fechada = !watching && !canWatch(id);
-    const acao = fechada ? closedShareText(id) : paused ? `Voltar para a tela de ${name}` : watching ? `Parar de assistir ${name}` : `Assistir ${name}`;
+    const fechada = !eu && !watching && !canWatch(id);
+    const acao = eu ? (watching ? 'Tirar a sua tela da sala' : 'Ver a sua própria transmissão')
+      : fechada ? closedShareText(id) : paused ? `Voltar para a tela de ${name}` : watching ? `Parar de assistir ${name}` : `Assistir ${name}`;
     b.title = acao;
     b.setAttribute('aria-label', acao + (jogo ? `, jogando ${jogo}` : ''));
     b.disabled = fechada;
-    b.onclick = () => (paused ? setFocus(id) : watching ? stopWatching(id) : watch(id));
+    b.onclick = () => (eu ? toggleSelfView() : paused ? setFocus(id) : watching ? stopWatching(id) : watch(id));
     grade.append(b);
   }
   li.append(head, grade);
