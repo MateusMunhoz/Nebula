@@ -32,6 +32,20 @@ Entra como **convidado**: sem conta, só com código e senha da sala.
 4. **Entrar fácil e botão de mudo (04/11/2026, falta validar no iPhone).** O teste mostrou que digitar código, senha e nome toda vez é difícil, e que o mudo parecia lento. Entrada: **Mostrar a senha**, o campo de senha aceita o preenchimento do Safari (`autocomplete="current-password"`) e a caixinha opcional **Lembrar a sala neste aparelho** guarda código, senha e nome em `localStorage` (`nebula-ver-sala`, só depois de entrar; desmarcar apaga; um link `#OUTRO` descarta a senha lembrada). A senha continua NUNCA no link (decisão do Andrick em 03/11/2026). Mudo: o botão ocupa a largura toda, troca na hora (**Microfone ligado / Microfone mudo**, tracejado quando mudo, `aria-pressed`, `touch-action: manipulation`), e a lista da conversa mostra "Você (mudo)". O aviso para a sala sai logo depois da troca visual.
 5. **Música junto (YouTube) no navegador: pendente, tarefa separada.** A música que a sala põe não é áudio da transmissão: é o recurso "Música junto" (`renderer/musica.js`), em que cada pessoa toca no próprio player do YouTube e a sala só sincroniza `musicas` (`{ ch, videoId, title, playing, pos, at }`). Por isso o iPhone nunca a ouve pela tela (a captura do app ainda deixa de fora o som do próprio Nebula). Para o navegador tocar junto: o servidor deixa passar `musicas` para o convidado (`paraConvidado` em `servidor-internet/server.js` hoje filtra), a página abre o player do YouTube (`youtube-nocookie.com`, CSP com `frame-src`, toque do usuário no iPhone) e segue `pos`/`at`/`playing` com o relógio do servidor (`now`). Precisa de spec própria.
 
+## Sem senha e prévia da tela (14/12/2026)
+- **Senha opcional:** quem usa o app sem conta cria sala só com o código (a 1.20.23 já trouxe sala sem senha no servidor).
+  A página `/ver` deixou de exigir a senha: "Senha (se a sala tiver)". Com senha, continua igual; o link `#ABC234` diz
+  "se ela tiver senha, digite; senão, é só entrar".
+- **Prévia da tela:** a lista de quem transmite virou cartões com a imagem pequena da tela, AO VIVO, o nome e
+  Assistir/Parar, como os cartões do palco no app. A página pede `{ side: 'mini', want }` a cada 8 s para as transmissões
+  à vista e não assistidas; o servidor repassa só `{ side: 'mini', want }` (want `true` ou o hash da última), e só para
+  quem transmite aberto. O app responde com o JPEG (até 40 KB), que a página confere (é JPEG) e mostra. Quem transmite
+  com "Prévia da minha tela" desligada não responde: o cartão fica com "Ao vivo".
+- **Diferenças que continuam (web × app):** sem chat de texto, sem transmitir, sem subsalas, sem Música junto, sem
+  mensagens diretas, sem perfil (foto, frase, atividade), sem volume por pessoa e sem conta (logo, sem amigos nem
+  entrar com um clique pelo passe); microfone só com HTTPS; até 5 espectadores e 5 convidados por sala; o visual é
+  o da página, sem os temas do app.
+
 ## Limitações conhecidas
 - O app ainda mostra "N não ouvem (app antigo)" na subsala Líder por causa do convidado: ele não ouve a Líder de fora dela.
 - Se a conexão cai, o convidado entra de novo (sem `resume`); se o iPhone encerra o microfone (ligação, bloqueio de tela), a página sai e avisa.

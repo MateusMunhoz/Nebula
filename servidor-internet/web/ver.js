@@ -111,12 +111,30 @@ function atualizar() {
   const todos = [...S.membros.values()].filter((x) => x.sharing);
   const abertas = todos.filter((x) => x.shareInfo?.open !== false);
   if (abertas.length === 1 && !S.vistas.size && !S.manual.has(abertas[0].id)) return assistir(abertas[0].id);
+  pedirPrevias(abertas.filter((x) => !S.vistas.has(x.id)).map((x) => x.id));
   for (const x of abertas) {
     const vendo = S.vistas.has(x.id);
-    const b = botao(`${vendo ? 'Parar' : 'Assistir'} ${x.name || 'Alguém'}`);
+    // Cada transmissão num cartão: a prévia da tela (se quem transmite deixa), AO VIVO, o nome e Assistir/Parar
+    const card = document.createElement('div');
+    card.className = 'ao-vivo';
+    card.dataset.id = x.id;
+    const previa = document.createElement('span');
+    previa.className = 'previa';
+    const url = previas.get(x.id)?.url;
+    if (url && !vendo) previa.style.backgroundImage = `url("${url}")`;
+    else previa.textContent = vendo ? 'Assistindo' : 'Ao vivo';
+    const nome = document.createElement('span');
+    nome.className = 'nome';
+    const selo = document.createElement('span');
+    selo.className = 'selo';
+    selo.textContent = 'AO VIVO';
+    nome.append(selo, x.name || 'Alguém');
+    const b = botao(vendo ? 'Parar' : 'Assistir');
+    b.setAttribute('aria-label', `${vendo ? 'Parar de assistir' : 'Assistir'} ${x.name || 'Alguém'}`);
     if (vendo) b.className = 'secundario';
     b.onclick = () => { if (vendo) parar(x.id, '', true); else assistir(x.id); atualizar(); };
-    lista.append(b);
+    card.append(previa, nome, b);
+    lista.append(card);
   }
   if (S.vistas.size || (abertas.length === 1)) estado(S.nota);
   else if (abertas.length) estado('Mais de uma pessoa está transmitindo. Escolha quem assistir.');
@@ -229,8 +247,46 @@ function assistir(id) {
   atualizar();
 }
 
+// Prévia da tela de quem transmite (a mesma do app: { side: 'mini', want } e a resposta { side: 'mini', hash, data }, um
+// JPEG pequeno). Pede de novo a cada 8 s, só para as transmissões à vista e ainda não assistidas; quem transmite pode
+// ter desligado a prévia (aí não responde e o cartão fica só com "Ao vivo")
+const previas = new Map(); // id -> { url, hash, pedidoEm }
+let previasTimer = 0;
+function pedirPrevias(ids) {
+  for (const [id, p] of previas) if (!ids.includes(id)) { if (p.url) URL.revokeObjectURL(p.url); previas.delete(id); }
+  clearInterval(previasTimer);
+  previasTimer = 0;
+  if (!ids.length) return;
+  const pedir = () => {
+    if (document.hidden) return;
+    for (const id of ids) {
+      const p = previas.get(id) || { url: '', hash: '', pedidoEm: 0 };
+      previas.set(id, p);
+      p.pedidoEm = Date.now();
+      sinalizar(id, { side: 'mini', want: p.hash || true });
+    }
+  };
+  pedir();
+  previasTimer = setInterval(pedir, 8000);
+}
+function receberPrevia(from, d) {
+  const p = previas.get(from);
+  if (!p || Date.now() - p.pedidoEm > 30000) return; // só o que eu pedi
+  if (typeof d.hash !== 'string' || !/^[0-9a-f]{64}$/.test(d.hash) || d.hash === p.hash) return;
+  if (typeof d.data !== 'string' || d.data.length > 56000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(d.data)) return;
+  let bytes;
+  try { bytes = Uint8Array.from(atob(d.data), (c) => c.charCodeAt(0)); } catch { return; }
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return; // só JPEG
+  if (p.url) URL.revokeObjectURL(p.url);
+  p.url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+  p.hash = d.hash;
+  const el = $('lista').querySelector(`.ao-vivo[data-id="${CSS.escape(from)}"] .previa`);
+  if (el && !S.vistas.has(from)) { el.textContent = ''; el.style.backgroundImage = `url("${p.url}")`; }
+}
+
 // Mensagens de quem transmite: a oferta (também as novas, quando ele reinicia a conexão) e os candidatos
 function sinal(from, d) {
+  if (d && typeof d === 'object' && d.side === 'mini') return receberPrevia(from, d);
   const v = S.vistas.get(from);
   if (!v || !d || typeof d !== 'object' || d.side !== 'sharer') return;
   if (d.unavailable) {
@@ -281,6 +337,7 @@ function sair(voltar = true) {
   rotuloMudo();
   S.ws = null;
   S.membros = new Map();
+  pedirPrevias([]);
   if (ws) { try { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'leave' })); ws.close(); } catch {} }
   $('entrarBtn').disabled = false;
   mostrar('entrar');
@@ -343,7 +400,7 @@ function debug() {
 debug();
 addEventListener('hashchange', debug);
 $('sair').onclick = () => sair();
-// Link de convite: .../ver#ABC234 já traz o código (o # nunca sai do aparelho, não vai para o servidor); falta só a senha
+// Link de convite: .../ver#ABC234 já traz o código (o # nunca sai do aparelho, não vai para o servidor); a senha, se tiver
 function codigoDoLink() {
   const m = !S.ws && /^#([A-HJ-NP-Z2-9]{6})$/i.exec(location.hash); // mesmas letras e números dos códigos do servidor
   if (!m) return;
@@ -351,7 +408,7 @@ function codigoDoLink() {
   dica.dataset.base ??= dica.textContent;
   if ($('codigo').value && $('codigo').value !== m[1].toUpperCase()) $('senha').value = ''; // senha lembrada é de outra sala
   $('codigo').value = m[1].toUpperCase();
-  dica.textContent = `Convite para a sala ${m[1].toUpperCase()}: falta só a senha. ${dica.dataset.base}`;
+  dica.textContent = `Convite para a sala ${m[1].toUpperCase()}. Se ela tiver senha, digite; senão, é só entrar. ${dica.dataset.base}`;
   $('senha').focus();
 }
 // Entrar sem digitar tudo: "Mostrar a senha" ajuda a conferir o que digitou; "Lembrar a sala neste aparelho" (opcional)

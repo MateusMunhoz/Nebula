@@ -511,6 +511,44 @@ test('espectador não fala em voz nem pede a quem não transmite ou fechou a tra
   assert.equal(b.messages.findIndex((m) => m.type === 'signal'), -1);
 });
 
+test('espectador pede a prévia da tela: só o want vai, e só para quem transmite aberto; a resposta volta para ele', async (t) => {
+  const { url, a } = await sala(t);
+  const b = await entrar(t, url, a);
+  const v = await espectador(t, url, a);
+  b.send({ type: 'share', sharing: true, info: { quality: '720p30', open: false } });
+  a.send({ type: 'share', sharing: true, info: ABERTA });
+  await v.wait((m) => m.type === 'share-state' && m.id === a.first.id);
+  v.send({ type: 'signal', to: b.first.id, data: { side: 'mini', want: true } }); // fechada ao canal: não vai
+  v.send({ type: 'signal', to: a.first.id, data: { side: 'mini', want: 'não é hash' } }); // want inválido: não vai
+  v.send({ type: 'signal', to: a.first.id, data: { side: 'mini', want: true, data: 'lixo', extra: 1 } });
+  const pedido = await a.wait((m) => m.type === 'signal');
+  assert.deepEqual(pedido.data, { side: 'mini', want: true }); // só o pedido, sem o resto
+  assert.equal(pedido.from, v.first.id);
+  a.send({ type: 'signal', to: v.first.id, data: { side: 'mini', hash: 'a'.repeat(64), data: '/9j/' } });
+  const resposta = await v.wait((m) => m.type === 'signal');
+  assert.equal(resposta.data.side, 'mini');
+  await pausa();
+  assert.equal(a.messages.findIndex((m) => m.type === 'signal'), -1);
+  assert.equal(b.messages.findIndex((m) => m.type === 'signal'), -1);
+});
+
+test('sala sem senha (de quem não tem conta, no app): espectador e convidado entram só com o código', async (t) => {
+  const { url } = await start(t);
+  const a = await connect(url, { create: true, name: 'Ana', password: '', client: client() });
+  t.after(() => a.ws.terminate());
+  assert.equal(a.first.type, 'welcome');
+  const v = await connect(url, { room: a.first.sala, password: '', role: 'espectador', client: client() });
+  t.after(() => v.ws.terminate());
+  assert.equal(v.first.type, 'welcome');
+  const c = await connect(url, { room: a.first.sala, password: '', role: 'convidado', name: 'Duda', client: client() });
+  t.after(() => c.ws.terminate());
+  assert.equal(c.first.type, 'welcome');
+  // Numa sala com senha, sem a senha não entra
+  const s = await connect(url, { create: true, name: 'Bia', password: 'pizza-azul', client: client() });
+  t.after(() => s.ws.terminate());
+  assert.equal((await connect(url, { room: s.first.sala, password: '', role: 'espectador', client: client() })).first.type, 'error');
+});
+
 test('limite de espectadores por sala: o sexto recebe erro e sair libera a vaga', async (t) => {
   const { url, a } = await sala(t);
   const cinco = [];

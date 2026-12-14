@@ -49,6 +49,13 @@ button:disabled { opacity: .6; }
 .tela figcaption strong { color: var(--texto); }
 .tela button { padding: 6px 12px; font-size: .9rem; }
 #lista { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.opcional { color: var(--suave); font-weight: 400; }
+/* Quem transmite, com a prévia da tela (como os cartões do palco no app): a imagem, o nome e Assistir/Parar */
+.ao-vivo { display: flex; align-items: center; gap: 12px; padding: 8px; background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; }
+.ao-vivo .previa { flex: none; width: 128px; aspect-ratio: 16 / 9; border-radius: 8px; background: #000 center / cover no-repeat; display: grid; place-items: center; color: var(--suave); font-size: .75rem; }
+.ao-vivo .nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ao-vivo .selo { display: inline-block; margin-right: 6px; padding: 1px 7px; border-radius: 999px; background: var(--destaque); color: #15120a; font-size: .7rem; font-weight: 800; letter-spacing: .06em; }
+.ao-vivo button { flex: none; padding: 8px 14px; }
 /* Controles sempre à mão, mesmo com várias telas e a lista da conversa ocupando a página */
 .barra { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: var(--fundo); border-top: 1px solid var(--borda); }
 #debug { margin: 16px 0 0; font-size: .75rem; color: var(--suave); white-space: pre-wrap; word-break: break-all; }

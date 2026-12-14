@@ -11,13 +11,14 @@
 <main>
   <section id="entrar">
     <h1>Assistir no Nebula</h1>
-    <p class="dica" id="dicaEntrada">Entre com o código e a senha da sala. Só assistindo, você não aparece na sala e não fala.</p>
+    <p class="dica" id="dicaEntrada">Entre com o código da sala (e a senha, se ela tiver). Só assistindo, você não aparece na sala e não fala.</p>
     <form id="form">
       <label>Código da sala
         <input id="codigo" name="codigo" maxlength="6" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" required>
       </label>
-      <label>Senha
-        <input id="senha" name="senha" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+      <!-- Opcional: as salas de quem entra no app sem conta só têm o código (como no app) -->
+      <label>Senha <span class="opcional">(se a sala tiver)</span>
+        <input id="senha" name="senha" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false">
       </label>
       <label class="opcao"><input id="verSenha" type="checkbox">Mostrar a senha</label>
       <label class="opcao"><input id="conversar" type="checkbox">Entrar na conversa (usa o microfone)</label>
