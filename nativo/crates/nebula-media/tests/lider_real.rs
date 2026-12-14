@@ -158,9 +158,16 @@ fn a_lider_fala_para_a_sala_toda() {
     std::thread::sleep(Duration::from_millis(500));
     assert!(beto.avisos.try_recv().is_err(), "aceitou sem estar transmitindo");
     ana.enviar(Comando::Tela { transmitindo: true, info: json!({ "qualidade": "720p30" }) });
-    std::thread::sleep(Duration::from_millis(300));
-    ana.enviar(Comando::Sala(protocolo::lider_responder(&id_beto, true)));
-    assert_eq!(beto.aviso("aceito"), (AvisoLider::Aceito, id_ana.clone()));
+    // A sala pode levar um instante para saber que a Ana transmite: tenta de novo até o aceite valer
+    let mut aceito = None;
+    for _ in 0..20 {
+        ana.enviar(Comando::Sala(protocolo::lider_responder(&id_beto, true)));
+        if let Ok(aviso) = beto.avisos.recv_timeout(Duration::from_millis(500)) {
+            aceito = Some(aviso);
+            break;
+        }
+    }
+    assert_eq!(aceito, Some((AvisoLider::Aceito, id_ana.clone())), "o aceite não chegou");
     beto.esperar("o Beto com a palavra", |s| s.lider_palavra == [id_beto.clone()] && s.lider_pedidos.is_empty());
     ana.ouvir(&id_beto, "a Líder ouve quem tem a palavra");
     carla.ouvir(&id_beto, "quem ouve a Líder ouve quem tem a palavra");

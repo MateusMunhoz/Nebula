@@ -42,11 +42,13 @@ pub struct Preferencias {
     pub atalhos: HashMap<String, String>,
     /// O volume da Líder, de 0 a 100, como `liderVolume` do app atual
     pub volume_da_lider: u8,
+    /// O último ruído medido em cada microfone e filtro, como `vozRuido` do app atual
+    pub ruidos: HashMap<String, f64>,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100 }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new() }
     }
 }
 
@@ -101,8 +103,12 @@ impl Preferencias {
                     .collect()
             })
             .unwrap_or_default();
+        let ruidos = v["vozRuido"]
+            .as_object()
+            .map(|o| o.iter().filter_map(|(c, v)| v.as_f64().filter(|d| d.is_finite() && *d > -100.0 && *d < 0.0).map(|d| (c.clone(), d))).take(nebula_media::MAX_RUIDOS).collect())
+            .unwrap_or_default();
         let volume_da_lider = v["liderVolume"].as_u64().filter(|d| *d <= 100).map_or(100, |d| d as u8);
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -130,6 +136,7 @@ impl Preferencias {
             "duckSelf": self.atenuar_quando_eu_falo,
             "atalhos": self.atalhos,
             "liderVolume": self.volume_da_lider,
+            "vozRuido": self.ruidos,
         });
         let _ = std::fs::create_dir_all(pasta);
         let _ = std::fs::write(pasta.join(ARQUIVO), texto.to_string());
@@ -218,16 +225,20 @@ mod testes_dos_atalhos {
         antes.atalhos.insert("mute".into(), "Ctrl+Shift+M".into());
         antes.atenuacao = 70;
         antes.atenuar_quando_eu_falo = true;
+        antes.volume_da_lider = 40;
+        antes.ruidos.insert("Fone USB|ia".into(), -52.5);
         antes.salvar(&pasta);
         let depois = Preferencias::ler(&pasta);
         assert_eq!(depois.atalhos, antes.atalhos);
-        assert_eq!((depois.atenuacao, depois.atenuar_quando_eu_falo), (70, true));
+        assert_eq!((depois.atenuacao, depois.atenuar_quando_eu_falo, depois.volume_da_lider), (70, true, 40));
+        assert_eq!(depois.ruidos, antes.ruidos);
         // Texto estranho ou ação desconhecida não entra
-        std::fs::write(pasta.join(ARQUIVO), r#"{"atalhos":{"mute":"Hyper+Q","deafen":"ctrl+shift+d","outra":"F1"},"duck":250}"#).unwrap();
+        std::fs::write(pasta.join(ARQUIVO), r#"{"atalhos":{"mute":"Hyper+Q","deafen":"ctrl+shift+d","outra":"F1"},"duck":250,"liderVolume":900,"vozRuido":{"a|ia":-40,"b|ia":5,"c|ia":"x"}}"#).unwrap();
         let lido = Preferencias::ler(&pasta);
         assert_eq!(lido.atalhos.len(), 1);
         assert_eq!(lido.atalhos["deafen"], "Ctrl+Shift+D");
-        assert_eq!(lido.atenuacao, 0);
+        assert_eq!((lido.atenuacao, lido.volume_da_lider), (0, 100));
+        assert_eq!(lido.ruidos.len(), 1);
         let _ = std::fs::remove_dir_all(&pasta);
     }
 }

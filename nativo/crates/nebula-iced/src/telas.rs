@@ -1066,14 +1066,20 @@ impl App {
             linha = linha.push(icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, AMBAR(), 17.0));
         }
         if p.eu {
-            return linha.into();
+            // Você também dá para arrastar, para mudar de canal
+            return crate::onde::ao_segurar(container(linha).width(Length::Fill), Mensagem::SegurouPessoa(p.id.clone(), p.canal.clone()));
         }
         // O volume dos outros: com contorno quando mudou, e Mudo quando silenciou
         let silenciado = self.prefs.silenciados.contains(&p.nome);
         let mudou = silenciado || self.prefs.volumes.contains_key(&p.nome);
         linha = linha.push(container(icone(if silenciado { SEM_SOM } else { ALTO_FALANTE }, if mudou { ACCENT() } else { MUTED() }, 15.0)).width(28).height(22).center_x(28).center_y(22).style(caixa(Color::TRANSPARENT, if mudou { ACCENT() } else { Color::TRANSPARENT }, 11.0)));
         linha = linha.push(Space::new().width(4));
-        crate::onde::ao_apertar(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), Mensagem::Apertou)
+        let pessoa = crate::onde::ao_apertar(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), Mensagem::Apertou);
+        if self.pode_arrastar(&p.id) {
+            crate::onde::ao_segurar(pessoa, Mensagem::SegurouPessoa(p.id.clone(), p.canal.clone()))
+        } else {
+            pessoa
+        }
     }
 
     fn secao_voz(&self) -> Element<'_, Mensagem> {
@@ -1102,9 +1108,9 @@ impl App {
         }
         for (canal, nome, lider) in self.canais() {
             let gente: Vec<&Pessoa> = voz.iter().filter(|p| p.canal == canal).copied().collect();
-            coluna = coluna.push(self.cabeca_do_canal(&canal, nome, lider, gente.len()));
+            let mut bloco = column![self.cabeca_do_canal(&canal, nome, lider, gente.len())].spacing(8);
             if self.pondo_musica && canal == self.canal_para_por() {
-                coluna = coluna.push(row![campo("Cole o link do YouTube", &self.link_musica, CORPO, false, Mensagem::LinkMusica, Some(Mensagem::PorMusica)), botao_texto("Pôr", Tipo::Normal, 40.0, 14.0, None, Some(Mensagem::PorMusica)).width(60)].spacing(6).align_y(Alignment::Center));
+                bloco = bloco.push(row![campo("Cole o link do YouTube", &self.link_musica, CORPO, false, Mensagem::LinkMusica, Some(Mensagem::PorMusica)), botao_texto("Pôr", Tipo::Normal, 40.0, 14.0, None, Some(Mensagem::PorMusica)).width(60)].spacing(6).align_y(Alignment::Center));
             }
             if let Some(m) = self.musicas.iter().find(|m| m.canal == canal) {
                 let titulo_musica = if m.titulo.is_empty() { "Música do YouTube".to_owned() } else { m.titulo.clone() };
@@ -1118,22 +1124,30 @@ impl App {
                 } else {
                     linha = linha.push(botao_com_dica(FONE, TEXTO(), 28.0, 14.0, "Ouvir", false, Mensagem::Ouvir(canal.clone())));
                 }
-                coluna = coluna.push(linha);
-            }
-            if self.ver_mapa {
-                continue;
+                bloco = bloco.push(linha);
             }
             // Um canal sem ninguém mostra que dá para entrar
-            if gente.is_empty() {
+            if gente.is_empty() && !self.ver_mapa {
                 let aperta = (!(self.na_voz && self.meu_canal == canal)).then(|| Mensagem::IrParaCanal(canal.clone()));
-                coluna = coluna.push(botao(container(rotulo("Ninguém aqui", 13.0, MUTED())).width(Length::Fill).height(34).center_x(Length::Fill).center_y(34), None, PANEL_2(), LINE(), 6.0, aperta).width(Length::Fill));
+                bloco = bloco.push(botao(container(rotulo("Ninguém aqui", 13.0, MUTED())).width(Length::Fill).height(34).center_x(Length::Fill).center_y(34), None, PANEL_2(), LINE(), 6.0, aperta).width(Length::Fill));
             }
             let fontes = gente.len();
-            for p in gente {
-                coluna = coluna.push(self.pessoa_na_voz(p));
+            for p in gente.into_iter().filter(|_| !self.ver_mapa) {
+                bloco = bloco.push(self.pessoa_na_voz(p));
             }
-            if lider {
-                coluna = coluna.push(self.secao_da_lider(&canal, fontes));
+            if lider && !self.ver_mapa {
+                bloco = bloco.push(self.secao_da_lider(&canal, fontes));
+            }
+            // Arrastando alguém: o canal debaixo do mouse acende, e soltar leva a pessoa para ele
+            let alvo = self.arrasto_voz.as_ref().is_some_and(|a| a.1 != canal) && self.sobre_canal.as_deref() == Some(canal.as_str());
+            let borda = if alvo { ACCENT() } else { Color::TRANSPARENT };
+            let fundo = if alvo { Color { a: 0.08, ..ACCENT() } } else { Color::TRANSPARENT };
+            let caixa_do_canal = container(bloco).width(Length::Fill).style(caixa(fundo, borda, 8.0));
+            // Só durante o arraste: fora dele, passar o mouse não gera mensagem nenhuma
+            if self.arrasto_voz.is_some() {
+                coluna = coluna.push(mouse_area(caixa_do_canal).on_enter(Mensagem::SobreCanal(canal.clone())).on_exit(Mensagem::SaiuDoCanal(canal.clone())));
+            } else {
+                coluna = coluna.push(caixa_do_canal);
             }
         }
         coluna = coluna.push(linha_fina());

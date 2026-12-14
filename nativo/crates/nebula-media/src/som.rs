@@ -168,7 +168,46 @@ fn em_db(soma: f64, n: usize) -> f64 {
     (20.0 * ((soma / n.max(1) as f64).sqrt() + 1e-9).log10()).max(-100.0)
 }
 
+/// Os ruídos lembrados: quantos microfones e filtros cabem (o mais antigo sai primeiro não importa: são poucos)
+pub const MAX_RUIDOS: usize = 32;
+
+/// A chave do ruído lembrado, como `noiseKey` (renderer/microfone.js): o microfone e o filtro, ou `cru` para o som sem filtro
+pub(crate) fn chave_do_ruido(ajustes: &AjustesDeVoz, cru: bool) -> String {
+    let filtro = match (cru, ajustes.ruido) {
+        (true, _) => "cru",
+        (_, Ruido::Ia) => "ia",
+        (_, Ruido::Basico) => "basico",
+        (_, Ruido::Desligado) => "desligado",
+    };
+    format!("{}|{filtro}", ajustes.microfone.as_deref().unwrap_or("padrao"))
+}
+
+/// Um ruído que dá para guardar: medido de verdade, entre -100 e 0 dB
+fn ruido_valido(db: f64) -> bool {
+    db.is_finite() && db > -100.0 && db < 0.0
+}
+
 impl Processador {
+    /// Começa do último ruído medido neste microfone, com este filtro: a sensibilidade automática se ajusta em meio segundo
+    /// a partir dele, e não de -70 dB
+    pub(crate) fn com_ruido(ajustes: &AjustesDeVoz, ruidos: &HashMap<String, f64>) -> Processador {
+        let mut p = Processador::new(ajustes);
+        let inicio = |cru| ruidos.get(&chave_do_ruido(ajustes, cru)).copied().filter(|v| ruido_valido(*v)).unwrap_or(-70.0);
+        p.piso = Piso::new(inicio(false));
+        p.ambiente = Piso::new(inicio(true));
+        p
+    }
+
+    /// Guarda o ruído medido, como `saveNoiseFloors`, com uma casa decimal
+    pub(crate) fn guardar_ruido(&self, ajustes: &AjustesDeVoz, ruidos: &mut HashMap<String, f64>) {
+        for (cru, valor) in [(false, self.piso.valor), (true, self.ambiente.valor)] {
+            let chave = chave_do_ruido(ajustes, cru);
+            if ruido_valido(valor) && (ruidos.len() < MAX_RUIDOS || ruidos.contains_key(&chave)) {
+                ruidos.insert(chave, (valor * 10.0).round() / 10.0);
+            }
+        }
+    }
+
     pub(crate) fn new(ajustes: &AjustesDeVoz) -> Processador {
         Processador {
             apm: novo_apm(ajustes.ruido, ajustes.eco),
@@ -191,11 +230,15 @@ impl Processador {
         }
     }
 
-    /// Dá para trocar os filtros no meio da conversa, sem sair da voz
-    pub(crate) fn ajustar(&mut self, ajustes: &AjustesDeVoz) {
+    /// Dá para trocar os filtros no meio da conversa, sem sair da voz. Outro filtro começa do ruído lembrado para ele
+    pub(crate) fn ajustar(&mut self, ajustes: &AjustesDeVoz, ruidos: &HashMap<String, f64>) {
         self.automatico = ajustes.sensibilidade_automatica;
         self.limite_manual = ajustes.limite_db;
         if self.chave != (ajustes.ruido, ajustes.eco) {
+            if self.chave.0 != ajustes.ruido {
+                let inicio = ruidos.get(&chave_do_ruido(ajustes, false)).copied().filter(|v| ruido_valido(*v)).unwrap_or(-70.0);
+                self.piso = Piso::new(inicio);
+            }
             self.chave = (ajustes.ruido, ajustes.eco);
             self.apm = novo_apm(ajustes.ruido, ajustes.eco);
             self.ia = (ajustes.ruido == Ruido::Ia).then(DenoiseState::new);
@@ -446,6 +489,8 @@ pub(crate) struct Som {
     teste: Arc<AtomicBool>,
     medir: Arc<AtomicBool>,
     mudo: Arc<AtomicBool>,
+    /// O último ruído medido em cada microfone e filtro (`chave_do_ruido`)
+    ruidos: Arc<Mutex<HashMap<String, f64>>>,
     avisar: Avisar,
 }
 
@@ -462,8 +507,15 @@ impl Som {
             teste: Arc::default(),
             medir: Arc::default(),
             mudo: Arc::default(),
+            ruidos: Arc::default(),
             avisar,
         }
+    }
+
+    /// Os ruídos guardados nas preferências, ao abrir o app
+    pub(crate) fn lembrar_ruidos(&self, ruidos: HashMap<String, f64>) {
+        let validos = ruidos.into_iter().filter(|(c, v)| c.len() <= 300 && ruido_valido(*v)).take(MAX_RUIDOS).collect();
+        *self.ruidos.lock().unwrap() = validos;
     }
 
     fn ao_cair(&self, parar: &Arc<AtomicBool>) -> Arc<dyn Fn() + Send + Sync> {
@@ -558,6 +610,7 @@ impl Som {
             teste: self.teste.clone(),
             medir: self.medir.clone(),
             mudo: self.mudo.clone(),
+            ruidos: self.ruidos.clone(),
             avisar: self.avisar.clone(),
         };
         std::thread::spawn(move || tarefa.rodar());
@@ -702,6 +755,7 @@ struct Tarefa {
     teste: Arc<AtomicBool>,
     medir: Arc<AtomicBool>,
     mudo: Arc<AtomicBool>,
+    ruidos: Arc<Mutex<HashMap<String, f64>>>,
     avisar: Avisar,
 }
 
@@ -709,7 +763,7 @@ impl Tarefa {
     fn rodar(self) {
         let mut ajustes = self.ajustes.lock().unwrap().clone();
         let mut versao = self.versao.load(Ordering::Relaxed);
-        let mut processador = Processador::new(&ajustes);
+        let mut processador = Processador::com_ruido(&ajustes, &self.ruidos.lock().unwrap());
         let Ok(relogio) = tokio::runtime::Builder::new_current_thread().enable_time().build() else { return };
         let mut acumulado: VecDeque<f32> = VecDeque::with_capacity(QUADRO * 4);
         let mut falando = false;
@@ -723,8 +777,11 @@ impl Tarefa {
                 let agora = self.versao.load(Ordering::Relaxed);
                 if agora != versao {
                     versao = agora;
+                    // O ruído do filtro que sai fica guardado; o que entra começa do dele
+                    let mut ruidos = self.ruidos.lock().unwrap();
+                    processador.guardar_ruido(&ajustes, &mut ruidos);
                     ajustes = self.ajustes.lock().unwrap().clone();
-                    processador.ajustar(&ajustes);
+                    processador.ajustar(&ajustes, &ruidos);
                 }
                 let mut quadro: Vec<i16> = acumulado.drain(..QUADRO).map(|a| (a.clamp(-1.0, 1.0) * 32767.0) as i16).collect();
                 let mut reversa: Vec<i16> = {
@@ -765,6 +822,12 @@ impl Tarefa {
         }
         if falando {
             (self.avisar)(EventoMidia::EuFalando(false));
+        }
+        // Só guarda o que chegou a ser medido: meio segundo de microfone
+        if processador.quadros >= 50 {
+            let mut ruidos = self.ruidos.lock().unwrap();
+            processador.guardar_ruido(&ajustes, &mut ruidos);
+            (self.avisar)(EventoMidia::RuidoMedido(ruidos.clone()));
         }
     }
 }
@@ -905,5 +968,35 @@ mod testes {
             p.quadro(&mut quadro, &mut [], None);
         }
         assert!(p.aberta(), "aberta na fala: {} com limite {}", p.db, p.limite);
+    }
+
+    #[test]
+    fn o_ruido_fica_lembrado_por_microfone_e_filtro() {
+        let ajustes = AjustesDeVoz { eco: false, ruido: Ruido::Desligado, microfone: Some("Fone USB".into()), ..AjustesDeVoz::default() };
+        let mut p = Processador::new(&ajustes);
+        let mut semente = 7;
+        for _ in 0..600 {
+            let mut quadro: Vec<i16> = (0..QUADRO).map(|_| ruido(&mut semente) / 8).collect();
+            p.quadro(&mut quadro, &mut [], None);
+        }
+        let medido = p.piso.valor;
+        assert!(medido > -60.0, "o ruído não subiu: {medido}");
+        let mut ruidos = HashMap::new();
+        p.guardar_ruido(&ajustes, &mut ruidos);
+        assert_eq!(ruidos.get("Fone USB|desligado").copied(), Some((medido * 10.0).round() / 10.0));
+        assert!(ruidos.contains_key("Fone USB|cru"));
+        // Abrir de novo o mesmo microfone começa do ruído guardado; outro microfone, de -70
+        assert_eq!(Processador::com_ruido(&ajustes, &ruidos).piso.valor, ruidos["Fone USB|desligado"]);
+        let outro = AjustesDeVoz { microfone: None, ..ajustes.clone() };
+        assert_eq!(Processador::com_ruido(&outro, &ruidos).piso.valor, -70.0);
+        // Trocar de filtro no meio da conversa começa do ruído daquele filtro
+        ruidos.insert("Fone USB|ia".into(), -55.0);
+        let mut q = Processador::com_ruido(&ajustes, &ruidos);
+        q.ajustar(&AjustesDeVoz { ruido: Ruido::Ia, ..ajustes.clone() }, &ruidos);
+        assert_eq!(q.piso.valor, -55.0);
+        // Valor estranho não entra
+        let mut ruins = HashMap::from([("Fone USB|desligado".to_owned(), f64::NAN)]);
+        assert_eq!(Processador::com_ruido(&ajustes, &ruins).piso.valor, -70.0);
+        ruins.clear();
     }
 }

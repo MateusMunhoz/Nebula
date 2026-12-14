@@ -454,8 +454,15 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   - **Falta:** o selo LÍDER · AO VIVO, o número de pedidos na aba, a mão no painel recolhido, avisar quem tem app antigo
     (sem `lider` no hello) e a roda do mouse no volume da Líder. As telas transmitidas de dentro da Líder abertas para a sala toda
     ficam com a fase F.
-- **Ainda não feito:** ruído lembrado por microfone, volume pela conta, refazer a voz atrasada e arrastar pessoas entre canais
-  (dá para mudar pelo Canal do cartão da pessoa).
+- **Ruído lembrado por microfone,** como `vozRuido` (`renderer/microfone.js`): ao fechar o microfone, o último ruído medido fica
+  guardado por microfone e filtro (`<microfone>|ia`, `|basico`, `|desligado`, e `|cru` para o som sem filtro), nas preferências.
+  Ao abrir de novo, a sensibilidade automática começa dele, e não de -70 dB. Trocar de filtro no meio da conversa começa do
+  ruído daquele filtro. Só guarda depois de meio segundo de microfone; no máximo 32 entradas.
+- **Arrastar pessoas entre canais,** como `makeVoiceDraggable`: apertar na linha de alguém da voz (ou na sua) e soltar em outro canal
+  muda a pessoa de canal (`subsala-move`, com o aviso "Fulano foi para…") ou você (troca de canal). O canal debaixo do mouse acende.
+  Soltar no mesmo canal é o clique de sempre. Os outros só com o servidor que deixa mover (`subsala-move`). Falta o que o app atual
+  faz a mais: os canais compactos durante o arraste e rolar a lista pela borda.
+- **Ainda não feito:** volume pela conta e refazer a voz atrasada.
 
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores

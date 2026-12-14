@@ -275,6 +275,8 @@ pub enum Mensagem {
     PassoDaAtenuacao,
     /// O fone ou o microfone sumiu: tenta religar a cada 2 s até voltar, como no app atual
     SomCaiu,
+    /// O microfone fechou: o ruído medido de cada microfone, para guardar
+    RuidoMedido(std::collections::HashMap<String, f64>),
     ReligarSom,
     /// Atalhos: escolher a tecla de uma ação, a tecla apertada, tirar e usar os sugeridos
     TrocarAtalho(crate::atalhos::Acao),
@@ -400,6 +402,11 @@ pub enum Mensagem {
     // Subsalas
     IrParaCanal(String),
     NovaSubsala,
+    /// Arrastar alguém da voz até outro canal: apertou na linha, o mouse passou por um canal, soltou
+    SegurouPessoa(String, String),
+    SobreCanal(String),
+    SaiuDoCanal(String),
+    SoltouPessoa,
     /// Modo Líder: criar a subsala Líder, o botão da mão (pedir, cancelar ou devolver), Ouvir a Líder fora da voz
     NovaLider,
     LiderMao,
@@ -757,6 +764,9 @@ pub struct App {
     aviso_pendente: Option<String>,
     /// Ouvir a Líder fora da voz, sem microfone
     pub ouvindo_lider: bool,
+    /// Arrastando alguém da voz: quem e de qual canal. E o canal debaixo do mouse
+    pub arrasto_voz: Option<(String, String)>,
+    pub sobre_canal: Option<String>,
     /// Fora da voz, o Pedir para falar entra na voz e manda o pedido quando ela ligar
     pedir_ao_entrar: bool,
     arquivos: Arquivos,
@@ -1027,6 +1037,9 @@ impl App {
             EventoMidia::SomCaiu => {
                 let _ = s.send(Mensagem::SomCaiu);
             }
+            EventoMidia::RuidoMedido(ruidos) => {
+                let _ = s.send(Mensagem::RuidoMedido(ruidos));
+            }
             EventoMidia::ErroDeVoz(erro) => {
                 let _ = s.send(Mensagem::Avisar(erro));
             }
@@ -1079,6 +1092,7 @@ impl App {
         let convite_ao_abrir = if opcoes.sem_som { None } else { convite_da_linha_de_comando(std::env::args()) };
         let amigo_pendente = if opcoes.sem_som { None } else { amigo_da_linha_de_comando(std::env::args()) };
         midia.ajustes_de_voz(prefs.voz.clone());
+        midia.lembrar_ruidos(prefs.ruidos.clone());
         midia.avisos().ajustar(nebula_media::avisos::AjustesDeSom { saida: prefs.voz.saida.clone(), ..prefs.sons.clone() });
 
         // Os recebidos ficam até a pessoa salvar. Nos testes, numa pasta só deles
@@ -1117,6 +1131,8 @@ impl App {
             vistas: HashSet::new(),
             aviso_pendente: None,
             ouvindo_lider: false,
+            arrasto_voz: None,
+            sobre_canal: None,
             pedir_ao_entrar: false,
             arquivos,
             aba_voz: true,
@@ -1677,6 +1693,12 @@ impl App {
         for id in acabaram {
             self.parar_video(&id);
         }
+    }
+
+    /// Você (na voz) e, com o servidor que deixa mover, quem está na voz
+    pub fn pode_arrastar(&self, id: &str) -> bool {
+        let eu = self.sala.as_ref().is_some_and(|s| s.eu == id);
+        if eu { self.na_voz } else { self.pode_mover && self.pessoas.iter().any(|p| p.id == id && p.na_voz) }
     }
 
     /// O canal da subsala Líder, se há uma
@@ -2859,6 +2881,10 @@ impl App {
                 self.salvar_voz();
             }
             // Abaixa rápido (~150 ms) e volta devagar (~500 ms), como `updateDuck`
+            Mensagem::RuidoMedido(ruidos) => {
+                self.prefs.ruidos = ruidos;
+                self.salvar_voz();
+            }
             Mensagem::SomCaiu => {
                 self.religando_som = true;
                 return self.tratar(Mensagem::ReligarSom);
@@ -3283,6 +3309,33 @@ impl App {
             Mensagem::NovaSubsala => {
                 self.esperando_subsala = Some((self.subsalas.iter().map(|s| s.id.clone()).collect(), Instant::now()));
                 self.partes.enviar(Comando::Subsala(protocolo::subsala_criar()));
+            }
+            Mensagem::SegurouPessoa(id, canal) => {
+                if self.pode_arrastar(&id) {
+                    self.sobre_canal = Some(canal.clone());
+                    self.arrasto_voz = Some((id, canal));
+                }
+            }
+            Mensagem::SobreCanal(canal) => self.sobre_canal = Some(canal),
+            Mensagem::SaiuDoCanal(canal) => {
+                if self.sobre_canal.as_deref() == Some(canal.as_str()) {
+                    self.sobre_canal = None;
+                }
+            }
+            Mensagem::SoltouPessoa => {
+                // Soltar no mesmo canal é o clique de sempre (abre o cartão); em outro, muda a pessoa de canal
+                let (Some((id, de)), Some(para)) = (self.arrasto_voz.take(), self.sobre_canal.clone()) else { return Task::none() };
+                let existe = para.is_empty() || self.subsalas.iter().any(|s| s.id == para);
+                if para == de || !existe {
+                    return Task::none();
+                }
+                if self.sala.as_ref().is_some_and(|s| s.eu == id) {
+                    self.ir_para_canal(&para);
+                } else if self.pode_arrastar(&id) {
+                    self.partes.enviar(Comando::Subsala(protocolo::subsala_mover(&id, &para)));
+                    let texto = format!("{} foi para {}", self.nome_da_pessoa(&id), self.nome_do_canal(&para));
+                    return self.avisar(texto);
+                }
             }
             Mensagem::NovaLider => {
                 self.esperando_subsala = Some((self.subsalas.iter().map(|s| s.id.clone()).collect(), Instant::now()));
@@ -3833,6 +3886,9 @@ impl App {
         if self.arrastando_divisoria {
             lista.push(iced::event::listen_with(arrasto));
         }
+        if self.arrasto_voz.is_some() {
+            lista.push(iced::event::listen_with(soltar_pessoa));
+        }
         // 30 quadros por segundo bastam para os enfeites, e só enquanto há algo mexendo
         if self.religando_som {
             lista.push(iced::time::every(Duration::from_secs(2)).map(|_| Mensagem::ReligarSom));
@@ -3854,6 +3910,11 @@ fn arrasto(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => Some(Mensagem::SoltarDivisoria),
         _ => None,
     }
+}
+
+/// Soltou o botão em qualquer lugar: termina o arraste de alguém da voz
+fn soltar_pessoa(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
+    matches!(evento, iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))).then_some(Mensagem::SoltouPessoa)
 }
 
 /// Escolhendo a tecla de um atalho: as teclas vão para a escolha (o `tecla` é uma função solta, sem acesso ao App)

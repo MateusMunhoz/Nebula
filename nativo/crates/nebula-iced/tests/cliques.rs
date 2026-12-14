@@ -133,7 +133,8 @@ fn o_primeiro_clique_vale() {
 
     // O volume de uma pessoa: fica pelo nome, multiplica as vozes e não mexe em mais ninguém
     let m = clicar(&app, "Andrick");
-    assert!(matches!(&m[..], [Mensagem::Apertou(_), Mensagem::AbrirVolume(id)] if id == "3"), "{m:?}");
+    // Apertar também começa um arraste (soltar no mesmo canal não muda nada)
+    assert!(matches!(&m[..], [Mensagem::SegurouPessoa(..), Mensagem::Apertou(_), Mensagem::AbrirVolume(id)] if id == "3"), "{m:?}");
     aplicar(&mut app, m);
     assert!(app.cartao_em.is_some_and(|p| p.y > 400.0), "o cartão nasce no ponto do clique");
     assert!(clicar(&app, "Só para você").is_empty(), "clique no cartão não fecha ele");
@@ -654,4 +655,50 @@ fn modo_lider_no_painel_de_voz() {
     assert!(ve(&app, "1 pedido para falar esperando quem transmite"));
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     assert!(tela.click("Tirar").is_err() && !ve(&app, "Pedidos"));
+}
+
+#[test]
+fn arrastar_alguem_para_outro_canal() {
+    use iced::mouse;
+    use iced_test::core::Event;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho.height = 1400.0;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    assert!(app.pode_arrastar("3"), "o Andrick está na voz e o servidor deixa mover");
+    let centro = |texto: &str| {
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        let alvo = tela.find(texto).unwrap_or_else(|e| panic!("não achou {texto}: {e:?}"));
+        iced_test::core::Rectangle::center(&iced_test::selector::Bounded::bounds(&alvo))
+    };
+    // O Andrick está na Subsala_1 (e só aparece na lista da voz)
+    let (mateus, subsala) = (centro("Andrick"), centro("Voz geral"));
+
+    // Aperta no Andrick (Subsala_1): começa o arraste, sem tirar o clique da linha
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(mateus);
+    let _ = tela.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    assert!(m.iter().any(|x| matches!(x, Mensagem::SegurouPessoa(id, canal) if id == "3" && canal == "1")), "{m:?}");
+    aplicar(&mut app, m);
+
+    // Passa pela Voz geral: ela vira o alvo
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(mateus);
+    let _ = tela.simulate([Event::Mouse(mouse::Event::CursorMoved { position: mateus })]);
+    tela.point_at(subsala);
+    let _ = tela.simulate([Event::Mouse(mouse::Event::CursorMoved { position: subsala })]);
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    assert!(m.iter().any(|x| matches!(x, Mensagem::SobreCanal(c) if c.is_empty())), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.sobre_canal.as_deref(), Some(""));
+
+    // Soltou: o arraste acaba (o pedido vai para a sala)
+    aplicar(&mut app, vec![Mensagem::SoltouPessoa]);
+    assert!(app.arrasto_voz.is_none());
+
+    // Soltar no mesmo canal é só o clique: nada muda
+    aplicar(&mut app, vec![Mensagem::SegurouPessoa("3".into(), "1".into()), Mensagem::SobreCanal("1".into()), Mensagem::SoltouPessoa]);
+    assert!(app.arrasto_voz.is_none());
+    // Quem não está na voz não se arrasta
+    assert!(!app.pode_arrastar("4"));
 }

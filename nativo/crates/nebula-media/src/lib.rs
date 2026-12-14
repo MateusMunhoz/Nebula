@@ -29,7 +29,7 @@ use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
 pub use tela::{FonteTela, Miniatura, QUALIDADES, Qualidade, fontes_de_tela, miniatura_da_fonte};
-pub use som::{AjustesDeVoz, Ruido, dispositivos_de_voz, tocar_lado};
+pub use som::{AjustesDeVoz, MAX_RUIDOS, Ruido, dispositivos_de_voz, tocar_lado};
 pub use teclas::{nome_da_tecla, tecla_apertada_agora};
 pub use voz::{FonteVoz, PessoaVoz};
 use som::{Som, TAXA};
@@ -55,6 +55,8 @@ pub struct Quadro {
 pub enum EventoMidia {
     /// O microfone ou o alto-falante sumiu (fone desconectado). Chame `religar_som` até voltar
     SomCaiu,
+    /// O microfone fechou: o último ruído de cada microfone e filtro, para guardar e passar a `lembrar_ruidos` na próxima abertura
+    RuidoMedido(HashMap<String, f64>),
     /// Mandar pela sala para `para`
     Sinal { para: String, dados: Value },
     Conectado { de: String },
@@ -228,6 +230,11 @@ impl Midia {
     /// Depois de `SomCaiu`: tenta abrir de novo, no escolhido ou no padrão do Windows. Ok(true) quando voltou
     pub fn religar_som(&self) -> Result<bool, String> {
         self.som.religar()
+    }
+
+    /// O último ruído de cada microfone, guardado nas preferências: a sensibilidade automática começa dele
+    pub fn lembrar_ruidos(&self, ruidos: HashMap<String, f64>) {
+        self.som.lembrar_ruidos(ruidos);
     }
 
     /// Os filtros, os dispositivos e o volume das vozes. Vale na hora, mesmo no meio da conversa

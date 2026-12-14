@@ -8,12 +8,17 @@ use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 /// Envolve `conteudo` e avisa `aviso(ponto)` quando o botão esquerdo é apertado em cima dele, antes do conteúdo tratar o clique.
 /// O ponto é da janela. Não segura o clique: o botão de dentro funciona como antes
 pub fn ao_apertar<'a, M: Clone + 'a>(conteudo: impl Into<Element<'a, M>>, aviso: fn(Point) -> M) -> Element<'a, M> {
-    Element::new(AoApertar { conteudo: conteudo.into(), aviso })
+    Element::new(AoApertar { conteudo: conteudo.into(), aviso: Box::new(aviso) })
+}
+
+/// Como `ao_apertar`, mas avisa sempre a mesma mensagem: começar a arrastar alguém sem tirar o clique da linha
+pub fn ao_segurar<'a, M: Clone + 'a>(conteudo: impl Into<Element<'a, M>>, aviso: M) -> Element<'a, M> {
+    Element::new(AoApertar { conteudo: conteudo.into(), aviso: Box::new(move |_| aviso.clone()) })
 }
 
 struct AoApertar<'a, M> {
     conteudo: Element<'a, M>,
-    aviso: fn(Point) -> M,
+    aviso: Box<dyn Fn(Point) -> M + 'a>,
 }
 
 impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for AoApertar<'_, M> {

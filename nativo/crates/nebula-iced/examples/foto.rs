@@ -35,6 +35,8 @@ fn main() {
         ("atalhos", vec![Mensagem::FecharSeguranca, Mensagem::AbrirConfiguracoes(Aba::Atalhos), Mensagem::AtalhosSugeridos, Mensagem::TrocarAtalho(nebula_iced::atalhos::Acao::Surdo)]),
         ("atenuacao", vec![Mensagem::Atenuacao(60), Mensagem::AbrirConfiguracoes(Aba::Voz)]),
         ("lider", vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Mudou(sala_com_lider())), Mensagem::OuvirLider]),
+        ("arrastar", vec![Mensagem::OuvirLider, Mensagem::Sala(Evento::Mudou(nebula_iced::exemplo::sala_cheia())), Mensagem::SegurouPessoa("3".into(), "1".into()), Mensagem::SobreCanal(String::new())]),
+        ("arrastar-fim", vec![Mensagem::SoltouPessoa]),
         ("seguranca-qr", vec![Mensagem::Conta(EventoConta::ChaveDoisFatores { segredo: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP".into(), endereco: "otpauth://totp/Nebula:cristian%230001?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Nebula".into() })]),
         ("seguranca-codigos", vec![Mensagem::Conta(EventoConta::CodigosDeRecuperacao((1..=10).map(|i| format!("ab{i:02}c-d3f{i:02}")).collect()))]),
         ("conta", vec![Mensagem::FecharSeguranca, Mensagem::FecharConfiguracoes, Mensagem::AlternarConta]),
