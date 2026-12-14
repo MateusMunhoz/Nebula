@@ -48,6 +48,7 @@ async function renderRoomAddress() {
   $('dockAddr').title = state.cloud
     ? `Copiar o código da sala para convidar alguém: ${state.roomAddr}`
     : `Copiar o endereço da sala para convidar alguém: ${state.roomAddr}`;
+  if (typeof renderSalaTopo === 'function' && $('salaConvidar').innerHTML) renderSalaTopo(); // o Convidar do topo da sala
   renderPalcoGente(); // o Convidar do palco vazio depende do endereço, que só fica pronto agora
 }
 

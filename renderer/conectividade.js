@@ -10,6 +10,11 @@ const NETWORK_PREF_KEY = 'connectivity.v1';
 // Servidor do modo Internet da equipe: quem instala agora já entra pela internet, sem configurar nada.
 // A RazzeAPI padrão (conta e amigos) fica no processo principal (main/razze-service.js).
 const INTERNET_URL_PADRAO = 'ws://34.63.86.72:8765';
+// Radmin, rede local e a VPN Razze (WireGuard) saíram da tela: o código delas continua aqui e no processo principal,
+// mas com false o app usa só a Internet, para todos (inclusive quem estava numa delas), e nada da interface fala delas.
+// Para trazê-las de volta, mude o padrão para true. Os testes de ponta a ponta (tests/e2e/ajuda.js), que criam salas na
+// rede local, ligam pela chave outrasRedesNaTela; ninguém mais a usa.
+let OUTRAS_REDES_NA_TELA = load('outrasRedesNaTela', '') === '1';
 let razzeUser = null;
 // A conta Razze vai para a sala (perfil e Adicionar dos outros; sala-protocolo.js › cleanRazze): a id e o nome do servidor
 function contaSala() {
@@ -40,6 +45,10 @@ const VISIBILITY = { private: 'Privada', friends: 'Só amigos', public: 'Públic
 // outrasRedes: Radmin, rede local e Razze só aparecem depois de ligadas em Configurações › Rede (com confirmação).
 // Quem já estava numa delas quando a opção chegou fica com ela ligada.
 function networkPreferences() {
+  if (!OUTRAS_REDES_NA_TELA) return { ...networkPreferencesGuardadas(), provider: 'internet', outrasRedes: false };
+  return networkPreferencesGuardadas();
+}
+function networkPreferencesGuardadas() {
   try {
     if (!localStorage.getItem(NETWORK_PREF_KEY) && (localStorage.getItem('clientId') || localStorage.getItem('roomAddr'))) {
       localStorage.setItem(NETWORK_PREF_KEY, JSON.stringify({ provider: 'radmin' }));
@@ -109,8 +118,8 @@ function renderHomeForNetwork() {
   $('joinPassword').placeholder = 'Só se a sala tiver uma';
   $('roomPortField').hidden = internet;
   $('roomAmigosMembrosLine').hidden = !internet; // passe da sala: só o servidor do modo Internet tem
-  const visible = internet ? 'Mostrar esta sala para meus amigos do Razze' : 'Mostrar esta sala para quem está na rede';
-  const tip = internet ? 'Aparece na tela inicial dos seus amigos do Razze, que entram com um clique enquanto você estiver na sala.'
+  const visible = internet ? 'Mostrar esta sala para meus amigos' : 'Mostrar esta sala para quem está na rede';
+  const tip = internet ? 'Aparece na tela inicial dos seus amigos, que entram com um clique enquanto você estiver na sala.'
     : 'Aparece na tela inicial dos outros. A senha continua sendo pedida.';
   $('roomVisibleText').textContent = visible;
   $('roomVisibleTip').dataset.tip = tip;
@@ -118,7 +127,7 @@ function renderHomeForNetwork() {
   $('roomPasswordLabel').textContent = 'Senha (opcional)';
   $('roomPassword').placeholder = 'Vazio = sem senha';
   $('createHint').textContent = internet
-    ? 'Mande o código e a senha, ou deixe a caixinha marcada: os amigos do Razze entram pela lista, com um clique.'
+    ? 'Mande o código e a senha, ou deixe a caixinha marcada: os seus amigos entram pela lista, com um clique.'
     : 'A sala fecha quando todos saírem.';
 }
 
@@ -177,7 +186,7 @@ function renderRedeMenu() {
 function setRedeMenuOpen(open) {
   if (open) setVersaoPainelOpen(false);
   $('homeRedeMenu').hidden = !open;
-  $('homeRede').setAttribute('aria-expanded', String(open));
+  if (OUTRAS_REDES_NA_TELA) $('homeRede').setAttribute('aria-expanded', String(open)); // sem menu, o botão só abre Configurações › Rede
   if (!open) return;
   redeMenu.erro = {};
   renderRedeMenu();
@@ -300,10 +309,12 @@ function renderConnectivitySettings() {
   $('razzeSettings').hidden = prefs.provider !== 'razze';
   $('internetSettings').hidden = prefs.provider !== 'internet';
   $('internetUrl').value = prefs.internetUrl;
+  $('netOutras').hidden = !OUTRAS_REDES_NA_TELA;
+  $('networkTitle').textContent = OUTRAS_REDES_NA_TELA ? 'Como os PCs se conectam' : 'Conexão';
   $('networkHint').textContent = prefs.provider === 'razze'
     ? 'Uma VPN WireGuard coordenada pelo seu servidor Razze: cada um entra com a própria conta, numa rede criada por alguém do grupo.'
     : prefs.provider === 'internet'
-      ? 'Sem VPN: a sala fica no seu servidor (VPS) e os amigos entram com código e senha. O vídeo vai direto entre os PCs; quando a internet de alguém não deixa (CGNAT, firewall), passa pelo TURN do servidor, sempre criptografado.'
+      ? 'Sem instalar nada: os amigos entram na sala com o código e a senha. O vídeo e a voz vão direto entre os PCs; quando a internet de alguém não deixa, passam pelo servidor, sempre criptografados.'
       : 'Como sempre foi: os amigos entram pelo seu endereço da Radmin VPN ou da rede local, e as sessões abertas aparecem sozinhas.';
   if (prefs.provider === 'internet') {
     const url = normalizeInternetUrl(prefs.internetUrl);
@@ -357,7 +368,7 @@ async function loadRazzeState() {
     if (!on) { setFriendsData({}); dmStop(); razzeUser = null; anunciarContaNaSala(); if (typeof renderSeguranca === 'function') renderSeguranca(); }
   };
   account(state.authenticated);
-  $('profileAccountHint').textContent = state.authenticated ? '' : state.configured ? 'Entre na sua conta para ter amigos, mensagens privadas e redes Razze.' : 'Para entrar, escolha Razze (WireGuard) em Configurações › Rede e salve o endereço do servidor.';
+  $('profileAccountHint').textContent = state.authenticated ? '' : state.configured ? 'Entre na sua conta para ter amigos, mensagens privadas e ver as salas deles.' : 'O servidor da conta não está configurado. Confira em Configurações › Rede.';
   $('profileOpenNetwork').hidden = state.configured;
   $('razzeLogin').disabled = $('razzeRegister').disabled = !state.configured;
   if (!state.configured) {
@@ -377,7 +388,7 @@ async function loadRazzeState() {
     if (typeof avisarIdentificador === 'function') avisarIdentificador(); // conta de antes do identificador: avisa uma vez
     if (typeof renderSeguranca === 'function') renderSeguranca();
     if (user?.id) void dmStart(user.id); // mensagens diretas desta conta (renderer/mensagens.js)
-    $('razzeAccountName').textContent = user?.displayName || user?.email || 'Conta Razze';
+    $('razzeAccountName').textContent = user?.displayName || user?.email || 'Sua conta';
     // O identificador (nome#1234) na frente do e-mail: é o que os amigos usam para adicionar
     $('razzeAccountEmail').textContent = [user?.handle, user?.displayName ? user.email : ''].filter(Boolean).join(' · ');
     $('razzeAccountName').title = $('razzeAccountName').textContent; // cortado com "…" quando não cabe
@@ -800,6 +811,7 @@ function setupConnectivitySettings() {
   });
   $('razzePassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ($('razzeLogin').hidden ? $('razzeRegister') : $('razzeLogin')).click(); } });
   const acceptInviteLink = async (token) => {
+    if (!OUTRAS_REDES_NA_TELA) return toast('Esse link é de um tipo de rede que o app não usa mais. Peça para a pessoa criar a sala pela Internet.');
     if (!outrasRedesLigadas() && !(await confirmarOutrasRedes())) return toast('Convite da rede Razze ignorado: as outras redes estão desligadas.');
     $('razzeInviteToken').value = token;
     saveNetworkPreferences({ provider: 'razze' });

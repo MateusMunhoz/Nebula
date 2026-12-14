@@ -69,7 +69,8 @@ app.whenReady().then(async () => {
     check('Os dois apps abrem sem erro', errors.length === 0, errors.join(' | '));
     // Os dois no modo Radmin, com o servidor Internet configurado; cada um é amigo do outro
     for (const [p, eu, outro] of [[ana, 'ana', ['beto', 'Beto']], [beto, 'beto', ['ana', 'Ana']]]) {
-      await p.run(`(() => { $('name').value = '${eu === 'ana' ? 'Ana' : 'Beto'}'; saveNetworkPreferences({ provider: 'radmin', internetUrl: '${URL_INTERNET}' });
+      // As outras redes saíram da tela (OUTRAS_REDES_NA_TELA); este teste liga de novo para cobrir a escolha do modo
+      await p.run(`(() => { save('outrasRedesNaTela', '1'); OUTRAS_REDES_NA_TELA = true; $('name').value = '${eu === 'ana' ? 'Ana' : 'Beto'}'; saveNetworkPreferences({ provider: 'radmin', internetUrl: '${URL_INTERNET}' });
         renderConnectivitySettings(); dm.account = '${eu}'; friendsData.friends = [{ id: '${outro[0]}', displayName: '${outro[1]}', online: true }]; })()`);
     }
 

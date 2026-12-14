@@ -717,7 +717,7 @@ function friendButton(id, name) {
     if (got) { await acceptFriend(got); toast(`Agora você e ${got.displayName || nome} são amigos.`); return renderPersonCard(); }
     const account = await window.api.razzeState().catch(() => null);
     if (!account?.authenticated) {
-      toast('Entre na sua conta Razze (no seu Perfil) para adicionar amigos.');
+      toast('Entre na sua conta (no seu Perfil) para adicionar amigos.');
       return openRazzeLogin();
     }
     b.disabled = true;

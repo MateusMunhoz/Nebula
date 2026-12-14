@@ -137,7 +137,7 @@
       <!-- Conta Razze: entrar ou criar conta, ou quem está conectado (renderer/conectividade.js) e, embaixo, o que era a
            janela Conta e segurança (renderer/conta-seguranca.js). As redes ficam em Configurações › Rede; os amigos, no envelope -->
       <div id="profilePanelConta" class="profile-panel" role="region" aria-labelledby="profileTabConta" hidden>
-      <div id="profileAccount" class="profile-account" role="group" aria-label="Conta Razze">
+      <div id="profileAccount" class="profile-account" role="group" aria-label="Sua conta">
         <p id="razzeAccountStatus" class="razze-status" role="status" aria-live="polite"></p>
         <p id="profileAccountHint" class="hint"></p>
         <button id="profileOpenNetwork" class="btn small" type="button" hidden>Abrir Configurações › Rede</button>
@@ -344,7 +344,7 @@
     <aside class="dm-tela-lado">
       <h2 class="dm-tela-titulo">Mensagens</h2>
       <input id="dmTelaFilter" class="hub-filter" type="search" placeholder="Buscar" aria-label="Buscar conversa pelo nome" autocomplete="off">
-      <p id="dmTelaUnsupported" class="warn" hidden>O servidor Razze ainda não tem mensagens diretas.</p>
+      <p id="dmTelaUnsupported" class="warn" hidden>O servidor ainda não tem mensagens diretas.</p>
       <p id="dmTelaError" class="razze-status" role="status"></p>
       <ul id="dmTelaConvList" class="hub-list"></ul>
       <p id="dmTelaConvEmpty" class="hint" hidden></p>
@@ -379,7 +379,7 @@
           <div id="dmOnlinePop" class="dm-online-pop" aria-hidden="true" hidden></div>
         </div>
         <h3 class="hub-section">Conversas</h3>
-        <p id="dmPanelUnsupported" class="warn" hidden>O servidor Razze ainda não tem mensagens diretas. Quem cuida do servidor precisa atualizar a RazzeAPI.</p>
+        <p id="dmPanelUnsupported" class="warn" hidden>O servidor ainda não tem mensagens diretas. Avise quem cuida do servidor.</p>
         <p id="dmPanelError" class="razze-status" role="status"></p>
         <ul id="dmPanelConvList" class="hub-list"></ul>
         <p id="dmPanelConvEmpty" class="hint" hidden></p>
@@ -431,14 +431,35 @@
     <section id="home" class="screen home-screen">
       <!-- Estrela cadente de vez em quando, em intervalo aleatório (só no tema Padrão; homeMeteor em renderer/ceu-voz.js) -->
       <span id="homeMeteor" class="home-meteor" aria-hidden="true"></span>
+      <!-- Início simples (docs/spec/redesenho-simples.md): em cima, a marca com o ponto da conexão e a sua conta; no meio, a
+           saudação e os dois botões grandes; embaixo, as salas dos amigos em cartões -->
       <div class="home-top">
+        <div class="home-marca">
         <div class="brand-mark">
           <!-- A logo: um N de constelação (as três estrelas das pessoas ligadas por pontilhados) e "ebula" logo depois.
                O N em texto fica escondido; aparece nos temas que trocam a logo pelo próprio ícone (docs/spec/nebula.md) -->
           <svg class="app-logo" viewBox="0 0 100 100" aria-hidden="true"><path class="logo-c2" d="M19.5 73C20.18 78.7 22.8 81.33 28.5 82C22.8 82.68 20.18 85.3 19.5 91C18.83 85.3 16.2 82.68 10.5 82C16.2 81.33 18.83 78.7 19.5 73Z"/><path class="logo-c1" d="M35.5 3C36.33 9.96 39.54 13.18 46.5 14C39.54 14.83 36.33 18.04 35.5 25C34.67 18.04 31.46 14.83 24.5 14C31.46 13.18 34.67 9.96 35.5 3Z"/><path class="logo-c3" d="M71.5 67C72.63 76.5 77.01 80.88 86.5 82C77.01 83.13 72.63 87.51 71.5 97C70.38 87.51 66 83.13 56.5 82C66 80.88 70.38 76.5 71.5 67Z"/><g class="logo-dots"><circle class="logo-c2" cx="21.42" cy="70.12" r="1.04"/><circle class="logo-c2" cx="22.41" cy="64.72" r="0.92"/><circle class="logo-c2" cx="23.47" cy="59.34" r="0.81"/><circle class="logo-c12" cx="24.61" cy="53.98" r="0.69"/><circle class="logo-c12" cx="25.81" cy="48.63" r="0.57"/><circle class="logo-c12" cx="27.09" cy="43.3" r="0.65"/><circle class="logo-c1" cx="28.44" cy="37.99" r="0.76"/><circle class="logo-c1" cx="29.86" cy="32.69" r="0.88"/><circle class="logo-c1" cx="31.36" cy="27.41" r="1"/><circle class="logo-c1" cx="41.26" cy="26.79" r="1.03"/><circle class="logo-c1" cx="42.86" cy="30.18" r="0.95"/><circle class="logo-c1" cx="44.49" cy="33.56" r="0.88"/><circle class="logo-c1" cx="46.14" cy="36.92" r="0.81"/><circle class="logo-c1" cx="47.81" cy="40.27" r="0.74"/><circle class="logo-c13" cx="49.52" cy="43.61" r="0.66"/><circle class="logo-c13" cx="51.24" cy="46.93" r="0.59"/><circle class="logo-c13" cx="52.99" cy="50.24" r="0.58"/><circle class="logo-c13" cx="54.77" cy="53.54" r="0.66"/><circle class="logo-c3" cx="56.57" cy="56.82" r="0.73"/><circle class="logo-c3" cx="58.4" cy="60.09" r="0.8"/><circle class="logo-c3" cx="60.25" cy="63.35" r="0.88"/><circle class="logo-c3" cx="62.13" cy="66.59" r="0.95"/><circle class="logo-c3" cx="74.9" cy="64.29" r="1.25"/><circle class="logo-c3" cx="76.28" cy="58.03" r="1.14"/><circle class="logo-c3" cx="77.75" cy="51.79" r="1.02"/><circle class="logo-c3" cx="79.32" cy="45.57" r="0.91"/><circle class="logo-c3" cx="80.98" cy="39.38" r="0.8"/><circle class="logo-c3" cx="82.73" cy="33.21" r="0.69"/><circle class="logo-c3" cx="84.57" cy="27.07" r="0.57"/><circle class="logo-c3" cx="86.5" cy="20.94" r="0.46"/><circle class="logo-c3" cx="88.52" cy="14.85" r="0.35"/></g><g class="logo-dots-p"><circle class="logo-c2" cx="21.42" cy="70.12" r="2.71"/><circle class="logo-c12" cx="24.22" cy="55.76" r="1.89"/><circle class="logo-c12" cx="27.53" cy="41.53" r="1.78"/><circle class="logo-c1" cx="31.36" cy="27.41" r="2.6"/><circle class="logo-c1" cx="41.26" cy="26.79" r="2.67"/><circle class="logo-c1" cx="45.14" cy="34.9" r="2.21"/><circle class="logo-c13" cx="49.17" cy="42.94" r="1.76"/><circle class="logo-c13" cx="53.35" cy="50.9" r="1.56"/><circle class="logo-c3" cx="57.66" cy="58.79" r="2.01"/><circle class="logo-c3" cx="62.13" cy="66.59" r="2.47"/><circle class="logo-c3" cx="74.9" cy="64.29" r="3"/><circle class="logo-c3" cx="78.79" cy="47.64" r="2.28"/><circle class="logo-c3" cx="83.33" cy="31.16" r="1.56"/><circle class="logo-c3" cx="88.52" cy="14.85" r="0.84"/></g></svg>
           <span class="brand-name"><span class="brand-n">N</span>ebula</span>
         </div>
-        <!-- Topo do Início (docs/spec/inicio-novo.md): a versão nova, quando tem, e a rede em uso, sempre à vista -->
+          <span class="home-pop-wrap">
+            <button class="home-rede" id="homeRede" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="homeRedeMenu">
+              <span id="radminDot" class="dot"></span>
+              <span class="home-rede-rotulo">Rede</span>
+              <strong id="radminTitle">Procurando…</strong>
+              <span id="radminDetail" class="home-rede-detalhe"></span>
+              <svg class="home-rede-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <!-- Trocar de rede ali mesmo (renderer/conectividade.js: renderRedeMenu) -->
+            <section id="homeRedeMenu" class="home-pop home-rede-menu" aria-label="Como os PCs se conectam" hidden>
+              <span class="home-pop-kicker">Como os PCs se conectam</span>
+              <div id="homeRedeOpcoes" class="home-rede-opcoes"></div>
+              <div class="home-rede-pe">
+                <span class="hint" id="homeRedePeTexto">Trocar de rede tira você da sala atual.</span>
+                <button class="link-btn" id="homeRedeAvancado" type="button">Avançado</button>
+              </div>
+            </section>
+          </span>
+        </div>
         <div class="home-top-acoes">
           <!-- Apoiar com Pix (renderer/apoio.js): sempre à vista quando a chave Pix está preenchida -->
           <button class="home-apoio" id="homeApoio" type="button" aria-haspopup="dialog" aria-controls="apoioDialog" title="Apoiar o Nebula com Pix" hidden>
@@ -463,23 +484,14 @@
               </div>
             </section>
           </span>
+          <!-- Sua conta: a foto e o nome; o menu tem perfil, configurações, apoiar, feedback, modo gamer e entrar/sair (renderer/inicio-simples.js) -->
           <span class="home-pop-wrap">
-            <button class="home-rede" id="homeRede" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="homeRedeMenu">
-              <span id="radminDot" class="dot"></span>
-              <span class="home-rede-rotulo">Rede</span>
-              <strong id="radminTitle">Procurando…</strong>
-              <span id="radminDetail" class="home-rede-detalhe"></span>
-              <svg class="home-rede-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            <button class="home-conta" id="homeConta" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="homeContaMenu">
+              <span id="homeAvatar" class="avatar home-avatar" aria-hidden="true"></span>
+              <span class="home-conta-nome" id="homeContaNome"></span>
+              <svg class="home-conta-seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
             </button>
-            <!-- Trocar de rede ali mesmo (renderer/conectividade.js: renderRedeMenu) -->
-            <section id="homeRedeMenu" class="home-pop home-rede-menu" aria-label="Como os PCs se conectam" hidden>
-              <span class="home-pop-kicker">Como os PCs se conectam</span>
-              <div id="homeRedeOpcoes" class="home-rede-opcoes"></div>
-              <div class="home-rede-pe">
-                <span class="hint" id="homeRedePeTexto">Trocar de rede tira você da sala atual.</span>
-                <button class="link-btn" id="homeRedeAvancado" type="button">Avançado</button>
-              </div>
-            </section>
+            <div id="homeContaMenu" class="home-pop home-conta-menu" role="menu" aria-label="Sua conta" hidden></div>
           </span>
         </div>
       </div>
@@ -497,25 +509,34 @@
           <button class="btn icon home-call-leave" id="homeCallLeave" type="button" hidden></button>
           <button class="btn primary" id="homeCallBack" type="button">Voltar para a sala</button>
         </div>
-        <!-- Duas colunas (docs/spec/inicio-novo.md): à esquerda criar/entrar e salas; à direita você (a saudação), os amigos
-             e o "Novo na versão". Janela estreita: a da direita desce -->
-        <div class="home-colunas">
-        <div class="home-col">
-        <!-- Criar e entrar: sempre aqui, com o mesmo peso e habilitados (numa sala, perguntam antes de sair dela) -->
         <div class="home-card" id="homeCard">
-          <div class="home-acoes">
-            <div class="home-acao home-acao-criar">
-              <button class="home-acao-btn" id="goQuick" type="button">
-                <span class="home-acao-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
-                <span class="home-acao-textos"><strong>Criar sala</strong><small id="goQuickSub" class="go-quick-sub"></small></span>
-              </button>
-              <!-- Opções da sala: um gomo da linha do Criar, com a casinha com engrenagem (o roomGear de renderer/util.js) -->
-              <button class="link-btn home-acao-opcoes" id="goCreate" type="button" title="Opções da sala" aria-label="Opções da sala"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M5 9.5V20h7M17.5 15.5a2 2 0 1 0 0 4 2 2 0 1 0 0-4zM17.5 13v1.2M17.5 20.8V22M13 17.5h1.2M20.8 17.5H22M14.3 14.3l.85.85M19.85 19.85l.85.85M14.3 20.7l.85-.85M19.85 15.15l.85-.85"/></svg><span>Opções</span></button>
+          <!-- A saudação ("Boa noite, Ana"); sem nome, o campo do nome à vista. O lápis muda o nome (renderHomeTopo) -->
+          <section class="home-hello" aria-label="Você">
+            <div class="home-title-row">
+              <h1 class="home-title" id="homeTitle">Sua tela, direto no PC dos amigos.</h1>
+              <button class="btn icon small ghost" id="homeNameEdit" type="button" hidden></button>
             </div>
-            <button class="home-acao home-acao-btn" id="goJoin" type="button" aria-expanded="false" aria-controls="joinPanel">
-              <span class="home-acao-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 4h5v16h-5M10 16l4-4-4-4M4 12h10"/></svg></span>
-              <span class="home-acao-textos"><strong>Entrar numa sala</strong><small id="goJoinSub"></small></span>
+            <p class="home-sub" id="homeSub">Abra uma sala com um clique ou entre direto onde seus amigos já estão.</p>
+            <p id="homeResumo" class="home-resumo" hidden></p>
+              <label class="home-name" id="homeNameLabel">
+                <span>Você entra como</span>
+                <input id="name" maxlength="32" placeholder="Seu nome" autocomplete="off" spellcheck="false">
+              </label>
+          </section>
+          <!-- Os dois botões: Criar sala (o principal) e Entrar com código. Embaixo, as opções da sala e o passo a passo -->
+          <div class="home-acoes">
+            <button class="home-acao-btn home-criar" id="goQuick" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+              <span>Criar sala</span>
             </button>
+            <button class="home-acao-btn home-entrar" id="goJoin" type="button" aria-expanded="false" aria-controls="joinPanel">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M11 10v4M15 10h2v2h-2v2h2"/></svg>
+              <span>Entrar com código</span>
+            </button>
+          </div>
+          <div class="home-acoes-pe">
+            <small id="goQuickSub" class="go-quick-sub"></small><small id="goJoinSub" hidden></small>
+            <button class="link-btn home-acao-opcoes" id="goCreate" type="button" aria-label="Opções da sala"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M5 9.5V20h7M17.5 15.5a2 2 0 1 0 0 4 2 2 0 1 0 0-4zM17.5 13v1.2M17.5 20.8V22M13 17.5h1.2M20.8 17.5H22M14.3 14.3l.85.85M19.85 19.85l.85.85M14.3 20.7l.85-.85M19.85 15.15l.85-.85"/></svg><span>Opções</span></button>
             <!-- Passo a passo guiado (renderer/tour.js, docs/spec/tour-entrar-na-sala.md) -->
             <div class="tour-abrir-wrap">
               <button class="link-btn" id="tourAbrir" type="button" aria-expanded="false" aria-controls="tourLista">Como entrar numa sala?</button>
@@ -538,7 +559,7 @@
             </div>
           </div>
           <!-- As salas abertas na rede em uso (a sala em que você está não entra: ela fica só na faixa do topo) -->
-          <section class="sessions" aria-labelledby="sessionsTitle">
+          <section class="sessions" id="homeSessoes" aria-labelledby="sessionsTitle">
             <h2 class="sessions-title" id="sessionsTitle">Salas abertas</h2>
             <ul id="sessionList" class="session-list" aria-live="polite"></ul>
             <p id="sessionsEmpty" class="sessions-empty"></p>
@@ -551,42 +572,13 @@
               <button class="btn" id="rejoinBtn" type="button">Entrar de novo</button>
             </div>
           </section>
-        </div>
-        <!-- Novidades: aparece sozinho depois de atualizar; "Novidades" no rodapé abre de novo (renderNews em renderer/atualizacao.js) -->
-        <section id="homeNews" class="home-news" aria-labelledby="homeNewsTitle" hidden>
-          <div class="home-news-head">
-            <span class="home-news-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c.4 4.6 2.4 6.6 7 7-4.6.4-6.6 2.4-7 7-.4-4.6-2.4-6.6-7-7 4.6-.4 6.6-2.4 7-7zM19 15c.2 2 1 2.8 3 3-2 .2-2.8 1-3 3-.2-2-1-2.8-3-3 2-.2 2.8-1 3-3z"/></svg></span>
-            <div class="home-news-heading">
-              <h2 id="homeNewsTitle" class="home-news-title"></h2>
-              <span id="homeNewsSub" class="home-news-sub"></span>
-            </div>
-            <button class="btn icon small ghost" id="homeNewsClose" type="button" title="Fechar" aria-label="Fechar as novidades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
-          </div>
-          <div id="homeNewsList" class="home-news-list"></div>
-        </section>
-        </div>
-
-        <aside class="home-lado" aria-label="Amigos">
-          <!-- Você: foto, saudação e o resumo, em cima dos amigos -->
-          <section class="home-hello" aria-label="Você">
-            <span id="homeAvatar" class="avatar home-avatar" aria-hidden="true"></span>
-            <!-- Com nome: "Boa noite, Naitsi" e o lápis abre o campo; sem nome, o slogan e o campo à vista. Embaixo, o
-                 resumo dos amigos (renderHomeTopo em renderer/primeira-entrada.js) -->
-            <div class="home-hello-text">
-              <div class="home-title-row">
-                <h1 class="home-title" id="homeTitle">Sua tela, direto no PC dos amigos.</h1>
-                <button class="btn icon small ghost" id="homeNameEdit" type="button" hidden></button>
-              </div>
-              <p id="homeResumo" class="home-resumo" hidden></p>
-              <label class="home-name" id="homeNameLabel">
-                <span>Você entra como</span>
-                <input id="name" maxlength="32" placeholder="Seu nome" autocomplete="off" spellcheck="false">
-              </label>
-            </div>
-          </section>
           <section id="homeSignin" class="home-signin" hidden>
-            <span>Entre na sua conta para ver seus amigos e ligar com um clique.</span>
-            <button class="btn small primary" id="homeSigninBtn" type="button">Entrar na conta</button>
+            <span class="home-signin-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+            <span class="home-signin-textos">
+              <strong>Entre na sua conta para ver os amigos</strong>
+              <span>Você ainda pode criar ou entrar numa sala com código sem conta.</span>
+            </span>
+            <button class="btn primary home-signin-btn" id="homeSigninBtn" type="button">Entrar</button>
           </section>
           <section id="homeFriends" class="home-friends" aria-labelledby="homeFriendsTitle" hidden>
             <div class="home-friends-head">
@@ -603,12 +595,14 @@
                 </span>
               </span>
             </div>
-            <!-- Constelação: você e os amigos online, parada (sem animação) -->
+            <!-- Constelação: saiu do Início no redesenho simples (renderHomeCeu esconde) -->
             <svg id="homeCeu" class="home-ceu" viewBox="0 0 220 84" role="img" hidden></svg>
             <ul id="homeFriendsList" class="home-friends-list"></ul>
             <p id="homeFriendsEmpty" class="hint"></p>
             <!-- Mais de 5 online: mostra todos ali mesmo (e volta para 5) -->
             <button class="link-btn home-friends-mais" id="homeFriendsMais" type="button" aria-controls="homeFriendsList" aria-expanded="false" hidden></button>
+            <!-- As ações do amigo clicado (renderer/primeira-entrada.js: abrirMenuAmigo) -->
+            <div id="homeAmigoMenu" class="menu-pop home-amigo-menu" role="menu" aria-label="Ações do amigo" hidden></div>
           </section>
           <!-- Depois de atualizar: o primeiro item da versão; "Ver todas" abre a lista completa (renderer/atualizacao.js) -->
           <section id="homeNovo" class="home-novo" aria-labelledby="homeNovoTitulo" hidden>
@@ -619,7 +613,18 @@
             <p id="homeNovoTexto" class="home-novo-texto"></p>
             <button class="link-btn" id="homeNovoTodas" type="button">Ver todas as novidades</button>
           </section>
-        </aside>
+        <!-- Novidades: aparece sozinho depois de atualizar; "Novidades" no rodapé abre de novo (renderNews em renderer/atualizacao.js) -->
+        <section id="homeNews" class="home-news" aria-labelledby="homeNewsTitle" hidden>
+          <div class="home-news-head">
+            <span class="home-news-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c.4 4.6 2.4 6.6 7 7-4.6.4-6.6 2.4-7 7-.4-4.6-2.4-6.6-7-7 4.6-.4 6.6-2.4 7-7zM19 15c.2 2 1 2.8 3 3-2 .2-2.8 1-3 3-.2-2-1-2.8-3-3 2-.2 2.8-1 3-3z"/></svg></span>
+            <div class="home-news-heading">
+              <h2 id="homeNewsTitle" class="home-news-title"></h2>
+              <span id="homeNewsSub" class="home-news-sub"></span>
+            </div>
+            <button class="btn icon small ghost" id="homeNewsClose" type="button" title="Fechar" aria-label="Fechar as novidades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+          </div>
+          <div id="homeNewsList" class="home-news-list"></div>
+        </section>
         </div>
       </div>
 
@@ -709,18 +714,42 @@
             <!-- Barra da chamada (renderer/navegacao.js: setupCallbar): na voz, aparece no pé das telas com o mouse em cima
                  delas e some sozinha. Só ícones, em blocos: voz (microfone, fone), transmissão (o monitor transmite e,
                  ao vivo, para; trocar e quem pode assistir só ao vivo) e sair da voz; enquanto está à vista, os do painel somem -->
+            <!-- Redesenho simples (docs/spec/redesenho-simples.md): a barra fica sempre à vista na sala, com o nome em cada
+                 botão: Entrar na voz (ou Microfone e Fone), Transmitir minha tela, Volume e Sair (da sala) -->
             <div id="callbar" class="callbar" role="toolbar" aria-label="Chamada" hidden>
-              <div class="cb-grupo" role="group" aria-label="Voz">
-                <button id="cbMic" type="button" class="cb icon" aria-pressed="false"></button>
-                <button id="cbDeafen" type="button" class="cb icon" aria-pressed="false"></button>
+              <button id="cbVoz" type="button" class="cb cb-voz"></button>
+              <div class="cb-grupo" id="cbGrupoVoz" role="group" aria-label="Voz">
+                <button id="cbMic" type="button" class="cb" aria-pressed="false"></button>
+                <button id="cbDeafen" type="button" class="cb" aria-pressed="false"></button>
+                <button id="cbLeave" type="button" class="cb icon leave"></button>
               </div>
               <div class="cb-grupo" role="group" aria-label="Sua transmissão">
-                <button id="cbShare" type="button" class="cb icon"></button>
+                <button id="cbShare" type="button" class="cb cb-tela"></button>
                 <button id="cbCam" type="button" class="cb icon" aria-pressed="false"></button>
                 <button id="cbSwap" type="button" class="cb icon" hidden></button>
                 <button id="cbAudience" type="button" class="cb icon" aria-haspopup="menu" aria-expanded="false" hidden></button>
               </div>
-              <button id="cbLeave" type="button" class="cb icon leave"></button>
+              <span class="cb-pop-wrap">
+                <button id="cbVolume" type="button" class="cb" aria-haspopup="dialog" aria-expanded="false" aria-controls="volumePainel"></button>
+                <!-- Volume (renderer/navegacao.js: renderVolumePainel): as vozes, cada pessoa, o som da tela e o seu microfone -->
+                <section id="volumePainel" class="volume-painel" role="dialog" aria-labelledby="volumeTitulo" hidden>
+                  <header class="vp-head"><h2 id="volumeTitulo">Volume</h2><button id="volumeFechar" type="button" class="btn icon small ghost"></button></header>
+                  <div class="vp-bloco" id="vpGeral"></div>
+                  <span class="vp-kicker" id="vpPessoasTitulo">Pessoas na sala</span>
+                  <div class="vp-pessoas" id="vpPessoas"></div>
+                  <div class="vp-bloco vp-mic" id="vpMic"></div>
+                </section>
+              </span>
+              <button id="cbSair" type="button" class="cb cb-sair"></button>
+            </div>
+            <!-- Topo da sala: esconder ou mostrar o painel da direita e o "Mais" (o que antes ficava na barrinha) -->
+            <div id="salaTopo" class="sala-topo" role="group" aria-label="Sala">
+              <button id="salaConvidar" type="button" class="btn sala-topo-btn sala-convidar" hidden></button>
+              <button id="salaPainel" type="button" class="btn sala-topo-btn"></button>
+              <span class="cb-pop-wrap">
+                <button id="salaMais" type="button" class="btn sala-topo-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="salaMaisMenu"></button>
+                <div id="salaMaisMenu" class="menu-pop" role="menu" aria-label="Mais" hidden></div>
+              </span>
             </div>
             <!-- A sua câmera para você mesmo, enquanto ela está ligada e o seu quadro não está aberto (renderer/transmitir.js:
                  renderCamVoce). Arrasta e gruda num dos quatro cantos; minimizada vira só o botão "Você" -->
@@ -745,8 +774,8 @@
               <div class="dialog share" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
                 <div class="share-head">
                   <div class="share-title">
-                    <h2 id="shareTitle">Transmitir</h2>
-                    <span class="hint" id="shareSubtitle">Escolha o que os outros vão ver</span>
+                    <h2 id="shareTitle">Transmitir minha tela</h2>
+                    <span class="hint" id="shareSubtitle">Escolha o que seus amigos vão ver na sala</span>
                   </div>
                   <button class="btn icon" id="closeShare" type="button"></button>
                 </div>
@@ -774,22 +803,17 @@
                       <label class="q-card">
                         <input type="radio" name="quality" value="720p60">
                         <span class="q-dot" aria-hidden="true"></span>
-                        <span class="q-text"><strong>Leve <span class="spec">· 720p 60 fps</span></strong><span class="hint">Para jogar e transmitir ao mesmo tempo</span></span>
+                        <span class="q-text"><strong>Leve <span class="spec">· 720p 60 fps</span></strong><span class="hint">Internet fraca ou jogando junto</span></span>
                       </label>
                       <label class="q-card">
                         <input type="radio" name="quality" value="1080p30">
                         <span class="q-dot" aria-hidden="true"></span>
-                        <span class="q-text"><strong>Equilibrada <span class="spec">· 1080p 30 fps</span></strong><span class="hint">Filmes, séries e programas</span></span>
+                        <span class="q-text"><strong>Normal <span class="spec">· 1080p 30 fps</span></strong><span class="hint">Recomendada: filmes e séries</span></span>
                       </label>
                       <label class="q-card">
                         <input type="radio" name="quality" value="1080p60">
                         <span class="q-dot" aria-hidden="true"></span>
-                        <span class="q-text"><strong>Máxima <span class="spec">· 1080p 60 fps</span></strong><span class="hint">Jogos, com a placa de vídeo sobrando</span></span>
-                      </label>
-                      <label class="q-card">
-                        <input type="radio" name="quality" value="2160p30">
-                        <span class="q-dot" aria-hidden="true"></span>
-                        <span class="q-text"><strong>4K <span class="spec">· 2160p 30 fps</span></strong><span class="hint">Uns 20 Mbps por pessoa assistindo</span></span>
+                        <span class="q-text"><strong>Alta <span class="spec">· 1080p 60 fps</span></strong><span class="hint">Jogos e vídeo rápido</span></span>
                       </label>
                     </fieldset>
 
@@ -810,12 +834,6 @@
                       </div>
                     </div>
 
-                    <!-- A câmera no canto da tela transmitida: começa sempre desligada; na barra Ao vivo dá para ligar e desligar -->
-                    <div class="group" id="camGroup">
-                      <label class="group-title" for="camCorner">Sua câmera no canto</label>
-                      <select id="camCorner" class="vd-select" aria-describedby="camNote"></select>
-                      <p id="camNote" class="hint">Quem assiste vê você num quadrinho por cima da tela. Dá para ligar e desligar durante a transmissão.</p>
-                    </div>
 
                     <div class="group advanced">
                       <button type="button" class="adv-toggle" id="advToggle" aria-expanded="false" aria-controls="advPanel">
@@ -824,6 +842,21 @@
                         <span class="hint" id="advSummary"></span>
                       </button>
                       <div id="advPanel" class="adv-panel" hidden>
+                    <!-- 4K (redesenho simples: fora das três principais) -->
+                    <fieldset class="group q-extra">
+                      <legend class="group-title">Mais qualidade</legend>
+                      <label class="q-card">
+                        <input type="radio" name="quality" value="2160p30">
+                        <span class="q-dot" aria-hidden="true"></span>
+                        <span class="q-text"><strong>4K <span class="spec">· 2160p 30 fps</span></strong><span class="hint">Uns 20 Mbps por pessoa assistindo</span></span>
+                      </label>
+                    </fieldset>
+                    <!-- A câmera no canto da tela transmitida: começa sempre desligada; na barra Ao vivo dá para ligar e desligar -->
+                    <div class="group" id="camGroup">
+                      <label class="group-title" for="camCorner">Sua câmera no canto</label>
+                      <select id="camCorner" class="vd-select" aria-describedby="camNote"></select>
+                      <p id="camNote" class="hint">Quem assiste vê você num quadrinho por cima da tela. Dá para ligar e desligar durante a transmissão.</p>
+                    </div>
                     <!-- Mouse: em jogo o Windows deixa o cursor parado no meio da imagem. Só o NVENC direto consegue tirar -->
                     <div class="group" id="cursorGroup">
                       <div class="group-head">
@@ -979,22 +1012,19 @@
       <div class="dialog-head"><h2 id="generalSettingsTitle">Configurações</h2><button id="closeGeneralSettings" class="btn icon" type="button"></button></div>
       <div class="settings-layout">
         <nav class="settings-nav" aria-label="Grupos das configurações">
-          <p class="settings-nav-bloco">Uso diário</p>
-          <button type="button" data-group="voz">Voz e sons<small>Microfone · Avisos sonoros</small></button>
-          <button type="button" data-group="transmissao">Transmissão e atalhos<small>Clipes · Teclas no jogo</small></button>
-          <p class="settings-nav-bloco">Personalizar</p>
+          <!-- Redesenho simples (docs/spec/redesenho-simples.md): o que se usa no dia a dia em cima; o resto em Avançado -->
+          <button type="button" data-group="voz">Áudio<small>Microfone · Fone · Sons</small></button>
+          <button type="button" data-group="transmissao">Vídeo e transmissão<small>Clipes · Prioridade</small></button>
+          <button type="button" data-group="privacidade">Conta e privacidade<small>Quem vê o quê · Backup</small></button>
           <button type="button" data-group="aparencia">Aparência<small>Tema · Janela · Cores</small></button>
-          <p class="settings-nav-bloco">Você e seus dados</p>
-          <button type="button" data-group="privacidade">Privacidade e backup<small>Amigos · Mensagens · Celular</small></button>
-          <button type="button" data-group="rede">Rede e diagnóstico<small>Conexão · Desempenho</small></button>
-          <p class="settings-nav-bloco">Mais</p>
-          <button type="button" data-group="extras">Recursos extras<small>Comando de voz</small></button>
-          <button type="button" data-group="ajuda">Ajuda<small>Passo a passo · Dicas</small></button>
+          <button type="button" data-group="avancado" class="settings-nav-avancado">Avançado<small>Rede · Atalhos · Ajuda</small></button>
         </nav>
         <div class="settings-main">
         <p class="hint" id="settingsSaveStatus" role="status"></p>
+        <!-- Só em Avançado -->
+        <p id="settingsAvancadoAviso" class="settings-aviso" hidden><strong>Você não precisa mexer aqui.</strong> O Nebula já se ajusta sozinho; estas opções são para quem quer ir além.</p>
         <div class="settings-tabs" role="tablist" aria-label="Seções do grupo">
-          <button id="settingsTab-voice" type="button" role="tab" data-group="voz" data-tab="voice" aria-controls="settingsPanel-voice">Voz</button>
+          <button id="settingsTab-voice" type="button" role="tab" data-group="voz" data-tab="voice" aria-controls="settingsPanel-voice">Microfone e vozes</button>
           <button id="settingsTab-skin" type="button" role="tab" data-group="aparencia" data-tab="skin" aria-controls="settingsPanel-skin">Tema</button>
           <button id="settingsTab-appearance" type="button" role="tab" data-group="aparencia" data-tab="appearance" aria-controls="settingsPanel-appearance">Janela e fonte</button>
           <button id="settingsTab-colors" type="button" role="tab" data-group="aparencia" data-tab="colors" aria-controls="settingsPanel-colors">Cores</button>
@@ -1181,7 +1211,7 @@
              qualquer PC, pelo Wi-Fi, com QR code e senha (docs/spec/config-no-celular.md) -->
         <section id="settingsPanel-phone" class="settings-section phone-panel" role="tabpanel" aria-labelledby="settingsTab-phone" hidden>
           <h3>Backup no celular</h3>
-          <p class="hint">Guarde tema, nome, foto, voz, volumes e atalhos num arquivo no seu celular e traga de volta em qualquer PC. O celular precisa estar no mesmo Wi-Fi do PC; nada passa pela internet. A conta Razze não vai junto: entre nela de novo.</p>
+          <p class="hint">Guarde tema, nome, foto, voz, volumes e atalhos num arquivo no seu celular e traga de volta em qualquer PC. O celular precisa estar no mesmo Wi-Fi do PC; nada passa pela internet. A conta não vai junto: entre nela de novo.</p>
           <div class="extra-card">
             <div class="group-head">
               <span class="group-title" id="dmBackupLabel">Levar as mensagens privadas no backup</span>
@@ -1190,7 +1220,7 @@
                 <span class="track" aria-hidden="true"></span>
               </label>
             </div>
-            <p id="dmBackupHint" class="hint">Ligado, o Guardar no celular leva também o texto das conversas da sua conta Razze, cifrado com a mesma senha. Imagens e arquivos não vão. Ao trazer de volta, junta com o histórico do PC, sem apagar nada.</p>
+            <p id="dmBackupHint" class="hint">Ligado, o Guardar no celular leva também o texto das conversas da sua conta, cifrado com a mesma senha. Imagens e arquivos não vão. Ao trazer de volta, junta com o histórico do PC, sem apagar nada.</p>
           </div>
           <div id="phoneActions" class="phone-actions">
             <button id="phoneSave" class="btn primary" type="button">Guardar no celular</button>
@@ -1238,7 +1268,7 @@
             </div>
             <p class="hint" id="networkHint"></p>
             <!-- Outras redes: desligadas, o app usa só a Internet (renderer/conectividade.js: mudarOutrasRedes) -->
-            <div class="net-outras">
+            <div class="net-outras" id="netOutras" hidden>
               <span class="net-outras-texto"><strong id="outrasRedesLabel">Outras redes</strong><span class="hint" id="outrasRedesHint">Radmin, rede local e Razze (WireGuard). Desligadas, o app usa só a Internet.</span></span>
               <label class="switch"><input type="checkbox" id="outrasRedes" role="switch" aria-labelledby="outrasRedesLabel" aria-describedby="outrasRedesHint"><span class="track" aria-hidden="true"></span></label>
             </div>
@@ -1280,7 +1310,7 @@
             <p class="hint" id="connectionMapServer"></p>
             <div class="connection-legend"><span class="online">● Conectado</span><span class="offline">● Sem conexão</span><span class="unknown">● Indisponível</span></div>
             <svg id="connectionGraph" role="img" aria-label="Grafo de conexões do PC, servidor e redes"></svg>
-            <p id="connectionMapEmpty" class="hint">Nenhuma conexão local ou sala ativa foi encontrada.</p>
+            <p id="connectionMapEmpty" class="hint">Você não está numa sala agora.</p>
             <ul id="connectionMapDetails" class="connection-map-details"></ul>
             <!-- Na voz: o atraso da voz de cada pessoa até você (voice.js › medidaDaVoz) -->
             <h4 id="connectionMapVozTitle" hidden>Voz: atraso de cada pessoa até você</h4>
@@ -1378,7 +1408,7 @@
           <h3>Sua sala</h3>
           <div class="extra-card">
             <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="atvSalaLabel">Mostrar aos amigos em que sala estou</span><span class="hint" id="atvSalaHint">Vai só o nome de quem hospeda a sala, o modo (Radmin, Razze ou Internet), quantas pessoas e se você está na voz: nenhum endereço. Salas escondidas e chamadas não aparecem.</span></span>
+              <span class="switch-linha-texto"><span id="atvSalaLabel">Mostrar aos amigos em que sala estou</span><span class="hint" id="atvSalaHint">Vai só o nome de quem hospeda a sala, quantas pessoas e se você está na voz: nenhum endereço. Salas escondidas e chamadas não aparecem.</span></span>
               <label class="switch"><input type="checkbox" id="atvSala" role="switch" aria-labelledby="atvSalaLabel" aria-describedby="atvSalaHint"><span class="track" aria-hidden="true"></span></label>
             </div>
             <div class="switch-linha">
@@ -1394,7 +1424,7 @@
             </div>
           </div>
           <h3>Mensagens privadas</h3>
-          <p class="hint">Vale só para este PC. O servidor Razze guarda o texto por 30 dias de qualquer jeito, para chegar a quem está offline; imagens e arquivos nunca passam por ele.</p>
+          <p class="hint">Vale só para este PC. O servidor guarda o texto por 30 dias de qualquer jeito, para chegar a quem está offline; imagens e arquivos nunca passam por ele.</p>
           <div class="settings-row"><span class="settings-label" id="dmRetencaoLabel">Histórico neste PC</span>
             <div class="seg" role="radiogroup" aria-labelledby="dmRetencaoLabel" aria-describedby="dmRetencaoHint">
               <label><input type="radio" name="dmRetencao" value="sempre"><span>Guardar para sempre</span></label>
@@ -1494,38 +1524,22 @@
   <!-- Primeira entrada: 3 telas, uma por vez (renderer/primeira-entrada.js) -->
   <div id="onboarding" class="ob-modal" hidden>
     <div id="obDialog" class="ob-dialog" role="dialog" aria-modal="true" aria-labelledby="obTitle1">
-      <div id="obDots" class="ob-dots" aria-hidden="true"><i></i><i></i><i></i></div>
-      <section data-ob="1">
-        <h2 id="obTitle1">Como você quer usar?</h2>
-        <button class="ob-card" id="obModeFriends" type="button">
-          <strong>Com amigos</strong>
-          <span>Conta, lista de amigos, ligar com um clique e as salas deles aparecendo sozinhas.</span>
-        </button>
-        <button class="ob-card" id="obModeQuick" type="button">
-          <strong>Sala rápida</strong>
-          <span>Só um nome, sem conta. Você abre a sala e passa o endereço.</span>
-        </button>
-      </section>
-      <section data-ob="2" hidden>
-        <h2>Quem é você?</h2>
-        <label class="field">
-          <span>Seu nome</span>
-          <input id="obName" maxlength="32" placeholder="Como os amigos te chamam" autocomplete="off" spellcheck="false">
+      <!-- Entrada simples (docs/spec/redesenho-simples.md): só o nome e Começar. A conta é opcional: "Entrar com Google"
+           ou "Já tenho conta" levam à tela da conta; dá para entrar depois pelo Início -->
+      <div id="obDots" class="ob-dots" aria-hidden="true" hidden><i></i><i></i></div>
+      <section data-ob="1" class="ob-boasvindas">
+        <svg class="app-logo ob-logo" viewBox="0 0 100 100" aria-hidden="true"><path class="logo-c2" d="M19.5 73C20.18 78.7 22.8 81.33 28.5 82C22.8 82.68 20.18 85.3 19.5 91C18.83 85.3 16.2 82.68 10.5 82C16.2 81.33 18.83 78.7 19.5 73Z"/><path class="logo-c1" d="M35.5 3C36.33 9.96 39.54 13.18 46.5 14C39.54 14.83 36.33 18.04 35.5 25C34.67 18.04 31.46 14.83 24.5 14C31.46 13.18 34.67 9.96 35.5 3Z"/><path class="logo-c3" d="M71.5 67C72.63 76.5 77.01 80.88 86.5 82C77.01 83.13 72.63 87.51 71.5 97C70.38 87.51 66 83.13 56.5 82C66 80.88 70.38 76.5 71.5 67Z"/><g class="logo-dots"><circle class="logo-c2" cx="21.42" cy="70.12" r="1.04"/><circle class="logo-c2" cx="22.41" cy="64.72" r="0.92"/><circle class="logo-c2" cx="23.47" cy="59.34" r="0.81"/><circle class="logo-c12" cx="24.61" cy="53.98" r="0.69"/><circle class="logo-c12" cx="25.81" cy="48.63" r="0.57"/><circle class="logo-c12" cx="27.09" cy="43.3" r="0.65"/><circle class="logo-c1" cx="28.44" cy="37.99" r="0.76"/><circle class="logo-c1" cx="29.86" cy="32.69" r="0.88"/><circle class="logo-c1" cx="31.36" cy="27.41" r="1"/><circle class="logo-c1" cx="41.26" cy="26.79" r="1.03"/><circle class="logo-c1" cx="42.86" cy="30.18" r="0.95"/><circle class="logo-c1" cx="44.49" cy="33.56" r="0.88"/><circle class="logo-c1" cx="46.14" cy="36.92" r="0.81"/><circle class="logo-c1" cx="47.81" cy="40.27" r="0.74"/><circle class="logo-c13" cx="49.52" cy="43.61" r="0.66"/><circle class="logo-c13" cx="51.24" cy="46.93" r="0.59"/><circle class="logo-c13" cx="52.99" cy="50.24" r="0.58"/><circle class="logo-c13" cx="54.77" cy="53.54" r="0.66"/><circle class="logo-c3" cx="56.57" cy="56.82" r="0.73"/><circle class="logo-c3" cx="58.4" cy="60.09" r="0.8"/><circle class="logo-c3" cx="60.25" cy="63.35" r="0.88"/><circle class="logo-c3" cx="62.13" cy="66.59" r="0.95"/><circle class="logo-c3" cx="74.9" cy="64.29" r="1.25"/><circle class="logo-c3" cx="76.28" cy="58.03" r="1.14"/><circle class="logo-c3" cx="77.75" cy="51.79" r="1.02"/><circle class="logo-c3" cx="79.32" cy="45.57" r="0.91"/><circle class="logo-c3" cx="80.98" cy="39.38" r="0.8"/><circle class="logo-c3" cx="82.73" cy="33.21" r="0.69"/><circle class="logo-c3" cx="84.57" cy="27.07" r="0.57"/><circle class="logo-c3" cx="86.5" cy="20.94" r="0.46"/><circle class="logo-c3" cx="88.52" cy="14.85" r="0.35"/></g><g class="logo-dots-p"><circle class="logo-c2" cx="21.42" cy="70.12" r="2.71"/><circle class="logo-c12" cx="24.22" cy="55.76" r="1.89"/><circle class="logo-c12" cx="27.53" cy="41.53" r="1.78"/><circle class="logo-c1" cx="31.36" cy="27.41" r="2.6"/><circle class="logo-c1" cx="41.26" cy="26.79" r="2.67"/><circle class="logo-c1" cx="45.14" cy="34.9" r="2.21"/><circle class="logo-c13" cx="49.17" cy="42.94" r="1.76"/><circle class="logo-c13" cx="53.35" cy="50.9" r="1.56"/><circle class="logo-c3" cx="57.66" cy="58.79" r="2.01"/><circle class="logo-c3" cx="62.13" cy="66.59" r="2.47"/><circle class="logo-c3" cx="74.9" cy="64.29" r="3"/><circle class="logo-c3" cx="78.79" cy="47.64" r="2.28"/><circle class="logo-c3" cx="83.33" cy="31.16" r="1.56"/><circle class="logo-c3" cx="88.52" cy="14.85" r="0.84"/></g></svg>
+        <h2 id="obTitle1">Bem-vindo ao Nebula</h2>
+        <p class="ob-sub">Sua tela e sua voz, direto no PC dos amigos. Como eles te chamam?</p>
+        <label class="field ob-nome">
+          <input id="obName" aria-label="Seu nome" maxlength="32" placeholder="Seu nome" autocomplete="off" spellcheck="false">
         </label>
-        <p id="obNameHint" class="hint"></p>
-        <div class="ob-row">
-          <button class="btn" id="obPhoto" type="button">Escolher foto (opcional)</button>
-          <span id="obPhotoNote" class="hint"></span>
-          <input id="obPhotoFile" type="file" accept="image/*" hidden>
-        </div>
-        <div class="ob-atv">
-          <label class="check-line"><input type="checkbox" id="obAtvJogo" checked><span>Mostrar no meu perfil o jogo que estou jogando</span></label>
-          <label class="check-line"><input type="checkbox" id="obAtvMusica" checked><span>Mostrar no meu perfil a música que estou ouvindo</span></label>
-          <p class="hint">Dá para mudar depois em Configurações › Privacidade.</p>
-        </div>
-        <div class="actions">
-          <button class="btn ghost" id="obBack2" type="button">Voltar</button>
-          <button class="btn primary" id="obNext2" type="button">Continuar</button>
+        <p id="obNameHint" class="hint" role="status"></p>
+        <button class="btn primary ob-comecar" id="obStart" type="button">Começar</button>
+        <div class="ob-ou"><span>ou entre com a sua conta para ver os amigos</span></div>
+        <div class="ob-contas">
+          <button class="btn ob-google" id="obStartGoogle" type="button" hidden>Entrar com Google</button>
+          <button class="btn" id="obStartConta" type="button">Já tenho conta</button>
         </div>
       </section>
       <section data-ob="3" hidden>
@@ -1597,7 +1611,7 @@
         <div><h2 id="feedbackTitle">Fale com a gente</h2><p class="hint">Leva menos de 2 minutos. A gente lê tudo.</p></div>
         <button id="feedbackClose" class="btn icon" type="button"></button>
       </div>
-      <p id="feedbackLogin" class="fb-login" hidden>Entre na sua conta Razze (Perfil › Conta) para mandar feedback.</p>
+      <p id="feedbackLogin" class="fb-login" hidden>Entre na sua conta (Perfil › Conta) para mandar feedback.</p>
       <div id="feedbackTabs" class="seg fb-tabs" role="tablist" aria-label="Tipo de feedback">
         <button type="button" role="tab" data-tipo="bug" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8V6a4 4 0 0 1 8 0v2M6 10h12v4a6 6 0 0 1-12 0zM12 12v8M3 13h3M18 13h3M4 7l3 3M20 7l-3 3M4 20l3-3M20 20l-3-3"/></svg>Reportar bug</button>
         <button type="button" role="tab" data-tipo="ideia" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>Sugestão</button>

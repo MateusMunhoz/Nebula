@@ -145,7 +145,7 @@ async function enviarFeedback(ev) {
   ev.preventDefault();
   if (fb.enviando) return;
   fbLimparErro();
-  if (!fbLogado()) { fbErro('Entre na sua conta Razze para mandar feedback.'); return; }
+  if (!fbLogado()) { fbErro('Entre na sua conta para mandar feedback.'); return; }
   const pane = fbPane();
   const dados = { tipo: fb.tipo };
   for (const campo of ['area', 'titulo', 'passos', 'detalhes', 'frequencia', 'impacto', 'uso', 'gosta', 'incomoda', 'usa', 'nota']) {

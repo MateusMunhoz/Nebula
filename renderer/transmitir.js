@@ -7,10 +7,10 @@ function openShareDialog(switching = false) {
   state.shareSwitching = switching && state.sharing;
   $('shareDialog').hidden = false;
   $('shareDialog').classList.toggle('switching', state.shareSwitching);
-  $('shareTitle').textContent = state.shareSwitching ? 'Trocar o que transmitir' : 'Transmitir';
+  $('shareTitle').textContent = state.shareSwitching ? 'Trocar o que transmitir' : 'Transmitir minha tela';
   $('shareSubtitle').textContent = state.shareSwitching
     ? 'A transmissão continua: quem assiste passa a ver o que você escolher'
-    : 'Escolha o que os outros vão ver';
+    : 'Escolha o que seus amigos vão ver na sala';
   if (state.shareSwitching) state.selectedSource = state.sharingSource;
   loadSources();
   syncAudioMode();
@@ -101,7 +101,7 @@ function renderShareSummary() {
   $('shareSummaryMore').textContent = more ? `${soundText()} · ${encodeText()}` : ''; // o som primeiro: se cortar, corta a codificação
   $('shareSummary').title = [$('shareSummaryText').textContent, $('shareSummaryMore').textContent].filter(Boolean).join(' · '); // texto inteiro, se não couber
   $('startBtn').disabled = !src || same;
-  if (!$('startBtn').dataset.busy) $('startBtn').textContent = state.shareSwitching ? 'Trocar para esta' : 'Iniciar transmissão';
+  if (!$('startBtn').dataset.busy) $('startBtn').textContent = state.shareSwitching ? 'Trocar para esta' : 'Começar a transmitir';
   const open = $('advToggle').getAttribute('aria-expanded') === 'true';
   $('advSummary').textContent = open ? '' : encodeText();
 }
@@ -638,11 +638,11 @@ async function startSharing(soCamera = false) {
     stopOnceEncoder();
     stopAppAudio();
     state.systemLoopback = false;
-    setBusy(btn, false, 'Iniciar transmissão');
+    setBusy(btn, false, 'Começar a transmitir');
     return toast(`Não foi possível capturar a ${camSrc ? 'câmera' : 'tela'}: ${err.message}`, 'error');
   }
   // Saiu da sala enquanto a captura abria: nada fica ligado (a câmera, principalmente)
-  if (!state.ws) { stopTracks(); stopOnceEncoder(); stopAppAudio(); audioTrack?.stop(); state.systemLoopback = false; return setBusy(btn, false, 'Iniciar transmissão'); }
+  if (!state.ws) { stopTracks(); stopOnceEncoder(); stopAppAudio(); audioTrack?.stop(); state.systemLoopback = false; return setBusy(btn, false, 'Começar a transmitir'); }
   if (audioTrack) state.stream.addTrack(audioTrack);
   state.systemLoopback = loopback;
 
@@ -654,7 +654,7 @@ async function startSharing(soCamera = false) {
     }
   }
   // Saiu da sala enquanto o codificador iniciava: o stopSharing do leaveRoom rodou antes de haver transmissão
-  if (!state.ws) { stopTracks(); stopOnceEncoder(); return setBusy(btn, false, 'Iniciar transmissão'); }
+  if (!state.ws) { stopTracks(); stopOnceEncoder(); return setBusy(btn, false, 'Começar a transmitir'); }
 
   state.sharing = true;
   void appSounds.play('shareStart'); // começou a transmitir
@@ -668,7 +668,7 @@ async function startSharing(soCamera = false) {
   renderShareBox();
   renderMembers();
   syncCaptureExclude(); // o Mapa de conexões já estava aberto
-  setBusy(btn, false, 'Iniciar transmissão');
+  setBusy(btn, false, 'Começar a transmitir');
   if (corner !== null) void setCam(true, corner);
   if (camSrc && !state.focus) void watchSelf(); // quem liga a câmera já se vê (fecha no X do quadro); com uma tela em destaque, não toma o lugar dela
 }

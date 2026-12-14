@@ -5,6 +5,26 @@
 // ---------- Novidades ----------
 // O cartão do Início com as mensagens dos commits de cada versão (lista NOVIDADES, de renderer/novidades.js,
 // que o publicar.js gera). "Chat: a; b" vira a etiqueta "Chat" com uma linha para "a" e outra para "b".
+// As mensagens vêm dos commits, escritas para a equipe: o que é só da equipe (docs, testes, CI, servidores) sai da
+// lista, e "feat(sala): x" vira a etiqueta "Sala" com "x"
+const NEWS_SO_EQUIPE = /^(?:(?:docs?|testes?|test|ci|chore|build|refactor|style|servidor[^:]*|teste\b[^:]*)(?:\([^)]*\))?!?:|migra\b)/i;
+const NEWS_TERMOS_EQUIPE = /\b(?:RazzeAPI|Razze|Radmin|Caddy|DuckDNS|VPS|VM|Hostinger|coturn|runner|spec)\b/i;
+const NEWS_ESCOPO = { ui: 'Interface', config: 'Configurações', camera: 'Câmera', transmitir: 'Transmissão', voz: 'Voz', sala: 'Sala',
+  chat: 'Chat', mac: 'Mac', linux: 'Linux', ios: 'iPhone', musica: 'Música', mensagens: 'Mensagens', conta: 'Conta' };
+function newsDoUsuario(msg) {
+  const texto = String(msg || '');
+  if (NEWS_SO_EQUIPE.test(texto) || NEWS_TERMOS_EQUIPE.test(texto)) return '';
+  const cc = /^(feat|fix|perf)(?:\(([^)]{1,20})\))?!?:\s+(.+)$/i.exec(texto);
+  if (!cc) return texto;
+  const escopo = (cc[2] || '').toLowerCase();
+  const tag = NEWS_ESCOPO[escopo] || (escopo ? escopo[0].toUpperCase() + escopo.slice(1) : cc[1].toLowerCase() === 'fix' ? 'Correção' : 'Novo');
+  return `${tag}: ${cc[3]}`;
+}
+function listaNovidades() {
+  return (typeof NOVIDADES === 'undefined' ? [] : NOVIDADES)
+    .map((n) => ({ ...n, items: (n.items || []).map(newsDoUsuario).filter(Boolean) }))
+    .filter((n) => n.items.length);
+}
 function newsParts(msg) {
   const m = /^([^:;]{2,24}):\s+(.+)$/.exec(msg);
   const lines = (m ? m[2] : msg).split(/;\s+/).filter(Boolean).map((t) => t[0].toUpperCase() + t.slice(1));
@@ -41,7 +61,7 @@ function newsItems(n) {
 // A versão atual aberta em cima; as anteriores numa linha do tempo, cada uma abre ao clicar
 function renderNews() {
   const mine = update.myVersion;
-  const list = (typeof NOVIDADES === 'undefined' ? [] : NOVIDADES).filter((n) => !newerVersion(n.version, mine));
+  const list = listaNovidades().filter((n) => !newerVersion(n.version, mine));
   const current = list[0]?.version === mine ? list[0] : null;
   $('homeNewsTitle').textContent = current ? 'Novidades desta versão' : 'Novidades';
   $('homeNewsSub').textContent = current ? [`Versão ${mine}`, newsDate(current.date)].filter(Boolean).join(' · ') : `Você está na versão ${mine}`;
@@ -90,7 +110,7 @@ function setNewsOpen(open) {
 // primeiro item; fica até fechar ou abrir a lista inteira, e não volta até a próxima versão
 function showNewsIfNew() {
   const v = update.myVersion;
-  const n = typeof NOVIDADES === 'undefined' ? null : NOVIDADES.find((x) => x.version === v);
+  const n = listaNovidades().find((x) => x.version === v) || null;
   if (!n || !n.items.length || load('novidadesVistas') === v) return;
   const { tag, lines } = newsParts(n.items[0]);
   $('homeNovoTitulo').textContent = `Novo na ${v}`;

@@ -9,7 +9,8 @@
 const PERFIL_FIXO_MIN = 1160;
 const perfilFixo = (() => {
   let s; try { s = JSON.parse(load('perfilFixo.v1', '{}')); } catch {}
-  return { aberto: s?.aberto !== false, escolhido: null }; // escolhido: quem você clicou (vale enquanto a pessoa está na sala)
+  // Começa recolhida (docs/spec/redesenho-simples.md): abre quando a pessoa pede o perfil completo de alguém
+  return { aberto: s?.aberto === true, escolhido: null }; // escolhido: quem você clicou (vale enquanto a pessoa está na sala)
 })();
 let perfilFixoKey = '', perfilFixoListaKey = '', perfilFixoHistVisto = '';
 

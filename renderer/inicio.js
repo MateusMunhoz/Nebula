@@ -233,7 +233,7 @@ function setRedeTopo(ok, nome, detalhe, explica) {
   $('radminDetail').textContent = detalhe;
   $('homeRede').title = explica;
   $('homeRede').dataset.explica = explica;
-  $('homeRede').setAttribute('aria-label', `Rede: ${nome}, ${detalhe}. Trocar de rede`);
+  $('homeRede').setAttribute('aria-label', `Rede: ${nome}, ${detalhe}. ${OUTRAS_REDES_NA_TELA ? 'Trocar de rede' : 'Ver a conexão'}`);
   if (!$('homeRedeMenu').hidden) renderRedeMenu();
 }
 
@@ -281,10 +281,13 @@ function quandoFoi(t) {
 // Só fora de sala (numa sala, ela é a faixa de cima). Se a última sala está aberta na lista, vira só informação
 function renderLastRoom() {
   const last = load('roomAddr');
-  $('lastRoom').hidden = !last || !!state.myId;
   let info = null;
   try { info = JSON.parse(load('ultimaSala', 'null')); } catch {}
   if (!info || info.endereco !== last || typeof info.host !== 'string' || !info.host) info = null;
+  // Sala da Radmin ou da Razze (endereço IP:porta): com só a Internet na tela, não dá para voltar a ela
+  const redeQueSaiu = !OUTRAS_REDES_NA_TELA && !!last && (info?.modo ? info.modo !== 'internet' : /:\d+$/.test(last));
+  $('lastRoom').hidden = !last || !!state.myId || redeQueSaiu;
+  if (!$('lastRoom').hidden) $('homeSessoes').hidden = false; // a seção pode ter sumido sem conta (sessoes.js)
   // Na lista pelo mesmo endereço, ou (a lista mostra o IP da rede, e o guardado pode ser outro, como 127.0.0.1) pelo
   // mesmo host na mesma porta
   const porta = Number(String(last).split(':')[1]);
@@ -306,7 +309,9 @@ function renderHome() {
 
 function setJoinOpen(open) {
   $('joinPanel').hidden = !open;
-  $('goJoin').hidden = open;
+  // Redesenho simples: o botão fica à vista (abre e fecha o painel), e o endereço velho da Radmin (IP:porta) não vem
+  // preenchido quando só a Internet está na tela
+  if (open && !OUTRAS_REDES_NA_TELA && /:\d+$/.test($('roomAddr').value.trim())) $('roomAddr').value = '';
   $('goJoin').setAttribute('aria-expanded', String(open));
   $('homeCard').classList.toggle('joining', open);
   (open ? $('roomAddr') : $('goJoin')).focus();
@@ -336,7 +341,10 @@ $('hvDepois').onclick = () => {
   renderUpdateBanner();
   $('homeVersaoEstado').focus();
 };
-$('homeRede').onclick = () => setRedeMenuOpen($('homeRedeMenu').hidden);
+// Só a Internet: não há rede para escolher, então o botão é o estado da conexão e abre Configurações › Rede
+$('homeRede').classList.toggle('sem-menu', !OUTRAS_REDES_NA_TELA);
+if (!OUTRAS_REDES_NA_TELA) for (const a of ['aria-haspopup', 'aria-expanded', 'aria-controls']) $('homeRede').removeAttribute(a);
+$('homeRede').onclick = () => (OUTRAS_REDES_NA_TELA ? setRedeMenuOpen($('homeRedeMenu').hidden) : openGeneralSettings('network'));
 $('homeRedeAvancado').onclick = () => { setRedeMenuOpen(false); openGeneralSettings('network'); };
 // Fecham com Esc (o foco volta ao botão), clique fora; no menu da rede, as setas andam entre as redes
 for (const [pop, btn, fechar] of [['homeRedeMenu', 'homeRede', setRedeMenuOpen], ['homeVersaoPainel', 'homeVersaoNova', setVersaoPainelOpen]]) {
@@ -381,7 +389,8 @@ $('entradaCarregando').addEventListener('keydown', (e) => {
 });
 setupPrimeiraEntrada(); // primeira entrada e amigos no Início (renderer/primeira-entrada.js)
 setupTour(); // passo a passo guiado (renderer/tour.js)
-$('goJoin').onclick = () => foraDaSala('entrar em outra sala', () => setJoinOpen(true));
+// Aberto (e fora de sala), o botão fecha o painel; numa sala, pergunta antes de sair dela
+$('goJoin').onclick = () => (!$('joinPanel').hidden && !state.myId ? setJoinOpen(false) : foraDaSala('entrar em outra sala', () => setJoinOpen(true)));
 $('cancelJoin').onclick = () => setJoinOpen(false);
 $('rejoinBtn').onclick = () => {
   $('roomAddr').value = load('roomAddr');

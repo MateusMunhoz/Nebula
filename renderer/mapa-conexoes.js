@@ -59,11 +59,11 @@ function graphElement(tag, attributes, text) {
 function renderConnectionGraph(server, networks) {
   const svg = $('connectionGraph');
   svg.replaceChildren();
-  const items = [{ name: 'Servidor Razze', ...server }, ...networks];
+  const items = [{ name: 'Servidor da conta', ...server }, ...networks];
   const top = 32, step = 64, first = 104;
   const height = first + (items.length - 1) * step + 34;
   svg.setAttribute('viewBox', `0 0 280 ${height}`);
-  svg.append(graphElement('title', {}, 'Conexões deste PC com o servidor Razze e os túneis de rede'));
+  svg.append(graphElement('title', {}, 'Conexões deste PC com o servidor da conta e as salas'));
   const cut = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
   const node = (x, y, title, detail, status, width) => {
     const group = graphElement('g', { class: 'connection-node ' + status });
@@ -126,7 +126,7 @@ async function refreshConnectionMap() {
       try { await window.api.razzeHealth(); server = { status: 'online', detail: 'Conectado' }; }
       catch { server = { status: 'offline', detail: 'Sem conexão' }; }
     }
-    $('connectionMapServer').textContent = account?.baseUrl || 'Servidor Razze ainda não configurado.';
+    $('connectionMapServer').textContent = account?.baseUrl || 'Servidor da conta ainda não configurado.';
     if (account?.authenticated && server.status === 'online') {
       try {
         const result = await window.api.razzeListNetworks();
@@ -137,13 +137,15 @@ async function refreshConnectionMap() {
       ...(selectedResult.status === 'fulfilled' && selectedResult.value ? selectedResult.value : { error: 'Verificação indisponível' }),
       networkPrefix: prefs.activeNetworkId.slice(0, 12),
     } : null;
+    // Só a Internet na tela (OUTRAS_REDES_NA_TELA): os túneis Razze e as placas de rede (Radmin, rede local) não aparecem
+    const outras = OUTRAS_REDES_NA_TELA;
     const networks = connectionMapLocalNodes(
-      tunnelsResult.status === 'fulfilled' ? tunnelsResult.value : [],
-      interfacesResult.status === 'fulfilled' ? interfacesResult.value : [], selectedStatus,
+      outras && tunnelsResult.status === 'fulfilled' ? tunnelsResult.value : [],
+      outras && interfacesResult.status === 'fulfilled' ? interfacesResult.value : [], outras ? selectedStatus : null,
     );
     if (connectionMapVisible()) {
       renderConnectionGraph(server, networks);
-      $('connectionMapStatus').textContent = tunnelsResult.status === 'rejected'
+      $('connectionMapStatus').textContent = OUTRAS_REDES_NA_TELA && tunnelsResult.status === 'rejected'
         ? 'Não foi possível verificar os túneis locais. Tente atualizar.'
         : 'Atualizado agora · atualização automática a cada 5 segundos.';
     }

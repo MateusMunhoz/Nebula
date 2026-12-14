@@ -25,6 +25,7 @@ function novaSenhaSala() {
 // Por que um modo não dá para usar agora ('' se dá)
 async function motivoModoIndisponivel(modo) {
   if (modo === 'internet') return internetServerUrl() ? '' : 'falta o endereço do servidor (Configurações › Rede)';
+  if (!OUTRAS_REDES_NA_TELA) return 'o app agora usa só a Internet; peça para a pessoa criar a sala pela Internet';
   if (!outrasRedesLigadas()) return 'ligue as outras redes em Configurações › Rede';
   if (modo !== 'razze') return '';
   try {
@@ -89,19 +90,23 @@ function dialogoChamada({ titulo, corpo, ok, ler, aoAbrir }) {
 // ---------- Ligar ----------
 // A única escolha: o modo da rede (vem marcado o que você usa agora; o que não está pronto fica desativado)
 async function escolherModoChamada(nome, online) {
-  const modos = ['internet', 'radmin', 'razze'];
+  const modos = OUTRAS_REDES_NA_TELA ? ['internet', 'radmin', 'razze'] : ['internet'];
+  const comEscolha = modos.length > 1; // só a Internet: a janela só confirma, sem a pergunta do modo
   const motivos = await Promise.all(modos.map(motivoModoIndisponivel));
   const atual = selectedNetworkProvider();
   const marcado = !motivos[modos.indexOf(atual)] ? atual : modos.find((_, i) => !motivos[i]);
   const p = document.createElement('p');
   p.className = 'app-confirm-text';
   p.textContent = online
-    ? `O app cria uma sala só para vocês, com senha, te põe na voz e manda a chamada para ${nome} pelas mensagens. Por qual modo de rede?`
-    : `${nome} está offline: a chamada fica nas mensagens e chega quando ${nome} abrir o app. Por qual modo de rede?`;
+    ? `O app cria uma sala só para vocês, com senha, te põe na voz e manda a chamada para ${nome} pelas mensagens.`
+    : `${nome} está offline: a chamada fica nas mensagens e chega quando ${nome} abrir o app.`;
+  if (comEscolha) p.textContent += ' Por qual modo de rede?';
+  else if (motivos[0]) p.textContent += ` Agora não dá: ${motivos[0]}.`;
   const grupo = document.createElement('div');
   grupo.className = 'chamada-modos';
   grupo.setAttribute('role', 'radiogroup');
   grupo.setAttribute('aria-label', 'Modo de rede');
+  grupo.hidden = !comEscolha;
   modos.forEach((modo, i) => {
     const label = document.createElement('label');
     label.className = 'chamada-modo';
@@ -126,7 +131,7 @@ async function escolherModoChamada(nome, online) {
     titulo: `Ligar para ${nome}`, corpo: [p, grupo], ok: 'Ligar',
     ler() {
       const modo = grupo.querySelector('input:checked')?.value;
-      if (!modo) throw new Error('Nenhum modo está pronto. Configure um em Configurações › Rede.');
+      if (!modo) throw new Error(comEscolha ? 'Nenhum modo está pronto. Configure um em Configurações › Rede.' : 'Falta o endereço do servidor (Configurações › Rede).');
       mixer.ensure(); // o clique libera o áudio da voz (a sala leva um tempo para abrir)
       return modo;
     },
@@ -229,6 +234,7 @@ async function atenderChamada(cv, quem) {
     show('room');
     return toast('Você já está nessa chamada.');
   }
+  if (!OUTRAS_REDES_NA_TELA && cv.modo !== 'internet') return toast(`${quem} ligou por um modo de rede que o app não usa mais. Peça para ligar de novo (com o app atualizado, vai pela Internet).`, 'error');
   if (cv.modo !== selectedNetworkProvider()
     && !(await appConfirm(`A chamada de ${quem} é pelo modo ${MODO_NOME[cv.modo]}. Mudar para ele e atender?`, { title: 'Atender', ok: 'Mudar e atender' }))) return;
   const motivo = cv.modo !== 'internet' ? await motivoModoIndisponivel(cv.modo) : '';

@@ -536,7 +536,7 @@ function renderDiretoJanela(c) {
   }
   // O aviso embaixo só quando muda algo para quem usa: arquivos que não vão agora
   el.modo.textContent = modo === 'direto' || modo === 'conectando' ? ''
-    : direto.unsupported ? 'O servidor Razze ainda não tem a conexão direta: arquivos não vão.'
+    : direto.unsupported ? 'O servidor ainda não tem a conexão direta: arquivos não vão.'
     : friendOnline(c.id) ? 'A conexão direta não deu: arquivos não vão por enquanto.'
     : 'Arquivos só vão com vocês dois online.';
   if (el.modo.textContent) el.modo.insertAdjacentHTML('afterbegin', ICON.attach);

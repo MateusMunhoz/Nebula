@@ -135,7 +135,8 @@ function textoSalaDoAmigo(f) {
   if (!s || !f.online) return '';
   const minha = salaAtualResumo(true);
   if (minha && minha.modo === s.modo && minha.host === s.host && minha.pessoas === s.pessoas) return s.voz ? 'Na sua sala · na voz' : 'Na sua sala';
-  return `Na sala de ${s.host} · ${SALA_MODO[s.modo] || s.modo} · ${s.voz ? 'na voz' : s.pessoas === 1 ? '1 pessoa' : `${s.pessoas} pessoas`}`;
+  const modo = OUTRAS_REDES_NA_TELA ? `${SALA_MODO[s.modo] || s.modo} · ` : ''; // só a Internet: o modo não diz nada
+  return `Na sala de ${s.host} · ${modo}${s.voz ? 'na voz' : s.pessoas === 1 ? '1 pessoa' : `${s.pessoas} pessoas`}`;
 }
 
 // Da presença (conectividade.js): as salas dos amigos no formato da lista de sessões
@@ -290,6 +291,7 @@ const mesmaSala = (cv) => (cv.modo === 'internet' ? state.cloud?.code === cv.cod
 // Entrar pelo cartão do convite: só com o clique, no modo da sala (nunca troca o modo sozinho)
 async function aceitarConvite(cv, quem) {
   if (state.myId && mesmaSala(cv)) return toast('Você já está nessa sala.');
+  if (!OUTRAS_REDES_NA_TELA && cv.modo !== 'internet') return toast(`Esse convite é de um modo de rede que o app não usa mais. Peça para ${quem} criar a sala pela Internet.`, 'error');
   if (cv.modo !== selectedNetworkProvider()) return toast(`Esse convite é pelo modo ${MODO_NOME[cv.modo]}. Mude em Configurações › Rede e clique em Entrar de novo.`, 'error');
   if (cv.modo === 'razze' && cv.rede && cv.rede !== networkPreferences().activeNetworkId) {
     return toast(`Ligue a mesma rede Razze de ${quem} (Configurações › Rede) e clique em Entrar de novo.`, 'error');

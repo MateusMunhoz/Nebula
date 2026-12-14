@@ -276,6 +276,7 @@ h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px;
 .home-rede-detalhe:not(:empty)::before { content: "· "; }
 .home-rede-seta, .home-versao-nova svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .home-rede[aria-expanded="true"] .home-rede-seta { transform: rotate(180deg); }
+.home-rede.sem-menu .home-rede-seta { display: none; }
 .home-versao-nova { border: 1px solid var(--warn); background: var(--warn-soft); color: var(--warn); font-weight: 700; }
 .home-rede, .home-versao-nova { white-space: nowrap; flex: none; }
 .home-rede { flex: 0 1 auto; }
@@ -4019,3 +4020,267 @@ button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { opacity: 1; }
 #dmTela .dm-window { position: static; flex: 1; min-height: 0; width: auto; height: auto; padding: 8px 20px 16px; border: 0; border-radius: 0; box-shadow: none; }
 /* Com a tela aberta, a lista dela já mostra as conversas: o trilho da janelinha some */
 body.dm-tela-aberta #dmTrilho { display: none; }
+
+/* ==========================================================================================================
+   Redesenho simples (docs/spec/redesenho-simples.md): o mesmo visual (cores, logo, céu e temas), com botões
+   grandes e com nome, menos coisas por tela e menus no lugar da barrinha de ícones.
+   ========================================================================================================== */
+
+/* Menus de botões (ligarMenu em renderer/util.js): a sua conta no Início e o "Mais" da sala */
+.home-conta-menu, .menu-pop { width: 260px; padding: 6px; gap: 2px; }
+.menu-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; display: flex; flex-direction: column; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow-3); }
+.menu-pop[hidden] { display: none; }
+.menu-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--panel-3); outline: none; }
+.menu-item > svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+.menu-item-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.menu-item-texto small { font-size: 12px; color: var(--muted); }
+.menu-item-marca { flex: none; font-size: 12px; color: var(--muted); }
+.menu-item[aria-checked="true"] .menu-item-marca { color: var(--ok); }
+.menu-item.perigo, .menu-item.perigo > svg { color: var(--warn); }
+.menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
+
+/* Início sem a barrinha da direita: o menu da conta faz o papel dela (na sala, ela volta) */
+body:not(.workspace-in-room) { --rail-w: 0px; }
+body:not(.workspace-in-room) #workspaceNav { display: none; }
+
+/* Topo: a marca com o ponto da conexão à esquerda; a versão nova e a sua conta à direita */
+.home-screen .home-top { height: 56px; }
+.home-screen .home-marca { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.home-screen .home-top .home-apoio { display: none; } /* Apoiar fica no menu da conta */
+/* A conexão: o ponto e uma palavra ("Conectado" ou "Sem conexão"); o detalhe fica na dica e em Configurações › Rede */
+.home-screen .home-rede { height: 32px; padding: 0 12px; gap: 8px; border-color: var(--line); background: var(--panel); font-size: 13px; font-weight: 600; }
+.home-screen .home-rede strong, .home-screen .home-rede .home-rede-detalhe { display: none; }
+.home-screen .home-rede .home-rede-rotulo { font-size: 0; color: var(--text-2); }
+.home-screen .home-rede .dot.ok + .home-rede-rotulo::after { content: "Conectado"; font-size: 13px; }
+.home-screen .home-rede .dot.warn + .home-rede-rotulo::after { content: "Sem conexão"; font-size: 13px; color: var(--warn); }
+.home-screen .home-rede .dot:not(.ok):not(.warn) + .home-rede-rotulo::after { content: "Conectando…"; font-size: 13px; }
+.home-screen .home-rede:hover { border-color: var(--line-strong); background: var(--panel-2); }
+.home-conta { height: 44px; display: inline-flex; align-items: center; gap: 10px; padding: 0 14px 0 5px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.home-conta:hover, .home-conta[aria-expanded="true"] { border-color: var(--line-strong); background: var(--panel-2); }
+.home-conta .home-avatar { width: 34px; height: 34px; font-size: 14px; }
+.home-conta-nome { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-conta-seta { flex: none; width: 15px; height: 15px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.home-conta[aria-expanded="true"] .home-conta-seta { transform: rotate(180deg); }
+
+/* Meio: uma coluna só, centralizada */
+.home-screen .home-main { width: min(880px, 100%); }
+.home-screen .home-card { gap: 28px; }
+.home-screen .home-hello { flex-direction: column; align-items: center; gap: 8px; padding: 0; border: 0; background: none; box-shadow: none; text-align: center; }
+.home-screen .home-title-row { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.home-screen .home-title { font-size: clamp(28px, 4vw, 40px); font-weight: 700; letter-spacing: -.02em; line-height: 1.15; text-wrap: balance; }
+.home-sub { margin: 0; font-size: 16px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.home-sub[hidden] { display: none; }
+.home-screen .home-resumo { margin: 0; }
+.home-screen .home-name { justify-content: center; margin-top: 6px; font-size: 15px; }
+.home-screen .home-name input { width: min(280px, 100%); height: 44px; padding: 0 16px; border-radius: 999px; font-size: 16px; text-align: center; }
+.home-screen .home-name[hidden] { display: none; }
+
+/* Os dois botões grandes */
+.home-screen .home-acoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.home-screen .home-acao-btn { width: auto; height: 56px; display: inline-flex; align-items: center; gap: 10px; padding: 0 30px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--panel-2); color: var(--text); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; box-shadow: var(--lift); }
+.home-screen .home-acao-btn::after { display: none; }
+.home-screen .home-acao-btn svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.home-screen .home-acao-btn:hover { background: var(--panel-3); }
+.home-screen .home-acao-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.home-screen .home-criar { border-color: transparent; background: var(--primary); color: var(--primary-ink); box-shadow: var(--shadow-2); }
+.home-screen .home-criar:hover { background: var(--primary-hover); }
+.home-acoes-pe { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 18px; margin-top: -14px; font-size: 13px; color: var(--muted); }
+.home-acoes-pe .go-quick-sub { font-size: 13px; }
+.home-acoes-pe .go-quick-sub:empty { display: none; }
+.home-acoes-pe .home-acao-opcoes { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; color: var(--muted); font-size: 13px; text-decoration: none; }
+.home-acoes-pe .home-acao-opcoes:hover { color: var(--text); text-decoration: underline; }
+.home-acoes-pe .home-acao-opcoes svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.home-acoes-pe .tour-abrir-wrap { position: relative; }
+.home-acoes-pe .tour-lista { left: 50%; right: auto; transform: translateX(-50%); }
+.home-screen .join-panel { width: min(460px, 100%); align-self: center; box-sizing: border-box; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
+
+/* Salas dos amigos: cartões lado a lado, cada um com o Entrar */
+.home-screen .sessions { gap: 14px; padding: 0; border: 0; background: none; box-shadow: none; }
+.home-screen .sessions[hidden] { display: none; }
+.home-screen .sessions-title { font-family: var(--font-display); font-size: 20px; font-weight: 700; letter-spacing: -.01em; color: var(--text); text-transform: none; }
+.home-screen .session-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 14px; max-height: none; overflow: visible; }
+.home-screen .sessions .session { padding: 18px 18px 18px 20px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); box-shadow: var(--lift); }
+.home-screen .sessions .session:hover { border-color: var(--line-strong); background: var(--panel-2); }
+.home-screen .session .avatar { width: 40px; height: 40px; }
+.home-screen .session-info strong { font-size: 17px !important; }
+.home-screen .session .btn.session-entrar { height: 40px; padding: 0 20px; border-radius: 999px; }
+.home-screen .sessions-empty { margin: 0; color: var(--muted); }
+.home-screen .last-room { padding: 14px 18px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
+.home-screen .last-room .btn { border-radius: 999px; }
+
+/* Sem conta: um cartão com o Entrar */
+.home-screen .home-signin { display: flex; align-items: center; gap: 16px; padding: 20px 22px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); font-size: 14px; }
+.home-screen .home-signin[hidden] { display: none; }
+.home-signin-icone { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--panel-2); color: var(--accent); }
+.home-signin-icone svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.home-signin-textos { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 3px; }
+.home-signin-textos strong { font-size: 16px; }
+.home-signin-textos span { color: var(--muted); }
+.home-screen .home-signin-btn { height: 42px; padding: 0 22px; border-radius: 999px; }
+
+/* Amigos online e novidades: cartões do mesmo jeito, embaixo das salas */
+.home-screen .home-friends, .home-screen .home-novo, .home-screen .home-news { border-radius: 20px; padding: 18px 20px; }
+.home-screen .home-friends-head .sessions-title { font-size: 17px; }
+
+/* Na sala (pelo Início): a faixa de voltar com os cantos dos cartões */
+.home-screen .home-call { border-radius: 20px; }
+.home-screen .home-call .btn.primary { border-radius: 999px; }
+
+/* Entrada (primeira abertura): o nome e Começar, no meio da janela; a conta é opcional, embaixo */
+.ob-boasvindas { align-items: center; text-align: center; }
+.ob-dialog .ob-boasvindas { gap: 14px; }
+.ob-logo { width: 76px; height: 76px; margin-bottom: 4px; }
+.ob-dialog .ob-boasvindas h2 { font-size: clamp(28px, 4vw, 36px); font-weight: 700; letter-spacing: -.02em; }
+.ob-sub { margin: 0; max-width: 380px; font-size: 16px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.ob-nome { width: min(340px, 100%); margin-top: 6px; }
+.ob-nome input { height: 52px; padding: 0 20px; border-radius: 999px; font-size: 17px; text-align: center; }
+.ob-boasvindas .hint:empty { display: none; }
+.ob-boasvindas .hint { color: var(--warn); }
+.ob-comecar { width: min(340px, 100%); height: 52px; border-radius: 999px; font-size: 17px; font-weight: 600; }
+.ob-ou { display: flex; align-items: center; gap: 12px; width: min(400px, 100%); margin-top: 10px; font-size: 13px; color: var(--muted); }
+.ob-ou::before, .ob-ou::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.ob-contas { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.ob-contas .btn { height: 42px; padding: 0 20px; border-radius: 999px; }
+.ob-contas .btn[hidden] { display: none; }
+/* A tela da conta: os mesmos cantos redondos */
+.ob-dialog section[data-ob="3"] .btn { border-radius: 999px; }
+.ob-dialog section[data-ob="3"] .field > input { border-radius: 12px; }
+
+/* ---------- Sala (redesenho simples) ---------- */
+/* Sem a barrinha da direita em lugar nenhum: o "Mais" da sala e o menu da conta no Início fazem o papel dela */
+:root { --rail-w: 0px; }
+#workspaceNav { display: none; }
+
+/* A barra da chamada: sempre à vista na sala, no pé das telas, com o nome em cada botão */
+.callbar.fixa, :root[data-gamer="on"] .callbar.fixa { gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); box-shadow: var(--shadow-2); }
+.callbar .cb { height: 44px; padding: 0 18px; border-radius: 999px; font-size: 14px; }
+.callbar .cb.icon { width: 44px; height: 44px; border-radius: 999px; }
+.callbar .cb[hidden], .callbar .cb-grupo[hidden] { display: none; }
+.callbar .cb-grupo { height: 44px; gap: 0; border-radius: 999px; }
+.callbar .cb-grupo .cb { padding: 0 16px; border-radius: 0; }
+.callbar .cb-grupo .cb.icon { width: 44px; padding: 0; }
+.callbar .cb-rotulo { white-space: nowrap; }
+.callbar .cb.ao-vivo .cb-rotulo { display: inline; }
+.callbar .cb-voz { border-color: transparent; background: var(--primary); color: var(--primary-ink); }
+.callbar .cb-voz:hover { background: var(--primary-hover); }
+.callbar .cb-tela:not(.ao-vivo) { color: var(--accent); }
+.callbar .cb.aberto { border-color: var(--accent); background: var(--accent-soft); }
+/* Sair da sala: o vermelho aprovado do antigo Sair da barrinha (.rail-leave) */
+.callbar .cb-sair { border-color: transparent; background: #E26B6B; color: #1A0B0B; }
+.callbar .cb-sair:hover { background: #F08F8F; }
+.callbar .cb-pop-wrap { position: relative; display: inline-flex; }
+/* Com a barra sempre à vista, o Seu sinal não repete o Entrar na voz nem o Transmitir */
+.callbar-on .seu-sinal :is(#voiceJoin, #shareBtn) { display: none; }
+.callbar-on .seu-sinal .ss-tx:not(:has(.live-chip:not([hidden]), .pip-chip:not([hidden]))) { display: none; }
+/* Janela estreita: só os ícones (o nome continua na dica) */
+@media (max-width: 1100px) { .callbar .cb-grupo .cb-rotulo, .callbar .cb-sair .cb-rotulo { display: none; } }
+
+/* Volume: o painel sobe do botão */
+.volume-painel { position: absolute; bottom: calc(100% + 14px); left: 50%; translate: -50% 0; z-index: 20; width: 380px; max-height: min(560px, 70vh); overflow-y: auto; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--line-strong); border-radius: 24px; background: var(--panel); box-shadow: var(--shadow-3); color: var(--text); text-align: left; }
+.volume-painel[hidden] { display: none; }
+.vp-head { display: flex; align-items: center; justify-content: space-between; }
+.vp-head h2 { font-size: 18px; }
+.vp-head .btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.vp-bloco { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; }
+.vp-kicker { font-size: 12px; font-weight: 600; color: var(--muted); }
+.vp-kicker[hidden] { display: none; }
+.vp-pessoas { display: flex; flex-direction: column; gap: 12px; }
+.vp-pessoa { display: flex; align-items: flex-start; gap: 12px; }
+.vp-pessoa .avatar { flex: none; width: 34px; height: 34px; font-size: 14px; margin-top: 2px; }
+.vp-pessoa-sliders { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.vp-slider { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
+.vp-slider-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; }
+.vp-slider output { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vp-slider input[type=range] { width: 100%; accent-color: var(--accent); }
+.vp-medidor { height: 8px; border-radius: 999px; background: var(--panel-3); overflow: hidden; }
+.vp-medidor span { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--muted); }
+.vp-medidor span.falando { background: var(--ok); }
+.vp-mic-estado { font-size: 12px; }
+
+/* Topo da sala: Ocultar painel e Mais, no canto de cima das telas */
+.sala-topo { position: absolute; top: 12px; right: 12px; z-index: 5; display: flex; gap: 8px; }
+.sala-topo-btn { height: 38px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 999px; background: var(--panel); font-size: 13px; font-weight: 600; }
+.sala-topo-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sala-topo .cb-pop-wrap { position: relative; display: inline-flex; }
+.sala-topo .menu-pop { width: 270px; }
+/* Fora da voz e sem transmitir, o Seu sinal não tem nada além dos ajustes: some (os ajustes ficam no Volume › Testar e ajustar) */
+.callbar-on .seu-sinal:not(:has(#voiceMe:not([hidden]), .live-chip:not([hidden]), .pip-chip:not([hidden]), #ssLider:not([hidden]))) { display: none; }
+
+/* Transmitir minha tela (redesenho simples): três qualidades lado a lado, como botões grandes; 4K e a câmera no canto
+   ficam em Avançado */
+.share-settings > fieldset.group:first-child { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border: 0; margin: 0; }
+.share-settings > fieldset.group:first-child > legend { grid-column: 1 / -1; padding: 0; margin-bottom: 10px; }
+.share-settings > fieldset.group:first-child .q-card { flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; }
+.share-settings > fieldset.group:first-child .q-dot { display: none; }
+.share-settings > fieldset.group:first-child .q-text strong { font-size: 15px; }
+.share-settings > fieldset.group:first-child .q-text .spec { display: none; }
+.share-settings > fieldset.group:first-child .q-card:has(input:checked) { border-color: var(--accent); }
+.q-extra { border: 0; margin: 0; padding: 0 0 12px; }
+.dialog.share .share-actions .btn { height: 44px; padding: 0 22px; border-radius: 999px; }
+.dialog.share .seg { border-radius: 999px; }
+.dialog.share .seg button { border-radius: 999px; }
+.dialog.share { border-radius: 24px; }
+
+/* Configurações (redesenho simples): cinco botões grandes na esquerda; Avançado separado e com o aviso */
+.general-settings .settings-nav { gap: 4px; }
+.general-settings .settings-nav button { padding: 10px 14px; border-radius: 999px; font-weight: 600; }
+.general-settings .settings-nav button small { font-weight: 400; }
+.general-settings .settings-nav button[aria-current="true"] { background: var(--accent-soft); color: var(--text); }
+.general-settings .settings-nav .settings-nav-avancado { margin-top: 10px; position: relative; }
+.general-settings .settings-nav .settings-nav-avancado::before { content: ""; position: absolute; left: 14px; right: 14px; top: -7px; height: 1px; background: var(--line); }
+.settings-aviso { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel-2); font-size: 13.5px; line-height: 1.5; color: var(--text-2); }
+.settings-aviso[hidden] { display: none; }
+.settings-aviso strong { color: var(--text); }
+.dialog.general-settings { border-radius: 24px; }
+.general-settings .settings-tabs [role=tab] { border-radius: 999px; }
+
+/* Amigos online no Início (redesenho simples): uma fileira de fotos com o nome e uma palavra; clicar abre as ações */
+.home-screen .home-friends { padding: 18px 20px; }
+.home-screen .home-friends-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.home-amigo { width: 92px; }
+.home-amigo-btn { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px 8px; border: 0; border-radius: 14px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.home-amigo-btn:hover, .home-amigo-btn[aria-expanded="true"] { background: var(--panel-2); }
+.home-amigo-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.home-amigo-btn .avatar { width: 48px; height: 48px; font-size: 18px; }
+.home-amigo-nome { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.home-amigo-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.home-amigo-sub.na-sala { color: var(--live); }
+.home-amigo-menu { position: fixed; top: var(--y, 0); left: var(--x, 0); right: auto; width: 240px; }
+.home-amigo-menu-titulo { padding: 6px 12px 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.home-screen .home-friends .home-ceu { display: none; }
+/* A linha "Fulano abriu uma sala" repetia o cartão de baixo */
+.home-screen .home-hello .home-resumo { display: none; }
+/* Respiro entre os links de baixo dos botões e as salas */
+.home-screen .home-card > .sessions { margin-top: 8px; }
+
+/* "Como entrar numa sala?": uma caixa com o título e os quatro jeitos em cartões, dois a dois */
+.home-acoes-pe .tour-lista { width: min(560px, calc(100vw - 48px)); top: calc(100% + 10px); gap: 10px; padding: 16px; border-radius: 20px; box-shadow: var(--shadow-3); }
+.tour-lista-titulo { font-size: 15px; padding: 0 4px; color: var(--text); }
+.tour-lista-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tour-lista-grade .tour-roteiro { gap: 6px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
+.tour-lista-grade .tour-roteiro strong { font-size: 14px; }
+.tour-lista-grade .tour-roteiro small { font-size: 12.5px; line-height: 1.45; }
+.tour-roteiro-icone { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: var(--panel-2); color: var(--accent); margin-bottom: 2px; }
+.tour-roteiro-icone:empty { display: none; }
+.tour-roteiro-icone svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tour-lista-grade .tour-roteiro:hover, .tour-lista-grade .tour-roteiro:focus-visible { border-color: var(--line-strong); background: var(--panel-2); }
+.home-screen .home-friends { align-self: stretch; width: 100%; box-sizing: border-box; }
+.home-screen .home-friends .home-friends-list { flex-direction: row; }
+/* A caixa dos roteiros centralizada embaixo da linha toda (e não do link) */
+.home-acoes-pe { position: relative; }
+.home-acoes-pe .tour-abrir-wrap { position: static; }
+.home-acoes-pe .tour-lista { left: 50%; right: auto; transform: translateX(-50%); }
+/* A caixa abre para cima, por cima da saudação: embaixo dela vêm as salas e os amigos */
+.home-acoes-pe .tour-lista { top: auto; bottom: calc(100% + 12px); }
+
+/* Início: tudo na mesma largura; um cartão de sala sozinho usa a linha toda, dois ficam lado a lado */
+.home-screen .home-card > :is(.sessions, .home-signin, .home-friends, .home-novo, .home-news) { width: 100%; box-sizing: border-box; align-self: stretch; }
+.home-screen .session-list { grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); }
+.home-screen .last-room { width: 100%; box-sizing: border-box; }
+.home-screen .sessions .session { align-items: center; }
+.home-screen .session-info { min-width: 0; }
+/* Entrar com código aberto: o botão continua à vista, marcado */
+.home-screen .home-entrar[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.home-screen .join-panel { margin-top: -10px; }

@@ -94,7 +94,7 @@ async function startPhoneSave() {
       const b = CelularModelo.mensagensBackup(dm.account, await window.api.dmExportar(dm.account).catch(() => []));
       mensagensItem = b.item;
       if (b.fora) aviso = ` Das mensagens privadas, ${b.fora} das mais antigas ficaram de fora (o arquivo tem limite de 16 MB).`;
-    } else if (appPreferences.mensagens.backup) aviso = ' As mensagens privadas não foram: entre na conta Razze para levá-las.';
+    } else if (appPreferences.mensagens.backup) aviso = ' As mensagens privadas não foram: entre na sua conta para levá-las.';
     const itens = CelularModelo.juntar(localStorage, keys, mensagensItem);
     const texto = await CelularModelo.cifrar(itens, a, { appVersion: await window.api.getVersion().catch(() => '') });
     const res = await window.api.celularEntregar(texto);
@@ -125,7 +125,7 @@ async function openPhoneFile() {
     $('phoneSummaryList').replaceChildren(...linhas.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
     const conta = phone.pronto.itens.mensagens ? JSON.parse(phone.pronto.itens.mensagens).conta : '';
     $('phoneSummaryNote').textContent = [novo || phone.pronto.fora.length ? 'Parte do arquivo não serve para esta versão do app e fica de fora.' : '',
-      conta && conta !== dm.account ? 'As mensagens privadas são de outra conta Razze (ou você não entrou nela neste PC) e ficam de fora.' : '',
+      conta && conta !== dm.account ? 'As mensagens privadas são de outra conta (ou você não entrou nela neste PC) e ficam de fora.' : '',
       conta && conta === dm.account ? 'As mensagens privadas se juntam às deste PC; nada é apagado.' : ''].filter(Boolean).join(' ');
     phoneStatus('');
     phoneStep('resumo');
