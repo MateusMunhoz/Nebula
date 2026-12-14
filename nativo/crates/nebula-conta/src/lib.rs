@@ -32,6 +32,76 @@ pub struct Usuario {
     pub nome: String,
     pub identificador: String,
     pub frase: String,
+    pub email: String,
+    pub email_confirmado: bool,
+    /// Tem senha (conta só do Google não tem)
+    pub tem_senha: bool,
+    pub google: bool,
+    pub dois_fatores: bool,
+}
+
+/// O convite de amigo de um texto colado, como `amigoTokenDe`: o link https (/a/<token>), o telap2p://amigo/<token>, o segredo puro
+/// (20 a 120 caracteres) ou o código curto com hífens (ABCD-EFGH-JK). No meio de uma mensagem, pega o link ou o código
+pub fn token_de_amigo(texto: &str) -> Option<String> {
+    let segredo = |t: &str| (20..=120).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    let codigo = |t: &str| {
+        let partes: Vec<&str> = t.split('-').collect();
+        partes.len() == 3 && [4, 4, 2].iter().zip(&partes).all(|(n, p)| p.len() == *n && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+    };
+    let de_link = |t: &str| -> Option<String> {
+        let resto = t.strip_prefix("telap2p://amigo/").or_else(|| ["https://", "http://"].iter().find_map(|p| t.strip_prefix(p)).and_then(|r| r.split_once("/a/").map(|(_, token)| token)))?;
+        segredo(resto).then(|| resto.to_owned())
+    };
+    let texto = texto.trim();
+    if texto.chars().any(char::is_whitespace) {
+        let palavras: Vec<&str> = texto.split_whitespace().map(|p| p.trim_matches(|c: char| matches!(c, '(' | ')' | '.' | ','))).collect();
+        return palavras.iter().find_map(|p| de_link(p)).or_else(|| palavras.iter().find(|p| codigo(p)).map(|p| p.to_uppercase()));
+    }
+    if segredo(texto) {
+        return Some(texto.to_owned());
+    }
+    if codigo(texto) {
+        return Some(texto.to_uppercase());
+    }
+    de_link(texto)
+}
+
+/// Mudanças sensíveis pedem a senha atual ou, com dois fatores ligados, o código do app autenticador
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Confirmacao {
+    pub senha: String,
+    pub codigo: String,
+}
+
+impl Confirmacao {
+    fn em(&self, mut corpo: Value) -> Value {
+        if !self.senha.is_empty() {
+            corpo["currentPassword"] = json!(self.senha);
+        }
+        if !self.codigo.trim().is_empty() {
+            corpo["code2fa"] = json!(self.codigo.trim());
+        }
+        corpo
+    }
+}
+
+/// O que a aba Conta muda na segurança da conta
+#[derive(Clone, Debug, PartialEq)]
+pub enum Seguranca {
+    /// Gera a chave do app autenticador; ainda não liga
+    ComecarDoisFatores(Confirmacao),
+    /// O primeiro código do app liga, e vêm os códigos de recuperação
+    LigarDoisFatores(String),
+    DesligarDoisFatores(Confirmacao),
+    NovosCodigos(Confirmacao),
+    TrocarEmail { email: String, confirmacao: Confirmacao },
+    /// Manda o código para confirmar o e-mail atual
+    ConfirmarEmail,
+    /// O código que chegou no e-mail. `confirmar`: do e-mail atual; senão, da troca
+    CodigoDoEmail { codigo: String, confirmar: bool },
+    /// Conta do Google ganha senha e um e-mail para entrar com ela
+    SenhaTambem { email: String, senha: String, confirmacao: Confirmacao },
+    DesvincularGoogle(Confirmacao),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -97,6 +167,16 @@ pub enum EventoConta {
     Mudou(EstadoDaConta),
     /// A senha estava certa: falta o código do app autenticador
     Pede2fa,
+    /// Ligando os dois fatores: a chave para o app autenticador (texto e endereço do QR code)
+    ChaveDoisFatores { segredo: String, endereco: String },
+    /// Os códigos de recuperação: aparecem uma vez só
+    CodigosDeRecuperacao(Vec<String>),
+    /// Mandamos um código para este e-mail. `confirmar`: do e-mail atual; senão, da troca
+    CodigoDoEmail { email: String, confirmar: bool },
+    /// O meu link de amigo, criado agora: a mensagem pronta para copiar e até quando vale (ms desde 1970)
+    LinkDeAmigo { mensagem: String, codigo: String, ate: i64 },
+    /// Alguém me convidou por link: falta eu aceitar
+    ConviteDeAmigo { token: String, nome: String, identificador: String },
     /// Conta nova pelo Google: falta escolher o nome
     PedeNome { sugestao: String },
     Erro(String),
@@ -126,6 +206,10 @@ enum Pedido {
     Adicionar(String),
     /// Pela conta, como o Adicionar do perfil de quem está na sala
     AdicionarConta(String),
+    Seguranca(Seguranca),
+    CriarLink,
+    PreverLink(String),
+    AceitarLink(String),
     Aceitar(String),
     Cancelar(String),
     Remover(String),
@@ -184,6 +268,24 @@ impl Conta {
 
     pub fn adicionar(&self, identificador: &str) {
         self.pedir(Pedido::Adicionar(identificador.trim().to_owned()));
+    }
+
+    /// Cria um link de amigo (7 dias, 1 pessoa)
+    pub fn criar_link(&self) {
+        self.pedir(Pedido::CriarLink);
+    }
+
+    /// Quem convidou, antes de aceitar
+    pub fn prever_link(&self, token: &str) {
+        self.pedir(Pedido::PreverLink(token.to_owned()));
+    }
+
+    pub fn aceitar_link(&self, token: &str) {
+        self.pedir(Pedido::AceitarLink(token.to_owned()));
+    }
+
+    pub fn seguranca(&self, pedido: Seguranca) {
+        self.pedir(Pedido::Seguranca(pedido));
     }
 
     /// Pedir amizade pela id da conta (32 letras hexadecimais), a que a pessoa anunciou na sala
@@ -265,7 +367,17 @@ fn id_valido(id: &str) -> bool {
 }
 
 fn ler_usuario(v: &Value) -> Usuario {
-    Usuario { id: texto(&v["id"], 32), nome: texto(&v["displayName"], 60), identificador: texto(&v["handle"], 60), frase: texto(&v["bio"], 160) }
+    Usuario {
+        id: texto(&v["id"], 32),
+        nome: texto(&v["displayName"], 60),
+        identificador: texto(&v["handle"], 60),
+        frase: texto(&v["bio"], 160),
+        email: texto(&v["email"], 254),
+        email_confirmado: v["emailVerified"] == true,
+        tem_senha: v["hasPassword"] != false,
+        google: v["googleLinked"] == true,
+        dois_fatores: v["twoFactor"] == true,
+    }
 }
 
 fn ler_amigo(v: &Value) -> Option<Amigo> {
@@ -418,6 +530,47 @@ impl Servico {
         }
     }
 
+    fn seguranca(&mut self, pedido: Seguranca) {
+        let codigos = |v: &Value| v["recoveryCodes"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(Value::as_str).take(20).map(|c| texto(&json!(c), 40)).collect::<Vec<_>>();
+        let codigo_do_email = |v: &Value, confirmar: bool| EventoConta::CodigoDoEmail { email: texto(&v["enviadoPara"], 254), confirmar };
+        let resposta = match &pedido {
+            Seguranca::ComecarDoisFatores(c) => self.api.post("/v1/me/2fa/setup", Some(&c.em(json!({})))),
+            Seguranca::LigarDoisFatores(codigo) => self.api.post("/v1/me/2fa/enable", Some(&json!({ "code": codigo.trim() }))),
+            Seguranca::DesligarDoisFatores(c) => self.api.post("/v1/me/2fa/disable", Some(&c.em(json!({})))),
+            Seguranca::NovosCodigos(c) => self.api.post("/v1/me/2fa/recovery", Some(&c.em(json!({})))),
+            Seguranca::TrocarEmail { email, confirmacao } => self.api.post("/v1/me/email", Some(&confirmacao.em(json!({ "email": email.trim() })))),
+            Seguranca::ConfirmarEmail => self.api.post("/v1/me/email/verify", None),
+            Seguranca::CodigoDoEmail { codigo, confirmar } => self.api.post("/v1/me/email/confirm", Some(&json!({ "code": codigo.trim(), "purpose": if *confirmar { "confirmar" } else { "trocar-email" } }))),
+            Seguranca::SenhaTambem { email, senha, confirmacao } => self.api.post("/v1/me/password-setup", Some(&confirmacao.em(json!({ "email": email.trim(), "newPassword": senha })))),
+            Seguranca::DesvincularGoogle(c) => self.api.delete_com("/v1/me/google", &c.em(json!({}))),
+        };
+        let v = match resposta {
+            Ok(v) => v,
+            Err(e) => return self.erro(&e),
+        };
+        // A resposta traz o usuário já mudado (e-mail, dois fatores, Google)
+        if v["user"].is_object() {
+            self.estado.usuario = Some(ler_usuario(&v["user"]));
+        }
+        match pedido {
+            Seguranca::ComecarDoisFatores(_) => {
+                let endereco = texto(&v["otpauth"], 400);
+                if endereco.starts_with("otpauth://") {
+                    (self.avisar)(EventoConta::ChaveDoisFatores { segredo: texto(&v["secret"], 64), endereco });
+                }
+                return;
+            }
+            Seguranca::LigarDoisFatores(_) | Seguranca::NovosCodigos(_) => (self.avisar)(EventoConta::CodigosDeRecuperacao(codigos(&v))),
+            Seguranca::DesligarDoisFatores(_) => (self.avisar)(EventoConta::Aviso("Verificação em dois fatores desligada.".to_owned())),
+            Seguranca::ConfirmarEmail if v["status"] == "confirm_email" => return (self.avisar)(codigo_do_email(&v, true)),
+            Seguranca::TrocarEmail { .. } | Seguranca::SenhaTambem { .. } => return (self.avisar)(codigo_do_email(&v, false)),
+            Seguranca::CodigoDoEmail { confirmar, .. } => (self.avisar)(EventoConta::Aviso(if confirmar { "E-mail confirmado." } else { "E-mail trocado." }.to_owned())),
+            Seguranca::DesvincularGoogle(_) => (self.avisar)(EventoConta::Aviso("Google desvinculado.".to_owned())),
+            Seguranca::ConfirmarEmail => {}
+        }
+        self.atualizar();
+    }
+
     fn erro(&self, e: &ErroApi) {
         (self.avisar)(EventoConta::Erro(e.mensagem.clone()));
     }
@@ -455,6 +608,40 @@ impl Servico {
                 Err(e) => self.erro(&e),
             },
             Pedido::AdicionarConta(_) => {}
+            Pedido::Seguranca(pedido) => self.seguranca(pedido),
+            Pedido::CriarLink => match self.api.post("/v1/friends/links", None) {
+                Ok(v) => {
+                    let endereco = [texto(&v["url"], 400), texto(&v["appLink"], 400)].into_iter().find(|e| token_de_amigo(e).is_some()).unwrap_or_default();
+                    let codigo = texto(&v["code"], 16);
+                    if endereco.is_empty() {
+                        return (self.avisar)(EventoConta::Erro("O servidor não mandou o link.".to_owned()));
+                    }
+                    let mensagem = format!("Me adiciona no Nebula: {endereco}\n(ou cole o código {codigo} em Adicionar amigo)");
+                    (self.avisar)(EventoConta::LinkDeAmigo { mensagem, codigo, ate: v["expiresAt"].as_i64().unwrap_or(0) });
+                }
+                Err(e) if e.status == 404 => (self.avisar)(EventoConta::Erro("Seu servidor ainda não tem links de amigo. Adicione pelo identificador.".to_owned())),
+                Err(e) => self.erro(&e),
+            },
+            Pedido::PreverLink(token) => {
+                let Some(token) = token_de_amigo(&token) else { return (self.avisar)(EventoConta::Erro("Esse link ou código de convite não parece certo.".to_owned())) };
+                let caminho = format!("/v1/friends/links/preview?token={}", token.replace('-', "%2D"));
+                match self.api.get(&caminho) {
+                    Ok(v) if v["own"] == true => (self.avisar)(EventoConta::Erro("Esse é o seu próprio convite. Mande para um amigo.".to_owned())),
+                    Ok(v) if v["alreadyFriends"] == true => (self.avisar)(EventoConta::Aviso(format!("{} já é seu amigo.", texto(&v["displayName"], 60)))),
+                    Ok(v) => (self.avisar)(EventoConta::ConviteDeAmigo { token, nome: texto(&v["displayName"], 60), identificador: texto(&v["handle"], 60) }),
+                    Err(e) => self.erro(&e),
+                }
+            }
+            Pedido::AceitarLink(token) => {
+                let Some(token) = token_de_amigo(&token) else { return };
+                match self.api.post("/v1/friends/links/accept", Some(&json!({ "token": token }))) {
+                    Ok(v) => {
+                        (self.avisar)(EventoConta::Aviso(format!("Você e {} agora são amigos.", texto(&v["friend"]["displayName"], 60))));
+                        self.atualizar();
+                    }
+                    Err(e) => self.erro(&e),
+                }
+            }
             Pedido::Aceitar(id) if id_valido(&id) => self.alterar(self.api.post(&format!("/v1/friends/requests/{id}/accept"), None)),
             Pedido::Cancelar(id) if id_valido(&id) => self.alterar(self.api.delete(&format!("/v1/friends/requests/{id}"))),
             Pedido::Remover(id) if id_valido(&id) => self.alterar(self.api.delete(&format!("/v1/friends/{id}"))),
@@ -790,5 +977,25 @@ mod testes {
         sala.passe = Some("p".repeat(43));
         assert_eq!(corpo_do_batimento(Some(&sala))["internetRoom"]["codigo"], "ABC234");
         assert!(!corpo_do_batimento(Some(&sala)).to_string().contains("password"));
+    }
+}
+
+#[cfg(test)]
+mod testes_do_link {
+    use super::token_de_amigo;
+
+    #[test]
+    fn le_o_convite_de_amigo_como_o_app_atual() {
+        let t = "AbCdEfGhIjKlMnOpQrStUvWx_-12";
+        assert_eq!(token_de_amigo(t).as_deref(), Some(t));
+        assert_eq!(token_de_amigo(&format!("telap2p://amigo/{t}")).as_deref(), Some(t));
+        assert_eq!(token_de_amigo(&format!("https://api.exemplo.com/a/{t}")).as_deref(), Some(t));
+        assert_eq!(token_de_amigo("abcd-efgh-jk").as_deref(), Some("ABCD-EFGH-JK"));
+        assert_eq!(token_de_amigo(&format!("Me adiciona no Nebula: https://x.com/a/{t}\n(ou cole o código ABCD-EFGH-JK em Adicionar amigo)")).as_deref(), Some(t));
+        assert_eq!(token_de_amigo("cole o código abcd-efgh-jk").as_deref(), Some("ABCD-EFGH-JK"));
+        assert!(token_de_amigo("lucas#0420").is_none());
+        assert!(token_de_amigo("lucas").is_none());
+        assert!(token_de_amigo("telap2p://amigo/curto").is_none());
+        assert!(token_de_amigo("https://x.com/b/AbCdEfGhIjKlMnOpQrStUvWx").is_none());
     }
 }

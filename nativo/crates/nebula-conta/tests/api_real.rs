@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use nebula_conta::api::Api;
 use nebula_conta::mensagens::MensagemDireta;
-use nebula_conta::{Conta, EstadoDaConta, EventoConta, MinhaSala};
+use nebula_conta::{Confirmacao, Conta, EstadoDaConta, EventoConta, MinhaSala, Seguranca};
 use serde_json::Value;
 
 const ESPERA: Duration = Duration::from_secs(10);
@@ -122,6 +122,20 @@ fn login_sessao_amigos_e_salas() {
     // Remover o amigo e sair: sair apaga a sessão guardada
     beto.remover(&estado.amigos[0].id);
     esperar(&beto_eventos, |e| e.amigos.is_empty());
+    // Link de amigo: a Ana cria, o Beto (que não é mais amigo) vê quem convidou e aceita
+    ana.criar_link();
+    let EventoConta::LinkDeAmigo { mensagem, codigo, .. } = evento(&ana_eventos, "o link", |e| matches!(e, EventoConta::LinkDeAmigo { .. })) else { unreachable!() };
+    assert!(mensagem.contains("/a/") && mensagem.contains(&codigo), "{mensagem}");
+    ana.prever_link(&mensagem);
+    assert!(matches!(evento(&ana_eventos, "o próprio convite", |e| matches!(e, EventoConta::Erro(_))), EventoConta::Erro(t) if t.contains("próprio")));
+    beto.prever_link(&mensagem);
+    let EventoConta::ConviteDeAmigo { token, nome, .. } = evento(&beto_eventos, "quem convidou", |e| matches!(e, EventoConta::ConviteDeAmigo { .. })) else { unreachable!() };
+    assert_eq!(nome, "Ana");
+    beto.aceitar_link(&token);
+    assert!(esperar(&beto_eventos, |e| e.amigos.iter().any(|a| a.nome == "Ana")).usuario.is_some());
+    // O link vale para 1 pessoa
+    beto.prever_link(&codigo);
+    assert!(matches!(evento(&beto_eventos, "já amigos", |e| matches!(e, EventoConta::Aviso(_))), EventoConta::Aviso(t) if t.contains("já é seu amigo")));
     ana.sair();
     esperar(&ana_eventos, |e| e.usuario.is_none());
     assert!(!pasta_ana.join("conta.json").exists());
@@ -341,4 +355,33 @@ fn criar_conta_recuperar_a_senha_e_mudar_o_perfil() {
     assert!(matches!(evento(&eventos, "recusar a senha antiga", |e| matches!(e, EventoConta::Erro(_))), EventoConta::Erro(_)));
     c.entrar(email, "senha-de-novo-789");
     assert_eq!(esperar(&eventos, |e| e.usuario.is_some()).usuario.unwrap().frase, "na voz às 21h");
+    let senha = || Confirmacao { senha: "senha-de-novo-789".into(), codigo: String::new() };
+
+    // Trocar o e-mail: pede a senha, e o código vai para o e-mail novo
+    c.seguranca(Seguranca::TrocarEmail { email: "dani.nova@teste.local".into(), confirmacao: senha() });
+    let novo = evento(&eventos, "mandar o código do e-mail novo", |e| matches!(e, EventoConta::CodigoDoEmail { .. }));
+    assert!(matches!(&novo, EventoConta::CodigoDoEmail { email, confirmar: false } if email.ends_with("@teste.local") && !email.contains("dani.nova")), "o e-mail vem mascarado: {novo:?}");
+    let certo = codigo(&mut api);
+    c.seguranca(Seguranca::CodigoDoEmail { codigo: certo, confirmar: false });
+    let u = esperar(&eventos, |e| e.usuario.as_ref().is_some_and(|u| u.email == "dani.nova@teste.local")).usuario.unwrap();
+    assert!(u.email_confirmado && u.tem_senha && !u.dois_fatores && !u.google);
+
+    // Dois fatores: a senha errada não começa; a certa dá a chave, e o primeiro código do app liga
+    c.seguranca(Seguranca::ComecarDoisFatores(Confirmacao { senha: "errada-123".into(), codigo: String::new() }));
+    assert!(matches!(evento(&eventos, "recusar a senha", |e| matches!(e, EventoConta::Erro(_))), EventoConta::Erro(_)));
+    c.seguranca(Seguranca::ComecarDoisFatores(senha()));
+    let EventoConta::ChaveDoisFatores { segredo, endereco } = evento(&eventos, "a chave", |e| matches!(e, EventoConta::ChaveDoisFatores { .. })) else { unreachable!() };
+    assert!(endereco.starts_with("otpauth://totp/"), "{endereco}");
+    writeln!(api.entrada, "{segredo}").unwrap();
+    let do_app = api.linhas.recv_timeout(ESPERA).unwrap();
+    c.seguranca(Seguranca::LigarDoisFatores(do_app));
+    let EventoConta::CodigosDeRecuperacao(codigos) = evento(&eventos, "os códigos", |e| matches!(e, EventoConta::CodigosDeRecuperacao(_))) else { unreachable!() };
+    assert_eq!(codigos.len(), 10);
+    assert!(esperar(&eventos, |e| e.usuario.as_ref().is_some_and(|u| u.dois_fatores)).usuario.is_some());
+
+    // Ligada, a senha não basta: pede o código. Um código de recuperação desliga
+    c.seguranca(Seguranca::DesligarDoisFatores(senha()));
+    assert!(matches!(evento(&eventos, "pedir o código", |e| matches!(e, EventoConta::Erro(_))), EventoConta::Erro(t) if t.contains("código")));
+    c.seguranca(Seguranca::DesligarDoisFatores(Confirmacao { senha: String::new(), codigo: codigos[0].clone() }));
+    assert!(esperar(&eventos, |e| e.usuario.as_ref().is_some_and(|u| !u.dois_fatores)).usuario.is_some());
 }

@@ -11,7 +11,7 @@ use chrono::{Local, TimeZone};
 use iced::widget::{image, qr_code, svg, text_editor};
 use iced::{Color, Size, Subscription, Task, Theme, window};
 use nebula_conta::mensagens::{self, Convite, MensagemDireta};
-use nebula_conta::{API_PADRAO, Conta, EstadoDaConta, EventoConta, MinhaSala};
+use nebula_conta::{API_PADRAO, Conta, EstadoDaConta, EventoConta, MinhaSala, Confirmacao, Seguranca};
 
 use crate::youtube::{Escolhedor, EventoYoutube, VideoChecado, checar_video, video_da_url};
 use crate::testes::{self as bateria, Contexto, EventoTeste, Execucao, Resposta, Situacao as EstadoDoTeste, TESTES, Teste};
@@ -79,6 +79,51 @@ pub enum Tela {
     Entrar,
     Conectando,
     Sala,
+}
+
+/// O que está aberto na Segurança da conta (Configurações › Perfil e conta)
+#[derive(Clone, Debug, PartialEq)]
+pub enum Protecao {
+    /// Pede a senha atual (ou o código do app autenticador) antes de mudar
+    Pedir(AcaoDeSeguranca),
+    /// O QR code do app autenticador e o campo do primeiro código
+    Qr { segredo: String, imagem: iced::widget::image::Handle },
+    /// Os 10 códigos de recuperação: aparecem uma vez só
+    Codigos(Vec<String>),
+    /// O código que foi para o e-mail
+    CodigoDoEmail { email: String, confirmar: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcaoDeSeguranca {
+    LigarDoisFatores,
+    DesligarDoisFatores,
+    NovosCodigos,
+    TrocarEmail,
+    SenhaTambem,
+    DesvincularGoogle,
+}
+
+/// O QR code em pixels, 6 por módulo e com a margem branca que os leitores pedem
+pub fn imagem_do_qr(texto: &str) -> Option<iced::widget::image::Handle> {
+    let qr = qrcode::QrCode::new(texto.as_bytes()).ok()?;
+    let lado = qr.width();
+    let (escala, margem) = (6usize, 4usize);
+    let total = (lado + margem * 2) * escala;
+    let mut pixels = vec![255u8; total * total * 4];
+    for (i, cor) in qr.to_colors().iter().enumerate() {
+        if *cor != qrcode::Color::Dark {
+            continue;
+        }
+        let (x, y) = (i % lado + margem, i / lado + margem);
+        for dy in 0..escala {
+            for dx in 0..escala {
+                let p = ((y * escala + dy) * total + x * escala + dx) * 4;
+                pixels[p..p + 3].fill(0);
+            }
+        }
+    }
+    Some(iced::widget::image::Handle::from_rgba(total as u32, total as u32, pixels))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -289,6 +334,19 @@ pub enum Mensagem {
     /// Pedir amizade à conta da pessoa do cartão
     AdicionarDaSala,
     EscolherFonteDoNome(String),
+    AbrirSeguranca(AcaoDeSeguranca),
+    FecharSeguranca,
+    SegSenha(String),
+    SegCodigo(String),
+    SegEmail(String),
+    SegNovaSenha(String),
+    ConfirmarSeguranca,
+    ConfirmarEmailAtual,
+    SalvarCodigos,
+    TrocarDeConta,
+    CopiarMeuLink,
+    AceitarConviteDeAmigo,
+    RecusarConviteDeAmigo,
     LiberarParaSala,
     FotoEscolhida(Option<std::path::PathBuf>),
     FotoPronta(Result<crate::fotos::MinhaFoto, String>),
@@ -688,6 +746,14 @@ pub struct App {
     pub resposta_do_youtube: Option<String>,
     pub testes_abertos: bool,
     pub mais_aberto: bool,
+    pub protecao: Option<Protecao>,
+    /// Convite de amigo por link: o token esperando a conta, e depois quem convidou (token, nome, identificador)
+    pub amigo_pendente: Option<String>,
+    pub convite_de_amigo: Option<(String, String, String)>,
+    pub seg_senha: String,
+    pub seg_codigo: String,
+    pub seg_email: String,
+    pub seg_nova_senha: String,
     pub fotos: crate::fotos::Fotos,
     pub menu_da_conta: bool,
     pub editando_nome: bool,
@@ -968,6 +1034,7 @@ impl App {
         let primeira_entrada = lembrar && prefs.nome.is_empty();
         let nome_salvo = prefs.nome.clone();
         let convite_ao_abrir = if opcoes.sem_som { None } else { convite_da_linha_de_comando(std::env::args()) };
+        let amigo_pendente = if opcoes.sem_som { None } else { amigo_da_linha_de_comando(std::env::args()) };
         midia.ajustes_de_voz(prefs.voz.clone());
         midia.avisos().ajustar(nebula_media::avisos::AjustesDeSom { saida: prefs.voz.saida.clone(), ..prefs.sons.clone() });
 
@@ -1093,6 +1160,13 @@ impl App {
             resposta_do_youtube: None,
             testes_abertos: false,
             mais_aberto: false,
+            protecao: None,
+            amigo_pendente,
+            convite_de_amigo: None,
+            seg_senha: String::new(),
+            seg_codigo: String::new(),
+            seg_email: String::new(),
+            seg_nova_senha: String::new(),
             fotos,
             menu_da_conta: false,
             editando_nome: false,
@@ -1184,6 +1258,13 @@ impl App {
     }
 
     /// A janela do Windows já existe: antes disso não dá para fotografar nem abrir o vídeo
+    /// Os campos da Segurança da conta: senha e códigos não ficam na memória depois de usados
+    fn limpar_seguranca(&mut self) {
+        self.seg_senha.clear();
+        self.seg_codigo.clear();
+        self.seg_nova_senha.clear();
+    }
+
     /// A fonte do nome de alguém da sala, ou a padrão
     pub fn fonte_de(&self, id: &str, padrao: iced::Font) -> iced::Font {
         let Some(sala) = &self.sala else { return padrao };
@@ -1920,6 +2001,11 @@ impl App {
         self.conta_ocupada = false;
         match evento {
             EventoConta::Mudou(novo) => {
+                if novo.usuario.is_some() {
+                    if let Some(token) = self.amigo_pendente.take() {
+                        self.com_a_conta(|c| c.prever_link(&token));
+                    }
+                }
                 if let Some(u) = &novo.usuario {
                     self.conta_etapa = Etapa::Login;
                     self.conta_erro.clear();
@@ -1953,6 +2039,24 @@ impl App {
                 if self.texto_da_conversa.is_empty() {
                     self.texto_da_conversa = texto;
                 }
+            }
+            EventoConta::LinkDeAmigo { mensagem, codigo, ate } => {
+                let dias = ((ate - agora_ms()) / 86_400_000).max(1);
+                let aviso = self.avisar(format!("Link copiado. Código {codigo} · vale {dias} dias, para 1 pessoa."));
+                return Task::batch([iced::clipboard::write(mensagem), aviso]);
+            }
+            EventoConta::ConviteDeAmigo { token, nome, identificador } => self.convite_de_amigo = Some((token, nome, identificador)),
+            EventoConta::ChaveDoisFatores { segredo, endereco } => {
+                self.limpar_seguranca();
+                self.protecao = imagem_do_qr(&endereco).map(|imagem| Protecao::Qr { segredo, imagem });
+            }
+            EventoConta::CodigosDeRecuperacao(codigos) => {
+                self.limpar_seguranca();
+                self.protecao = Some(Protecao::Codigos(codigos));
+            }
+            EventoConta::CodigoDoEmail { email, confirmar } => {
+                self.limpar_seguranca();
+                self.protecao = Some(Protecao::CodigoDoEmail { email, confirmar });
             }
             EventoConta::Pede2fa => {
                 self.conta_erro.clear();
@@ -2977,6 +3081,58 @@ impl App {
                     self.partes.enviar(Comando::Sala(protocolo::fonte_do_nome(id)));
                 }
             }
+            Mensagem::AbrirSeguranca(acao) => {
+                self.limpar_seguranca();
+                self.protecao = Some(Protecao::Pedir(acao));
+            }
+            Mensagem::FecharSeguranca => {
+                self.limpar_seguranca();
+                self.protecao = None;
+            }
+            Mensagem::SegSenha(t) => self.seg_senha = t,
+            Mensagem::SegCodigo(t) => self.seg_codigo = t.chars().filter(|c| !c.is_control()).take(32).collect(),
+            Mensagem::SegEmail(t) => self.seg_email = t.chars().filter(|c| !c.is_control()).take(254).collect(),
+            Mensagem::SegNovaSenha(t) => self.seg_nova_senha = t,
+            Mensagem::ConfirmarEmailAtual => self.com_a_conta(|c| c.seguranca(Seguranca::ConfirmarEmail)),
+            Mensagem::ConfirmarSeguranca => {
+                let confirmacao = Confirmacao { senha: self.seg_senha.clone(), codigo: self.seg_codigo.clone() };
+                let pedido = match self.protecao.clone() {
+                    Some(Protecao::Pedir(acao)) => match acao {
+                        AcaoDeSeguranca::LigarDoisFatores => Seguranca::ComecarDoisFatores(confirmacao),
+                        AcaoDeSeguranca::DesligarDoisFatores => Seguranca::DesligarDoisFatores(confirmacao),
+                        AcaoDeSeguranca::NovosCodigos => Seguranca::NovosCodigos(confirmacao),
+                        AcaoDeSeguranca::TrocarEmail => Seguranca::TrocarEmail { email: self.seg_email.clone(), confirmacao },
+                        AcaoDeSeguranca::SenhaTambem => Seguranca::SenhaTambem { email: self.seg_email.clone(), senha: self.seg_nova_senha.clone(), confirmacao },
+                        AcaoDeSeguranca::DesvincularGoogle => Seguranca::DesvincularGoogle(confirmacao),
+                    },
+                    Some(Protecao::Qr { .. }) => Seguranca::LigarDoisFatores(self.seg_codigo.clone()),
+                    Some(Protecao::CodigoDoEmail { confirmar, .. }) => Seguranca::CodigoDoEmail { codigo: self.seg_codigo.clone(), confirmar },
+                    Some(Protecao::Codigos(_)) | None => return Task::none(),
+                };
+                // Sem esperar a resposta: o que deu errado aparece no aviso e o formulário continua
+                if matches!(pedido, Seguranca::DesligarDoisFatores(_) | Seguranca::DesvincularGoogle(_)) {
+                    self.protecao = None;
+                }
+                self.com_a_conta(|c| c.seguranca(pedido));
+            }
+            Mensagem::SalvarCodigos => {
+                if let Some(Protecao::Codigos(codigos)) = &self.protecao {
+                    let texto = format!("Códigos de recuperação do Nebula ({})\nCada um funciona uma vez, no lugar do código do app autenticador.\n\n{}\n", self.conta.usuario.as_ref().map_or("", |u| u.identificador.as_str()), codigos.join("\n"));
+                    return em_thread(
+                        move || {
+                            let destino = rfd::FileDialog::new().set_file_name("nebula-codigos-de-recuperacao.txt").save_file()?;
+                            std::fs::write(destino, texto).ok()
+                        },
+                        |_| Mensagem::Nada,
+                    );
+                }
+            }
+            Mensagem::TrocarDeConta => {
+                self.com_a_conta(Conta::sair);
+                self.fechar_configuracoes();
+                self.conta_etapa = Etapa::Login;
+                self.conta_aberta = true;
+            }
             Mensagem::AdicionarDaSala => {
                 if let Some(id) = self.pessoa_do_volume().and_then(|p| self.conta_de(&p.id)).map(|c| c.id.clone()) {
                     self.com_a_conta(|c| c.adicionar_conta(&id));
@@ -3321,10 +3477,20 @@ impl App {
             Mensagem::AdicionarAmigo => {
                 self.conta_erro.clear();
                 let nome = std::mem::take(&mut self.amigo_novo);
-                if !nome.trim().is_empty() {
+                // Link ou código de convite colado no campo: mostra quem convidou antes de aceitar
+                if let Some(token) = nebula_conta::token_de_amigo(&nome).filter(|_| !nome.contains('#')) {
+                    self.com_a_conta(|c| c.prever_link(&token));
+                } else if !nome.trim().is_empty() {
                     self.com_a_conta(|c| c.adicionar(&nome));
                 }
             }
+            Mensagem::CopiarMeuLink => self.com_a_conta(Conta::criar_link),
+            Mensagem::AceitarConviteDeAmigo => {
+                if let Some((token, ..)) = self.convite_de_amigo.take() {
+                    self.com_a_conta(|c| c.aceitar_link(&token));
+                }
+            }
+            Mensagem::RecusarConviteDeAmigo => self.convite_de_amigo = None,
             Mensagem::AceitarPedido(id) => self.com_a_conta(|c| c.aceitar(&id)),
             Mensagem::CancelarPedido(id) => self.com_a_conta(|c| c.cancelar(&id)),
             Mensagem::RemoverAmigo(id) => self.com_a_conta(|c| c.remover(&id)),
@@ -3428,6 +3594,11 @@ fn reduzir_movimento() -> bool {
 }
 
 /// O convite de um link `telap2p://sala?d=…` passado ao abrir o app, como o atalho do Windows faz
+/// O convite de amigo com que o Windows abriu o app (telap2p://amigo/<token>)
+pub fn amigo_da_linha_de_comando(argumentos: impl Iterator<Item = String>) -> Option<String> {
+    argumentos.filter(|a| a.starts_with("telap2p://amigo/") && a.len() <= 200).find_map(|a| nebula_conta::token_de_amigo(&a))
+}
+
 pub fn convite_da_linha_de_comando(argumentos: impl Iterator<Item = String>) -> Option<Convite> {
     argumentos.filter(|a| a.starts_with("telap2p://sala?d=") && a.len() <= 2000).find_map(|a| mensagens::ler_convite(&a))
 }
@@ -3490,4 +3661,8 @@ mod testes {
 
 fn ler_conta_minha(id: &str, nome: &str) -> Option<protocolo::ContaNaSala> {
     protocolo::ler_conta(&json!({ "id": id, "nome": nome }))
+}
+
+fn agora_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }

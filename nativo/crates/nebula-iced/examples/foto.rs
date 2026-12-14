@@ -2,7 +2,8 @@
 //! de tela do PC: `cargo run -p nebula-iced --example foto -- PASTA [TIQUES_POR_TELA]`
 
 use nebula_core::Evento;
-use nebula_iced::app::{Aba, App, Mensagem, Opcoes, rodar};
+use nebula_conta::{EstadoDaConta, EventoConta, Usuario};
+use nebula_iced::app::{Aba, AcaoDeSeguranca, App, Mensagem, Opcoes, rodar};
 use nebula_iced::exemplo::{sala_cheia, sala_sozinho};
 
 fn main() {
@@ -29,7 +30,11 @@ fn main() {
         ("perfil", vec![Mensagem::EscolherTemaDeCores("grafiteaco".into()), Mensagem::EscolherFonteDoNome("Chakra Petch · painel de controle".into()), Mensagem::AbrirConfiguracoes(Aba::Conta)]),
         ("pessoa", vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Mudou(sala_com_perfis())), Mensagem::AbrirVolume("2".into())]),
         ("silenciado", vec![Mensagem::AbrirVolume("3".into())]),
-        ("conta", vec![Mensagem::FecharVolume, Mensagem::AlternarConta]),
+        ("seguranca", vec![Mensagem::FecharVolume, Mensagem::Conta(EventoConta::Mudou(conta_de_exemplo())), Mensagem::AbrirConfiguracoes(Aba::Conta)]),
+        ("seguranca-email", vec![Mensagem::AbrirSeguranca(AcaoDeSeguranca::TrocarEmail)]),
+        ("seguranca-qr", vec![Mensagem::Conta(EventoConta::ChaveDoisFatores { segredo: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP".into(), endereco: "otpauth://totp/Nebula:cristian%230001?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Nebula".into() })]),
+        ("seguranca-codigos", vec![Mensagem::Conta(EventoConta::CodigosDeRecuperacao((1..=10).map(|i| format!("ab{i:02}c-d3f{i:02}")).collect()))]),
+        ("conta", vec![Mensagem::FecharSeguranca, Mensagem::FecharConfiguracoes, Mensagem::AlternarConta]),
     ];
     let mut telas = telas.into_iter();
     let mut foto = None;
@@ -65,4 +70,9 @@ fn sala_com_perfis() -> nebula_core::Sala {
     s.membros[2].fonte_do_nome = "segoeScript".into();
     s.silencio = vec![nebula_core::protocolo::Silencio { ids: vec!["3".into()], por: "Mateus".into(), surdo: false }];
     s
+}
+
+fn conta_de_exemplo() -> EstadoDaConta {
+    let usuario = Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), email: "cris@exemplo.com".into(), email_confirmado: false, tem_senha: true, google: true, ..Usuario::default() };
+    EstadoDaConta { usuario: Some(usuario), ..EstadoDaConta::default() }
 }

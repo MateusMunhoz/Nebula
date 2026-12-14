@@ -393,11 +393,25 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   - Chakra Petch, Share Tech Mono e Love Letter Typewriter vêm com o app, convertidas de `assets/fontes/*.woff2` para TTF, com as
     licenças em `recursos/fontes`.
   - O nome sai com a fonte da pessoa na lista da voz, no palco, nos cartões e no cartão da pessoa.
+- **Segurança da conta,** em Configurações › Perfil e conta, com as regras do servidor (`exigirConfirmacao`): sem 2FA pede a senha
+  atual (se a conta tem senha); com 2FA, o código do app ou um código de recuperação.
+  - E-mail: Confirmar (código no e-mail) e Trocar e-mail (código no e-mail novo; o app mostra o endereço mascarado que o servidor manda).
+  - Formas de entrar: Entrar também com senha (conta só do Google) e Desvincular Google (só com senha).
+  - Dois fatores: Ligar mostra o QR code (desenhado pelo app, sem serviço de fora) e a chave; o primeiro código liga e mostra os 10
+    códigos de recuperação uma vez, com Copiar e Salvar em arquivo. Também Novos códigos e Desligar.
+  - O formulário aberto ocupa a aba, para não abrir fora da vista. As respostas trazem o usuário já mudado, e a tela usa esse usuário.
+  - Trocar de conta sai e abre o painel de entrar.
+- **Link de amigo,** como `copiarMeuLink` e `receberConviteAmigo`:
+  - **Copiar meu link,** no painel Amigos, copia a mesma mensagem do app atual, com o link e o código curto, e avisa até quando vale.
+  - O campo do painel aceita o identificador, o link (https `/a/…` ou `telap2p://amigo/…`), o segredo puro ou o código
+    `ABCD-EFGH-JK`, também no meio de uma mensagem colada (`token_de_amigo`, igual a `amigoTokenDe`).
+  - Antes de aceitar aparece "Fulano quer ser seu amigo" com Aceitar e Agora não. Próprio convite e já amigos avisam.
+  - Aberto pelo `telap2p://amigo/…`, o convite espera a conta e pergunta assim que ela entra.
 - **Ainda não feito:**
   - o cartão flutuante no ponto do clique: hoje o cartão da pessoa abre no meio;
   - o fundo do perfil, que no app atual não passa pela sala;
-  - a tela Seu perfil completa: 2FA, e-mail, Google, trocar de conta e o código do administrador;
-  - o link de amigo.
+  - vincular o Google (só desvincular existe) e o código do administrador (fase I);
+  - a lista dos links ativos com Revogar.
 
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores

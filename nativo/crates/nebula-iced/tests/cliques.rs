@@ -312,7 +312,7 @@ fn criar_conta_e_esqueci_a_senha_abrem_pelo_painel() {
 fn mensagens_diretas_na_janela() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let (eu, beto) = ("a".repeat(32), "b".repeat(32));
-    let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), frase: "oi".into() };
+    let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), frase: "oi".into(), ..Usuario::default() };
     let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() }))]);
     assert_eq!(app.campo_frase, "oi");
@@ -490,7 +490,7 @@ fn adicionar_como_amigo_a_partir_da_sala() {
     assert!(tela.click("Adicionar como amigo").is_err());
     drop(tela);
     // Com conta, o botão aparece
-    app.conta = EstadoDaConta { usuario: Some(Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), frase: String::new() }), ..EstadoDaConta::default() };
+    app.conta = EstadoDaConta { usuario: Some(Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), frase: String::new(), ..Usuario::default() }), ..EstadoDaConta::default() };
     let m = clicar(&app, "Adicionar como amigo");
     assert!(matches!(m[..], [Mensagem::AdicionarDaSala]), "{m:?}");
     // Já amigos: aparece Amigos, sem o botão
@@ -498,4 +498,33 @@ fn adicionar_como_amigo_a_partir_da_sala() {
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     assert!(tela.find("Amigos").is_ok());
     assert!(tela.click("Adicionar como amigo").is_err());
+}
+
+#[test]
+fn seguranca_da_conta_e_convite_de_amigo() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let usuario = Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), email: "cris@exemplo.com".into(), tem_senha: true, ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), ..EstadoDaConta::default() })), Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+    // Ligar os dois fatores pede a senha antes
+    let m = clicar(&app, "Ligar");
+    assert!(matches!(m[..], [Mensagem::AbrirSeguranca(_)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Sua senha, para confirmar"));
+    // A chave chega: o QR e a chave aparecem, e o código do app liga
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::ChaveDoisFatores { segredo: "JBSWY3DPEHPK3PXP".into(), endereco: "otpauth://totp/Nebula:x?secret=JBSWY3DPEHPK3PXP".into() })]);
+    assert!(ve(&app, "JBSWY3DPEHPK3PXP"));
+    // Os códigos aparecem uma vez; Pronto fecha
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::CodigosDeRecuperacao(vec!["aaaa-bbbb".into(); 10]))]);
+    assert!(ve(&app, "Guarde os códigos de recuperação"));
+    let m = clicar(&app, "Pronto");
+    aplicar(&mut app, m);
+    assert!(app.protecao.is_none() && ve(&app, "Segurança da conta"));
+
+    // Convite de amigo por link: pergunta antes de aceitar
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Conta(EventoConta::ConviteDeAmigo { token: "ABCD-EFGH-JK".into(), nome: "Lia".into(), identificador: "lia#0007".into() })]);
+    assert!(ve(&app, "Lia quer ser seu amigo"));
+    let m = clicar(&app, "Agora não");
+    assert!(matches!(m[..], [Mensagem::RecusarConviteDeAmigo]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.convite_de_amigo.is_none());
 }

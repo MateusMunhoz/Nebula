@@ -8,7 +8,7 @@ use nebula_conta::mensagens::{self, MensagemDireta};
 use nebula_core::ArquivoChat;
 use nebula_core::chat::{self, Trecho};
 
-use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video};
+use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::tema::icones::*;
 use crate::tema::*;
 use crate::testes::Situacao;
@@ -95,6 +95,21 @@ impl App {
         }
         if self.novidades_abertas {
             camadas = camadas.push(opaque(self.dialogo_de_novidades()));
+        }
+        if let Some((_, nome, identificador)) = &self.convite_de_amigo {
+            let corpo = column![
+                text(format!("{nome} quer ser seu amigo")).size(18).color(TEXTO()).font(peso(TITULO, SEMI)),
+                text(identificador.clone()).size(13).color(MUTED()).font(MONO),
+                rotulo("Aceitando, vocês viram amigos na hora.", 13.0, TEXTO_2()),
+                row![
+                    botao_texto("Agora não", Tipo::Normal, 38.0, 14.0, None, Some(Mensagem::RecusarConviteDeAmigo)).width(Length::Fill),
+                    botao_texto("Aceitar", Tipo::Primario, 38.0, 14.0, None, Some(Mensagem::AceitarConviteDeAmigo)).width(Length::Fill),
+                ]
+                .spacing(10),
+            ]
+            .spacing(10);
+            let dialogo = container(corpo).padding(22).width(400).style(elevado());
+            camadas = camadas.push(opaque(container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill)));
         }
         if self.tela == Tela::Conectando && !self.no_formulario {
             camadas = camadas.push(opaque(self.entrando()));
@@ -1258,7 +1273,12 @@ impl App {
             Aba::Voz => self.corpo_da_voz(),
             Aba::Sons => self.corpo_dos_sons(),
             Aba::Cores => self.corpo_das_cores(),
-            Aba::Conta => column![
+            // Com um formulário da segurança aberto, ele ocupa a aba, para não abrir fora da vista
+            Aba::Conta if self.protecao.is_some() && self.conta.usuario.is_some() => {
+                let dois_fatores = self.conta.usuario.as_ref().is_some_and(|u| u.dois_fatores);
+                rolagem(column![self.formulario_de_seguranca(self.protecao.as_ref().unwrap(), dois_fatores)].padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 })).height(Length::Fill).into()
+            }
+            Aba::Conta => rolagem(column![
                 row![
                     avatar_com(self.fotos.minha_imagem(), ACCENT(), 72.0, false, false, false),
                     column![
@@ -1285,8 +1305,11 @@ impl App {
                 linha_fina(),
                 rotulo("Entrar, criar conta, a frase, o identificador e a senha ficam no painel da conta.", 13.0, TEXTO_2()),
                 botao_texto("Abrir a conta", Tipo::Primario, 38.0, 14.0, None, Some(Mensagem::AlternarConta)).width(160),
+                self.seguranca_da_conta(),
             ]
             .spacing(14)
+            .padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 }))
+            .height(Length::Fill)
             .into(),
             Aba::Testes => self.corpo_dos_testes(),
             Aba::Ajuda => column![
@@ -1431,6 +1454,144 @@ impl App {
         .padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 });
 
         rolagem(corpo).height(Length::Fill).into()
+    }
+
+    /// Segurança da conta, como a aba Conta do Perfil no app atual: e-mail, formas de entrar, dois fatores e trocar de conta
+    fn seguranca_da_conta(&self) -> Element<'_, Mensagem> {
+        let Some(u) = &self.conta.usuario else { return Space::new().into() };
+        let mut coluna = column![linha_fina(), rotulo("Segurança da conta", 15.0, TEXTO()).font(peso(CORPO, SEMI))].spacing(12);
+        let linha = |titulo: &'static str, estado: String, cor: Color, botoes: Vec<Element<'static, Mensagem>>| -> Element<'static, Mensagem> {
+            let mut l = row![column![rotulo(titulo, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(estado, 12.0, cor)].spacing(2).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+            for b in botoes {
+                l = l.push(b);
+            }
+            l.into()
+        };
+        let pequeno = |texto: &'static str, m: Mensagem| -> Element<'static, Mensagem> { botao_texto(texto, Tipo::Normal, 32.0, 12.0, None, Some(m)).width(Length::Fixed(texto.chars().count() as f32 * 7.5 + 32.0)).into() };
+
+        // E-mail
+        let mut botoes = Vec::new();
+        if !u.email_confirmado && !u.email.is_empty() {
+            botoes.push(pequeno("Confirmar", Mensagem::ConfirmarEmailAtual));
+        }
+        if u.tem_senha {
+            botoes.push(pequeno("Trocar e-mail", Mensagem::AbrirSeguranca(AcaoDeSeguranca::TrocarEmail)));
+        }
+        let estado = if u.email.is_empty() { "Sem e-mail".to_owned() } else { format!("{}{}", u.email, if u.email_confirmado { " · confirmado" } else { " · falta confirmar" }) };
+        coluna = coluna.push(linha("E-mail", estado, if u.email_confirmado || u.email.is_empty() { MUTED() } else { AVISO() }, botoes));
+
+        // Formas de entrar
+        let mut botoes = Vec::new();
+        if !u.tem_senha {
+            botoes.push(pequeno("Entrar também com senha", Mensagem::AbrirSeguranca(AcaoDeSeguranca::SenhaTambem)));
+        }
+        if u.google && u.tem_senha {
+            botoes.push(pequeno("Desvincular Google", Mensagem::AbrirSeguranca(AcaoDeSeguranca::DesvincularGoogle)));
+        }
+        let formas = match (u.tem_senha, u.google) {
+            (true, true) => "Senha e Google",
+            (true, false) => "Senha. Trocar a senha fica no painel da conta",
+            (false, true) => "Só pelo Google",
+            (false, false) => "—",
+        };
+        coluna = coluna.push(linha("Formas de entrar", formas.to_owned(), MUTED(), botoes));
+
+        // Dois fatores
+        let botoes = if u.dois_fatores {
+            vec![pequeno("Novos códigos", Mensagem::AbrirSeguranca(AcaoDeSeguranca::NovosCodigos)), pequeno("Desligar", Mensagem::AbrirSeguranca(AcaoDeSeguranca::DesligarDoisFatores))]
+        } else {
+            vec![botao_texto("Ligar", Tipo::Primario, 32.0, 12.0, None, Some(Mensagem::AbrirSeguranca(AcaoDeSeguranca::LigarDoisFatores))).width(90).into()]
+        };
+        let estado = if u.dois_fatores { "Ligada: entrar com senha pede o código do app autenticador" } else { "Desligada" };
+        coluna = coluna.push(linha("Verificação em dois fatores", estado.to_owned(), if u.dois_fatores { OK() } else { MUTED() }, botoes));
+
+        coluna = coluna.push(linha_fina());
+        coluna = coluna.push(row![
+            botao_texto("Trocar de conta", Tipo::Normal, 36.0, 13.0, None, Some(Mensagem::TrocarDeConta)).width(Length::Fill),
+            botao_texto("Sair da conta", Tipo::Normal, 36.0, 13.0, None, Some(Mensagem::ContaSair)).width(Length::Fill),
+        ].spacing(8));
+        coluna.into()
+    }
+
+    fn formulario_de_seguranca(&self, p: &Protecao, dois_fatores: bool) -> Element<'_, Mensagem> {
+        let fechar = ();
+        let cabeca = |t: String| row![rotulo(t, 14.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 30.0, 16.0, false, Mensagem::FecharSeguranca)].align_y(Alignment::Center);
+        let mut c = column![].spacing(10);
+        match p {
+            Protecao::Pedir(acao) => {
+                let titulo = match acao {
+                    AcaoDeSeguranca::LigarDoisFatores => "Ligar a verificação em dois fatores",
+                    AcaoDeSeguranca::DesligarDoisFatores => "Desligar a verificação em dois fatores",
+                    AcaoDeSeguranca::NovosCodigos => "Gerar novos códigos de recuperação",
+                    AcaoDeSeguranca::TrocarEmail => "Trocar o e-mail",
+                    AcaoDeSeguranca::SenhaTambem => "Entrar também com senha",
+                    AcaoDeSeguranca::DesvincularGoogle => "Desvincular o Google",
+                };
+                c = c.push(cabeca(titulo.to_owned()));
+                let com_email = matches!(acao, AcaoDeSeguranca::TrocarEmail | AcaoDeSeguranca::SenhaTambem);
+                if com_email {
+                    c = c.push(rotulado(if *acao == AcaoDeSeguranca::SenhaTambem { "E-mail para entrar com a senha" } else { "E-mail novo" }, campo("nome@exemplo.com", &self.seg_email, CORPO, false, Mensagem::SegEmail, None)));
+                }
+                if *acao == AcaoDeSeguranca::SenhaTambem {
+                    c = c.push(rotulado("Senha nova (8 letras ou mais)", campo("", &self.seg_nova_senha, CORPO, true, Mensagem::SegNovaSenha, None)));
+                }
+                // Com dois fatores, o servidor pede o código; sem, a senha atual (conta só do Google não tem nenhum dos dois)
+                let tem_senha = self.conta.usuario.as_ref().is_some_and(|u| u.tem_senha);
+                if dois_fatores {
+                    c = c.push(rotulado("Código do app autenticador (ou um de recuperação)", campo("6 dígitos", &self.seg_codigo, CORPO, false, Mensagem::SegCodigo, Some(Mensagem::ConfirmarSeguranca))));
+                } else if tem_senha {
+                    c = c.push(rotulado("Sua senha, para confirmar", campo("", &self.seg_senha, CORPO, true, Mensagem::SegSenha, Some(Mensagem::ConfirmarSeguranca))));
+                }
+                let pronto = (!com_email || self.seg_email.contains('@'))
+                    && (*acao != AcaoDeSeguranca::SenhaTambem || self.seg_nova_senha.chars().count() >= 8)
+                    && (if dois_fatores { !self.seg_codigo.trim().is_empty() } else { !tem_senha || !self.seg_senha.is_empty() });
+                let (texto, tipo) = match acao {
+                    AcaoDeSeguranca::DesligarDoisFatores | AcaoDeSeguranca::DesvincularGoogle => ("Confirmar", Tipo::Alerta),
+                    AcaoDeSeguranca::TrocarEmail | AcaoDeSeguranca::SenhaTambem => ("Mandar o código", Tipo::Primario),
+                    _ => ("Continuar", Tipo::Primario),
+                };
+                c = c.push(botao_texto(texto, tipo, 36.0, 13.0, None, pronto.then_some(Mensagem::ConfirmarSeguranca)).width(Length::Fill));
+            }
+            Protecao::Qr { segredo, imagem } => {
+                c = c.push(cabeca("Leia com o app autenticador".to_owned()));
+                c = c.push(rotulo("Google Authenticator, Microsoft Authenticator, 2FAS… Sem câmera, digite a chave no app.", 12.0, MUTED()));
+                c = c.push(row![
+                    iced::widget::image(imagem.clone()).width(180).height(180),
+                    column![rotulo("Chave", 12.0, MUTED()), text(segredo.clone()).size(13).font(MONO).color(TEXTO()), botao_texto("Copiar a chave", Tipo::Normal, 32.0, 12.0, None, Some(Mensagem::Copiar(segredo.clone())))].spacing(6),
+                ].spacing(16).align_y(Alignment::Center));
+                let pronto = self.seg_codigo.trim().len() >= 6;
+                c = c.push(rotulado("O código que aparece no app", campo("6 dígitos", &self.seg_codigo, CORPO, false, Mensagem::SegCodigo, pronto.then_some(Mensagem::ConfirmarSeguranca))));
+                c = c.push(botao_texto("Ligar", Tipo::Primario, 36.0, 13.0, None, pronto.then_some(Mensagem::ConfirmarSeguranca)).width(Length::Fill));
+            }
+            Protecao::Codigos(codigos) => {
+                c = c.push(cabeca("Guarde os códigos de recuperação".to_owned()));
+                c = c.push(rotulo("Eles aparecem só agora. Cada um entra uma vez no lugar do código do app, se você perder o celular.", 12.0, AVISO()));
+                let mut grade = column![].spacing(4);
+                for par in codigos.chunks(2) {
+                    let mut l = row![].spacing(24);
+                    for codigo in par {
+                        l = l.push(text(codigo.clone()).size(14).font(MONO).color(TEXTO()).width(160));
+                    }
+                    grade = grade.push(l);
+                }
+                c = c.push(container(grade).padding(12).style(caixa(CAMPO(), LINE(), 8.0)));
+                c = c.push(row![
+                    botao_texto("Copiar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::Copiar(codigos.join("
+")))).width(Length::Fill),
+                    botao_texto("Salvar em arquivo", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::SalvarCodigos)).width(Length::Fill),
+                    botao_texto("Pronto", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::FecharSeguranca)).width(Length::Fill),
+                ].spacing(8));
+            }
+            Protecao::CodigoDoEmail { email, confirmar } => {
+                c = c.push(cabeca(if *confirmar { "Confirmar o e-mail".to_owned() } else { "Confirmar o e-mail novo".to_owned() }));
+                c = c.push(rotulo(format!("Mandamos um código de 6 dígitos para {email}. Ele vale 15 minutos."), 12.0, MUTED()));
+                let pronto = self.seg_codigo.trim().len() >= 6;
+                c = c.push(rotulado("Código", campo("6 dígitos", &self.seg_codigo, CORPO, false, Mensagem::SegCodigo, pronto.then_some(Mensagem::ConfirmarSeguranca))));
+                c = c.push(botao_texto("Confirmar", Tipo::Primario, 36.0, 13.0, None, pronto.then_some(Mensagem::ConfirmarSeguranca)).width(Length::Fill));
+            }
+        }
+        let _ = fechar;
+        container(c).padding(14).style(caixa(PANEL_2(), LINE(), 10.0)).into()
     }
 
     /// O volume de uma pessoa. Só muda o que você ouve
@@ -1698,8 +1859,9 @@ impl App {
             }
             lista = lista.push(linha.push(acao_pequena(LIXEIRA, MUTED(), "Remover amigo", Mensagem::RemoverAmigo(a.id.clone()))));
         }
-        let adicionar = row![campo("Adicionar por identificador (nome#1234)", &self.amigo_novo, CORPO, false, Mensagem::AmigoNovo, Some(Mensagem::AdicionarAmigo)), botao_texto("Adicionar", Tipo::Normal, 40.0, 14.0, None, Some(Mensagem::AdicionarAmigo)).width(100)].spacing(6).align_y(Alignment::Center);
-        let mut coluna = column![titulo("Amigos"), adicionar].spacing(10).padding(14);
+        let adicionar = row![campo("Identificador (nome#1234), link ou código", &self.amigo_novo, CORPO, false, Mensagem::AmigoNovo, Some(Mensagem::AdicionarAmigo)), botao_texto("Adicionar", Tipo::Normal, 40.0, 14.0, None, Some(Mensagem::AdicionarAmigo)).width(100)].spacing(6).align_y(Alignment::Center);
+        let cabeca = row![container(titulo("Amigos")).width(Length::Fill), botao_texto("Copiar meu link", Tipo::Normal, 32.0, 12.0, Some(LINK), Some(Mensagem::CopiarMeuLink)).width(150)].align_y(Alignment::Center);
+        let mut coluna = column![cabeca, adicionar].spacing(10).padding(14);
         if !self.conta_erro.is_empty() {
             coluna = coluna.push(rotulo(self.conta_erro.as_str(), 13.0, DANGER()));
         }

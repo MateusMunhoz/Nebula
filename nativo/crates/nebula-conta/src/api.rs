@@ -128,6 +128,15 @@ impl Api {
         self.enviar("PATCH", caminho, corpo)
     }
 
+    /// DELETE com corpo: desvincular o Google pede a senha ou o código
+    pub fn delete_com(&self, caminho: &str, corpo: &Value) -> Result<Value, ErroApi> {
+        let mut pedido = self.agente.delete(format!("{}{caminho}", self.base)).header("Accept", "application/json").header("Content-Type", "application/json");
+        if self.tem_token() {
+            pedido = pedido.header("Authorization", self.autorizacao());
+        }
+        Self::ler(pedido.force_send_body().send(corpo.to_string()))
+    }
+
     pub fn delete(&self, caminho: &str) -> Result<Value, ErroApi> {
         let mut pedido = self.agente.delete(format!("{}{caminho}", self.base)).header("Accept", "application/json");
         if self.tem_token() {
