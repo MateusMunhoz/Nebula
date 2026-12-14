@@ -702,3 +702,32 @@ fn arrastar_alguem_para_outro_canal() {
     // Quem não está na voz não se arrasta
     assert!(!app.pode_arrastar("4"));
 }
+
+#[test]
+fn o_volume_fica_pela_conta_da_pessoa() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    let conta = "0123456789abcdef0123456789abcdef";
+    sala.membros[1].conta = Some(nebula_core::protocolo::ContaNaSala { id: conta.into(), nome: "Mateus Munhoz".into() });
+    // O de antes, guardado pelo nome, ainda vale
+    app.prefs.volumes.insert("Mateus".into(), 0.4);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    assert_eq!(app.volume_guardado("Mateus"), 0.4);
+    // Mudar passa para a conta
+    aplicar(&mut app, vec![Mensagem::VolumeDe("2".into(), 150.0)]);
+    let chave = format!("razze:{conta}");
+    assert_eq!(app.prefs.volumes.get(&chave), Some(&1.5));
+    assert!(!app.prefs.volumes.contains_key("Mateus"));
+    // Ele troca o nome na sala: o volume continua
+    sala.membros[1].nome = "Mateuzinho".into();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert_eq!(app.volume_guardado("Mateuzinho"), 1.5);
+    assert!(app.volume_mudou("Mateuzinho"));
+    // Silenciar e o som da tela também vão pela conta
+    aplicar(&mut app, vec![Mensagem::AbrirVolume("2".into()), Mensagem::SilenciarPessoa, Mensagem::VolumeDaTela("Mateuzinho".into(), 70.0)]);
+    assert!(app.prefs.silenciados.contains(&chave) && app.silenciado_por_mim("Mateuzinho"));
+    assert_eq!(app.prefs.volumes_de_tela.get(&chave), Some(&0.7));
+    // Sem conta, segue pelo nome
+    aplicar(&mut app, vec![Mensagem::VolumeDe("3".into(), 50.0)]);
+    assert_eq!(app.prefs.volumes.get("Andrick"), Some(&0.5));
+}

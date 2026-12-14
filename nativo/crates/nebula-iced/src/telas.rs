@@ -766,7 +766,7 @@ impl App {
         }
         for p in outros {
             let id = p.id.clone();
-            let silenciado = self.prefs.silenciados.contains(&p.nome);
+            let silenciado = self.silenciado_por_mim(&p.nome);
             let volume = self.volume_guardado(&p.nome) * 100.0;
             let valor = if silenciado { "Mudo".to_owned() } else { format!("{volume:.0}%") };
             coluna = coluna.push(column![
@@ -1070,8 +1070,8 @@ impl App {
             return crate::onde::ao_segurar(container(linha).width(Length::Fill), Mensagem::SegurouPessoa(p.id.clone(), p.canal.clone()));
         }
         // O volume dos outros: com contorno quando mudou, e Mudo quando silenciou
-        let silenciado = self.prefs.silenciados.contains(&p.nome);
-        let mudou = silenciado || self.prefs.volumes.contains_key(&p.nome);
+        let silenciado = self.silenciado_por_mim(&p.nome);
+        let mudou = self.volume_mudou(&p.nome);
         linha = linha.push(container(icone(if silenciado { SEM_SOM } else { ALTO_FALANTE }, if mudou { ACCENT() } else { MUTED() }, 15.0)).width(28).height(22).center_x(28).center_y(22).style(caixa(Color::TRANSPARENT, if mudou { ACCENT() } else { Color::TRANSPARENT }, 11.0)));
         linha = linha.push(Space::new().width(4));
         let pessoa = crate::onde::ao_apertar(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), Mensagem::Apertou);
@@ -1743,8 +1743,8 @@ impl App {
     fn cartao_de_volume(&self) -> Element<'_, Mensagem> {
         let Some(p) = self.pessoa_do_volume() else { return Space::new().into() };
         let volume = self.volume_guardado(&p.nome) * 100.0;
-        let silenciado = self.prefs.silenciados.contains(&p.nome);
-        let mudou = silenciado || self.prefs.volumes.contains_key(&p.nome);
+        let silenciado = self.silenciado_por_mim(&p.nome);
+        let mudou = self.volume_mudou(&p.nome);
         let cabeca = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 44.0, p.falando, false, false), column![rotulo(p.nome.clone(), 15.0, TEXTO()).font(self.fonte_de(&p.id, peso(CORPO, SEMI))), rotulo("Só para você", 12.0, MUTED())].spacing(2).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 32.0, 15.0, false, Mensagem::FecharVolume)].spacing(10).align_y(Alignment::Center);
         let voz = row![
             column![row![rotulo("Voz", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), rotulo(format!("{volume:.0}%"), 12.0, MUTED())], deslizante(0.0..=200.0, volume, Mensagem::VolumeDaPessoa, Mensagem::SalvarVoz)].spacing(8).width(Length::Fill),

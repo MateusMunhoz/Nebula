@@ -22,7 +22,7 @@ function entrarNaVoz(porta, espera) {
         if (p.pc.connectionState !== 'connected') continue;
         const relatorio = await p.pc.getStats();
         for (const r of relatorio.values()) {
-          if (r.type === 'inbound-rtp' && r.kind === 'audio' && r.totalAudioEnergy > 0) console.log(`ouviu ${r.totalAudioEnergy.toFixed(4)}`);
+          if (r.type === 'inbound-rtp' && r.kind === 'audio' && r.totalAudioEnergy > 0) console.log(`ouviu ${r.totalAudioEnergy.toFixed(4)} ${p.call}`);
         }
       }
     }

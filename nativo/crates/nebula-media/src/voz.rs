@@ -26,6 +26,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
+mod atraso;
 mod lider;
 
 use crate::avisos::{Avisos, EventoDeSom};
@@ -62,6 +63,9 @@ struct Conexao {
     pendentes: Vec<IceCandidate>,
     tarefas: Arc<Mutex<Vec<AbortHandle>>>,
     faixas: Arc<Mutex<Vec<RtcAudioTrack>>>,
+    /// A última medida do buffer de recepção e quantas seguidas passaram do limite (voz/atraso.rs)
+    base: Option<atraso::Base>,
+    lentas: u32,
 }
 
 impl Conexao {
@@ -103,6 +107,10 @@ pub(crate) struct Voz {
     so_turn: bool,
     /// A voz da subsala Líder para a sala toda (voz/lider.rs)
     lider: lider::Lider,
+    /// Quando a conexão com cada pessoa foi refeita por atraso, para não refazer mais de uma vez por minuto
+    refeito_em: HashMap<String, Instant>,
+    /// Mede o atraso a cada 2 s enquanto estou na voz
+    medidor: Option<AbortHandle>,
 }
 
 fn ficha() -> String {
@@ -118,7 +126,7 @@ fn numero(id: &str) -> u32 {
 
 impl Voz {
     pub(crate) fn new(fabrica: PeerConnectionFactory, avisar: Avisar, interno: mpsc::UnboundedSender<Pedido>, som: Arc<Som>, avisos: Arc<Avisos>) -> Voz {
-        Voz { fabrica, avisar, interno, eu: String::new(), pessoas: Vec::new(), sessao: None, conexoes: HashMap::new(), surdo: Arc::default(), eco: None, so_turn: false, lider: lider::Lider::default(), avisos, som }
+        Voz { fabrica, avisar, interno, eu: String::new(), pessoas: Vec::new(), sessao: None, conexoes: HashMap::new(), surdo: Arc::default(), eco: None, so_turn: false, lider: lider::Lider::default(), avisos, som, refeito_em: HashMap::new(), medidor: None }
     }
 
     fn anunciar(&self) {
@@ -193,6 +201,16 @@ impl Voz {
         match self.criar_faixa(fonte) {
             Ok((faixa, tom)) => {
                 self.sessao = Some(Sessao { id: ficha(), canal, ice, faixa, fonte, tom, mudo: false, confirmada: false });
+                let interno = self.interno.clone();
+                let medidor = tokio::spawn(async move {
+                    loop {
+                        tokio::time::sleep(atraso::MEDIR_A_CADA).await;
+                        if interno.send(Pedido::MedirAtraso).is_err() {
+                            break;
+                        }
+                    }
+                });
+                self.medidor = Some(medidor.abort_handle());
                 self.anunciar(); // espera a confirmação da sala antes de fazer ofertas
             }
             Err(e) => (self.avisar)(EventoMidia::ErroDeVoz(e)),
@@ -202,6 +220,9 @@ impl Voz {
     pub(crate) fn sair(&mut self) {
         let Some(sessao) = self.sessao.take() else { return };
         self.eco = None;
+        if let Some(m) = self.medidor.take() {
+            m.abort();
+        }
         for (_, conexao) in self.conexoes.drain() {
             conexao.fechar();
         }
@@ -419,7 +440,7 @@ impl Voz {
             lista.lock().unwrap().push(tarefa.abort_handle());
         })));
 
-        self.conexoes.insert(id.to_owned(), Conexao { pc, sessao: sessao_dele.to_owned(), chamada: chamada.to_owned(), tem_remota: false, pendentes: Vec::new(), tarefas, faixas });
+        self.conexoes.insert(id.to_owned(), Conexao { pc, sessao: sessao_dele.to_owned(), chamada: chamada.to_owned(), tem_remota: false, pendentes: Vec::new(), tarefas, faixas, base: None, lentas: 0 });
         Ok(())
     }
 
@@ -468,6 +489,13 @@ impl Voz {
         }
         let conexao = &self.conexoes[id];
         if conexao.chamada != chamada || conexao.sessao != dele {
+            return Ok(());
+        }
+        // O outro lado me ouve atrasado e pediu para refazer: só quem iniciou a chamada refaz
+        if dados["refazer"] == true {
+            if numero(&self.eu) < numero(id) {
+                self.refazer(id).await;
+            }
             return Ok(());
         }
         let esperado = if ele_inicia { SdpType::Offer } else { SdpType::Answer };

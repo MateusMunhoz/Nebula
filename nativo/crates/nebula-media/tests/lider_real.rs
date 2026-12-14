@@ -180,8 +180,16 @@ fn a_lider_fala_para_a_sala_toda() {
     // Recusar e cancelar
     beto.enviar(Comando::Sala(protocolo::lider_pedir()));
     ana.esperar("o pedido de novo", |s| s.lider_pedidos == [id_beto.clone()]);
-    ana.enviar(Comando::Sala(protocolo::lider_responder(&id_beto, false)));
-    assert_eq!(beto.aviso("recusado"), (AvisoLider::Recusado, id_ana.clone()));
+    // O estado que a Ana conferiu pode ser antigo: repete até o pedido novo ter chegado à sala e a recusa valer
+    let mut recusado = None;
+    for _ in 0..20 {
+        ana.enviar(Comando::Sala(protocolo::lider_responder(&id_beto, false)));
+        if let Ok(aviso) = beto.avisos.recv_timeout(Duration::from_millis(500)) {
+            recusado = Some(aviso);
+            break;
+        }
+    }
+    assert_eq!(recusado, Some((AvisoLider::Recusado, id_ana.clone())), "a recusa não chegou");
     beto.enviar(Comando::Sala(protocolo::lider_pedir()));
     ana.esperar("mais um pedido", |s| s.lider_pedidos == [id_beto.clone()]);
     beto.enviar(Comando::Sala(protocolo::lider_cancelar()));

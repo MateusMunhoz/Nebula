@@ -93,6 +93,10 @@ pub(crate) enum Pedido {
     Sinal { de: String, dados: Value },
     EntrarNaVoz { fonte: FonteVoz, canal: String, ice: Vec<IceServidor> },
     MedirRede,
+    /// A cada 2 s na voz: mede o atraso de cada pessoa e refaz a conexão que ficou para trás
+    MedirAtraso,
+    /// Refazer a conexão de voz com essa pessoa agora (Testes, e o teste com o app atual)
+    RefazerVoz(String),
     SoTurn(bool),
     SairDaVoz,
     TrocarCanal(String),
@@ -194,6 +198,11 @@ impl Midia {
     /// Pede por onde a voz está passando. A resposta vem em `EventoMidia::RedeDaVoz`
     pub fn medir_rede(&self) {
         let _ = self.pedidos.send(Pedido::MedirRede);
+    }
+
+    /// Refaz a conexão de voz com essa pessoa, como quando a voz dela fica atrasada (no máximo uma vez por minuto)
+    pub fn refazer_voz(&self, id: &str) {
+        let _ = self.pedidos.send(Pedido::RefazerVoz(id.to_owned()));
     }
 
     /// Os sons de aviso, para a janela tocar os dela e mudar os ajustes
@@ -345,6 +354,8 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
             Pedido::EntrarNaVoz { fonte, canal, ice } => voz.entrar(fonte, canal, ice),
             Pedido::SairDaVoz => voz.sair(),
             Pedido::MedirRede => voz.medir_rede().await,
+            Pedido::MedirAtraso => voz.medir_atraso().await,
+            Pedido::RefazerVoz(id) => voz.refazer(&id).await,
             Pedido::SoTurn(ligado) => voz.so_turn(ligado),
             Pedido::TrocarCanal(canal) => voz.trocar_canal(canal),
             Pedido::Mudo(mudo) => voz.mudo(mudo),

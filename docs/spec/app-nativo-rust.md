@@ -462,7 +462,13 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   muda a pessoa de canal (`subsala-move`, com o aviso "Fulano foi para…") ou você (troca de canal). O canal debaixo do mouse acende.
   Soltar no mesmo canal é o clique de sempre. Os outros só com o servidor que deixa mover (`subsala-move`). Falta o que o app atual
   faz a mais: os canais compactos durante o arraste e rolar a lista pela borda.
-- **Ainda não feito:** volume pela conta e refazer a voz atrasada.
+- **Volume pela conta,** como `volKey` (`renderer/voz.js`): o volume, o silenciar para mim e o som da tela de cada pessoa
+  ficam guardados por `razze:<id da conta>` quando ela tem conta na sala, e pelo nome sem conta. Vale mesmo se ela trocar o nome. O que
+  estava guardado pelo nome ainda vale e passa para a conta na primeira mudança.
+- **Refazer a voz atrasada,** como `medidaDaVoz`/`refazer` (`voice.js`, `nebula-media/src/voz/atraso.rs`): a cada 2 s, o buffer de
+  recepção de cada conexão; acima de 300 ms em 3 medidas seguidas, a conexão com essa pessoa é refeita, no máximo uma vez por minuto.
+  Quem iniciou a chamada refaz; o outro pede com `{ refazer: true }` no sinal. Testado com o `voice.js` nos dois papéis (`voz_real`).
+  Falta mostrar o atraso de cada pessoa ("Voz: atraso de cada pessoa até você", com a linha laranja).
 
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores

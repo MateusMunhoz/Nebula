@@ -1492,8 +1492,58 @@ impl App {
             || self.atenuado < 1.0
     }
 
+    /// Como `volKey` do app atual: o volume fica pela conta da pessoa (vale mesmo se ela trocar o nome), e sem conta pelo nome
+    pub fn chave_do_volume(&self, nome: &str) -> String {
+        let conta = self.sala.as_ref().and_then(|s| s.membros.iter().find(|m| m.nome == nome)).and_then(|m| m.conta.as_ref());
+        conta.map_or_else(|| nome.to_owned(), |c| format!("razze:{}", c.id))
+    }
+
+    /// O que ficou guardado: pela conta, senão o de antes, pelo nome
+    fn guardado<T: Copy>(&self, mapa: &HashMap<String, T>, nome: &str) -> Option<T> {
+        mapa.get(&self.chave_do_volume(nome)).or_else(|| mapa.get(nome)).copied()
+    }
+
+    /// Guarda pela conta; o de antes, pelo nome, passa para ela
+    fn guardar<T>(&self, mapa: &mut HashMap<String, T>, nome: &str, valor: T) {
+        let chave = self.chave_do_volume(nome);
+        if chave != nome {
+            mapa.remove(nome);
+        }
+        mapa.insert(chave, valor);
+    }
+
+    pub fn silenciado_por_mim(&self, nome: &str) -> bool {
+        self.prefs.silenciados.contains(&self.chave_do_volume(nome)) || self.prefs.silenciados.contains(nome)
+    }
+
+    /// O volume dessa pessoa foi mudado (ou ela foi silenciada): o botão ganha contorno
+    pub fn volume_mudou(&self, nome: &str) -> bool {
+        self.silenciado_por_mim(nome) || self.guardado(&self.prefs.volumes, nome).is_some()
+    }
+
+    fn silenciar_por_mim(&mut self, nome: &str, silenciar: bool) {
+        let chave = self.chave_do_volume(nome);
+        self.prefs.silenciados.remove(nome);
+        self.prefs.silenciados.remove(&chave);
+        if silenciar {
+            self.prefs.silenciados.insert(chave);
+        }
+    }
+
     pub fn volume_de_tela(&self, nome: &str) -> f32 {
-        self.prefs.volumes_de_tela.get(nome).copied().unwrap_or(0.0)
+        self.guardado(&self.prefs.volumes_de_tela, nome).unwrap_or(0.0)
+    }
+
+    fn guardar_volume_de_tela(&mut self, nome: &str, volume: f32) {
+        let mut mapa = std::mem::take(&mut self.prefs.volumes_de_tela);
+        self.guardar(&mut mapa, nome, volume);
+        self.prefs.volumes_de_tela = mapa;
+    }
+
+    fn guardar_volume(&mut self, nome: &str, volume: f32) {
+        let mut mapa = std::mem::take(&mut self.prefs.volumes);
+        self.guardar(&mut mapa, nome, volume);
+        self.prefs.volumes = mapa;
     }
 
     /// Ouve quem aparece. Quem está em pausa fica sem som
@@ -1807,7 +1857,7 @@ impl App {
 
     /// Silenciado para mim ou para a sala: zero. O silêncio da sala também é aplicado aqui, contra app modificado
     fn volume_efetivo(&self, id: &str, nome: &str) -> f32 {
-        if self.prefs.silenciados.contains(nome) || self.silencio_de(id).is_some() { 0.0 } else { self.volume_guardado(nome) }
+        if self.silenciado_por_mim(nome) || self.silencio_de(id).is_some() { 0.0 } else { self.volume_guardado(nome) }
     }
 
     pub fn silencio_de(&self, id: &str) -> Option<&protocolo::Silencio> {
@@ -1862,7 +1912,7 @@ impl App {
     }
 
     pub fn volume_guardado(&self, nome: &str) -> f32 {
-        self.prefs.volumes.get(nome).copied().unwrap_or(1.0)
+        self.guardado(&self.prefs.volumes, nome).unwrap_or(1.0)
     }
 
     pub fn pessoa_do_volume(&self) -> Option<&Pessoa> {
@@ -2915,19 +2965,19 @@ impl App {
                 }
             }
             Mensagem::VolumeDaTela(nome, volume) => {
-                self.prefs.volumes_de_tela.insert(nome, (volume / 100.0).clamp(0.0, 1.0));
+                self.guardar_volume_de_tela(&nome, (volume / 100.0).clamp(0.0, 1.0));
                 self.aplicar_som_das_telas();
             }
             Mensagem::AlternarSomDaTela(nome) => {
                 // O alto-falante liga em 100%, como no app atual
                 let novo = if self.volume_de_tela(&nome) > 0.0 { 0.0 } else { 1.0 };
-                self.prefs.volumes_de_tela.insert(nome, novo);
+                self.guardar_volume_de_tela(&nome, novo);
                 self.aplicar_som_das_telas();
                 self.salvar_voz();
             }
             Mensagem::RodaNaTela(nome, passo) => {
                 let novo = (self.volume_de_tela(&nome) + passo * 0.05).clamp(0.0, 1.0);
-                self.prefs.volumes_de_tela.insert(nome, novo);
+                self.guardar_volume_de_tela(&nome, novo);
                 self.aplicar_som_das_telas();
                 self.salvar_voz();
             }
@@ -3252,8 +3302,8 @@ impl App {
             }
             Mensagem::VolumeDe(id, volume) => {
                 if let Some(p) = self.pessoas.iter().find(|p| p.id == id).cloned() {
-                    self.prefs.volumes.insert(p.nome.clone(), volume / 100.0);
-                    self.prefs.silenciados.remove(&p.nome);
+                    self.guardar_volume(&p.nome, volume / 100.0);
+                    self.silenciar_por_mim(&p.nome, false);
                     self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.id, &p.nome));
                 }
             }
@@ -3284,23 +3334,24 @@ impl App {
             }
             Mensagem::VolumeDaPessoa(volume) => {
                 if let Some(p) = self.pessoa_do_volume().cloned() {
-                    self.prefs.volumes.insert(p.nome.clone(), volume / 100.0);
+                    self.guardar_volume(&p.nome, volume / 100.0);
                     self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.id, &p.nome));
                 }
             }
             Mensagem::SilenciarPessoa => {
                 if let Some(p) = self.pessoa_do_volume().cloned() {
-                    if !self.prefs.silenciados.remove(&p.nome) {
-                        self.prefs.silenciados.insert(p.nome.clone());
-                    }
+                    let silenciar = !self.silenciado_por_mim(&p.nome);
+                    self.silenciar_por_mim(&p.nome, silenciar);
                     self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.id, &p.nome));
                     self.salvar_voz();
                 }
             }
             Mensagem::VoltarVolume => {
                 if let Some(p) = self.pessoa_do_volume().cloned() {
+                    let chave = self.chave_do_volume(&p.nome);
                     self.prefs.volumes.remove(&p.nome);
-                    self.prefs.silenciados.remove(&p.nome);
+                    self.prefs.volumes.remove(&chave);
+                    self.silenciar_por_mim(&p.nome, false);
                     self.midia.volume_da_pessoa(&p.id, 1.0);
                     self.salvar_voz();
                 }

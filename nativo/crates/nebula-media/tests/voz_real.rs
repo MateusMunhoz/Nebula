@@ -94,7 +94,8 @@ fn conversar(quando: &str, fonte: FonteVoz) {
     midia.entrar_na_voz(fonte, "", sala.ice.clone());
 
     // Do Rust para o Chromium: o voice.js mede o som que chega
-    esperar_linha(&linhas, "ouviu");
+    let chamada = |linha: String| linha.split_whitespace().nth(2).unwrap_or_default().to_owned();
+    let primeira = chamada(esperar_linha(&linhas, "ouviu"));
     // Do Chromium para o Rust
     let limite = Instant::now() + Duration::from_secs(30);
     let (de, nivel) = loop {
@@ -106,6 +107,22 @@ fn conversar(quando: &str, fonte: FonteVoz) {
     println!("{quando}: ouviu a pessoa {de} no nível {nivel:.3}");
     let chromium = salas.try_iter().last().unwrap_or(sala);
     assert!(chromium.membros.iter().any(|m| m.id == de && m.nome == "Chromium"));
+
+    // Voz atrasada: refazer a conexão. Quem iniciou refaz; do outro lado, o pedido { refazer: true } chega ao voice.js
+    midia.refazer_voz(&de);
+    let limite = Instant::now() + Duration::from_secs(30);
+    loop {
+        assert!(Instant::now() < limite, "a conexão não foi refeita");
+        let nova = chamada(esperar_linha(&linhas, "ouviu"));
+        if !nova.is_empty() && nova != primeira {
+            println!("{quando}: refeita, chamada {primeira} -> {nova}");
+            break;
+        }
+    }
+    // E o som do Chromium continua chegando ao Rust pela conexão nova
+    niveis.try_iter().for_each(drop);
+    let limite = Instant::now() + Duration::from_secs(20);
+    while niveis.recv_timeout(limite.saturating_duration_since(Instant::now())).expect("o som não voltou depois de refazer").1 <= 0.01 {}
 
     midia.sair_da_voz();
     std::thread::sleep(Duration::from_millis(300));
