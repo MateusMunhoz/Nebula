@@ -205,7 +205,7 @@
     <!-- Abas do painel da sala: Voz, Chat e Pessoas. Com Voz ou Chat aberto, clicar no outro abre os dois lado a lado
          (com a divisória de sempre); recolher esconde o painel e a sua voz vai para a barrinha (renderer/navegacao.js: painelSala) -->
     <div id="paneTabs" class="pane-tabs" role="group" aria-label="Painel da sala">
-      <button id="navVoice" type="button" class="pane-tab" aria-pressed="true" aria-controls="voicePane"><span class="pane-tab-star" aria-hidden="true">✦</span><span>Voz</span><span class="pane-tab-pedidos" id="navVoicePedidos" hidden></span></button>
+      <button id="navVoice" type="button" class="pane-tab" aria-pressed="true" aria-controls="voicePane"><span class="pane-tab-star" aria-hidden="true">✦</span><span>Pessoas</span><span class="pane-tab-count" id="navVoiceCount">1</span><span class="pane-tab-pedidos" id="navVoicePedidos" hidden></span></button>
       <button id="navChat" type="button" class="pane-tab" aria-pressed="false" aria-controls="chatTab"><span class="pane-tab-star" aria-hidden="true">✦</span><span>Chat</span><span id="navUnread" class="unread" hidden></span></button>
       <button id="peopleBtn" type="button" class="pane-tab" aria-pressed="false" aria-controls="peoplePop"><span class="pane-tab-star" aria-hidden="true">✦</span><span>Pessoas</span><span id="memberCount" class="pane-tab-n">1</span><span class="people-speak" id="peopleSpeak" title="Alguém está falando" hidden></span></button>
       <span class="pane-tabs-space"></span>
@@ -269,7 +269,7 @@
         <div class="live-chip" id="liveChip" hidden>
           <!-- A pílula "Transmitindo tela" no topo do painel: clicar abre a sua tela no palco (Me ver); à direita, o olho com quantos assistem.
                O nome da tela (liveSource) fica escondido na pílula e vai na dica -->
-          <button class="live-thumb" id="selfViewBtn" type="button" aria-pressed="false"><img id="liveThumb" alt=""><span class="live-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="tela" d="M5.5 4.5h13A2.5 2.5 0 0 1 21 7v6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 13V7a2.5 2.5 0 0 1 2.5-2.5z"/><path d="M9 19.5h6M12 15.5v4"/></svg><span class="live-pill-texto">Transmitindo tela</span></span></button>
+          <button class="live-thumb" id="selfViewBtn" type="button" aria-pressed="false"><img id="liveThumb" alt=""><span class="live-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="tela" d="M5.5 4.5h13A2.5 2.5 0 0 1 21 7v6a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 13V7a2.5 2.5 0 0 1 2.5-2.5z"/><path d="M9 19.5h6M12 15.5v4"/></svg><span class="live-pill-texto" id="livePillTexto">Ao vivo · Ver minha tela</span></span></button>
           <span class="live-info"><strong id="liveSource"></strong><span id="liveText"></span></span>
         </div>
         <!-- Transmitindo: quem pode assistir, trocar e parar ficam ao lado da pílula -->
@@ -282,7 +282,7 @@
         <div class="pip-chip" id="pipChip" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM12 11h7v6h-7z"/></svg>
           <span id="pipChipText"></span>
-          <kbd>Ctrl+Shift+E</kbd>
+          <kbd id="pipChipKbd" hidden></kbd>
           <button class="btn icon ghost" id="pipChipClose" type="button"></button>
         </div>
       </div>
@@ -549,10 +549,12 @@
               <span id="roomAddrLabel">Endereço de quem criou</span>
               <input id="roomAddr" class="mono" placeholder="26.123.45.67:8765">
             </label>
-            <label class="field">
+            <label class="field" id="joinPasswordField">
               <span>Senha</span>
               <input id="joinPassword" type="password" placeholder="Só se a sala tiver uma">
             </label>
+            <!-- Sem conta: só o código; a senha aparece se a sala pedir (renderSalaVisitante, primeira-entrada.js) -->
+            <button class="link-btn join-senha-link" id="joinSenhaLink" type="button" hidden>A sala tem senha?</button>
             <div class="join-actions">
               <button class="btn ghost" id="cancelJoin" type="button">Cancelar</button>
               <button class="btn primary grow" id="joinBtn" type="button">Entrar</button>
@@ -575,10 +577,16 @@
           <section id="homeSignin" class="home-signin" hidden>
             <span class="home-signin-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
             <span class="home-signin-textos">
-              <strong>Entre na sua conta para ver os amigos</strong>
-              <span>Você ainda pode criar ou entrar numa sala com código sem conta.</span>
+              <strong>Crie sua conta grátis e chame os amigos com um clique</strong>
+              <span>Sem conta, as salas são só com o código. Com ela:</span>
+              <span class="home-signin-vantagens">
+                <span>Amigos online e as salas deles</span><span>Entrar com um clique</span><span>Salas com senha</span><span>Mensagens privadas</span>
+              </span>
             </span>
-            <button class="btn primary home-signin-btn" id="homeSigninBtn" type="button">Entrar</button>
+            <span class="home-signin-botoes">
+              <button class="btn primary home-signin-btn" id="homeSigninCriar" type="button">Criar conta</button>
+              <button class="btn ghost home-signin-btn" id="homeSigninBtn" type="button">Já tenho conta</button>
+            </span>
           </section>
           <section id="homeFriends" class="home-friends" aria-labelledby="homeFriendsTitle" hidden>
             <div class="home-friends-head">
@@ -654,7 +662,13 @@
           <span>Porta</span>
           <input id="roomPort" type="number" value="8765" min="1024" max="65535">
         </label>
-        <label class="field">
+        <!-- Sem conta, a sala é só com o código: a senha e o convite para criar a conta (renderSalaVisitante) -->
+        <div class="sala-visitante" id="roomVisitante" hidden>
+          <p><strong>Sua sala abre só com o código.</strong> Quem tiver o código entra, sem senha.</p>
+          <p class="hint">Com uma conta (grátis), você põe senha, vê as salas dos amigos e eles entram com um clique.</p>
+          <button class="btn small" id="roomVisitanteConta" type="button">Criar minha conta</button>
+        </div>
+        <label class="field" id="roomPasswordField">
           <span id="roomPasswordLabel">Senha (opcional)</span>
           <input id="roomPassword" type="password" placeholder="Vazio = sem senha">
         </label>
@@ -721,7 +735,7 @@
               <div class="cb-grupo" id="cbGrupoVoz" role="group" aria-label="Voz">
                 <button id="cbMic" type="button" class="cb" aria-pressed="false"></button>
                 <button id="cbDeafen" type="button" class="cb" aria-pressed="false"></button>
-                <button id="cbLeave" type="button" class="cb icon leave"></button>
+                <button id="cbLeave" type="button" class="cb leave"></button>
               </div>
               <div class="cb-grupo" role="group" aria-label="Sua transmissão">
                 <button id="cbShare" type="button" class="cb cb-tela"></button>
@@ -735,6 +749,8 @@
                 <section id="volumePainel" class="volume-painel" role="dialog" aria-labelledby="volumeTitulo" hidden>
                   <header class="vp-head"><h2 id="volumeTitulo">Volume</h2><button id="volumeFechar" type="button" class="btn icon small ghost"></button></header>
                   <div class="vp-bloco" id="vpGeral"></div>
+                  <span class="vp-kicker" id="vpTelasTitulo" hidden>Som da tela</span>
+                  <div class="vp-pessoas" id="vpTelas"></div>
                   <span class="vp-kicker" id="vpPessoasTitulo">Pessoas na sala</span>
                   <div class="vp-pessoas" id="vpPessoas"></div>
                   <div class="vp-bloco vp-mic" id="vpMic"></div>
@@ -742,6 +758,8 @@
               </span>
               <button id="cbSair" type="button" class="cb cb-sair"></button>
             </div>
+            <!-- Botão direito numa tela assistida (renderer/assistir.js: abrirMenuTela) -->
+            <div id="telaMenu" class="menu-pop tela-menu" role="menu" aria-label="Tela" hidden></div>
             <!-- Topo da sala: esconder ou mostrar o painel da direita e o "Mais" (o que antes ficava na barrinha) -->
             <div id="salaTopo" class="sala-topo" role="group" aria-label="Sala">
               <button id="salaConvidar" type="button" class="btn sala-topo-btn sala-convidar" hidden></button>
@@ -1017,7 +1035,7 @@
           <button type="button" data-group="transmissao">Vídeo e transmissão<small>Clipes · Prioridade</small></button>
           <button type="button" data-group="privacidade">Conta e privacidade<small>Quem vê o quê · Backup</small></button>
           <button type="button" data-group="aparencia">Aparência<small>Tema · Janela · Cores</small></button>
-          <button type="button" data-group="avancado" class="settings-nav-avancado">Avançado<small>Rede · Atalhos · Ajuda</small></button>
+          <button type="button" data-group="avancado" class="settings-nav-avancado">Avançado<small>Atalhos · Ajuda</small></button>
         </nav>
         <div class="settings-main">
         <p class="hint" id="settingsSaveStatus" role="status"></p>
@@ -1112,9 +1130,10 @@
         </section>
         <section id="settingsPanel-shortcuts" class="settings-section voice-dialog" role="tabpanel" aria-labelledby="settingsTab-shortcuts" hidden>
           <section class="vd-section">
-            <h3 id="shortcutsTitle">Atalhos<button type="button" class="tip" data-tip="Funcionam dentro do jogo. Use Ctrl ou Alt junto, ou F1 a F24." aria-label="Funcionam dentro do jogo. Use Ctrl ou Alt junto, ou F1 a F24."></button></h3>
+            <h3 id="shortcutsTitle">Atalhos<button type="button" class="tip" data-tip="Começam desligados. Escolha a tecla ou combinação que quiser: funcionam dentro do jogo." aria-label="Começam desligados. Escolha a tecla ou combinação que quiser: funcionam dentro do jogo."></button></h3>
+            <p class="hint">Todos começam desligados. Clique em Trocar e aperte a tecla ou a combinação que quiser.</p>
             <div id="shortcutRows" class="vd-shortcuts"></div>
-            <button class="btn small ghost" id="shortcutReset" type="button">Voltar aos atalhos padrão</button>
+            <button class="btn small ghost" id="shortcutReset" type="button">Usar os atalhos sugeridos (Ctrl+Shift…)</button>
           </section>
         </section>
         <!-- Transmissão: o que vale para todas as transmissões. As escolhas de cada uma (tela, qualidade, som, mouse,
@@ -1185,6 +1204,8 @@
             <div class="sound-row"><button class="btn icon sound-play" id="preview-enter" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Você entrou"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-enter">Você entrou</label><select id="sound-enter"></select><input id="volume-enter" type="range" min="0" max="100" step="1" aria-label="Volume: Você entrou"><output id="value-enter" for="volume-enter">100%</output></div>
           <div class="sound-row"><button class="btn icon sound-play" id="preview-join" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Alguém entrou"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-join">Alguém entrou</label><select id="sound-join"></select><input id="volume-join" type="range" min="0" max="100" step="1" aria-label="Volume: Alguém entrou"><output id="value-join" for="volume-join">100%</output></div>
             <div class="sound-row"><button class="btn icon sound-play" id="preview-leave" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Alguém saiu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-leave">Alguém saiu</label><select id="sound-leave"></select><input id="volume-leave" type="range" min="0" max="100" step="1" aria-label="Volume: Alguém saiu"><output id="value-leave" for="volume-leave">100%</output></div>
+            <!-- Desligado: quem só entra na sala (sem a voz) não toca som; a voz tem os sons dela (sala.js) -->
+            <label class="check-line sound-check"><input type="checkbox" id="salaGenteSound"><span>Tocar quando alguém entra ou sai da sala sem entrar na voz</span></label>
           </div>
           <div class="sound-group" role="group" aria-labelledby="soundGroupChat"><h4 class="sound-group-title" id="soundGroupChat">Chat</h4>
             <div class="sound-row"><button class="btn icon sound-play" id="preview-chat" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Mensagem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-chat">Mensagem</label><select id="sound-chat"></select><input id="volume-chat" type="range" min="0" max="100" step="1" aria-label="Volume: Mensagem"><output id="value-chat" for="volume-chat">100%</output></div>
@@ -1536,9 +1557,10 @@
         </label>
         <p id="obNameHint" class="hint" role="status"></p>
         <button class="btn primary ob-comecar" id="obStart" type="button">Começar</button>
-        <div class="ob-ou"><span>ou entre com a sua conta para ver os amigos</span></div>
+        <div class="ob-ou"><span>ou use uma conta (grátis) para ver os amigos e entrar nas salas deles com um clique</span></div>
         <div class="ob-contas">
           <button class="btn ob-google" id="obStartGoogle" type="button" hidden>Entrar com Google</button>
+          <button class="btn" id="obStartCriar" type="button">Criar conta</button>
           <button class="btn" id="obStartConta" type="button">Já tenho conta</button>
         </div>
       </section>

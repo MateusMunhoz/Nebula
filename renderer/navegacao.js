@@ -14,7 +14,7 @@ const workspaceViews = (() => {
 const painelSala = (() => {
   let s; try { s = JSON.parse(load('painelSala.v1', '{}')); } catch {}
   return { aba: ['voz', 'chat', 'pessoas'].includes(s?.aba) ? s.aba : workspaceViews.voice || !workspaceViews.chat ? 'voz' : 'chat',
-    juntos: typeof s?.juntos === 'boolean' ? s.juntos : workspaceViews.chat && workspaceViews.voice,
+    juntos: s?.juntos === true, // com Pessoas aberta, clicar em Chat abre os dois: a voz em cima, o chat embaixo
     recolhido: s?.recolhido === true };
 })();
 function aplicarPainelSala() {
@@ -162,7 +162,7 @@ function syncWorkspace() {
   $('dockAddr').hidden = !inCall || !state.roomAddr;
   if (typeof renderSalaTopo === 'function' && $('salaConvidar').innerHTML) renderSalaTopo();
   $('leaveBtn').hidden = !inCall;
-  $('navVoice').setAttribute('aria-pressed', String(workspaceViews.voice));
+  $('navVoice').setAttribute('aria-pressed', String(workspaceViews.voice || pessoas)); // a lista de todos é parte de Pessoas
   $('navChat').setAttribute('aria-pressed', String(workspaceViews.chat));
   $('peopleBtn').setAttribute('aria-pressed', String(pessoas));
   $('navSettings').setAttribute('aria-expanded', String(settings));
@@ -280,10 +280,11 @@ function setupSeuSinal() {
   $('navVoice').onclick = () => clicarAbaSala('voz');
   $('navChat').onclick = () => clicarAbaSala('chat');
   $('peopleBtn').onclick = () => setPainelSala({ aba: 'pessoas', recolhido: false });
+  // Opção A: a aba Pessoas é a da voz; "Todos na sala" abre a lista de todos (o antigo Pessoas)
   // Setas trocam de aba (como numa lista de abas)
   $('paneTabs').addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    const tabs = [$('navVoice'), $('navChat'), $('peopleBtn')], at = tabs.indexOf(document.activeElement);
+    const tabs = [$('navVoice'), $('navChat')], at = tabs.indexOf(document.activeElement);
     if (at < 0) return;
     e.preventDefault();
     const next = tabs[(at + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
@@ -367,11 +368,26 @@ function renderCallbar() {
   renderCam();
   $('cbAudience').hidden = !state.sharing;
   setIcon($('cbLeave'), 'phoneOff', 'Sair da voz (continua na sala)');
+  cbRotulo($('cbLeave'), 'Sair da voz'); // com o nome: só o telefone parecia enfeite
   setIcon($('cbVolume'), 'volume', 'Volume das vozes, de cada pessoa e do seu microfone');
   cbRotulo($('cbVolume'), 'Volume');
-  setIcon($('cbSair'), 'leave', $('leaveBtn').getAttribute('aria-label') || 'Sair da sala');
-  cbRotulo($('cbSair'), 'Sair');
+  // Assistindo alguém, o último botão fecha a tela (a que está grande); sem tela aberta, sai da sala (redesenho simples)
+  const tela = telaParaSair();
+  $('cbSair').classList.toggle('cb-sair-tela', !!tela);
+  if (tela) {
+    setIcon($('cbSair'), 'close', state.in.get(tela)?.self ? 'Fechar a sua tela (a transmissão continua)' : `Fechar a tela de ${nameOf(tela)} (você continua na sala e na voz)`);
+    cbRotulo($('cbSair'), 'Fechar tela'); // "Sair da tela" parecia sair da voz
+  } else {
+    setIcon($('cbSair'), 'leave', $('leaveBtn').getAttribute('aria-label') || 'Sair da sala');
+    cbRotulo($('cbSair'), 'Sair');
+  }
   if (!$('volumePainel').hidden) renderVolumePainel();
+}
+// A tela que o "Fechar tela" fecha: a grande (ou a destacada), senão a primeira aberta
+function telaParaSair() {
+  if (!state.in.size || state.minimizado) return null;
+  for (const id of [state.focus, state.main]) if (id && state.in.has(id)) return id;
+  return state.in.keys().next().value || null;
 }
 // O nome do botão, à vista, depois do ícone (o setIcon põe o ícone e a dica)
 function cbRotulo(btn, texto) {
@@ -397,7 +413,7 @@ function setupCallbar() {
   $('cbCam').onclick = () => toggleCamera();
   $('cbLeave').onclick = () => $('voiceJoin').click(); // na voz, o voiceJoin é o Sair da voz
   $('cbVoz').onclick = () => $('voiceJoin').click();
-  $('cbSair').onclick = () => $('leaveBtn').click();
+  $('cbSair').onclick = () => { const tela = telaParaSair(); if (tela) stopWatching(tela); else $('leaveBtn').click(); };
   $('cbVolume').onclick = () => setVolumePainel($('volumePainel').hidden);
   setIcon($('volumeFechar'), 'close', 'Fechar o volume');
   $('volumeFechar').onclick = () => setVolumePainel(false, true);
@@ -419,52 +435,109 @@ function setVolumePainel(open, foco) {
   if (open) { renderVolumePainel(); medirVolumeMic(); $('volumePainel').querySelector('input, button')?.focus(); }
   else if (foco) $('cbVolume').focus();
 }
-function vpSlider(rotulo, valor, max, aoMudar, aoSoltar) {
-  const linha = document.createElement('label');
-  linha.className = 'vp-slider';
+// Uma linha do Volume: o nome, o alto-falante (clicar muta e desmuta) e o controle. mudo: { ligado, alternar }
+function vpSlider(rotulo, valor, max, aoMudar, aoSoltar, mudo) {
+  const linha = document.createElement('div');
+  linha.className = 'vp-slider' + (mudo?.ligado ? ' mudo' : '');
   const topo = document.createElement('span');
   topo.className = 'vp-slider-topo';
   const nome = document.createElement('span');
   nome.textContent = rotulo;
   const out = document.createElement('output');
-  out.textContent = `${valor}%`;
   topo.append(nome, out);
+  const controle = document.createElement('span');
+  controle.className = 'vp-controle';
   const input = document.createElement('input');
   input.type = 'range';
   input.min = '0'; input.max = String(max); input.step = '5';
   input.value = String(valor);
-  const pinta = () => { input.style.setProperty('--fill', `${(Number(input.value) / max) * 100}%`); out.textContent = `${input.value}%`; };
+  input.setAttribute('aria-label', rotulo);
+  const pinta = () => {
+    input.style.setProperty('--fill', `${(Number(input.value) / max) * 100}%`);
+    out.textContent = mudo?.ligado ? 'Mudo' : `${input.value}%`;
+  };
   input.oninput = () => { pinta(); aoMudar(Number(input.value)); };
   if (aoSoltar) input.onchange = () => aoSoltar(Number(input.value));
+  if (mudo) {
+    const alto = document.createElement('button');
+    alto.type = 'button';
+    alto.className = 'vp-mudo';
+    setIcon(alto, mudo.ligado ? 'muted' : 'volume', mudo.ligado ? `Tirar o mudo: ${rotulo}` : `Mutar: ${rotulo}`);
+    alto.setAttribute('aria-pressed', String(!!mudo.ligado));
+    alto.dataset.vp = rotulo;
+    // Desenha de novo e devolve o foco ao mesmo alto-falante
+    alto.onclick = () => { mudo.alternar(); renderVolumePainel(); $('volumePainel').querySelector(`.vp-mudo[data-vp="${CSS.escape(rotulo)}"]`)?.focus(); };
+    controle.append(alto);
+  }
+  controle.append(input);
   pinta();
-  linha.append(topo, input);
+  linha.append(topo, controle);
   return linha;
 }
+// O volume de antes do mudo (vozes e a voz de cada pessoa), para o segundo clique voltar a ele
+const volumeAntesDoMudo = new Map();
+function alternarMudoDe(chave, atual, definir, padrao = 100) {
+  if (atual > 0) { volumeAntesDoMudo.set(chave, atual); definir(0); }
+  else definir(volumeAntesDoMudo.get(chave) || padrao);
+}
+function vpAvatar(id) {
+  const ava = document.createElement('span');
+  ava.className = 'avatar';
+  ava.dataset.owner = id;
+  ava.setAttribute('aria-hidden', 'true');
+  ava.textContent = [...nameOf(id)][0]?.toUpperCase() || '?';
+  paintAvatar(ava, id);
+  return ava;
+}
+function vpLinha(id, ...sliders) {
+  const pessoa = document.createElement('div');
+  pessoa.className = 'vp-pessoa';
+  const col = document.createElement('div');
+  col.className = 'vp-pessoa-sliders';
+  col.append(...sliders);
+  pessoa.append(vpAvatar(id), col);
+  return pessoa;
+}
+// A ordem é sempre a mesma: as vozes juntas, o som de cada tela transmitida e, depois, a voz de cada pessoa
 function renderVolumePainel() {
   const geral = $('vpGeral');
   geral.textContent = '';
-  geral.append(vpSlider('Volume das vozes', voiceCfg.vozes, 200, (n) => { voiceCfg.vozes = n; for (const id of mixer.nodes.keys()) mixer.apply(id); }, (n) => setVozes(n)));
+  const definirVozes = (n) => { voiceCfg.vozes = n; for (const id of mixer.nodes.keys()) mixer.apply(id); };
+  geral.append(vpSlider('Volume das vozes', voiceCfg.vozes, 200, definirVozes, (n) => setVozes(n),
+    { ligado: voiceCfg.vozes === 0, alternar: () => alternarMudoDe('vozes', voiceCfg.vozes, (n) => { definirVozes(n); setVozes(n); }) }));
+  const outros = [...state.members.keys()].filter((id) => id !== state.myId);
+  // Som das telas
+  const telas = $('vpTelas');
+  telas.textContent = '';
+  const transmitindo = outros.filter((id) => state.in.has(id) && !state.in.get(id)?.self);
+  $('vpTelasTitulo').hidden = !transmitindo.length;
+  for (const id of transmitindo) {
+    const v = volOf(id);
+    const t = state.in.get(id)?.tile;
+    const mudo = !!(v.muted || t?.userMuted);
+    const salvar = (n) => { volumes[volKey(id)] = { ...volOf(id), screen: n, muted: false }; if (t && n > 0) t.userMuted = false; applyScreenVolume(id); };
+    telas.append(vpLinha(id, vpSlider(`Tela de ${nameOf(id)}`, v.screen, 100, salvar, (n) => setVol(id, { screen: n, muted: false }), {
+      ligado: mudo,
+      alternar: () => {
+        if (v.muted) return setVol(id, { muted: false }); // estava em "Silenciar para mim"
+        if (!t) return;
+        if (mudo) { t.userMuted = false; if (!v.screen) return setVol(id, { screen: 100 }); }
+        else t.userMuted = true;
+        applyScreenVolume(id);
+      },
+    })));
+  }
+  // A voz de cada pessoa
   const lista = $('vpPessoas');
   lista.textContent = '';
-  const outros = [...state.members.keys()].filter((id) => id !== state.myId);
   $('vpPessoasTitulo').hidden = !outros.length;
   for (const id of outros) {
     const v = volOf(id);
-    const pessoa = document.createElement('div');
-    pessoa.className = 'vp-pessoa';
-    const ava = document.createElement('span');
-    ava.className = 'avatar';
-    ava.dataset.owner = id;
-    ava.setAttribute('aria-hidden', 'true');
-    ava.textContent = [...nameOf(id)][0]?.toUpperCase() || '?';
-    paintAvatar(ava, id);
-    const sliders = document.createElement('div');
-    sliders.className = 'vp-pessoa-sliders';
-    const salvar = (k) => (n) => { volumes[volKey(id)] = { ...volOf(id), [k]: n, muted: false }; mixer.apply(id); applyScreenVolume(id); };
-    sliders.append(vpSlider(nameOf(id), v.voice, 200, salvar('voice'), (n) => setVol(id, { voice: n, muted: false })));
-    if (state.in.has(id)) sliders.append(vpSlider(`Som da tela de ${nameOf(id)}`, v.screen, 100, salvar('screen'), (n) => setVol(id, { screen: n, muted: false })));
-    pessoa.append(ava, sliders);
-    lista.append(pessoa);
+    const salvar = (n) => { volumes[volKey(id)] = { ...volOf(id), voice: n, muted: false }; mixer.apply(id); };
+    lista.append(vpLinha(id, vpSlider(nameOf(id), v.voice, 200, salvar, (n) => setVol(id, { voice: n, muted: false }), {
+      ligado: v.muted || v.voice === 0,
+      alternar: () => (v.muted ? setVol(id, { muted: false }) : alternarMudoDe('voz:' + volKey(id), v.voice, (n) => setVol(id, { voice: n }))),
+    })));
   }
   if (!outros.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Quando mais gente entrar, o volume de cada um aparece aqui.'; lista.append(p); }
   const mic = $('vpMic');
@@ -516,6 +589,7 @@ function itensDoMais() {
   );
   if (!$('navApoio').hidden) itens.push({ rotulo: 'Apoiar o Nebula', icone: 'heart', acao: () => $('navApoio').click() });
   if (!$('navUpdate').hidden) itens.push({ rotulo: 'Nova versão', icone: 'sparkle', detalhe: 'Ver e atualizar', acao: () => $('navUpdate').click() });
+  itens.push('-', { rotulo: $('roomMenuLeave').textContent || 'Sair da sala', icone: 'leave', perigo: true, acao: () => $('leaveBtn').click() });
   return itens;
 }
 function renderSalaTopo() {
@@ -632,7 +706,10 @@ function renderVoicePane() {
   // Quem transmite vem em cima, em cartões com a miniatura da tela (assistir.js: pedirMiniaturas); na lista embaixo,
   // a linha dessas pessoas fica enxuta, sem o Assistir e o "Transmitindo" (o cartão já diz)
   const live = map ? [] : [...state.members.keys()].filter(sharing);
-  if (live.length) { pedirMiniaturas(live); list.append(voiceLiveCards(live)); }
+  // O seu cartão também, transmitindo: quem transmite vê que está ao vivo e abre a própria tela dali
+  const cartoes = !map && state.sharing && state.myId ? [state.myId, ...live] : live;
+  if (live.length) pedirMiniaturas(live);
+  if (cartoes.length) list.append(voiceLiveCards(cartoes));
   if (map) { /* no mapa, os canais e as pessoas estão no céu */ }
   else if (channels) renderVoiceChannels(list);
   else {
@@ -641,20 +718,18 @@ function renderVoicePane() {
     if (!active && !ids.length) list.append(emptyVoiceSlot(() => $('voiceJoin').click(), 'Entrar na voz')); // subsalas.js
   }
   renderVoiceSky(); // o céu (pequeno, em cima da lista) ou o mapa (no lugar da lista): renderer/ceu-voz.js
-  const outside = [...state.members.keys()].filter((id) => sharing(id) && !ids.includes(id));
-  if (!active && state.sharing) outside.unshift(null);
+  // Todo mundo que está na sala e fora da voz (o "Ver todos na sala" saiu: a aba Pessoas mostra a sala inteira)
+  const outside = [...state.members.keys()].filter((id) => !ids.includes(id) && !inVoice(id));
+  if (!active) outside.unshift(null);
   if (outside.length) {
     const head = document.createElement('li');
     head.className = 'members-sub';
     head.textContent = 'Fora da voz';
     list.append(head);
-    for (const id of outside) list.append(id ? memberRow(id, nameOf(id), true) : memberRow(null, getName(), true));
+    for (const id of outside) list.append(id ? memberRow(id, nameOf(id), sharing(id)) : memberRow(null, getName(), !!state.sharing));
   }
-  for (const li of list.querySelectorAll('li.member.live')) {
-    if (!live.includes(li.dataset.person)) continue;
-    li.querySelector('.watch-btn')?.remove();
-    li.querySelector('.mstatus')?.setAttribute('hidden', '');
-  }
+  // A linha de quem está ao vivo continua com o botão Assistir (com o nome) e o "Ao vivo": o cartão de cima é a
+  // miniatura, a linha é onde a pessoa está na voz
 }
 // Os cartões de quem transmite: a miniatura (ou a foto da pessoa na cor dela, enquanto não chega), o selo (Ao vivo,
 // Assistindo, Em pausa), o nome e o jogo. Clicar assiste; assistindo, para; em pausa (outra em destaque), volta para ela
@@ -667,7 +742,8 @@ function voiceLiveCards(ids) {
   const grade = document.createElement('div');
   grade.className = 'voz-telas';
   for (const id of ids) {
-    const name = nameOf(id);
+    const eu = id === state.myId;
+    const name = eu ? 'Você' : nameOf(id);
     const watching = state.in.has(id);
     const paused = watching && state.focus && state.focus !== id;
     const b = document.createElement('button');
@@ -675,12 +751,12 @@ function voiceLiveCards(ids) {
     b.className = 'voz-tela' + (watching ? ' assistindo' : '');
     b.dataset.person = id;
     b.style.setProperty('--person', personColor(id));
-    const m = minis.get(id);
+    const m = eu ? { url: $('liveThumb').hidden ? '' : $('liveThumb').src } : minis.get(id);
     if (m?.url) { const img = document.createElement('img'); img.className = 'voz-tela-img'; img.src = m.url; img.alt = ''; b.append(img); }
     else { const img = document.createElement('img'); img.className = 'voz-tela-img'; img.alt = ''; img.hidden = true; b.append(img, avatar(name, id)); }
     const selo = document.createElement('span');
     selo.className = 'voz-tela-selo' + (paused ? ' pausa' : watching ? ' vendo' : '');
-    selo.textContent = paused ? 'Em pausa' : watching ? 'Assistindo' : 'Ao vivo';
+    selo.textContent = eu ? 'Você ao vivo' : paused ? 'Em pausa' : watching ? 'Assistindo' : 'Ao vivo';
     const rot = document.createElement('span');
     rot.className = 'voz-tela-rot';
     const nome = document.createElement('strong');
@@ -688,16 +764,18 @@ function voiceLiveCards(ids) {
     rot.append(nome);
     const jogo = atvDe(id)?.jogo;
     if (jogo) { const j = document.createElement('span'); j.textContent = jogo; rot.append(j); }
+    // A ação à vista, só o ícone (o nome vai na dica); antes, só aparecia com o mouse
     const play = document.createElement('span');
-    play.className = 'voz-tela-play';
+    play.className = 'voz-tela-play' + (watching && !paused ? ' parar' : '');
     play.innerHTML = watching && !paused ? ICON.monitorStop : ICON.play;
     b.append(selo, rot, play);
-    const fechada = !watching && !canWatch(id);
-    const acao = fechada ? closedShareText(id) : paused ? `Voltar para a tela de ${name}` : watching ? `Parar de assistir ${name}` : `Assistir ${name}`;
+    const fechada = !eu && !watching && !canWatch(id);
+    const acao = eu ? (watching ? 'Tirar a sua tela da sala' : 'Ver a sua própria transmissão')
+      : fechada ? closedShareText(id) : paused ? `Voltar para a tela de ${name}` : watching ? `Parar de assistir ${name}` : `Assistir ${name}`;
     b.title = acao;
     b.setAttribute('aria-label', acao + (jogo ? `, jogando ${jogo}` : ''));
     b.disabled = fechada;
-    b.onclick = () => (paused ? setFocus(id) : watching ? stopWatching(id) : watch(id));
+    b.onclick = () => (eu ? toggleSelfView() : paused ? setFocus(id) : watching ? stopWatching(id) : watch(id));
     grade.append(b);
   }
   li.append(head, grade);
@@ -739,11 +817,11 @@ function setupPaneSplit(host) {
     e.preventDefault();
     bar.setPointerCapture(e.pointerId);
     bar.classList.add('dragging');
-    // A voz fica com a altura do mouse até o pé dela (não até o pé da coluna): a linha acompanha o mouse desde o clique
-    const fundo = $('voicePane').getBoundingClientRect().bottom;
+    // A voz fica em cima (styles.css: order): a altura dela vai do topo dela até o mouse, e a linha acompanha o mouse
+    const topo = $('voicePane').getBoundingClientRect().top;
     const move = (ev) => {
       if (!(ev.buttons & 1)) return up(); // soltou fora da janela: não fica arrastando sozinho
-      apply((fundo - ev.clientY) / host.clientHeight);
+      apply((ev.clientY - topo) / host.clientHeight);
     };
     const up = () => {
       if (!bar.classList.contains('dragging')) return;
@@ -758,7 +836,7 @@ function setupPaneSplit(host) {
     bar.addEventListener('lostpointercapture', up, { once: true });
   });
   bar.addEventListener('keydown', (e) => {
-    const step = e.key === 'ArrowUp' ? 0.05 : e.key === 'ArrowDown' ? -0.05 : 0;
+    const step = e.key === 'ArrowDown' ? 0.05 : e.key === 'ArrowUp' ? -0.05 : 0; // a linha vai para onde a seta aponta
     if (!step) return;
     e.preventDefault();
     save('voiceSplit', String(apply(current() + step)));

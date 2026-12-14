@@ -177,7 +177,7 @@ async function createRoom() {
 }
 async function criarSalaAgora() {
   const port = parseInt($('roomPort').value, 10) || 8765;
-  const password = $('roomPassword').value;
+  let password = salaSoCodigo() ? '' : $('roomPassword').value; // sem conta: só o código
   save('roomPort', String(port));
   const btn = $('createBtn');
   setBusy(btn, true, 'Criando…');
@@ -188,7 +188,15 @@ async function criarSalaAgora() {
       const url = internetServerUrl();
       // amigosMembros: amigos de quem estiver na sala também entram com um clique (docs/spec/entrar-pelos-amigos.md)
       const amigosMembros = $('roomAmigosMembros').checked;
-      const welcome = await connectRoom(url, { name: getName(), password, create: true, amigosMembros });
+      let welcome;
+      try { welcome = await connectRoom(url, { name: getName(), password, create: true, amigosMembros }); }
+      catch (err) {
+        // Servidor que exige senha (MIN_PASSWORD): a sala sem senha não abre; gera uma e tenta de novo
+        if (password || !/precisa de senha/.test(String(err?.message))) throw err;
+        password = novaSenhaSala();
+        $('roomPassword').value = password;
+        welcome = await connectRoom(url, { name: getName(), password, create: true, amigosMembros });
+      }
       state.password = password;
       // criador + amigos: anuncia a sala aos amigos do Razze (salas-amigos.js), se a caixinha estiver marcada
       try { enterRoom(welcome, false, url, 0, { url, code: welcome.sala, criador: true, amigos: $('roomVisible').checked }); }
@@ -265,7 +273,11 @@ async function joinInternetRoom() {
     try { enterRoom(welcome, false, url, 0, { url, code: welcome.sala || code }); }
     catch (err) { dropHalfJoin(); throw err; }
   } catch (err) {
-    if (!err.cancelada) toast(err.message, 'error');
+    // Sem conta, o campo da senha fica escondido: se a sala pede (ou o código está errado), ele aparece
+    if (!err.cancelada && $('joinPasswordField').hidden && /senha incorreta/.test(String(err.message))) {
+      pedirSenhaVisitante();
+      toast('Confira o código. Se a sala tiver senha, digite a senha que quem criou te passou.', 'error');
+    } else if (!err.cancelada) toast(err.message, 'error');
   } finally {
     setBusy(btn, false, 'Entrar');
   }
@@ -274,6 +286,7 @@ async function joinInternetRoom() {
 // cloud: modo Internet ({ url, code }); a lista de STUN/TURN vem do servidor, só para esta sala
 function enterRoom(welcome, owner, host, port, cloud = null) {
   state.cloud = cloud;
+  if (voiceMapOn()) setVoiceView('lista'); // toda sala começa na Lista (o Mapa é um clique ao lado)
   if (cloud) cloud.passeOn = (welcome.features || []).includes('passe'); // servidor antigo: os amigos entram com a senha
   if (cloud && welcome.chamada === true) cloud.chamada = true; // ligação: não anuncia a sala aos amigos (salas-amigos.js)
   receberPasseSala(welcome, welcome.features || []); // o passe da sala inteira (salas-amigos.js)
@@ -569,14 +582,14 @@ function onRoomMessage(m) {
       if (back) resendIncomingVideo(m.id); // voltou à sala: o aviso de vídeo pode ter se perdido enquanto ela estava fora
       renderMembers();
       updateStage();
-      if (!back && !m.resumed) void appSounds.play('join');
+      if (!back && !m.resumed && appPreferences.sounds.salaGente) void appSounds.play('join'); // só entrou na sala: som só se a pessoa pediu
       if (!back) toast(`${m.name} entrou na sala`);
       checkUpdates();
       publicarSalaInternet();
       break;
     }
     case 'member-left': {
-      if (state.members.has(m.id)) void appSounds.play('leave');
+      if (state.members.has(m.id) && appPreferences.sounds.salaGente) void appSounds.play('leave');
       if (state.in.has(m.id) && !state.in.get(m.id).self) state.rewatch.set(m.id, Date.now());
       const name = nameOf(m.id);
       state.order = state.order.filter((id) => id !== m.id);

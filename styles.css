@@ -4284,3 +4284,123 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 /* Entrar com código aberto: o botão continua à vista, marcado */
 .home-screen .home-entrar[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .home-screen .join-panel { margin-top: -10px; }
+
+/* Volume: o alto-falante de cada linha muta e desmuta (redesenho simples, proposta 2) */
+.vp-controle { display: flex; align-items: center; gap: 10px; }
+.vp-controle input[type=range] { flex: 1; min-width: 0; }
+.vp-mudo { flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--panel-2); color: var(--text); cursor: pointer; }
+.vp-mudo:hover { border-color: var(--line-strong); }
+.vp-mudo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vp-mudo svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vp-slider.mudo .vp-mudo { border-color: var(--warn); color: var(--warn); }
+.vp-slider.mudo output { color: var(--warn); }
+.vp-slider.mudo input[type=range] { opacity: .5; }
+
+/* Tela assistida (redesenho simples, proposta 1): no canto de cima, janela flutuante, tela cheia e o X; o botão direito
+   abre o menu da tela; assistindo, o fim da barra vira "Sair da tela" */
+.tile-topo { position: absolute; top: 62px; right: 12px; z-index: 4; display: flex; gap: 8px; }
+/* 62px: abaixo do Convidar · Ocultar painel · Mais (.sala-topo), que ficam por cima do palco no mesmo canto */
+.tile.small .tile-topo { display: none; }
+.tile-topo .btn.icon { width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 50%; background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--text); }
+.tile-topo .btn.icon:hover { border-color: var(--line-strong); background: var(--panel-2); }
+.tile-topo .btn.tile-x { border-color: var(--accent); color: var(--accent); }
+.tile-topo .btn.icon svg { width: 18px; height: 18px; }
+.tela-menu { position: fixed; top: var(--y, 0); left: var(--x, 0); right: auto; z-index: 60; width: 300px; }
+.tela-menu-titulo { padding: 6px 12px 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.tela-menu-volume { display: flex; align-items: center; gap: 10px; padding: 6px 12px 10px; }
+.tela-menu-volume input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.tela-menu-volume output { width: 42px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tela-menu-volume.mudo .vp-mudo, .tela-menu-volume.mudo output { border-color: var(--warn); color: var(--warn); }
+.tela-menu-volume.mudo input[type=range] { opacity: .5; }
+.tela-menu .tela-menu-sair, .tela-menu .tela-menu-sair > svg { color: var(--accent); }
+/* "Sair da tela": neutro, com a borda do destaque (o vermelho fica só para sair da sala) */
+.callbar .cb-sair.cb-sair-tela { border: 1px solid var(--accent); background: var(--panel-2); color: var(--accent); }
+.callbar .cb-sair.cb-sair-tela:hover { background: var(--panel-3); }
+
+/* Painel da sala na Opção A (redesenho simples): duas abas, Pessoas e Chat; sem o lado a lado, sem o Recolher (o topo
+   das telas tem Ocultar painel) e sem o "Você" no pé (a barra da chamada tem microfone e fone) */
+#peopleBtn { display: none; }
+#paneRecolher { display: none; }
+.pane-tab-count { margin-left: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.callbar-on .seu-sinal .ss-voz { display: none; }
+.callbar-on .seu-sinal:not(:has(.live-chip:not([hidden]), .pip-chip:not([hidden]), #ssLider:not([hidden]))) { display: none; }
+/* Chat limpo: sem o título repetido (a aba já diz Chat) e o arquivo que não está mais aqui numa linha só, sem o cartão */
+#chatTab .chat-head { display: none; }
+.file-card.gone { width: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+.file-card.gone .file-icon { display: none; }
+.file-card.gone .file-info { flex-direction: row; flex-wrap: wrap; gap: 0 6px; }
+.file-card.gone .file-name { font-size: 13px; color: var(--muted); font-style: italic; }
+.file-card.gone .file-meta, .file-card.gone .file-meta { font-size: 12.5px; color: var(--muted); }
+.file-card.gone .file-name::after { content: " ·"; }
+
+/* Assistindo, como no Discord (setupControlesOcultos em assistir.js): a tela vai até o pé, a barra da chamada fica por
+   cima dela, e barra, topo da sala e botões da tela somem com o cursor quando o mouse sai ou fica parado */
+.callbar-reserva #room .stage-area.assistindo #tiles:not(.minimizado) { margin-bottom: 0; }
+.stage-area.assistindo .callbar, .stage-area.assistindo .sala-topo, .stage-area.assistindo .tile-topo { transition: opacity .2s ease; }
+.stage-area.controles-ocultos .callbar, .stage-area.controles-ocultos .sala-topo,
+.stage-area.controles-ocultos .tile-topo, .stage-area.controles-ocultos .tile-bar { opacity: 0; pointer-events: none; }
+.stage-area.controles-ocultos, .stage-area.controles-ocultos * { cursor: none; }
+:root[data-gamer="on"] .stage-area.assistindo .callbar, :root[data-gamer="on"] .stage-area.assistindo .sala-topo { transition: none; }
+
+/* Chat e voz juntos: a voz sempre em cima e o chat embaixo (as mensagens e a caixa de escrever não empurram os
+   canais para fora da vista). Só a ordem na tela muda (order); no HTML continuam chat, divisória, voz, e os seletores
+   de "juntos" acima seguem valendo */
+#workspacePanes > #voicePane { order: 1; }
+#workspacePanes > .pane-split { order: 2; }
+#workspacePanes > #mapChatStrip, #workspacePanes > #chatTab { order: 3; }
+#workspacePanes > #peoplePop, #workspacePanes > .pane-resize { order: 4; }
+#workspacePanes > #seuSinal { order: 5; }
+
+/* Sem conta: a sala só com o código (renderSalaVisitante em primeira-entrada.js) */
+.sala-visitante { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.sala-visitante p { margin: 0; font-size: 13px; }
+.sala-visitante .btn { margin-top: 4px; }
+.join-senha-link { align-self: flex-start; font-size: 12.5px; color: var(--muted); }
+.join-senha-link:hover { color: var(--text); }
+.home-screen .home-signin-vantagens { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.home-screen .home-signin-vantagens span { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); font-size: 12.5px; }
+.home-signin-botoes { flex: none; display: flex; flex-direction: column; gap: 8px; }
+
+/* Pessoas e chat juntos: por padrão a voz fica com mais espaço (62%) e o chat com o resto, nunca menos que o mínimo
+   dele; arrastar a divisória continua mudando (voice-sized) */
+.workspace-in-room.has-workspace-pane:not(.workspace-wide) #workspacePanes:not(.voice-sized) #chatTab:not([hidden]) ~ #voicePane:not(.voice-map) { flex: 0 1 62%; max-height: none; }
+.workspace-in-room.has-workspace-pane:not(.workspace-wide) #chatTab:not([hidden]):has(~ #voicePane:not([hidden])) { min-height: var(--chat-min); }
+
+/* Quem está ao vivo, mais à vista (como no Discord): o "Ao vivo" com bolinha, o botão Assistir com o nome na linha e,
+   nos cartões de cima, a ação escrita sempre à vista */
+.member.live .mstatus { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
+.member.live .mstatus::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.watch-btn { width: auto; height: 28px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--live) 55%, var(--line)); border-radius: 999px; color: var(--live); font: inherit; font-size: 12px; font-weight: 700; }
+.watch-btn svg { width: 16px; height: 16px; }
+.watch-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--live); }
+.watch-btn.on { border-color: var(--accent); color: var(--accent); }
+.voz-tela-play { inset: auto 8px 8px auto; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; opacity: 1;
+  background: color-mix(in srgb, var(--accent) 92%, transparent); color: var(--accent-ink); font-size: 12px; font-weight: 700; }
+.voz-tela-play svg { width: 14px; height: 14px; padding: 0; border-radius: 0; background: none; }
+.voz-tela-play.parar { background: rgba(0, 0, 0, .7); color: var(--accent); }
+.voz-tela-rot { right: 110px; }
+/* Com o chat junto, o céu de enfeite da Lista sai (o espaço fica para as pessoas); o Mapa e o perfil aberto ficam */
+#workspacePanes.juntos #voicePane:not(.voice-map) > .voice-sky-box:not(.only-profile) { display: none; }
+.voz-telas { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+#workspacePanes.juntos .voz-tela { aspect-ratio: 16 / 7; } /* com o chat junto, cartões mais baixos: sobra lugar para a lista */
+#workspacePanes.juntos .voz-tela > .avatar { width: 28px; height: 28px; top: 50%; font-size: 12px; } /* no cartão baixo, a foto menor não cobre o selo */
+
+/* Perfil em miniatura (redesenho simples): a coluna do perfil virou um cartão que flutua ao lado de onde abriu, como o
+   perfil do Discord, com o X no canto; não empurra mais as telas (posicionarPerfilFixo em perfil-fixo.js) */
+.perfil-fixo, .has-workspace-pane:not(.workspace-wide) .perfil-fixo, :root[data-mirror="on"] .perfil-fixo, :root[data-mirror="on"] .has-workspace-pane:not(.workspace-wide) .perfil-fixo {
+  top: var(--y, 12px); left: var(--x, 12px); right: auto; bottom: auto; z-index: 55; width: min(340px, calc(100vw - 24px));
+  max-height: min(640px, calc(100vh - 24px)); border: 1px solid var(--line-strong); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-3); }
+.perfil-fixo .pf-lista { display: none; } /* a lista "Na voz" do pé era para trocar de pessoa na coluna: na miniatura, cada um abre a sua */
+.perfil-fixo .sky-page-banner .sky-page-back { position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 50%; background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--text); }
+@media (max-height: 560px) { .perfil-fixo .pf-corpo .sky-page-banner { height: 80px; } }
+
+/* Modo gamer: a barra da chamada e o topo das telas só com os ícones (o nome fica na dica do mouse e no leitor de tela) */
+:root[data-gamer="on"] .callbar .cb-rotulo, :root[data-gamer="on"] .sala-topo-btn > span:not(.sr-only) { display: none; }
+:root[data-gamer="on"] .callbar .cb { gap: 0; padding-inline: 12px; }
+:root[data-gamer="on"] .sala-topo-btn { padding: 0 11px; gap: 0; }
+/* Só os ícones (o nome fica na dica): Assistir/Parar/Ver nas linhas e nos cartões de quem está ao vivo */
+.watch-btn { width: 32px; height: 28px; justify-content: center; padding: 0; gap: 0; }
+.voz-tela-play { width: 30px; height: 30px; justify-content: center; padding: 0; gap: 0; }
+.voz-tela-rot { right: 44px; }
+/* Modo gamer: sem o Mapa da voz (o botão some; a lista fica) */
+:root[data-gamer="on"] #paneTabs .voice-view { display: none; }

@@ -1122,6 +1122,7 @@ function renderShareBox() {
   $('liveThumb').hidden = !src?.thumbnail;
   if (src?.thumbnail) $('liveThumb').src = src.thumbnail;
   $('selfViewBtn').setAttribute('aria-pressed', String(selfOn));
+  $('livePillTexto').textContent = selfOn ? 'Ao vivo · Esconder minha tela' : 'Ao vivo · Ver minha tela'; // o que o clique faz
   syncShareOpen();
   $('myShare').hidden = !state.sharing;
   syncPreview();

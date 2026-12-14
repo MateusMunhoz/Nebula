@@ -16,6 +16,7 @@ function setGamerMode(on, quiet = false) {
   window.api.setPriority(on ? 'normal' : load('priority', 'above'));
   applyAppTheme();
   if (typeof renderVoiceSky === 'function' && state.myId) renderVoiceSky();
+  if (typeof setVoiceView === 'function' && state.myId) { syncVoiceViewButtons(); renderVoicePane(); } // o Mapa some ou volta
   if (typeof skyFocusId !== 'undefined' && skyFocusId) { skyFocusKey = ''; renderSkyProfile(); }
   if (typeof perfilFixoMudou === 'function') perfilFixoMudou(); // o GIF do fundo para ou volta
   repaintAllAvatars(); // e o da foto

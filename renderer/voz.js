@@ -646,15 +646,29 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-profile]');
   if (!el || !state.members.has(el.dataset.profile)) return;
   e.stopPropagation();
-  // Como no Discord: qualquer foto ou nome abre a miniatura ao lado; o perfil inteiro (coluna) fica no botão dela
-  openPersonCard(el.dataset.profile, el, e.detail === 0);
+  // Como no Discord: qualquer foto ou nome abre o cartão ao lado (no ponto do clique, se o alvo é grande, como a tela
+  // de alguém no palco); o perfil em miniatura fica no botão dele
+  openPersonCard(el.dataset.profile, el, e.detail === 0, e.detail === 0 ? null : { x: e.clientX, y: e.clientY });
 });
+// Botão direito numa pessoa da chamada (a linha da lista, o cartão do palco, a foto): o mesmo cartão, com o volume,
+// Silenciar e Ensurdecer para a sala e Mandar mensagem. A tela que você assiste tem o menu dela (assistir.js)
+document.addEventListener('contextmenu', (e) => {
+  if (e.target.closest?.('.tile, input, textarea')) return;
+  const el = e.target.closest?.('[data-profile], #voicePaneMembers li.member[data-person], #members li.member[data-person], .pg-cartao[data-person]');
+  const id = el?.dataset.profile || el?.dataset.person;
+  if (!id || id === state.myId || !state.members.has(id)) return;
+  e.preventDefault();
+  e.stopPropagation(); // o menu de adicionar amigo do resto do app (conectividade.js) não abre junto
+  const card = $('personCard');
+  if (!card.hidden && card.dataset.for === id) closePersonCard(); // reabre no lugar novo
+  openPersonCard(id, el, false, { x: e.clientX, y: e.clientY });
+}, true);
 document.addEventListener('keydown', (e) => {
   if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.matches?.('[data-profile]')) return;
   e.preventDefault();
   if (state.members.has(e.target.dataset.profile)) openPersonCard(e.target.dataset.profile, e.target, true);
 });
-function openPersonCard(id, anchor, byKeyboard = false) {
+function openPersonCard(id, anchor, byKeyboard = false, ponto = null) {
   const card = $('personCard');
   if (!card.hidden && card.dataset.for === id) return closePersonCard();
   card.dataset.for = id;
@@ -663,10 +677,22 @@ function openPersonCard(id, anchor, byKeyboard = false) {
   card.style.setProperty('--person', personColor(id));
   renderPersonCard();
   card.hidden = false;
-  const r = anchor.getBoundingClientRect();
+  let r = anchor.getBoundingClientRect();
   const w = card.offsetWidth, h = card.offsetHeight;
-  const left = Math.min(Math.max(8, r.right - w), innerWidth - w - 8);
-  const top = r.bottom + 6 + h < innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - h);
+  // Alvo grande (a tela de alguém no palco, uma linha inteira) ou botão direito: o cartão nasce no ponto do clique, e
+  // não no canto do alvo (que podia jogar ele lá no topo da janela)
+  const grande = r.width > 260 || r.height > 120;
+  let left, top;
+  if (ponto && (grande || !anchor.matches?.('[data-profile]'))) {
+    left = ponto.x + 8 + w < innerWidth - 8 ? ponto.x + 8 : ponto.x - 8 - w;
+    top = ponto.y + h < innerHeight - 8 ? ponto.y : innerHeight - 8 - h;
+  } else {
+    if (grande) r = { left: r.left + r.width / 2, right: r.left + r.width / 2, top: r.top + r.height / 2 - 20, bottom: r.top + r.height / 2 + 20 };
+    left = r.right - w;
+    top = r.bottom + 6 + h < innerHeight - 8 ? r.bottom + 6 : r.top - 6 - h;
+  }
+  left = Math.min(Math.max(8, left), innerWidth - w - 8);
+  top = Math.min(Math.max(8, top), innerHeight - h - 8);
   // "fixed" aqui conta a partir do body (que desce pela barra de título): mede o 0 de verdade e desconta
   card.style.left = '0px'; card.style.top = '0px';
   const origin = card.getBoundingClientRect();
@@ -880,7 +906,7 @@ function renderPersonCard() {
     const open = el('button', 'pc-round');
     open.type = 'button';
     setIcon(open, 'user', `Ver o perfil completo de ${name}`);
-    open.onclick = () => { closePersonCard(); openSkyProfile(id, open, from); };
+    open.onclick = () => { const r = $('personCard').getBoundingClientRect(); closePersonCard(); openSkyProfile(id, { getBoundingClientRect: () => r }, from); }; // nasce ao lado do cartão
     actions.append(open);
   }
   // Silenciar para a sala (laranja: cuidado), numa linha própria abaixo

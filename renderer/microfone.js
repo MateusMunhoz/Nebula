@@ -343,6 +343,11 @@ const SHORTCUT_NAMES = {
   voiceCmd: 'Comando de voz: segure e fale (Configurações › Recursos extras)',
 };
 let shortcutKeys = {};
+// Os atalhos começam desligados (main/atalhos.js): as dicas só citam uma tecla quando a pessoa escolheu uma
+Promise.resolve(window.api.getShortcuts?.()).then((k) => { shortcutKeys = k || {}; }).catch(() => {});
+const atalhoDe = (action) => (shortcutKeys[action] ? accelLabel(shortcutKeys[action]) : '');
+// "Ctrl+Shift+E trava · Ctrl+Shift+O esconde": só as partes com atalho escolhido
+const dicasDeAtalho = (...pares) => pares.filter(([a]) => atalhoDe(a)).map(([a, t]) => `${atalhoDe(a)} ${t}`).join(' · ');
 let capturing = null; // { kind: 'shortcut'|'ptt', action, btn }
 
 // "CommandOrControl+Shift+E" -> "Ctrl+Shift+E"
@@ -485,6 +490,7 @@ async function applyShortcut(action, accel) {
   if (!res.ok) { toast(res.error || 'Não deu para usar esse atalho.', 'error'); return false; }
   shortcutKeys = res.keys;
   renderShortcutRows();
+  $('pipChipKbd').textContent = atalhoDe('edit'); $('pipChipKbd').hidden = !atalhoDe('edit');
   if (action === 'voiceCmd') renderComandoVozConfig(); // a tecla aparece em Recursos extras
   return true;
 }

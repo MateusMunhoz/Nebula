@@ -549,6 +549,8 @@ async function ligarComandoVoz() {
   }
   comandoVoz.ligado = true;
   save('comandoVoz', '1');
+  // Os atalhos começam desligados; quem liga o comando de voz precisa de uma tecla para segurar: vai a sugerida
+  if (!shortcutKeys.voiceCmd) await applyShortcut('voiceCmd', 'CommandOrControl+Shift+V');
   await atualizarComandoVoz();
   renderShortcutRows(); // a linha do atalho aparece ou some na aba Atalhos
   toast(`Comando de voz ligado. Numa sala, segure ${$('vozCmdKey').textContent} e fale.`);

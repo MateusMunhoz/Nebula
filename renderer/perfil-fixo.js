@@ -9,30 +9,53 @@
 const PERFIL_FIXO_MIN = 1160;
 const perfilFixo = (() => {
   let s; try { s = JSON.parse(load('perfilFixo.v1', '{}')); } catch {}
-  // Começa recolhida (docs/spec/redesenho-simples.md): abre quando a pessoa pede o perfil completo de alguém
-  return { aberto: s?.aberto === true, escolhido: null }; // escolhido: quem você clicou (vale enquanto a pessoa está na sala)
+  void s; // redesenho simples: o perfil virou uma miniatura que flutua (como no Discord) e começa sempre fechada
+  return { aberto: false, escolhido: null, onde: null }; // onde: o retângulo de onde abriu (para nascer ao lado)
 })();
 let perfilFixoKey = '', perfilFixoListaKey = '', perfilFixoHistVisto = '';
 
 // A coluna cabe aqui (na sala à vista, com a janela larga); NaTela: cabe e está aberta
+// Miniatura (redesenho simples): cabe em qualquer largura; ela mesma se ajusta à janela (posicionarPerfilFixo)
 function perfilFixoCabe() {
-  return !!state.myId && !$('room').hidden && innerWidth >= PERFIL_FIXO_MIN && !document.body.classList.contains('workspace-wide');
+  void PERFIL_FIXO_MIN;
+  return !!state.myId && !$('room').hidden;
 }
 const perfilFixoNaTela = () => perfilFixo.aberto && perfilFixoCabe();
 
 function setPerfilFixoAberto(aberto) {
   perfilFixo.aberto = aberto;
-  save('perfilFixo.v1', JSON.stringify({ aberto }));
   syncPerfilFixo();
+  if (aberto) posicionarPerfilFixo();
 }
 // Clicou em alguém: mostra na coluna (abrindo, se estava recolhida). false: a coluna não cabe, quem chamou segue como antes
-function mostrarNoPerfilFixo(id) {
+// at: o elemento ou o clique de onde abriu; a miniatura nasce ao lado (sem cobrir o cartão da pessoa, se ele estava aberto)
+function mostrarNoPerfilFixo(id, at = null) {
   if (!perfilFixoCabe() || !id || (id !== state.myId && !state.members.has(id))) return false;
   perfilFixo.escolhido = id;
+  const card = $('personCard');
+  const r = !card.hidden ? card.getBoundingClientRect() : at?.getBoundingClientRect ? at.getBoundingClientRect()
+    : at && 'clientX' in at ? { left: at.clientX, right: at.clientX, top: at.clientY, bottom: at.clientY, width: 0, height: 0 } : null;
+  perfilFixo.onde = r ? { left: r.left, right: r.right, top: r.top, bottom: r.bottom } : null;
   if (!perfilFixo.aberto) setPerfilFixoAberto(true);
-  else renderPerfilFixo();
+  else { renderPerfilFixo(); posicionarPerfilFixo(); }
   return true;
 }
+// Ao lado de onde abriu: à esquerda (o painel fica à direita), senão à direita; em pé, alinhada ao topo de onde abriu,
+// sem passar da janela (a altura máxima é a da janela, e o corpo rola). "fixed" conta a partir do body (barra de título)
+function posicionarPerfilFixo() {
+  const col = $('perfilFixo');
+  if (col.hidden) return;
+  const base = document.body.getBoundingClientRect();
+  const w = col.offsetWidth, h = col.offsetHeight, m = 12;
+  const r = perfilFixo.onde || { left: innerWidth / 2 + w / 2, right: innerWidth / 2 + w / 2, top: (innerHeight - h) / 2, bottom: 0 };
+  let left = r.left - w - m;
+  if (left < m) left = r.right + m;
+  left = Math.max(m, Math.min(left, innerWidth - w - m));
+  const top = Math.max(m + base.top, Math.min(r.top, innerHeight - h - m));
+  col.style.setProperty('--x', `${left - base.left}px`);
+  col.style.setProperty('--y', `${top - base.top}px`);
+}
+function fecharPerfilFixo() { if (perfilFixo.aberto) setPerfilFixoAberto(false); }
 
 // Quem a coluna mostra: quem você escolheu; sem escolha, quem transmite, depois quem está na voz, depois qualquer um
 // da sala e, sozinho, você
@@ -47,7 +70,7 @@ function quemNoPerfilFixo() {
 // Mostra ou esconde a coluna (a sala, a janela ou a escolha mudou); chamada por syncWorkspace e ao mudar o tamanho
 function syncPerfilFixo() {
   const on = perfilFixoNaTela(), col = $('perfilFixo');
-  document.body.classList.toggle('com-perfil-fixo', on);
+  document.body.classList.remove('com-perfil-fixo'); // a miniatura flutua: não tira espaço das telas
   if (col.hidden !== on) return on && renderPerfilFixo();
   col.hidden = !on;
   perfilFixoKey = perfilFixoListaKey = '';
@@ -133,6 +156,16 @@ function setupPerfilFixo() {
   addEventListener('resize', () => {
     if (fila) return;
     fila = true;
-    requestAnimationFrame(() => { fila = false; syncPerfilFixo(); });
+    requestAnimationFrame(() => { fila = false; syncPerfilFixo(); posicionarPerfilFixo(); });
   });
+  // A miniatura fecha com Esc e com um clique fora dela (no cartão da pessoa, não: ele pode ter acabado de abrir ela)
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || $('perfilFixo').hidden) return;
+    e.stopPropagation();
+    fecharPerfilFixo();
+  }, true);
+  document.addEventListener('pointerdown', (e) => {
+    if ($('perfilFixo').hidden || e.target.closest?.('#perfilFixo, #personCard, .menu-pop, .modal')) return;
+    fecharPerfilFixo();
+  }, true);
 }

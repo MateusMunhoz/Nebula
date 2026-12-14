@@ -29,6 +29,27 @@ qualidade da transmissão.
 - **Volume:** as vozes de uma vez (`voiceCfg.vozes`), cada pessoa (voz e, de quem transmite, o som da tela, por
   `setVol`) e o medidor do seu microfone (só com o painel aberto), com o atalho para Configurações › Áudio. Não cria
   ganho de microfone novo.
+- **Assistindo:** no canto de cima da tela, janela flutuante, tela cheia e um X só com o ícone; o botão direito abre o
+  menu da tela (`#telaMenu`, `abrirMenuTela` em `assistir.js`) com o volume só dela, silenciar, tela cheia, janela
+  flutuante e Sair da transmissão. O último botão da barra vira **Fechar tela** (`stopWatching`); Sair da sala vai
+  para o Mais e o menu da sala.
+- **Controles que somem (assistindo):** `setupControlesOcultos` (`assistir.js`) põe `.assistindo` e `.controles-ocultos` no `#streamArea`: a barra fica por cima da tela e some com o cursor quando o mouse sai ou fica `CONTROLES_OCIOSO_MS` (3 s, como no Discord) parado; menus abertos seguram.
+- **Visitante (sem conta):** `souVisitante`/`renderSalaVisitante` (`primeira-entrada.js`): cria sem senha (se o servidor
+  exigir, `criarSalaAgora` gera uma), entra só com o código (o campo da senha aparece se a sala pedir), cartão do Início
+  com as vantagens da conta e **Criar conta**.
+- **Rede só para administrador:** `redePodeVer` (`configuracoes.js`): admin ou servidor da conta não configurado.
+- **Atalhos desligados:** `DEFAULT_KEYS` vazios (`main/atalhos.js`); qualquer tecla vale; dicas por `atalhoDe`.
+- **Sons:** `sounds.salaGente` (falso) cala quem só entra ou sai da sala; timbres novos no `synthTone` (sino, marimba,
+  bolha, triângulo).
+- **Barra:** **Sair da voz** com o nome; o último botão assistindo é **Fechar tela**.
+- **Volume, ordem fixa:** vozes → Som da tela (cada transmissão) → Pessoas → microfone; o alto-falante de cada linha
+  silencia e volta ao volume de antes.
+- **Modo gamer sem mapa:** `voiceMapOn` falso no modo gamer (a escolha guardada fica) e a caixa Lista/Mapa some. **Prévias das lives:** uma foto nova a cada 8 s (30 s no modo gamer). **Primeira entrada:** Criar conta ao lado de Já tenho conta; o canal vazio diz "clique para entrar".
+- **Perfil em miniatura:** a coluna do perfil (`#perfilFixo`) virou um cartão que flutua ao lado de onde abriu (`posicionarPerfilFixo`), com X, Esc e clique fora; começa sempre fechada. O cartão da pessoa abre no ponto do clique quando o alvo é grande, e o botão direito numa pessoa da chamada abre o cartão. Linhas e cartões ao vivo: só ícones. Modo gamer: barra e topo só com ícones.
+- **Pessoas sem o "Ver todos":** a aba mostra a sala inteira (Fora da voz com todos), cartões ao vivo com a ação escrita (o seu também), "● Ao vivo" e Assistir/Ver com o nome nas linhas; com o chat junto, a voz fica com 62% e o céu de enfeite da Lista sai.
+- **Painel (Opção A):** abas **Pessoas · N** (`navVoice`) e **Chat**; com uma aberta, clicar na outra abre as duas, a voz sempre em cima e o chat embaixo (CSS `order` no `#workspacePanes`; a divisória mede a voz do topo dela até o mouse); toda sala começa na Lista (`enterRoom`); a lista
+  completa abre por **Ver todos na sala** (`voiceTodos`), o `peopleBtn` e o Recolher ficam escondidos, o cartão Você
+  só aparece com algo a mostrar e o chat não repete o título.
 - **Transmitir:** Leve, Normal (recomendada) e Alta, lado a lado; 4K e a câmera no canto em Avançado.
 - **Configurações:** Áudio, Vídeo e transmissão, Conta e privacidade, Aparência e Avançado (Atalhos, Rede, Recursos
   extras, Desempenho, Transmissão e Ajuda), com o aviso "Você não precisa mexer aqui". Abre em Áudio na primeira vez.
@@ -42,7 +63,7 @@ qualidade da transmissão.
 `index.html`, `styles.css` (bloco "Redesenho simples", no fim), `renderer/util.js` (`ligarMenu` e ícones),
 `renderer/primeira-entrada.js`, `renderer/navegacao.js` (barra, Volume, topo da sala), `renderer/configuracoes.js`
 (`SETTINGS_NAV`), `renderer/transmitir.js`, `renderer/perfil-fixo.js`, `renderer/sessoes.js`, `renderer/inicio.js`,
-`renderer/conta.js`, `renderer/tour.js`.
+`renderer/conta.js`, `renderer/tour.js`, `renderer/assistir.js` (topo da tela e menu do botão direito), `renderer/membros.js`.
 
 ## Critérios de aceitação
 - [x] Primeira abertura: nome + Começar leva ao Início sem nada por cima.

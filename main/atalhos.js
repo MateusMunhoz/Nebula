@@ -12,14 +12,16 @@ const { janelas, sendMain } = require('./contexto');
 // Cada atalho só fica registrado enquanto faz sentido: ajustar as janelas enquanto houver janela
 // flutuante ou chat por cima do jogo; esconder o chat enquanto ele existir; escrever no chat e ligar/desligar
 // o microfone enquanto você estiver numa sala. Fora disso, a tecla fica livre para os outros programas.
+// Todos começam desligados: nenhuma tecla fica presa para o Nebula até a pessoa escolher a sua (Configurações ›
+// Avançado › Atalhos), e aí vale qualquer tecla ou combinação
 const DEFAULT_KEYS = {
-  edit: 'CommandOrControl+Shift+E',
-  hideChat: 'CommandOrControl+Shift+O',
-  compose: 'CommandOrControl+Enter',
-  mute: 'CommandOrControl+Shift+M',
-  deafen: 'CommandOrControl+Shift+D',
-  clip: 'CommandOrControl+Shift+C',
-  voiceCmd: 'CommandOrControl+Shift+V', // comando de voz: segurar (teclas.exe), nunca registrado como atalho comum
+  edit: '',
+  hideChat: '',
+  compose: '',
+  mute: '',
+  deafen: '',
+  clip: '',
+  voiceCmd: '', // comando de voz: segurar (teclas.exe), nunca registrado como atalho comum
 };
 const keysFile = () => path.join(app.getPath('userData'), 'atalhos.json');
 let shortcutKeys = null;

@@ -152,7 +152,7 @@ function buildPip(win, id) {
   opacity.setAttribute('aria-label', 'Transparência');
   Object.assign(opacity.style, { flex: '1', minWidth: '0', margin: '0', accentColor: THEME.accent, cursor: 'pointer' });
   opacity.oninput = () => window.api.pipOpacity(winId, Number(opacity.value) / 100);
-  const lock = pipIconButton(d, ICON.lock, 'Travar todas (Ctrl+Shift+E)', () => window.api.pipSetEdit(false), true);
+  const lock = pipIconButton(d, ICON.lock, 'Travar todas' + (atalhoDe('edit') ? ` (${atalhoDe('edit')})` : ''), () => window.api.pipSetEdit(false), true);
   lock.style.marginLeft = 'auto';
   const bar = d.createElement('div');
   Object.assign(bar.style, { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px' });
@@ -195,7 +195,7 @@ function buildPip(win, id) {
     padding: '3px 7px', borderRadius: '5px', background: 'rgba(0, 0, 0, .55)', color: 'rgba(237, 237, 237, .85)',
   });
   const notice = d.createElement('span');
-  notice.textContent = 'Janela travada: o clique vai para o jogo · Ctrl+Shift+E para ajustar';
+  notice.textContent = 'Janela travada: o clique vai para o jogo' + (atalhoDe('edit') ? ` · ${atalhoDe('edit')} para ajustar` : '');
   Object.assign(notice.style, {
     position: 'fixed', left: '50%', bottom: '10px', transform: 'translateX(-50%)', display: 'none', whiteSpace: 'nowrap',
     fontSize: '12px', padding: '6px 10px', borderRadius: '8px', background: THEME.glass, border: `1px solid ${THEME.line}`,

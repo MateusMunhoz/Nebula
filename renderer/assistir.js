@@ -120,14 +120,19 @@ function createTile(id, name) {
     syncCamVer();
   };
   syncCamVer();
-  bar.append(barSpace, mute, vol, camVer, clipBtn, pipBtn, focusBtn, minBtn, fs, close);
+  bar.append(barSpace, mute, vol, camVer, clipBtn, focusBtn, minBtn);
   label.append(bar); // os controles ficam na faixa do nome, sempre à vista
+  // No canto de cima, sempre à vista (redesenho simples): janela flutuante, tela cheia e o X de parar de assistir
+  const topo = document.createElement('div');
+  topo.className = 'tile-topo';
+  close.classList.add('tile-x');
+  topo.append(pipBtn, fs, close);
   // Qualidade que está chegando: altura do vídeo e quadros por segundo (medidos a cada 2 s). Em pausa, só a altura.
   let lastFrames = null;
   const qualityTimer = setInterval(() => {
     if (!el.isConnected) return clearInterval(qualityTimer);
     clipBtn.hidden = !clipReady(id);
-    if (!clipBtn.hidden) clipBtn.title = clipBtn.ariaLabel = `Salvar clipe dos últimos ${clipSeconds()} s (${accelLabel(shortcutKeys.clip || '')})`;
+    if (!clipBtn.hidden) clipBtn.title = clipBtn.ariaLabel = `Salvar clipe dos últimos ${clipSeconds()} s` + (atalhoDe('clip') ? ` (${atalhoDe('clip')})` : '');
     const h = video.videoHeight;
     quality.hidden = !h;
     if (!h) return;
@@ -161,7 +166,7 @@ function createTile(id, name) {
   pipActions.append(pipBack, pipAdjust);
   const pipHint = document.createElement('span');
   pipHint.className = 'hint';
-  pipHint.textContent = 'ou Ctrl+Shift+E de dentro do jogo';
+  pipHint.textContent = atalhoDe('edit') ? `ou ${atalhoDe('edit')} de dentro do jogo` : '';
   pipNote.append(pipIcon, pipTitle, pipText, pipActions, pipHint);
   const body = document.createElement('div');
   body.className = 'tile-body';
@@ -198,14 +203,17 @@ function createTile(id, name) {
     if (!on) { ambient.hidden = !(want && bars && pipNote.hidden); return; }
     try { ambientCtx.drawImage(video, 0, 0, ambient.width, ambient.height); ambient.hidden = false; } catch { ambient.hidden = true; }
   }, 500);
-  el.append(label, body);
+  el.append(label, body, topo);
   // Roda do mouse em cima da tela: som dessa transmissão (a sua própria não tem som)
   el.addEventListener('wheel', (e) => {
     if (state.in.get(id)?.self) return;
     e.preventDefault();
     wheelVolume(id, 'screen', e);
   }, { passive: false });
-  el.addEventListener('dblclick', (e) => { if (!bar.contains(e.target) && !el.classList.contains('small')) toggleFullscreen(el); });
+  el.addEventListener('dblclick', (e) => { if (!bar.contains(e.target) && !topo.contains(e.target) && !el.classList.contains('small')) toggleFullscreen(el); });
+  // Botão direito na tela: o menu dela (volume só desta transmissão, silenciar, tela cheia, flutuante e sair). Para
+  // aqui, antes do botão direito geral das pessoas (adicionar amigo, conectividade.js)
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); abrirMenuTela(id, e.clientX, e.clientY); });
   // Na coluna ao lado, clicar (ou Enter) numa tela pequena põe ela em destaque
   el.addEventListener('click', () => { if (el.classList.contains('small') && !palco.justDragged) setMain(id); });
   el.addEventListener('keydown', (e) => {
@@ -217,6 +225,93 @@ function createTile(id, name) {
   el.dataset.person = id;
   const tile = { el, video, cam, vol, overlay, pipNote, fs, focusBtn, pipBtn, syncMute, name, vendo, paused: false, mutedBefore: false, userMuted: false };
   return tile;
+}
+
+// ---------- Menu do botão direito numa tela assistida (redesenho simples, proposta 1) ----------
+function abrirMenuTela(id, x, y) {
+  const link = state.in.get(id);
+  if (!link) return;
+  const t = link.tile;
+  const menu = $('telaMenu');
+  menu.textContent = '';
+  const titulo = document.createElement('strong');
+  titulo.className = 'tela-menu-titulo';
+  titulo.textContent = link.self ? 'A sua tela' : `Tela de ${nameOf(id)}`;
+  menu.append(titulo);
+  if (!link.self) {
+    // O volume desta transmissão: o mesmo do quadro (e guardado como o som da tela dessa pessoa); o alto-falante muta
+    const linha = document.createElement('div');
+    linha.className = 'tela-menu-volume';
+    const alto = document.createElement('button');
+    alto.type = 'button';
+    alto.className = 'vp-mudo';
+    const range = document.createElement('input');
+    range.type = 'range';
+    range.min = '0'; range.max = '100'; range.step = '5';
+    range.setAttribute('aria-label', `Volume da tela de ${nameOf(id)}`);
+    const out = document.createElement('output');
+    const pinta = () => {
+      const mudo = t.video.muted || t.userMuted || Number(range.value) === 0;
+      setIcon(alto, mudo ? 'muted' : 'volume', mudo ? 'Tirar o mudo desta transmissão' : 'Mutar esta transmissão');
+      alto.setAttribute('aria-pressed', String(mudo));
+      linha.classList.toggle('mudo', mudo);
+      out.textContent = mudo ? 'Mudo' : `${range.value}%`;
+      range.style.setProperty('--fill', `${range.value}%`);
+    };
+    range.value = String(Math.round(volOf(id).screen));
+    range.oninput = () => { t.vol.value = String(Number(range.value) / 100); t.vol.oninput(); pinta(); };
+    range.onchange = () => t.vol.onchange();
+    alto.onclick = () => { t.el.querySelector('.tile-mute').click(); range.value = String(Math.round(volOf(id).screen)); pinta(); };
+    pinta();
+    linha.append(alto, range, out);
+    menu.append(linha);
+  }
+  const item = (icone, rotulo, acao, classe = '') => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'menu-item ' + classe;
+    b.setAttribute('role', 'menuitem');
+    b.innerHTML = ICON[icone] || '';
+    const s = document.createElement('span');
+    s.className = 'menu-item-texto';
+    s.textContent = rotulo;
+    b.append(s);
+    b.onclick = () => { fecharMenuTela(); acao(); };
+    menu.append(b);
+  };
+  if (!link.self) {
+    const mudo = t.video.muted || t.userMuted || t.video.volume === 0;
+    item(mudo ? 'volume' : 'muted', mudo ? 'Ativar o som da transmissão' : 'Silenciar a transmissão', () => t.el.querySelector('.tile-mute').click());
+  }
+  item(document.fullscreenElement === t.el ? 'shrink' : 'expand', document.fullscreenElement === t.el ? 'Sair da tela cheia' : 'Tela cheia', () => toggleFullscreen(t.el));
+  item('pip', state.pips.has(id) ? 'Trazer de volta da janela flutuante' : 'Janela flutuante (por cima do jogo)', () => togglePip(id));
+  const sep = document.createElement('span');
+  sep.className = 'menu-sep';
+  menu.append(sep);
+  item('close', 'Sair da transmissão', () => stopWatching(id), 'tela-menu-sair');
+  // Na janela, mas dentro dela: o body pode começar abaixo da barra de título
+  const b0 = document.body.getBoundingClientRect();
+  menu.hidden = false;
+  const w = menu.offsetWidth, h = menu.offsetHeight;
+  menu.style.setProperty('--x', `${Math.max(8, Math.min(innerWidth - w - 8, x - b0.left))}px`);
+  menu.style.setProperty('--y', `${Math.max(8, Math.min(innerHeight - b0.top - h - 8, y - b0.top))}px`);
+  menu.dataset.tela = id;
+  (menu.querySelector('.vp-mudo') || menu.querySelector('.menu-item'))?.focus();
+}
+function fecharMenuTela() { $('telaMenu').hidden = true; delete $('telaMenu').dataset.tela; }
+function setupMenuTela() {
+  const menu = $('telaMenu');
+  menu.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); fecharMenuTela(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (e.target.type === 'range') return;
+      e.preventDefault();
+      const bs = [...menu.querySelectorAll('button')];
+      bs[(bs.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length]?.focus();
+    }
+  });
+  document.addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target)) fecharMenuTela(); });
+  addEventListener('blur', fecharMenuTela);
 }
 
 // Mostra a barra do vídeo por alguns segundos, para quem nunca passou o mouse em cima descobrir os botões
@@ -378,6 +473,7 @@ function stopWatching(id, notify = true) {
   closeOnceReceiver(link);
   link.pc.close();
   link.tile.video.srcObject = null;
+  if ($('telaMenu').dataset.tela === id) fecharMenuTela();
   link.tile.el.remove();
   state.in.delete(id);
   if (link.self) renderCamVoce(); // fechou o seu quadro com a câmera ligada: a miniatura assume
@@ -423,6 +519,8 @@ function setMain(id) {
 function renderFocus() {
   if (state.focus && (!state.in.has(state.focus) || state.in.size < 2)) state.focus = null;
   if (!state.in.has(state.main)) state.main = stageIds()[0] || null;
+  queueMicrotask(renderCallbar); // "Fechar tela" ou "Sair" no fim da barra (navegacao.js)
+  queueMicrotask(telasMudaram); // telas abriram ou fecharam: os controles aparecem e voltam a contar
   const focus = state.focus;
   const column = !focus && state.in.size > 1 && palco.layout === 'spotlight';
   const tiles = $('tiles');
@@ -635,21 +733,26 @@ function onVisibility() {
 // perfil (só o que eu pedi, JPEG pequeno, o hash bate, até 640x360) e vira um blob: na tela
 const minis = new Map(); // id -> { url, hash, pedidoEm }
 let minisTimer = 0;
+// As prévias das lives (cartões do painel e grade do palco): uma foto nova a cada 8 s, só com elas à vista. No modo
+// gamer, a cada 30 s (o PC está no jogo)
+const MINI_CADA_MS_NORMAL = 8000, MINI_CADA_MS_GAMER = 30000;
+const MINI_CADA_MS_DE = () => (typeof gamerOn === 'function' && gamerOn() ? MINI_CADA_MS_GAMER : MINI_CADA_MS_NORMAL);
 function pedirMiniaturas(ids) {
+  const MINI_CADA_MS = MINI_CADA_MS_DE();
   for (const [id, m] of minis) if (!ids.includes(id)) { if (m.url) URL.revokeObjectURL(m.url); minis.delete(id); }
   if (!ids.length) { clearInterval(minisTimer); minisTimer = 0; return; }
   const agora = Date.now();
   for (const id of ids) {
     const m = minis.get(id) || { url: '', hash: '', pedidoEm: 0 };
     minis.set(id, m);
-    if (agora - m.pedidoEm < 15000) continue;
+    if (agora - m.pedidoEm < MINI_CADA_MS) continue;
     m.pedidoEm = agora;
     sendSignal(id, { side: 'mini', want: m.hash || true });
   }
   if (!minisTimer) minisTimer = setInterval(() => {
     if ((!$('emptyGente').offsetParent && $('voicePane').hidden) || document.hidden) return; // palco ou painel da voz à vista
     pedirMiniaturas([...state.members].filter(([, x]) => x.sharing).map(([id]) => id));
-  }, 15000);
+  }, MINI_CADA_MS);
 }
 async function receberMiniatura(from, data) {
   const m = minis.get(from);
@@ -673,4 +776,46 @@ async function receberMiniatura(from, data) {
   // e a do cartão em cima da lista da voz (navegacao.js: voiceLiveCards)
   const img = $('voicePaneMembers').querySelector(`.voz-tela[data-person="${CSS.escape(from)}"] img.voz-tela-img`);
   if (img) { img.src = m.url; img.hidden = false; img.parentElement.querySelector(':scope > .avatar')?.remove(); }
+}
+
+// Assistindo, como no Discord: a barra da chamada, o topo da sala e os botões da tela aparecem quando o mouse mexe
+// em cima das telas e somem (junto com o cursor) quando o mouse sai delas ou fica parado CONTROLES_OCIOSO_MS. Com um
+// menu aberto (Volume, Mais, botão direito) ou o foco do teclado num botão, ficam à vista.
+const CONTROLES_OCIOSO_MS = 3000; // como no Discord
+const controles = { timer: 0, dentro: false, teclado: false, telas: '' };
+function assistindoTela() { return state.in.size > 0 && !state.minimizado && !$('room').hidden; }
+function controlesPresos() {
+  const area = $('streamArea');
+  // O foco só segura quando veio do teclado (Tab): depois de um clique o botão continua com o foco e a barra não sumiria
+  return !$('volumePainel').hidden || !$('telaMenu').hidden || !$('salaMaisMenu').hidden
+    || (controles.teclado && area.contains(document.activeElement));
+}
+function setControlesOcultos(ocultos) {
+  const assistindo = assistindoTela();
+  ocultos = ocultos && assistindo && !controlesPresos();
+  $('streamArea').classList.toggle('assistindo', assistindo); // a tela vai até embaixo; a barra fica por cima dela
+  $('streamArea').classList.toggle('controles-ocultos', ocultos);
+}
+function acordarControles() {
+  clearTimeout(controles.timer);
+  setControlesOcultos(false);
+  if (assistindoTela()) controles.timer = setTimeout(() => setControlesOcultos(true), CONTROLES_OCIOSO_MS);
+}
+// renderFocus roda a cada mudança do palco (nomes, estatísticas): só conta quando o conjunto de telas muda de verdade
+function telasMudaram() {
+  const telas = assistindoTela() ? [...state.in.keys()].join(',') : '';
+  if (telas === controles.telas) return;
+  controles.telas = telas;
+  acordarControles();
+}
+function setupControlesOcultos() {
+  const area = $('streamArea');
+  area.addEventListener('mousemove', (e) => {
+    if (!e.movementX && !e.movementY) return; // o Chromium manda mousemove sem mexer quando algo muda embaixo do cursor
+    controles.dentro = true; controles.teclado = false; acordarControles();
+  });
+  area.addEventListener('mousedown', () => { controles.teclado = false; acordarControles(); });
+  area.addEventListener('mouseleave', () => { controles.dentro = false; clearTimeout(controles.timer); setControlesOcultos(true); });
+  area.addEventListener('focusin', acordarControles); // Tab chega num botão: aparece
+  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') { controles.teclado = true; acordarControles(); } });
 }

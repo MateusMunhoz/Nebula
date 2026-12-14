@@ -78,7 +78,7 @@ function memberRow(id, name, sharing) {
   // Fone silenciado ("Silenciar vozes"): a pessoa não está ouvindo ninguém
   const deafOn = voiceOn && (id ? !!voice.members.get(id)?.deafened : voice.deafened);
   const parts = [];
-  if (sharing) parts.push(inPip ? 'Transmitindo · na janela flutuante' : paused ? 'Transmitindo, em pausa para você' : 'Transmitindo');
+  if (sharing) parts.push(inPip ? 'Ao vivo · na janela flutuante' : paused ? 'Ao vivo, em pausa para você' : 'Ao vivo');
   // Na voz não vira texto: os ícones de microfone e fone desligados (logo abaixo) já dizem
   status.textContent = parts.join(' · ') || (voiceOn ? '' : 'Na sala');
   status.hidden = !status.textContent;
@@ -175,7 +175,7 @@ function renderMembers() {
   if (typeof publicarSalaAtual === 'function') publicarSalaAtual(); // em que sala estou, para os amigos (salas-amigos.js)
   const list = $('members');
   list.innerHTML = '';
-  $('memberCount').textContent = $('memberTitleCount').textContent = state.members.size + 1;
+  $('memberCount').textContent = $('memberTitleCount').textContent = $('navVoiceCount').textContent = state.members.size + 1;
   $('peopleBtn').setAttribute('aria-label', `Pessoas na sala (${state.members.size + 1})`);
   $('peopleBtn').title = 'Pessoas na sala';
   const inVoiceCount = [...voice.members.values()].filter((m) => m.session).length + (voice.session ? 1 : 0);

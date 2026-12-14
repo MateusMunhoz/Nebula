@@ -120,13 +120,52 @@ async function entradaEnviarConta() {
   }
 }
 
-// Abrir a sala em um clique: senha gerada (no modo Internet ela é obrigatória) e visível para quem pode ver; as
+// Abrir a sala em um clique: senha gerada no modo Internet (sem conta, só o código) e visível para quem pode ver; as
 // opções (porta, senha própria) ficam na tela "Opções da sala"
 async function abrirMinhaSala() {
-  $('roomPassword').value = selectedNetworkProvider() === 'internet' ? novaSenhaSala() : '';
+  // Sem conta, a sala é só com o código (renderSalaVisitante)
+  $('roomPassword').value = selectedNetworkProvider() === 'internet' && !salaSoCodigo() ? novaSenhaSala() : '';
   $('roomVisible').checked = load('sessaoVisivel', '1') !== '0';
   $('roomAmigosMembros').checked = load('salaAmigosMembros', '1') !== '0';
   await createRoom();
+}
+
+// ---------- Sem conta: salas só com o código ----------
+// Quem ainda não tem conta cria a sala sem senha (só o código) e entra numa sala só com o código; o campo da senha
+// aparece se a sala pedir (joinInternetRoom) ou pelo "A sala tem senha?". Pôr senha é uma das coisas da conta.
+const visitante = { senhaPedida: false };
+// Os testes de ponta a ponta usam senha sem conta (salaSenhaSemConta, como o outrasRedesNaTela de conectividade.js)
+let SALA_SENHA_SEM_CONTA = typeof load === 'function' && load('salaSenhaSemConta', '') === '1';
+function souVisitante() { return !(typeof razzeUser !== 'undefined' && razzeUser); }
+// A sala é só com o código: sem conta, no modo Internet
+function salaSoCodigo() { return souVisitante() && selectedNetworkProvider() === 'internet' && !SALA_SENHA_SEM_CONTA; }
+function renderSalaVisitante() {
+  const so = salaSoCodigo(), internet = selectedNetworkProvider() === 'internet';
+  $('roomPasswordField').hidden = so;
+  $('roomVisitante').hidden = !so;
+  // Sem conta não há amigos para ver a sala: as caixinhas saem e o texto de baixo fala só do código
+  if (so) {
+    $('roomVisibleLine').hidden = $('roomAmigosMembrosLine').hidden = true;
+    $('createHint').textContent = 'Depois de criar, mande o código para os amigos. A sala fecha quando todos saírem.';
+  } else {
+    $('roomVisibleLine').hidden = false;
+    $('roomAmigosMembrosLine').hidden = !internet;
+  }
+  if (so) $('roomPassword').value = '';
+  $('joinPasswordField').hidden = so && !visitante.senhaPedida;
+  $('joinSenhaLink').hidden = $('joinPasswordField').hidden === false;
+  if (!$('joinPasswordField').hidden) return;
+  $('joinPassword').value = '';
+}
+function pedirSenhaVisitante(foco = true) {
+  visitante.senhaPedida = true;
+  renderSalaVisitante();
+  if (foco) $('joinPassword').focus();
+}
+function setupSalaVisitante() {
+  $('joinSenhaLink').onclick = () => pedirSenhaVisitante();
+  $('roomVisitanteConta').onclick = () => { show('home'); abrirPrimeiraEntrada(3); entradaAba(true); }; // a mesma tela do Criar conta do Início
+  renderSalaVisitante();
 }
 
 // ---------- Início de quem tem conta ----------
@@ -167,7 +206,7 @@ function renderHomeTopo() {
   const nomes = online.map((f) => f.displayName);
   $('goQuickSub').textContent = visivel && nomes.length
     ? (nomes.length === 1 ? `Abre na hora. ${nomes[0]} vê a sua sala.` : nomes.length === 2 ? `Abre na hora. ${nomes[0]} e ${nomes[1]} veem a sua sala.` : `Abre na hora. ${nomes.length} amigos online veem a sua sala.`)
-    : internet ? 'Abre na hora, com senha gerada.' : 'Abre na hora. Os amigos entram pelo seu endereço.';
+    : internet ? (logado ? 'Abre na hora, com senha gerada.' : 'Abre na hora. Os amigos entram só com o código.') : 'Abre na hora. Os amigos entram pelo seu endereço.';
 }
 
 // Numa sala, criar ou entrar em outra pergunta antes de sair desta (docs/spec/inicio-novo.md) e só depois faz. Fora de
@@ -346,7 +385,8 @@ function setupPrimeiraEntrada() {
   if (load('primeiraEntrada') !== '1' && (load('name') || load('roomAddr'))) save('primeiraEntrada', '1');
   $('obStart').onclick = () => entradaContinuarNome('rapida');
   $('obName').addEventListener('keydown', (e) => { if (e.key === 'Enter') entradaContinuarNome('rapida'); });
-  $('obStartConta').onclick = () => entradaContinuarNome('amigos');
+  $('obStartConta').onclick = () => { if (entradaContinuarNome('amigos')) entradaAba(false); };
+  $('obStartCriar').onclick = () => { if (entradaContinuarNome('amigos')) entradaAba(true); }; // já na aba Criar conta
   // Google direto da primeira tela: guarda o nome, vai para a conta e já abre o login do Google (conta.js: obGoogle)
   $('obStartGoogle').onclick = () => { if (entradaContinuarNome('amigos') && !$('onboarding').hidden) $('obGoogle').click(); };
   $('obBack3').onclick = () => entradaIrPara(1);
@@ -358,7 +398,9 @@ function setupPrimeiraEntrada() {
   $('obSkip').onclick = () => { if (!entrada.troca) save('modoUso', 'rapida'); fecharPrimeiraEntrada(); };
   $('obDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape' && entrada.passo > 1) entradaIrPara(entrada.passo - 1); });
   $('goQuick').onclick = () => foraDaSala('criar outra sala', abrirMinhaSala);
-  $('homeSigninBtn').onclick = () => abrirPrimeiraEntrada(3);
+  $('homeSigninBtn').onclick = () => { abrirPrimeiraEntrada(3); entradaAba(false); };
+  $('homeSigninCriar').onclick = () => { abrirPrimeiraEntrada(3); entradaAba(true); };
+  setupSalaVisitante();
   $('homeFriendsAll').onclick = () => openFriendsDialog();
   $('homeFriendsMais').onclick = () => { homeFriendsTodos = !homeFriendsTodos; renderHomeAmigos(); };
   document.body.append($('homeAmigoMenu')); // fixo na janela: fora de caixas com efeitos (blur) que mudariam a posição

@@ -95,7 +95,7 @@ async function openApp(tag, port, { fake = false, size = true, primeiraEntrada =
   })()`);
   // O padrão do app é o modo Internet; os testes de sala usam a Radmin/rede local (internet.js troca depois)
   // As outras redes saíram da tela (renderer/conectividade.js: OUTRAS_REDES_NA_TELA); aqui elas voltam
-  await X.eval(`(() => { save('outrasRedesNaTela', '1'); OUTRAS_REDES_NA_TELA = true; saveNetworkPreferences({ provider: 'radmin' }); renderConnectivitySettings(); setSessionWatch(sessionWatchWanted()); })()`);
+  await X.eval(`(() => { save('outrasRedesNaTela', '1'); OUTRAS_REDES_NA_TELA = true; save('salaSenhaSemConta', '1'); SALA_SENHA_SEM_CONTA = true; saveNetworkPreferences({ provider: 'radmin' }); renderConnectivitySettings(); setSessionWatch(sessionWatchWanted()); })()`);
   // Perfil novo abre a primeira entrada (renderer/primeira-entrada.js) por cima de tudo: os testes pulam, como quem
   // já configurou o app (o modo "sala rápida", sem conta, e sem a oferta do passo a passo). Para testar a primeira entrada: { primeiraEntrada: true }
   if (!primeiraEntrada) await X.eval(`(() => { if (!load('modoUso', '')) save('modoUso', 'rapida'); save('tourOferecido', '1'); if (typeof fecharPrimeiraEntrada === 'function' && !$('onboarding').hidden) fecharPrimeiraEntrada(); })()`);

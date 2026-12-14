@@ -161,6 +161,7 @@ function renderGeneralSettings() {
   }
   renderAppearance();
   $('muteChatSound').checked = appPreferences.sounds.chatMuted;
+  $('salaGenteSound').checked = appPreferences.sounds.salaGente;
   $('notificationVolume').value = appPreferences.sounds.volume;
   $('notificationVolumeValue').textContent = `${appPreferences.sounds.volume}%`;
 }
@@ -445,14 +446,21 @@ const settingsOpenOn = (group) => !$('generalSettingsDialog').hidden && settings
 // Redesenho simples: Rede, Desempenho, Atalhos, Recursos extras e Ajuda dividem o botão Avançado
 const SETTINGS_NAV = { sons: 'voz', backup: 'privacidade', atalhos: 'avancado', stats: 'avancado', rede: 'avancado', extras: 'avancado', ajuda: 'avancado' };
 const settingsNavOf = (group) => SETTINGS_NAV[group] || group;
+// Rede (servidor, endereços, mapa de conexões) é coisa de administrador: o Nebula se conecta sozinho. Fica à vista
+// para a conta com papel de administrador e quando o servidor da conta não está configurado (para configurá-lo)
+function redePodeVer() {
+  return (typeof admSouAdmin === 'function' && admSouAdmin()) || (typeof razzeConfigurado !== 'undefined' && !razzeConfigurado);
+}
+const settingsTabVisivel = (t) => t.dataset.group !== 'rede' || redePodeVer();
 function showSettingsTab(name, focus = false) {
   const tabs = settingsTabs();
-  const tab = tabs.find((t) => t.dataset.tab === name) || tabs[0];
+  let tab = tabs.find((t) => t.dataset.tab === name) || tabs[0];
+  if (!settingsTabVisivel(tab)) tab = tabs.find((t) => settingsNavOf(t.dataset.group) === settingsNavOf(tab.dataset.group) && settingsTabVisivel(t)) || tabs[0];
   const group = tab.dataset.group, before = settingsGroupOf(settingsTabNow), nav = settingsNavOf(group);
   const panel = (t) => t.dataset.panel || t.dataset.tab;
   settingsTabNow = tab.dataset.tab;
   for (const t of tabs) {
-    t.hidden = settingsNavOf(t.dataset.group) !== nav;
+    t.hidden = settingsNavOf(t.dataset.group) !== nav || !settingsTabVisivel(t);
     t.setAttribute('aria-selected', String(t === tab));
     t.tabIndex = t === tab ? 0 : -1;
   }
@@ -563,6 +571,7 @@ function setupGeneralSettings() {
         ? 'Aumente o volume geral e o volume deste evento para ouvir a prévia.' : 'Não foi possível reproduzir este som.';
     };
   }
+  $('salaGenteSound').onchange = () => { appPreferences.sounds.salaGente = $('salaGenteSound').checked; saveAppPreferences(); };
   $('muteChatSound').onchange = () => {
     appPreferences.sounds.chatMuted = $('muteChatSound').checked;
     if (appPreferences.sounds.chatMuted) appSounds.stop('chat');

@@ -35,6 +35,18 @@ const AppPreferences = (() => {
     { id: 'radioSilence', label: 'Rádio · "Radio silence."', files: ['radio-radio-silence-1.wav', 'radio-radio-silence-2.wav', 'radio-radio-silence-3.wav'] },
     { id: 'radioLoudClear', label: 'Rádio · "Loud and clear." e "Five by five."', files: ['radio-loud-and-clear-1.wav', 'radio-loud-and-clear-2.wav', 'radio-loud-and-clear-3.wav'] },
     { id: 'radioSquelch', label: 'Rádio · Copy', file: 'radio-squelch.wav' },
+    // Gerados na hora, com timbre (5º item: 'sino' soma harmônicos e soa por mais tempo, 'marimba' é um toque seco de
+    // madeira, 'bolha' sobe o tom no meio da nota, 'triangulo' é um pouco mais encorpado que o seno)
+    { id: 'sinoChegada', label: 'Sino · chegada (sala)', synth: [[784, 0, 0.6, 0.7, 'sino'], [1175, 0.12, 0.8, 0.6, 'sino']] },
+    { id: 'sinoDespedida', label: 'Sino · despedida (sala)', synth: [[1175, 0, 0.6, 0.6, 'sino'], [784, 0.12, 0.8, 0.6, 'sino']] },
+    { id: 'sinoBoasVindas', label: 'Sino · boas-vindas (três notas)', synth: [[659, 0, 0.5, 0.6, 'sino'], [880, 0.1, 0.5, 0.6, 'sino'], [1319, 0.2, 0.9, 0.55, 'sino']] },
+    { id: 'portaToque', label: 'Porta · toc-toc', synth: [[196, 0, 0.09, 1, 'marimba'], [196, 0.16, 0.12, 1, 'marimba']] },
+    { id: 'marimbaSubindo', label: 'Marimba · três notas subindo', synth: [[523, 0, 0.18, 0.9, 'marimba'], [659, 0.09, 0.18, 0.9, 'marimba'], [784, 0.18, 0.3, 0.9, 'marimba']] },
+    { id: 'marimbaDescendo', label: 'Marimba · três notas descendo', synth: [[784, 0, 0.18, 0.9, 'marimba'], [659, 0.09, 0.18, 0.9, 'marimba'], [523, 0.18, 0.3, 0.9, 'marimba']] },
+    { id: 'bolhaSubindo', label: 'Bolha · subindo (voz)', synth: [[420, 0, 0.12, 0.8, 'bolha'], [620, 0.08, 0.14, 0.8, 'bolha']] },
+    { id: 'bolhaDescendo', label: 'Bolha · descendo (voz)', synth: [[620, 0, 0.12, 0.8, 'bolha'], [380, 0.08, 0.16, 0.8, 'bolha']] },
+    { id: 'cristal', label: 'Cristal · brilho', synth: [[1568, 0, 0.35, 0.45, 'sino'], [2093, 0.06, 0.35, 0.4, 'sino'], [2637, 0.12, 0.5, 0.35, 'sino']] },
+    { id: 'pingSuave', label: 'Ping · suave', synth: [[1046, 0, 0.35, 0.6, 'triangulo']] },
   ];
   // mute/unmute: o seu microfone (o apertar para falar não conta); deafen/undeafen: o seu fone (Silenciar vozes);
   // shareStart/shareStop: a sua transmissão; mention: alguém escreveu @seu nome no chat; enter: você entrou numa sala;
@@ -119,7 +131,8 @@ const AppPreferences = (() => {
   const defaults = { colors: { main: '#0B0D10', secondary: '#13161B', detail1: '#7FA3C7', detail2: '#39FF9F', text: '#D7DCE3', live: '', speaking: '', warn: '#D9A66C', line: '#232932' },
     appearance: { glass: 'opaque', level: glassLevel.clear, border: 'solid', ambient: true, voiceSky: true, mirror: false, paneWidth: 0 },
     font: { family: 'system', custom: '', chat: false }, nameFont: '',
-    sounds: { enter: 'notification035', join: 'notification035', leave: 'whoosh', chat: 'wood', voiceJoin: 'suaveEntrou', voiceLeave: 'suaveSaiu',
+    // salaGente: tocar Alguém entrou/saiu para quem só entra na sala, sem a voz (desligado: só a voz faz som)
+    sounds: { enter: 'sinoBoasVindas', join: 'portaToque', leave: 'whoosh', chat: 'wood', voiceJoin: 'bolhaSubindo', voiceLeave: 'bolhaDescendo', salaGente: false,
       mute: 'suaveMutou', unmute: 'suaveDesmutou', deafen: 'suaveFoneDesligou', undeafen: 'suaveFoneLigou',
       shareStart: 'suaveTransmitiu', shareStop: 'suaveParouTransmitir', mention: 'suaveMencao', liderPedido: 'suaveMao', liderPalavra: 'suavePalavra',
       chatMuted: false, volume: 50, levels: { enter: 100, join: 100, leave: 100, chat: 100, mention: 100, voiceJoin: 100, voiceLeave: 100, mute: 100, unmute: 100, deafen: 100, undeafen: 100, shareStart: 100, shareStop: 100, liderPedido: 100, liderPalavra: 100 } },
@@ -239,6 +252,7 @@ const AppPreferences = (() => {
       if (typeof level === 'number' && Number.isFinite(level)) result.sounds.levels[event] = Math.max(0, Math.min(100, Math.round(level)));
     }
     if (typeof raw?.sounds?.chatMuted === 'boolean') result.sounds.chatMuted = raw.sounds.chatMuted;
+    if (typeof raw?.sounds?.salaGente === 'boolean') result.sounds.salaGente = raw.sounds.salaGente;
     const volume = raw?.sounds?.volume;
     if (typeof volume === 'number' && Number.isFinite(volume)) result.sounds.volume = Math.max(0, Math.min(100, Math.round(volume)));
     return result;
@@ -327,16 +341,29 @@ const AppPreferences = (() => {
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     const t0 = ctx.currentTime + 0.02;
     const nodes = [];
-    for (const [f, start, dur, rel] of notes) {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = f;
-      const s = t0 + start, peak = Math.max(0.0002, 0.9 * rel * volume);
-      g.gain.setValueAtTime(0.0001, s);
-      g.gain.exponentialRampToValueAtTime(peak, s + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
-      o.connect(g); g.connect(ctx.destination);
-      o.start(s); o.stop(s + dur + 0.02);
-      nodes.push(o);
+    // Timbres: parciais [múltiplo da frequência, volume] e a forma da onda; o sino tem os parciais de um sino pequeno
+    const TIMBRES = {
+      sino: { onda: 'sine', parciais: [[1, 1], [2.76, 0.32], [5.4, 0.12]] },
+      marimba: { onda: 'sine', parciais: [[1, 1], [3.99, 0.18]], ataque: 0.003 },
+      triangulo: { onda: 'triangle', parciais: [[1, 1]] },
+      bolha: { onda: 'sine', parciais: [[1, 1]], subir: 1.35 },
+    };
+    for (const [f, start, dur, rel, timbre] of notes) {
+      const tb = TIMBRES[timbre] || { onda: 'sine', parciais: [[1, 1]] };
+      const s = t0 + start, soma = tb.parciais.reduce((t, [, v]) => t + v, 0); // os parciais somados não passam do volume da nota
+      for (const [mult, vol] of tb.parciais) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = tb.onda;
+        o.frequency.setValueAtTime(f * mult, s);
+        if (tb.subir) o.frequency.exponentialRampToValueAtTime(f * mult * tb.subir, s + dur * 0.7);
+        const peak = Math.max(0.0002, 0.9 * rel * (vol / soma) * volume), fim = s + dur * (mult > 1 ? 0.6 : 1);
+        g.gain.setValueAtTime(0.0001, s);
+        g.gain.exponentialRampToValueAtTime(peak, s + (tb.ataque || 0.008));
+        g.gain.exponentialRampToValueAtTime(0.0001, fim);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(s); o.stop(fim + 0.02);
+        nodes.push(o);
+      }
     }
     return { pause() { for (const o of nodes) try { o.stop(); } catch {} }, currentTime: 0 };
   }
