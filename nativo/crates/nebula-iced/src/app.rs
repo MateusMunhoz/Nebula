@@ -273,6 +273,9 @@ pub enum Mensagem {
     AlternarAtenuarQuandoEuFalo,
     /// O relógio da atenuação (20 ms), só enquanto ela está mexendo
     PassoDaAtenuacao,
+    /// O fone ou o microfone sumiu: tenta religar a cada 2 s até voltar, como no app atual
+    SomCaiu,
+    ReligarSom,
     /// Atalhos: escolher a tecla de uma ação, a tecla apertada, tirar e usar os sugeridos
     TrocarAtalho(crate::atalhos::Acao),
     TeclaDoAtalho(iced::keyboard::key::Physical, iced::keyboard::Modifiers),
@@ -736,7 +739,7 @@ pub struct App {
     pub logo: svg::Handle,
     id: Option<window::Id>,
     hwnd: u64,
-    sala: Option<Sala>,
+    pub(crate) sala: Option<Sala>,
     pub servidor: String,
     link_do_qr: String,
     aviso_n: u64,
@@ -763,6 +766,8 @@ pub struct App {
     pub protecao: Option<Protecao>,
     /// Quanto o som das telas está agora (1 = inteiro) e até quando segura abaixado depois que a fala parou
     pub atenuado: f32,
+    /// O som caiu e ainda não voltou: o relógio de religar roda
+    pub religando_som: bool,
     /// A ação esperando a tecla, em Configurações › Atalhos, e o aviso de cada atalho (ocupado, tecla sozinha)
     pub trocando_atalho: Option<crate::atalhos::Acao>,
     pub aviso_do_atalho: HashMap<crate::atalhos::Acao, String>,
@@ -859,6 +864,9 @@ fn com_esquema(texto: &str) -> String {
     let texto = texto.trim();
     if texto.starts_with("ws://") || texto.starts_with("wss://") { texto.to_owned() } else { format!("ws://{texto}") }
 }
+
+/// Sem microfone nem alto-falante, depois que o fone saiu: o app tenta de novo sozinho
+const SEM_MICROFONE: &str = "Nenhum microfone ou alto-falante agora. A voz volta sozinha quando você conectar um.";
 
 fn relogio(segundos: f64) -> String {
     let s = segundos.max(0.0) as u64;
@@ -1003,6 +1011,9 @@ impl App {
             }
             EventoMidia::Medidor { db, limite, ruido, aberto } => {
                 let _ = s.send(Mensagem::Medidor(db, limite, ruido, aberto));
+            }
+            EventoMidia::SomCaiu => {
+                let _ = s.send(Mensagem::SomCaiu);
             }
             EventoMidia::ErroDeVoz(erro) => {
                 let _ = s.send(Mensagem::Avisar(erro));
@@ -1182,6 +1193,7 @@ impl App {
             mais_aberto: false,
             protecao: None,
             atenuado: 1.0,
+            religando_som: false,
             trocando_atalho: None,
             aviso_do_atalho: HashMap::new(),
             soltar_atenuacao: None,
@@ -2766,6 +2778,27 @@ impl App {
                 self.salvar_voz();
             }
             // Abaixa rápido (~150 ms) e volta devagar (~500 ms), como `updateDuck`
+            Mensagem::SomCaiu => {
+                self.religando_som = true;
+                return self.tratar(Mensagem::ReligarSom);
+            }
+            Mensagem::ReligarSom => match self.midia.religar_som() {
+                Ok(true) => {
+                    let primeira = self.religando_som;
+                    self.religando_som = false;
+                    if primeira {
+                        return self.avisar("O fone ou o microfone mudou. A voz seguiu no padrão do Windows.".to_owned());
+                    }
+                }
+                Ok(false) => self.religando_som = false,
+                // Sem nenhum microfone: segue ouvindo nada e tenta de novo; o aviso sai uma vez
+                Err(_) if self.religando_som => {
+                    if self.aviso.as_deref() != Some(SEM_MICROFONE) {
+                        return self.avisar(SEM_MICROFONE.to_owned());
+                    }
+                }
+                Err(_) => {}
+            },
             Mensagem::PassoDaAtenuacao => {
                 let alvo = self.alvo_da_atenuacao();
                 let antes = self.atenuado;
@@ -3675,7 +3708,8 @@ impl App {
         if self.ouvindo {
             lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::Tique));
         }
-        if self.na_voz {
+        // O tempo da call aparece também para quem está fora da voz
+        if self.na_voz || self.sala.as_ref().is_some_and(|s| s.membros.iter().any(|m| m.na_voz_desde.is_some())) {
             lista.push(iced::time::every(Duration::from_secs(1)).map(|_| Mensagem::Segundo));
         }
         if self.escolhendo_tecla {
@@ -3691,6 +3725,9 @@ impl App {
             lista.push(iced::event::listen_with(arrasto));
         }
         // 30 quadros por segundo bastam para os enfeites, e só enquanto há algo mexendo
+        if self.religando_som {
+            lista.push(iced::time::every(Duration::from_secs(2)).map(|_| Mensagem::ReligarSom));
+        }
         if self.atenuando() {
             lista.push(iced::time::every(Duration::from_millis(20)).map(|_| Mensagem::PassoDaAtenuacao));
         }

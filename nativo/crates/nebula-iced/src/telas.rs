@@ -1040,8 +1040,9 @@ impl App {
         if lider {
             linha = linha.push(container(rotulo("Líder", 10.0, ACCENT()).font(peso(CORPO, BOLD))).padding(Padding::from([2, 6])).style(caixa(Color { a: 0.14, ..ACCENT() }, Color::TRANSPARENT, 5.0)));
         }
-        if aqui {
-            linha = linha.push(rotulo(self.voz_tempo.clone(), 11.0, MUTED()));
+        // O tempo da call de cada canal com gente, pelo que a sala conta
+        if let Some(ms) = self.sala.as_ref().and_then(|s| s.tempo_do_canal(canal)) {
+            linha = linha.push(rotulo(nebula_core::protocolo::tempo_da_call(ms), 11.0, MUTED()).font(MONO));
         }
         linha = linha.push(Space::new().width(Length::Fill));
         // A música nova entra no canal de quem põe

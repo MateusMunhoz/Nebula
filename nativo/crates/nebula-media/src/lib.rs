@@ -53,6 +53,8 @@ pub struct Quadro {
 
 #[derive(Clone, Debug)]
 pub enum EventoMidia {
+    /// O microfone ou o alto-falante sumiu (fone desconectado). Chame `religar_som` até voltar
+    SomCaiu,
     /// Mandar pela sala para `para`
     Sinal { para: String, dados: Value },
     Conectado { de: String },
@@ -215,6 +217,11 @@ impl Midia {
     /// Quem está na voz agora, a cada mudança na sala. Inclui eu: as conexões só começam quando a sala confirma a minha sessão
     pub fn pessoas_da_voz(&self, eu: &str, pessoas: Vec<PessoaVoz>) {
         let _ = self.pedidos.send(Pedido::PessoasDaVoz { eu: eu.to_owned(), pessoas });
+    }
+
+    /// Depois de `SomCaiu`: tenta abrir de novo, no escolhido ou no padrão do Windows. Ok(true) quando voltou
+    pub fn religar_som(&self) -> Result<bool, String> {
+        self.som.religar()
     }
 
     /// Os filtros, os dispositivos e o volume das vozes. Vale na hora, mesmo no meio da conversa

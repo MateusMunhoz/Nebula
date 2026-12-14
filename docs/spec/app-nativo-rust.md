@@ -430,8 +430,13 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
     já usa, a aba avisa. Valem com o jogo na frente.
   - Saiu o Ctrl+Shift+M fixo, que só funcionava com o microfone aberto.
   - Faltam as ações da fase G (chat por cima do jogo, janelas flutuantes, clipe) e o comando de voz (fase J).
-- **Ainda não feito:** ruído lembrado por microfone, volume pela conta, troca automática de microfone, refazer a voz atrasada,
-  Modo Líder, tempo do canal e arrastar pessoas entre canais.
+- **Tempo da call** ao lado de cada canal com gente, como `tempoDoCanal`: desde quem está no canal há mais tempo, pela idade que a sala
+  manda (`voiceIdade` na lista, `idade` no `voice-state`, até 7 dias). "12:34" ou "1:02:03". Aparece também para quem está fora
+  da voz; sala que não manda a idade fica sem o contador.
+- **Fone ou microfone desconectado:** o `cpal` avisa (`SomCaiu`) e o app abre de novo no escolhido ou, se ele sumiu, no padrão
+  do Windows, com um aviso. Sem nenhum microfone, avisa uma vez e tenta a cada 2 s até voltar.
+- **Ainda não feito:** ruído lembrado por microfone, volume pela conta, refazer a voz atrasada, Modo Líder e arrastar pessoas
+  entre canais (dá para mudar pelo Canal do cartão da pessoa).
 
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores

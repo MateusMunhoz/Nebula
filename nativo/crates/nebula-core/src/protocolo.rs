@@ -35,6 +35,33 @@ pub struct Membro {
     pub conta: Option<ContaNaSala>,
     /// O id da fonte do nome (só letras, como `cleanNameFont`). Cada app confere se conhece
     pub fonte_do_nome: String,
+    /// Desde quando (ms desde 1970, no relógio deste PC) a pessoa está neste canal de voz, pela idade que a sala manda
+    /// (`voiceIdade`, `idade`). Sala antiga, que não manda: nada, e o tempo da call não aparece
+    pub na_voz_desde: Option<i64>,
+}
+
+fn agora_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Como `desdeDe`: idade de 0 a 7 dias vira o momento em que a pessoa chegou
+pub fn desde_da_idade(idade: &Value) -> Option<i64> {
+    idade.as_f64().filter(|i| i.is_finite() && (0.0..=7.0 * 86_400_000.0).contains(i)).map(|i| agora_ms() - i as i64)
+}
+
+/// O texto do tempo da call, como `formatarTempoCall`: "01:05", e a partir de uma hora "1:02:03"
+pub fn tempo_da_call(ms: i64) -> String {
+    let total = (ms.max(0) / 1000) as u64;
+    let (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m:02}:{s:02}") }
+}
+
+impl Sala {
+    /// Há quanto tempo o canal está ativo: desde quem está nele há mais tempo
+    pub fn tempo_do_canal(&self, canal: &str) -> Option<i64> {
+        let desde = self.membros.iter().filter(|m| m.na_voz && m.canal_voz == canal).filter_map(|m| m.na_voz_desde).min()?;
+        Some((agora_ms() - desde).max(0))
+    }
 }
 
 fn ler_fonte(v: &Value) -> String {
@@ -299,6 +326,7 @@ fn ler_enderecos(v: &Value) -> Vec<String> {
 
 fn ler_membro(v: &Value) -> Option<Membro> {
     let sessao = ler_sessao(&v["voiceSession"]);
+    let sessao_vazia = sessao.is_empty();
     Some(Membro {
         id: ler_id(&v["id"])?,
         nome: ler_nome(&v["name"]),
@@ -312,6 +340,7 @@ fn ler_membro(v: &Value) -> Option<Membro> {
         avatar: ler_hash(&v["avatar"]),
         conta: ler_conta(&v["razze"]),
         fonte_do_nome: ler_fonte(&v["nameFont"]),
+        na_voz_desde: if sessao_vazia { None } else { desde_da_idade(&v["voiceIdade"]) },
     })
 }
 
@@ -530,7 +559,7 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
         "error" => Some(Err(limpar(v["message"].as_str().unwrap_or("A sala recusou a entrada."), 200, false))),
         "welcome" => {
             let eu = ler_id(&v["id"])?;
-            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new(), conta: None, fonte_do_nome: String::new() }];
+            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new(), conta: None, fonte_do_nome: String::new(), na_voz_desde: None }];
             let outros = v["members"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             membros.extend(outros.iter().filter_map(ler_membro).filter(|m| m.id != eu).take(MAX_MEMBROS - 1));
             let conversa = v["chat"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -620,8 +649,10 @@ impl Sala {
                 let sessao = ler_sessao(&v["session"]);
                 let canal = if sessao.is_empty() { String::new() } else { ler_canal(&v["channel"]) };
                 let mudo = v["muted"].as_bool().unwrap_or(false);
+                let desde = if sessao.is_empty() { None } else { desde_da_idade(&v["idade"]) };
                 self.membro(v)
                     .map(|m| {
+                        m.na_voz_desde = desde;
                         m.na_voz = !sessao.is_empty();
                         m.mudo = mudo;
                         m.sessao_voz = sessao;
@@ -864,5 +895,39 @@ mod testes_da_conta {
         assert!(s.membros[1].conta.is_some());
         assert!(s.aplicar(&json!({ "type": "razze-state", "id": "1", "conta": null })));
         assert!(s.membros[1].conta.is_none());
+    }
+}
+
+#[cfg(test)]
+mod testes_do_tempo_da_call {
+    use super::*;
+
+    #[test]
+    fn o_tempo_do_canal_conta_desde_quem_esta_ha_mais_tempo() {
+        let v = json!({ "type": "welcome", "id": "3", "hostId": "1", "chat": [], "members": [
+            { "id": "1", "name": "Ana", "voiceSession": "s1", "voiceChannel": "", "voiceIdade": 65_000 },
+            { "id": "2", "name": "Beto", "voiceSession": "s2", "voiceChannel": "", "voiceIdade": 3_000 },
+            { "id": "4", "name": "Caio", "voiceSession": "s4", "voiceChannel": "1", "voiceIdade": 9_000_000_000_i64 },
+        ]});
+        let mut s = ler_entrada(&v, "Eu").unwrap().unwrap();
+        assert_eq!(s.tempo_do_canal("").map(|ms| ms / 1000), Some(65));
+        // Idade fora do limite (mais de 7 dias) não conta, e canal vazio não tem tempo
+        assert_eq!(s.tempo_do_canal("1"), None);
+        assert_eq!(s.tempo_do_canal("2"), None);
+        // A Ana muda de canal: o servidor manda a idade nova
+        assert!(s.aplicar(&json!({ "type": "voice-state", "id": "1", "session": "s1", "channel": "1", "idade": 0 })));
+        assert_eq!(s.tempo_do_canal("").map(|ms| ms / 1000), Some(3));
+        assert_eq!(s.tempo_do_canal("1").map(|ms| ms / 1000), Some(0));
+        // Saiu da voz: o tempo some
+        assert!(s.aplicar(&json!({ "type": "voice-state", "id": "1", "session": null, "idade": 0 })));
+        assert_eq!(s.tempo_do_canal("1"), None);
+    }
+
+    #[test]
+    fn o_texto_e_como_o_app_atual() {
+        assert_eq!(tempo_da_call(65_000), "01:05");
+        assert_eq!(tempo_da_call(754_999), "12:34");
+        assert_eq!(tempo_da_call(3_723_000), "1:02:03");
+        assert_eq!(tempo_da_call(-5), "00:00");
     }
 }

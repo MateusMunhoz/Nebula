@@ -469,9 +469,9 @@ impl Som {
     fn ao_cair(&self, parar: &Arc<AtomicBool>) -> Arc<dyn Fn() + Send + Sync> {
         let (avisar, p) = (self.avisar.clone(), parar.clone());
         Arc::new(move || {
-            // Uma vez só: o Windows avisa várias vezes quando um dispositivo some
+            // Uma vez só: o Windows avisa várias vezes quando um dispositivo some. Quem cuida tenta religar (`religar`)
             if !p.swap(true, Ordering::Relaxed) {
-                avisar(EventoMidia::ErroDeVoz("O microfone ou o alto-falante parou de responder.".to_owned()));
+                avisar(EventoMidia::SomCaiu);
             }
         })
     }
@@ -605,6 +605,23 @@ impl Som {
     pub(crate) fn empurrar_tela(&self, id: &str, amostras: &[i16]) {
         let pares = amostras.chunks_exact(2).map(|p| (f32::from(p[0]) / 32768.0, f32::from(p[1]) / 32768.0));
         self.mistura.lock().unwrap().empurrar_pares(&format!("{TELA}{id}"), pares);
+    }
+
+    /// Depois de `SomCaiu`: abre de novo o que caiu, no escolhido ou, se ele sumiu, no padrão do Windows. Ok(true) quando voltou,
+    /// Ok(false) quando não havia nada para religar
+    pub(crate) fn religar(&self) -> Result<bool, String> {
+        let caiu_a_voz = self.aberto.lock().unwrap().as_ref().is_some_and(|p| p.load(Ordering::Relaxed));
+        let fonte = self.fonte.lock().unwrap().clone();
+        if caiu_a_voz && fonte.is_some() {
+            self.fechar_saida();
+            return self.abrir(fonte).map(|()| true);
+        }
+        let caiu_a_saida = self.saida.lock().unwrap().as_ref().is_some_and(|p| p.load(Ordering::Relaxed));
+        if caiu_a_saida && (self.esta_aberto() || !self.telas.lock().unwrap().is_empty()) {
+            self.fechar_saida();
+            return self.garantir_saida().map(|()| true);
+        }
+        Ok(false)
     }
 
     pub(crate) fn esta_aberto(&self) -> bool {

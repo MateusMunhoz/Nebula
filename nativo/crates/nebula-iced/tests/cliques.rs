@@ -602,3 +602,10 @@ fn escolher_os_atalhos_nas_configuracoes() {
     assert_eq!(app.prefs.atalhos.get("mute").map(String::as_str), Some("Ctrl+Shift+M"));
     assert_eq!(app.prefs.atalhos.get("deafen").map(String::as_str), Some("Ctrl+Shift+D"));
 }
+
+#[test]
+fn som_caiu_sem_nada_aberto_nao_fica_tentando() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::SomCaiu]);
+    assert!(!app.religando_som, "sem voz nem tela aberta, não há o que religar");
+}
