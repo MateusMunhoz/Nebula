@@ -1088,9 +1088,19 @@ impl App {
         let sistemas = self
             .canais()
             .into_iter()
-            .map(|(canal, nome, _)| Sistema { planetas: voz.iter().filter(|p| p.canal == canal).map(|p| if p.falando { OK() } else { cor_da_pessoa(&p.id, p.eu) }).collect(), aqui: self.na_voz && self.meu_canal == canal, canal, nome })
+            .map(|(canal, nome, _)| Sistema {
+                planetas: voz
+                    .iter()
+                    .filter(|p| p.canal == canal)
+                    .map(|p| Planeta { id: p.id.clone(), nome: p.nome.clone(), cor: cor_da_pessoa(&p.id, p.eu), eu: p.eu, falando: p.falando && !p.mudo, transmitindo: p.transmitindo })
+                    .collect(),
+                aqui: self.na_voz && self.meu_canal == canal,
+                musica: self.musicas.iter().any(|m| m.canal == canal),
+                canal,
+                nome,
+            })
             .collect();
-        let orbita = container(canvas(Orbita { sistemas, nomes: self.ver_mapa }).width(Length::Fill).height(altura)).clip(true).style(caixa(Color::TRANSPARENT, LINE(), 6.0));
+        let orbita = container(crate::onde::ao_apertar(canvas(Orbita { sistemas, nomes: self.ver_mapa, t: self.tempo_do_ceu() }).width(Length::Fill).height(altura), Mensagem::Apertou)).clip(true).style(caixa(Color::TRANSPARENT, LINE(), 6.0));
         let mut coluna = column![].spacing(10).padding(Padding { top: 14.0, left: 14.0, right: 14.0, bottom: 14.0 });
         coluna = coluna.push(orbita);
         let telas: Vec<&Pessoa> = self.pessoas.iter().filter(|p| p.transmitindo && !p.eu).collect();

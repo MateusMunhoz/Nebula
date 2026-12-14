@@ -416,7 +416,7 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   - vincular o Google (só desvincular existe) e o código do administrador (fase I);
   - o cartão abrir pelo palco e pelo céu da voz (hoje só pela lista da voz).
 
-## Fase D: voz completa (em andamento)
+## Fase D: voz completa (quase toda feita)
 - **Atenuação** (`duck`, `duckSelf`), em Configurações › Microfone e vozes: de 0 (desligada) a 100%, como `duckTarget` e
   `updateDuck`. Alguém na voz falando abaixa o som das telas que eu assisto; parou, segura meio segundo e volta. Abaixa 12% a cada
   20 ms e sobe 3,5%. "Abaixar também quando eu falo" inclui a minha fala. O relógio só roda enquanto há algo para mexer, e não
@@ -469,6 +469,22 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   recepção de cada conexão; acima de 300 ms em 3 medidas seguidas, a conexão com essa pessoa é refeita, no máximo uma vez por minuto.
   Quem iniciou a chamada refaz; o outro pede com `{ refazer: true }` no sinal. Testado com o `voice.js` nos dois papéis (`voz_real`).
   Falta mostrar o atraso de cada pessoa ("Voz: atraso de cada pessoa até você", com a linha laranja).
+
+## Fase E: céu da voz animado (em andamento)
+
+Como `renderer/ceu-voz.js` (`Orbita` em `nebula-iced/src/tema.rs`, um canvas).
+- **Movimento:** cada canal é um sol e quem está nele gira em 1, 2 ou 3 anéis (`SKY_GEO`: até 3 pessoas num anel, até 8 em dois),
+  50 s por volta no de dentro e 30 s a mais a cada anel. Cada anel começa num ângulo fixo pelo canal. O tamanho se ajusta para o
+  maior sistema caber, como a câmera mostrando tudo.
+- **No mapa:** rastro de três arcos atrás de cada planeta, o nome da pessoa embaixo, o nome do canal e quantos estão nele, o brilho
+  do sol respirando, ondas verdes de quem fala, ondas na cor de destaque e o anel de quem transmite, e notinhas no canal com música.
+- **Mouse:** em cima de um planeta, ele cresce, o nome acende e uma linha vai até o sol; em cima de um sol, ele cresce e os anéis
+  acendem. Clicar num planeta abre o cartão da pessoa no ponto do clique; num sol, muda de canal.
+- **Relógio:** 10 quadros por segundo só com os planetas girando; 30 com ondas ou música no mapa. Com o app fora de foco ou com
+  as animações desligadas no Windows, o céu para onde está (no app atual, o Mapa continua girando fora de foco).
+- **Falta:** fundo (nebulosas, galáxia e poeira), eventos (cometa ao entrar, saída, arco ao mudar de canal, anel ao transmitir, onda
+  da subsala nova), pontes com a luz correndo, zoom e arraste do mapa, arrastar planeta até outro sol, o balão do sol, Mapa grande e
+  Fixar, e a abertura (logo animada e estrela cadente).
 
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores

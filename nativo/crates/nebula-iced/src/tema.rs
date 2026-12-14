@@ -549,28 +549,107 @@ pub fn cor_da_pessoa(id: &str, eu: bool) -> Color {
     cor(CORES[soma as usize % CORES.len()])
 }
 
-/// A voz como um sistema: o sol no meio e, na órbita, quem está na voz
+/// A voz como um céu: cada canal é um sol e quem está nele orbita como planeta, como `renderer/ceu-voz.js`.
+/// Os planetas giram com rastro; quem fala solta ondas verdes, quem transmite ondas na cor de destaque; o mouse em
+/// cima de um planeta o aumenta e liga ele ao sol, e em cima de um sol o aumenta e acende o brilho
 pub struct Orbita {
     pub sistemas: Vec<Sistema>,
-    /// No mapa, cada sol leva o nome do canal
+    /// No mapa, cada sol leva o nome do canal e quantos estão nele, e cada planeta o nome da pessoa
     pub nomes: bool,
+    /// Segundos desde o começo das animações (parado quando o app não anima)
+    pub t: f32,
 }
 
 /// Um canal no mapa: um sol com quem está nele em volta
 pub struct Sistema {
     pub canal: String,
     pub nome: String,
-    pub planetas: Vec<Color>,
+    pub planetas: Vec<Planeta>,
     /// Estou neste canal, e clicar nele não muda nada
     pub aqui: bool,
+    /// Tem música tocando: notinhas sobem do sol (no mapa)
+    pub musica: bool,
+}
+
+/// Uma pessoa na órbita
+pub struct Planeta {
+    pub id: String,
+    pub nome: String,
+    pub cor: Color,
+    pub eu: bool,
+    pub falando: bool,
+    pub transmitindo: bool,
+}
+
+/// Os raios das órbitas com 1, 2 ou 3 anéis (`SKY_GEO`): até 3 pessoas num anel, até 8 em dois, mais em três
+fn aneis(n: usize, mapa: bool) -> &'static [f32] {
+    const LISTA: [&[f32]; 3] = [&[13.0], &[12.0, 20.0], &[11.0, 18.5, 26.0]];
+    const MAPA: [&[f32]; 3] = [&[18.0], &[17.0, 30.0], &[16.0, 29.0, 42.0]];
+    let g = if mapa { MAPA } else { LISTA };
+    match n {
+        0 => &[],
+        1..=3 => g[0],
+        4..=8 => g[1],
+        _ => g[2],
+    }
+}
+
+/// O mesmo número para o mesmo texto, para cada anel começar num ângulo próprio e fixo (`skyHash`)
+fn espalhar(texto: &str) -> u32 {
+    texto.bytes().fold(5u32, |h, c| h.wrapping_mul(31).wrapping_add(u32::from(c)))
+}
+
+/// Onde cada coisa está agora: os sóis e os planetas
+struct Lugar {
+    centro: Point,
+    /// Unidades do desenho para pixels
+    k: f32,
+    /// O raio da órbita de fora
+    fora: f32,
+    planetas: Vec<(Point, f32, f32)>, // posição, raio da órbita e ângulo
 }
 
 impl Orbita {
-    /// O canal embaixo do cursor. Cada sol fica com uma fatia da largura
-    fn canal_em(&self, bounds: Rectangle, cursor: mouse::Cursor) -> Option<&Sistema> {
-        let ponto = cursor.position_in(bounds)?;
+    fn lugares(&self, bounds: Rectangle) -> Vec<Lugar> {
         let fatia = bounds.width / self.sistemas.len().max(1) as f32;
-        self.sistemas.get((ponto.x / fatia) as usize).filter(|s| !s.aqui)
+        // Como a câmera do app atual, mostrando tudo: o maior sistema cabe na fatia e na altura (com os nomes embaixo no mapa)
+        let fora = self.sistemas.iter().map(|s| aneis(s.planetas.len(), self.nomes).last().copied().unwrap_or(13.0)).fold(13.0f32, f32::max);
+        let na_largura = fatia / (2.0 * (fora + 12.0));
+        let na_altura = if self.nomes { (bounds.height / 2.0 - 34.0) / (fora + 8.0) } else { (bounds.height / 2.0 - 4.0) / (fora + 5.0) };
+        let k = na_largura.min(na_altura).clamp(0.5, if self.nomes { 3.4 } else { 2.6 });
+        let meio = if self.nomes { bounds.height / 2.0 - 8.0 } else { bounds.height / 2.0 };
+        self.sistemas
+            .iter()
+            .enumerate()
+            .map(|(n, s)| {
+                let centro = Point::new(fatia * (n as f32 + 0.5), meio);
+                let raios = aneis(s.planetas.len(), self.nomes);
+                let mut planetas = Vec::with_capacity(s.planetas.len());
+                for (j, _) in s.planetas.iter().enumerate() {
+                    let r = j % raios.len();
+                    let no_anel = (0..s.planetas.len()).filter(|i| i % raios.len() == r).count().max(1);
+                    let posicao = (0..j).filter(|i| i % raios.len() == r).count();
+                    // Cada anel gira na sua velocidade: 50 s o de dentro, 30 s a mais a cada um para fora
+                    let periodo = 50.0 + r as f32 * 30.0;
+                    let base = (espalhar(&format!("{}:{r}", s.canal)) % 360) as f32 * std::f32::consts::PI / 180.0;
+                    let angulo = base + std::f32::consts::TAU * (posicao as f32 / no_anel as f32 + self.t / periodo);
+                    let raio = raios[r] * k;
+                    planetas.push((Point::new(centro.x + raio * angulo.cos(), centro.y + raio * angulo.sin()), raio, angulo));
+                }
+                let fora = raios.last().copied().unwrap_or(13.0) * k;
+                Lugar { centro, k, fora, planetas }
+            })
+            .collect()
+    }
+
+    /// O planeta embaixo do cursor: (canal, pessoa)
+    fn planeta_em(&self, lugares: &[Lugar], ponto: Point) -> Option<(usize, usize)> {
+        lugares.iter().enumerate().find_map(|(n, l)| l.planetas.iter().position(|(p, _, _)| p.distance(ponto) <= 7.0 * l.k).map(|j| (n, j)))
+    }
+
+    /// O sol (a área em volta dele inteira) embaixo do cursor
+    fn sistema_em(&self, lugares: &[Lugar], ponto: Point) -> Option<usize> {
+        lugares.iter().position(|l| l.centro.distance(ponto) <= l.fora.max(13.0 * l.k) + 7.0 * l.k)
     }
 }
 
@@ -578,55 +657,150 @@ impl canvas::Program<Mensagem> for Orbita {
     type State = ();
 
     fn update(&self, _: &mut (), evento: &canvas::Event, bounds: Rectangle, cursor: mouse::Cursor) -> Option<canvas::Action<Mensagem>> {
-        if !matches!(evento, canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))) {
-            return None;
+        match evento {
+            // O mouse andando: redesenha para o planeta e o sol embaixo dele crescerem
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) => Some(canvas::Action::request_redraw()),
+            canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let ponto = cursor.position_in(bounds)?;
+                let lugares = self.lugares(bounds);
+                // Clicar num planeta abre a pessoa; num sol (ou em volta dele), vai para o canal
+                if let Some((n, j)) = self.planeta_em(&lugares, ponto) {
+                    return Some(canvas::Action::publish(Mensagem::AbrirVolume(self.sistemas[n].planetas[j].id.clone())).and_capture());
+                }
+                let sistema = self.sistemas.get(self.sistema_em(&lugares, ponto)?).filter(|s| !s.aqui)?;
+                Some(canvas::Action::publish(Mensagem::IrParaCanal(sistema.canal.clone())).and_capture())
+            }
+            _ => None,
         }
-        let sistema = self.canal_em(bounds, cursor)?;
-        Some(canvas::Action::publish(Mensagem::IrParaCanal(sistema.canal.clone())).and_capture())
     }
 
     fn mouse_interaction(&self, _: &(), bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
-        if self.canal_em(bounds, cursor).is_some() { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
+        let Some(ponto) = cursor.position_in(bounds) else { return mouse::Interaction::default() };
+        let lugares = self.lugares(bounds);
+        let sobre_sol = self.sistema_em(&lugares, ponto).is_some_and(|n| !self.sistemas[n].aqui);
+        if self.planeta_em(&lugares, ponto).is_some() || sobre_sol { mouse::Interaction::Pointer } else { mouse::Interaction::default() }
     }
 
-    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, cursor: mouse::Cursor) -> Vec<canvas::Geometry> {
+        use std::f32::consts::TAU;
         let mut quadro = canvas::Frame::new(renderer, bounds.size());
-        let traco = |c: Color| canvas::Stroke::default().with_color(c).with_width(1.0);
-        let meio = bounds.height / 2.0;
-        quadro.stroke(&canvas::Path::line(Point::new(0.0, meio), Point::new(bounds.width, meio)), traco(LINE()));
-        let total = self.sistemas.len().max(1) as f32;
-        let fatia = bounds.width / total;
-        // Com muitos canais, os sistemas encolhem para caber lado a lado
-        let e = (fatia / 170.0).clamp(0.4, 1.0);
-        for (n, sistema) in self.sistemas.iter().enumerate() {
-            let centro = Point::new(fatia * (n as f32 + 0.5), meio);
-            for raio in [71.0 * e, 36.0 * e] {
-                quadro.stroke(&canvas::Path::circle(centro, raio), traco(LINE_STRONG()));
+        let traco = |c: Color, w: f32| canvas::Stroke::default().with_color(c).with_width(w);
+        let lugares = self.lugares(bounds);
+        let ponto = cursor.position_in(bounds);
+        let planeta_sob = ponto.and_then(|p| self.planeta_em(&lugares, p));
+        let sol_sob = ponto.and_then(|p| self.sistema_em(&lugares, p)).filter(|_| planeta_sob.is_none());
+        // Uma onda que cresce de 1 a 3,4 vezes e some, repetindo a cada `duracao` segundos
+        let onda = |quadro: &mut canvas::Frame, centro: Point, raio: f32, cor: Color, duracao: f32, atraso: f32| {
+            let fase = ((self.t + atraso) / duracao).rem_euclid(1.0);
+            let suave = 1.0 - (1.0 - fase).powi(2);
+            quadro.stroke(&canvas::Path::circle(centro, raio * (1.0 + 2.4 * suave)), traco(Color { a: 0.75 * (1.0 - fase), ..cor }, 1.0));
+        };
+        for (n, (sistema, l)) in self.sistemas.iter().zip(&lugares).enumerate() {
+            let k = l.k;
+            let quente = sol_sob == Some(n);
+            // As órbitas com gente
+            let mut raios: Vec<f32> = l.planetas.iter().map(|(_, r, _)| *r).collect();
+            raios.sort_by(f32::total_cmp);
+            raios.dedup_by(|a, b| (*a - *b).abs() < 0.5);
+            for raio in &raios {
+                quadro.stroke(&canvas::Path::circle(l.centro, *raio), traco(if quente { Color { a: 0.5, ..ACCENT() } } else { LINE_STRONG() }, 1.0));
             }
-            // O halo do sol: sem gradiente radial no canvas, são círculos cada vez mais fracos
-            for i in 0..13 {
-                quadro.fill(&canvas::Path::circle(centro, (26.0 - i as f32 / 12.0 * 15.0) * e), Color { a: 0.03, ..SOL() });
+            // O sol: o brilho em volta respira (no mapa, com gente) e cresce com o mouse
+            let respira = if self.nomes && !sistema.planetas.is_empty() { 1.0 + 0.08 * (self.t * TAU / 4.0).sin() } else { 1.0 };
+            let cresce = if quente { 1.18 } else { 1.0 };
+            let brilho = if quente { 0.05 } else { 0.03 };
+            // O brilho em volta só no mapa (sem gradiente radial no canvas, são círculos cada vez mais fracos)
+            if self.nomes {
+                for i in 0..13 {
+                    quadro.fill(&canvas::Path::circle(l.centro, (10.0 - i as f32 / 12.0 * 5.0) * k * respira * cresce), Color { a: brilho, ..SOL() });
+                }
             }
-            quadro.stroke(&canvas::Path::circle(centro, 17.0 * e), traco(Color { a: if sistema.aqui { 0.9 } else { 0.55 }, ..SOL() }));
-            quadro.fill(&canvas::Path::circle(centro, 10.0 * e), if sistema.planetas.is_empty() { Color { a: 0.5, ..SOL() } } else { SOL() });
-            for (i, c) in sistema.planetas.iter().enumerate() {
-                let angulo = i as f32 * std::f32::consts::TAU / sistema.planetas.len() as f32;
-                quadro.fill(&canvas::Path::circle(Point::new(centro.x + 36.0 * e * angulo.cos(), centro.y + 36.0 * e * angulo.sin()), 5.0 * e.max(0.7)), *c);
+            quadro.stroke(&canvas::Path::circle(l.centro, 6.0 * k * cresce), traco(Color { a: if sistema.aqui { 0.9 } else { 0.55 }, ..SOL() }, 1.0));
+            quadro.fill(&canvas::Path::circle(l.centro, 3.6 * k * cresce), if sistema.planetas.is_empty() { Color { a: 0.5, ..SOL() } } else { SOL() });
+            // Música: três notinhas subindo do sol, sumindo
+            if self.nomes && sistema.musica {
+                for (i, nota) in ["♪", "♫", "♪"].into_iter().enumerate() {
+                    let fase = ((self.t + i as f32 * 1.2) / 3.6).rem_euclid(1.0);
+                    quadro.fill_text(canvas::Text {
+                        content: nota.into(),
+                        position: Point::new(l.centro.x + (6.0 + i as f32 * 2.0) * k, l.centro.y - (5.0 + fase * 14.0) * k),
+                        color: Color { a: 0.9 * (1.0 - fase), ..ACCENT() },
+                        size: (6.0 * k).into(),
+                        ..canvas::Text::default()
+                    });
+                }
+            }
+            for (j, (planeta, (p, raio, angulo))) in sistema.planetas.iter().zip(&l.planetas).enumerate() {
+                let sob = planeta_sob == Some((n, j));
+                let cor = if planeta.falando { OK() } else { planeta.cor };
+                if self.nomes {
+                    // O rastro na órbita atrás do planeta: três arcos, cada vez mais fracos para trás
+                    let cor_do_rastro = if sob { ACCENT() } else if planeta.falando { OK() } else { TEXTO() };
+                    for (graus, opacidade) in [(46.0f32, 0.1), (28.0, 0.14), (12.0, 0.2)] {
+                        let arco = canvas::Path::new(|b| {
+                            b.arc(canvas::path::Arc { center: l.centro, radius: *raio, start_angle: iced::Radians(angulo - graus.to_radians()), end_angle: iced::Radians(*angulo) });
+                        });
+                        quadro.stroke(&arco, traco(Color { a: opacidade, ..cor_do_rastro }, 1.4 * k.min(1.4)).with_line_cap(canvas::LineCap::Round));
+                    }
+                    // Com o mouse em cima, uma linha até o sol
+                    if sob {
+                        let ate = Point::new(l.centro.x + (p.x - l.centro.x) * (7.0 * k / raio), l.centro.y + (p.y - l.centro.y) * (7.0 * k / raio));
+                        quadro.stroke(&canvas::Path::line(*p, ate), traco(Color { a: 0.45, ..ACCENT() }, 1.0));
+                    }
+                    if planeta.falando {
+                        onda(&mut quadro, *p, 3.0 * k, OK(), 2.4, 0.0);
+                        onda(&mut quadro, *p, 3.0 * k, OK(), 2.4, 1.2);
+                    }
+                    if planeta.transmitindo {
+                        for d in 0..3 {
+                            onda(&mut quadro, *p, 3.5 * k, ACCENT(), 3.0, d as f32);
+                        }
+                    }
+                }
+                let tamanho = if sob { 1.4 } else { 1.0 };
+                if planeta.transmitindo {
+                    quadro.stroke(&canvas::Path::circle(*p, 5.5 * k * tamanho), traco(ACCENT(), 1.0));
+                }
+                quadro.fill(&canvas::Path::circle(*p, 4.5 * k * tamanho), Color { a: if planeta.falando { 0.4 } else { 0.18 }, ..cor });
+                quadro.fill(&canvas::Path::circle(*p, if planeta.eu { 2.4 } else { 1.9 } * k * tamanho), cor);
+                if self.nomes {
+                    quadro.fill_text(canvas::Text {
+                        content: planeta.nome.clone(),
+                        position: Point::new(p.x, p.y + 6.0 * k),
+                        color: if sob { TEXTO() } else { Color { a: 0.85, ..MUTED() } },
+                        size: 10.0.into(),
+                        font: if sob { peso(CORPO, font::Weight::Semibold) } else { CORPO },
+                        align_x: text::Alignment::Center,
+                        ..canvas::Text::default()
+                    });
+                }
             }
             if self.nomes {
+                let abaixo = l.fora.max(13.0 * k) + if sistema.planetas.is_empty() { 9.0 } else { 15.0 } * k;
                 quadro.fill_text(canvas::Text {
                     content: sistema.nome.clone(),
-                    position: Point::new(centro.x, bounds.height - 22.0),
-                    color: if sistema.aqui { TEXTO() } else { MUTED() },
+                    position: Point::new(l.centro.x, l.centro.y + abaixo),
+                    color: if sistema.aqui || quente { TEXTO() } else { MUTED() },
                     size: 12.0.into(),
                     font: CORPO,
                     align_x: text::Alignment::Center,
                     ..canvas::Text::default()
                 });
+                let quantos = match sistema.planetas.len() {
+                    0 => "VAZIO".to_owned(),
+                    1 => "1 PESSOA".to_owned(),
+                    n => format!("{n} PESSOAS"),
+                };
+                quadro.fill_text(canvas::Text {
+                    content: quantos,
+                    position: Point::new(l.centro.x, l.centro.y + abaixo + 15.0),
+                    color: Color { a: 0.7, ..MUTED() },
+                    size: 9.0.into(),
+                    font: CORPO,
+                    align_x: text::Alignment::Center,
+                    ..canvas::Text::default()
+                });
             }
-        }
-        for (x, y) in [(30.0, 20.0), (38.0, 38.0), (35.0, 53.0), (47.0, 74.0)] {
-            quadro.fill(&canvas::Path::circle(Point::new(x, y), 2.5), Color { a: 0.45, ..MUTED() });
         }
         vec![quadro.into_geometry()]
     }
@@ -657,4 +831,46 @@ pub fn ceu() -> iced::widget::image::Handle {
         bytes.extend([p[0] as u8, p[1] as u8, p[2] as u8, 255]);
     }
     iced::widget::image::Handle::from_rgba(L as u32, A as u32, bytes)
+}
+
+#[cfg(test)]
+mod testes_do_ceu {
+    use super::*;
+
+    fn orbita(t: f32, n: usize) -> Orbita {
+        let planetas = (0..n).map(|i| Planeta { id: i.to_string(), nome: format!("P{i}"), cor: Color::WHITE, eu: i == 0, falando: false, transmitindo: false }).collect();
+        Orbita { sistemas: vec![Sistema { canal: String::new(), nome: "Voz geral".into(), planetas, aqui: true, musica: false }], nomes: true, t }
+    }
+
+    #[test]
+    fn os_aneis_seguem_quantos_estao_no_canal() {
+        assert!(aneis(0, true).is_empty());
+        assert_eq!(aneis(3, true).len(), 1);
+        assert_eq!(aneis(4, true).len(), 2);
+        assert_eq!(aneis(9, false).len(), 3);
+    }
+
+    #[test]
+    fn os_planetas_giram_e_o_clique_acha_cada_um() {
+        let area = Rectangle { x: 0.0, y: 0.0, width: 440.0, height: 230.0 };
+        let antes = orbita(0.0, 5).lugares(area);
+        let depois = orbita(10.0, 5).lugares(area);
+        assert_eq!(antes[0].planetas.len(), 5);
+        // 10 s depois, cada planeta andou na órbita, sem sair dela
+        for ((a, ra, _), (d, rd, _)) in antes[0].planetas.iter().zip(&depois[0].planetas) {
+            assert!(a.distance(*d) > 1.0);
+            assert!((ra - rd).abs() < 0.01 && (a.distance(antes[0].centro) - ra).abs() < 0.01);
+        }
+        // O anel de fora gira mais devagar: em 10 s, 10/80 de volta contra 10/50
+        let o = orbita(0.0, 5);
+        for (j, (p, _, _)) in antes[0].planetas.iter().enumerate() {
+            assert_eq!(o.planeta_em(&antes, *p), Some((0, j)));
+        }
+        assert_eq!(o.sistema_em(&antes, antes[0].centro), Some(0));
+        assert_eq!(o.planeta_em(&antes, Point::new(2.0, 2.0)), None);
+        // Tudo cabe na área
+        for (p, _, _) in &antes[0].planetas {
+            assert!(area.contains(*p));
+        }
+    }
 }

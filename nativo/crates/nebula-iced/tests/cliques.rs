@@ -18,6 +18,11 @@ fn clicar(app: &App, alvo: &str) -> Vec<Mensagem> {
     tela.into_messages().collect()
 }
 
+/// Um clique no céu da voz, sem o aviso de onde foi (que abre o cartão da pessoa no lugar certo)
+fn no_ceu(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
+    clicar_em(app, x, y).into_iter().filter(|m| !matches!(m, Mensagem::Apertou(_))).collect()
+}
+
 fn clicar_em(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     tela.point_at(Point::new(x, y));
@@ -78,9 +83,9 @@ fn o_primeiro_clique_vale() {
     // O canal inteiro entra na voz: a linha, o mapa e o "Ninguém aqui"
     let m = clicar(&app, "Voz geral");
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c.is_empty()), "o clique na linha do canal não valeu: {m:?}");
-    let m = clicar_em(&app, 897.0, 190.0);
+    let m = no_ceu(&app, 897.0, 190.0);
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c.is_empty()), "o clique no sol da Voz geral não valeu: {m:?}");
-    let m = clicar_em(&app, 1097.0, 190.0);
+    let m = no_ceu(&app, 1097.0, 190.0);
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "o clique no sol da subsala não valeu: {m:?}");
     let m = clicar(&app, "Subsala_1");
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "{m:?}");
@@ -114,8 +119,8 @@ fn o_primeiro_clique_vale() {
 
     // Já no canal, clicar nele não faz nada
     assert!(clicar(&app, "Voz geral").is_empty());
-    assert!(clicar_em(&app, 897.0, 190.0).is_empty());
-    let m = clicar_em(&app, 1097.0, 190.0);
+    assert!(no_ceu(&app, 897.0, 190.0).is_empty());
+    let m = no_ceu(&app, 1097.0, 190.0);
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "na voz, o outro sol muda de canal: {m:?}");
 
     // Os ajustes da voz: sem abrir microfone nenhum

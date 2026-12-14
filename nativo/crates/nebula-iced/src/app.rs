@@ -3899,7 +3899,9 @@ impl App {
 
     /// Algo está mexendo agora: o aviso entrando ou alguém falando na voz
     pub fn animando(&self) -> bool {
-        self.pode_animar() && (self.aviso.is_some() && self.aviso_desde.elapsed() < ENTRADA_DO_AVISO || self.pessoas.iter().any(|p| p.na_voz && p.falando))
+        self.pode_animar() && (self.aviso.is_some() && self.aviso_desde.elapsed() < ENTRADA_DO_AVISO || self.pessoas.iter().any(|p| p.na_voz && p.falando)
+            // No mapa, as ondas de quem transmite e as notinhas da música
+            || self.ver_mapa && self.sala.is_some() && (self.pessoas.iter().any(|p| p.na_voz && p.transmitindo) || !self.musicas.is_empty()))
     }
 
     /// De 0 a 1: quanto o aviso já entrou. Sem animação, entra inteiro
@@ -3911,6 +3913,16 @@ impl App {
     }
 
     /// O tempo das animações em segundos, para o que oscila
+    /// O relógio do céu da voz: não volta a zero quando o app perde o foco (os planetas só param onde estão)
+    pub fn tempo_do_ceu(&self) -> f32 {
+        if self.reduzir_movimento { 0.0 } else { self.agora.saturating_duration_since(*INICIO_DAS_ANIMACOES).as_secs_f32() }
+    }
+
+    /// O céu da voz girando: alguém na voz, com a sala aberta
+    pub fn ceu_girando(&self) -> bool {
+        self.pode_animar() && self.sala.is_some() && self.pessoas.iter().any(|p| p.na_voz)
+    }
+
     pub fn segundos(&self) -> f32 {
         if self.pode_animar() { self.agora.saturating_duration_since(*INICIO_DAS_ANIMACOES).as_secs_f32() } else { 0.0 }
     }
@@ -3949,6 +3961,9 @@ impl App {
         }
         if self.animando() {
             lista.push(iced::time::every(Duration::from_millis(33)).map(Mensagem::Quadro));
+        } else if self.ceu_girando() {
+            // Só os planetas girando (uma volta em 50 s ou mais): 10 quadros por segundo bastam
+            lista.push(iced::time::every(Duration::from_millis(100)).map(Mensagem::Quadro));
         }
         Subscription::batch(lista)
     }
