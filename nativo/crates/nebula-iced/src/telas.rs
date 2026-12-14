@@ -1128,15 +1128,107 @@ impl App {
                 let aperta = (!(self.na_voz && self.meu_canal == canal)).then(|| Mensagem::IrParaCanal(canal.clone()));
                 coluna = coluna.push(botao(container(rotulo("Ninguém aqui", 13.0, MUTED())).width(Length::Fill).height(34).center_x(Length::Fill).center_y(34), None, PANEL_2(), LINE(), 6.0, aperta).width(Length::Fill));
             }
+            let fontes = gente.len();
             for p in gente {
                 coluna = coluna.push(self.pessoa_na_voz(p));
+            }
+            if lider {
+                coluna = coluna.push(self.secao_da_lider(&canal, fontes));
             }
         }
         coluna = coluna.push(linha_fina());
         if self.tem_subsalas {
-            coluna = coluna.push(botao_texto("Nova subsala", Tipo::Normal, 32.0, 13.0, Some(MAIS), Some(Mensagem::NovaSubsala)).width(146));
+            let mut botoes = row![botao_texto("Nova subsala", Tipo::Normal, 32.0, 13.0, Some(MAIS), Some(Mensagem::NovaSubsala)).width(146)].spacing(8);
+            // Só uma Líder por sala: com uma aberta, o botão fica desligado e diz qual é
+            if self.tem_lider() {
+                let ja = self.canal_lider().map(|c| self.nome_do_canal(c));
+                let botao_lider = botao_texto("Nova Líder", Tipo::Normal, 32.0, 13.0, Some(MEGAFONE), ja.is_none().then_some(Mensagem::NovaLider)).width(130);
+                botoes = botoes.push(match ja {
+                    Some(nome) => dica(botao_lider, format!("Já existe uma subsala Líder ({nome})")),
+                    None => dica(botao_lider, "Subsala que fala para a sala toda (aulão)".to_owned()),
+                });
+            }
+            coluna = coluna.push(botoes);
         }
         rolagem(coluna).height(Length::Fill).into()
+    }
+
+    /// Embaixo da subsala Líder: a linha de quem ouve ou fala para a sala toda, os pedidos e quem está com a palavra
+    fn secao_da_lider(&self, canal: &str, fontes: usize) -> Element<'_, Mensagem> {
+        let mut coluna = column![].spacing(6);
+        let Some(sala) = self.sala.as_ref() else { return coluna.into() };
+        let dentro = self.na_voz && self.meu_canal == canal;
+        let palavra = self.minha_palavra() && self.na_voz;
+        if fontes > 0 || self.minha_palavra() {
+            let ouvindo = if self.na_voz { !dentro } else { self.ouvindo_lider };
+            let texto = if dentro {
+                "Você fala para a sala toda".to_owned()
+            } else if palavra {
+                if self.mudo { "Ligue o microfone para falar".to_owned() } else { "Você está falando para a sala toda".to_owned() }
+            } else if self.meu_pedido() {
+                "Pedido enviado".to_owned()
+            } else if ouvindo {
+                "Ouvindo a Líder".to_owned()
+            } else {
+                "Líder na sala".to_owned()
+            };
+            let cor_texto = if palavra || dentro { ACCENT() } else { TEXTO_2() };
+            let topo = row![icone(if palavra { MAO } else { MEGAFONE }, if ouvindo || dentro || palavra { ACCENT() } else { MUTED() }, 15.0), container(rotulo(texto, 12.5, cor_texto)).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+            // Os controles ficam embaixo do texto: o painel é estreito
+            let mut linha = row![].spacing(8).align_y(Alignment::Center);
+            if ouvindo && !dentro {
+                let volume = f32::from(self.prefs.volume_da_lider);
+                linha = linha.push(dica(container(deslizante(0.0..=100.0, volume, Mensagem::VolumeDaLider, Mensagem::SalvarVoz)).width(Length::Fill), format!("Volume da Líder: {volume:.0}%")));
+            }
+            if !dentro && !self.na_voz {
+                let (nome, dica_ouvir) = if self.ouvindo_lider { ("Parar", "Parar de ouvir a Líder") } else { ("Ouvir", "Ouvir a Líder sem entrar na voz (sem microfone)") };
+                linha = linha.push(dica(botao_texto(nome, Tipo::Normal, 26.0, 12.0, None, Some(Mensagem::OuvirLider)), dica_ouvir.to_owned()));
+            }
+            if !dentro && self.tem_lider() {
+                let (nome, tipo, icone_mao, dica_mao) = if self.minha_palavra() {
+                    ("Devolver", Tipo::Normal, None, "Devolver a palavra: a sala toda para de ouvir você")
+                } else if self.meu_pedido() {
+                    ("Cancelar", Tipo::Normal, None, "Cancelar o pedido para falar")
+                } else if self.na_voz {
+                    ("Pedir para falar", Tipo::Primario, Some(MAO), "Pedir para falar para a sala toda")
+                } else {
+                    ("Pedir", Tipo::Primario, Some(MAO), "Entrar na voz e pedir para falar para a sala toda")
+                };
+                linha = linha.push(dica(botao_texto(nome, tipo, 26.0, 12.0, icone_mao, Some(Mensagem::LiderMao)), dica_mao.to_owned()));
+            }
+            let caixa_da_lider = if dentro { column![topo] } else { column![topo, linha].spacing(6) };
+            coluna = coluna.push(container(caixa_da_lider).padding(Padding::from([6, 8])).style(caixa(Color { a: 0.08, ..ACCENT() }, Color { a: 0.3, ..ACCENT() }, 8.0)));
+        }
+        let decide = self.decide_na_lider();
+        if decide && !sala.lider_pedidos.is_empty() {
+            coluna = coluna.push(rotulo("Pedidos", 11.0, MUTED()).font(peso(CORPO, BOLD)));
+            for id in &sala.lider_pedidos {
+                coluna = coluna.push(
+                    row![
+                        icone(MAO, AMBAR(), 14.0),
+                        container(rotulo(self.nome_da_pessoa(id), 13.0, TEXTO())).width(Length::Fill),
+                        botao_com_dica(CONFIRMAR, OK(), 26.0, 14.0, "Aceitar", false, Mensagem::LiderResponder(id.clone(), true)),
+                        botao_com_dica(J_FECHAR, MUTED(), 26.0, 13.0, "Recusar", false, Mensagem::LiderResponder(id.clone(), false)),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                );
+            }
+        } else if dentro && !sala.lider_pedidos.is_empty() {
+            let n = sala.lider_pedidos.len();
+            coluna = coluna.push(rotulo(if n == 1 { "1 pedido para falar esperando quem transmite".to_owned() } else { format!("{n} pedidos para falar esperando quem transmite") }, 11.5, MUTED()));
+        }
+        if !sala.lider_palavra.is_empty() {
+            coluna = coluna.push(rotulo("Com a palavra", 11.0, MUTED()).font(peso(CORPO, BOLD)));
+            for id in &sala.lider_palavra {
+                let mut linha = row![icone(MAO, ACCENT(), 14.0), container(rotulo(self.nome_da_pessoa(id), 13.0, TEXTO())).width(Length::Fill)].spacing(6).align_y(Alignment::Center);
+                if decide {
+                    linha = linha.push(botao_texto("Tirar", Tipo::Alerta, 24.0, 11.5, None, Some(Mensagem::LiderTirar(id.clone()))));
+                }
+                coluna = coluna.push(linha);
+            }
+        }
+        coluna.into()
     }
 
     /// A aba Pessoas: a voz com os canais, e embaixo quem está fora da voz

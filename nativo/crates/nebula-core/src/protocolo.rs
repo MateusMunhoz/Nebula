@@ -57,6 +57,11 @@ pub fn tempo_da_call(ms: i64) -> String {
 }
 
 impl Sala {
+    /// O canal da subsala Líder, se há uma
+    pub fn canal_lider(&self) -> Option<&str> {
+        self.subsalas.iter().find(|s| s.lider).map(|s| s.id.as_str())
+    }
+
     /// Há quanto tempo o canal está ativo: desde quem está nele há mais tempo
     pub fn tempo_do_canal(&self, canal: &str) -> Option<i64> {
         let desde = self.membros.iter().filter(|m| m.na_voz && m.canal_voz == canal).filter_map(|m| m.na_voz_desde).min()?;
@@ -178,6 +183,9 @@ impl Musica {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sala {
+    /// Modo Líder: quem pediu para falar e quem está com a palavra, na ordem do servidor
+    pub lider_pedidos: Vec<String>,
+    pub lider_palavra: Vec<String>,
     pub eu: String,
     /// Código da sala no modo Internet. Vazio na sala do PC do host
     pub codigo: String,
@@ -303,6 +311,33 @@ pub fn amigos_membros(ligado: bool) -> Value {
 
 pub fn subsala_criar() -> Value {
     json!({ "type": "subsala-create" })
+}
+
+/// Cria a subsala Líder (só uma por sala): quem está nela fala para a sala toda
+pub fn subsala_criar_lider() -> Value {
+    json!({ "type": "subsala-create", "modo": "lider" })
+}
+
+/// Modo Líder: pedir para falar, cancelar o pedido e devolver a palavra
+pub fn lider_pedir() -> Value {
+    json!({ "type": "lider-pedir" })
+}
+
+pub fn lider_cancelar() -> Value {
+    json!({ "type": "lider-cancelar" })
+}
+
+pub fn lider_devolver() -> Value {
+    json!({ "type": "lider-devolver" })
+}
+
+/// Aceitar ou recusar um pedido. Só quem transmite dentro da Líder decide (o servidor confere)
+pub fn lider_responder(id: &str, aceitar: bool) -> Value {
+    json!({ "type": "lider-responder", "id": id, "ok": aceitar })
+}
+
+pub fn lider_tirar(id: &str) -> Value {
+    json!({ "type": "lider-tirar", "id": id })
 }
 
 pub fn subsala_apagar(id: &str) -> Value {
@@ -431,7 +466,7 @@ fn ler_chat(v: &Value) -> Option<LinhaChat> {
 /// O pedido de entrada. Não manda `version`: nenhum app tenta baixar atualização do protótipo
 pub fn hello(nome: &str, senha: &str, sala: Option<&str>, criar: bool, passe: Option<&str>, cliente: &str) -> String {
     // muteRoom: o app respeita o Silenciar para a sala
-    let mut msg = json!({ "type": "hello", "name": limpar(nome, MAX_NOME, false), "password": senha, "client": cliente, "addrs": [], "muteRoom": true });
+    let mut msg = json!({ "type": "hello", "name": limpar(nome, MAX_NOME, false), "password": senha, "client": cliente, "addrs": [], "muteRoom": true, "lider": true });
     if let Some(codigo) = sala {
         msg["room"] = json!(codigo);
     }
@@ -564,8 +599,12 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
             membros.extend(outros.iter().filter_map(ler_membro).filter(|m| m.id != eu).take(MAX_MEMBROS - 1));
             let conversa = v["chat"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             let inicio = conversa.len().saturating_sub(CHAT_GUARDADO);
+            let ids = |l: &Value| -> Vec<String> { l.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(ler_id).take(MAX_MEMBROS).collect() };
+            let (lider_pedidos, lider_palavra) = (ids(&v["lider"]["pedidos"]), ids(&v["lider"]["palavra"]));
             Some(Ok(Sala {
                 eu,
+                lider_pedidos,
+                lider_palavra,
                 codigo: limpar(v["sala"].as_str().unwrap_or(""), 16, false),
                 host: ler_id(&v["hostId"]),
                 membros,
@@ -644,6 +683,14 @@ impl Sala {
                         m.som_da_tela = som;
                     })
                     .is_some()
+            }
+            "lider" => {
+                let ids = |l: &Value| -> Vec<String> { l.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(ler_id).take(MAX_MEMBROS).collect() };
+                let (pedidos, palavra) = (ids(&v["pedidos"]), ids(&v["palavra"]));
+                let mudou = pedidos != self.lider_pedidos || palavra != self.lider_palavra;
+                self.lider_pedidos = pedidos;
+                self.lider_palavra = palavra;
+                mudou
             }
             "voice-state" => {
                 let sessao = ler_sessao(&v["session"]);
@@ -929,5 +976,36 @@ mod testes_do_tempo_da_call {
         assert_eq!(tempo_da_call(754_999), "12:34");
         assert_eq!(tempo_da_call(3_723_000), "1:02:03");
         assert_eq!(tempo_da_call(-5), "00:00");
+    }
+}
+
+#[cfg(test)]
+mod testes_do_modo_lider {
+    use super::*;
+
+    #[test]
+    fn os_pedidos_e_a_palavra_chegam_limpos() {
+        let v = json!({ "type": "welcome", "id": "3", "hostId": "1", "chat": [], "members": [],
+            "subsalas": [{ "id": 1 }, { "id": 2, "modo": "lider" }],
+            "lider": { "pedidos": ["4", "../x", "5"], "palavra": ["6"] } });
+        let mut s = ler_entrada(&v, "Eu").unwrap().unwrap();
+        assert_eq!(s.canal_lider(), Some("2"));
+        assert_eq!((s.lider_pedidos.clone(), s.lider_palavra.clone()), (vec!["4".to_owned(), "5".to_owned()], vec!["6".to_owned()]));
+        // A mesma lista de novo não muda nada; uma nova muda
+        assert!(!s.aplicar(&json!({ "type": "lider", "pedidos": ["4", "5"], "palavra": ["6"] })));
+        assert!(s.aplicar(&json!({ "type": "lider", "pedidos": [], "palavra": "não é lista" })));
+        assert!(s.lider_pedidos.is_empty() && s.lider_palavra.is_empty());
+        let muitos: Vec<String> = (0..200).map(|i| i.to_string()).collect();
+        assert!(s.aplicar(&json!({ "type": "lider", "pedidos": muitos, "palavra": [] })));
+        assert_eq!(s.lider_pedidos.len(), MAX_MEMBROS);
+    }
+
+    #[test]
+    fn o_hello_diz_que_conhece_a_lider() {
+        let hello: Value = serde_json::from_str(&hello("Eu", "", None, false, None, "c")).unwrap();
+        assert_eq!(hello["lider"], true);
+        assert_eq!(subsala_criar_lider(), json!({ "type": "subsala-create", "modo": "lider" }));
+        assert_eq!(lider_responder("4", false), json!({ "type": "lider-responder", "id": "4", "ok": false }));
+        assert_eq!(lider_tirar("4")["type"], "lider-tirar");
     }
 }

@@ -609,3 +609,49 @@ fn som_caiu_sem_nada_aberto_nao_fica_tentando() {
     aplicar(&mut app, vec![Mensagem::SomCaiu]);
     assert!(!app.religando_som, "sem voz nem tela aberta, não há o que religar");
 }
+
+#[test]
+fn modo_lider_no_painel_de_voz() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.push("lider".into());
+    sala.subsalas[0].lider = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    // Fora da voz, com o Andrick na Líder: a linha da Líder com o Ouvir e o Pedir
+    assert!(ve(&app, "Líder na sala"));
+    let m = clicar(&app, "Ouvir");
+    assert!(matches!(m[..], [Mensagem::OuvirLider]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.ouvindo_lider && ve(&app, "Ouvindo a Líder") && ve(&app, "Parar"));
+    let m = clicar(&app, "Pedir");
+    assert!(matches!(m[..], [Mensagem::LiderMao]), "{m:?}");
+    // A Nova Líder aparece (desligada com uma Líder aberta: o botão fica sem ação)
+    assert!(ve(&app, "Nova Líder"));
+
+    // O pedido foi para o servidor: a linha mostra e troca o botão por Cancelar
+    sala.lider_pedidos = vec!["1".into()];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(ve(&app, "Pedido enviado"));
+    let m = clicar(&app, "Cancelar");
+    assert!(matches!(m[..], [Mensagem::LiderMao]), "{m:?}");
+
+    // Eu na Líder, transmitindo: decido os pedidos do Mateus e tiro a palavra do Naitsi
+    sala.membros[0].canal_voz = "1".into();
+    sala.membros[0].sessao_voz = "s1".into();
+    sala.lider_pedidos = vec!["2".into()];
+    sala.lider_palavra = vec!["4".into()];
+    app.na_voz = true;
+    app.transmitindo = true;
+    app.tamanho.height = 1400.0; // a lista inteira da voz cabe sem rolar
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.decide_na_lider() && ve(&app, "Você fala para a sala toda") && ve(&app, "Pedidos") && ve(&app, "Com a palavra"));
+    // Aceitar e Recusar são o ✓ e o ✕ ao lado do nome (o nome do botão só aparece com o mouse em cima)
+    let m = clicar(&app, "Tirar");
+    assert!(matches!(&m[..], [Mensagem::LiderTirar(id)] if id == "4"), "{m:?}");
+
+    // Sem transmitir, só vejo quantos pedidos esperam
+    app.transmitindo = false;
+    assert!(ve(&app, "1 pedido para falar esperando quem transmite"));
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.click("Tirar").is_err() && !ve(&app, "Pedidos"));
+}

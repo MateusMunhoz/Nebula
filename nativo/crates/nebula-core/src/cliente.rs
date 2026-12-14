@@ -49,6 +49,12 @@ pub struct Config {
     pub passe: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AvisoLider {
+    Aceito,
+    Recusado,
+    Tirada,
+}
 #[derive(Clone, Debug)]
 pub enum Evento {
     Entrou(Sala),
@@ -59,6 +65,8 @@ pub enum Evento {
     Aviso(String),
     /// O host mudou a senha. Quem entrou por um passe não recebe a nova
     SenhaMudou(Option<String>),
+    /// Modo Líder: o meu pedido foi aceito, recusado, ou a palavra foi tirada (`lider-aviso`), e por quem
+    AvisoDaLider { aviso: AvisoLider, por: String },
     /// A conexão caiu, e o app está tentando voltar
     Caiu,
     /// Voltou para a sala com o mesmo número
@@ -336,6 +344,16 @@ async fn conversar(ws: Socket, sala: &mut Sala, config: &Config, volta: &mut Vol
                         } else if v["type"] == "senha-erro" {
                             let texto: String = v["message"].as_str().unwrap_or("Não foi possível mudar a senha.").chars().take(200).collect();
                             ao_evento(Evento::Aviso(texto));
+                        } else if v["type"] == "lider-aviso" {
+                            let aviso = match v["aviso"].as_str() {
+                                Some("aceito") => Some(AvisoLider::Aceito),
+                                Some("recusado") => Some(AvisoLider::Recusado),
+                                Some("tirada") => Some(AvisoLider::Tirada),
+                                _ => None,
+                            };
+                            if let Some(aviso) = aviso {
+                                ao_evento(Evento::AvisoDaLider { aviso, por: v["by"].as_str().filter(|b| b.len() <= 12).unwrap_or("").to_owned() });
+                            }
                         } else if v["type"] == "subsala-erro" {
                             let texto: String = v["text"].as_str().unwrap_or("Não deu para criar a subsala.").chars().take(200).collect();
                             ao_evento(Evento::Aviso(texto));

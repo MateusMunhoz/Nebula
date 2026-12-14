@@ -5,5 +5,5 @@ pub mod chat;
 pub mod cliente;
 pub mod protocolo;
 
-pub use cliente::{Comando, Conexao, Config, Evento, conectar};
+pub use cliente::{AvisoLider, Comando, Conexao, Config, Evento, conectar};
 pub use protocolo::{ArquivoChat, IceServidor, ItemDaFila, LinhaChat, Membro, Musica, Sala, Subsala};

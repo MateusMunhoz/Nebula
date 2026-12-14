@@ -26,6 +26,8 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
+mod lider;
+
 use crate::avisos::{Avisos, EventoDeSom};
 use crate::som::{Som, TAXA};
 use crate::{Avisar, EventoMidia, MAX_PENDENTES, Pedido, configuracao, ler_candidato, ler_sdp};
@@ -99,6 +101,8 @@ pub(crate) struct Voz {
     eco: Option<NativeAudioSource>,
     /// Só pelo TURN, para a aba Testes conferir esse caminho
     so_turn: bool,
+    /// A voz da subsala Líder para a sala toda (voz/lider.rs)
+    lider: lider::Lider,
 }
 
 fn ficha() -> String {
@@ -114,7 +118,7 @@ fn numero(id: &str) -> u32 {
 
 impl Voz {
     pub(crate) fn new(fabrica: PeerConnectionFactory, avisar: Avisar, interno: mpsc::UnboundedSender<Pedido>, som: Arc<Som>, avisos: Arc<Avisos>) -> Voz {
-        Voz { fabrica, avisar, interno, eu: String::new(), pessoas: Vec::new(), sessao: None, conexoes: HashMap::new(), surdo: Arc::default(), eco: None, so_turn: false, avisos, som }
+        Voz { fabrica, avisar, interno, eu: String::new(), pessoas: Vec::new(), sessao: None, conexoes: HashMap::new(), surdo: Arc::default(), eco: None, so_turn: false, lider: lider::Lider::default(), avisos, som }
     }
 
     fn anunciar(&self) {
@@ -209,6 +213,8 @@ impl Voz {
             self.som.fechar();
         }
         self.anunciar();
+        // Fora da voz não falo para a sala, e só ouço a Líder com "Ouvir a Líder"
+        self.lider_fora_da_voz();
     }
 
     /// Como `moveTo` (voice.js): as conexões são com quem está no canal, então todas fecham. As novas começam quando a sala
@@ -257,6 +263,7 @@ impl Voz {
                 faixa.set_enabled(!surdo);
             }
         }
+        self.surdo_na_lider(surdo);
         self.anunciar();
     }
 
@@ -273,7 +280,10 @@ impl Voz {
         }
         self.eu = eu;
         self.pessoas = pessoas;
-        let Some(sessao) = &mut self.sessao else { return };
+        let Some(sessao) = &mut self.sessao else {
+            self.sincronizar_lider().await;
+            return;
+        };
         let minha = sessao.id.clone();
         if let Some(eu) = self.pessoas.iter().find(|p| p.id == self.eu && p.sessao == minha) {
             if !sessao.confirmada {
@@ -301,6 +311,7 @@ impl Voz {
             self.som.remover(&id);
         }
         self.sincronizar().await;
+        self.sincronizar_lider().await;
     }
 
     /// Faz as ofertas que faltam: o menor número inicia, para não haver duas ofertas ao mesmo tempo

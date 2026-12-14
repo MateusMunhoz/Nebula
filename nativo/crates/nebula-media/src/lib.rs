@@ -98,6 +98,12 @@ pub(crate) enum Pedido {
     Surdo(bool),
     PessoasDaVoz { eu: String, pessoas: Vec<PessoaVoz> },
     VozCaiu { id: String, chamada: String },
+    /// Modo Líder: o canal da subsala Líder ('' sem ela) e quem tem a palavra
+    Lider { canal: String, palavra: Vec<String> },
+    OuvirLider { ligado: bool, ice: Vec<IceServidor> },
+    VolumeDaLider(f32),
+    LiderCaiu { id: String, chamada: String },
+    LiderSincronizar,
     Transmitir { fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor> },
     PararDeTransmitir,
     TelaAcabou(String),
@@ -229,6 +235,21 @@ impl Midia {
         self.som.ajustar(ajustes);
     }
 
+    /// Modo Líder: o canal da subsala Líder ('' sem ela) e quem tem a palavra, a cada mudança da sala
+    pub fn lider(&self, canal: &str, palavra: Vec<String>) {
+        let _ = self.pedidos.send(Pedido::Lider { canal: canal.to_owned(), palavra });
+    }
+
+    /// Ouvir a Líder fora da voz, sem microfone
+    pub fn ouvir_lider(&self, ligado: bool, ice: Vec<IceServidor>) {
+        let _ = self.pedidos.send(Pedido::OuvirLider { ligado, ice });
+    }
+
+    /// O volume da Líder, de 0 a 2
+    pub fn volume_da_lider(&self, volume: f32) {
+        let _ = self.pedidos.send(Pedido::VolumeDaLider(volume));
+    }
+
     /// O volume de uma pessoa, de 0 a 2. Só muda o que eu ouço
     pub fn volume_da_pessoa(&self, id: &str, volume: f32) {
         self.som.volume(id, volume);
@@ -323,6 +344,11 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
             Pedido::Surdo(surdo) => voz.surdo(surdo),
             Pedido::PessoasDaVoz { eu, pessoas } => voz.pessoas(eu, pessoas).await,
             Pedido::VozCaiu { id, chamada } => voz.caiu(&id, &chamada).await,
+            Pedido::Lider { canal, palavra } => voz.lider(canal, palavra).await,
+            Pedido::OuvirLider { ligado, ice } => voz.ouvir_lider(ligado, ice).await,
+            Pedido::VolumeDaLider(volume) => voz.volume_da_lider(volume),
+            Pedido::LiderCaiu { id, chamada } => voz.lider_caiu(&id, &chamada).await,
+            Pedido::LiderSincronizar => voz.sincronizar_lider().await,
             Pedido::Transmitir { fonte, qualidade, cursor, ice } => tela.iniciar(fonte, qualidade, cursor, ice),
             Pedido::PararDeTransmitir => tela.parar(),
             Pedido::TelaAcabou(motivo) => tela.acabou(motivo),
@@ -331,6 +357,10 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
             Pedido::Sinal { de, dados } => {
                 if dados["side"] == "voice" {
                     voz.receber(&de, &dados).await;
+                    continue;
+                }
+                if dados["side"] == "lider" {
+                    voz.receber_lider(&de, &dados).await;
                     continue;
                 }
                 if dados["side"] == "viewer" {
@@ -360,6 +390,7 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
     for (_, link) in links.drain() {
         link.fechar();
     }
+    voz.fechar_tudo_da_lider();
     voz.sair();
     tela.parar();
 }

@@ -33,9 +33,13 @@ pub enum EventoDeSom {
     FoneLigou,
     Transmitiu,
     ParouDeTransmitir,
+    /// Modo Líder: alguém pediu para falar (para quem decide)
+    LiderPedido,
+    /// Modo Líder: você recebeu a palavra
+    LiderPalavra,
 }
 
-pub const EVENTOS: [EventoDeSom; 13] = [
+pub const EVENTOS: [EventoDeSom; 15] = [
     EventoDeSom::Entrei,
     EventoDeSom::AlguemEntrou,
     EventoDeSom::AlguemSaiu,
@@ -49,6 +53,8 @@ pub const EVENTOS: [EventoDeSom; 13] = [
     EventoDeSom::FoneLigou,
     EventoDeSom::Transmitiu,
     EventoDeSom::ParouDeTransmitir,
+    EventoDeSom::LiderPedido,
+    EventoDeSom::LiderPalavra,
 ];
 
 impl EventoDeSom {
@@ -68,6 +74,8 @@ impl EventoDeSom {
             EventoDeSom::FoneLigou => "undeafen",
             EventoDeSom::Transmitiu => "shareStart",
             EventoDeSom::ParouDeTransmitir => "shareStop",
+            EventoDeSom::LiderPedido => "liderPedido",
+            EventoDeSom::LiderPalavra => "liderPalavra",
         }
     }
 
@@ -86,6 +94,8 @@ impl EventoDeSom {
             EventoDeSom::FoneLigou => "Vozes de volta",
             EventoDeSom::Transmitiu => "Você começou a transmitir",
             EventoDeSom::ParouDeTransmitir => "Você parou de transmitir",
+            EventoDeSom::LiderPedido => "Pediram para falar",
+            EventoDeSom::LiderPalavra => "Você recebeu a palavra",
         }
     }
 
@@ -105,6 +115,8 @@ impl EventoDeSom {
             EventoDeSom::FoneLigou => "suaveFoneLigou",
             EventoDeSom::Transmitiu => "suaveTransmitiu",
             EventoDeSom::ParouDeTransmitir => "suaveParouTransmitir",
+            EventoDeSom::LiderPedido => "suaveMao",
+            EventoDeSom::LiderPalavra => "suavePalavra",
         }
     }
 }

@@ -435,8 +435,27 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   da voz; sala que não manda a idade fica sem o contador.
 - **Fone ou microfone desconectado:** o `cpal` avisa (`SomCaiu`) e o app abre de novo no escolhido ou, se ele sumiu, no padrão
   do Windows, com um aviso. Sem nenhum microfone, avisa uma vez e tenta a cada 2 s até voltar.
-- **Ainda não feito:** ruído lembrado por microfone, volume pela conta, refazer a voz atrasada, Modo Líder e arrastar pessoas
-  entre canais (dá para mudar pelo Canal do cartão da pessoa).
+- **Modo Líder,** como `docs/spec/modo-lider.md` e o `LiderAudio` de `voice.js`:
+  - **Protocolo** (`nebula-core`): `subsala-create` com `modo: 'lider'`, a mensagem `lider` (pedidos e palavra, também no
+    `welcome`), `lider-aviso` (aceito, recusado, tirada) e `lider-pedir`, `-cancelar`, `-devolver`, `-responder`, `-tirar`.
+    O `hello` manda `lider: true`.
+  - **Som** (`nebula-media/src/voz/lider.rs`): quem ouve chama cada fonte numa conexão só de receber (`side: 'lider'`, papéis
+    `ouvir` e `falar`), à parte das conexões do canal. No mixer, cada fonte entra como `lider:<id>`, com o volume da Líder.
+    Fontes: quem está na voz dentro da Líder e quem tem a palavra. Ouvem: quem está em outro canal, e quem está fora da voz com
+    **Ouvir**. A oferta precisa de `offer_to_receive_audio = None`: o padrão da biblioteca deixa a conexão inativa.
+  - **Tela:** **Nova Líder** ao lado de **Nova subsala** (desligada com uma Líder aberta). Embaixo da Líder, a linha com o texto
+    ("Você fala para a sala toda", "Ouvindo a Líder", "Pedido enviado"…), o volume da Líder (`liderVolume`, salvo), **Ouvir/Parar**
+    fora da voz e **Pedir para falar / Cancelar / Devolver**. Fora da voz, Pedir entra na Voz geral e manda o pedido quando a
+    voz liga. Quem transmite dentro da Líder vê **Pedidos** com ✓ e ✕ e o **Tirar** em **Com a palavra**; sem transmitir, só o
+    número de pedidos. Sons `liderPedido` e `liderPalavra` e os avisos de aceito, recusado e tirada.
+  - **Testes:** `lider_real.rs` com três robôs no servidor do modo Internet (ouvir pela Líder, Ouvir fora da voz, pedir,
+    aceitar só transmitindo, palavra ouvida pela Líder e por quem ouve, tirar, recusar, cancelar) e com o `LiderAudio` do app
+    atual nos dois sentidos.
+  - **Falta:** o selo LÍDER · AO VIVO, o número de pedidos na aba, a mão no painel recolhido, avisar quem tem app antigo
+    (sem `lider` no hello) e a roda do mouse no volume da Líder. As telas transmitidas de dentro da Líder abertas para a sala toda
+    ficam com a fase F.
+- **Ainda não feito:** ruído lembrado por microfone, volume pela conta, refazer a voz atrasada e arrastar pessoas entre canais
+  (dá para mudar pelo Canal do cartão da pessoa).
 
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores

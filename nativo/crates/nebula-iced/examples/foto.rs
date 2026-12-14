@@ -34,6 +34,7 @@ fn main() {
         ("seguranca-email", vec![Mensagem::AbrirSeguranca(AcaoDeSeguranca::TrocarEmail)]),
         ("atalhos", vec![Mensagem::FecharSeguranca, Mensagem::AbrirConfiguracoes(Aba::Atalhos), Mensagem::AtalhosSugeridos, Mensagem::TrocarAtalho(nebula_iced::atalhos::Acao::Surdo)]),
         ("atenuacao", vec![Mensagem::Atenuacao(60), Mensagem::AbrirConfiguracoes(Aba::Voz)]),
+        ("lider", vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Mudou(sala_com_lider())), Mensagem::OuvirLider]),
         ("seguranca-qr", vec![Mensagem::Conta(EventoConta::ChaveDoisFatores { segredo: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP".into(), endereco: "otpauth://totp/Nebula:cristian%230001?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Nebula".into() })]),
         ("seguranca-codigos", vec![Mensagem::Conta(EventoConta::CodigosDeRecuperacao((1..=10).map(|i| format!("ab{i:02}c-d3f{i:02}")).collect()))]),
         ("conta", vec![Mensagem::FecharSeguranca, Mensagem::FecharConfiguracoes, Mensagem::AlternarConta]),
@@ -61,6 +62,16 @@ fn main() {
         }
     });
     rodar(Opcoes { sem_som: true, roteiro: Some(roteiro) }).unwrap();
+}
+
+/// A subsala 1 em Modo Líder, com o Andrick nela e o Naitsi com a palavra
+fn sala_com_lider() -> nebula_core::Sala {
+    let mut s = sala_cheia();
+    s.recursos.push("lider".into());
+    s.subsalas[0].lider = true;
+    s.lider_palavra = vec!["4".into()];
+    s.lider_pedidos = vec!["2".into()];
+    s
 }
 
 /// A sala cheia com fontes, contas e alguém silenciado para a sala

@@ -17,7 +17,7 @@ use crate::youtube::{Escolhedor, EventoYoutube, VideoChecado, checar_video, vide
 use crate::testes::{self as bateria, Contexto, EventoTeste, Execucao, Resposta, Situacao as EstadoDoTeste, TESTES, Teste};
 use nebula_core::arquivos::{Arquivos, EventoArquivo, Saida};
 use nebula_core::chat::{Trecho, me_chamou, trechos};
-use nebula_core::{ArquivoChat, Comando, Conexao, Config, Evento, Musica, Sala, Subsala, conectar, protocolo};
+use nebula_core::{ArquivoChat, AvisoLider, Comando, Conexao, Config, Evento, Musica, Sala, Subsala, conectar, protocolo};
 use nebula_media::avisos::EventoDeSom;
 use nebula_media::{EventoMidia, FonteTela, FonteVoz, Midia, PessoaVoz, QUALIDADES, Ruido, dispositivos_de_voz, fontes_de_tela, miniatura_da_fonte, nome_da_tecla, tecla_apertada_agora};
 use serde_json::json;
@@ -400,6 +400,14 @@ pub enum Mensagem {
     // Subsalas
     IrParaCanal(String),
     NovaSubsala,
+    /// Modo Líder: criar a subsala Líder, o botão da mão (pedir, cancelar ou devolver), Ouvir a Líder fora da voz
+    NovaLider,
+    LiderMao,
+    OuvirLider,
+    VolumeDaLider(f32),
+    /// Quem decide: aceitar ou recusar um pedido, e tirar a palavra
+    LiderResponder(String, bool),
+    LiderTirar(String),
     ApagarSubsala(String),
     MoverPessoa(String),
     // Voz
@@ -747,6 +755,10 @@ pub struct App {
     /// As mensagens que já passaram por aqui: só as novas tocam aviso e baixam imagem
     vistas: HashSet<String>,
     aviso_pendente: Option<String>,
+    /// Ouvir a Líder fora da voz, sem microfone
+    pub ouvindo_lider: bool,
+    /// Fora da voz, o Pedir para falar entra na voz e manda o pedido quando ela ligar
+    pedir_ao_entrar: bool,
     arquivos: Arquivos,
     /// As subsalas de quando pedi uma nova: a que aparecer é a minha, e eu entro nela
     esperando_subsala: Option<(Vec<String>, Instant)>,
@@ -1104,6 +1116,8 @@ impl App {
             imagem_aberta: None,
             vistas: HashSet::new(),
             aviso_pendente: None,
+            ouvindo_lider: false,
+            pedir_ao_entrar: false,
             arquivos,
             aba_voz: true,
             aba_chat: false,
@@ -1647,6 +1661,7 @@ impl App {
             self.link_do_qr = link;
         }
         self.midia.pessoas_da_voz(&sala.eu, pessoas_da_voz(&sala));
+        self.mostrar_lider(&sala);
         let entrou = self.sala.is_none();
         self.sala = Some(sala);
         if entrou {
@@ -1661,6 +1676,57 @@ impl App {
         let acabaram: Vec<String> = self.videos.iter().filter(|v| !self.pessoas.iter().any(|p| p.id == v.id && p.transmitindo)).map(|v| v.id.clone()).collect();
         for id in acabaram {
             self.parar_video(&id);
+        }
+    }
+
+    /// O canal da subsala Líder, se há uma
+    pub fn canal_lider(&self) -> Option<&str> {
+        self.sala.as_ref().and_then(Sala::canal_lider)
+    }
+
+    /// Quem decide os pedidos: quem está transmitindo dentro da Líder
+    pub fn decide_na_lider(&self) -> bool {
+        self.transmitindo && self.na_voz && self.canal_lider() == Some(self.meu_canal.as_str())
+    }
+
+    pub fn meu_pedido(&self) -> bool {
+        self.sala.as_ref().is_some_and(|s| s.lider_pedidos.contains(&s.eu))
+    }
+
+    pub fn minha_palavra(&self) -> bool {
+        self.sala.as_ref().is_some_and(|s| s.lider_palavra.contains(&s.eu))
+    }
+
+    /// O servidor guarda os pedidos (versões antigas só têm a subsala Líder)
+    pub fn tem_lider(&self) -> bool {
+        self.sala.as_ref().is_some_and(|s| s.tem_recurso("lider"))
+    }
+
+    /// A Líder na sala nova: a mídia sabe quem fala para todos, o líder ouve os pedidos novos, e o Pedir de fora da voz sai
+    /// quando a voz liga
+    fn mostrar_lider(&mut self, sala: &Sala) {
+        let canal = sala.canal_lider().unwrap_or("").to_owned();
+        self.midia.lider(&canal, sala.lider_palavra.clone());
+        if canal.is_empty() && self.ouvindo_lider {
+            self.ouvindo_lider = false;
+        }
+        let antes: Vec<String> = self.sala.as_ref().map(|s| s.lider_pedidos.clone()).unwrap_or_default();
+        let novos: Vec<&String> = sala.lider_pedidos.iter().filter(|id| !antes.contains(id) && **id != sala.eu).collect();
+        let decide = self.transmitindo && self.na_voz && !canal.is_empty() && self.meu_canal == canal;
+        if !novos.is_empty() && decide && self.sala.is_some() {
+            self.tocar(EventoDeSom::LiderPedido);
+            let nome = |id: &str| sala.membros.iter().find(|m| m.id == id).map_or_else(|| "Alguém".to_owned(), |m| m.nome.clone());
+            self.aviso_pendente = Some(if novos.len() == 1 { format!("{} pediu para falar. Aceite ou recuse no painel de voz.", nome(novos[0])) } else { format!("{} pessoas pediram para falar.", novos.len()) });
+        }
+        if self.pedir_ao_entrar {
+            let minha_sessao = sala.membros.iter().find(|m| m.id == sala.eu).is_some_and(|m| !m.sessao_voz.is_empty());
+            if minha_sessao {
+                self.pedir_ao_entrar = false;
+                let ja = sala.lider_pedidos.contains(&sala.eu) || sala.lider_palavra.contains(&sala.eu);
+                if !canal.is_empty() && self.meu_canal != canal && !ja {
+                    self.partes.enviar(Comando::Sala(protocolo::lider_pedir()));
+                }
+            }
         }
     }
 
@@ -2592,6 +2658,18 @@ impl App {
                     }
                 }
                 Evento::Aviso(texto) => return self.avisar(texto),
+                Evento::AvisoDaLider { aviso, por } => {
+                    let quem = self.nome_da_pessoa(&por);
+                    let texto = match aviso {
+                        AvisoLider::Aceito => {
+                            self.tocar(EventoDeSom::LiderPalavra);
+                            format!("{quem} aceitou: você está falando para a sala toda.")
+                        }
+                        AvisoLider::Recusado => format!("{quem} recusou o pedido para falar."),
+                        AvisoLider::Tirada => format!("{quem} tirou a sua palavra."),
+                    };
+                    return self.avisar(texto);
+                }
                 Evento::SenhaMudou(nova) => {
                     if let Some(nova) = nova {
                         self.senha = nova;
@@ -2624,6 +2702,9 @@ impl App {
                     self.ouvindo = false;
                     self.acompanhar_a_musica();
                     self.sala = None;
+                    self.ouvindo_lider = false;
+                    self.pedir_ao_entrar = false;
+                    self.midia.lider("", Vec::new());
                     self.registrar_atalhos();
                     self.musica = None;
                     self.musicas.clear();
@@ -3203,6 +3284,34 @@ impl App {
                 self.esperando_subsala = Some((self.subsalas.iter().map(|s| s.id.clone()).collect(), Instant::now()));
                 self.partes.enviar(Comando::Subsala(protocolo::subsala_criar()));
             }
+            Mensagem::NovaLider => {
+                self.esperando_subsala = Some((self.subsalas.iter().map(|s| s.id.clone()).collect(), Instant::now()));
+                self.partes.enviar(Comando::Subsala(protocolo::subsala_criar_lider()));
+            }
+            Mensagem::LiderMao => {
+                if self.minha_palavra() {
+                    self.partes.enviar(Comando::Sala(protocolo::lider_devolver()));
+                } else if self.meu_pedido() {
+                    self.partes.enviar(Comando::Sala(protocolo::lider_cancelar()));
+                } else if self.na_voz {
+                    self.partes.enviar(Comando::Sala(protocolo::lider_pedir()));
+                } else {
+                    self.pedir_ao_entrar = true;
+                    self.ir_para_canal(CANAL);
+                }
+            }
+            Mensagem::OuvirLider => {
+                self.ouvindo_lider = !self.ouvindo_lider && self.canal_lider().is_some();
+                let ice = self.sala.as_ref().map(|s| s.ice.clone()).unwrap_or_default();
+                self.midia.volume_da_lider(f32::from(self.prefs.volume_da_lider) / 100.0);
+                self.midia.ouvir_lider(self.ouvindo_lider, ice);
+            }
+            Mensagem::VolumeDaLider(volume) => {
+                self.prefs.volume_da_lider = volume.clamp(0.0, 100.0) as u8;
+                self.midia.volume_da_lider(f32::from(self.prefs.volume_da_lider) / 100.0);
+            }
+            Mensagem::LiderResponder(id, aceitar) => self.partes.enviar(Comando::Sala(protocolo::lider_responder(&id, aceitar))),
+            Mensagem::LiderTirar(id) => self.partes.enviar(Comando::Sala(protocolo::lider_tirar(&id))),
             Mensagem::ApagarSubsala(id) => self.partes.enviar(Comando::Subsala(protocolo::subsala_apagar(&id))),
             Mensagem::MoverPessoa(nome_do_canal) => {
                 let canal = self.canais().into_iter().find(|c| c.1 == nome_do_canal).map(|c| c.0);

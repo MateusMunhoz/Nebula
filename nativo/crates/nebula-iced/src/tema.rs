@@ -282,6 +282,10 @@ pub mod icones {
     pub const MINIMIZAR: &str = "M5 19h14";
     pub const RESTAURAR: &str = "M4 5h16v14H4zM4 9h16";
     pub const CONFIRMAR: &str = "m5 12 5 5 9-10";
+    /// Pedir para falar (Modo Líder)
+    pub const MAO: &str = "M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15";
+    /// A subsala Líder, que fala para a sala toda
+    pub const MEGAFONE: &str = "M3 11l18-5v12L3 14zM11.6 16.8a3 3 0 1 1-5.8-1.6";
     pub const LIXEIRA: &str = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
     pub const ENVELOPE: &str = "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6";
     pub const TELA_CHEIA: &str = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5";
@@ -375,6 +379,12 @@ pub fn botao_icone<'a>(desenho: &str, c: Color, lado: f32, tamanho: f32, ligado:
 }
 
 /// Só o símbolo, com o nome ao parar o mouse em cima. No palco a dica vai para baixo: em cima dos botões fica o player, que cobre tudo
+/// Um balão com o nome ao parar o mouse em cima, acima do elemento
+pub fn dica<'a>(conteudo: impl Into<Element<'a, Mensagem>>, texto: String) -> Element<'a, Mensagem> {
+    let balao = container(rotulo(texto, 12.0, TEXTO())).padding(Padding::from([4, 8])).style(caixa(PANEL_3(), LINE(), 6.0));
+    tooltip(conteudo, balao, tooltip::Position::Top).gap(4).into()
+}
+
 pub fn botao_com_dica<'a>(desenho: &str, c: Color, lado: f32, tamanho: f32, dica: &'a str, abaixo: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
     let balao = container(rotulo(dica, 12.0, TEXTO())).padding(Padding::from([4, 8])).style(caixa(PANEL_3(), LINE(), 6.0));
     tooltip(botao_icone(desenho, c, lado, tamanho, false, aperta), balao, if abaixo { tooltip::Position::Bottom } else { tooltip::Position::Top }).gap(4).into()

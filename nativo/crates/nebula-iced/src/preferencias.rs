@@ -40,11 +40,13 @@ pub struct Preferencias {
     pub atenuar_quando_eu_falo: bool,
     /// Os atalhos globais, como `atalhos.json` do app atual: a chave da ação e o texto (`Ctrl+Shift+M`). Sem a ação, desligado
     pub atalhos: HashMap<String, String>,
+    /// O volume da Líder, de 0 a 100, como `liderVolume` do app atual
+    pub volume_da_lider: u8,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new() }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100 }
     }
 }
 
@@ -99,7 +101,8 @@ impl Preferencias {
                     .collect()
             })
             .unwrap_or_default();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos }
+        let volume_da_lider = v["liderVolume"].as_u64().filter(|d| *d <= 100).map_or(100, |d| d as u8);
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -126,6 +129,7 @@ impl Preferencias {
             "duck": self.atenuacao,
             "duckSelf": self.atenuar_quando_eu_falo,
             "atalhos": self.atalhos,
+            "liderVolume": self.volume_da_lider,
         });
         let _ = std::fs::create_dir_all(pasta);
         let _ = std::fs::write(pasta.join(ARQUIVO), texto.to_string());
