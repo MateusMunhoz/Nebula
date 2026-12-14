@@ -3,6 +3,18 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.27",
+    "date": "2026-12-14",
+    "items": [
+      "UI: modo gamer sem mapa, prévias das lives a cada 8 s, Criar conta na primeira entrada e canal vazio que convida a entrar",
+      "UI: perfil em miniatura flutuante com X, cartão da pessoa no ponto do clique e no botão direito, ícones nas ações ao vivo, modo gamer só com ícones",
+      "UI: Pessoas sem o Ver todos, voz com mais espaço que o chat e quem está ao vivo à vista (cartões com a ação, Assistir com o nome, o seu cartão)",
+      "UX: visitante só com código, Rede só para admin, atalhos desligados, sons novos e da sala, Sair da voz/Fechar tela e controles que somem de verdade",
+      "UI: controles somem em 3 s, sala começa na Lista e voz em cima do chat quando os dois abrem",
+      "UI: assistir com X e menu do botão direito, Volume em ordem com mudo, painel Pessoas/Chat e controles que somem"
+    ]
+  },
+  {
     "version": "1.20.26",
     "date": "2026-12-14",
     "items": [
@@ -91,15 +103,6 @@ const NOVIDADES = [
       "test(carga): coluna do perfil cabe na tela de 1024 do runner Windows",
       "ci(mac): trocar runner macos-14 aposentado por macos-15",
       "fix(mac): botões da janela não cobrem a logo; spec de usabilidade e silenciar para a sala"
-    ]
-  },
-  {
-    "version": "1.20.17",
-    "date": "2026-11-10",
-    "items": [
-      "Atalho de mutar aceita uma tecla sozinha",
-      "Música: reenvio do \"ouvindo\" de todos os canais e subsala recriada sem herdar o \"sozinha desde\"",
-      "Coluna do perfil fixa e modo dev sem loop de atualização"
     ]
   }
 ];
