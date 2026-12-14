@@ -385,7 +385,8 @@ function setupPrimeiraEntrada() {
   if (load('primeiraEntrada') !== '1' && (load('name') || load('roomAddr'))) save('primeiraEntrada', '1');
   $('obStart').onclick = () => entradaContinuarNome('rapida');
   $('obName').addEventListener('keydown', (e) => { if (e.key === 'Enter') entradaContinuarNome('rapida'); });
-  $('obStartConta').onclick = () => entradaContinuarNome('amigos');
+  $('obStartConta').onclick = () => { if (entradaContinuarNome('amigos')) entradaAba(false); };
+  $('obStartCriar').onclick = () => { if (entradaContinuarNome('amigos')) entradaAba(true); }; // já na aba Criar conta
   // Google direto da primeira tela: guarda o nome, vai para a conta e já abre o login do Google (conta.js: obGoogle)
   $('obStartGoogle').onclick = () => { if (entradaContinuarNome('amigos') && !$('onboarding').hidden) $('obGoogle').click(); };
   $('obBack3').onclick = () => entradaIrPara(1);

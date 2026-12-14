@@ -140,7 +140,9 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   clique, sem sair da janela. O botão da pessoa, no canto do cartão, abre o **perfil em miniatura**: um cartão que
   flutua ao lado (como no Discord), com o fundo, a frase, o que está fazendo, os jogos e músicas recentes e o volume,
   e o **X** no canto. Fecha com o X, Esc ou um clique fora. Ele não ocupa mais uma coluna nem empurra as telas.
-- **Modo gamer:** a barra da chamada e o topo das telas ficam só com os ícones (o nome aparece com o mouse em cima).
+- **Modo gamer:** a barra da chamada e o topo das telas ficam só com os ícones (o nome aparece com o mouse em cima), e a
+  voz fica só na Lista (sem o Mapa, que é animado). As prévias das telas ao vivo se atualizam a cada 8 s (no modo gamer,
+  a cada 30 s).
 - **Tela que você assiste:** no canto de cima, **Janela flutuante**, **Tela cheia** e o **X** (fecha a tela). Clicar
   com o botão direito na tela abre um menu com o volume só dessa transmissão (clicar no alto-falante silencia ou
   volta o som), **Silenciar a transmissão**, **Tela cheia**, **Janela flutuante** e **Sair da transmissão**.

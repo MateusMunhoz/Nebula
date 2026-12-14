@@ -32,7 +32,8 @@ const SKY_FIT_MIN_U = 0.46;
 const skyCam = { x: 0, y: 0, u: 0, auto: true, box: null, uIn: 0, uFit: 0 };
 
 let voiceView = load('vozVisao', 'lista') === 'mapa' ? 'mapa' : 'lista';
-const voiceMapOn = () => voiceView === 'mapa';
+// No modo gamer não há mapa (é animado e pesa): a voz fica na Lista, sem mudar a escolha guardada
+const voiceMapOn = () => voiceView === 'mapa' && !(typeof gamerOn === 'function' && gamerOn());
 let skyPop = null; // o que está aberto no balão do mapa: { kind: 'channel', ch } ou { kind: 'person', id }
 const mapFocus = { on: false, timer: 0, blocked: false, pinned: false }; // o mapa ocupando a barra da direita (setMapFocus)
 let skyFocusId = null; // perfil aberto no mapa (renderSkyProfile); state.myId = você

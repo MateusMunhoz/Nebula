@@ -4402,3 +4402,5 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .watch-btn { width: 32px; height: 28px; justify-content: center; padding: 0; gap: 0; }
 .voz-tela-play { width: 30px; height: 30px; justify-content: center; padding: 0; gap: 0; }
 .voz-tela-rot { right: 44px; }
+/* Modo gamer: sem o Mapa da voz (o botão some; a lista fica) */
+:root[data-gamer="on"] #paneTabs .voice-view { display: none; }

@@ -334,7 +334,8 @@ function emptyVoiceSlot(join, label) {
   li.className = 'voice-vazio';
   const canJoin = voice.supported && !voice.pending;
   const slot = document.createElement(canJoin ? 'button' : 'span');
-  slot.textContent = 'Ninguém aqui';
+  // Para quem chega agora: dizer que dá para entrar (antes era só "Ninguém aqui", e o clique ficava escondido)
+  slot.textContent = canJoin ? 'Ninguém aqui ainda · clique para entrar' : 'Ninguém aqui';
   if (canJoin) { slot.type = 'button'; slot.title = label; slot.onclick = join; }
   li.append(slot);
   return li;

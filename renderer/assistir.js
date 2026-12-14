@@ -733,21 +733,26 @@ function onVisibility() {
 // perfil (só o que eu pedi, JPEG pequeno, o hash bate, até 640x360) e vira um blob: na tela
 const minis = new Map(); // id -> { url, hash, pedidoEm }
 let minisTimer = 0;
+// As prévias das lives (cartões do painel e grade do palco): uma foto nova a cada 8 s, só com elas à vista. No modo
+// gamer, a cada 30 s (o PC está no jogo)
+const MINI_CADA_MS_NORMAL = 8000, MINI_CADA_MS_GAMER = 30000;
+const MINI_CADA_MS_DE = () => (typeof gamerOn === 'function' && gamerOn() ? MINI_CADA_MS_GAMER : MINI_CADA_MS_NORMAL);
 function pedirMiniaturas(ids) {
+  const MINI_CADA_MS = MINI_CADA_MS_DE();
   for (const [id, m] of minis) if (!ids.includes(id)) { if (m.url) URL.revokeObjectURL(m.url); minis.delete(id); }
   if (!ids.length) { clearInterval(minisTimer); minisTimer = 0; return; }
   const agora = Date.now();
   for (const id of ids) {
     const m = minis.get(id) || { url: '', hash: '', pedidoEm: 0 };
     minis.set(id, m);
-    if (agora - m.pedidoEm < 15000) continue;
+    if (agora - m.pedidoEm < MINI_CADA_MS) continue;
     m.pedidoEm = agora;
     sendSignal(id, { side: 'mini', want: m.hash || true });
   }
   if (!minisTimer) minisTimer = setInterval(() => {
     if ((!$('emptyGente').offsetParent && $('voicePane').hidden) || document.hidden) return; // palco ou painel da voz à vista
     pedirMiniaturas([...state.members].filter(([, x]) => x.sharing).map(([id]) => id));
-  }, 15000);
+  }, MINI_CADA_MS);
 }
 async function receberMiniatura(from, data) {
   const m = minis.get(from);
