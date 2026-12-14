@@ -70,7 +70,7 @@ app.whenReady().then(async () => {
     // Os dois no modo Radmin, com o servidor Internet configurado; cada um é amigo do outro
     for (const [p, eu, outro] of [[ana, 'ana', ['beto', 'Beto']], [beto, 'beto', ['ana', 'Ana']]]) {
       // As outras redes saíram da tela (OUTRAS_REDES_NA_TELA); este teste liga de novo para cobrir a escolha do modo
-      await p.run(`(() => { save('outrasRedesNaTela', '1'); OUTRAS_REDES_NA_TELA = true; $('name').value = '${eu === 'ana' ? 'Ana' : 'Beto'}'; saveNetworkPreferences({ provider: 'radmin', internetUrl: '${URL_INTERNET}' });
+      await p.run(`(() => { save('outrasRedesNaTela', '1'); OUTRAS_REDES_NA_TELA = true; save('salaSenhaSemConta', '1'); SALA_SENHA_SEM_CONTA = true; $('name').value = '${eu === 'ana' ? 'Ana' : 'Beto'}'; saveNetworkPreferences({ provider: 'radmin', internetUrl: '${URL_INTERNET}' });
         renderConnectivitySettings(); dm.account = '${eu}'; friendsData.friends = [{ id: '${outro[0]}', displayName: '${outro[1]}', online: true }]; })()`);
     }
 

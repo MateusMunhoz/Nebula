@@ -20,7 +20,7 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
 
 ## Sala
 
-- **Criar:** no Início, **Criar sala** abre a sala na hora (no modo Internet, com senha gerada). Para escolher a porta e a senha, clique em **Opções** (a casinha com engrenagem), à direita na mesma linha. O app mostra um endereço tipo `26.12.34.56:8765`. Mande para os amigos. Quem cria é o **host**, e aparece "Host" ao lado do nome.
+- **Criar:** no Início, **Criar sala** abre a sala na hora (no modo Internet, com senha gerada; sem conta, só com o código). Para escolher a porta e a senha, clique em **Opções** (a casinha com engrenagem), à direita na mesma linha. O app mostra um endereço tipo `26.12.34.56:8765`. Mande para os amigos. Quem cria é o **host**, e aparece "Host" ao lado do nome.
 - **Entrar:** clique em **Entrar numa sala** (ao lado de Criar sala), cole o endereço (ou o código, no modo Internet) e clique em **Entrar**.
 - **Passo a passo:** no Início, na última linha do painel de Criar sala e Entrar numa sala, **Como entrar numa sala?** abre os roteiros guiados
   **Entrar com código e senha**, **Criar sala e chamar os amigos**, **Entrar pela lista de amigos** e **Entrar por um convite**. A janela escurece e o botão do passo fica aceso, com um
@@ -38,6 +38,11 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
 - **Carregando:** criando ou entrando (pelo endereço, pelo código, na sala de um amigo, por um convite ou numa chamada), aparece **Entrando na sala…** com o passo da conexão até a sala abrir. Enquanto isso, clicar de novo não abre outra conexão. **Cancelar** (ou Esc) desiste da entrada.
 - **Tamanho:** até 12 pessoas.
 - **Senha:** é opcional (sem senha, entra quem tiver o código).
+- **Sem conta:** a sala é só com o código. **Criar sala** abre sem senha, e **Opções da sala** mostra, no lugar da
+  senha, o aviso "Sua sala abre só com o código" com **Criar minha conta**. Para entrar, basta o código; o campo da
+  senha só aparece com **A sala tem senha?** ou quando a sala pede (o app avisa para conferir o código e mostra o
+  campo). Pôr senha, ver as salas dos amigos e entrar com um clique são coisas da conta. Se o servidor exigir senha
+  em toda sala, o app gera uma sozinho.
 - **Nome da sala:** no topo do painel da sala, em cima das abas, o nome da sala ("Sua sala" ou "Sala de Ana");
   à direita, **Grade** / **Destaque** (com telas abertas). As telas começam no topo da janela. Quantas pessoas
   estão na sala fica na aba **Pessoas**. Com o painel recolhido, o nome some junto com ele.
@@ -115,9 +120,9 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   janela estreita (menos de 1160 px) não há coluna: o perfil abre por cima do painel, como antes. O disco da música gira
   e as barrinhas pulam como no perfil aberto; param com o app fora de foco (num jogo, por exemplo) e no modo gamer.
 - **Barra da chamada:** sempre à vista no pé das telas, com o nome em cada botão. Fora da voz: **Entrar na voz**; na voz,
-  **Microfone** (vira **Mudo**, em laranja), **Fone** (vira **Sem som**) e o telefone de **Sair da voz**. Depois,
+  **Microfone** (vira **Mudo**, em laranja), **Fone** (vira **Sem som**) e **Sair da voz** (o telefone, com o nome). Depois,
   **Transmitir minha tela** (ao vivo vira **Parar de transmitir**, com trocar e quem pode assistir ao lado), a câmera,
-  **Volume** e **Sair** (da sala, em vermelho). Assistindo a uma tela, o último botão vira **Sair da tela** (fecha só
+  **Volume** e **Sair** (da sala, em vermelho). Assistindo a uma tela, o último botão vira **Fechar tela** (fecha só
   a tela; você continua na sala). **Sair da sala** fica em vermelho no **Mais** e no menu da sala. Em janela estreita,
   alguns botões ficam só com o ícone.
 - **Controles que somem:** assistindo, a tela vai até o pé da janela e a barra da chamada fica por cima dela. A
@@ -140,8 +145,9 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
 
 Pela **Internet**, sempre: a sala fica no servidor da equipe e os amigos entram por código e senha, pela lista de salas
 dos amigos ou por um convite nas mensagens. Não precisa instalar VPN nenhuma. O botão **Rede**, no topo do Início, mostra
-o estado da conexão (bolinha verde: pronta; laranja: falta algo, como o endereço do servidor) e, ao clicar, abre
-**Configurações › Rede**, com o endereço do servidor e o mapa de conexões.
+o estado da conexão (bolinha verde: pronta; laranja: falta algo, como o endereço do servidor). **Configurações › Rede**,
+com o endereço do servidor e o mapa de conexões, só aparece para contas de **administrador** (e quando o servidor da
+conta não está configurado, para configurá-lo); para os outros, a pílula só mostra o estado.
 
 A Radmin, a rede local e a VPN Razze (WireGuard) saíram da tela: o app usa só a Internet, também para quem estava numa
 delas. Convite, ligação ou link de rede vindo de alguém que ainda usa uma delas (app antigo) mostra um aviso pedindo
@@ -365,7 +371,8 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
     estão assim. O **Silenciar para mim** continua igual e separado: só muda o que você ouve.
 - **Painel recolhido:** na barra de baixo, ao lado de **Entrar na voz**, ficam até três fotos de quem está na voz (quem fala acende em verde) e quantos são ("6 na voz"). Clicar abre uma lista para cima com cada pessoa (clicar nela abre o perfil, com o volume), **Entrar na voz** (se você está fora) e **Abrir o painel da voz**. Esc ou um clique fora fecha.
 - **Roda do mouse:** em cima do controle do cartão de volume, muda de 5 em 5%. Em cima da tela da pessoa ou da janela flutuante (no modo de ajuste), muda o som da tela, com um balãozinho mostrando o valor. A voz de alguém só muda com o cartão aberto.
-- **Sons da voz:** dois tons subindo quando alguém entra na voz (ou você), dois descendo quando sai, e um toque curto quando você muta ou desmuta o microfone. Os de quem entra e sai só tocam enquanto você está na voz; quem muta do outro lado e o apertar para falar não tocam. O som e o volume de cada um ficam em **Configurações** (a engrenagem no topo).
+- **Sons da voz:** uma bolha subindo quando alguém entra na voz (ou você), descendo quando sai, e um toque curto quando você muta ou desmuta o microfone. Os de quem entra e sai só tocam enquanto você está na voz; quem muta do outro lado e o apertar para falar não tocam. O som e o volume de cada um ficam em **Configurações › Áudio › Sons**.
+- **Sons da sala:** um sino de boas-vindas quando você entra numa sala. Quem só entra ou sai da sala, sem entrar na voz, não faz som (para não virar barulho); para ouvir também esses, marque **Tocar quando alguém entra ou sai da sala sem entrar na voz** em Sons. Além dos de antes, há sons novos gerados na hora: **Sino** (chegada, despedida e boas-vindas), **Porta · toc-toc**, **Marimba** (subindo e descendo), **Bolha**, **Cristal** e **Ping**.
 - **Fone ou microfone desconectado:** você continua na chamada. O app passa para outro microfone (o padrão do Windows)
   e avisa; sem nenhum microfone, você segue ouvindo e volta a falar sozinho quando conectar um.
 - **Microfone negado:** se o Windows negar o microfone, permita o acesso para aplicativos de desktop nas configurações de privacidade.
@@ -474,11 +481,11 @@ Uma coluna só, no meio da janela (docs/spec/redesenho-simples.md):
   **Apoiar o Nebula** (com a chave Pix configurada) e **Entrar na conta** ou **Sair da conta**. É ali que ficou o que antes
   morava na barrinha da direita.
 - **No meio,** a saudação (**Boa noite, Ana**, com o lápis para mudar o nome; sem nome, o campo), uma frase curta e os dois
-  botões grandes: **Criar sala** (o principal: abre na hora, com senha gerada) e **Entrar com código**. Embaixo deles,
+  botões grandes: **Criar sala** (o principal: abre na hora, com senha gerada; sem conta, só com o código) e **Entrar com código**. Embaixo deles,
   **Opções** (a tela com a senha e quem pode entrar) e **Como entrar numa sala?**: uma caixa, por cima da saudação,
   com "Como você quer entrar?" e os quatro passos a passo em cartões, dois a dois.
 - **Embaixo,** as **Salas dos seus amigos** em cartões lado a lado, cada um com **Entrar**. Sem conta, no lugar delas fica
-  o cartão **Entre na sua conta para ver os amigos**, com **Entrar**. Depois vêm os **Amigos online** (com conta) e o
+  o cartão **Crie sua conta grátis**, com as vantagens (amigos e as salas deles, entrar com um clique, salas com senha, mensagens privadas), **Criar conta** e **Já tenho conta**. Depois vêm os **Amigos online** (com conta) e o
   **Novo na versão** (depois de atualizar).
 - Numa sala, pelo Início, a faixa de cima mostra a sala com **Voltar para a sala**.
 
@@ -693,16 +700,20 @@ Ficam nas **Configurações** (a engrenagem), nos grupos **Voz e sons** e **Tran
 - **Como falar:**
   - **Detecção de voz:** o microfone fica aberto.
   - **Apertar para falar:** o microfone só manda som enquanto você segura a tecla escolhida, de qualquer lugar, até de dentro do jogo. Vale tecla ou botão do mouse (meio, Mouse 4, Mouse 5). Ao soltar, fica aberto mais 200 ms, para não cortar a última palavra.
-- **Atalhos:** cada um pode ser trocado ou tirado.
+- **Atalhos:** todos começam **desligados**: nenhuma tecla fica presa para o Nebula até você escolher. Em
+  **Configurações › Avançado › Atalhos**, **Trocar** e aperte a tecla ou a combinação que quiser (vale qualquer uma;
+  uma tecla sozinha ganha um aviso, porque fica só para o Nebula enquanto você está numa sala). **Usar os atalhos
+  sugeridos** liga todos de uma vez:
 
-  | Ação | Padrão |
+  | Ação | Sugerido |
   |------|--------|
   | Escrever no chat por cima do jogo | Ctrl+Enter |
   | Ligar/desligar o microfone | Ctrl+Shift+M |
   | Ajustar/travar as janelas por cima do jogo | Ctrl+Shift+E |
   | Esconder/mostrar o chat por cima do jogo | Ctrl+Shift+O |
 
-  O app recusa combinações sem Ctrl ou Alt (menos F1 a F24), para não atrapalhar quando você digita; só o atalho de mutar aceita uma tecla sozinha, e avisa se outro programa já usa a combinação.
+  O app avisa se outro programa já usa a combinação. As dicas do app (janela flutuante, chat por cima do jogo, clipe)
+  só citam um atalho quando você escolheu um. Ligar o **Comando de voz** já põe o Ctrl+Shift+V para segurar.
 
 ## Diagnóstico
 

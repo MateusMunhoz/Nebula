@@ -11,6 +11,7 @@ function show(id) {
   document.querySelectorAll('.screen').forEach((s) => { s.hidden = s.id !== id; });
   if (typeof renderUpdateBanner === 'function') renderUpdateBanner();
   if (id === 'home') renderHome();
+  if (id === 'create-room' && typeof renderSalaVisitante === 'function') renderSalaVisitante(); // sem conta: só o código
   syncWorkspace();
   if (typeof setSessionWatch === 'function') setSessionWatch(sessionWatchWanted()); // procura sessões só no início
 }

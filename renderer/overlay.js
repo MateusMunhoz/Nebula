@@ -57,8 +57,8 @@ function closeChatOverlay() {
 function renderOverlayButton() {
   const on = !!overlay.p;
   setIcon($('overlayToggle'), 'overlay', on
-    ? 'Fechar o chat por cima do jogo (Ctrl+Shift+O esconde e mostra)'
-    : 'Chat por cima do jogo: as mensagens aparecem sobre a tela. Ctrl+Enter escreve, Ctrl+Shift+O esconde');
+    ? 'Fechar o chat por cima do jogo' + (atalhoDe('hideChat') ? ` (${atalhoDe('hideChat')} esconde e mostra)` : '')
+    : 'Chat por cima do jogo: as mensagens aparecem sobre a tela' + (dicasDeAtalho(['compose', 'escreve'], ['hideChat', 'esconde']) ? `. ${dicasDeAtalho(['compose', 'escreve'], ['hideChat', 'esconde'])}` : ''));
   $('overlayToggle').setAttribute('aria-pressed', String(on));
   $('overlayToggle').classList.toggle('on', on);
 }
@@ -123,7 +123,7 @@ function buildChatOverlay(win) {
   input.addEventListener('blur', () => setTimeout(() => { if (overlay.compose && d.activeElement !== input) endCompose(); }, 150));
   form.append(input);
   const hint = d.createElement('span');
-  hint.textContent = 'Ctrl+Shift+E trava · Ctrl+Shift+O esconde';
+  hint.textContent = dicasDeAtalho(['edit', 'trava'], ['hideChat', 'esconde']);
   Object.assign(hint.style, { display: 'none', fontSize: '11px', color: THEME.muted, textShadow: 'none' });
   frame.append(head, talkers, list, form, hint);
   d.body.append(frame);
@@ -141,7 +141,7 @@ function renderChatOverlay() {
   p.head.style.display = edit ? 'flex' : 'none';
   p.form.style.display = open ? 'flex' : 'none';
   p.hint.style.display = open ? 'block' : 'none';
-  p.hint.textContent = overlay.compose && !edit ? 'Enter manda · Esc volta para o jogo' : 'Ctrl+Shift+E trava · Ctrl+Shift+O esconde · Ctrl+Enter escreve';
+  p.hint.textContent = overlay.compose && !edit ? 'Enter manda · Esc volta para o jogo' : dicasDeAtalho(['edit', 'trava'], ['hideChat', 'esconde'], ['compose', 'escreve']);
 
   p.talkers.replaceChildren(...[...speaking].filter((id) => id !== state.myId && state.members.has(id)).map((id) => talkerChip(d, id)));
 

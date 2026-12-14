@@ -14,6 +14,8 @@ const INTERNET_URL_PADRAO = 'ws://34.63.86.72:8765';
 // mas com false o app usa só a Internet, para todos (inclusive quem estava numa delas), e nada da interface fala delas.
 // Para trazê-las de volta, mude o padrão para true. Os testes de ponta a ponta (tests/e2e/ajuda.js), que criam salas na
 // rede local, ligam pela chave outrasRedesNaTela; ninguém mais a usa.
+// O servidor da conta está configurado (loadRazzeState). Até saber, conta que sim: a aba Rede não pisca para todos
+let razzeConfigurado = true;
 let OUTRAS_REDES_NA_TELA = load('outrasRedesNaTela', '') === '1';
 let razzeUser = null;
 // A conta Razze vai para a sala (perfil e Adicionar dos outros; sala-protocolo.js › cleanRazze): a id e o nome do servidor
@@ -129,6 +131,7 @@ function renderHomeForNetwork() {
   $('createHint').textContent = internet
     ? 'Mande o código e a senha, ou deixe a caixinha marcada: os seus amigos entram pela lista, com um clique.'
     : 'A sala fecha quando todos saírem.';
+  if (typeof renderSalaVisitante === 'function') renderSalaVisitante(); // sem conta: só o código (primeira-entrada.js)
 }
 
 // ---------- Menu da rede no topo do Início (docs/spec/inicio-novo.md) ----------
@@ -360,6 +363,7 @@ function refreshRazzeState() {
 
 async function loadRazzeState() {
   const state = await window.api.razzeState();
+  razzeConfigurado = !!state.configured; // sem servidor da conta, a aba Rede fica à vista para configurá-lo (redePodeVer)
   if (!$('razzeApiUrl').value) $('razzeApiUrl').value = state.baseUrl; // o servidor padrão, se ninguém trocou
   const account = (on) => {
     $('razzeAuth').hidden = on;
@@ -383,6 +387,7 @@ async function loadRazzeState() {
     const { user } = await window.api.razzeMe();
     razzeUser = user;
     if (typeof admAtualizarBotao === 'function') admAtualizarBotao(); // Administração: só para administradores (renderer/admin.js)
+    if (typeof renderSalaVisitante === 'function') renderSalaVisitante(); // com conta, a senha volta (primeira-entrada.js)
     anunciarContaNaSala();
     if (typeof syncBioComConta === 'function') syncBioComConta(user); // a frase do perfil (renderer/conta.js)
     if (typeof avisarIdentificador === 'function') avisarIdentificador(); // conta de antes do identificador: avisa uma vez

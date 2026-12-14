@@ -369,21 +369,22 @@ function renderCallbar() {
   renderCam();
   $('cbAudience').hidden = !state.sharing;
   setIcon($('cbLeave'), 'phoneOff', 'Sair da voz (continua na sala)');
+  cbRotulo($('cbLeave'), 'Sair da voz'); // com o nome: só o telefone parecia enfeite
   setIcon($('cbVolume'), 'volume', 'Volume das vozes, de cada pessoa e do seu microfone');
   cbRotulo($('cbVolume'), 'Volume');
   // Assistindo alguém, o último botão fecha a tela (a que está grande); sem tela aberta, sai da sala (redesenho simples)
   const tela = telaParaSair();
   $('cbSair').classList.toggle('cb-sair-tela', !!tela);
   if (tela) {
-    setIcon($('cbSair'), 'close', state.in.get(tela)?.self ? 'Fechar a sua tela' : `Sair da tela de ${nameOf(tela)} (continua na sala)`);
-    cbRotulo($('cbSair'), 'Sair da tela');
+    setIcon($('cbSair'), 'close', state.in.get(tela)?.self ? 'Fechar a sua tela (a transmissão continua)' : `Fechar a tela de ${nameOf(tela)} (você continua na sala e na voz)`);
+    cbRotulo($('cbSair'), 'Fechar tela'); // "Sair da tela" parecia sair da voz
   } else {
     setIcon($('cbSair'), 'leave', $('leaveBtn').getAttribute('aria-label') || 'Sair da sala');
     cbRotulo($('cbSair'), 'Sair');
   }
   if (!$('volumePainel').hidden) renderVolumePainel();
 }
-// A tela que o "Sair da tela" fecha: a grande (ou a destacada), senão a primeira aberta
+// A tela que o "Fechar tela" fecha: a grande (ou a destacada), senão a primeira aberta
 function telaParaSair() {
   if (!state.in.size || state.minimizado) return null;
   for (const id of [state.focus, state.main]) if (id && state.in.has(id)) return id;

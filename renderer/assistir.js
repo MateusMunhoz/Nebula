@@ -132,7 +132,7 @@ function createTile(id, name) {
   const qualityTimer = setInterval(() => {
     if (!el.isConnected) return clearInterval(qualityTimer);
     clipBtn.hidden = !clipReady(id);
-    if (!clipBtn.hidden) clipBtn.title = clipBtn.ariaLabel = `Salvar clipe dos últimos ${clipSeconds()} s (${accelLabel(shortcutKeys.clip || '')})`;
+    if (!clipBtn.hidden) clipBtn.title = clipBtn.ariaLabel = `Salvar clipe dos últimos ${clipSeconds()} s` + (atalhoDe('clip') ? ` (${atalhoDe('clip')})` : '');
     const h = video.videoHeight;
     quality.hidden = !h;
     if (!h) return;
@@ -166,7 +166,7 @@ function createTile(id, name) {
   pipActions.append(pipBack, pipAdjust);
   const pipHint = document.createElement('span');
   pipHint.className = 'hint';
-  pipHint.textContent = 'ou Ctrl+Shift+E de dentro do jogo';
+  pipHint.textContent = atalhoDe('edit') ? `ou ${atalhoDe('edit')} de dentro do jogo` : '';
   pipNote.append(pipIcon, pipTitle, pipText, pipActions, pipHint);
   const body = document.createElement('div');
   body.className = 'tile-body';
@@ -519,8 +519,8 @@ function setMain(id) {
 function renderFocus() {
   if (state.focus && (!state.in.has(state.focus) || state.in.size < 2)) state.focus = null;
   if (!state.in.has(state.main)) state.main = stageIds()[0] || null;
-  queueMicrotask(renderCallbar); // "Sair da tela" ou "Sair" no fim da barra (navegacao.js)
-  queueMicrotask(acordarControles); // telas abriram ou fecharam: os controles aparecem e voltam a contar
+  queueMicrotask(renderCallbar); // "Fechar tela" ou "Sair" no fim da barra (navegacao.js)
+  queueMicrotask(telasMudaram); // telas abriram ou fecharam: os controles aparecem e voltam a contar
   const focus = state.focus;
   const column = !focus && state.in.size > 1 && palco.layout === 'spotlight';
   const tiles = $('tiles');
@@ -777,12 +777,13 @@ async function receberMiniatura(from, data) {
 // em cima das telas e somem (junto com o cursor) quando o mouse sai delas ou fica parado CONTROLES_OCIOSO_MS. Com um
 // menu aberto (Volume, Mais, botão direito) ou o foco do teclado num botão, ficam à vista.
 const CONTROLES_OCIOSO_MS = 3000; // como no Discord
-const controles = { timer: 0, dentro: false };
+const controles = { timer: 0, dentro: false, teclado: false, telas: '' };
 function assistindoTela() { return state.in.size > 0 && !state.minimizado && !$('room').hidden; }
 function controlesPresos() {
   const area = $('streamArea');
+  // O foco só segura quando veio do teclado (Tab): depois de um clique o botão continua com o foco e a barra não sumiria
   return !$('volumePainel').hidden || !$('telaMenu').hidden || !$('salaMaisMenu').hidden
-    || (area.contains(document.activeElement) && document.activeElement !== document.body && area.matches(':focus-within:has(:focus-visible)'));
+    || (controles.teclado && area.contains(document.activeElement));
 }
 function setControlesOcultos(ocultos) {
   const assistindo = assistindoTela();
@@ -795,11 +796,21 @@ function acordarControles() {
   setControlesOcultos(false);
   if (assistindoTela()) controles.timer = setTimeout(() => setControlesOcultos(true), CONTROLES_OCIOSO_MS);
 }
+// renderFocus roda a cada mudança do palco (nomes, estatísticas): só conta quando o conjunto de telas muda de verdade
+function telasMudaram() {
+  const telas = assistindoTela() ? [...state.in.keys()].join(',') : '';
+  if (telas === controles.telas) return;
+  controles.telas = telas;
+  acordarControles();
+}
 function setupControlesOcultos() {
   const area = $('streamArea');
-  area.addEventListener('mousemove', () => { controles.dentro = true; acordarControles(); });
-  area.addEventListener('mousedown', acordarControles);
+  area.addEventListener('mousemove', (e) => {
+    if (!e.movementX && !e.movementY) return; // o Chromium manda mousemove sem mexer quando algo muda embaixo do cursor
+    controles.dentro = true; controles.teclado = false; acordarControles();
+  });
+  area.addEventListener('mousedown', () => { controles.teclado = false; acordarControles(); });
   area.addEventListener('mouseleave', () => { controles.dentro = false; clearTimeout(controles.timer); setControlesOcultos(true); });
   area.addEventListener('focusin', acordarControles); // Tab chega num botão: aparece
-  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') acordarControles(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') { controles.teclado = true; acordarControles(); } });
 }

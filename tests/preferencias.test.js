@@ -71,9 +71,12 @@ test('Sons: silêncio do chat, prévia, volume, seleção e falha de reproduçã
 });
 
 test('Sons Suave: gerados na hora, sem arquivo, padrão da voz e do microfone', async () => {
-  assert.ok(P.sounds.filter(s => s.synth).every(s => !s.file && s.synth.every(n => n.length === 4)));
+  const TIMBRES = [undefined, 'sino', 'marimba', 'triangulo', 'bolha'];
+  assert.ok(P.sounds.filter(s => s.synth).every(s => !s.file && s.synth.every(n => (n.length === 4 || n.length === 5) && TIMBRES.includes(n[4]))));
   const d=P.normalize(null).sounds;
-  assert.deepEqual([d.voiceJoin,d.voiceLeave,d.mute,d.unmute],['suaveEntrou','suaveSaiu','suaveMutou','suaveDesmutou']);
+  assert.deepEqual([d.voiceJoin,d.voiceLeave,d.mute,d.unmute],['bolhaSubindo','bolhaDescendo','suaveMutou','suaveDesmutou']);
+  assert.deepEqual([d.enter,d.join,d.salaGente],['sinoBoasVindas','portaToque',false]); // quem só entra na sala não faz som
+  assert.equal(P.normalize({ sounds: { salaGente: true } }).sounds.salaGente, true);
   const played=[]; const prefs=P.normalize(null);
   const player=new P.SoundPlayer({settings:()=>prefs,createAudio:()=>{throw new Error('não era para abrir arquivo');},synth:(notes,volume)=>{played.push({f:notes[0][0],volume});return {pause(){}};}});
   assert.equal(await player.play('mute'),true);

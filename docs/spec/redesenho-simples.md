@@ -31,9 +31,17 @@ qualidade da transmissão.
   ganho de microfone novo.
 - **Assistindo:** no canto de cima da tela, janela flutuante, tela cheia e um X só com o ícone; o botão direito abre o
   menu da tela (`#telaMenu`, `abrirMenuTela` em `assistir.js`) com o volume só dela, silenciar, tela cheia, janela
-  flutuante e Sair da transmissão. O último botão da barra vira **Sair da tela** (`stopWatching`); Sair da sala vai
+  flutuante e Sair da transmissão. O último botão da barra vira **Fechar tela** (`stopWatching`); Sair da sala vai
   para o Mais e o menu da sala.
 - **Controles que somem (assistindo):** `setupControlesOcultos` (`assistir.js`) põe `.assistindo` e `.controles-ocultos` no `#streamArea`: a barra fica por cima da tela e some com o cursor quando o mouse sai ou fica `CONTROLES_OCIOSO_MS` (3 s, como no Discord) parado; menus abertos seguram.
+- **Visitante (sem conta):** `souVisitante`/`renderSalaVisitante` (`primeira-entrada.js`): cria sem senha (se o servidor
+  exigir, `criarSalaAgora` gera uma), entra só com o código (o campo da senha aparece se a sala pedir), cartão do Início
+  com as vantagens da conta e **Criar conta**.
+- **Rede só para administrador:** `redePodeVer` (`configuracoes.js`): admin ou servidor da conta não configurado.
+- **Atalhos desligados:** `DEFAULT_KEYS` vazios (`main/atalhos.js`); qualquer tecla vale; dicas por `atalhoDe`.
+- **Sons:** `sounds.salaGente` (falso) cala quem só entra ou sai da sala; timbres novos no `synthTone` (sino, marimba,
+  bolha, triângulo).
+- **Barra:** **Sair da voz** com o nome; o último botão assistindo é **Fechar tela**.
 - **Volume, ordem fixa:** vozes → Som da tela (cada transmissão) → Pessoas → microfone; o alto-falante de cada linha
   silencia e volta ao volume de antes.
 - **Painel (Opção A):** abas **Pessoas · N** (`navVoice`) e **Chat**; com uma aberta, clicar na outra abre as duas, a voz sempre em cima e o chat embaixo (CSS `order` no `#workspacePanes`; a divisória mede a voz do topo dela até o mouse); toda sala começa na Lista (`enterRoom`); a lista

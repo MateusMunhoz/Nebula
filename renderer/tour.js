@@ -75,9 +75,11 @@ const ROTEIROS = {
         esperar: () => !$('joinPanel').hidden,
       },
       {
-        alvo: () => [$('roomAddr').closest('.field'), $('joinPassword').closest('.field')],
-        titulo: 'Código e senha',
-        texto: 'Digite o código da sala (6 letras e números) e, se ela tiver, a senha que o host te passou. Sem um código agora? Use o exemplo para ensaiar.',
+        alvo: () => [$('roomAddr').closest('.field'), ...(tourVisivel($('joinPasswordField')) ? [$('joinPasswordField')] : [])],
+        titulo: () => (tourVisivel($('joinPasswordField')) ? 'Código e senha' : 'O código'),
+        texto: () => (tourVisivel($('joinPasswordField'))
+          ? 'Digite o código da sala (6 letras e números) e, se ela tiver, a senha que o host te passou. Sem um código agora? Use o exemplo para ensaiar.'
+          : 'Digite o código da sala (6 letras e números) que o host te passou. Se a sala tiver senha, o campo aparece. Sem um código agora? Use o exemplo para ensaiar.'),
         extra: { rotulo: 'Preencher exemplo', acao: () => { $('roomAddr').value = TOUR_EXEMPLO.codigo; $('joinPassword').value = TOUR_EXEMPLO.senha; } },
         esperar: () => $('roomAddr').value.trim().length >= 4,
       },
@@ -186,11 +188,14 @@ const ROTEIROS = {
         alvo: () => $('goCreate'),
         antes: () => { if ($('home').hidden && $('create-room').hidden) show('home'); },
         titulo: 'Opções da sala',
-        texto: 'Criar sala abre a sala na hora, com uma senha gerada. Para escolher a senha e quem pode entrar, use Opções da sala.',
+        texto: () => (salaSoCodigo()
+          ? 'Criar sala abre a sala na hora, só com o código. Para escolher quem vê a sala, use Opções da sala.'
+          : 'Criar sala abre a sala na hora, com uma senha gerada. Para escolher a senha e quem pode entrar, use Opções da sala.'),
         esperar: () => !$('create-room').hidden,
       },
       {
         alvo: () => $('roomPassword').closest('.field'),
+        pular: () => !tourVisivel($('roomPassword').closest('.field')), // sem conta, a sala é só com o código: não tem senha para escolher
         titulo: () => 'A senha',
         texto: () => tourNaInternet()
           ? 'A senha é opcional. Sem ela, quem tiver o código entra; com ela, precisa do código e da senha. Digite uma, gere uma ou deixe vazio.'
@@ -200,6 +205,7 @@ const ROTEIROS = {
       },
       {
         alvo: () => [$('roomVisibleLine'), ...(tourVisivel($('roomAmigosMembrosLine')) ? [$('roomAmigosMembrosLine')] : [])],
+        pular: () => !tourVisivel($('roomVisibleLine')), // sem conta, as caixinhas dos amigos não aparecem
         titulo: 'Quem pode entrar sem senha',
         texto: () => tourNaInternet()
           ? '"Mostrar esta sala para meus amigos" põe a sala na lista dos seus amigos, que entram com um clique. "Amigos de quem estiver na sala" deixa entrar também os amigos de quem já está dentro, gente que você pode não conhecer. Desmarque se quiser só os seus amigos.'

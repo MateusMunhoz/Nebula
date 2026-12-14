@@ -45,10 +45,10 @@ window.addEventListener('keydown', async (e) => {
   if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return; // espera a tecla principal
   const a = accelFromEvent(e);
   if (!a) return toast('Essa tecla não pode ser usada como atalho.', 'error');
-  // Mutar aceita uma tecla só (fica registrada apenas enquanto você está numa sala); as outras exigem Ctrl/Alt ou F1-F24
-  if (!a.strong && !a.fkey && c.action !== 'mute') return toast('Use Ctrl ou Alt junto (ou uma tecla de F1 a F24), para não atrapalhar quando você digita.', 'error');
+  // Vale qualquer tecla ou combinação (a pessoa escolheu); uma tecla sozinha só ganha um aviso, porque fica presa para o
+  // Nebula enquanto o atalho estiver valendo (numa sala, por exemplo) e some dos outros programas
   stopCapture();
-  await applyShortcut(c.action, a.accel);
+  if (await applyShortcut(c.action, a.accel) && !a.strong && !a.fkey) toast(`Pronto. Enquanto você estiver numa sala, a tecla ${accelLabel(a.accel)} fica só para o Nebula.`);
 }, true);
 // Botões do mouse para o apertar para falar: meio e os laterais (o esquerdo e o direito ficam de fora)
 window.addEventListener('mousedown', (e) => {
@@ -121,6 +121,7 @@ $('vozesVolume').oninput = () => setVozes(Number($('vozesVolume').value));
 $('vozesVolume').ondblclick = () => setVozes(100);
 $('duckAmount').oninput = () => { voiceCfg.duck = Number($('duckAmount').value); saveVoiceCfg(); renderVoiceDialog(); updateDuck(); };
 $('duckSelf').onchange = () => { voiceCfg.duckSelf = $('duckSelf').checked; saveVoiceCfg(); updateDuck(); };
+// Os sugeridos: quem quiser os atalhos de antes liga todos de uma vez (eles começam desligados)
 $('shortcutReset').onclick = async () => {
   const defaults = { compose: 'CommandOrControl+Enter', mute: 'CommandOrControl+Shift+M', deafen: 'CommandOrControl+Shift+D', edit: 'CommandOrControl+Shift+E', hideChat: 'CommandOrControl+Shift+O', clip: 'CommandOrControl+Shift+C', voiceCmd: 'CommandOrControl+Shift+V' };
   for (const action of Object.keys(defaults)) await window.api.setShortcut(action, '').catch(() => {}); // solta todos antes
@@ -309,6 +310,7 @@ function renderHome() {
 
 function setJoinOpen(open) {
   $('joinPanel').hidden = !open;
+  if (open) { visitante.senhaPedida = false; renderSalaVisitante(); } // sem conta: só o código, a senha se a sala pedir
   // Redesenho simples: o botão fica à vista (abre e fecha o painel), e o endereço velho da Radmin (IP:porta) não vem
   // preenchido quando só a Internet está na tela
   if (open && !OUTRAS_REDES_NA_TELA && /:\d+$/.test($('roomAddr').value.trim())) $('roomAddr').value = '';
@@ -344,7 +346,8 @@ $('hvDepois').onclick = () => {
 // Só a Internet: não há rede para escolher, então o botão é o estado da conexão e abre Configurações › Rede
 $('homeRede').classList.toggle('sem-menu', !OUTRAS_REDES_NA_TELA);
 if (!OUTRAS_REDES_NA_TELA) for (const a of ['aria-haspopup', 'aria-expanded', 'aria-controls']) $('homeRede').removeAttribute(a);
-$('homeRede').onclick = () => (OUTRAS_REDES_NA_TELA ? setRedeMenuOpen($('homeRedeMenu').hidden) : openGeneralSettings('network'));
+// Sem ser administrador, a pílula só mostra o estado (Configurações › Rede é de administrador: redePodeVer)
+$('homeRede').onclick = () => (OUTRAS_REDES_NA_TELA ? setRedeMenuOpen($('homeRedeMenu').hidden) : redePodeVer() ? openGeneralSettings('network') : null);
 $('homeRedeAvancado').onclick = () => { setRedeMenuOpen(false); openGeneralSettings('network'); };
 // Fecham com Esc (o foco volta ao botão), clique fora; no menu da rede, as setas andam entre as redes
 for (const [pop, btn, fechar] of [['homeRedeMenu', 'homeRede', setRedeMenuOpen], ['homeVersaoPainel', 'homeVersaoNova', setVersaoPainelOpen]]) {

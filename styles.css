@@ -4353,3 +4353,13 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 #workspacePanes > #mapChatStrip, #workspacePanes > #chatTab { order: 3; }
 #workspacePanes > #peoplePop, #workspacePanes > .pane-resize { order: 4; }
 #workspacePanes > #seuSinal { order: 5; }
+
+/* Sem conta: a sala só com o código (renderSalaVisitante em primeira-entrada.js) */
+.sala-visitante { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+.sala-visitante p { margin: 0; font-size: 13px; }
+.sala-visitante .btn { margin-top: 4px; }
+.join-senha-link { align-self: flex-start; font-size: 12.5px; color: var(--muted); }
+.join-senha-link:hover { color: var(--text); }
+.home-screen .home-signin-vantagens { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.home-screen .home-signin-vantagens span { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); font-size: 12.5px; }
+.home-signin-botoes { flex: none; display: flex; flex-direction: column; gap: 8px; }
