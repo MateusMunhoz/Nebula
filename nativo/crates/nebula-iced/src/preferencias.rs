@@ -28,6 +28,8 @@ pub struct Preferencias {
     pub volume_da_musica: u8,
     /// O tema de cores (Aparência), pelo id de `TEMAS_DE_CORES`
     pub tema_de_cores: String,
+    /// O id da fonte do nome, ou vazio para a do app
+    pub fonte_do_nome: String,
     /// Os sons de aviso, com os nomes de `sounds` do app atual
     pub sons: AjustesDeSom,
     /// O nome na sala, guardado entre uma abertura e outra. Vazio: a primeira entrada pergunta
@@ -36,7 +38,7 @@ pub struct Preferencias {
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60 }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60 }
     }
 }
 
@@ -78,8 +80,9 @@ impl Preferencias {
         let volume_da_musica = v["volumeDaMusica"].as_u64().filter(|d| *d <= 100).map_or(60, |d| d as u8);
         let tema_de_cores = v["temaDeCores"].as_str().filter(|id| crate::tema::TEMAS_DE_CORES.iter().any(|t| t.id == *id)).unwrap_or("grafiteaco").to_owned();
         let sons = ler_sons(&v["sons"]);
+        let fonte_do_nome = crate::fonte_do_nome::limpar(v["nameFont"].as_str().unwrap_or("")).to_owned();
         let nome = v["nome"].as_str().map(|n| n.trim().chars().filter(|c| !c.is_control()).take(32).collect()).unwrap_or_default();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, sons, nome }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -100,6 +103,7 @@ impl Preferencias {
             "volumesDeTela": self.volumes_de_tela,
             "volumeDaMusica": self.volume_da_musica,
             "temaDeCores": self.tema_de_cores,
+            "nameFont": self.fonte_do_nome,
             "sons": sons_em_json(&self.sons),
             "nome": self.nome,
         });

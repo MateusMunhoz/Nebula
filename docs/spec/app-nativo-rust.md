@@ -380,10 +380,22 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   - Quando me silenciam, o microfone (ou o fone) desliga uma vez e aparece o aviso. Ligar de novo me libera. Se outra pessoa libera,
     volta o que o silêncio desligou.
   - O volume de quem está silenciado fica em zero do meu lado, contra app modificado.
-  - Falta: o cadeado no ícone do microfone da lista e do palco, e o limite de 3 por minuto no botão (o servidor já limita).
+  - O cadeado aparece no lugar do microfone desligado na lista e no palco, e o botão do microfone vira "Silenciado". Falta o limite
+    de 3 por minuto no botão (o servidor já limita).
+- **Conta na sala e Adicionar como amigo,** como `anunciarContaNaSala`: o app manda `{ type: 'razze', conta: { id, nome } }` ao entrar,
+  ao voltar e quando entra ou sai da conta com a sala aberta, e lê o `razze` de cada um (`razze-state` avisa a troca).
+  - O cartão da pessoa mostra "conta Fulano" embaixo do nome.
+  - Se a conta é de um amigo (conferido pela minha lista), aparece **Amigos**. Senão, com conta, aparece **Adicionar como amigo**,
+    que pede pela id da conta (`POST /v1/friends/requests` com `userId`), e não pelo nome da sala.
+- **Fonte do nome** (`name-font`), em Configurações › Perfil e conta, com a prévia do nome. São os mesmos ids do app atual, menos os de
+  "Outros idiomas". Só o id vai para a sala, ao entrar e ao voltar; o servidor só aceita letras.
+  - Cada um desenha com as fontes do próprio PC. Id desconhecido, ou fonte que o Windows não tem, cai na fonte do app.
+  - Chakra Petch, Share Tech Mono e Love Letter Typewriter vêm com o app, convertidas de `assets/fontes/*.woff2` para TTF, com as
+    licenças em `recursos/fontes`.
+  - O nome sai com a fonte da pessoa na lista da voz, no palco, nos cartões e no cartão da pessoa.
 - **Ainda não feito:**
-  - o cartão flutuante no ponto do clique e "Adicionar como amigo" a partir da sala;
-  - o fundo do perfil e a fonte do nome (`name-font`);
+  - o cartão flutuante no ponto do clique: hoje o cartão da pessoa abre no meio;
+  - o fundo do perfil, que no app atual não passa pela sala;
   - a tela Seu perfil completa: 2FA, e-mail, Google, trocar de conta e o código do administrador;
   - o link de amigo.
 

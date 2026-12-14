@@ -489,7 +489,7 @@ impl App {
         let raio = iced::border::Radius::new(0.0).top(8.0);
         let midia = container(icone(MONITOR, MUTED(), 30.0)).width(Length::Fill).height(145).center_x(Length::Fill).center_y(145).style(move |_| container::Style { background: Some(Background::Color(CAMPO())), border: Border { radius: raio, ..Border::default() }, ..container::Style::default() });
         let assistir = container(container(rotulo("Assistir", 13.0, Color::WHITE).font(peso(CORPO, BOLD))).width(100).height(34).center_x(100).center_y(34).style(caixa(ACCENT(), ACCENT(), 18.0))).width(Length::Fill).height(145).center_x(Length::Fill).center_y(145).style(fundo(Color { a: 0.55, ..cor(0x05080E) }));
-        let info = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 30.0, p.falando, !p.falando, false), column![rotulo(p.nome.clone(), 14.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo("Transmitindo", 12.0, MUTED())].spacing(2)].spacing(8).align_y(Alignment::Center);
+        let info = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 30.0, p.falando, !p.falando, false), column![rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, peso(CORPO, SEMI))), rotulo("Transmitindo", 12.0, MUTED())].spacing(2)].spacing(8).align_y(Alignment::Center);
         let corpo = column![hover(midia, assistir), container(info).padding(Padding::from([0, 9])).height(56).center_y(56)];
         let cartao = container(corpo).width(260).height(203).clip(true).style(caixa(Color { a: 0.92, ..PANEL() }, LINE(), 8.0));
         mouse_area(cartao).interaction(mouse::Interaction::Pointer).on_press(Mensagem::Assistir(p.id.clone())).into()
@@ -510,12 +510,12 @@ impl App {
                 let selo = container(row![container(Space::new()).width(5).height(5).style(caixa(TINTA(), TINTA(), 3.0)), text("Ao vivo").size(12).color(TINTA()).font(peso(CORPO, BOLD))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([4, 8])).style(caixa(ACCENT(), ACCENT(), 4.0));
                 camadas = camadas.push(container(selo).padding(8));
             }
-            let mut pilula = row![rotulo(p.nome.clone(), 12.0, Color::WHITE).font(peso(CORPO, SEMI))].spacing(6).align_y(Alignment::Center);
+            let mut pilula = row![rotulo(p.nome.clone(), 12.0, Color::WHITE).font(self.fonte_de(&p.id, peso(CORPO, SEMI)))].spacing(6).align_y(Alignment::Center);
             if p.falando && !p.mudo {
                 pilula = pilula.push(barrinhas(self.segundos(), self.pode_animar()));
             }
             if p.mudo {
-                pilula = pilula.push(icone(MIC_OFF, AVISO(), 13.0));
+                pilula = pilula.push(icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, AVISO(), 13.0));
             }
             camadas = camadas.push(container(container(pilula).padding(Padding::from([3, 8])).style(caixa(Color { a: 0.6, ..Color::BLACK }, Color::TRANSPARENT, 12.0))).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(8));
             let fundo_ = if p.transmitindo { CAMPO() } else { PANEL() };
@@ -553,7 +553,7 @@ impl App {
 
     fn cartao_de_gente(&self, p: &Pessoa) -> Element<'_, Mensagem> {
         let borda = if p.falando { OK() } else { LINE() };
-        let corpo = column![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 48.0, p.falando, false, false), Space::new().height(4), rotulo(p.nome.clone(), 14.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(p.detalhe.clone(), 12.0, MUTED())].spacing(3).align_x(Alignment::Center);
+        let corpo = column![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 48.0, p.falando, false, false), Space::new().height(4), rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, peso(CORPO, SEMI))), rotulo(p.detalhe.clone(), 12.0, MUTED())].spacing(3).align_x(Alignment::Center);
         container(corpo).width(170).height(150).center_x(170).center_y(150).style(caixa(Color { a: 0.92, ..PANEL() }, borda, 8.0)).into()
     }
 
@@ -671,7 +671,8 @@ impl App {
         };
         let mut linha = row![].spacing(8).align_y(Alignment::Center);
         if self.na_voz {
-            linha = linha.push(b(if self.mudo { MIC_OFF } else { MIC }, if self.mudo { "Mudo" } else { "Microfone" }, if self.mudo { Jeito::Desligado } else { Jeito::Normal }, Mensagem::Mudo));
+            let silenciado = self.mudo && self.silencio_de(&self.eu_na_sala()).is_some();
+            linha = linha.push(b(if silenciado { CADEADO } else if self.mudo { MIC_OFF } else { MIC }, if silenciado { "Silenciado" } else if self.mudo { "Mudo" } else { "Microfone" }, if self.mudo { Jeito::Desligado } else { Jeito::Normal }, Mensagem::Mudo));
             linha = linha.push(b(if self.surdo { FONE_OFF } else { FONE }, if self.surdo { "Sem som" } else { "Fone" }, if self.surdo { Jeito::Desligado } else { Jeito::Normal }, Mensagem::Surdo));
             linha = linha.push(b(DESLIGAR, "Sair da voz", Jeito::SairDaVoz, Mensagem::AlternarVoz));
         } else {
@@ -754,7 +755,7 @@ impl App {
             let volume = self.volume_guardado(&p.nome) * 100.0;
             let valor = if silenciado { "Mudo".to_owned() } else { format!("{volume:.0}%") };
             coluna = coluna.push(column![
-                row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando, false, false), rotulo(p.nome.clone(), 13.0, TEXTO()).width(Length::Fill), rotulo(valor, 12.0, if silenciado { AVISO() } else { MUTED() })].spacing(8).align_y(Alignment::Center),
+                row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando, false, false), rotulo(p.nome.clone(), 13.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)).width(Length::Fill), rotulo(valor, 12.0, if silenciado { AVISO() } else { MUTED() })].spacing(8).align_y(Alignment::Center),
                 deslizante(0.0..=200.0, volume, move |x| Mensagem::VolumeDe(id.clone(), x), Mensagem::SalvarVoz),
             ]
             .spacing(6));
@@ -1040,13 +1041,13 @@ impl App {
     }
 
     fn pessoa_na_voz(&self, p: &Pessoa) -> Element<'_, Mensagem> {
-        let mut linha = row![Space::new().width(6), avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando, false, p.host), rotulo(p.nome.clone(), 14.0, TEXTO())].spacing(8).align_y(Alignment::Center).height(34);
+        let mut linha = row![Space::new().width(6), avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando, false, p.host), rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, CORPO))].spacing(8).align_y(Alignment::Center).height(34);
         if p.falando && !p.mudo {
             linha = linha.push(barrinhas(self.segundos(), self.pode_animar()));
         }
         linha = linha.push(Space::new().width(Length::Fill));
         if p.mudo {
-            linha = linha.push(icone(MIC_OFF, AMBAR(), 17.0));
+            linha = linha.push(icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, AMBAR(), 17.0));
         }
         if p.eu {
             return linha.into();
@@ -1130,7 +1131,7 @@ impl App {
         }
         let mut lista = column![container(rotulo("Fora da voz", 12.0, MUTED())).padding(Padding { top: 8.0, left: 0.0, right: 0.0, bottom: 2.0 })].spacing(2).padding(Padding::from([0, 14]));
         for p in fora {
-            lista = lista.push(row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, false, false, p.host), column![rotulo(p.nome.clone(), 14.0, TEXTO()), rotulo(p.detalhe.clone(), 12.0, MUTED())].width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(40));
+            lista = lista.push(row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, false, false, p.host), column![rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)), rotulo(p.detalhe.clone(), 12.0, MUTED())].width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(40));
         }
         column![container(self.secao_voz()).height(Length::Fill), linha_fina(), container(rolagem(lista)).max_height(160)].into()
     }
@@ -1269,6 +1270,18 @@ impl App {
                 ]
                 .spacing(16)
                 .align_y(Alignment::Center),
+                {
+                    let nomes: Vec<String> = std::iter::once("Padrão do app".to_owned()).chain(crate::fonte_do_nome::FONTES.iter().map(|f| f.nome.to_owned())).collect();
+                    let atual = crate::fonte_do_nome::FONTES.iter().find(|f| f.id == self.prefs.fonte_do_nome).map_or("Padrão do app".to_owned(), |f| f.nome.to_owned());
+                    let previa = crate::fonte_do_nome::fonte(&self.prefs.fonte_do_nome).unwrap_or(peso(CORPO, SEMI));
+                    let nome = if self.nome.trim().is_empty() { "Seu nome".to_owned() } else { self.nome.trim().to_owned() };
+                    column![
+                        row![rotulo("Fonte do nome", 14.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), rotulo(nome, 18.0, TEXTO()).font(previa)].align_y(Alignment::Center),
+                        lista(nomes, Some(atual), Mensagem::EscolherFonteDoNome),
+                        rotulo("Os outros veem o seu nome com ela, se tiverem a fonte no PC.", 12.0, MUTED()),
+                    ]
+                    .spacing(6)
+                },
                 linha_fina(),
                 rotulo("Entrar, criar conta, a frase, o identificador e a senha ficam no painel da conta.", 13.0, TEXTO_2()),
                 botao_texto("Abrir a conta", Tipo::Primario, 38.0, 14.0, None, Some(Mensagem::AlternarConta)).width(160),
@@ -1426,7 +1439,7 @@ impl App {
         let volume = self.volume_guardado(&p.nome) * 100.0;
         let silenciado = self.prefs.silenciados.contains(&p.nome);
         let mudou = silenciado || self.prefs.volumes.contains_key(&p.nome);
-        let cabeca = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 44.0, p.falando, false, false), column![rotulo(p.nome.clone(), 15.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo("Só para você", 12.0, MUTED())].spacing(2).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 32.0, 15.0, false, Mensagem::FecharVolume)].spacing(10).align_y(Alignment::Center);
+        let cabeca = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 44.0, p.falando, false, false), column![rotulo(p.nome.clone(), 15.0, TEXTO()).font(self.fonte_de(&p.id, peso(CORPO, SEMI))), rotulo("Só para você", 12.0, MUTED())].spacing(2).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 32.0, 15.0, false, Mensagem::FecharVolume)].spacing(10).align_y(Alignment::Center);
         let voz = row![
             column![row![rotulo("Voz", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), rotulo(format!("{volume:.0}%"), 12.0, MUTED())], deslizante(0.0..=200.0, volume, Mensagem::VolumeDaPessoa, Mensagem::SalvarVoz)].spacing(8).width(Length::Fill),
             botao_redondo(if silenciado { SEM_SOM } else { ALTO_FALANTE }, TEXTO(), true, silenciado, Mensagem::SilenciarPessoa),
@@ -1441,6 +1454,17 @@ impl App {
         }
         if mudou {
             coluna = coluna.push(botao_texto("Voltar a 100%", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::VoltarVolume)).width(Length::Fill));
+        }
+        // A conta que a pessoa anunciou: o nome do servidor embaixo e o Adicionar, que vai para a conta e não para o nome da sala
+        if let Some(c) = (!p.eu).then(|| self.conta_de(&p.id)).flatten() {
+            let amigo = self.e_amigo(c);
+            let mut linha = row![rotulo(format!("conta {}", c.nome), 12.0, MUTED()).width(Length::Fill)].align_y(Alignment::Center);
+            if amigo {
+                linha = linha.push(rotulo("Amigos", 12.0, OK()).font(peso(CORPO, SEMI)));
+            } else if self.conta.usuario.is_some() {
+                linha = linha.push(botao_texto("Adicionar como amigo", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::AdicionarDaSala)));
+            }
+            coluna = coluna.push(linha);
         }
         // Silenciar para a sala: qualquer um pode, e cada ação aparece no chat. Laranja, de cuidado
         if self.silencio_na_sala() && p.na_voz && !p.eu {
@@ -1640,13 +1664,13 @@ impl App {
         if !self.conta.recebidos.is_empty() {
             lista = lista.push(sobre(format!("PEDIDOS RECEBIDOS · {}", self.conta.recebidos.len())));
             for p in &self.conta.recebidos {
-                lista = lista.push(row![ponto(false), rotulo(p.nome.clone(), 14.0, TEXTO()).width(Length::Fill), acao_pequena(CONFIRMAR, OK(), "Aceitar", Mensagem::AceitarPedido(p.id.clone()))].spacing(10).align_y(Alignment::Center).height(44));
+                lista = lista.push(row![ponto(false), rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)).width(Length::Fill), acao_pequena(CONFIRMAR, OK(), "Aceitar", Mensagem::AceitarPedido(p.id.clone()))].spacing(10).align_y(Alignment::Center).height(44));
             }
         }
         if !self.conta.enviados.is_empty() {
             lista = lista.push(sobre(format!("PEDIDOS ENVIADOS · {}", self.conta.enviados.len())));
             for p in &self.conta.enviados {
-                lista = lista.push(row![ponto(false), rotulo(p.nome.clone(), 14.0, TEXTO()).width(Length::Fill), acao_pequena(J_FECHAR, MUTED(), "Cancelar o pedido", Mensagem::CancelarPedido(p.id.clone()))].spacing(10).align_y(Alignment::Center).height(44));
+                lista = lista.push(row![ponto(false), rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)).width(Length::Fill), acao_pequena(J_FECHAR, MUTED(), "Cancelar o pedido", Mensagem::CancelarPedido(p.id.clone()))].spacing(10).align_y(Alignment::Center).height(44));
             }
         }
         lista = lista.push(sobre(format!("AMIGOS · {}", self.conta.amigos.len())));

@@ -124,6 +124,8 @@ enum Pedido {
     NomeGoogle(String),
     Sair,
     Adicionar(String),
+    /// Pela conta, como o Adicionar do perfil de quem está na sala
+    AdicionarConta(String),
     Aceitar(String),
     Cancelar(String),
     Remover(String),
@@ -182,6 +184,11 @@ impl Conta {
 
     pub fn adicionar(&self, identificador: &str) {
         self.pedir(Pedido::Adicionar(identificador.trim().to_owned()));
+    }
+
+    /// Pedir amizade pela id da conta (32 letras hexadecimais), a que a pessoa anunciou na sala
+    pub fn adicionar_conta(&self, id: &str) {
+        self.pedir(Pedido::AdicionarConta(id.to_owned()));
     }
 
     pub fn aceitar(&self, id: &str) {
@@ -439,6 +446,15 @@ impl Servico {
                 }
                 Err(e) => self.erro(&e),
             },
+            Pedido::AdicionarConta(id) if id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) => match self.api.post("/v1/friends/requests", Some(&json!({ "userId": id }))) {
+                Ok(v) => {
+                    let aceito = v["status"] == "accepted";
+                    (self.avisar)(EventoConta::Aviso(if aceito { "Vocês agora são amigos.".to_owned() } else { "Pedido enviado.".to_owned() }));
+                    self.atualizar();
+                }
+                Err(e) => self.erro(&e),
+            },
+            Pedido::AdicionarConta(_) => {}
             Pedido::Aceitar(id) if id_valido(&id) => self.alterar(self.api.post(&format!("/v1/friends/requests/{id}/accept"), None)),
             Pedido::Cancelar(id) if id_valido(&id) => self.alterar(self.api.delete(&format!("/v1/friends/requests/{id}"))),
             Pedido::Remover(id) if id_valido(&id) => self.alterar(self.api.delete(&format!("/v1/friends/{id}"))),

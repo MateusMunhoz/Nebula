@@ -477,3 +477,25 @@ fn silenciar_para_a_sala_pelo_cartao_da_pessoa() {
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     assert!(tela.click("Silenciar para a sala").is_err());
 }
+
+#[test]
+fn adicionar_como_amigo_a_partir_da_sala() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.membros[1].conta = Some(nebula_core::protocolo::ContaNaSala { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into() });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::AbrirVolume("2".into())]);
+    // Sem conta, só o nome da conta dele aparece
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.find("conta Mateus Conta").is_ok());
+    assert!(tela.click("Adicionar como amigo").is_err());
+    drop(tela);
+    // Com conta, o botão aparece
+    app.conta = EstadoDaConta { usuario: Some(Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), frase: String::new() }), ..EstadoDaConta::default() };
+    let m = clicar(&app, "Adicionar como amigo");
+    assert!(matches!(m[..], [Mensagem::AdicionarDaSala]), "{m:?}");
+    // Já amigos: aparece Amigos, sem o botão
+    app.conta.amigos.push(Amigo { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into(), identificador: "mateus#0420".into(), online: true, sala: String::new(), chave: None });
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.find("Amigos").is_ok());
+    assert!(tela.click("Adicionar como amigo").is_err());
+}

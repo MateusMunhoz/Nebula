@@ -31,6 +31,37 @@ pub struct Membro {
     pub canal_voz: String,
     /// O SHA-256 da foto de perfil, ou vazio. A foto vai direto de quem tem para quem pede (`side: 'foto'`)
     pub avatar: String,
+    /// A conta que a pessoa diz ter (id e nome no servidor). Declarada pelo app dela: confira pela sua lista de amigos
+    pub conta: Option<ContaNaSala>,
+    /// O id da fonte do nome (só letras, como `cleanNameFont`). Cada app confere se conhece
+    pub fonte_do_nome: String,
+}
+
+fn ler_fonte(v: &Value) -> String {
+    v.as_str().filter(|f| (1..=32).contains(&f.len()) && f.bytes().all(|b| b.is_ascii_alphabetic())).unwrap_or("").to_owned()
+}
+
+/// Troquei a fonte do nome
+pub fn fonte_do_nome(id: &str) -> Value {
+    json!({ "type": "name-font", "font": id })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContaNaSala {
+    pub id: String,
+    pub nome: String,
+}
+
+/// Como `cleanRazze`: id de 32 letras hexadecimais e nome de até 60
+pub fn ler_conta(v: &Value) -> Option<ContaNaSala> {
+    let id = v["id"].as_str().filter(|i| i.len() == 32 && i.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))?;
+    let nome = limpar(v["nome"].as_str()?, 60, false);
+    (!nome.is_empty()).then(|| ContaNaSala { id: id.to_owned(), nome })
+}
+
+/// Entrei ou saí da conta com a sala aberta
+pub fn conta(conta: Option<&ContaNaSala>) -> Value {
+    json!({ "type": "razze", "conta": conta.map(|c| json!({ "id": c.id, "nome": c.nome })) })
 }
 
 /// O hash de uma foto: 64 letras hexadecimais, como `cleanHash`
@@ -279,6 +310,8 @@ fn ler_membro(v: &Value) -> Option<Membro> {
         canal_voz: if sessao.is_empty() { String::new() } else { ler_canal(&v["voiceChannel"]) },
         sessao_voz: sessao,
         avatar: ler_hash(&v["avatar"]),
+        conta: ler_conta(&v["razze"]),
+        fonte_do_nome: ler_fonte(&v["nameFont"]),
     })
 }
 
@@ -497,7 +530,7 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
         "error" => Some(Err(limpar(v["message"].as_str().unwrap_or("A sala recusou a entrada."), 200, false))),
         "welcome" => {
             let eu = ler_id(&v["id"])?;
-            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new() }];
+            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new(), conta: None, fonte_do_nome: String::new() }];
             let outros = v["members"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             membros.extend(outros.iter().filter_map(ler_membro).filter(|m| m.id != eu).take(MAX_MEMBROS - 1));
             let conversa = v["chat"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -556,6 +589,14 @@ impl Sala {
                 let antes = self.membros.len();
                 self.membros.retain(|m| m.id != id);
                 self.membros.len() != antes
+            }
+            "name-font-state" => {
+                let fonte = ler_fonte(&v["font"]);
+                self.membro(v).map(|m| m.fonte_do_nome = fonte).is_some()
+            }
+            "razze-state" => {
+                let conta = ler_conta(&v["conta"]);
+                self.membro(v).map(|m| m.conta = conta).is_some()
             }
             "mute-room-state" => {
                 self.silencio = ler_silencio(&v["lista"]);
@@ -808,5 +849,20 @@ mod testes {
         assert_eq!(v["type"], "hello");
         assert_eq!(v["room"], "ABC");
         assert!(v.get("version").is_none());
+    }
+}
+
+#[cfg(test)]
+mod testes_da_conta {
+    use super::*;
+
+    #[test]
+    fn a_conta_entra_e_sai() {
+        let v = json!({ "type": "welcome", "id": "2", "hostId": "1", "members": [{ "id": "1", "name": "Ana" }], "chat": [] });
+        let mut s = ler_entrada(&v, "Eu").unwrap().unwrap();
+        assert!(s.aplicar(&json!({ "type": "razze-state", "id": "1", "conta": { "id": "0123456789abcdef0123456789abcdef", "nome": "Ana C" } })));
+        assert!(s.membros[1].conta.is_some());
+        assert!(s.aplicar(&json!({ "type": "razze-state", "id": "1", "conta": null })));
+        assert!(s.membros[1].conta.is_none());
     }
 }

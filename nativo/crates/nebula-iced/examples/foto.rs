@@ -26,7 +26,10 @@ fn main() {
         ("cores", vec![Mensagem::AbrirConfiguracoes(Aba::Cores)]),
         ("tema-neon", vec![Mensagem::EscolherTemaDeCores("neon".into()), Mensagem::FecharConfiguracoes]),
         ("tema-claro", vec![Mensagem::EscolherTemaDeCores("claro".into())]),
-        ("conta", vec![Mensagem::EscolherTemaDeCores("grafiteaco".into()), Mensagem::AlternarConta]),
+        ("perfil", vec![Mensagem::EscolherTemaDeCores("grafiteaco".into()), Mensagem::EscolherFonteDoNome("Chakra Petch · painel de controle".into()), Mensagem::AbrirConfiguracoes(Aba::Conta)]),
+        ("pessoa", vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Mudou(sala_com_perfis())), Mensagem::AbrirVolume("2".into())]),
+        ("silenciado", vec![Mensagem::AbrirVolume("3".into())]),
+        ("conta", vec![Mensagem::FecharVolume, Mensagem::AlternarConta]),
     ];
     let mut telas = telas.into_iter();
     let mut foto = None;
@@ -51,4 +54,15 @@ fn main() {
         }
     });
     rodar(Opcoes { sem_som: true, roteiro: Some(roteiro) }).unwrap();
+}
+
+/// A sala cheia com fontes, contas e alguém silenciado para a sala
+fn sala_com_perfis() -> nebula_core::Sala {
+    let mut s = sala_cheia();
+    s.recursos.push("mute-room".into());
+    s.membros[1].fonte_do_nome = "loveLetter".into();
+    s.membros[1].conta = Some(nebula_core::protocolo::ContaNaSala { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Munhoz".into() });
+    s.membros[2].fonte_do_nome = "segoeScript".into();
+    s.silencio = vec![nebula_core::protocolo::Silencio { ids: vec!["3".into()], por: "Mateus".into(), surdo: false }];
+    s
 }

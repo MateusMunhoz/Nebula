@@ -155,7 +155,10 @@ fn mensagem(eventos: &Receiver<EventoConta>) -> (String, MensagemDireta) {
 fn amigos(api: &Servidor) -> (Conta, Receiver<EventoConta>, Conta, Receiver<EventoConta>, String, String, PathBuf) {
     let (ana, ana_eventos, _) = entrar(api, "ana", "ana-dm");
     let (beto, beto_eventos, pasta_beto) = entrar(api, "beto", "beto-dm");
-    ana.adicionar(api.dados["beto"]["identificador"].as_str().unwrap());
+    // Pela id da conta, como o Adicionar como amigo de quem está na sala
+    beto.atualizar();
+    let conta_do_beto = esperar(&beto_eventos, |e| e.usuario.is_some()).usuario.unwrap().id;
+    ana.adicionar_conta(&conta_do_beto);
     esperar(&ana_eventos, |e| e.enviados.len() == 1);
     beto.atualizar();
     let pedido = esperar(&beto_eventos, |e| e.recebidos.len() == 1).recebidos[0].id.clone();

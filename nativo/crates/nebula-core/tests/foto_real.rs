@@ -81,6 +81,18 @@ fn a_foto_e_o_silencio_passam_pela_sala() {
     // O Beto liga o microfone: isso o libera
     beto.enviar(Comando::Sala(nebula_core::protocolo::silenciar(&id_do_beto, false, false)));
     esperar(&do_beto, "a liberação", |e| if let Evento::Mudou(s) = e { s.silencio_de(&s.eu).is_none().then_some(()) } else { None });
+
+    // A conta: o Beto diz qual tem, e a Ana vê no perfil dele
+    let conta = nebula_core::protocolo::ContaNaSala { id: "0123456789abcdef0123456789abcdef".into(), nome: "Beto Conta".into() };
+    beto.enviar(Comando::Sala(nebula_core::protocolo::conta(Some(&conta))));
+    esperar(&da_ana, "a conta do Beto", |e| if let Evento::Mudou(s) = e { s.membros.iter().any(|m| m.id == id_do_beto && m.conta.as_ref() == Some(&conta)).then_some(()) } else { None });
+    beto.enviar(Comando::Sala(nebula_core::protocolo::conta(None)));
+    esperar(&da_ana, "o Beto sem conta", |e| if let Evento::Mudou(s) = e { s.membros.iter().any(|m| m.id == id_do_beto && m.conta.is_none()).then_some(()) } else { None });
+    // A fonte do nome: só o id passa, e o que não é letra o servidor recusa
+    beto.enviar(Comando::Sala(nebula_core::protocolo::fonte_do_nome("chakra")));
+    esperar(&da_ana, "a fonte do Beto", |e| if let Evento::Mudou(s) = e { s.membros.iter().any(|m| m.id == id_do_beto && m.fonte_do_nome == "chakra").then_some(()) } else { None });
+    beto.enviar(Comando::Sala(nebula_core::protocolo::fonte_do_nome("x; url(y)")));
+    esperar(&da_ana, "a fonte recusada", |e| if let Evento::Mudou(s) = e { s.membros.iter().any(|m| m.id == id_do_beto && m.fonte_do_nome.is_empty()).then_some(()) } else { None });
     ana.enviar(Comando::Sair);
     beto.enviar(Comando::Sair);
 }

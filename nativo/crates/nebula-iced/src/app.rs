@@ -286,6 +286,9 @@ pub enum Mensagem {
     EscolherFoto,
     /// Silenciar (ou ensurdecer, com true) a pessoa do cartão para a sala toda
     SilenciarParaSala(bool),
+    /// Pedir amizade à conta da pessoa do cartão
+    AdicionarDaSala,
+    EscolherFonteDoNome(String),
     LiberarParaSala,
     FotoEscolhida(Option<std::path::PathBuf>),
     FotoPronta(Result<crate::fotos::MinhaFoto, String>),
@@ -693,6 +696,8 @@ pub struct App {
     pub mudo_ignorado: bool,
     /// A sessão de voz em que o silêncio da sala já desligou o meu microfone, e o que ele desligou
     silencio_aplicado: Option<bool>,
+    /// A conta que já anunciei nesta conexão com a sala
+    conta_anunciada: Option<Option<protocolo::ContaNaSala>>,
     silencio_desligou: (bool, bool),
     /// Quanto da coluna a voz ocupa com o chat aberto junto, de 0,15 a 0,85, como `.pane-split`
     pub fracao_da_voz: f32,
@@ -1095,6 +1100,7 @@ impl App {
             falando_no_mudo: false,
             mudo_ignorado: false,
             silencio_aplicado: None,
+            conta_anunciada: None,
             silencio_desligou: (false, false),
             fracao_da_voz: 0.62,
             arrastando_divisoria: false,
@@ -1178,6 +1184,38 @@ impl App {
     }
 
     /// A janela do Windows já existe: antes disso não dá para fotografar nem abrir o vídeo
+    /// A fonte do nome de alguém da sala, ou a padrão
+    pub fn fonte_de(&self, id: &str, padrao: iced::Font) -> iced::Font {
+        let Some(sala) = &self.sala else { return padrao };
+        let escolhida = if id == sala.eu { self.prefs.fonte_do_nome.as_str() } else { sala.membros.iter().find(|m| m.id == id).map_or("", |m| m.fonte_do_nome.as_str()) };
+        crate::fonte_do_nome::fonte(escolhida).unwrap_or(padrao)
+    }
+
+    /// A conta que a pessoa anunciou na sala
+    pub fn conta_de(&self, id: &str) -> Option<&protocolo::ContaNaSala> {
+        self.sala.as_ref()?.membros.iter().find(|m| m.id == id)?.conta.as_ref()
+    }
+
+    /// A conta anunciada é de um amigo meu? Confere pela minha lista, porque quem anuncia é o app da pessoa
+    pub fn e_amigo(&self, conta: &protocolo::ContaNaSala) -> bool {
+        self.conta.amigos.iter().any(|a| a.id == conta.id)
+    }
+
+    /// Como `anunciarContaNaSala`: a id e o nome da conta vão para a sala, para o perfil e o Adicionar dos outros
+    fn anunciar_conta(&mut self) {
+        let conta = self.conta.usuario.as_ref().and_then(|u| ler_conta_minha(&u.id, &u.nome));
+        if self.conta_anunciada.as_ref() == Some(&conta) {
+            return;
+        }
+        // Na primeira vez, sem conta, não há o que dizer
+        if self.conta_anunciada.is_none() && conta.is_none() {
+            self.conta_anunciada = Some(None);
+            return;
+        }
+        self.partes.enviar(Comando::Sala(protocolo::conta(conta.as_ref())));
+        self.conta_anunciada = Some(conta);
+    }
+
     pub fn eu_na_sala(&self) -> String {
         self.sala.as_ref().map(|s| s.eu.clone()).unwrap_or_default()
     }
@@ -1462,6 +1500,7 @@ impl App {
         self.sala = Some(sala);
         self.pedir_fotos();
         self.conferir_meu_silencio(silencio_antes);
+        self.anunciar_conta();
         self.aplicar_volumes();
         self.anunciar_sala();
         // Parou de transmitir ou saiu da sala: larga o vídeo
@@ -1900,6 +1939,9 @@ impl App {
                     self.chamada = None;
                 }
                 self.conta = novo;
+                if self.sala.is_some() {
+                    self.anunciar_conta();
+                }
             }
             EventoConta::Conversas(lista) => self.conversas = lista.into_iter().collect(),
             EventoConta::Mensagem { amigo, mensagem } => self.receber_mensagem(amigo, mensagem),
@@ -2328,8 +2370,12 @@ impl App {
             Mensagem::Sala(evento) => match evento {
                 Evento::Entrou(sala) => {
                     self.tocar(EventoDeSom::Entrei);
+                    self.conta_anunciada = None;
                     if let Some(f) = &self.fotos.minha {
                         self.partes.enviar(Comando::Foto(f.hash.clone()));
+                    }
+                    if !self.prefs.fonte_do_nome.is_empty() {
+                        self.partes.enviar(Comando::Sala(protocolo::fonte_do_nome(&self.prefs.fonte_do_nome)));
                     }
                     self.aviso = None;
                     self.no_formulario = false;
@@ -2366,6 +2412,10 @@ impl App {
                 }
                 Evento::Caiu => return self.avisar("A conexão com a sala caiu. Tentando voltar…"),
                 Evento::Voltou(sala) => {
+                    self.conta_anunciada = None;
+                    if !self.prefs.fonte_do_nome.is_empty() {
+                        self.partes.enviar(Comando::Sala(protocolo::fonte_do_nome(&self.prefs.fonte_do_nome)));
+                    }
                     self.mostrar_sala(sala);
                     return self.avisar("Você voltou para a sala.");
                 }
@@ -2919,6 +2969,19 @@ impl App {
                     self.partes.enviar(Comando::Sala(protocolo::silenciar(&p.id, true, surdo)));
                 }
             }
+            Mensagem::EscolherFonteDoNome(nome) => {
+                let id = crate::fonte_do_nome::FONTES.iter().find(|f| f.nome == nome).map_or("", |f| f.id);
+                self.prefs.fonte_do_nome = id.to_owned();
+                self.salvar_voz();
+                if self.sala.is_some() {
+                    self.partes.enviar(Comando::Sala(protocolo::fonte_do_nome(id)));
+                }
+            }
+            Mensagem::AdicionarDaSala => {
+                if let Some(id) = self.pessoa_do_volume().and_then(|p| self.conta_de(&p.id)).map(|c| c.id.clone()) {
+                    self.com_a_conta(|c| c.adicionar_conta(&id));
+                }
+            }
             Mensagem::LiberarParaSala => {
                 if let Some(p) = self.pessoa_do_volume().cloned() {
                     self.partes.enviar(Comando::Sala(protocolo::silenciar(&p.id, false, false)));
@@ -3377,6 +3440,9 @@ pub fn rodar(opcoes: Opcoes) -> iced::Result {
         .subscription(App::subscription)
         .theme(|_: &App| Theme::Dark)
         .font(include_bytes!("../recursos/Sora.ttf").as_slice())
+        .font(crate::fonte_do_nome::INCLUIDAS[0])
+        .font(crate::fonte_do_nome::INCLUIDAS[1])
+        .font(crate::fonte_do_nome::INCLUIDAS[2])
         .default_font(CORPO)
         .antialiasing(true)
         .window(window::Settings { size: Size::new(1186.0, 718.0), min_size: Some(Size::new(820.0, 560.0)), decorations: false, icon: window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(), ..window::Settings::default() })
@@ -3420,4 +3486,8 @@ mod testes {
     fn convite_tem_o_link_do_app() {
         assert!(link_do_convite("ws://x", "ABC234", 1).starts_with("telap2p://sala?d="));
     }
+}
+
+fn ler_conta_minha(id: &str, nome: &str) -> Option<protocolo::ContaNaSala> {
+    protocolo::ler_conta(&json!({ "id": id, "nome": nome }))
 }
