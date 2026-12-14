@@ -78,9 +78,11 @@ function memberRow(id, name, sharing) {
   // Fone silenciado ("Silenciar vozes"): a pessoa não está ouvindo ninguém
   const deafOn = voiceOn && (id ? !!voice.members.get(id)?.deafened : voice.deafened);
   const parts = [];
-  if (sharing) parts.push(inPip ? 'Ao vivo · na janela flutuante' : paused ? 'Ao vivo, em pausa para você' : 'Ao vivo');
+  // "Ao vivo" não vai mais embaixo do nome: o selo AO VIVO na linha já diz (botaoAoVivo); fica só o que ele não diz
+  if (sharing && (inPip || paused)) parts.push(inPip ? 'Na janela flutuante' : 'Em pausa para você');
   // Na voz não vira texto: os ícones de microfone e fone desligados (logo abaixo) já dizem
-  status.textContent = parts.join(' · ') || (voiceOn ? '' : 'Na sala');
+  // Sem o "Na sala" de antes: a seção "Fora da voz" (navegacao.js) já diz onde a pessoa está
+  status.textContent = parts.join(' · ');
   status.hidden = !status.textContent;
   info.append(nameEl, status);
   // O jogo ou a música (conta.js): uma linha só; com os dois, a música, e o jogo vira um controle junto dos ícones de
@@ -152,23 +154,33 @@ function memberRow(id, name, sharing) {
 
   if (!id && sharing && state.myId) {
     const watching = state.in.has(state.myId);
-    const btn = document.createElement('button');
-    btn.className = watching ? 'watch-btn on' : 'watch-btn';
-    setIcon(btn, watching ? 'monitorStop' : 'monitorPlay', watching ? 'Tirar a sua tela da sala' : 'Ver a sua própria transmissão, como um quadro na sala');
+    const btn = botaoAoVivo(watching, watching ? 'Tirar a sua tela da sala' : 'Você está ao vivo. Clique para ver a sua própria tela na sala');
     btn.onclick = toggleSelfView;
     li.append(btn);
   }
 
   if (id && sharing) {
     const watching = state.in.has(id);
-    const btn = document.createElement('button');
-    btn.className = watching ? 'watch-btn on' : 'watch-btn';
-    setIcon(btn, watching ? 'monitorStop' : 'monitorPlay', watching ? `Parar de assistir ${name}` : `Assistir ${name}`);
+    const btn = botaoAoVivo(watching, watching ? `Parar de assistir ${name}` : `${name} está ao vivo. Clique para assistir`);
     btn.onclick = () => (watching ? stopWatching(id) : watch(id));
     if (!watching && !canWatch(id)) { btn.disabled = true; btn.title = closedShareText(id); btn.setAttribute('aria-label', closedShareText(id)); }
     li.append(btn);
   }
   return li;
+}
+
+// O selo de quem transmite, na linha da pessoa: AO VIVO chamativo (clicar assiste); assistindo, ASSISTINDO (clicar
+// para). No modo gamer, só o ícone de antes, pequeno (CSS: .watch-btn .wb-texto some e o ícone aparece)
+function botaoAoVivo(watching, titulo) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = watching ? 'watch-btn on' : 'watch-btn';
+  setIcon(btn, watching ? 'monitorStop' : 'monitorPlay', titulo);
+  const t = document.createElement('span');
+  t.className = 'wb-texto';
+  t.textContent = watching ? 'Assistindo' : 'Ao vivo';
+  btn.append(t);
+  return btn;
 }
 
 function renderMembers() {

@@ -773,9 +773,6 @@ async function receberMiniatura(from, data) {
   m.url = URL.createObjectURL(blob);
   m.hash = data.hash;
   palcoMiniatura(from, m.url); // troca só a imagem do cartão no palco vazio, sem redesenhar (membros.js)
-  // e a do cartão em cima da lista da voz (navegacao.js: voiceLiveCards)
-  const img = $('voicePaneMembers').querySelector(`.voz-tela[data-person="${CSS.escape(from)}"] img.voz-tela-img`);
-  if (img) { img.src = m.url; img.hidden = false; img.parentElement.querySelector(':scope > .avatar')?.remove(); }
 }
 
 // Assistindo, como no Discord: a barra da chamada, o topo da sala e os botões da tela aparecem quando o mouse mexe

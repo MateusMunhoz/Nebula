@@ -110,6 +110,8 @@ function setAdvanced(open) {
   $('advToggle').setAttribute('aria-expanded', String(open));
   $('advPanel').hidden = !open;
   renderShareSummary();
+  // Abriu: rola só o necessário para a primeira opção aparecer (o resto da coluna continua no lugar, para cima)
+  if (open) requestAnimationFrame(() => $('advPanel').firstElementChild?.scrollIntoView({ block: 'nearest' }));
 }
 
 function closeShareDialog() {

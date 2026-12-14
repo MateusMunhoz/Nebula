@@ -33,6 +33,15 @@ run('Janela de transmitir responsiva', 120000, async () => {
     check(`${t}: Avançado e o botão Transmitir à vista`, dentro(m.avancado, m.corpo) && dentro(m.transmitir, m.dialog) && m.botao === 'Transmitir', `${JSON.stringify(m.avancado)} ${m.botao}`);
     if (m.img && m.colunas === 2) check(`${t}: em duas colunas, a miniatura da tela inteira aparece inteira`, dentro(m.img, m.corpo), JSON.stringify(m.img));
   }
+  // Avançado aberto: ele não fica mais preso no pé por cima das outras opções (cobria o Som do PC)
+  await A.eval(`setAdvanced(true)`);
+  await sleep(300);
+  check('Avançado aberto e rolado para cima: o Som do PC continua à vista e clicável', await A.eval(`(() => {
+    $('shareDialog').querySelector('.share-settings').scrollTop = 0;
+    const r = $('soundLabel').getBoundingClientRect();
+    return $('soundLabel').contains(document.elementFromPoint(r.left + 10, r.top + r.height / 2));
+  })()`));
+  await A.eval(`setAdvanced(false)`);
   check('A lista de fontes rola dentro da janela', await A.eval(`(() => { const b = $('shareDialog').querySelector('.share-sources'); return ['auto', 'scroll'].includes(getComputedStyle(b).overflowY) || getComputedStyle($('shareDialog').querySelector('.share-body')).overflowY === 'auto'; })()`));
   await A.shot('transmitir-janela.png');
   await A.send('Emulation.clearDeviceMetricsOverride');

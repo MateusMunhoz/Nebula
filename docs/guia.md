@@ -62,11 +62,13 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   duas: a voz sempre em cima e o chat embaixo, com a divisória para arrastar no meio (muita mensagem não esconde os
   canais). Com as duas abertas, clicar numa fecha essa e fica a outra. Toda sala começa na **Lista** (o **Mapa** é o
   ícone ao lado).
-  - **Pessoas:** a sala inteira. Em cima, **Transmitindo · N**: um cartão para cada tela ao vivo (a sua também, como
-    **Você ao vivo**), com a miniatura e o botão de assistir (só o ícone; o nome da ação aparece com o mouse em cima).
-    Depois os canais de voz e quem está em cada um, com **Pôr música** e as subsalas, e em **Fora da voz** todo mundo
-    que está na sala sem entrar na voz. Quem transmite tem **● Ao vivo** embaixo do nome e o botão de assistir (o
-    ícone da tela; na sua linha, ver a sua tela). **Lista** e **Mapa** são os dois ícones à direita das abas.
+  - **Pessoas:** a sala inteira. Fora da voz, o cartão **Você ainda não está na voz** explica numa frase (entre para
+    falar e ouvir; as telas e o chat você já vê) e tem **Entrar na voz**. Depois vêm os canais e quem está em cada um
+    (sem subsalas, o canal se chama **Na voz**; com subsalas, **Voz geral** e as outras), com **Pôr música**, e
+    **Fora da voz · N**, com o que isso quer dizer ("veem as telas e o chat, mas não falam nem ouvem a voz"). Quem
+    transmite tem o selo **AO VIVO** na linha: clicar assiste, e ele vira **ASSISTINDO** (clicar para). Na sua linha,
+    o AO VIVO mostra a sua própria tela. No modo gamer, o selo volta a ser o ícone pequeno. As miniaturas das telas
+    ficam no palco (não se repetem mais no painel). **Lista** e **Mapa** são os dois ícones à direita das abas.
   - **Com o chat junto,** as pessoas ficam com mais espaço (62% da coluna, o chat com o resto; a divisória muda) e o
     céu de enfeite da Lista sai, para sobrar lugar.
   - **Ao vivo · Ver minha tela:** a pílula no pé do painel, enquanto você transmite. Clicar põe a sua própria tela no

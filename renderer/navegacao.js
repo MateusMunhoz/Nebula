@@ -703,19 +703,16 @@ function renderVoicePane() {
   const sharing = (id) => !!state.members.get(id)?.sharing;
   const map = voiceMapOn();
   $('voicePane').classList.toggle('voice-map', map);
-  // Quem transmite vem em cima, em cartões com a miniatura da tela (assistir.js: pedirMiniaturas); na lista embaixo,
-  // a linha dessas pessoas fica enxuta, sem o Assistir e o "Transmitindo" (o cartão já diz)
-  const live = map ? [] : [...state.members.keys()].filter(sharing);
-  // O seu cartão também, transmitindo: quem transmite vê que está ao vivo e abre a própria tela dali
-  const cartoes = !map && state.sharing && state.myId ? [state.myId, ...live] : live;
-  if (live.length) pedirMiniaturas(live);
-  if (cartoes.length) list.append(voiceLiveCards(cartoes));
+  // Quem transmite não tem mais cartões com miniatura aqui (o palco já mostra as telas, e assistindo elas se repetiam):
+  // na linha da pessoa, o AO VIVO chamativo assiste (membros.js: memberRow)
+  // Fora da voz (redesenho, Proposta A): um cartão no topo diz o que é estar na voz e tem o botão de entrar
+  if (!active && voice.supported && !voice.pending) list.append(vozConvite());
   if (map) { /* no mapa, os canais e as pessoas estão no céu */ }
   else if (channels) renderVoiceChannels(list);
   else {
     if (active) list.append(memberRow(null, getName(), state.sharing));
     for (const id of ids) list.append(memberRow(id, nameOf(id), sharing(id)));
-    if (!active && !ids.length) list.append(emptyVoiceSlot(() => $('voiceJoin').click(), 'Entrar na voz')); // subsalas.js
+    if (!active && !ids.length && !voice.supported) list.append(emptyVoiceSlot(() => $('voiceJoin').click(), 'Entrar na voz')); // subsalas.js; com voz, o cartão de cima convida
   }
   renderVoiceSky(); // o céu (pequeno, em cima da lista) ou o mapa (no lugar da lista): renderer/ceu-voz.js
   // Todo mundo que está na sala e fora da voz (o "Ver todos na sala" saiu: a aba Pessoas mostra a sala inteira)
@@ -723,62 +720,32 @@ function renderVoicePane() {
   if (!active) outside.unshift(null);
   if (outside.length) {
     const head = document.createElement('li');
-    head.className = 'members-sub';
-    head.textContent = 'Fora da voz';
+    head.className = 'members-sub fora-da-voz';
+    const tit = document.createElement('span');
+    tit.textContent = `Fora da voz · ${outside.length}`;
+    const dica = document.createElement('small');
+    dica.textContent = 'Veem as telas e o chat, mas não falam nem ouvem a voz';
+    head.append(tit, dica);
     list.append(head);
     for (const id of outside) list.append(id ? memberRow(id, nameOf(id), sharing(id)) : memberRow(null, getName(), !!state.sharing));
   }
-  // A linha de quem está ao vivo continua com o botão Assistir (com o nome) e o "Ao vivo": o cartão de cima é a
-  // miniatura, a linha é onde a pessoa está na voz
 }
-// Os cartões de quem transmite: a miniatura (ou a foto da pessoa na cor dela, enquanto não chega), o selo (Ao vivo,
-// Assistindo, Em pausa), o nome e o jogo. Clicar assiste; assistindo, para; em pausa (outra em destaque), volta para ela
-function voiceLiveCards(ids) {
+// O cartão de quem está fora da voz (Proposta A do redesenho): o que é a voz, numa frase, e o botão de entrar (o mesmo
+// Entrar na voz da barra da chamada)
+function vozConvite() {
   const li = document.createElement('li');
-  li.className = 'voz-telas-li';
-  const head = document.createElement('span');
-  head.className = 'voz-telas-tit';
-  head.textContent = `Transmitindo · ${ids.length}`;
-  const grade = document.createElement('div');
-  grade.className = 'voz-telas';
-  for (const id of ids) {
-    const eu = id === state.myId;
-    const name = eu ? 'Você' : nameOf(id);
-    const watching = state.in.has(id);
-    const paused = watching && state.focus && state.focus !== id;
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'voz-tela' + (watching ? ' assistindo' : '');
-    b.dataset.person = id;
-    b.style.setProperty('--person', personColor(id));
-    const m = eu ? { url: $('liveThumb').hidden ? '' : $('liveThumb').src } : minis.get(id);
-    if (m?.url) { const img = document.createElement('img'); img.className = 'voz-tela-img'; img.src = m.url; img.alt = ''; b.append(img); }
-    else { const img = document.createElement('img'); img.className = 'voz-tela-img'; img.alt = ''; img.hidden = true; b.append(img, avatar(name, id)); }
-    const selo = document.createElement('span');
-    selo.className = 'voz-tela-selo' + (paused ? ' pausa' : watching ? ' vendo' : '');
-    selo.textContent = eu ? 'Você ao vivo' : paused ? 'Em pausa' : watching ? 'Assistindo' : 'Ao vivo';
-    const rot = document.createElement('span');
-    rot.className = 'voz-tela-rot';
-    const nome = document.createElement('strong');
-    nome.textContent = name;
-    rot.append(nome);
-    const jogo = atvDe(id)?.jogo;
-    if (jogo) { const j = document.createElement('span'); j.textContent = jogo; rot.append(j); }
-    // A ação à vista, só o ícone (o nome vai na dica); antes, só aparecia com o mouse
-    const play = document.createElement('span');
-    play.className = 'voz-tela-play' + (watching && !paused ? ' parar' : '');
-    play.innerHTML = watching && !paused ? ICON.monitorStop : ICON.play;
-    b.append(selo, rot, play);
-    const fechada = !eu && !watching && !canWatch(id);
-    const acao = eu ? (watching ? 'Tirar a sua tela da sala' : 'Ver a sua própria transmissão')
-      : fechada ? closedShareText(id) : paused ? `Voltar para a tela de ${name}` : watching ? `Parar de assistir ${name}` : `Assistir ${name}`;
-    b.title = acao;
-    b.setAttribute('aria-label', acao + (jogo ? `, jogando ${jogo}` : ''));
-    b.disabled = fechada;
-    b.onclick = () => (eu ? toggleSelfView() : paused ? setFocus(id) : watching ? stopWatching(id) : watch(id));
-    grade.append(b);
-  }
-  li.append(head, grade);
+  li.className = 'voz-convite';
+  const tit = document.createElement('strong');
+  tit.textContent = 'Você ainda não está na voz';
+  const txt = document.createElement('span');
+  txt.textContent = 'Entre para falar e ouvir. As telas e o chat você já vê.';
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn primary voz-convite-btn';
+  b.id = 'vozConviteEntrar';
+  b.textContent = 'Entrar na voz';
+  b.onclick = () => $('voiceJoin').click();
+  li.append(tit, txt, b);
   return li;
 }
 // ---------- Divisória entre o chat e a voz ----------
