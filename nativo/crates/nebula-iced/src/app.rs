@@ -764,6 +764,10 @@ pub struct App {
     aviso_pendente: Option<String>,
     /// Ouvir a Líder fora da voz, sem microfone
     pub ouvindo_lider: bool,
+    /// O céu como estava na última mudança da sala, para ver quem chegou, saiu, mudou de canal ou começou a transmitir
+    pub ceu_antes: Option<(crate::tema::CeuDeAntes, HashSet<String>)>,
+    /// O que está acontecendo no céu: o evento, quando começou e o relógio do céu naquela hora
+    pub ceu_eventos: Vec<(crate::tema::EventoDoCeu, Instant, f32)>,
     /// Arrastando alguém da voz: quem e de qual canal. E o canal debaixo do mouse
     pub arrasto_voz: Option<(String, String)>,
     pub sobre_canal: Option<String>,
@@ -1132,6 +1136,8 @@ impl App {
             aviso_pendente: None,
             ouvindo_lider: false,
             arrasto_voz: None,
+            ceu_antes: None,
+            ceu_eventos: Vec::new(),
             sobre_canal: None,
             pedir_ao_entrar: false,
             arquivos,
@@ -2707,6 +2713,7 @@ impl App {
                     self.no_formulario = false;
                     self.tela = Tela::Sala;
                     self.mostrar_sala(sala);
+                    self.notar_eventos_do_ceu();
                     // A sala nasce aceitando os amigos: quem desligou nas opções manda desligar logo em seguida
                     if (!self.amigos_ao_criar || self.sala_escondida) && self.amigos_membros == Some(true) {
                         self.partes.enviar(Comando::Sala(protocolo::amigos_membros(false)));
@@ -2721,6 +2728,7 @@ impl App {
                 }
                 Evento::Mudou(sala) => {
                     self.mostrar_sala(sala);
+                    self.notar_eventos_do_ceu();
                     if let Some(canal) = self.ouvir_ao_chegar.clone().filter(|c| self.musicas.iter().any(|m| m.canal == *c)) {
                         self.ouvir_ao_chegar = None;
                         return Task::done(Mensagem::Ouvir(canal));
@@ -2755,6 +2763,7 @@ impl App {
                         self.partes.enviar(Comando::Sala(protocolo::fonte_do_nome(&self.prefs.fonte_do_nome)));
                     }
                     self.mostrar_sala(sala);
+                    self.notar_eventos_do_ceu();
                     return self.avisar("Você voltou para a sala.");
                 }
                 Evento::Sinal { .. } => {}
@@ -2774,6 +2783,8 @@ impl App {
                     self.ouvindo = false;
                     self.acompanhar_a_musica();
                     self.sala = None;
+                    self.ceu_antes = None;
+                    self.ceu_eventos.clear();
                     self.ouvindo_lider = false;
                     self.pedir_ao_entrar = false;
                     self.midia.lider("", Vec::new());
@@ -3900,6 +3911,8 @@ impl App {
     /// Algo está mexendo agora: o aviso entrando ou alguém falando na voz
     pub fn animando(&self) -> bool {
         self.pode_animar() && (self.aviso.is_some() && self.aviso_desde.elapsed() < ENTRADA_DO_AVISO || self.pessoas.iter().any(|p| p.na_voz && p.falando)
+            // Um evento do céu andando (no mapa)
+            || self.ver_mapa && self.ceu_eventos.iter().any(|(e, i, _)| i.elapsed().as_secs_f32() < e.duracao())
             // No mapa, as ondas de quem transmite e as notinhas da música
             || self.ver_mapa && self.sala.is_some() && (self.pessoas.iter().any(|p| p.na_voz && p.transmitindo) || !self.musicas.is_empty()))
     }
@@ -3916,6 +3929,67 @@ impl App {
     /// O relógio do céu da voz: não volta a zero quando o app perde o foco (os planetas só param onde estão)
     pub fn tempo_do_ceu(&self) -> f32 {
         if self.reduzir_movimento { 0.0 } else { self.agora.saturating_duration_since(*INICIO_DAS_ANIMACOES).as_secs_f32() }
+    }
+
+    /// Compara o céu de agora com o de antes e guarda o que aconteceu, como `skyNoteEvents`
+    fn notar_eventos_do_ceu(&mut self) {
+        use crate::tema::EventoDoCeu as E;
+        let canais: Vec<(String, Vec<String>)> = self
+            .canais()
+            .into_iter()
+            .map(|(canal, _, _)| {
+                let ids = self.pessoas.iter().filter(|p| p.na_voz && p.canal == canal).map(|p| p.id.clone()).collect();
+                (canal, ids)
+            })
+            .collect();
+        let agora: crate::tema::CeuDeAntes = std::sync::Arc::new(canais);
+        let ao_vivo: HashSet<String> = self.pessoas.iter().filter(|p| p.na_voz && p.transmitindo).map(|p| p.id.clone()).collect();
+        let antes = self.ceu_antes.replace((agora.clone(), ao_vivo.clone()));
+        let instante = Instant::now();
+        self.ceu_eventos.retain(|(e, i, _)| i.elapsed().as_secs_f32() < e.duracao());
+        let Some((antes, ao_vivo_antes)) = antes else { return };
+        if self.reduzir_movimento {
+            return;
+        }
+        let t = self.tempo_do_ceu();
+        let canal_de = |ceu: &crate::tema::CeuDeAntes, id: &str| ceu.iter().find(|(_, ids)| ids.iter().any(|i| i == id)).map(|(c, _)| c.clone());
+        let mut novos = Vec::new();
+        for (canal, ids) in agora.iter() {
+            for id in ids {
+                match canal_de(&antes, id) {
+                    None => novos.push(E::Entrou(id.clone())),
+                    Some(de) if de != *canal => novos.push(E::Mudou { antes: antes.clone(), id: id.clone() }),
+                    _ => {}
+                }
+                if ao_vivo.contains(id) && !ao_vivo_antes.contains(id) {
+                    novos.push(E::Transmitiu(id.clone()));
+                }
+            }
+        }
+        for (_, ids) in antes.iter() {
+            for id in ids.iter().filter(|id| canal_de(&agora, id).is_none()) {
+                novos.push(E::Saiu { antes: antes.clone(), id: id.clone() });
+            }
+        }
+        for (canal, _) in agora.iter().filter(|(c, _)| !antes.iter().any(|(a, _)| a == c)) {
+            novos.push(E::Nasceu(canal.clone()));
+        }
+        for (canal, _) in antes.iter().filter(|(c, _)| !agora.iter().any(|(a, _)| a == c)) {
+            novos.push(E::Sumiu { antes: antes.clone(), canal: canal.clone() });
+        }
+        self.ceu_eventos.extend(novos.into_iter().map(|e| (e, instante, t)));
+    }
+
+    /// Os eventos do céu ainda andando, com quanto já andaram
+    pub fn eventos_do_ceu(&self) -> Vec<(crate::tema::EventoDoCeu, f32, f32)> {
+        let agora = self.agora;
+        self.ceu_eventos
+            .iter()
+            .filter_map(|(e, i, t)| {
+                let p = agora.saturating_duration_since(*i).as_secs_f32() / e.duracao();
+                (p < 1.0).then(|| (e.clone(), p, *t))
+            })
+            .collect()
     }
 
     /// O céu da voz girando: alguém na voz, com a sala aberta

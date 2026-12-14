@@ -736,3 +736,37 @@ fn o_volume_fica_pela_conta_da_pessoa() {
     aplicar(&mut app, vec![Mensagem::VolumeDe("3".into(), 50.0)]);
     assert_eq!(app.prefs.volumes.get("Andrick"), Some(&0.5));
 }
+
+#[test]
+fn o_ceu_nota_quem_chega_sai_muda_e_transmite() {
+    use nebula_iced::tema::EventoDoCeu as E;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let sala = sala_cheia();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::VerMapa(true)]);
+    assert!(app.ceu_eventos.is_empty(), "na primeira vez nada acontece");
+    // Mateus (Voz geral) muda para a Subsala_1; Andrick sai da voz; Naitsi entra e transmite; nasce a Subsala_2
+    let mut depois = sala.clone();
+    let mateus = depois.membros.iter().position(|m| m.id == "2").unwrap();
+    depois.membros[mateus].canal_voz = "1".into();
+    let andrick = depois.membros.iter().position(|m| m.id == "3").unwrap();
+    depois.membros[andrick].na_voz = false;
+    depois.membros[andrick].sessao_voz.clear();
+    let naitsi = depois.membros.iter().position(|m| m.id == "4").unwrap();
+    depois.membros[naitsi].na_voz = true;
+    depois.membros[naitsi].sessao_voz = "s4".into();
+    depois.membros[naitsi].transmitindo = true;
+    depois.subsalas.push(nebula_core::protocolo::Subsala { id: "2".into(), lider: false });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(depois))]);
+    let tem = |f: &dyn Fn(&E) -> bool| app.ceu_eventos.iter().any(|(e, _, _)| f(e));
+    assert!(tem(&|e| matches!(e, E::Mudou { id, .. } if id == "2")), "{:?}", app.ceu_eventos);
+    assert!(tem(&|e| matches!(e, E::Saiu { id, .. } if id == "3")));
+    assert!(tem(&|e| matches!(e, E::Entrou(id) if id == "4")));
+    assert!(tem(&|e| matches!(e, E::Transmitiu(id) if id == "4")));
+    assert!(tem(&|e| matches!(e, E::Nasceu(c) if c == "2")));
+    assert!(app.animando() || !app.pode_animar());
+    // E a tela desenha os eventos sem quebrar
+    let _ = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    // Sair da sala apaga tudo
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Terminou("Você saiu da sala.".into()))]);
+    assert!(app.ceu_eventos.is_empty() && app.ceu_antes.is_none());
+}

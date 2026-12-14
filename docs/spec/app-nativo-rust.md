@@ -482,9 +482,16 @@ Como `renderer/ceu-voz.js` (`Orbita` em `nebula-iced/src/tema.rs`, um canvas).
   acendem. Clicar num planeta abre o cartão da pessoa no ponto do clique; num sol, muda de canal.
 - **Relógio:** 10 quadros por segundo só com os planetas girando; 30 com ondas ou música no mapa. Com o app fora de foco ou com
   as animações desligadas no Windows, o céu para onde está (no app atual, o Mapa continua girando fora de foco).
-- **Falta:** fundo (nebulosas, galáxia e poeira), eventos (cometa ao entrar, saída, arco ao mudar de canal, anel ao transmitir, onda
-  da subsala nova), pontes com a luz correndo, zoom e arraste do mapa, arrastar planeta até outro sol, o balão do sol, Mapa grande e
-  Fixar, e a abertura (logo animada e estrela cadente).
+- **Eventos,** como `skyNoteEvents`/`playSkyEvents` (só no mapa): quem entra na voz chega de fora como cometa, com a cauda e um
+  clarão ao parar; quem sai escapa da órbita; quem muda de canal faz um arco por cima até o outro sol; quem começa a transmitir solta
+  um anel; a subsala nova acende com uma onda e o sol cresce e volta; a apagada se apaga. Mesmas durações do app atual. Cada mudança
+  da sala compara o céu com o de antes; a primeira, ao entrar na sala, não anima nada.
+- **Fundo,** como `drawSkyDust`, `drawSkyGalaxy` e `drawSkyNebulas`: poeira de estrelas sempre no mesmo lugar (na Lista também);
+  no mapa, a galáxia de dois braços em espiral em volta da Voz geral, uma volta a cada 7 minutos, e a nebulosa de cada canal com gente,
+  na cor dele (a Voz geral na de destaque, cada subsala numa de quatro), que acende com o mouse no sol. Sem gradiente radial e sem o
+  filtro de ruído, a fumaça é feita de manchas em camadas; o resultado é mais liso que o do app atual.
+- **Falta:** pontes com a luz correndo, cintilar das estrelas e estrela cadente, zoom e arraste do mapa, arrastar planeta até outro
+  sol, o balão do sol, Mapa grande e Fixar, e a abertura (logo animada).
 
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores
