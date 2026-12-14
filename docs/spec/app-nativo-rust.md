@@ -364,6 +364,29 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   barrinhas. A miniatura da tela e a imagem do jogo no fundo ainda não existem.
 - **Entrando na sala…** com Cancelar (e Esc).
 
+## Fase C: pessoas e perfil (em andamento)
+- **Foto de perfil,** como `renderer/fotos.js`, escolhida em Configurações › Perfil e conta.
+  - Vira o quadrado do meio, 128 × 128, em JPEG. GIF de até 128 KB e 512 px vai como é. Fica em `fotos/minha.img`.
+  - Na sala só passa o SHA-256: `avatar` no hello de volta e na mensagem `avatar`, e `avatar-state` avisa a troca.
+  - Quem não tem a foto pede direto ao dono pelo `signal` (`side: 'foto', want`) e recebe `{ hash, data }`. Só entra o que eu pedi,
+    em base64, com até 64 KB (GIF 128 KB), o hash certo e até 512 px de lado.
+  - Ficam as 50 mais recentes em `fotos/<hash>.img`, e a mesma foto não é pedida de novo antes de 20 s.
+  - A foto aparece na lista da voz, no palco, nos cartões, no cartão de volume e no menu da conta.
+  - Falta: a foto inteira (`avatarFull`), o recorte escolhido pela pessoa, GIF animado, e a foto dos amigos fora da sala (Início e
+    mensagens), que vem da API da conta.
+- **Silenciar e ensurdecer para a sala** (`mute-room`), no cartão de quem está na voz, em laranja, só quando o servidor tem o recurso.
+  - O hello avisa `muteRoom: true`.
+  - Quem está silenciado mostra o cadeado e quem fez, com Liberar microfone (ou Liberar áudio).
+  - Quando me silenciam, o microfone (ou o fone) desliga uma vez e aparece o aviso. Ligar de novo me libera. Se outra pessoa libera,
+    volta o que o silêncio desligou.
+  - O volume de quem está silenciado fica em zero do meu lado, contra app modificado.
+  - Falta: o cadeado no ícone do microfone da lista e do palco, e o limite de 3 por minuto no botão (o servidor já limita).
+- **Ainda não feito:**
+  - o cartão flutuante no ponto do clique e "Adicionar como amigo" a partir da sala;
+  - o fundo do perfil e a fonte do nome (`name-font`);
+  - a tela Seu perfil completa: 2FA, e-mail, Google, trocar de conta e o código do administrador;
+  - o link de amigo.
+
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores
 de verdade, o que os testes automáticos só veem com servidores locais. Cada item diz se passou, falhou ou foi pulado, com o motivo, e

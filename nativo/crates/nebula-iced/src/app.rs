@@ -283,6 +283,15 @@ pub enum Mensagem {
     IgnorarMudo,
     AlternarMais,
     AlternarMenuDaConta,
+    EscolherFoto,
+    /// Silenciar (ou ensurdecer, com true) a pessoa do cartão para a sala toda
+    SilenciarParaSala(bool),
+    LiberarParaSala,
+    FotoEscolhida(Option<std::path::PathBuf>),
+    FotoPronta(Result<crate::fotos::MinhaFoto, String>),
+    TirarFoto,
+    /// Um pedido ou uma foto de outra pessoa, pela sala
+    SinalDeFoto(String, serde_json::Value),
     /// Desiste de entrar na sala que está abrindo
     CancelarEntrada,
     /// Criar conta, do Início: abre o painel da conta já no cadastro
@@ -676,11 +685,15 @@ pub struct App {
     pub resposta_do_youtube: Option<String>,
     pub testes_abertos: bool,
     pub mais_aberto: bool,
+    pub fotos: crate::fotos::Fotos,
     pub menu_da_conta: bool,
     pub editando_nome: bool,
     pub volume_aberto: bool,
     pub falando_no_mudo: bool,
     pub mudo_ignorado: bool,
+    /// A sessão de voz em que o silêncio da sala já desligou o meu microfone, e o que ele desligou
+    silencio_aplicado: Option<bool>,
+    silencio_desligou: (bool, bool),
     /// Quanto da coluna a voz ocupa com o chat aberto junto, de 0,15 a 0,85, como `.pane-split`
     pub fracao_da_voz: f32,
     pub arrastando_divisoria: bool,
@@ -945,6 +958,7 @@ impl App {
         let lembrar = !opcoes.sem_som || std::env::var_os("NEBULA_PASTA").is_some();
         let prefs = if lembrar { Preferencias::ler(&pasta_do_app()) } else { Preferencias::default() };
         crate::tema::usar_paleta(crate::tema::paleta_do_tema(&prefs.tema_de_cores));
+        let fotos = crate::fotos::Fotos::abrir(if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("fotos"));
         // Nos testes, sem pasta própria, não aparece a primeira entrada
         let primeira_entrada = lembrar && prefs.nome.is_empty();
         let nome_salvo = prefs.nome.clone();
@@ -1074,11 +1088,14 @@ impl App {
             resposta_do_youtube: None,
             testes_abertos: false,
             mais_aberto: false,
+            fotos,
             menu_da_conta: false,
             editando_nome: false,
             volume_aberto: false,
             falando_no_mudo: false,
             mudo_ignorado: false,
+            silencio_aplicado: None,
+            silencio_desligou: (false, false),
             fracao_da_voz: 0.62,
             arrastando_divisoria: false,
             configuracoes: None,
@@ -1161,6 +1178,40 @@ impl App {
     }
 
     /// A janela do Windows já existe: antes disso não dá para fotografar nem abrir o vídeo
+    pub fn eu_na_sala(&self) -> String {
+        self.sala.as_ref().map(|s| s.eu.clone()).unwrap_or_default()
+    }
+
+    /// Liguei o microfone (ou o fone) silenciado: isso me libera, como no app atual
+    fn liberar_meu_silencio(&mut self) {
+        let eu = self.eu_na_sala();
+        if self.silencio_de(&eu).is_some() {
+            self.silencio_desligou = (false, false);
+            self.partes.enviar(Comando::Sala(protocolo::silenciar(&eu, false, false)));
+        }
+    }
+
+    /// A foto de alguém da sala, se já está neste PC
+    pub fn foto_de(&self, id: &str) -> Option<iced::widget::image::Handle> {
+        let sala = self.sala.as_ref()?;
+        if id == sala.eu {
+            return self.fotos.minha_imagem();
+        }
+        let hash = &sala.membros.iter().find(|m| m.id == id)?.avatar;
+        if hash.is_empty() { None } else { self.fotos.imagem(hash) }
+    }
+
+    /// Pede as fotos que ainda não estão neste PC, direto a quem tem
+    fn pedir_fotos(&mut self) {
+        let Some(sala) = &self.sala else { return };
+        let pedidos: Vec<(String, String)> = sala.membros.iter().filter(|m| m.id != sala.eu && !m.avatar.is_empty()).map(|m| (m.id.clone(), m.avatar.clone())).collect();
+        for (id, hash) in pedidos {
+            if !self.fotos.garantir(&hash) && self.fotos.pedir(&hash) {
+                self.partes.enviar(Comando::Sinal { para: id, dados: json!({ "side": "foto", "want": hash }) });
+            }
+        }
+    }
+
     /// O que o player disse por último, para os exemplos conferirem que a música segue tocando
     pub fn situacao_do_player(&self) -> &Situacao {
         &self.ouvinte.situacao
@@ -1280,6 +1331,8 @@ impl App {
         let conexao = conectar(config, move |evento| match evento {
             // Os pedaços de arquivo não passam pela tela: seriam centenas de mensagens
             Evento::Sinal { de, dados } if dados["side"] == "file" => a.receber(&de, &dados),
+            // As fotos de perfil são da janela; o resto é da voz e das telas
+            Evento::Sinal { de, dados } if dados["side"] == "foto" => drop(s.send(Mensagem::SinalDeFoto(de, dados))),
             Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
             outro => {
                 let _ = s.send(Mensagem::Sala(outro));
@@ -1307,6 +1360,7 @@ impl App {
     }
 
     fn mostrar_sala(&mut self, sala: Sala) {
+        let silencio_antes = self.sala.as_ref().and_then(|s| s.silencio_de(&s.eu).cloned());
         let falando = self.partes.falando.lock().unwrap().clone();
         self.pessoas = sala
             .membros
@@ -1406,6 +1460,9 @@ impl App {
         }
         self.midia.pessoas_da_voz(&sala.eu, pessoas_da_voz(&sala));
         self.sala = Some(sala);
+        self.pedir_fotos();
+        self.conferir_meu_silencio(silencio_antes);
+        self.aplicar_volumes();
         self.anunciar_sala();
         // Parou de transmitir ou saiu da sala: larga o vídeo
         let acabaram: Vec<String> = self.videos.iter().filter(|v| !self.pessoas.iter().any(|p| p.id == v.id && p.transmitindo)).map(|v| v.id.clone()).collect();
@@ -1463,12 +1520,64 @@ impl App {
     /// O volume guardado de cada pessoa da sala, que fica pelo nome: o id muda a cada sala
     fn aplicar_volumes(&self) {
         for p in &self.pessoas {
-            self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.nome));
+            self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.id, &p.nome));
         }
     }
 
-    fn volume_efetivo(&self, nome: &str) -> f32 {
-        if self.prefs.silenciados.contains(nome) { 0.0 } else { self.volume_guardado(nome) }
+    /// Silenciado para mim ou para a sala: zero. O silêncio da sala também é aplicado aqui, contra app modificado
+    fn volume_efetivo(&self, id: &str, nome: &str) -> f32 {
+        if self.prefs.silenciados.contains(nome) || self.silencio_de(id).is_some() { 0.0 } else { self.volume_guardado(nome) }
+    }
+
+    pub fn silencio_de(&self, id: &str) -> Option<&protocolo::Silencio> {
+        self.sala.as_ref()?.silencio_de(id)
+    }
+
+    /// O servidor da sala conhece o Silenciar para a sala
+    pub fn silencio_na_sala(&self) -> bool {
+        self.sala.as_ref().is_some_and(|s| s.tem_recurso("mute-room"))
+    }
+
+    /// Como `setSilencio` e `conferirMeuSilencio`: quando me silenciam, o microfone (ou o fone) desliga uma vez; ligar de novo me
+    /// libera; se outra pessoa libera, volta o que o silêncio desligou
+    fn conferir_meu_silencio(&mut self, antes: Option<protocolo::Silencio>) {
+        let Some(sala) = &self.sala else { return };
+        let agora = sala.silencio_de(&sala.eu).cloned();
+        match (&antes, &agora) {
+            (_, Some(s)) if antes.as_ref().is_none_or(|a| a.surdo != s.surdo) => {
+                self.aviso_pendente = Some(format!("{} {} você para a sala. Ligue o microfone quando voltar.", if s.por.is_empty() { "Alguém" } else { &s.por }, if s.surdo { "ensurdeceu" } else { "silenciou" }));
+                self.silencio_aplicado = None;
+            }
+            (Some(_), None) => {
+                let (mic, fone) = std::mem::take(&mut self.silencio_desligou);
+                self.silencio_aplicado = None;
+                if self.na_voz && (mic || fone) {
+                    if fone && self.surdo {
+                        self.midia.surdo(false);
+                    }
+                    if mic && self.mudo {
+                        self.midia.mudo(false);
+                    }
+                    self.aviso_pendente = Some(if fone { "Liberaram o seu áudio: você voltou a ouvir." } else { "Liberaram o seu microfone: ele voltou a ligar." }.to_owned());
+                }
+            }
+            _ => {}
+        }
+        let Some(s) = agora else { return };
+        if !self.na_voz {
+            self.silencio_aplicado = None;
+            return;
+        }
+        if self.silencio_aplicado != Some(s.surdo) {
+            self.silencio_aplicado = Some(s.surdo);
+            if s.surdo && !self.surdo {
+                self.silencio_desligou = (!self.mudo, true);
+                self.midia.surdo(true);
+            } else if !self.mudo {
+                self.silencio_desligou.0 = true;
+                self.midia.mudo(true);
+            }
+        }
     }
 
     pub fn volume_guardado(&self, nome: &str) -> f32 {
@@ -2219,6 +2328,9 @@ impl App {
             Mensagem::Sala(evento) => match evento {
                 Evento::Entrou(sala) => {
                     self.tocar(EventoDeSom::Entrei);
+                    if let Some(f) = &self.fotos.minha {
+                        self.partes.enviar(Comando::Foto(f.hash.clone()));
+                    }
                     self.aviso = None;
                     self.no_formulario = false;
                     self.tela = Tela::Sala;
@@ -2666,6 +2778,30 @@ impl App {
                 self.volume_aberto = false;
             }
             Mensagem::AlternarMenuDaConta => self.menu_da_conta = !self.menu_da_conta,
+            Mensagem::EscolherFoto => return em_thread(|| rfd::FileDialog::new().add_filter("Imagem", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file(), Mensagem::FotoEscolhida),
+            Mensagem::FotoEscolhida(caminho) => {
+                if let Some(caminho) = caminho {
+                    return em_thread(move || crate::fotos::preparar(&caminho), Mensagem::FotoPronta);
+                }
+            }
+            Mensagem::FotoPronta(Ok(foto)) => {
+                self.partes.enviar(Comando::Foto(foto.hash.clone()));
+                self.fotos.usar_minha(Some(foto));
+            }
+            Mensagem::FotoPronta(Err(motivo)) => return self.avisar(motivo),
+            Mensagem::TirarFoto => {
+                self.fotos.usar_minha(None);
+                self.partes.enviar(Comando::Foto(String::new()));
+            }
+            Mensagem::SinalDeFoto(de, dados) => {
+                if let Some(want) = dados["want"].as_str() {
+                    if let Some(resposta) = self.fotos.resposta(want) {
+                        self.partes.enviar(Comando::Sinal { para: de, dados: resposta });
+                    }
+                } else if let (Some(hash), Some(foto)) = (dados["hash"].as_str(), dados["data"].as_str()) {
+                    self.fotos.receber(hash, foto);
+                }
+            }
             Mensagem::CancelarEntrada => {
                 if self.tela == Tela::Conectando {
                     self.partes.enviar(Comando::Sair);
@@ -2694,7 +2830,7 @@ impl App {
                 if let Some(p) = self.pessoas.iter().find(|p| p.id == id).cloned() {
                     self.prefs.volumes.insert(p.nome.clone(), volume / 100.0);
                     self.prefs.silenciados.remove(&p.nome);
-                    self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.nome));
+                    self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.id, &p.nome));
                 }
             }
             Mensagem::ArrastarDivisoria => self.arrastando_divisoria = true,
@@ -2721,7 +2857,7 @@ impl App {
             Mensagem::VolumeDaPessoa(volume) => {
                 if let Some(p) = self.pessoa_do_volume().cloned() {
                     self.prefs.volumes.insert(p.nome.clone(), volume / 100.0);
-                    self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.nome));
+                    self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.id, &p.nome));
                 }
             }
             Mensagem::SilenciarPessoa => {
@@ -2729,7 +2865,7 @@ impl App {
                     if !self.prefs.silenciados.remove(&p.nome) {
                         self.prefs.silenciados.insert(p.nome.clone());
                     }
-                    self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.nome));
+                    self.midia.volume_da_pessoa(&p.id, self.volume_efetivo(&p.id, &p.nome));
                     self.salvar_voz();
                 }
             }
@@ -2768,8 +2904,26 @@ impl App {
             Mensagem::Mudo => {
                 self.mudo_ignorado = false;
                 self.midia.mudo(!self.mudo);
+                if self.mudo {
+                    self.liberar_meu_silencio();
+                }
             }
-            Mensagem::Surdo => self.midia.surdo(!self.surdo),
+            Mensagem::Surdo => {
+                self.midia.surdo(!self.surdo);
+                if self.surdo && self.silencio_de(&self.eu_na_sala()).is_some_and(|s| s.surdo) {
+                    self.liberar_meu_silencio();
+                }
+            }
+            Mensagem::SilenciarParaSala(surdo) => {
+                if let Some(p) = self.pessoa_do_volume().cloned() {
+                    self.partes.enviar(Comando::Sala(protocolo::silenciar(&p.id, true, surdo)));
+                }
+            }
+            Mensagem::LiberarParaSala => {
+                if let Some(p) = self.pessoa_do_volume().cloned() {
+                    self.partes.enviar(Comando::Sala(protocolo::silenciar(&p.id, false, false)));
+                }
+            }
             Mensagem::EstadoDeVoz(na_voz, mudo, surdo) => {
                 if na_voz && self.voz_desde.is_none() {
                     self.voz_desde = Some(Instant::now());

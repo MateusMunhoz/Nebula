@@ -451,3 +451,29 @@ fn o_link_de_convite_ao_abrir_o_app() {
     assert!(nebula_iced::app::convite_da_linha_de_comando(["--x".to_owned(), "telap2p://amigo/abc".to_owned()].into_iter()).is_none());
 }
 
+
+#[test]
+fn silenciar_para_a_sala_pelo_cartao_da_pessoa() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.push("mute-room".into());
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::AbrirVolume("2".into())]);
+    let m = clicar(&app, "Silenciar para a sala");
+    assert!(matches!(m[..], [Mensagem::SilenciarParaSala(false)]), "{m:?}");
+    let m = clicar(&app, "Ensurdecer");
+    assert!(matches!(m[..], [Mensagem::SilenciarParaSala(true)]), "{m:?}");
+
+    // O servidor diz que o Mateus está silenciado: o cartão mostra quem fez e o Liberar
+    sala.silencio = vec![nebula_core::protocolo::Silencio { ids: vec!["2".into()], por: "Andrick".into(), surdo: false }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.silencio_de("2").is_some());
+    let m = clicar(&app, "Liberar microfone");
+    assert!(matches!(m[..], [Mensagem::LiberarParaSala]), "{m:?}");
+
+    // Sem o recurso no servidor, os botões nem aparecem
+    sala.recursos.retain(|r| r != "mute-room");
+    sala.silencio.clear();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala))]);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.click("Silenciar para a sala").is_err());
+}

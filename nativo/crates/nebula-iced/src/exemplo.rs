@@ -3,7 +3,7 @@
 use nebula_core::{ArquivoChat, LinhaChat, Membro, Sala, Subsala};
 
 fn membro(id: &str, nome: &str, transmitindo: bool, na_voz: bool, mudo: bool) -> Membro {
-    Membro { id: id.into(), nome: nome.into(), transmitindo, som_da_tela: true, enderecos: Vec::new(), na_voz, mudo, sessao_voz: String::new(), canal_voz: String::new() }
+    Membro { id: id.into(), nome: nome.into(), transmitindo, som_da_tela: true, enderecos: Vec::new(), na_voz, mudo, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new() }
 }
 
 fn linha(id: &str, de: &str, nome: &str, texto: &str, quando: i64) -> LinhaChat {

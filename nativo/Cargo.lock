@@ -3598,6 +3598,7 @@ dependencies = [
  "nebula-media",
  "rfd",
  "serde_json",
+ "sha2 0.11.1",
  "tokio",
  "ureq",
  "windows-sys 0.61.2",

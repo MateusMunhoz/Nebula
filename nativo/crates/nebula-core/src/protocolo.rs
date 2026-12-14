@@ -29,6 +29,18 @@ pub struct Membro {
     /// Sessão e canal de voz: quem está no mesmo canal se conecta (nebula-media)
     pub sessao_voz: String,
     pub canal_voz: String,
+    /// O SHA-256 da foto de perfil, ou vazio. A foto vai direto de quem tem para quem pede (`side: 'foto'`)
+    pub avatar: String,
+}
+
+/// O hash de uma foto: 64 letras hexadecimais, como `cleanHash`
+pub fn ler_hash(v: &Value) -> String {
+    v.as_str().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).unwrap_or("").to_owned()
+}
+
+/// Troquei de foto. Sem a foto inteira: quem abre o perfil vê a pequena
+pub fn avatar(hash: &str) -> String {
+    json!({ "type": "avatar", "hash": hash, "full": "" }).to_string()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +136,45 @@ pub struct Sala {
     pub passe_sala: Option<String>,
     /// Relógio do servidor menos o deste PC, em milissegundos
     pub diferenca_do_relogio: f64,
+    /// Quem está silenciado (ou ensurdecido) para a sala, como `mute-room-state`
+    pub silencio: Vec<Silencio>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Silencio {
+    /// Os números de quem está na sala com essa chave agora
+    pub ids: Vec<String>,
+    /// Quem silenciou, para o aviso
+    pub por: String,
+    pub surdo: bool,
+}
+
+/// A lista do silêncio, com os mesmos limites de `setSilencio`
+fn ler_silencio(v: &Value) -> Vec<Silencio> {
+    v.as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .filter(|e| e["chave"].is_string())
+        .take(100)
+        .map(|e| Silencio {
+            ids: e["ids"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(Value::as_str).filter(|id| id_valido(id)).take(50).map(str::to_owned).collect(),
+            por: limpar(e["por"].as_str().unwrap_or(""), 32, false),
+            surdo: e["surdo"] == true,
+        })
+        .collect()
+}
+
+/// Silenciar (ou ensurdecer, `surdo`) alguém para a sala, ou liberar com `on` falso. A própria pessoa se libera ligando o microfone
+pub fn silenciar(alvo: &str, on: bool, surdo: bool) -> Value {
+    json!({ "type": "mute-room", "target": alvo, "on": on, "surdo": surdo })
+}
+
+impl Sala {
+    /// O silêncio de alguém, se houver
+    pub fn silencio_de(&self, id: &str) -> Option<&Silencio> {
+        self.silencio.iter().find(|s| s.ids.iter().any(|i| i == id))
+    }
 }
 
 /// Número de quem está na sala: de 1 a 6 dígitos
@@ -227,6 +278,7 @@ fn ler_membro(v: &Value) -> Option<Membro> {
         mudo: v["muted"].as_bool().unwrap_or(false),
         canal_voz: if sessao.is_empty() { String::new() } else { ler_canal(&v["voiceChannel"]) },
         sessao_voz: sessao,
+        avatar: ler_hash(&v["avatar"]),
     })
 }
 
@@ -316,7 +368,8 @@ fn ler_chat(v: &Value) -> Option<LinhaChat> {
 
 /// O pedido de entrada. Não manda `version`: nenhum app tenta baixar atualização do protótipo
 pub fn hello(nome: &str, senha: &str, sala: Option<&str>, criar: bool, passe: Option<&str>, cliente: &str) -> String {
-    let mut msg = json!({ "type": "hello", "name": limpar(nome, MAX_NOME, false), "password": senha, "client": cliente, "addrs": [] });
+    // muteRoom: o app respeita o Silenciar para a sala
+    let mut msg = json!({ "type": "hello", "name": limpar(nome, MAX_NOME, false), "password": senha, "client": cliente, "addrs": [], "muteRoom": true });
     if let Some(codigo) = sala {
         msg["room"] = json!(codigo);
     }
@@ -342,6 +395,7 @@ pub struct Volta {
     pub info_da_tela: Value,
     /// A senha nova, quando o host mudou depois que entrei
     pub senha: Option<String>,
+    pub avatar: String,
 }
 
 /// O pedido de entrada de quem caiu: o mesmo número e o mesmo PC, e o resto volta como estava
@@ -354,6 +408,9 @@ pub fn hello_de_volta(nome: &str, senha: &str, sala: Option<&str>, passe: Option
     msg["muted"] = json!(volta.mudo);
     msg["deafened"] = json!(volta.surdo);
     msg["sharing"] = json!(volta.transmitindo);
+    if !volta.avatar.is_empty() {
+        msg["avatar"] = json!(volta.avatar);
+    }
     if volta.transmitindo {
         msg["shareInfo"] = volta.info_da_tela.clone();
     }
@@ -440,7 +497,7 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
         "error" => Some(Err(limpar(v["message"].as_str().unwrap_or("A sala recusou a entrada."), 200, false))),
         "welcome" => {
             let eu = ler_id(&v["id"])?;
-            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new() }];
+            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new() }];
             let outros = v["members"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             membros.extend(outros.iter().filter_map(ler_membro).filter(|m| m.id != eu).take(MAX_MEMBROS - 1));
             let conversa = v["chat"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -458,6 +515,7 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
                 amigos_membros: v["amigosMembros"].as_bool(),
                 passe_sala: ler_passe(&v["passeSala"]),
                 diferenca_do_relogio: diferenca(&v["now"]),
+                silencio: ler_silencio(&v["silencio"]),
             }))
         }
         _ => None,
@@ -498,6 +556,14 @@ impl Sala {
                 let antes = self.membros.len();
                 self.membros.retain(|m| m.id != id);
                 self.membros.len() != antes
+            }
+            "mute-room-state" => {
+                self.silencio = ler_silencio(&v["lista"]);
+                true
+            }
+            "avatar-state" => {
+                let hash = ler_hash(&v["hash"]);
+                self.membro(v).map(|m| m.avatar = hash).is_some()
             }
             "share-state" => {
                 let transmitindo = v["sharing"].as_bool().unwrap_or(false);
@@ -606,7 +672,7 @@ mod testes {
 
     #[test]
     fn a_volta_leva_o_que_eu_estava_fazendo() {
-        let volta = Volta { eu: "7".into(), sessao_voz: "abc".into(), canal_voz: "2".into(), mudo: true, surdo: false, transmitindo: true, info_da_tela: json!({ "audio": false }), senha: None };
+        let volta = Volta { avatar: String::new(), eu: "7".into(), sessao_voz: "abc".into(), canal_voz: "2".into(), mudo: true, surdo: false, transmitindo: true, info_da_tela: json!({ "audio": false }), senha: None };
         let v: Value = serde_json::from_str(&hello_de_volta("Eu", "s", Some("ABC"), None, "c", &volta)).unwrap();
         assert_eq!((v["resume"].as_str(), v["room"].as_str(), v["voiceSession"].as_str(), v["voiceChannel"].as_str()), (Some("7"), Some("ABC"), Some("abc"), Some("2")));
         assert_eq!((v["muted"].as_bool(), v["sharing"].as_bool(), v["shareInfo"]["audio"].as_bool()), (Some(true), Some(true), Some(false)));

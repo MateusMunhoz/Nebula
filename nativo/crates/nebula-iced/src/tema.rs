@@ -392,6 +392,8 @@ pub enum Tipo {
     Normal,
     Pilula,
     Contorno,
+    /// Laranja, de cuidado: age nos outros
+    Alerta,
 }
 
 /// O botão de texto do app, com ícone opcional
@@ -401,6 +403,8 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
         MUTED()
     } else if tipo == Tipo::Primario {
         TINTA()
+    } else if tipo == Tipo::Alerta {
+        AVISO()
     } else {
         TEXTO()
     };
@@ -416,6 +420,7 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
         Tipo::Normal => (Some(PANEL_2()), PANEL_3(), LINE()),
         Tipo::Pilula => (Some(Color { a: 0.1, ..TEXTO() }), Color { a: 0.16, ..TEXTO() }, Color::TRANSPARENT),
         Tipo::Contorno => (None, Color { a: 0.1, ..ACCENT() }, ACCENT()),
+        Tipo::Alerta => (Some(Color { a: 0.08, ..AVISO() }), Color { a: 0.16, ..AVISO() }, Color { a: 0.5, ..AVISO() }),
     };
     botao(dentro, normal, em_cima, borda, raio, aperta)
 }
@@ -505,7 +510,15 @@ pub fn barrinhas<'a>(segundos: f32, animar: bool) -> Element<'a, Mensagem> {
 }
 
 pub fn avatar<'a>(c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> Element<'a, Mensagem> {
-    let dentro = container(estrela(c, lado * 0.56)).width(lado).height(lado).center(lado).style(caixa(CAMPO(), LINE(), lado / 2.0));
+    avatar_com(None, c, lado, fala, anel, coroa)
+}
+
+/// A bolinha da pessoa: a foto, se houver, ou a estrela na cor dela
+pub fn avatar_com<'a>(foto: Option<iced::widget::image::Handle>, c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> Element<'a, Mensagem> {
+    let dentro: Element<'a, Mensagem> = match foto {
+        Some(f) => iced::widget::image(f).width(lado).height(lado).content_fit(iced::ContentFit::Cover).border_radius(lado / 2.0).into(),
+        None => container(estrela(c, lado * 0.56)).width(lado).height(lado).center(lado).style(caixa(CAMPO(), LINE(), lado / 2.0)).into(),
+    };
     let volta = if fala { OK() } else if anel { ACCENT() } else { Color::TRANSPARENT };
     let externo = lado + 6.0;
     // Quem fala ganha o brilho verde em volta do anel

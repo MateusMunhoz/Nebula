@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod bandeja;
+pub mod fotos;
 pub mod player;
 pub mod preferencias;
 pub mod superficie;
