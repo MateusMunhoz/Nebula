@@ -3,6 +3,17 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.28",
+    "date": "2026-12-14",
+    "items": [
+      "Web (/ver): entrar sem senha e prévia da tela de quem transmite",
+      "Desempenho no Mac (CPU e RAM) e diagnóstico da transmissão",
+      "Céu da Lista desligado por padrão e prévia da tela com opção de privacidade",
+      "Pessoas: entrar na voz explicado e AO VIVO na linha; Renascença: duas transmissões lado a lado; Transmitir: Avançado não cobre o Som do PC",
+      "Transmitir: janela responsiva e janela do app no tamanho da tela"
+    ]
+  },
+  {
     "version": "1.20.27",
     "date": "2026-12-14",
     "items": [
@@ -92,17 +103,6 @@ const NOVIDADES = [
       "fix(ui): miniatura nas linhas da voz, foco da lista e tela de mensagens fecha ao entrar na sala",
       "chore(dev): npm run demo, sala e amigos falsos para testar a interface sozinho",
       "feat(ui): miniatura do perfil, mensagens em tela inteira e ícones do silenciar"
-    ]
-  },
-  {
-    "version": "1.20.18",
-    "date": "2026-11-13",
-    "items": [
-      "feat(sala): silenciar e ensurdecer para a sala",
-      "chore(ios): MARKETING_VERSION na versão do desktop (1.20.17)",
-      "test(carga): coluna do perfil cabe na tela de 1024 do runner Windows",
-      "ci(mac): trocar runner macos-14 aposentado por macos-15",
-      "fix(mac): botões da janela não cobrem a logo; spec de usabilidade e silenciar para a sala"
     ]
   }
 ];
