@@ -309,7 +309,9 @@ function renderHome() {
 
 function setJoinOpen(open) {
   $('joinPanel').hidden = !open;
-  $('goJoin').hidden = open;
+  // Redesenho simples: o botão fica à vista (abre e fecha o painel), e o endereço velho da Radmin (IP:porta) não vem
+  // preenchido quando só a Internet está na tela
+  if (open && !OUTRAS_REDES_NA_TELA && /:\d+$/.test($('roomAddr').value.trim())) $('roomAddr').value = '';
   $('goJoin').setAttribute('aria-expanded', String(open));
   $('homeCard').classList.toggle('joining', open);
   (open ? $('roomAddr') : $('goJoin')).focus();
@@ -387,7 +389,8 @@ $('entradaCarregando').addEventListener('keydown', (e) => {
 });
 setupPrimeiraEntrada(); // primeira entrada e amigos no Início (renderer/primeira-entrada.js)
 setupTour(); // passo a passo guiado (renderer/tour.js)
-$('goJoin').onclick = () => foraDaSala('entrar em outra sala', () => setJoinOpen(true));
+// Aberto (e fora de sala), o botão fecha o painel; numa sala, pergunta antes de sair dela
+$('goJoin').onclick = () => (!$('joinPanel').hidden && !state.myId ? setJoinOpen(false) : foraDaSala('entrar em outra sala', () => setJoinOpen(true)));
 $('cancelJoin').onclick = () => setJoinOpen(false);
 $('rejoinBtn').onclick = () => {
   $('roomAddr').value = load('roomAddr');

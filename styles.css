@@ -4274,3 +4274,13 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .home-acoes-pe .tour-lista { left: 50%; right: auto; transform: translateX(-50%); }
 /* A caixa abre para cima, por cima da saudação: embaixo dela vêm as salas e os amigos */
 .home-acoes-pe .tour-lista { top: auto; bottom: calc(100% + 12px); }
+
+/* Início: tudo na mesma largura; um cartão de sala sozinho usa a linha toda, dois ficam lado a lado */
+.home-screen .home-card > :is(.sessions, .home-signin, .home-friends, .home-novo, .home-news) { width: 100%; box-sizing: border-box; align-self: stretch; }
+.home-screen .session-list { grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); }
+.home-screen .last-room { width: 100%; box-sizing: border-box; }
+.home-screen .sessions .session { align-items: center; }
+.home-screen .session-info { min-width: 0; }
+/* Entrar com código aberto: o botão continua à vista, marcado */
+.home-screen .home-entrar[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.home-screen .join-panel { margin-top: -10px; }
