@@ -85,11 +85,11 @@ test('Sons Suave: gerados na hora, sem arquivo, padrão da voz e do microfone', 
 });
 
 test('Aparência: modos de vidro, transparência e dados inválidos', () => {
-  assert.deepEqual(P.normalize(null).appearance, { glass: 'opaque', level: 70, border: 'solid', ambient: true, voiceSky: true, mirror: false, paneWidth: 0 });
+  assert.deepEqual(P.normalize(null).appearance, { glass: 'opaque', level: 70, border: 'solid', ambient: true, voiceSky: false, mirror: false, paneWidth: 0 }); // o céu em cima da Lista vem desligado
   assert.equal(P.normalize({ appearance: { ambient: false } }).appearance.ambient, false);
   assert.equal(P.normalize({ appearance: { ambient: 'sim' } }).appearance.ambient, true);
-  assert.equal(P.normalize({ appearance: { voiceSky: false } }).appearance.voiceSky, false);
-  assert.equal(P.normalize({ appearance: { voiceSky: 0 } }).appearance.voiceSky, true);
+  assert.equal(P.normalize({ appearance: { voiceSky: true } }).appearance.voiceSky, true);
+  assert.equal(P.normalize({ appearance: { voiceSky: 0 } }).appearance.voiceSky, false);
   assert.equal(P.glass(P.defaults.colors, { glass: 'opaque' }), null);
   assert.equal(P.normalize({ appearance: { glass: 'metal', level: 999 } }).appearance.glass, 'opaque');
   assert.equal(P.normalize({ appearance: { glass: 'liquid', level: 999 } }).appearance.level, 100);

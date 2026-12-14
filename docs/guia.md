@@ -68,7 +68,7 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
     **Fora da voz · N**, com o que isso quer dizer ("veem as telas e o chat, mas não falam nem ouvem a voz"). Quem
     transmite tem o selo **AO VIVO** na linha: clicar assiste, e ele vira **ASSISTINDO** (clicar para). Na sua linha,
     o AO VIVO mostra a sua própria tela. No modo gamer, o selo volta a ser o ícone pequeno. As miniaturas das telas
-    ficam no palco (não se repetem mais no painel). **Lista** e **Mapa** são os dois ícones à direita das abas.
+    ficam no palco (não se repetem mais no painel). **Lista** e **Mapa** são os dois ícones à direita das abas. O céu de enfeite em cima da Lista vem desligado (Configurações › Aparência liga); o mapa só aparece clicando em **Mapa**. As prévias das telas ficam nos cartões da grade do palco; quem transmite pode desligar a sua em **Configurações › Conta e privacidade › Prévia da minha tela enquanto transmito** (aí a sala vê só a foto e o AO VIVO).
   - **Com o chat junto,** as pessoas ficam com mais espaço (62% da coluna, o chat com o resto; a divisória muda) e o
     céu de enfeite da Lista sai, para sobrar lugar.
   - **Ao vivo · Ver minha tela:** a pílula no pé do painel, enquanto você transmite. Clicar põe a sua própria tela no

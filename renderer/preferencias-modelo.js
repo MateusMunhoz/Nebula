@@ -129,7 +129,7 @@ const AppPreferences = (() => {
     return { body, display, console: font?.chat && family ? body : 'Tahoma, Verdana, sans-serif' };
   }
   const defaults = { colors: { main: '#0B0D10', secondary: '#13161B', detail1: '#7FA3C7', detail2: '#39FF9F', text: '#D7DCE3', live: '', speaking: '', warn: '#D9A66C', line: '#232932' },
-    appearance: { glass: 'opaque', level: glassLevel.clear, border: 'solid', ambient: true, voiceSky: true, mirror: false, paneWidth: 0 },
+    appearance: { glass: 'opaque', level: glassLevel.clear, border: 'solid', ambient: true, voiceSky: false, mirror: false, paneWidth: 0 },
     font: { family: 'system', custom: '', chat: false }, nameFont: '',
     // salaGente: tocar Alguém entrou/saiu para quem só entra na sala, sem a voz (desligado: só a voz faz som)
     sounds: { enter: 'sinoBoasVindas', join: 'portaToque', leave: 'whoosh', chat: 'wood', voiceJoin: 'bolhaSubindo', voiceLeave: 'bolhaDescendo', salaGente: false,

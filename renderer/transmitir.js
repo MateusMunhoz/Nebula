@@ -1156,11 +1156,14 @@ function renderWatchers() {
   $('liveText').setAttribute('aria-label', $('liveText').title);
 }
 
-// ---------- Miniatura da tela (os cartões "Transmitindo" do painel da voz) ----------
+// ---------- Miniatura da tela (a prévia nos cartões da grade do palco) ----------
 // Quem está na sala pede pela sala ({ side: 'mini', want }) e recebe { side: 'mini', hash, data }: um JPEG pequeno da
 // minha tela, feito na hora do pedido se o último tem mais de 15 s. Só para quem pode assistir (mayWatchMe), no máximo
 // um a cada 8 s para cada pessoa. O servidor da sala só repassa o sinal, como a foto de perfil (fotos.js)
-const MINI_W = 320, MINI_H = 180, MINI_MAX = 40 * 1024, MINI_IDADE = 15000, MINI_INTERVALO = 8000;
+const MINI_W = 320, MINI_H = 180, MINI_MAX = 40 * 1024, MINI_IDADE = 8000, MINI_INTERVALO = 8000; // 8 s: o ritmo de quem pede (assistir.js)
+// Configurações › Conta e privacidade › Prévia da minha tela: desligada, ninguém recebe a imagem (só a foto e o AO VIVO)
+let PREVIA_DA_TELA = load('previaTela', '1') !== '0';
+function setPreviaDaTela(on) { PREVIA_DA_TELA = on; save('previaTela', on ? '1' : '0'); if (!on) zerarMiniatura(); }
 const mini = { data: '', hash: '', em: 0, fazendo: null, respondido: new Map() };
 function zerarMiniatura() { Object.assign(mini, { data: '', hash: '', em: 0, fazendo: null }); mini.respondido.clear(); }
 // Um quadro da tela: da faixa de vídeo da captura; no NVENC (sem faixa no Chromium), da miniatura da fonte (get-sources)
@@ -1196,7 +1199,7 @@ async function fazerMiniatura() {
   }
 }
 async function responderMiniatura(from, data) {
-  if (!state.sharing || !mayWatchMe(from)) return;
+  if (!state.sharing || !mayWatchMe(from) || !PREVIA_DA_TELA) return;
   const ultima = mini.respondido.get(from) || 0;
   if (Date.now() - ultima < MINI_INTERVALO) return;
   mini.respondido.set(from, Date.now());

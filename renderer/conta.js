@@ -588,6 +588,8 @@ function setupConta() {
   for (const [id, k] of [['atvJogo', 'Jogo'], ['atvMusica', 'Musica'], ['atvTarefa', 'Tarefa']]) {
     $(id).onchange = () => { save('atividade' + k, $(id).checked ? '1' : '0'); atvAgendar(); if (k === 'Jogo') atvAgendarProcura(); atvRedesenhar(null); };
   }
+  $('previaTela').checked = PREVIA_DA_TELA; // a prévia da sua tela (transmitir.js)
+  $('previaTela').onchange = () => setPreviaDaTela($('previaTela').checked);
   // Últimos jogos e músicas: desligar apaga o que estava guardado neste PC
   $('atvHist').checked = atvhLigado();
   $('atvHist').onchange = () => {
