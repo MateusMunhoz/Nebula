@@ -622,9 +622,9 @@ body:not(.workspace-in-room) #workspaceNav .rail-overlay { display: none; }
 .pip-chip .btn.icon { width: 30px; height: 30px; }
 kbd { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
 .stage-area { min-height: 0; display: flex; flex-direction: column; gap: 8px; position: relative; }
-/* Janela de transmitir: o escurecido e a janela ficam dentro da área das transmissões */
-#shareDialog { border-radius: 12px; padding: 12px; }
-#shareDialog .dialog.share { max-height: 100%; }
+/* Janela de transmitir: cobre a janela inteira do app (.modal.global), e não só a área das transmissões. Presa ali, com
+   o painel da sala aberto, ela ficava estreita (uma coluna só) e baixa, e cortava a miniatura e os ajustes */
+#shareDialog { padding: 16px; }
 .empty-stage {
   flex: 1; display: grid; place-items: center; padding: 32px; text-align: center;
   border: 1px dashed var(--line); border-radius: var(--radius);
@@ -1018,7 +1018,7 @@ html .chat-form #chatSend:disabled { opacity: 1; background: transparent; border
 .dialog.share { width: min(1000px, 100%); padding: 0; gap: 0; overflow: hidden; container: transmitir / inline-size; }
 /* Duas colunas, sem rolar: à esquerda o que transmitir, à direita os ajustes. Estreita, ou trocando a tela (sem os
    ajustes), volta a uma coluna só */
-@container transmitir (min-width: 820px) {
+@container transmitir (min-width: 720px) {
   /* A janela toda não rola: a altura é a dos ajustes (Avançado sempre à vista) e só a coluna das telas rola, quando
      tem mais telas ou janelas do que cabe. A height: 0 + min-height: 100% faz as telas não esticarem a janela */
   .share-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
@@ -4404,3 +4404,19 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .voz-tela-rot { right: 44px; }
 /* Modo gamer: sem o Mapa da voz (o botão some; a lista fica) */
 :root[data-gamer="on"] #paneTabs .voice-view { display: none; }
+
+/* Transmitir, responsiva (cobre a janela toda): em duas colunas, o corpo tem altura para a miniatura de uma tela
+   inteira caber à vista (antes a altura era só a dos ajustes e a miniatura saía cortada), sem passar da janela:
+   190px = cabeçalho + pé da janela de transmitir; o resto do cálculo é o mesmo da .dialog */
+@container transmitir (min-width: 720px) {
+  .share-body { min-height: min(420px, calc(100vh - var(--titlebar) - 48px - 190px)); }
+  .sources:has(> .source:only-child) .source img { max-height: calc(100vh - var(--titlebar) - 48px - 190px - 130px); }
+}
+/* Janela baixa (MacBook com o Dock, janela pequena): cabeçalho e pé mais enxutos, para sobrar lugar para escolher */
+@media (max-height: 720px) {
+  .share-head { padding: 12px 20px; }
+  #shareSubtitle { display: none; }
+  .share-sources { gap: 12px; padding: 14px 18px; }
+  .share-foot { padding: 10px 18px; }
+  .share-settings { padding-top: 14px; padding-bottom: 14px; }
+}
