@@ -186,6 +186,8 @@ pub struct Lugar {
 
 #[derive(Clone, Debug)]
 pub struct Linha {
+    /// O id da mensagem na sala
+    pub id: String,
     pub hora: String,
     pub nome: String,
     pub de: String,
@@ -320,6 +322,14 @@ pub enum Mensagem {
     /// Um dos três tamanhos rápidos
     TamanhoDaFlutuante(String, usize),
     OpacidadeDaFlutuante(String, f32),
+    /// Abre ou fecha o chat por cima do jogo (menu Mais)
+    AlternarChatJogo,
+    /// Ctrl+Shift+O: esconde ou mostra, sem fechar
+    EsconderChatJogo,
+    /// Ctrl+Enter: escrever no chat por cima do jogo (abre, se estiver fechado)
+    EscreverNoJogo,
+    /// Enter ou Esc no campo do chat por cima do jogo
+    DoChatJogo(crate::chat_jogo::EventoChatJogo),
     /// Os controles de grupo (com duas ou mais janelas): mesmo tamanho, coluna ou linha, e o canto
     GrupoDasFlutuantes(MudancaDoGrupo),
     /// Trava ou destrava todas (o botão ou Ctrl+Shift+E)
@@ -901,8 +911,14 @@ pub struct App {
     pub voce_minimizada: bool,
     /// As janelas flutuantes abertas, pela ordem em que abriram: de quem é o vídeo e a janela
     pub flutuantes: Vec<(String, crate::flutuante::Flutuante)>,
-    /// Travadas: o mouse passa direto por todas (Ctrl+Shift+E)
+    /// Travadas: o mouse passa direto por todas (Ctrl+Shift+E), e pelo chat por cima do jogo
     pub flutuantes_travadas: bool,
+    /// O chat por cima do jogo, quando aberto
+    pub chat_jogo: Option<crate::chat_jogo::ChatJogo>,
+    /// Ctrl+Enter: o chat por cima do jogo está com o teclado
+    pub escrevendo_no_jogo: bool,
+    /// Quando cada mensagem chegou, para o chat por cima do jogo apagar depois de 20 s
+    chegadas: HashMap<String, Instant>,
     /// Lugar, tamanho e transparência de cada vaga, e o grupo (`janela-flutuante.json`); lido na primeira janela
     memoria_flutuante: Option<crate::flutuante::Memoria>,
     /// Ver grande: a miniatura Você ocupa o palco
@@ -1315,6 +1331,9 @@ impl App {
             flutuantes: Vec::new(),
             flutuantes_travadas: false,
             memoria_flutuante: None,
+            chat_jogo: None,
+            escrevendo_no_jogo: false,
+            chegadas: HashMap::new(),
             voce_grande: false,
             arrastando_voce: None,
             cameras_escondidas: HashSet::new(),
@@ -1669,8 +1688,12 @@ impl App {
         let lista = if self.sala.is_some() {
             crate::atalhos::Acao::TODAS
                 .into_iter()
-                // Ajustar só prende a tecla com uma janela flutuante aberta, como `edit`
-                .filter(|a| *a != crate::atalhos::Acao::Ajustar || !self.flutuantes.is_empty())
+                // Ajustar só prende a tecla com uma janela por cima do jogo aberta, como `edit`; esconder, com o chat aberto
+                .filter(|a| match a {
+                    crate::atalhos::Acao::Ajustar => !self.flutuantes.is_empty() || self.chat_jogo.is_some(),
+                    crate::atalhos::Acao::EsconderChat => self.chat_jogo.is_some(),
+                    _ => true,
+                })
                 .filter_map(|a| self.prefs.atalhos.get(a.chave()).and_then(|t| crate::atalhos::Combinacao::ler(t)).map(|c| (a.id(), c.modificadores, c.tecla)))
                 .collect()
         } else {
@@ -1869,7 +1892,12 @@ impl App {
             let agrupada = anterior.is_some_and(|a| a.de == l.de && l.quando - a.quando < AGRUPAR_MS);
             let minha = l.de == sala.eu;
             let chamou = !minha && me_chamou(&l.texto, &eu);
-            if self.vistas.insert(l.id.clone()) && !primeira_vez && !minha {
+            let nova = self.vistas.insert(l.id.clone()) && !primeira_vez;
+            // O chat por cima do jogo conta os 20 s de quando chegou aqui (o relógio da sala pode ser outro)
+            if nova {
+                self.chegadas.insert(l.id.clone(), Instant::now());
+            }
+            if nova && !minha {
                 som_do_chat = Some(if chamou { EventoDeSom::Mencao } else { som_do_chat.unwrap_or(EventoDeSom::Chat) });
                 if chamou {
                     self.aviso_pendente = Some(format!("{} mencionou você: {}", l.nome, l.texto.chars().take(80).collect::<String>()));
@@ -1882,6 +1910,7 @@ impl App {
                 }
             }
             linhas.push(Linha {
+                id: l.id.clone(),
                 hora: Local.timestamp_millis_opt(l.quando).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_default(),
                 nome: l.nome.clone(),
                 de: l.de.clone(),
@@ -2309,6 +2338,103 @@ impl App {
             if ajustado != agora {
                 j.mover(ajustado);
             }
+        }
+    }
+
+    /// Abre o chat por cima do jogo: pelo menu, no ajuste (posicione e trave); pelo Ctrl+Enter, já escrevendo
+    fn abrir_chat_jogo(&mut self, escrever: bool) {
+        if self.sala.is_none() || self.chat_jogo.is_some() {
+            return;
+        }
+        let guardado = if self.lembrar { crate::chat_jogo::lugar_guardado(&pasta_do_app()) } else { None };
+        let lugar = crate::chat_jogo::onde_abrir(guardado, &crate::flutuante::telas(), crate::flutuante::area_principal());
+        let saida = self.saida.clone();
+        let Some(c) = crate::chat_jogo::ChatJogo::criar(lugar, move |e| drop(saida.send(Mensagem::DoChatJogo(e)))) else {
+            self.aviso_pendente = Some("Não foi possível abrir o chat por cima do jogo.".into());
+            return;
+        };
+        self.chat_jogo = Some(c);
+        if escrever {
+            self.escrevendo_no_jogo = true;
+        } else if self.flutuantes_travadas {
+            self.flutuantes_travadas = false;
+            let janelas: Vec<&crate::flutuante::Flutuante> = self.flutuantes.iter().map(|(_, j)| j).collect();
+            crate::flutuante::travar(&janelas, false);
+        }
+        self.atualizar_chat_jogo();
+        if escrever {
+            if let Some(c) = &self.chat_jogo {
+                c.comecar_a_escrever();
+            }
+        }
+        self.registrar_atalhos();
+    }
+
+    fn fechar_chat_jogo(&mut self) {
+        if self.chat_jogo.is_none() {
+            return;
+        }
+        self.parar_de_escrever_no_jogo();
+        self.chat_jogo = None;
+        self.registrar_atalhos();
+    }
+
+    fn parar_de_escrever_no_jogo(&mut self) {
+        if !std::mem::take(&mut self.escrevendo_no_jogo) {
+            return;
+        }
+        self.atualizar_chat_jogo();
+        if let Some(c) = &self.chat_jogo {
+            c.parar_de_escrever();
+        }
+    }
+
+    /// As dicas dos atalhos escolhidos, como `dicasDeAtalho`: "Ctrl+Shift+E trava · Ctrl+Shift+O esconde"
+    fn dicas_de_atalho(&self, lista: &[(crate::atalhos::Acao, &str)]) -> String {
+        lista
+            .iter()
+            .filter_map(|(a, o_que)| self.prefs.atalhos.get(a.chave()).filter(|t| !t.is_empty()).map(|t| format!("{t} {o_que}")))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
+    /// O que o chat por cima do jogo mostra agora: as últimas seis (travado, só as dos últimos 20 s) e quem está falando
+    pub fn conteudo_do_chat_jogo(&self) -> crate::chat_jogo::Conteudo {
+        use crate::atalhos::Acao;
+        let ajuste = !self.flutuantes_travadas;
+        let aberta = ajuste || self.escrevendo_no_jogo;
+        let limite = Duration::from_millis(crate::chat_jogo::MOSTRA_MS);
+        let inicio = self.chat.len().saturating_sub(crate::chat_jogo::QUANTAS);
+        let linhas = self.chat[inicio..]
+            .iter()
+            .filter(|l| aberta || self.chegadas.get(&l.id).is_some_and(|t| t.elapsed() < limite))
+            .map(|l| {
+                let mut texto: String = l
+                    .trechos
+                    .iter()
+                    .map(|t| match t {
+                        Trecho::Texto(s) | Trecho::Link(s) | Trecho::Mencao(s, _) => s.as_str(),
+                    })
+                    .collect();
+                if texto.trim().is_empty() {
+                    texto = format!("mandou {}", l.arquivo.as_ref().map_or("um arquivo", |a| a.nome.as_str()));
+                }
+                let cor = (l.cor.r * 255.0, l.cor.g * 255.0, l.cor.b * 255.0);
+                crate::chat_jogo::Linha { nome: l.nome.clone(), cor: (cor.0 as u8, cor.1 as u8, cor.2 as u8), texto }
+            })
+            .collect();
+        let falando = self.pessoas.iter().filter(|p| p.na_voz && p.falando && !p.eu).map(|p| p.nome.clone()).collect();
+        let dica = if self.escrevendo_no_jogo && !ajuste {
+            "Enter manda · Esc volta para o jogo".to_owned()
+        } else {
+            self.dicas_de_atalho(&[(Acao::Ajustar, "trava"), (Acao::EsconderChat, "esconde"), (Acao::Escrever, "escreve")])
+        };
+        crate::chat_jogo::Conteudo { linhas, falando, ajuste, escrevendo: self.escrevendo_no_jogo, dica }
+    }
+
+    fn atualizar_chat_jogo(&self) {
+        if let Some(c) = &self.chat_jogo {
+            c.atualizar(self.conteudo_do_chat_jogo());
         }
     }
 
@@ -2884,6 +3010,7 @@ impl App {
             self.menu_da_conta = false;
         }
         let tarefa = self.tratar(mensagem);
+        self.atualizar_chat_jogo();
         if let Some(b) = &self.bandeja {
             b.em_call(self.na_voz);
         }
@@ -2957,6 +3084,8 @@ impl App {
                     Some(crate::atalhos::Acao::Mudo) if self.na_voz => return self.tratar(Mensagem::Mudo),
                     Some(crate::atalhos::Acao::Surdo) if self.na_voz => return self.tratar(Mensagem::Surdo),
                     Some(crate::atalhos::Acao::Ajustar) => return self.tratar(Mensagem::AlternarTrava),
+                    Some(crate::atalhos::Acao::Escrever) => return self.tratar(Mensagem::EscreverNoJogo),
+                    Some(crate::atalhos::Acao::EsconderChat) => return self.tratar(Mensagem::EsconderChatJogo),
                     _ => {}
                 },
                 crate::bandeja::EventoBandeja::AtalhoOcupado(id) => {
@@ -3153,6 +3282,8 @@ impl App {
                     self.ouvindo = false;
                     self.acompanhar_a_musica();
                     self.sala = None;
+                    self.fechar_chat_jogo();
+                    self.chegadas.clear();
                     self.ceu_antes = None;
                     self.sol_aberto = None;
                     self.ceu_eventos.clear();
@@ -4050,8 +4181,44 @@ impl App {
                 }
                 self.salvar_memoria_flutuante();
             }
+            Mensagem::AlternarChatJogo => {
+                self.mais_aberto = false;
+                if self.chat_jogo.is_some() {
+                    self.fechar_chat_jogo();
+                } else {
+                    self.abrir_chat_jogo(false);
+                }
+            }
+            Mensagem::EsconderChatJogo => {
+                if let Some(c) = &self.chat_jogo {
+                    c.mostrar(!c.visivel());
+                }
+            }
+            Mensagem::EscreverNoJogo => {
+                if self.sala.is_none() {
+                    return Task::none();
+                }
+                if self.escrevendo_no_jogo {
+                    self.parar_de_escrever_no_jogo();
+                } else if let Some(c) = &self.chat_jogo {
+                    self.escrevendo_no_jogo = true;
+                    self.atualizar_chat_jogo();
+                    c.comecar_a_escrever();
+                } else {
+                    self.abrir_chat_jogo(true);
+                }
+            }
+            Mensagem::DoChatJogo(evento) => {
+                if let crate::chat_jogo::EventoChatJogo::Enviar(texto) = evento {
+                    let texto: String = texto.trim().chars().take(crate::chat_jogo::MAX_TEXTO).collect();
+                    if !texto.is_empty() && self.sala.is_some() {
+                        self.partes.enviar(Comando::Chat(texto));
+                    }
+                }
+                self.parar_de_escrever_no_jogo();
+            }
             Mensagem::AlternarTrava => {
-                if self.flutuantes.is_empty() {
+                if self.flutuantes.is_empty() && self.chat_jogo.is_none() {
                     return Task::none();
                 }
                 self.flutuantes_travadas = !self.flutuantes_travadas;
@@ -4060,6 +4227,16 @@ impl App {
             }
             Mensagem::ConferirFlutuantes => {
                 self.conferir_flutuantes();
+                // O chat por cima do jogo: guarda o lugar quando a pessoa para de mexer
+                if let Some(c) = &self.chat_jogo {
+                    let agora = c.lugar();
+                    if agora != c.visto.get() {
+                        c.visto.set(agora);
+                        c.mexida.set(true);
+                    } else if c.mexida.replace(false) && self.lembrar {
+                        crate::chat_jogo::guardar_lugar(&pasta_do_app(), agora);
+                    }
+                }
                 self.atualizar_janelas();
             }
             Mensagem::MinimizarVoce => {
@@ -5007,7 +5184,7 @@ impl App {
         if self.arrastando_voce.is_some() {
             lista.push(iced::event::listen_with(arrasto_da_voce));
         }
-        if !self.flutuantes.is_empty() {
+        if !self.flutuantes.is_empty() || self.chat_jogo.is_some() {
             lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::ConferirFlutuantes));
         }
         if self.arrastando_divisoria {

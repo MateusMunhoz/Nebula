@@ -14,10 +14,14 @@ pub enum Acao {
     Surdo,
     /// Ajustar ou travar as janelas por cima do jogo (só registrado com uma janela flutuante aberta)
     Ajustar,
+    /// Escrever no chat por cima do jogo (Ctrl+Enter): numa sala
+    Escrever,
+    /// Esconder ou mostrar o chat por cima do jogo: só com ele aberto
+    EsconderChat,
 }
 
 impl Acao {
-    pub const TODAS: [Acao; 3] = [Acao::Mudo, Acao::Surdo, Acao::Ajustar];
+    pub const TODAS: [Acao; 5] = [Acao::Mudo, Acao::Surdo, Acao::Ajustar, Acao::Escrever, Acao::EsconderChat];
 
     /// A chave em `atalhos.json` do app atual
     pub fn chave(self) -> &'static str {
@@ -25,6 +29,8 @@ impl Acao {
             Acao::Mudo => "mute",
             Acao::Surdo => "deafen",
             Acao::Ajustar => "edit",
+            Acao::Escrever => "compose",
+            Acao::EsconderChat => "hideChat",
         }
     }
 
@@ -33,6 +39,8 @@ impl Acao {
             Acao::Mudo => "Ligar/desligar o microfone",
             Acao::Surdo => "Ensurdecer/voltar a ouvir",
             Acao::Ajustar => "Ajustar/travar as janelas por cima do jogo",
+            Acao::Escrever => "Escrever no chat por cima do jogo",
+            Acao::EsconderChat => "Esconder ou mostrar o chat por cima do jogo",
         }
     }
 
@@ -42,6 +50,8 @@ impl Acao {
             Acao::Mudo => "Ctrl+Shift+M",
             Acao::Surdo => "Ctrl+Shift+D",
             Acao::Ajustar => "Ctrl+Shift+E",
+            Acao::Escrever => "Ctrl+Enter",
+            Acao::EsconderChat => "Ctrl+Shift+O",
         }
     }
 
@@ -51,6 +61,8 @@ impl Acao {
             Acao::Mudo => 1,
             Acao::Surdo => 2,
             Acao::Ajustar => 3,
+            Acao::Escrever => 4,
+            Acao::EsconderChat => 5,
         }
     }
 

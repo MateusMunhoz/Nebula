@@ -468,6 +468,12 @@ impl App {
             separador(),
             item(NOVIDADE, "Novidades", None, TEXTO(), Mensagem::AbrirNovidades),
             separador(),
+            if self.chat_jogo.is_some() {
+                item(SOBREPOSTO, "Fechar o chat por cima do jogo", None, TEXTO(), Mensagem::AlternarChatJogo)
+            } else {
+                item(SOBREPOSTO, "Chat por cima do jogo", Some("As mensagens aparecem sobre o jogo"), TEXTO(), Mensagem::AlternarChatJogo)
+            },
+            separador(),
         ]
         .spacing(2)
         .padding(6);

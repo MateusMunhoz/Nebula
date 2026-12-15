@@ -292,6 +292,16 @@ começa (`flutuante::arrumar`, com testes). No exemplo, as duas telas ficam em l
 janela, e puxar a borda de uma muda a outra. Falta: os controles dentro da própria janela (no app atual ficam nela; aqui, no palco),
 a borda de quem fala, a roda do volume, a música do YouTube e o aviso de "transmissão pausada".
 
+**Chat por cima do jogo** (fase G): pelo menu Mais, ou Ctrl+Enter de dentro do jogo. O iced desenha numa janela só, então
+esta é uma janela do Windows desenhada com GDI (`chat_jogo.rs`): o fundo é uma cor-chave que o Windows deixa transparente
+(`LWA_COLORKEY`), e cada mensagem é um balão escuro com o nome na cor da pessoa. Mostra as últimas 6 e quem está falando;
+travada, cada mensagem some 20 s depois de chegar neste PC. Trava junto com as janelas flutuantes (`edit`); no ajuste tem
+borda, cabeçalho para arrastar e o campo de escrever (um EDIT do Windows). Ctrl+Enter (`compose`) guarda quem estava na frente,
+pega o teclado, e Enter manda ou Esc cancela, devolvendo o teclado ao jogo; Ctrl+Shift+O (`hideChat`) esconde e mostra. Lembra o
+lugar em `janela-chat.json`, como o app atual. Provado no exemplo `chat_jogo_real`: fundo escuro e mouse no ajuste, mouse passando
+travada, o texto digitado no campo vai para a sala e aparece num balão por cima de tudo. Falta: testar com um jogo de verdade (o
+Windows pode recusar dar a frente), a roda do volume e as figurinhas/GIF.
+
 **Nota sobre o exemplo `assistir_real` (dez/2026):** neste PC, a cor lida na tela no meio do vídeo do palco vem preta até no
 commit em que o exemplo nasceu e passava; a da janela flutuante (uma janela própria) vem certa. O vídeo do palco é uma janela filha
 e a superfície da GPU do iced pode ficar por cima dela; é preciso olhar a janela de verdade para saber se o vídeo aparece no palco.
