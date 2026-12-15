@@ -275,7 +275,20 @@ captura leve à parte, ligada só quando precisam. Medida com `UMA_VEZ=1`: a 108
 para 3 e 16% para 5 (contra 37%, 93% e 188%), e o videocap 0,6%; o Chromium recebeu 60 fps em 1920x1080 desde o começo. O teste
 `transmitir_real` passa pelo NVENC com `UMA_VEZ=1`.
 
-Falta a Janela flutuante (fase G).
+
+**Janela flutuante** (fase G, começo): o botão da janelinha na barra da tela (e no menu do botão direito) abre a tela de alguém numa
+janela do Windows sempre por cima, que nunca tira o foco do jogo (`WS_EX_NOACTIVATE`, `MA_NOACTIVATE`). O vídeo é a mesma janela
+filha do palco, que muda de pai (`SetParent`) e volta ao fechar. No ajuste, arrasta pelo meio e redimensiona pelas bordas
+(`WM_NCHITTEST`); **Travar** (ou o atalho "Ajustar/travar as janelas por cima do jogo", `edit` no `atalhos.json`, registrado só com
+uma janela aberta) liga `WS_EX_TRANSPARENT` em todas, e o mouse passa direto. No palco, o lugar da tela mostra "Na janela flutuante"
+com os três tamanhos, a transparência, Travar e Trazer de volta. Nascem empilhadas no canto de baixo à direita; até 6. Provado com
+`FLUTUANTE=1` no exemplo `assistir_real`: a cor do vídeo aparece na janela flutuante, o tamanho Grande fica 640x360, e travada o
+Windows não acha a janela no ponto. Falta: lembrar posição e tamanho de cada uma, arrumar em grupo, a borda de quem fala, a música
+do YouTube e o aviso de "transmissão pausada".
+
+**Nota sobre o exemplo `assistir_real` (dez/2026):** neste PC, a cor lida na tela no meio do vídeo do palco vem preta até no
+commit em que o exemplo nasceu e passava; a da janela flutuante (uma janela própria) vem certa. O vídeo do palco é uma janela filha
+e a superfície da GPU do iced pode ficar por cima dela; é preciso olhar a janela de verdade para saber se o vídeo aparece no palco.
 
 ## O som da voz
 A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu

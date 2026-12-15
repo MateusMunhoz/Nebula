@@ -305,6 +305,17 @@ pub enum Mensagem {
     Codificacao(bool, Option<String>),
     /// Minimiza a miniatura Você, ou traz de volta
     MinimizarVoce,
+    /// Abre a tela de alguém numa janela flutuante, sempre por cima
+    AbrirFlutuante(String),
+    /// Traz a tela de volta para o palco
+    FecharFlutuante(String),
+    /// Um dos três tamanhos rápidos
+    TamanhoDaFlutuante(String, usize),
+    OpacidadeDaFlutuante(f32),
+    /// Trava ou destrava todas (o botão ou Ctrl+Shift+E)
+    AlternarTrava,
+    /// De tempo em tempo, com janelas flutuantes: acompanha o tamanho que a pessoa puxou
+    ConferirFlutuantes,
     /// "Qual câmera usar": a escolhida (pela posição na lista)
     UsarCamera(usize),
     FecharMenuDeCameras,
@@ -878,6 +889,12 @@ pub struct App {
     pub codificando_no_nvenc: bool,
     /// A miniatura Você minimizada: vira o botão Você (a sala continua vendo a câmera)
     pub voce_minimizada: bool,
+    /// As janelas flutuantes abertas, pela ordem em que abriram: de quem é o vídeo e a janela
+    pub flutuantes: Vec<(String, crate::flutuante::Flutuante)>,
+    /// Travadas: o mouse passa direto por todas (Ctrl+Shift+E)
+    pub flutuantes_travadas: bool,
+    /// A transparência das janelas flutuantes, de 40 a 255
+    pub opacidade_flutuante: u8,
     /// Ver grande: a miniatura Você ocupa o palco
     pub voce_grande: bool,
     /// Arrastando a miniatura Você: onde o mouse está agora
@@ -1285,6 +1302,9 @@ impl App {
             nvenc: None,
             codificando_no_nvenc: false,
             voce_minimizada: false,
+            flutuantes: Vec::new(),
+            flutuantes_travadas: false,
+            opacidade_flutuante: 255,
             voce_grande: false,
             arrastando_voce: None,
             cameras_escondidas: HashSet::new(),
@@ -1639,6 +1659,8 @@ impl App {
         let lista = if self.sala.is_some() {
             crate::atalhos::Acao::TODAS
                 .into_iter()
+                // Ajustar só prende a tecla com uma janela flutuante aberta, como `edit`
+                .filter(|a| *a != crate::atalhos::Acao::Ajustar || !self.flutuantes.is_empty())
                 .filter_map(|a| self.prefs.atalhos.get(a.chave()).and_then(|t| crate::atalhos::Combinacao::ler(t)).map(|c| (a.id(), c.modificadores, c.tecla)))
                 .collect()
         } else {
@@ -2205,7 +2227,24 @@ impl App {
         std::iter::once((String::new(), "Voz geral".to_owned(), false)).chain(self.subsalas.iter().map(|s| (s.id.clone(), s.nome(), s.lider))).collect()
     }
 
+    /// O vídeo volta para o palco e a janela flutuante fecha
+    fn fechar_flutuante(&mut self, id: &str) {
+        let Some(i) = self.flutuantes.iter().position(|(de, _)| de == id) else { return };
+        if let Some(s) = self.partes.superficies.lock().unwrap().get(id) {
+            s.esconder();
+            s.mudar_pai(self.hwnd);
+        }
+        self.lugares_mostrados.remove(id);
+        self.flutuantes.remove(i);
+    }
+
+    pub fn em_flutuante(&self, id: &str) -> bool {
+        self.flutuantes.iter().any(|(de, _)| de == id)
+    }
+
     fn parar_video(&mut self, id: &str) {
+        self.fechar_flutuante(id);
+        self.registrar_atalhos();
         let canto = nebula_media::id_da_camera(id);
         self.cameras_no_canto.remove(id);
         self.cameras_em_foco.remove(id);
@@ -2255,6 +2294,25 @@ impl App {
         let cobre = self.cobre_palco();
         let superficies = self.partes.superficies.lock().unwrap();
         for video in &self.videos {
+            // Na janela flutuante, o vídeo ocupa a janela toda, esteja o palco coberto ou não
+            if let Some((_, janela)) = self.flutuantes.iter().find(|(de, _)| *de == video.id) {
+                let (_, _, l, a) = janela.lugar();
+                self.midia.area_do_video(&video.id, l.max(1) as u32, a.max(1) as u32);
+                let agora = Some((0, 0, l, a)).filter(|_| video.tem_quadro);
+                if agora != self.lugares_mostrados.get(&video.id).copied() {
+                    if let Some(s) = superficies.get(&video.id) {
+                        match agora {
+                            Some((x, y, l, a)) => s.mostrar(x, y, l, a),
+                            None => s.esconder(),
+                        }
+                    }
+                    match agora {
+                        Some(lugar) => self.lugares_mostrados.insert(video.id.clone(), lugar),
+                        None => self.lugares_mostrados.remove(&video.id),
+                    };
+                }
+                continue;
+            }
             // Com a câmera em foco, a tela vai para o canto
             let em_foco = self.camera_a_vista(&video.id) && self.cameras_em_foco.contains(&video.id);
             let lugar = lugares.iter().find(|l| l.id == video.id).map(|l| if em_foco && l.grande { canto_de(l) } else { l.clone() });
@@ -2305,7 +2363,7 @@ impl App {
         for video in &self.videos {
             let canto = nebula_media::id_da_camera(&video.id);
             let Some(s) = superficies.get(&canto) else { continue };
-            let lugar = lugares.iter().find(|l| l.id == video.id && l.grande).filter(|_| video.tem_quadro && !cobre && self.camera_a_vista(&video.id));
+            let lugar = lugares.iter().find(|l| l.id == video.id && l.grande).filter(|_| video.tem_quadro && !cobre && self.camera_a_vista(&video.id) && !self.em_flutuante(&video.id));
             let em_foco = self.cameras_em_foco.contains(&video.id);
             let agora = lugar.map(|l| {
                 // Em foco, a câmera fica com o lugar grande
@@ -2819,6 +2877,7 @@ impl App {
                 crate::bandeja::EventoBandeja::Atalho(id) => match crate::atalhos::Acao::do_id(id) {
                     Some(crate::atalhos::Acao::Mudo) if self.na_voz => return self.tratar(Mensagem::Mudo),
                     Some(crate::atalhos::Acao::Surdo) if self.na_voz => return self.tratar(Mensagem::Surdo),
+                    Some(crate::atalhos::Acao::Ajustar) => return self.tratar(Mensagem::AlternarTrava),
                     _ => {}
                 },
                 crate::bandeja::EventoBandeja::AtalhoOcupado(id) => {
@@ -3850,6 +3909,50 @@ impl App {
                     self.mudar_canto_da_voce(canto);
                 }
             }
+            Mensagem::AbrirFlutuante(id) => {
+                if self.flutuantes.iter().any(|(de, _)| *de == id) || !self.videos.iter().any(|v| v.id == id) || self.flutuantes.len() >= 6 {
+                    return Task::none();
+                }
+                let (_, l, a) = crate::flutuante::TAMANHOS[1];
+                let (x, y) = crate::flutuante::lugar_inicial(self.flutuantes.len(), l, a);
+                let Some(janela) = crate::flutuante::Flutuante::criar(x, y, l, a, self.opacidade_flutuante) else {
+                    return self.avisar("Não deu para abrir a janela flutuante.");
+                };
+                if let Some(s) = self.partes.superficies.lock().unwrap().get(&id) {
+                    s.mudar_pai(janela.hwnd());
+                }
+                self.lugares_mostrados.remove(&id);
+                self.flutuantes.push((id, janela));
+                self.menu_da_tela = None;
+                self.atualizar_janelas();
+                self.registrar_atalhos();
+            }
+            Mensagem::FecharFlutuante(id) => {
+                self.fechar_flutuante(&id);
+                self.atualizar_janelas();
+                self.registrar_atalhos();
+            }
+            Mensagem::TamanhoDaFlutuante(id, i) => {
+                if let (Some((_, j)), Some((_, l, a))) = (self.flutuantes.iter().find(|(de, _)| *de == id), crate::flutuante::TAMANHOS.get(i)) {
+                    j.redimensionar(*l, *a);
+                }
+                self.atualizar_janelas();
+            }
+            Mensagem::OpacidadeDaFlutuante(v) => {
+                self.opacidade_flutuante = (v.clamp(15.0, 100.0) * 2.55) as u8;
+                for (_, j) in &self.flutuantes {
+                    j.opacidade(self.opacidade_flutuante);
+                }
+            }
+            Mensagem::AlternarTrava => {
+                if self.flutuantes.is_empty() {
+                    return Task::none();
+                }
+                self.flutuantes_travadas = !self.flutuantes_travadas;
+                let janelas: Vec<&crate::flutuante::Flutuante> = self.flutuantes.iter().map(|(_, j)| j).collect();
+                crate::flutuante::travar(&janelas, self.flutuantes_travadas);
+            }
+            Mensagem::ConferirFlutuantes => self.atualizar_janelas(),
             Mensagem::MinimizarVoce => {
                 self.voce_minimizada = !self.voce_minimizada;
                 self.voce_grande = false;
@@ -4794,6 +4897,9 @@ impl App {
         }
         if self.arrastando_voce.is_some() {
             lista.push(iced::event::listen_with(arrasto_da_voce));
+        }
+        if !self.flutuantes.is_empty() {
+            lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::ConferirFlutuantes));
         }
         if self.arrastando_divisoria {
             lista.push(iced::event::listen_with(arrasto));

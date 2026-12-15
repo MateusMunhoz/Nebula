@@ -12,16 +12,19 @@ use iced::keyboard::{Modifiers, key::Physical};
 pub enum Acao {
     Mudo,
     Surdo,
+    /// Ajustar ou travar as janelas por cima do jogo (só registrado com uma janela flutuante aberta)
+    Ajustar,
 }
 
 impl Acao {
-    pub const TODAS: [Acao; 2] = [Acao::Mudo, Acao::Surdo];
+    pub const TODAS: [Acao; 3] = [Acao::Mudo, Acao::Surdo, Acao::Ajustar];
 
     /// A chave em `atalhos.json` do app atual
     pub fn chave(self) -> &'static str {
         match self {
             Acao::Mudo => "mute",
             Acao::Surdo => "deafen",
+            Acao::Ajustar => "edit",
         }
     }
 
@@ -29,6 +32,7 @@ impl Acao {
         match self {
             Acao::Mudo => "Ligar/desligar o microfone",
             Acao::Surdo => "Ensurdecer/voltar a ouvir",
+            Acao::Ajustar => "Ajustar/travar as janelas por cima do jogo",
         }
     }
 
@@ -37,6 +41,7 @@ impl Acao {
         match self {
             Acao::Mudo => "Ctrl+Shift+M",
             Acao::Surdo => "Ctrl+Shift+D",
+            Acao::Ajustar => "Ctrl+Shift+E",
         }
     }
 
@@ -45,6 +50,7 @@ impl Acao {
         match self {
             Acao::Mudo => 1,
             Acao::Surdo => 2,
+            Acao::Ajustar => 3,
         }
     }
 

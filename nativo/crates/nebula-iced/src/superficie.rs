@@ -68,6 +68,14 @@ impl Superficie {
         self.tamanho.store(0, Ordering::Relaxed);
     }
 
+    /// Muda a janela onde o vídeo mora: a flutuante, ou de volta a do app
+    pub fn mudar_pai(&self, pai: u64) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::SetParent;
+        // Segurança: as duas janelas são do app e vivem nesta thread
+        unsafe { SetParent(alca(self.janela), pai as usize as HWND) };
+        self.tamanho.store(0, Ordering::Relaxed);
+    }
+
     pub fn esconder(&self) {
         // Segurança: a janela filha vive até o fim do app
         unsafe { ShowWindow(alca(self.janela), SW_HIDE) };

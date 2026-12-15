@@ -50,6 +50,7 @@ fn main() {
 
     let foto = move |nome: &str| Mensagem::Fotografar(format!("{fotos}/{nome}.png"));
     let inicio = Instant::now();
+    let so_flutuante = std::env::var("FLUTUANTE").is_ok_and(|v| v == "1");
     let mut passo = 0;
     let mut marca = Instant::now();
     let (mut vermelha, mut verdinha) = (String::new(), String::new());
@@ -82,6 +83,8 @@ fn main() {
                 verdinha = a.pessoas.iter().find(|p| p.nome == "Segundo").unwrap().id.clone();
                 avancar(2, vec![Mensagem::Assistir(vermelha.clone()), Mensagem::Assistir(verdinha.clone())])
             }
+            // Com FLUTUANTE=1, vai direto para a janela flutuante (ela é uma janela própria: a cor nela se lê mesmo quando a do palco não dá)
+            2 if so_flutuante && a.videos.len() == 2 && a.videos.iter().all(|v| v.tem_quadro) && passou > Duration::from_secs(2) => avancar(9, vec![Mensagem::AbrirFlutuante(vermelha.clone())]),
             // O WebRTC leva uns segundos para o quadro ganhar cor firme
             2 if a.videos.len() == 2 && a.videos.iter().all(|v| v.tem_quadro) && passou > Duration::from_secs(4) && (firme || (cores_ok("verde") && cores_ok("vermelho"))) => {
                 println!("cores: verde grande {:?}, vermelho pequeno {:?}", a.cor_do_video(&verdinha), a.cor_do_video(&vermelha));
@@ -114,9 +117,35 @@ fn main() {
             8 if passou > Duration::from_secs(2) && (firme || (cores_ok("verde") && cores_ok("vermelho"))) => {
                 assert!(!a.tela_cheia);
                 assert!(vermelho(a.cor_do_video(&vermelha)) && verde(a.cor_do_video(&verdinha)), "as duas voltam");
-                avancar(9, vec![Mensagem::PararDeAssistir(vermelha.clone())])
+                avancar(9, vec![Mensagem::AbrirFlutuante(vermelha.clone())])
             }
-            9 if a.videos.len() == 1 && passou > Duration::from_secs(1) => {
+            // A janela flutuante: sempre por cima, o vermelho aparece nela, e o palco mostra o aviso
+            9 if passou > Duration::from_secs(2) && (firme || cores_ok("vermelho")) => {
+                assert!(a.em_flutuante(&vermelha));
+                let (_, _, l, h) = a.flutuantes[0].1.lugar();
+                println!("flutuante: {l}x{h}, cor {:?}", a.cor_do_video(&vermelha));
+                assert!(vermelho(a.cor_do_video(&vermelha)), "o vermelho devia estar na janela flutuante");
+                avancar(10, vec![foto("flutuante"), Mensagem::TamanhoDaFlutuante(vermelha.clone(), 2)])
+            }
+            10 if passou > Duration::from_secs(2) && (firme || cores_ok("vermelho")) => {
+                let (_, _, l, h) = a.flutuantes[0].1.lugar();
+                assert_eq!((l, h), (640, 360), "o tamanho Grande");
+                assert!(vermelho(a.cor_do_video(&vermelha)), "o vídeo acompanha o tamanho");
+                avancar(11, vec![Mensagem::AlternarTrava])
+            }
+            // Travada, o mouse passa direto: o Windows nem acha a janela no ponto (o clique iria para o que está atrás)
+            11 if passou > Duration::from_secs(1) => {
+                assert!(a.flutuantes_travadas);
+                assert_eq!(a.cor_do_video(&vermelha), None, "travada, a janela não devia pegar o mouse");
+                avancar(12, vec![Mensagem::AlternarTrava, Mensagem::FecharFlutuante(vermelha.clone())])
+            }
+            12 if passou > Duration::from_secs(2) && (firme || cores_ok("vermelho")) => {
+                assert!(a.flutuantes.is_empty() && !a.flutuantes_travadas);
+                assert!(so_flutuante || vermelho(a.cor_do_video(&vermelha)), "o vídeo volta para o palco");
+                println!("JANELA FLUTUANTE OK");
+                avancar(13, vec![Mensagem::PararDeAssistir(vermelha.clone())])
+            }
+            13 if a.videos.len() == 1 && passou > Duration::from_secs(1) => {
                 assert_eq!(a.lugares()[0].id, verdinha, "quem sobrou ocupa o palco");
                 println!("ASSISTIU DUAS TELAS");
                 vec![Mensagem::Fechar]

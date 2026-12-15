@@ -871,6 +871,9 @@ impl App {
     /// O vídeo é outra janela, por cima desta, e nada do app aparece sobre ele: a barra fica acima da tela, e as faixas abaixo das
     /// pequenas. O que fica atrás é o espaço reservado, que recebe os cliques, porque a janela do vídeo deixa o mouse passar
     fn reserva_de_video<'a>(&self, v: &'a Video, lugar: &Lugar) -> Element<'a, Mensagem> {
+        if self.em_flutuante(&v.id) {
+            return self.reserva_da_flutuante(v, lugar);
+        }
         let fundo_preto = container(rotulo(v.estado.as_str(), 13.0, MUTED())).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa(Color::BLACK, LINE(), if self.tela_cheia { 0.0 } else { 10.0 }));
         let area = mouse_area(fundo_preto);
         let nome = v.nome.clone();
@@ -883,6 +886,37 @@ impl App {
         });
         let area: Element<'a, Mensagem> = if lugar.grande { area.on_double_click(Mensagem::AlternarTelaCheia).into() } else { area.interaction(mouse::Interaction::Pointer).on_press(Mensagem::Destacar(v.id.clone())).into() };
         crate::onde::ao_apertar_direito(area, move |p| Mensagem::MenuDaTela(id.clone(), p))
+    }
+
+    /// A tela que foi para a janela flutuante: o aviso, os ajustes dela e Trazer de volta, como o quadro "Picture in picture ativado"
+    fn reserva_da_flutuante<'a>(&self, v: &'a Video, lugar: &Lugar) -> Element<'a, Mensagem> {
+        let travada = self.flutuantes_travadas;
+        let mut coluna = column![
+            icone(SOBREPOSTO, MUTED(), 26.0),
+            rotulo("Na janela flutuante", 14.0, TEXTO()).font(peso(CORPO, SEMI)),
+            rotulo(if travada { "Travada: o mouse passa direto para o jogo" } else { "Arraste para mover e puxe as bordas" }, 12.0, MUTED()),
+        ]
+        .spacing(6)
+        .align_x(Alignment::Center);
+        if lugar.grande {
+            let mut tamanhos = row![].spacing(6);
+            for (i, (nome, _, _)) in crate::flutuante::TAMANHOS.iter().enumerate() {
+                tamanhos = tamanhos.push(botao_texto(*nome, Tipo::Normal, 30.0, 12.5, None, Some(Mensagem::TamanhoDaFlutuante(v.id.clone(), i))));
+            }
+            coluna = coluna.push(tamanhos);
+            let opacidade = f32::from(self.opacidade_flutuante) / 2.55;
+            coluna = coluna.push(row![rotulo("Transparência", 12.0, MUTED()), container(deslizante(15.0..=100.0, opacidade, Mensagem::OpacidadeDaFlutuante, Mensagem::SalvarVoz)).width(140)].spacing(10).align_y(Alignment::Center));
+            coluna = coluna.push(
+                row![
+                    botao_texto(if travada { "Destravar" } else { "Travar" }, Tipo::Normal, 32.0, 13.0, Some(CADEADO), Some(Mensagem::AlternarTrava)),
+                    botao_texto("Trazer de volta", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::FecharFlutuante(v.id.clone()))),
+                ]
+                .spacing(8),
+            );
+        } else {
+            coluna = coluna.push(botao_texto("Trazer de volta", Tipo::Normal, 28.0, 12.5, None, Some(Mensagem::FecharFlutuante(v.id.clone()))));
+        }
+        container(coluna).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa(PANEL_2(), LINE(), 10.0)).into()
     }
 
     /// A barra da tela grande
@@ -916,6 +950,9 @@ impl App {
                 let em_foco = self.cameras_em_foco.contains(&v.id);
                 barra = barra.push(dica(botao_icone(TROCAR, if em_foco { ACCENT() } else { TEXTO() }, 32.0, 16.0, em_foco, Mensagem::TrocarCameraDeLugar(v.id.clone())), "Trocar a câmera e a tela de lugar".to_owned()));
             }
+        }
+        if v.id != self.eu_na_sala() {
+            barra = barra.push(dica(botao_icone(SOBREPOSTO, TEXTO(), 32.0, 16.0, false, Mensagem::AbrirFlutuante(v.id.clone())), "Janela flutuante, por cima do jogo".to_owned()));
         }
         barra = barra.push(dica(botao_icone(MINIMIZAR, TEXTO(), 32.0, 16.0, false, Mensagem::MinimizarTelas), "Minimizar, sem parar de assistir".to_owned()));
         barra = barra.push(botao_icone(TELA_CHEIA, TEXTO(), 32.0, 16.0, false, Mensagem::AlternarTelaCheia));
@@ -1996,6 +2033,9 @@ impl App {
             coluna = coluna.push(linha);
             let silenciada = volume == 0.0;
             coluna = coluna.push(item(if silenciada { ALTO_FALANTE } else { SEM_SOM }, if silenciada { "Voltar o som da transmissão".to_owned() } else { "Silenciar a transmissão".to_owned() }, TEXTO(), Mensagem::AlternarSomDaTela(v.nome.clone())));
+        }
+        if !minha {
+            coluna = coluna.push(item(SOBREPOSTO, "Janela flutuante".to_owned(), TEXTO(), Mensagem::AbrirFlutuante(id.clone())));
         }
         coluna = coluna.push(item(TELA_CHEIA, if self.tela_cheia { "Sair da tela cheia".to_owned() } else { "Tela cheia".to_owned() }, TEXTO(), Mensagem::AlternarTelaCheia));
         coluna = coluna.push(item(J_FECHAR, if minha { "Fechar a minha tela".to_owned() } else { "Sair da transmissão".to_owned() }, DANGER(), Mensagem::PararDeAssistir(id.clone())));
