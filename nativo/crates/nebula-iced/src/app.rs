@@ -300,6 +300,22 @@ pub enum Mensagem {
     AlternarCameraNoCanto,
     /// Minimiza a miniatura Você, ou traz de volta
     MinimizarVoce,
+    /// "Qual câmera usar": a escolhida (pela posição na lista)
+    UsarCamera(usize),
+    FecharMenuDeCameras,
+    /// Trocar a câmera do canto: lista as câmeras e pergunta
+    TrocarCameraDoCanto,
+    CamerasParaTrocar(Vec<FonteTela>),
+    /// Ver grande, ou volta ao canto
+    VoceGrande,
+    /// Alt + setas: a miniatura Você vai para o canto daquele lado
+    MoverVoce(i8, i8),
+    /// Apertou na miniatura Você: começa a arrastar
+    PegarVoce(Point),
+    /// O mouse enquanto arrasta a miniatura Você
+    ArrastarVoce(Point),
+    /// Soltou: a miniatura gruda no canto mais perto e lembra
+    SoltarVoce,
     /// Esconde ou mostra, só para mim, a câmera no canto de quem transmite
     EsconderCamera(String),
     /// Troca a câmera e a tela de lugar: a câmera fica grande e a tela vai para o canto
@@ -352,6 +368,8 @@ pub enum Mensagem {
     TransmitirCamera,
     /// As câmeras do PC, para o botão da barra
     CamerasDoPc(Vec<FonteTela>),
+    /// Começa a transmitir esta câmera (já escolhida)
+    ComecarCamera(FonteTela),
     EscolherFonte(u64),
     EscolherQualidade(usize),
     AlternarCursor,
@@ -843,12 +861,18 @@ pub struct App {
     pub sol_aberto: Option<String>,
     /// O menu do botão direito de uma tela assistida: de quem é e onde foi o clique
     pub menu_da_tela: Option<(String, Point)>,
+    /// "Qual câmera usar": as câmeras do PC, e se a escolha vai para o canto da tela (senão, vira a transmissão)
+    pub menu_de_cameras: Option<(Vec<FonteTela>, bool)>,
     /// De quem eu assisto, quem está com a câmera no canto ligada
     pub cameras_no_canto: HashSet<String>,
     /// A câmera no canto da minha transmissão está ligada
     pub minha_camera_no_canto: bool,
     /// A miniatura Você minimizada: vira o botão Você (a sala continua vendo a câmera)
     pub voce_minimizada: bool,
+    /// Ver grande: a miniatura Você ocupa o palco
+    pub voce_grande: bool,
+    /// Arrastando a miniatura Você: onde o mouse está agora
+    pub arrastando_voce: Option<Point>,
     /// De quem assisto, a câmera no canto escondida só para mim
     pub cameras_escondidas: HashSet<String>,
     /// De quem assisto, a câmera grande e a tela no canto (trocadas de lugar)
@@ -1243,9 +1267,12 @@ impl App {
             ceu_antes: None,
             sol_aberto: None,
             menu_da_tela: None,
+            menu_de_cameras: None,
             cameras_no_canto: HashSet::new(),
             minha_camera_no_canto: false,
             voce_minimizada: false,
+            voce_grande: false,
+            arrastando_voce: None,
             cameras_escondidas: HashSet::new(),
             cameras_em_foco: HashSet::new(),
             mapa_grande: false,
@@ -1416,7 +1443,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -3119,8 +3146,8 @@ impl App {
                 if self.tela == Tela::Conectando {
                     return self.tratar(Mensagem::CancelarEntrada);
                 }
-                // e fecha o menu da tela antes de sair da tela cheia
-                if self.menu_da_tela.take().is_some() {
+                // e fecha o menu da tela (ou o de câmeras) antes de sair da tela cheia
+                if self.menu_da_tela.take().is_some() || self.menu_de_cameras.take().is_some() {
                     self.atualizar_janelas();
                     return Task::none();
                 }
@@ -3416,10 +3443,47 @@ impl App {
                 return em_thread(nebula_media::fontes_de_camera, Mensagem::CamerasDoPc);
             }
             Mensagem::CamerasDoPc(cameras) => {
-                // A câmera guardada, senão a primeira
-                let Some(camera) = cameras.iter().find(|c| c.camera.as_deref() == Some(self.prefs.camera.as_str())).or(cameras.first()).cloned() else {
-                    return self.avisar("Nenhuma câmera encontrada neste PC.");
+                // A câmera guardada; senão, a única; senão, pergunta qual
+                let Some(camera) = self.camera_guardada(&cameras) else {
+                    if cameras.is_empty() {
+                        return self.avisar("Nenhuma câmera encontrada neste PC.");
+                    }
+                    self.menu_de_cameras = Some((cameras, false));
+                    self.atualizar_janelas();
+                    return Task::none();
                 };
+                return self.transmitir_camera(camera);
+            }
+            Mensagem::UsarCamera(i) => {
+                let Some((cameras, canto)) = self.menu_de_cameras.take() else { return Task::none() };
+                self.atualizar_janelas();
+                let Some(camera) = cameras.get(i).cloned() else { return Task::none() };
+                if canto {
+                    if !self.transmitindo || self.transmitindo_camera {
+                        return Task::none();
+                    }
+                    self.prefs.camera = camera.camera.clone().unwrap_or_default();
+                    self.salvar_voz();
+                    self.midia.camera_no_canto(camera.camera);
+                } else if !self.transmitindo {
+                    return self.transmitir_camera(camera);
+                }
+            }
+            Mensagem::FecharMenuDeCameras => {
+                self.menu_de_cameras = None;
+                self.atualizar_janelas();
+            }
+            Mensagem::TrocarCameraDoCanto => return em_thread(nebula_media::fontes_de_camera, Mensagem::CamerasParaTrocar),
+            Mensagem::CamerasParaTrocar(cameras) => {
+                if cameras.is_empty() {
+                    return self.avisar("Nenhuma câmera encontrada neste PC.");
+                }
+                if self.transmitindo && !self.transmitindo_camera {
+                    self.menu_de_cameras = Some((cameras, true));
+                    self.atualizar_janelas();
+                }
+            }
+            Mensagem::ComecarCamera(camera) => {
                 self.prefs.camera = camera.camera.clone().unwrap_or_default();
                 self.salvar_voz();
                 self.transmitindo_camera = true;
@@ -3696,12 +3760,17 @@ impl App {
                 return em_thread(nebula_media::fontes_de_camera, Mensagem::CamerasParaOCanto);
             }
             Mensagem::CamerasParaOCanto(cameras) => {
-                let Some(camera) = cameras.iter().find(|c| c.camera.as_deref() == Some(self.prefs.camera.as_str())).or(cameras.first()).cloned() else {
-                    return self.avisar("Nenhuma câmera encontrada neste PC.");
-                };
                 if !self.transmitindo {
                     return Task::none();
                 }
+                let Some(camera) = self.camera_guardada(&cameras) else {
+                    if cameras.is_empty() {
+                        return self.avisar("Nenhuma câmera encontrada neste PC.");
+                    }
+                    self.menu_de_cameras = Some((cameras, true));
+                    self.atualizar_janelas();
+                    return Task::none();
+                };
                 self.prefs.camera = camera.camera.clone().unwrap_or_default();
                 self.salvar_voz();
                 self.midia.camera_no_canto(camera.camera);
@@ -3720,8 +3789,39 @@ impl App {
                 }
                 self.atualizar_janelas();
             }
+            Mensagem::VoceGrande => {
+                self.voce_grande = !self.voce_grande;
+                self.atualizar_janelas();
+            }
+            Mensagem::MoverVoce(dx, dy) => {
+                if !self.minha_camera_no_canto || self.voce_minimizada || self.voce_grande {
+                    return Task::none();
+                }
+                let mut c: Vec<char> = self.prefs.canto_da_voce.chars().collect();
+                if dy < 0 { c[0] = 't' } else if dy > 0 { c[0] = 'b' }
+                if dx < 0 { c[1] = 'l' } else if dx > 0 { c[1] = 'r' }
+                self.mudar_canto_da_voce(c.into_iter().collect());
+            }
+            Mensagem::PegarVoce(ponto) => {
+                if !self.voce_grande {
+                    self.arrastando_voce = Some(ponto);
+                }
+            }
+            Mensagem::ArrastarVoce(ponto) => {
+                if self.arrastando_voce.is_some() {
+                    self.arrastando_voce = Some(ponto);
+                }
+            }
+            Mensagem::SoltarVoce => {
+                if let Some(p) = self.arrastando_voce.take() {
+                    let (meio_x, meio_y) = (self.largura_do_palco() / 2.0, (32.0 + self.tamanho.height - ESPACO_DA_BARRA) / 2.0);
+                    let canto = format!("{}{}", if p.y < meio_y { 't' } else { 'b' }, if p.x < meio_x { 'l' } else { 'r' });
+                    self.mudar_canto_da_voce(canto);
+                }
+            }
             Mensagem::MinimizarVoce => {
                 self.voce_minimizada = !self.voce_minimizada;
+                self.voce_grande = false;
                 self.atualizar_janelas();
             }
             Mensagem::MinhaCameraNoCanto(ligada, motivo) => {
@@ -3730,6 +3830,7 @@ impl App {
                 let voce = nebula_media::ID_DA_MINHA_CAMERA.to_owned();
                 if ligada {
                     self.voce_minimizada = false;
+                    self.voce_grande = false;
                     if !self.partes.superficies.lock().unwrap().contains_key(&voce) {
                         if let Some(nova) = Superficie::criar(self.hwnd) {
                             self.midia.quadros_em_bgra();
@@ -4573,13 +4674,43 @@ impl App {
         self.cameras_no_canto.contains(id) && !self.cameras_escondidas.contains(id)
     }
 
-    /// Onde fica a miniatura Você: no canto de baixo à direita do palco, acima da barra da chamada, em 16:9
+    /// Onde fica a miniatura Você: no canto guardado do palco, entre o alto e a barra da chamada, em 16:9; com Ver grande, o palco todo
     pub fn lugar_da_voce(&self) -> Option<(f32, f32, f32, f32)> {
         if self.tela != Tela::Sala {
             return None;
         }
+        // O alto (abaixo dos botões do canto) e o fim (acima da barra e dos botões da miniatura)
+        let (alto, fim) = (62.0, self.tamanho.height - ESPACO_DA_BARRA - 44.0);
+        if self.voce_grande {
+            let (l, a) = (self.largura_do_palco() - 32.0, fim - alto);
+            let largura = l.min(a * 16.0 / 9.0).max(160.0);
+            let altura = largura * 9.0 / 16.0;
+            return Some(((self.largura_do_palco() - largura) / 2.0, alto + (a - altura).max(0.0) / 2.0, largura, altura));
+        }
         let (largura, altura) = (240.0, 135.0);
-        Some((self.largura_do_palco() - largura - 16.0, self.tamanho.height - ESPACO_DA_BARRA - altura - 44.0, largura, altura))
+        let canto = self.prefs.canto_da_voce.as_bytes();
+        let x = if canto.get(1) == Some(&b'l') { 16.0 } else { self.largura_do_palco() - largura - 16.0 };
+        let y = if canto.first() == Some(&b't') { alto } else { fim - altura };
+        Some((x, y, largura, altura))
+    }
+
+    /// A câmera guardada, ou a única do PC; com várias e nenhuma guardada, None (o app pergunta qual)
+    fn camera_guardada(&self, cameras: &[FonteTela]) -> Option<FonteTela> {
+        let guardada = cameras.iter().find(|c| !self.prefs.camera.is_empty() && c.camera.as_deref() == Some(self.prefs.camera.as_str()));
+        guardada.or(if cameras.len() == 1 { cameras.first() } else { None }).cloned()
+    }
+
+    /// Transmite a câmera, como o botão da câmera na barra
+    fn transmitir_camera(&mut self, camera: FonteTela) -> Task<Mensagem> {
+        self.tratar(Mensagem::ComecarCamera(camera))
+    }
+
+    fn mudar_canto_da_voce(&mut self, canto: String) {
+        if canto != self.prefs.canto_da_voce {
+            self.prefs.canto_da_voce = canto;
+            self.salvar_voz();
+        }
+        self.atualizar_janelas();
     }
 
     /// Quem pode ver a minha tela, como `mayWatchMe`: aberta, na Líder, ou no meu canal
@@ -4630,6 +4761,9 @@ impl App {
         if self.roteiro.is_some() {
             lista.push(iced::time::every(Duration::from_millis(300)).map(|_| Mensagem::Roteiro));
         }
+        if self.arrastando_voce.is_some() {
+            lista.push(iced::event::listen_with(arrasto_da_voce));
+        }
         if self.arrastando_divisoria {
             lista.push(iced::event::listen_with(arrasto));
         }
@@ -4666,6 +4800,15 @@ fn arrasto(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option
     }
 }
 
+/// O mouse enquanto arrasta a miniatura Você
+fn arrasto_da_voce(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
+    match evento {
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Mensagem::ArrastarVoce(position)),
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => Some(Mensagem::SoltarVoce),
+        _ => None,
+    }
+}
+
 /// Soltou o botão em qualquer lugar: termina o arraste de alguém da voz
 fn soltar_pessoa(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
     matches!(evento, iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))).then_some(Mensagem::SoltouPessoa)
@@ -4684,6 +4827,15 @@ fn tecla(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<M
         iced::Event::Keyboard(Event::KeyPressed { key: Key::Named(Named::Tab), modifiers, .. }) => Some(Mensagem::Tab(modifiers.shift())),
         iced::Event::Keyboard(Event::KeyPressed { physical_key, modifiers, .. }) if escolhendo_atalho() => Some(Mensagem::TeclaDoAtalho(physical_key, modifiers)),
         iced::Event::Keyboard(Event::KeyPressed { key: Key::Named(Named::Escape), .. }) => Some(Mensagem::SairDaTelaCheia),
+        // Alt + setas: a miniatura Você muda de canto
+        iced::Event::Keyboard(Event::KeyPressed { key: Key::Named(seta @ (Named::ArrowLeft | Named::ArrowRight | Named::ArrowUp | Named::ArrowDown)), modifiers, .. }) if modifiers.alt() => {
+            Some(match seta {
+                Named::ArrowLeft => Mensagem::MoverVoce(-1, 0),
+                Named::ArrowRight => Mensagem::MoverVoce(1, 0),
+                Named::ArrowUp => Mensagem::MoverVoce(0, -1),
+                _ => Mensagem::MoverVoce(0, 1),
+            })
+        }
         // Print ou arquivo copiado: o texto o campo já cola sozinho
         iced::Event::Keyboard(Event::KeyPressed { key: Key::Character(letra), modifiers, .. }) if modifiers.command() && letra.as_str().eq_ignore_ascii_case("v") => Some(Mensagem::Colar),
         iced::Event::Window(window::Event::FileDropped(caminho)) => Some(Mensagem::AnexosEscolhidos(vec![caminho])),

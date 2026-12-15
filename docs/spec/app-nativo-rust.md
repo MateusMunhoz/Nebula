@@ -251,8 +251,12 @@ janela de vídeo no canto de baixo do palco, acima da barra, com Minimizar (vira
 captura manda a cópia direto para o app, até 15 quadros por segundo. Na tela de quem tem câmera no canto, a faixa ganha **Esconder a
 câmera** (só para você) e **Trocar a câmera e a tela de lugar** (a câmera fica grande e a tela vai para o canto).
 
-Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", arrastar a miniatura Você para outro canto, Ver grande, a
-pergunta de qual câmera usar e a Janela flutuante (fase G).
+A miniatura Você muda de canto arrastando (o vídeo deixa o mouse passar para o app, que vê o arraste) ou com Alt + setas; gruda no
+canto mais perto e lembra (`cantoDaVoce` nas preferências). **Ver grande** a abre no palco todo (no app atual abre o seu quadro
+no palco), e **Trocar a câmera** pergunta qual usar. Com várias câmeras e nenhuma guardada, o botão da câmera e a câmera no canto
+perguntam "Qual câmera usar" (uma só vai direto), como `#camMenu`.
+
+Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só" e a Janela flutuante (fase G).
 
 ## O som da voz
 A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu

@@ -150,6 +150,9 @@ impl App {
         if let Some(menu) = self.menu_da_tela() {
             camadas = camadas.push(opaque(menu));
         }
+        if let Some(menu) = self.menu_de_cameras() {
+            camadas = camadas.push(opaque(menu));
+        }
         if self.menu_aberto {
             camadas = camadas.push(pin(opaque(self.menu_da_sala())).x(self.largura_do_palco() + 4.0).y(80.0));
         }
@@ -638,12 +641,18 @@ impl App {
                     row![botao_texto("Você", Tipo::Normal, 30.0, 12.5, Some(CAMERA), Some(Mensagem::MinimizarVoce))]
                 } else {
                     row![
-                        rotulo("Você", 12.0, MUTED()).width(Length::Fill),
+                        rotulo(if self.voce_grande { "Você" } else { "Você · arraste para outro canto" }, 12.0, MUTED()).width(Length::Fill),
+                        dica(botao_icone(if self.voce_grande { MINIMIZAR } else { TELA_CHEIA }, TEXTO(), 28.0, 14.0, self.voce_grande, Mensagem::VoceGrande), if self.voce_grande { "Voltar ao canto".to_owned() } else { "Ver grande, no palco".to_owned() }),
+                        dica(botao_icone(TROCAR, TEXTO(), 28.0, 14.0, false, Mensagem::TrocarCameraDoCanto), "Trocar a câmera".to_owned()),
                         dica(botao_icone(MINIMIZAR, TEXTO(), 28.0, 14.0, false, Mensagem::MinimizarVoce), "Minimizar (a sala continua vendo a sua câmera)".to_owned()),
                         dica(botao_icone(J_FECHAR, DANGER(), 28.0, 14.0, false, Mensagem::AlternarCameraNoCanto), "Desligar a câmera".to_owned()),
                     ]
                 };
                 let topo = if self.voce_minimizada { y + a - 30.0 } else { y + a + 4.0 };
+                // O vídeo deixa o mouse passar: apertar em cima dele começa a arrastar a miniatura
+                if !self.voce_minimizada && !self.voce_grande {
+                    camadas = camadas.push(pin(crate::onde::ao_apertar(Space::new().width(l).height(a), Mensagem::PegarVoce)).x(x).y(y - y0));
+                }
                 camadas = camadas.push(pin(container(linha.spacing(4).align_y(Alignment::Center)).width(l)).x(x).y(topo - y0));
             }
         }
@@ -1949,6 +1958,21 @@ impl App {
     /// O menu do botão direito da tela assistida, como `#telaMenu`: o volume só dessa transmissão (o alto-falante silencia ou
     /// volta), Silenciar a transmissão, Tela cheia e Sair da transmissão. O vídeo é uma janela à parte, então ele some enquanto o
     /// menu está aberto
+    /// "Qual câmera usar", como #camMenu: uma linha por câmera, a guardada marcada
+    fn menu_de_cameras(&self) -> Option<Element<'_, Mensagem>> {
+        let (cameras, _) = self.menu_de_cameras.as_ref()?;
+        let mut coluna = column![rotulo("Qual câmera usar", 12.0, MUTED()).font(peso(CORPO, SEMI))].spacing(2).width(300);
+        for (i, c) in cameras.iter().enumerate() {
+            let marcada = c.camera.as_deref() == Some(self.prefs.camera.as_str());
+            let cor = if marcada { ACCENT() } else { TEXTO() };
+            let linha = row![icone(CAMERA, cor, 16.0), rotulo(c.titulo.clone(), 13.0, cor)].spacing(10).align_y(Alignment::Center);
+            coluna = coluna.push(botao(container(linha).padding(Padding::from([0, 10])).height(34).center_y(34).width(Length::Fill), None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::UsarCamera(i))));
+        }
+        let fundo = mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill)).on_press(Mensagem::FecharMenuDeCameras).on_right_press(Mensagem::FecharMenuDeCameras);
+        let menu = container(opaque(container(coluna).padding(8).style(elevado()))).width(Length::Fill).height(Length::Fill).center(Length::Fill);
+        Some(stack![fundo, menu].into())
+    }
+
     fn menu_da_tela(&self) -> Option<Element<'_, Mensagem>> {
         let (id, ponto) = self.menu_da_tela.clone()?;
         let v = self.videos.iter().find(|v| v.id == id)?;

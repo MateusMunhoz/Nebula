@@ -1021,3 +1021,59 @@ fn a_camera_de_quem_assisto_esconde_e_troca_de_lugar() {
     aplicar(&mut app, vec![Mensagem::TrocarCameraDeLugar("2".into()), Mensagem::PararDeAssistir("2".into())]);
     assert!(app.cameras_no_canto.is_empty() && app.cameras_em_foco.is_empty());
 }
+
+#[test]
+fn a_miniatura_voce_muda_de_canto_e_fica_grande() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::TelaAnunciada(true), Mensagem::MinhaCameraNoCanto(true, None)]);
+    app.prefs.canto_da_voce = "br".into();
+    let (x0, y0, l0, _) = app.lugar_da_voce().unwrap();
+    assert!(x0 > app.largura_do_palco() / 2.0 && y0 > app.tamanho.height / 2.0, "começa embaixo à direita");
+    // Alt + seta para cima e para a esquerda
+    aplicar(&mut app, vec![Mensagem::MoverVoce(0, -1), Mensagem::MoverVoce(-1, 0)]);
+    assert_eq!(app.prefs.canto_da_voce, "tl");
+    let (x, y, _, _) = app.lugar_da_voce().unwrap();
+    assert!(x < 40.0 && y < app.tamanho.height / 2.0);
+    // Arrastar e soltar perto do canto de baixo à direita: gruda nele
+    let destino = Point::new(app.largura_do_palco() - 30.0, app.tamanho.height - 200.0);
+    aplicar(&mut app, vec![Mensagem::PegarVoce(Point::new(x + 10.0, y + 10.0)), Mensagem::ArrastarVoce(destino), Mensagem::SoltarVoce]);
+    assert_eq!(app.prefs.canto_da_voce, "br");
+    assert!(app.arrastando_voce.is_none());
+    // Ver grande ocupa o palco, e Alt + setas não mexe nela enquanto isso
+    aplicar(&mut app, vec![Mensagem::VoceGrande, Mensagem::MoverVoce(-1, 0)]);
+    let (_, _, l, _) = app.lugar_da_voce().unwrap();
+    assert!(app.voce_grande && l > l0 * 2.0 && app.prefs.canto_da_voce == "br");
+    // Minimizar sai do grande
+    aplicar(&mut app, vec![Mensagem::MinimizarVoce]);
+    assert!(app.voce_minimizada && !app.voce_grande);
+}
+
+#[test]
+fn com_varias_cameras_o_app_pergunta_qual_usar() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.prefs.camera = String::new();
+    let cam = |n: u64, nome: &str| nebula_media::FonteTela { id: (1 << 63) | n, titulo: nome.into(), janela: false, camera: Some(format!("\\\\?\\usb#{n}")) };
+    let duas = vec![cam(1, "Câmera da mesa"), cam(2, "Câmera do notebook")];
+    // Pelo botão da barra: várias e nenhuma guardada, pergunta
+    aplicar(&mut app, vec![Mensagem::CamerasDoPc(duas.clone())]);
+    assert!(app.menu_de_cameras.is_some() && ve(&app, "Qual câmera usar") && ve(&app, "Câmera do notebook"));
+    assert!(app.cobre_palco(), "o menu esconde os vídeos, que ficariam por cima dele");
+    let m = clicar(&app, "Câmera do notebook");
+    aplicar(&mut app, m);
+    assert!(app.menu_de_cameras.is_none(), "menu"); assert!(app.transmitindo_camera, "transmitindo"); assert_eq!(app.prefs.camera, "\\\\?\\usb#2");
+    // Guardada: vai direto, sem perguntar
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(false), Mensagem::CamerasDoPc(duas.clone())]);
+    assert!(app.menu_de_cameras.is_none() && app.transmitindo_camera);
+    // Trocar a câmera do canto: só transmitindo uma tela, e sempre pergunta; Esc fecha
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(false), Mensagem::TelaAnunciada(true)]);
+    app.transmitindo_camera = false;
+    aplicar(&mut app, vec![Mensagem::CamerasParaTrocar(duas.clone())]);
+    assert!(matches!(app.menu_de_cameras, Some((_, true))));
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.menu_de_cameras.is_none());
+    // Uma só: vai direto
+    app.prefs.camera = String::new();
+    aplicar(&mut app, vec![Mensagem::CamerasParaOCanto(vec![cam(3, "Única")])]);
+    assert!(app.menu_de_cameras.is_none() && app.prefs.camera == "\\\\?\\usb#3");
+}
