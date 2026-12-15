@@ -334,6 +334,12 @@ pub fn traco<'a>(desenho: &str, c: Color, lado: f32, grossura: f32) -> Element<'
     svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).into()
 }
 
+/// O ícone preenchido, sem traço (o play da prévia do YouTube)
+pub fn cheio<'a>(desenho: &str, c: Color, lado: f32) -> Element<'a, Mensagem> {
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='{}' d='{desenho}'/></svg>", hex(c));
+    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).into()
+}
+
 pub fn estrela<'a>(c: Color, lado: f32) -> Element<'a, Mensagem> {
     let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'><path fill='{}' d='{ESTRELA}'/></svg>", hex(c));
     svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).into()

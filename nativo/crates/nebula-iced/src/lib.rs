@@ -12,6 +12,7 @@ pub mod miniaturas;
 pub mod onde;
 pub mod passo_a_passo;
 pub mod player;
+pub mod previa;
 pub mod preferencias;
 pub mod superficie;
 pub mod tema;

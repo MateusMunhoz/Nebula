@@ -1319,10 +1319,15 @@ impl App {
         camadas.into()
     }
 
-    fn aba<'a>(&self, nome: String, ligada: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
+    fn aba<'a>(&self, nome: String, ligada: bool, novas: u32, aperta: Mensagem) -> Element<'a, Mensagem> {
         let marca: Element<'a, Mensagem> = if ligada { estrela(ACCENT(), 9.0) } else { Space::new().width(9).into() };
         let rotulo = text(espacado(&nome)).size(11).color(if ligada { TEXTO() } else { MUTED() }).font(MONO);
-        let dentro = column![container(row![marca, rotulo].spacing(6).align_y(Alignment::Center)).padding(Padding::from([0, 10])).height(36).center_y(36), container(Space::new()).width(Length::Fill).height(2).style(fundo(if ligada { ACCENT() } else { Color::TRANSPARENT }))].width(Length::Shrink);
+        let mut linha = row![marca, rotulo].spacing(6).align_y(Alignment::Center);
+        // As mensagens novas, como `navUnread`
+        if novas > 0 {
+            linha = linha.push(numero_de_novas(novas));
+        }
+        let dentro = column![container(linha).padding(Padding::from([0, 10])).height(36).center_y(36), container(Space::new()).width(Length::Fill).height(2).style(fundo(if ligada { ACCENT() } else { Color::TRANSPARENT }))].width(Length::Shrink);
         botao(dentro, None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(aperta)).into()
     }
 
@@ -1348,8 +1353,96 @@ impl App {
         if let Some(arquivo) = &l.arquivo {
             conteudo = conteudo.push(self.cartao_de_arquivo(arquivo, &l.de));
         }
+        // O link do YouTube ganha a capa, o título e o canal embaixo
+        if let Some(previa) = l.video.as_deref().filter(|_| self.prefs.previa_youtube).and_then(|v| self.previas.de(v)) {
+            conteudo = conteudo.push(self.cartao_da_previa(previa, self.chat_baixo(), true));
+        }
         let linha = row![hora, conteudo].spacing(8);
         if l.me_chamou { container(linha).padding(Padding::from([2, 4])).style(caixa(Color { a: 0.1, ..AMBAR() }, Color::TRANSPARENT, 4.0)).into() } else { linha.into() }
+    }
+
+    /// O chat é baixo (com a voz junto, numa janela comum): a prévia vira uma linha, como a `@container chat` do app atual
+    fn chat_baixo(&self) -> bool {
+        let area = (self.tamanho.height - 128.0).max(0.0);
+        let chat = if self.aba_voz && self.aba_chat { area * (1.0 - self.fracao_da_voz) } else { area };
+        chat <= 420.0
+    }
+
+    /// A prévia de um vídeo do YouTube, como `.yt-previa`: a capa com o play (abre no navegador), o título, o canal e Tocar na voz
+    fn cartao_da_previa<'a>(&'a self, p: &'a crate::previa::Previa, compacto: bool, com_tocar: bool) -> Element<'a, Mensagem> {
+        let (largura, altura, play) = if compacto { (96.0, 54.0, 26.0) } else { (300.0, 168.75, 40.0) };
+        let fundo_da_capa: Element<'a, Mensagem> = match &p.capa {
+            Some(img) => image(img.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover).into(),
+            None => Space::new().into(),
+        };
+        let bolinha = container(cheio(TOCAR, TEXTO(), play * 0.4)).width(play).height(play).center(play).style(caixa(Color { a: 0.7, ..BG() }, Color::TRANSPARENT, play / 2.0));
+        let capa = container(stack![fundo_da_capa, container(bolinha).width(Length::Fill).height(Length::Fill).center(Length::Fill)]).width(largura).height(altura).clip(true).style(caixa(CAMPO(), Color::TRANSPARENT, if compacto { 5.0 } else { 0.0 }));
+        let capa = mouse_area(capa).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirLink(p.link()));
+        // O título em duas linhas no cartão, uma na linha
+        let titulo = if compacto || p.titulo.chars().count() <= 80 { p.titulo.clone() } else { format!("{}…", p.titulo.chars().take(78).collect::<String>().trim_end()) };
+        let titulo = rotulo(titulo, 13.0, TEXTO()).font(peso(CORPO, SEMI));
+        let mut info = column![if compacto { titulo.wrapping(text::Wrapping::None) } else { titulo }].spacing(2).width(Length::Fill);
+        if !p.canal.is_empty() {
+            info = info.push(rotulo(p.canal.as_str(), 12.0, MUTED()).wrapping(text::Wrapping::None));
+        }
+        if com_tocar {
+            info = info.push(Space::new().height(if compacto { 2 } else { 4 }));
+            info = info.push(botao_texto("Tocar na voz", Tipo::Normal, if compacto { 24.0 } else { 26.0 }, 12.0, Some(MUSICA), Some(Mensagem::TocarNaVoz(p.id.clone()))).width(Length::Shrink));
+        }
+        let cartao: Element<'a, Mensagem> = if compacto {
+            container(row![capa, container(info).width(Length::Fill).clip(true)].spacing(10).align_y(Alignment::Center)).padding(6).width(Length::Fill).into()
+        } else {
+            column![capa, container(info).padding(Padding { top: 8.0, right: 10.0, bottom: 10.0, left: 10.0 })].width(300).into()
+        };
+        container(cartao).clip(true).style(caixa(PANEL_2(), LINE(), 8.0)).into()
+    }
+
+    /// A caixa em cima do campo com "/": a lista dos comandos enquanto escreve o nome; com o comando, o que o Enter vai fazer
+    fn caixa_do_comando(&self) -> Option<Element<'_, Mensagem>> {
+        use crate::app::{COMANDOS_DO_CHAT, comando_do_chat};
+        if !self.em_sala() {
+            return None;
+        }
+        let texto = self.chat_texto.text();
+        let c = comando_do_chat(texto.trim_end_matches('\n'))?;
+        let estilo = caixa(PANEL_2(), LINE(), 8.0);
+        if c.escrevendo_o_nome && !c.conhecido {
+            let opcoes: Vec<Element<'_, Mensagem>> = COMANDOS_DO_CHAT
+                .iter()
+                .filter(|cmd| std::iter::once(cmd.nome).chain(cmd.apelidos.iter().copied()).any(|n| n.starts_with(c.palavra.as_str())))
+                .map(|cmd| botao(container(column![rotulo(cmd.uso, 13.0, TEXTO()).font(peso(CORPO, BOLD)), rotulo(cmd.sobre, 12.0, MUTED())].spacing(2)).padding(Padding::from([6, 10])).width(Length::Fill), None, PANEL_3(), Color::TRANSPARENT, 6.0, Some(Mensagem::CompletarComando)).into())
+                .collect();
+            if opcoes.is_empty() {
+                return None;
+            }
+            return Some(container(column(opcoes).spacing(2)).padding(4).width(Length::Fill).style(estilo).into());
+        }
+        if !c.conhecido {
+            return None;
+        }
+        let video = crate::player::id_do_link(&c.argumento);
+        let dentro: Element<'_, Mensagem> = if !self.sala_tem_musica() {
+            rotulo("Esta sala não tem música: quem criou precisa atualizar o app.", 12.5, AVISO()).into()
+        } else if c.argumento.is_empty() {
+            rotulo("Cole o link de um vídeo do YouTube depois do comando.", 12.5, MUTED()).into()
+        } else if let Some(video) = video {
+            let canal = self.canal_para_por();
+            let nome = self.nome_do_canal(&canal);
+            let tem_fila = self.sala.as_ref().is_some_and(|s| s.tem_recurso("fila"));
+            let o_que = match self.musicas.iter().find(|m| m.canal == canal) {
+                Some(m) if tem_fila => format!("Enter para pôr na fila de {nome} ({}ª)", m.fila.len() + 1),
+                Some(_) => format!("Enter para trocar a música de {nome}"),
+                None => format!("Enter para tocar em {nome}"),
+            };
+            let mut coluna = column![].spacing(8);
+            if let Some(previa) = self.previas.de(&video) {
+                coluna = coluna.push(self.cartao_da_previa(previa, true, false));
+            }
+            coluna.push(rotulo(o_que, 12.5, ACCENT()).font(peso(CORPO, SEMI))).into()
+        } else {
+            rotulo("Não reconheci esse link do YouTube.", 12.5, AVISO()).into()
+        };
+        Some(container(dentro).padding(Padding::from([8, 10])).width(Length::Fill).style(estilo).into())
     }
 
     fn cartao_de_arquivo<'a>(&'a self, a: &'a ArquivoChat, de: &'a str) -> Element<'a, Mensagem> {
@@ -1380,8 +1473,23 @@ impl App {
     }
 
     fn secao_chat(&self) -> Element<'_, Mensagem> {
-        let linhas = column(self.chat.iter().map(|l| self.linha_do_chat(l))).spacing(6).width(Length::Fill);
-        let lista = container(rolagem(linhas).anchor_bottom()).height(Length::Fill).width(Length::Fill).padding(Padding::from([6, 8])).style(caixa(Color::TRANSPARENT, LINE(), 6.0));
+        let mut linhas = column![].spacing(6).width(Length::Fill);
+        for l in &self.chat {
+            // A linha "N mensagens novas" antes da primeira do lote, como `.new-divider`
+            if let Some((_, n)) = self.divisoria_novas.as_ref().filter(|(id, _)| *id == l.id) {
+                linhas = linhas.push(divisoria_de_novas(*n));
+            }
+            linhas = linhas.push(self.linha_do_chat(l));
+        }
+        let rolavel = rolagem(linhas).anchor_bottom().id(crate::app::CHAT_DA_SALA).on_scroll(|v| Mensagem::ChatNoFim(v.absolute_offset().y < 40.0));
+        let mut camadas = stack![container(rolavel).height(Length::Fill).width(Length::Fill).padding(Padding::from([6, 8]))];
+        // Rolado para cima com novas: o botão que desce até elas, como `#chatJump`
+        if self.chat_novas > 0 && !self.chat_no_fim {
+            let dentro = container(row![icone("M12 5v14M5 12l7 7 7-7", TEXTO(), 14.0), rotulo("Ir para as mensagens novas", 12.5, TEXTO())].spacing(6).align_y(Alignment::Center)).padding(Padding::from([0, 12])).height(30).center_y(30);
+            let pilula = botao(dentro, Some(PANEL_2()), PANEL_3(), LINE(), 15.0, Some(Mensagem::IrParaNovas));
+            camadas = camadas.push(container(pilula).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).center_x(Length::Fill).padding(Padding { top: 0.0, right: 0.0, bottom: 12.0, left: 0.0 }));
+        }
+        let lista = container(camadas).height(Length::Fill).width(Length::Fill).style(caixa(Color::TRANSPARENT, LINE(), 6.0));
 
         let mut coluna = column![lista].spacing(8);
         let sugestoes = self.sugestoes_de_mencao();
@@ -1389,8 +1497,8 @@ impl App {
             let botoes = sugestoes.into_iter().map(|n| botao_texto(format!("@{n}"), Tipo::Normal, 26.0, 12.0, None, Some(Mensagem::Mencionar(n))).width(Length::Shrink).into());
             coluna = coluna.push(iced::widget::Row::from_iter(botoes).spacing(4).wrap());
         }
-        if self.chat_texto.text().trim_start().starts_with("/m") {
-            coluna = coluna.push(rotulo(if self.musica.is_some() { "/musica link · Enter para pôr na fila".to_owned() } else { format!("/musica link · Enter para tocar em {}", self.nome_do_canal(&self.canal_para_por())) }, 12.0, MUTED()));
+        if let Some(caixa_do_comando) = self.caixa_do_comando() {
+            coluna = coluna.push(caixa_do_comando);
         }
         if !self.anexos.is_empty() {
             let fichas = self.anexos.iter().enumerate().map(|(i, c)| {
@@ -1399,6 +1507,8 @@ impl App {
             });
             coluna = coluna.push(iced::widget::Row::from_iter(fichas).spacing(4).wrap());
         }
+        // Escrevendo o nome de um comando, Tab completa (o Enter também, em enviar_chat)
+        let completa = self.comando_para_completar().is_some();
         let entrada = text_editor(&self.chat_texto)
             .placeholder("Mensagem para a sala")
             .on_action(Mensagem::EditarChat)
@@ -1407,11 +1517,12 @@ impl App {
             .padding(10)
             .height(Length::Shrink)
             .max_height(120.0)
-            .key_binding(|tecla| {
+            .key_binding(move |tecla| {
                 use iced::keyboard::{Key, key::Named};
                 use iced::widget::text_editor::Binding;
                 match tecla.key {
                     Key::Named(Named::Enter) if !tecla.modifiers.shift() => Some(Binding::Custom(Mensagem::EnviarChat)),
+                    Key::Named(Named::Tab) if completa && !tecla.modifiers.shift() => Some(Binding::Custom(Mensagem::CompletarComando)),
                     _ => Binding::from_key_press(tecla),
                 }
             })
@@ -1696,8 +1807,8 @@ impl App {
         let cabeca = container(botao(row![estrela(ACCENT(), 11.0), rotulo("Sua sala", 15.0, TEXTO()).font(peso(CORPO, BOLD)), icone(SETA, TEXTO(), 15.0)].spacing(7).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 8.0, Some(Mensagem::AlternarMenu))).id(alvos::MENU_DA_SALA);
         let visao = container(row![botao_icone(LISTA, if self.ver_mapa { MUTED() } else { TEXTO() }, 28.0, 15.0, !self.ver_mapa, Mensagem::VerMapa(false)), botao_icone(MAPA, if self.ver_mapa { TEXTO() } else { MUTED() }, 28.0, 15.0, self.ver_mapa, Mensagem::VerMapa(true)), Space::new().width(5), botao_icone(RECOLHER, MUTED(), 28.0, 15.0, false, Mensagem::AlternarPainel)].spacing(2)).padding(2).style(caixa(Color::TRANSPARENT, LINE(), 8.0));
         let abas = row![
-            self.aba(format!("PESSOAS {}", self.pessoas.len()), self.aba_voz, Mensagem::Aba("voz")),
-            self.aba("CHAT".into(), self.aba_chat, Mensagem::Aba("chat")),
+            self.aba(format!("PESSOAS {}", self.pessoas.len()), self.aba_voz, 0, Mensagem::Aba("voz")),
+            self.aba("CHAT".into(), self.aba_chat, if self.chat_aberto() { 0 } else { self.chat_novas }, Mensagem::Aba("chat")),
             Space::new().width(Length::Fill),
             visao,
             Space::new().width(6),
@@ -1717,10 +1828,11 @@ impl App {
                 let voz_e_pessoas = mouse_area(self.secao_pessoas_e_voz()).on_enter(Mensagem::MouseNaVoz).on_exit(Mensagem::MouseSaiuDaVoz);
                 if self.mapa_em_foco() {
                     // O mapa por cima do chat: embaixo, só a faixa que volta para ele, com as mensagens novas
-                    let novas: u32 = self.nao_lidas.values().sum();
-                    let mut faixa = row![icone(ENVELOPE, MUTED(), 14.0), rotulo("Chat escondido enquanto você olha o mapa", 12.5, MUTED())].spacing(8).align_y(Alignment::Center);
-                    if novas > 0 {
-                        faixa = faixa.push(container(text(novas.to_string()).size(10).color(TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([1, 6])).style(caixa(ACCENT(), ACCENT(), 8.0)));
+                    let mut faixa = row![icone(ENVELOPE, MUTED(), 14.0), rotulo("Chat escondido enquanto você olha o mapa", 12.5, MUTED()).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+                    // As mensagens da sala que chegaram com o mapa na frente, como `mapChatUnread`
+                    if self.chat_novas > 0 {
+                        let n = self.chat_novas;
+                        faixa = faixa.push(container(text(if n == 1 { "1 nova".to_owned() } else { format!("{} novas", if n > 99 { "99+".to_owned() } else { n.to_string() }) }).size(11).color(TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([1, 7])).style(caixa(ACCENT(), ACCENT(), 9.0)));
                     }
                     corpo = corpo.push(container(voz_e_pessoas).height(Length::Fill));
                     corpo = corpo.push(botao(container(faixa).padding(Padding::from([10, 14])).width(Length::Fill), Some(PANEL_2()), PANEL_3(), LINE(), 0.0, Some(Mensagem::VoltarAoChat)));
@@ -1806,7 +1918,7 @@ impl App {
         let grupos: [(&str, &[(Aba, &str)]); 4] = [
             ("Áudio", &[(Aba::Voz, "Microfone e vozes"), (Aba::Sons, "Sons")]),
             ("Aparência", &[(Aba::Cores, "Cores")]),
-            ("Conta e privacidade", &[(Aba::Conta, "Perfil e conta")]),
+            ("Conta e privacidade", &[(Aba::Conta, "Perfil e conta"), (Aba::Privacidade, "Privacidade")]),
             ("Avançado", &[(Aba::Atalhos, "Atalhos"), (Aba::Testes, "Testes"), (Aba::Ajuda, "Ajuda")]),
         ];
         let mut nav = column![].spacing(2).width(200);
@@ -1824,6 +1936,22 @@ impl App {
             Aba::Sons => self.corpo_dos_sons(),
             Aba::Atalhos => self.corpo_dos_atalhos(),
             Aba::Cores => self.corpo_das_cores(),
+            // Privacidade, como a do app atual; por enquanto só o chat da sala (a atividade e as mensagens vêm depois)
+            Aba::Privacidade => rolagem(
+                column![
+                    text("Chat da sala").size(15).color(TEXTO()).font(peso(TITULO, SEMI)),
+                    row![
+                        column![rotulo("Prévia dos vídeos do YouTube", 14.0, TEXTO()), rotulo("A capa, o título e o canal embaixo do link. Para isso, o app pede ao YouTube só o vídeo do link.", 12.0, MUTED())].spacing(2).width(Length::Fill),
+                        chave(self.prefs.previa_youtube, Mensagem::AlternarPreviaYoutube),
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center),
+                ]
+                .spacing(14)
+                .padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 }),
+            )
+            .height(Length::Fill)
+            .into(),
             // Com um formulário da segurança aberto, ele ocupa a aba, para não abrir fora da vista
             Aba::Conta if self.protecao.is_some() && self.conta.usuario.is_some() => {
                 let dois_fatores = self.conta.usuario.as_ref().is_some_and(|u| u.dois_fatores);
@@ -2683,4 +2811,17 @@ impl App {
 
 fn font_extra() -> iced::font::Weight {
     iced::font::Weight::ExtraBold
+}
+
+/// O número de novas num distintivo, como `.unread`
+fn numero_de_novas<'a>(n: u32) -> Element<'a, Mensagem> {
+    let texto = if n > 99 { "99+".to_owned() } else { n.to_string() };
+    container(text(texto).size(11).color(TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([0, 5])).height(18).center_y(18).style(caixa(ACCENT(), ACCENT(), 9.0)).into()
+}
+
+/// A linha "N mensagens novas" no chat
+fn divisoria_de_novas<'a>(n: u32) -> Element<'a, Mensagem> {
+    let traco = || container(Space::new()).width(Length::Fill).height(1).style(fundo(Color { a: 0.5, ..ACCENT() }));
+    let texto = if n == 1 { "1 mensagem nova".to_owned() } else { format!("{n} mensagens novas") };
+    row![traco(), rotulo(texto, 12.0, ACCENT()).font(peso(CORPO, SEMI)), traco()].spacing(8).align_y(Alignment::Center).padding(Padding { top: 8.0, right: 0.0, bottom: 2.0, left: 0.0 }).into()
 }

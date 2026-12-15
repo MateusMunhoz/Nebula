@@ -51,9 +51,18 @@ fn main() {
         // A grade da chamada: a tela de quem transmite no lugar da foto, com a miniatura que chegou; e eu transmitindo também
         ("grade", vec![Mensagem::AlternarConta, Mensagem::Sala(Evento::Mudou(sala_cheia())), Mensagem::EstadoDeVoz(true, false, false), Mensagem::PedirMiniaturas, Mensagem::SinalDeMiniatura("2".into(), miniatura_de_exemplo())]),
         ("grade-eu", vec![Mensagem::TelaAnunciada(true), Mensagem::Sala(Evento::Mudou(sala_eu_transmitindo()))]),
+        // O chat: a nova com o chat fechado (o número na aba), a prévia do YouTube grande e na linha, os comandos e o botão das novas
+        ("chat-novas", vec![Mensagem::TelaAnunciada(false), Mensagem::Aba("chat"), Mensagem::Sala(Evento::Mudou(sala_do_chat(1)))]),
+        ("chat-previa", vec![Mensagem::Aba("chat"), Mensagem::Aba("voz"), Mensagem::PreviaChegou("dQw4w9WgXcQ".into(), Some(previa_de_exemplo()))]),
+        ("chat-previa-baixa", vec![Mensagem::Aba("voz")]),
+        ("chat-texto", vec![Mensagem::Aba("voz"), colar("olá pessoal")]),
+        ("chat-comando", vec![Mensagem::EditarChat(iced::widget::text_editor::Action::SelectAll), Mensagem::EditarChat(iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Delete)), colar("/")]),
+        ("chat-comando-link", vec![colar("musica https://youtu.be/dQw4w9WgXcQ")]),
+        // Chegando com o chat no fim e à vista: não conta (o botão Ir para as mensagens novas só aparece rolando de verdade, e está no teste de cliques)
+        ("chat-no-fim", vec![Mensagem::EditarChat(iced::widget::text_editor::Action::SelectAll), Mensagem::EditarChat(iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Delete)), Mensagem::Sala(Evento::Mudou(sala_do_chat(2)))]),
     ];
     let mut telas = telas.into_iter();
-    let mut foto = None;
+    let mut foto: Option<&str> = None;
     let roteiro = Box::new(move |a: &App| {
         if !a.pronta() {
             return vec![];
@@ -89,6 +98,33 @@ fn miniatura_de_exemplo() -> serde_json::Value {
         .collect();
     let m = nebula_iced::miniaturas::fazer(&nebula_media::Quadro { largura: l, altura: a, rgba }).expect("miniatura");
     serde_json::json!({ "side": "mini", "hash": m.hash, "data": m.base64 })
+}
+
+/// Cola no campo do chat
+fn colar(texto: &str) -> Mensagem {
+    use iced::widget::text_editor::{Action, Edit};
+    Mensagem::EditarChat(Action::Edit(Edit::Paste(std::sync::Arc::new(texto.to_owned()))))
+}
+
+/// A sala cheia, com música, e as mensagens novas do Mateus: a primeira com um link do YouTube
+fn sala_do_chat(novas: usize) -> nebula_core::Sala {
+    let mut s = sala_cheia();
+    s.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let textos = ["achei a música de hoje https://youtu.be/dQw4w9WgXcQ", "alguém viu o placar?"];
+    for (i, texto) in textos.iter().take(novas).enumerate() {
+        s.chat.push(nebula_core::LinhaChat { id: format!("nova-{i}"), de: "2".into(), nome: "Mateus".into(), texto: (*texto).into(), quando: agora + i as i64 * 200_000, arquivo: None });
+    }
+    s
+}
+
+/// Uma prévia de YouTube de mentira (a foto não busca na internet), com uma capa desenhada
+fn previa_de_exemplo() -> nebula_iced::previa::Previa {
+    let (l, a) = (320u32, 180u32);
+    let rgb: Vec<u8> = (0..l * a).flat_map(|i| { let (x, y) = ((i % l) as f32, (i / l) as f32); [(40.0 + x / 3.0) as u8, (20.0 + y / 2.0) as u8, 110] }).collect();
+    let mut jpeg = Vec::new();
+    image_crate::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80).encode(&rgb, l, a, image_crate::ExtendedColorType::Rgb8).expect("jpeg");
+    nebula_iced::previa::Previa { id: "dQw4w9WgXcQ".into(), titulo: "Trilha de fim de partida, versão estendida para ouvir junto na call".into(), canal: "Canal de Exemplo".into(), capa: Some(iced::widget::image::Handle::from_bytes(jpeg)) }
 }
 
 /// A sala cheia comigo transmitindo

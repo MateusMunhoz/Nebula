@@ -201,6 +201,8 @@ pub struct Linha {
     /// Chama você
     pub me_chamou: bool,
     pub arquivo: Option<ArquivoChat>,
+    /// O primeiro vídeo do YouTube nos links da mensagem, para a prévia
+    pub video: Option<String>,
 }
 
 /// Em que pé está um arquivo do chat. Sem estado, é só a oferta
@@ -335,6 +337,8 @@ pub enum Mensagem {
     MostrarClipe(std::path::PathBuf),
     SegundosDoClipe(u32),
     AlternarVozNoClipe,
+    /// Privacidade › Prévia dos vídeos do YouTube
+    AlternarPreviaYoutube,
     /// O botão do aviso
     AcaoDoAviso,
     /// Abre ou fecha o chat por cima do jogo (menu Mais)
@@ -400,6 +404,16 @@ pub enum Mensagem {
     AbrirImagem(String),
     FecharImagem,
     EnviarChat,
+    /// A prévia de um vídeo do chat chegou (None: não deu)
+    PreviaChegou(String, Option<crate::previa::Previa>),
+    /// O chat rolou: está no fim (até 40 px dele)
+    ChatNoFim(bool),
+    /// "Ir para as mensagens novas"
+    IrParaNovas,
+    /// Tocar na voz, da prévia de um vídeo do chat
+    TocarNaVoz(String),
+    /// Completar o comando da lista que aparece com "/"
+    CompletarComando,
     Convidar,
     // Transmitir
     AbrirTransmitir,
@@ -777,9 +791,52 @@ pub enum Aba {
     Sons,
     Cores,
     Conta,
+    Privacidade,
     Testes,
     Atalhos,
     Ajuda,
+}
+
+/// O id da lista de mensagens da sala, para descer até as novas
+pub const CHAT_DA_SALA: &str = "chat-da-sala";
+
+/// Um comando do chat, como `CHAT_COMMANDS` de renderer/chat.js
+pub struct ComandoConhecido {
+    pub nome: &'static str,
+    pub apelidos: &'static [&'static str],
+    pub uso: &'static str,
+    pub sobre: &'static str,
+}
+
+impl ComandoConhecido {
+    fn nomes(&self) -> impl Iterator<Item = &'static str> {
+        std::iter::once(self.nome).chain(self.apelidos.iter().copied())
+    }
+}
+
+pub const COMANDOS_DO_CHAT: &[ComandoConhecido] = &[ComandoConhecido { nome: "musica", apelidos: &["música", "tocar"], uso: "/musica <link do YouTube>", sobre: "Toca no seu canal de voz, todos ouvem junto" }];
+
+/// O que está escrito no campo do chat, lido como comando: "/palavra resto"
+#[derive(Debug, PartialEq)]
+pub struct ComandoDoChat {
+    /// A palavra depois da barra, em minúsculas
+    pub palavra: String,
+    /// É um dos comandos (ou apelido)
+    pub conhecido: bool,
+    pub argumento: String,
+    /// Ainda sem espaço depois da palavra
+    pub escrevendo_o_nome: bool,
+}
+
+pub fn comando_do_chat(texto: &str) -> Option<ComandoDoChat> {
+    let resto = texto.strip_prefix('/')?;
+    let (palavra, argumento, escrevendo_o_nome) = match resto.split_once(char::is_whitespace) {
+        Some((p, a)) => (p, a.trim(), false),
+        None => (resto, "", true),
+    };
+    let palavra = palavra.to_lowercase();
+    let conhecido = COMANDOS_DO_CHAT.iter().any(|c| c.nomes().any(|n| n == palavra));
+    Some(ComandoDoChat { palavra, conhecido, argumento: argumento.to_owned(), escrevendo_o_nome })
 }
 
 /// Quanto da coluna a voz ocupa com o chat junto, sem a pessoa ter arrastado a divisória
@@ -824,6 +881,18 @@ pub struct App {
     convite_ao_abrir: Option<Convite>,
     pub pessoas: Vec<Pessoa>,
     pub chat: Vec<Linha>,
+    /// As prévias dos vídeos do YouTube do chat
+    pub previas: crate::previa::Previas,
+    /// Os vídeos que apareceram e ainda não foram buscados (o update dispara a busca)
+    buscar_previas: Vec<String>,
+    /// As mensagens da sala que chegaram sem estarem à vista, como `chat.unread`
+    pub chat_novas: u32,
+    /// A mensagem antes da qual fica a linha "N mensagens novas", com o número que ela mostra (fica depois de vistas)
+    pub divisoria_novas: Option<(String, u32)>,
+    /// O chat está rolado até o fim
+    pub chat_no_fim: bool,
+    /// Mandei uma mensagem: o chat desce até ela
+    descer_o_chat: bool,
     pub chat_texto: text_editor::Content,
     /// O que vai junto com a próxima mensagem
     pub anexos: Vec<std::path::PathBuf>,
@@ -1377,6 +1446,12 @@ impl App {
             convite_ao_abrir,
             pessoas: Vec::new(),
             chat: Vec::new(),
+            previas: crate::previa::Previas::default(),
+            buscar_previas: Vec::new(),
+            chat_novas: 0,
+            divisoria_novas: None,
+            chat_no_fim: true,
+            descer_o_chat: false,
             chat_texto: text_editor::Content::new(),
             anexos: Vec::new(),
             estados: HashMap::new(),
@@ -1964,6 +2039,11 @@ impl App {
         let nomes: Vec<String> = sala.membros.iter().map(|m| m.nome.clone()).collect();
         let eu = sala.membros.iter().find(|m| m.id == sala.eu).map(|m| m.nome.clone()).unwrap_or_default();
         let primeira_vez = self.sala.is_none();
+        if primeira_vez {
+            self.chat_novas = 0;
+            self.divisoria_novas = None;
+            self.chat_no_fim = true;
+        }
         let mut linhas: Vec<Linha> = Vec::with_capacity(sala.chat.len());
         let mut som_do_chat = None;
         for (i, l) in sala.chat.iter().enumerate() {
@@ -1971,7 +2051,19 @@ impl App {
             let agrupada = anterior.is_some_and(|a| a.de == l.de && l.quando - a.quando < AGRUPAR_MS);
             let minha = l.de == sala.eu;
             let chamou = !minha && me_chamou(&l.texto, &eu);
-            let nova = self.vistas.insert(l.id.clone()) && !primeira_vez;
+            let inedita = self.vistas.insert(l.id.clone());
+            let nova = inedita && !primeira_vez;
+            let pedacos = trechos(&l.texto, &nomes, &eu);
+            // O primeiro link de vídeo ganha a prévia, buscada uma vez (o histórico também)
+            let video = pedacos.iter().find_map(|t| if let Trecho::Link(e) = t { id_do_link(e) } else { None });
+            if let Some(v) = video.as_ref().filter(|_| inedita && self.prefs.previa_youtube)
+                && self.previas.pedir(v)
+            {
+                self.buscar_previas.push(v.clone());
+            }
+            if nova && minha {
+                self.descer_o_chat = true;
+            }
             // O chat por cima do jogo conta os 20 s de quando chegou aqui (o relógio da sala pode ser outro)
             if nova {
                 self.chegadas.insert(l.id.clone(), Instant::now());
@@ -1981,6 +2073,21 @@ impl App {
                 if chamou {
                     self.aviso_pendente = Some(format!("{} mencionou você: {}", l.nome, l.texto.chars().take(80).collect::<String>()));
                     self.notificar(&format!("{} mencionou você", l.nome), &l.texto.chars().take(140).collect::<String>());
+                }
+                // Fora de vista (chat fechado, mapa na frente, app sem foco ou rolado para cima): conta como nova, e a primeira
+                // de um lote leva a linha "N mensagens novas"; com o chat fechado, também um aviso, como o app atual
+                if !self.chat_a_vista() || !self.chat_no_fim {
+                    if self.chat_novas == 0 {
+                        self.divisoria_novas = Some((l.id.clone(), 0));
+                    }
+                    self.chat_novas += 1;
+                    if let Some((_, n)) = &mut self.divisoria_novas {
+                        *n = self.chat_novas;
+                    }
+                    if !self.chat_aberto() && !chamou {
+                        let o_que = if l.texto.is_empty() { l.arquivo.as_ref().map(|a| format!("mandou {}", a.nome)).unwrap_or_default() } else { l.texto.chars().take(80).collect() };
+                        self.aviso_pendente = Some(format!("{}: {o_que}", l.nome));
+                    }
                 }
                 // Imagens pequenas aparecem sozinhas
                 if let Some(a) = l.arquivo.as_ref().filter(|a| e_imagem(a) && a.tamanho <= IMAGEM_AUTOMATICA) {
@@ -1993,11 +2100,12 @@ impl App {
                 hora: Local.timestamp_millis_opt(l.quando).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_default(),
                 nome: l.nome.clone(),
                 de: l.de.clone(),
-                trechos: trechos(&l.texto, &nomes, &eu),
+                trechos: pedacos,
                 cor: cor_da_pessoa(&l.de, minha),
                 agrupada,
                 me_chamou: chamou,
                 arquivo: l.arquivo.clone(),
+                video,
             });
         }
         self.chat = linhas;
@@ -2266,7 +2374,7 @@ impl App {
     }
 
     /// Fora de uma sala, o que vem da área de transferência ou é arrastado não tem para onde ir
-    fn em_sala(&self) -> bool {
+    pub fn em_sala(&self) -> bool {
         self.tela == Tela::Sala
     }
 
@@ -2276,11 +2384,18 @@ impl App {
 
     fn enviar_chat(&mut self) -> Task<Mensagem> {
         let texto = self.chat_texto.text().trim().to_owned();
-        // /musica link: como no app atual, Enter é do comando, e não vai para o chat
-        if let Some(link) = texto.strip_prefix("/musica ").or_else(|| texto.strip_prefix("/música ")) {
-            self.link_musica = link.trim().to_owned();
-            self.chat_texto = text_editor::Content::new();
-            return Task::done(Mensagem::PorMusica);
+        // Os comandos, como no app atual: escrevendo o nome, Enter completa; com o comando, Enter é dele e não vai para o chat
+        // (com o link errado, não faz nada). Texto que começa com "/" sem ser comando vai como mensagem
+        if self.comando_para_completar().is_some() {
+            return Task::done(Mensagem::CompletarComando);
+        }
+        if let Some(c) = comando_do_chat(&texto).filter(|c| c.conhecido) {
+            if self.sala_tem_musica() && id_do_link(&c.argumento).is_some() {
+                self.link_musica = c.argumento;
+                self.chat_texto = text_editor::Content::new();
+                return Task::done(Mensagem::PorMusica);
+            }
+            return Task::none();
         }
         if texto.is_empty() && self.anexos.is_empty() {
             return Task::none();
@@ -2305,6 +2420,40 @@ impl App {
             }
         }
         Task::batch(tarefas)
+    }
+
+    /// A sala tem música (o servidor anuncia "musica")
+    pub fn sala_tem_musica(&self) -> bool {
+        self.sala.as_ref().is_some_and(|s| s.tem_recurso("musica"))
+    }
+
+    /// O chat da sala está aberto: na sala, com o painel e a aba do chat, sem o mapa por cima
+    pub fn chat_aberto(&self) -> bool {
+        self.tela == Tela::Sala && self.painel_aberto && self.aba_chat && !(self.aba_voz && self.mapa_em_foco())
+    }
+
+    /// O chat aberto e a janela à vista (nem minimizada nem na bandeja, como `document.hidden`): o que chega é visto
+    pub fn chat_a_vista(&self) -> bool {
+        self.chat_aberto() && self.janela_a_vista()
+    }
+
+    /// A janela está na tela. Sem janela (nos testes), sim
+    pub fn janela_a_vista(&self) -> bool {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+        if self.hwnd == 0 {
+            return true;
+        }
+        // Segurança: só pergunta ao Windows sobre a janela do próprio app, que vive até o fim
+        unsafe { IsWindowVisible(self.hwnd as _) != 0 && IsIconic(self.hwnd as _) == 0 }
+    }
+
+    /// Escrevendo o nome de um comando (só "/" mostra todos): o primeiro da lista, que Enter e Tab completam
+    pub fn comando_para_completar(&self) -> Option<&'static str> {
+        let c = comando_do_chat(self.chat_texto.text().trim_end_matches('\n'))?;
+        if !self.em_sala() || !c.escrevendo_o_nome || c.conhecido {
+            return None;
+        }
+        COMANDOS_DO_CHAT.iter().find(|cmd| cmd.nomes().any(|n| n.starts_with(c.palavra.as_str()))).map(|cmd| cmd.nome)
     }
 
     /// O canal da música que aparece: a que estou ouvindo ou, sem isso, a do canal em que estou
@@ -3189,7 +3338,22 @@ impl App {
         self.notar_clique_do_passo(&mensagem);
         let tarefa = self.tratar(mensagem);
         // O passo cuja ação acabou de acontecer segue
-        let tarefa = Task::batch([tarefa, self.acompanhar_passo_a_passo()]);
+        let mut tarefas = vec![tarefa, self.acompanhar_passo_a_passo()];
+        // O chat à vista e no fim: as novas foram vistas
+        if self.chat_novas > 0 && self.chat_a_vista() && self.chat_no_fim {
+            self.chat_novas = 0;
+        }
+        if std::mem::take(&mut self.descer_o_chat) {
+            tarefas.push(iced::widget::operation::snap_to(CHAT_DA_SALA, iced::widget::operation::RelativeOffset::START));
+        }
+        // As prévias dos vídeos que apareceram no chat (nos testes, sem internet: o teste entrega a resposta)
+        for id in std::mem::take(&mut self.buscar_previas) {
+            if !self.sem_som {
+                let video = id.clone();
+                tarefas.push(em_thread(move || crate::previa::buscar(&video), move |previa| Mensagem::PreviaChegou(id, previa)));
+            }
+        }
+        let tarefa = Task::batch(tarefas);
         self.bordas_das_flutuantes();
         self.atualizar_chat_jogo();
         if let Some(b) = &self.bandeja {
@@ -3793,8 +3957,41 @@ impl App {
                 }
             }
             Mensagem::AlternarSenha => self.senha_visivel = !self.senha_visivel,
-            Mensagem::EditarChat(acao) => self.chat_texto.perform(acao),
+            Mensagem::EditarChat(acao) => {
+                self.chat_texto.perform(acao);
+                // "/musica link": a prévia do vídeo vai na caixa do comando (é o vídeo que vai tocar, então pede mesmo sem a
+                // prévia do chat ligada)
+                let texto = self.chat_texto.text();
+                if let Some(video) = comando_do_chat(texto.trim_end_matches('\n')).filter(|c| c.conhecido).and_then(|c| id_do_link(&c.argumento))
+                    && self.previas.pedir(&video)
+                {
+                    self.buscar_previas.push(video);
+                }
+            }
             Mensagem::EnviarChat => return self.enviar_chat(),
+            Mensagem::PreviaChegou(id, previa) => self.previas.chegou(&id, previa),
+            Mensagem::ChatNoFim(sim) => self.chat_no_fim = sim,
+            Mensagem::IrParaNovas => {
+                self.chat_no_fim = true;
+                self.chat_novas = 0;
+                return iced::widget::operation::snap_to(CHAT_DA_SALA, iced::widget::operation::RelativeOffset::START);
+            }
+            Mensagem::TocarNaVoz(video) => {
+                if !self.em_sala() {
+                    return Task::none();
+                }
+                if !self.sala_tem_musica() {
+                    return self.avisar("Esta sala não tem música: quem criou precisa atualizar o app.");
+                }
+                self.link_musica = video;
+                return Task::done(Mensagem::PorMusica);
+            }
+            Mensagem::CompletarComando => {
+                if let Some(nome) = self.comando_para_completar() {
+                    self.chat_texto = text_editor::Content::with_text(&format!("/{nome} "));
+                    self.chat_texto.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+                }
+            }
             Mensagem::Mencionar(nome) => {
                 let texto = self.chat_texto.text();
                 let antes = texto.trim_end_matches('\n').rsplit_once('@').map_or("", |(a, _)| a);
@@ -4490,6 +4687,10 @@ impl App {
                     self.midia.segundos_do_clipe(s);
                     self.salvar_voz();
                 }
+            }
+            Mensagem::AlternarPreviaYoutube => {
+                self.prefs.previa_youtube = !self.prefs.previa_youtube;
+                self.salvar_voz();
             }
             Mensagem::AlternarVozNoClipe => {
                 self.prefs.voz_no_clipe = !self.prefs.voz_no_clipe;

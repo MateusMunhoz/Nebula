@@ -444,8 +444,26 @@ de ser aberta. Imagens até 8 MB aparecem sozinhas.
 `tests/arquivos_real.rs` e `examples/chat_real.rs` trocam arquivos nos dois sentidos numa sala de verdade, com hash igual. O outro lado é um
 script em Node que segue o formato de `renderer/chat.js`, e não o próprio arquivo, que depende da página.
 
-Falta a capa dos vídeos do YouTube, "N mensagens novas", GIF animado (aparece parado), os sons do chat, a notificação do Windows e
-carregar além das últimas mensagens. O colar e o arrastar só foram testados pelo código, sem uso real.
+O que chega fora de vista (chat fechado, mapa na frente, janela minimizada ou na bandeja, ou a lista rolada para cima) conta como novo,
+como `chat.unread`: o número aparece na aba CHAT e na faixa do mapa, a primeira do lote leva a linha "N mensagens novas" (que fica
+depois de vista), rolado para cima aparece **Ir para as mensagens novas**, e com o chat fechado sai um aviso com a mensagem. Fica visto
+quando o chat está aberto, à vista e no fim. A mensagem que eu mando desce o chat até ela.
+
+O link do YouTube ganha a prévia de `main/youtube-previa.js` (`nebula-iced/src/previa.rs`): o título e o canal pelo oEmbed e a capa
+pequena, conferida (JPEG de até 200 KB e 1280x720). Só o id do vídeo sai do app, cada vídeo é buscado uma vez (guarda 200), e o que falhou
+tenta de novo quando aparecer em outra mensagem. A capa abre no navegador e **Tocar na voz** faz o mesmo que o `/musica`. Com a voz junto
+(o chat baixo), o cartão vira uma linha, como a `@container chat` do app atual. Desliga em Configurações › Privacidade.
+
+Só "/" mostra os comandos, e Enter ou Tab completa. Com `/musica` (ou `/música`, `/tocar`), a caixa diz o que falta, que o link está errado,
+que a sala não tem música, ou mostra a prévia do vídeo e onde ele vai tocar ("Enter para pôr na fila de Voz geral (2ª)"). Com o link
+errado, Enter não manda nada; barra sem ser comando vai como mensagem.
+
+Provado nos testes de cliques e nas fotos `chat-*` do exemplo `foto` (sem internet, com uma prévia de mentira); a busca de verdade no
+YouTube está num teste ignorado (`cargo test -p nebula-iced previa -- --ignored`), que passou. Nas fotos o campo do chat aparece vazio
+mesmo com texto: a foto redesenha o quadro anterior, e o iced recria o editor a cada mudança; na janela o texto aparece.
+
+Falta GIF animado (aparece parado), tirar os metadados dos arquivos antes de mandar e carregar além das últimas mensagens. O colar e o
+arrastar só foram testados pelo código, sem uso real; o botão das novas, só pelo teste de cliques, sem rolar com o mouse.
 
 ## Música
 Cada canal tem a sua música, e dá para ouvir a de outro canal. Com música tocando, o que entra vai para a fila do canal. O painel da fila
@@ -496,7 +514,7 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
 1. Voz: atenuação, volume de cada toque, trocar os atalhos e o que mais está em O som da voz.
 2. Assistir: janela flutuante, clipes e parar o vídeo com o app minimizado.
 3. Subsalas: modo Líder, arrastar pessoas e o mapa animado.
-4. Chat: capa do YouTube, "N mensagens novas", GIF animado, sons e notificação do Windows.
+4. Chat: GIF animado e tirar os metadados dos arquivos antes de mandar.
 5. Música: live e música ao lado das telas no palco.
 6. Sala: abrir sala no PC, salas abertas, escolha de rede e Encerrar para todos.
 7. Conta e perfil: foto, atividade, 2FA, e-mail e Google na aba Conta; nas mensagens, a conexão direta, arquivos e a ordem dos chips.

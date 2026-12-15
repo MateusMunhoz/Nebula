@@ -64,11 +64,13 @@ pub struct Preferencias {
     pub fracao_da_voz: Option<f32>,
     /// Codificar a tela uma vez só, no NVENC, e mandar o mesmo vídeo para todos (como `encodeMode: once` do app atual)
     pub uma_vez: bool,
+    /// A capa, o título e o canal embaixo do link do YouTube no chat, como `chat.previaYoutube` do app atual
+    pub previa_youtube: bool,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true }
     }
 }
 
@@ -137,13 +139,14 @@ impl Preferencias {
         let outros_canais_podem = v["outrosCanaisPodem"].as_bool().unwrap_or(true);
         let camera = v["camera"].as_str().filter(|c| c.len() <= 512).unwrap_or_default().to_owned();
         let uma_vez = v["umaVez"].as_bool().unwrap_or(true);
+        let previa_youtube = v["previaYoutube"].as_bool().unwrap_or(true);
         let segundos_do_clipe = v["clipSeconds"].as_u64().map(|s| s as u32).filter(|s| nebula_media::clipe::DURACOES.contains(s)).unwrap_or(30);
         // O app atual guarda "1" ou "0"
         let voz_no_clipe = v["clipVoice"].as_bool().unwrap_or(v["clipVoice"].as_str() == Some("1"));
         // O app atual guarda o texto do número; vazio é o automático
         let fracao_da_voz = v["voiceSplit"].as_f64().or_else(|| v["voiceSplit"].as_str().and_then(|t| t.parse().ok())).map(|f| f as f32).filter(|f| (0.15..=0.85).contains(f));
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -181,6 +184,7 @@ impl Preferencias {
             "clipVoice": self.voz_no_clipe,
             "voiceSplit": self.fracao_da_voz,
             "umaVez": self.uma_vez,
+            "previaYoutube": self.previa_youtube,
             "vozRuido": self.ruidos,
         });
         let _ = std::fs::create_dir_all(pasta);

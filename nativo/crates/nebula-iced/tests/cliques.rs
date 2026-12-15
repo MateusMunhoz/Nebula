@@ -1405,3 +1405,103 @@ fn a_grade_mostra_a_tela_de_quem_transmite_no_lugar_da_foto() {
     }
     assert_eq!(selos, 2, "Mateus e eu");
 }
+
+/// Escreve no campo do chat, como colar
+fn escrever_no_chat(app: &mut App, texto: &str) {
+    use iced::widget::text_editor::{Action, Edit};
+    aplicar(app, vec![Mensagem::EditarChat(Action::Edit(Edit::Paste(std::sync::Arc::new(texto.to_owned()))))]);
+}
+
+#[test]
+fn o_chat_conta_as_novas_e_mostra_a_previa_do_youtube() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let chega = |sala: &mut nebula_core::Sala, id: &str, texto: &str| sala.chat.push(nebula_core::LinhaChat { id: id.into(), de: "2".into(), nome: "Mateus".into(), texto: texto.into(), quando: agora, arquivo: None });
+    // O histórico não conta como novo
+    assert_eq!(app.chat_novas, 0);
+    // Com o chat fechado, a mensagem do Mateus conta como nova
+    chega(&mut sala, "n1", "olha esse https://youtu.be/dQw4w9WgXcQ");
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert_eq!(app.chat_novas, 1);
+    // Abrir o chat: lidas, e a linha "1 mensagem nova" fica antes dela
+    aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    assert!(app.chat_aberto());
+    assert_eq!(app.chat_novas, 0);
+    assert!(ve(&app, "1 mensagem nova"));
+    // A prévia (nos testes, sem internet, a resposta vem daqui): o título, o canal e Tocar na voz
+    assert!(app.previas.de("dQw4w9WgXcQ").is_none() && !ve(&app, "Tocar na voz"));
+    let mut jpeg = Vec::new();
+    image_crate::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 70).encode(&[120u8; 320 * 180 * 3], 320, 180, image_crate::ExtendedColorType::Rgb8).unwrap();
+    assert!(nebula_iced::previa::capa_valida(&jpeg));
+    let previa = nebula_iced::previa::Previa { id: "dQw4w9WgXcQ".into(), titulo: "Um vídeo de teste".into(), canal: "Canal de teste".into(), capa: Some(iced::widget::image::Handle::from_bytes(jpeg)) };
+    aplicar(&mut app, vec![Mensagem::PreviaChegou("dQw4w9WgXcQ".into(), Some(previa))]);
+    assert!(ve(&app, "Um vídeo de teste") && ve(&app, "Canal de teste"));
+    let m = clicar(&app, "Tocar na voz");
+    assert!(matches!(&m[..], [Mensagem::TocarNaVoz(v)] if v == "dQw4w9WgXcQ"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.link_musica, "dQw4w9WgXcQ", "vai para o Pôr música, que põe ou entra na fila");
+    // Rolado para cima, chegam duas: contam, com a linha nova e o botão que desce até elas
+    aplicar(&mut app, vec![Mensagem::ChatNoFim(false)]);
+    chega(&mut sala, "n2", "mais uma");
+    chega(&mut sala, "n3", "e outra");
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert_eq!(app.chat_novas, 2);
+    assert!(ve(&app, "2 mensagens novas") && !ve(&app, "1 mensagem nova"));
+    let m = clicar(&app, "Ir para as mensagens novas");
+    assert!(matches!(m[..], [Mensagem::IrParaNovas]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.chat_novas == 0 && !ve(&app, "Ir para as mensagens novas"));
+    // O mapa na frente do chat também esconde: a faixa conta as novas
+    aplicar(&mut app, vec![Mensagem::FixarMapa]);
+    if app.mapa_em_foco() {
+        chega(&mut sala, "n4", "com o mapa");
+        aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+        assert!(app.chat_novas == 1 && ve(&app, "1 nova"));
+        aplicar(&mut app, vec![Mensagem::FixarMapa]);
+        assert_eq!(app.chat_novas, 0, "voltou ao chat");
+    }
+    // Desligada em Privacidade, a prévia some
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(nebula_iced::app::Aba::Privacidade)]);
+    let m = clicar(&app, "Prévia dos vídeos do YouTube");
+    let _ = m;
+    aplicar(&mut app, vec![Mensagem::AlternarPreviaYoutube, Mensagem::FecharConfiguracoes]);
+    assert!(!app.prefs.previa_youtube && !ve(&app, "Um vídeo de teste"));
+}
+
+#[test]
+fn a_barra_no_chat_mostra_os_comandos() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::Aba("chat")]);
+    // Só "/": a lista, e Enter completa
+    escrever_no_chat(&mut app, "/");
+    assert!(ve(&app, "/musica <link do YouTube>") && ve(&app, "Toca no seu canal de voz, todos ouvem junto"));
+    let m = clicar(&app, "/musica <link do YouTube>");
+    assert!(matches!(m[..], [Mensagem::CompletarComando]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.chat_texto.text().trim_end_matches('\n'), "/musica ");
+    assert!(ve(&app, "Cole o link de um vídeo do YouTube depois do comando."));
+    // O link errado avisa, e Enter não manda nada
+    escrever_no_chat(&mut app, "isso não é link");
+    assert!(ve(&app, "Não reconheci esse link do YouTube."));
+    aplicar(&mut app, vec![Mensagem::EnviarChat]);
+    assert!(app.chat_texto.text().starts_with("/musica isso"), "Enter do comando com link errado não envia");
+    // Com o link: onde vai tocar
+    app.chat_texto = iced::widget::text_editor::Content::with_text("/tocar https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    assert!(ve(&app, "Enter para tocar em Voz geral"), "o apelido /tocar também vale");
+    aplicar(&mut app, vec![Mensagem::EnviarChat]);
+    assert!(app.chat_texto.text().trim().is_empty() && app.link_musica == "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    // Barra sem ser comando vai como mensagem, sem a caixa
+    escrever_no_chat(&mut app, "/shrug");
+    assert!(!ve(&app, "/musica <link do YouTube>"));
+    // Sala sem música (servidor antigo): o comando avisa
+    let mut antiga = sala_cheia();
+    antiga.recursos.clear();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(antiga))]);
+    app.chat_texto = iced::widget::text_editor::Content::with_text("/musica ");
+    assert!(ve(&app, "Esta sala não tem música: quem criou precisa atualizar o app."));
+}
