@@ -11,7 +11,8 @@ use serde_json::Value;
 use wry::dpi::{LogicalPosition, LogicalSize, Position, Size};
 use wry::http::{Response, header::CONTENT_TYPE};
 use wry::raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
-use wry::{Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
+use wry::dpi::{PhysicalPosition, PhysicalSize};
+use wry::{Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
 const PAGINA: &str = "https://nebula.localhost/";
 
@@ -165,6 +166,29 @@ impl Player {
         let bounds = Rect { position: Position::Logical(LogicalPosition::new(x, y)), size: Size::Logical(LogicalSize::new(largura, altura)) };
         let _ = self.webview.set_bounds(bounds);
         let _ = self.webview.set_visible(true);
+    }
+
+    /// Na janela flutuante, que não tem escala: o lugar em pixels dela
+    pub fn mostrar_em_pixels(&self, x: i32, y: i32, largura: i32, altura: i32) {
+        let bounds = Rect { position: Position::Physical(PhysicalPosition::new(x, y)), size: Size::Physical(PhysicalSize::new(largura.max(1) as u32, altura.max(1) as u32)) };
+        let _ = self.webview.set_bounds(bounds);
+        let _ = self.webview.set_visible(true);
+    }
+
+    /// Muda o player de janela (a do app ou uma janela flutuante) sem recarregar: a música continua de onde estava
+    pub fn mudar_janela(&self, janela: u64) -> bool {
+        self.webview.reparent(janela as isize).is_ok()
+    }
+
+    /// Desabilitada, a janela do player (e as do WebView2 dentro dela) não pega o mouse: o clique vai para a janela de baixo
+    pub fn aceitar_o_mouse(&self, sim: bool) {
+        // Segurança: a janela é do WebView2 deste player, viva enquanto ele existir
+        unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(self.hwnd() as usize as _, i32::from(sim)) };
+    }
+
+    /// A janela que segura o player, para os testes conferirem onde ele está
+    pub fn hwnd(&self) -> u64 {
+        self.webview.hwnd().0 as usize as u64
     }
 
     /// Tira da frente sem esconder: escondido, o YouTube não começa a tocar a próxima da fila

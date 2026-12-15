@@ -8,7 +8,7 @@ use nebula_conta::mensagens::{self, MensagemDireta};
 use nebula_core::ArquivoChat;
 use nebula_core::chat::{self, Trecho};
 
-use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, MUSICA_NA_FLUTUANTE, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::tema::icones::*;
 use crate::tema::*;
 use crate::testes::Situacao;
@@ -1005,6 +1005,7 @@ impl App {
         let titulo = self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone());
         let tocando = self.musica.as_ref().is_some_and(|m| m.tocando);
         let na_fila = self.musica.as_ref().map_or(0, |m| m.fila.len());
+        let na_flutuante = self.em_flutuante(MUSICA_NA_FLUTUANTE);
         let posicao = self.arrastando.unwrap_or(self.musica_pos);
         let barra: Element<'_, Mensagem> = if self.musica_dur >= 1.0 {
             row![deslizante(0.0..=self.musica_dur, posicao.min(self.musica_dur), Mensagem::ArrastarMusica, Mensagem::SoltarMusica), text(self.musica_tempo.clone()).size(12).color(MUTED()).font(MONO)].spacing(10).align_y(Alignment::Center).height(20).into()
@@ -1019,6 +1020,11 @@ impl App {
             Space::new().width(Length::Fill),
             icone(ALTO_FALANTE, MUTED(), 16.0),
             volume,
+            if na_flutuante {
+                botao_com_dica(SOBREPOSTO, ACCENT(), 36.0, 17.0, "Trazer de volta da janela flutuante", true, Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))
+            } else {
+                botao_com_dica(SOBREPOSTO, TEXTO(), 36.0, 17.0, "Abrir em janela flutuante (fica por cima do jogo)", true, Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))
+            },
             botao_com_dica(MINIMIZAR, TEXTO(), 36.0, 17.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
             botao_com_dica(PARAR, DANGER(), 36.0, 17.0, "Parar a música para todos", true, Mensagem::PararMusica),
             botao_com_dica(J_FECHAR, TEXTO(), 36.0, 16.0, "Parar de ouvir", true, Mensagem::PararDeOuvir),
@@ -1026,7 +1032,20 @@ impl App {
         .spacing(8)
         .align_y(Alignment::Center)
         .height(36);
-        let reserva = container(rotulo(self.musica_estado.clone(), 13.0, MUTED())).width(largura).height(altura).center_x(largura).center_y(altura).style(caixa(Color::BLACK, Color::BLACK, 10.0));
+        // Na janela flutuante, o espaço do player diz onde ela está, como o `tile-pip-note`
+        let dentro: Element<'_, Mensagem> = if na_flutuante {
+            column![
+                icone(SOBREPOSTO, MUTED(), 26.0),
+                rotulo("Tocando na janela flutuante", 14.0, TEXTO()).font(peso(CORPO, SEMI)),
+                botao_texto("Trazer de volta", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))).width(150),
+            ]
+            .spacing(8)
+            .align_x(Alignment::Center)
+            .into()
+        } else {
+            rotulo(self.musica_estado.clone(), 13.0, MUTED()).into()
+        };
+        let reserva = container(dentro).width(largura).height(altura).center_x(largura).center_y(altura).style(caixa(if na_flutuante { PANEL_2() } else { Color::BLACK }, if na_flutuante { LINE() } else { Color::BLACK }, 10.0));
         column![container(rotulo(titulo, 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)).height(36).center_y(36).clip(true), reserva, barra, controles].spacing(10).padding(Padding { top: 4.0, left: 16.0, right: 16.0, bottom: 8.0 }).into()
     }
 

@@ -43,6 +43,9 @@ const NIVEL_DE_FALA: f32 = 0.02;
 const CHAMADA_TOCA_MS: i64 = 2 * 60 * 1000;
 /// Onde o player fica enquanto a música está minimizada ou com um painel na frente
 const FORA_DA_TELA: (i64, i64, i64, i64) = (-4000, -4000, 320, 180);
+/// A música do YouTube na janela flutuante ocupa a vaga com este nome (os vídeos usam o número de quem transmite), como o
+/// "musica:<canal>" do app atual
+pub const MUSICA_NA_FLUTUANTE: &str = "musica";
 /// O zero do relógio das animações
 static INICIO_DAS_ANIMACOES: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
 
@@ -943,6 +946,8 @@ pub struct App {
     ultimo_clipe: Option<std::path::PathBuf>,
     /// O botão do aviso (como "Mostrar na pasta"), que some com ele
     pub acao_do_aviso: Option<(&'static str, Mensagem)>,
+    /// Onde o player está dentro da janela flutuante da música (None: ainda não pôs)
+    lugar_da_musica_flutuante: Option<(i32, i32, i32, i32)>,
     /// Lugar, tamanho e transparência de cada vaga, e o grupo (`janela-flutuante.json`); lido na primeira janela
     memoria_flutuante: Option<crate::flutuante::Memoria>,
     /// Ver grande: a miniatura Você ocupa o palco
@@ -1359,6 +1364,7 @@ impl App {
             balao_da_flutuante: None,
             travou_em: None,
             memoria_flutuante: None,
+            lugar_da_musica_flutuante: None,
             chat_jogo: None,
             escrevendo_no_jogo: false,
             chegadas: HashMap::new(),
@@ -2301,6 +2307,16 @@ impl App {
     /// O vídeo volta para o palco e a janela flutuante fecha
     fn fechar_flutuante(&mut self, id: &str) {
         let Some(i) = self.flutuantes.iter().position(|(de, _)| de == id) else { return };
+        if id == MUSICA_NA_FLUTUANTE {
+            // O player volta para a janela do app, fora da vista até o próximo tique pô-lo no lugar dele (se o palco deixar)
+            if let Some(p) = &self.ouvinte.player {
+                p.mudar_janela(self.hwnd);
+                p.aceitar_o_mouse(true);
+                p.estacionar();
+            }
+            self.ouvinte.lugar = Some(FORA_DA_TELA);
+            self.lugar_da_musica_flutuante = None;
+        }
         if let Some(s) = self.partes.superficies.lock().unwrap().get(id) {
             s.esconder();
             s.mudar_pai(self.hwnd);
@@ -2359,7 +2375,12 @@ impl App {
 
     /// Os controles por cima do vídeo de uma janela flutuante, como `buildPip`
     pub fn conteudo_da_flutuante(&self, de: &str, janela: &crate::flutuante::Flutuante, destaque: (u8, u8, u8), verde: (u8, u8, u8)) -> crate::camada::Conteudo {
-        let nome = self.videos.iter().find(|v| v.id == de).map(|v| v.nome.clone()).unwrap_or_default();
+        let musica = de == MUSICA_NA_FLUTUANTE;
+        let nome = if musica {
+            self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone())
+        } else {
+            self.videos.iter().find(|v| v.id == de).map(|v| v.nome.clone()).unwrap_or_default()
+        };
         let (_, _, l, _) = janela.lugar();
         let tamanho = crate::flutuante::TAMANHOS.iter().position(|(_, largura, _)| (l - largura).abs() <= 1);
         let falando = self.pessoas.iter().filter(|p| p.id != de && !p.eu && p.na_voz && p.falando).map(|p| p.nome.clone()).collect();
@@ -2572,8 +2593,33 @@ impl App {
         self.tela_cheia = false;
     }
 
+    /// A música na janela flutuante ocupa a janela toda, dentro da moldura
+    fn acertar_a_musica_flutuante(&mut self) {
+        let Some((_, janela)) = self.flutuantes.iter().find(|(de, _)| de == MUSICA_NA_FLUTUANTE) else { return };
+        let (_, _, l, a) = janela.lugar();
+        let m = crate::flutuante::MOLDURA;
+        let agora = (m, m, (l - 2 * m).max(1), (a - 2 * m).max(1));
+        if self.lugar_da_musica_flutuante != Some(agora) {
+            if let Some(p) = &self.ouvinte.player {
+                p.mostrar_em_pixels(agora.0, agora.1, agora.2, agora.3);
+            }
+            self.lugar_da_musica_flutuante = Some(agora);
+        }
+    }
+
+    /// A janela que segura o player do YouTube (None sem player), para os testes
+    pub fn hwnd_do_player(&self) -> Option<u64> {
+        self.ouvinte.player.as_ref().map(Player::hwnd)
+    }
+
+    /// A janela do app, para os testes
+    pub fn hwnd_do_app(&self) -> u64 {
+        self.hwnd
+    }
+
     /// Acerta a janela do vídeo. Ela só aparece com o primeiro quadro: até lá, a tela mostra "Conectando…"
     fn atualizar_janelas(&mut self) {
+        self.acertar_a_musica_flutuante();
         let e = self.escala;
         let lugares = self.lugares();
         let cobre = self.cobre_palco();
@@ -2681,6 +2727,11 @@ impl App {
                 self.ouvindo = false;
             }
             self.musica_minimizada = false;
+            // Parou de ouvir (ou a música acabou): a janela flutuante dela fecha junto
+            if self.em_flutuante(MUSICA_NA_FLUTUANTE) {
+                self.fechar_flutuante(MUSICA_NA_FLUTUANTE);
+                self.registrar_atalhos();
+            }
             if !self.ouvinte.video.is_empty() {
                 if let Some(p) = &self.ouvinte.player {
                     p.fechar();
@@ -2724,7 +2775,9 @@ impl App {
         }
 
         let lugar = (16, 82, largura as i64, altura as i64);
-        if cobre {
+        if self.flutuantes.iter().any(|(de, _)| de == MUSICA_NA_FLUTUANTE) {
+            // Na janela flutuante: o lugar dele é lá (acertar_a_musica_flutuante)
+        } else if cobre {
             if ouvinte.lugar != Some(FORA_DA_TELA) {
                 ouvinte.lugar = Some(FORA_DA_TELA);
                 player.estacionar();
@@ -4204,7 +4257,9 @@ impl App {
                 }
             }
             Mensagem::AbrirFlutuante(id) => {
-                if self.flutuantes.iter().any(|(de, _)| *de == id) || !self.videos.iter().any(|v| v.id == id) || self.flutuantes.len() >= crate::flutuante::MAX_VAGAS {
+                let musica = id == MUSICA_NA_FLUTUANTE;
+                let existe = if musica { self.ouvindo && self.ouvinte.player.is_some() } else { self.videos.iter().any(|v| v.id == id) };
+                if self.flutuantes.iter().any(|(de, _)| *de == id) || !existe || self.flutuantes.len() >= crate::flutuante::MAX_VAGAS {
                     return Task::none();
                 }
                 // A primeira vaga livre, com o lugar e a transparência que ela tinha da última vez
@@ -4230,7 +4285,16 @@ impl App {
                 let Some(janela) = crate::flutuante::Flutuante::criar(vaga, lugar, opacidade, ao_evento) else {
                     return self.avisar("Não deu para abrir a janela flutuante.");
                 };
-                if let Some(s) = self.partes.superficies.lock().unwrap().get(&id) {
+                if musica {
+                    // O player muda de janela sem recarregar: a música continua; o lugar dele lá dentro vem no atualizar_janelas.
+                    // Lá ele não pega o mouse (como no app atual): o clique fica com a flutuante, que arrasta e redimensiona, e
+                    // travada deixa passar para o jogo
+                    if let Some(p) = &self.ouvinte.player {
+                        p.mudar_janela(janela.hwnd());
+                        p.aceitar_o_mouse(false);
+                    }
+                    self.lugar_da_musica_flutuante = None;
+                } else if let Some(s) = self.partes.superficies.lock().unwrap().get(&id) {
                     s.mudar_pai(janela.hwnd());
                 }
                 self.lugares_mostrados.remove(&id);

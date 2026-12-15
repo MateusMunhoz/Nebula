@@ -310,7 +310,19 @@ resto passa para a flutuante, que continua arrastando. Os botões viram as mesma
 10%", o botão Grande da própria janela muda o tamanho e a camada acompanha; com a segunda janela, a linha do grupo aparece com a
 caixa marcada e os botões Linha e ↖ da própria janela enfileiram as duas em linha a partir de cima à esquerda; travada, o aviso
 aparece. A dica não tem teste automático (precisaria mover o cursor de verdade): o texto tem teste, e o desenho foi conferido numa
-foto. Falta a música do YouTube na janela.
+foto.
+
+A música do YouTube também vai para a janela flutuante, pelo botão ao lado do volume na tela da música, como o `togglePip` de
+`renderer/musica.js`: ela ocupa uma vaga com o nome `musica` (os vídeos usam o número de quem transmite), e o player muda de janela
+pelo `reparent` do WebView2, sem recarregar, então a música continua de onde estava. Lá ele fica desabilitado (`EnableWindow`): uma
+janela filha desabilitada não pega o mouse, então o clique fica com a flutuante, que arrasta e redimensiona, e travada deixa passar
+para o jogo; no app atual o player também não é clicável na janela flutuante. A etiqueta mostra o título, a roda não mexe no volume
+(como no app atual), e o espaço do player na janela do app diz "Tocando na janela flutuante", com Trazer de volta. Parar de ouvir, ou
+a música acabar, fecha a janela junto. A camada tem fundo em cor-chave, e nesses pixels o Windows deixa o mouse atravessar, seja qual
+for o `WM_NCHITTEST`: por isso a camada não serve para pegar o mouse no lugar do player. Provado no `musica_real`: o player vira
+filho da janela flutuante e continua tocando, o meio fica com a flutuante (arrastar) e a borda redimensiona, travada nada pega o
+clique, Trazer de volta devolve o player à janela do app ainda tocando, e parar de ouvir fecha a janela; a foto mostra o vídeo
+dentro dela.
 
 **Chat por cima do jogo** (fase G): pelo menu Mais, ou Ctrl+Enter de dentro do jogo. O iced desenha numa janela só, então
 esta é uma janela do Windows desenhada com GDI (`chat_jogo.rs`): o fundo é uma cor-chave que o Windows deixa transparente
