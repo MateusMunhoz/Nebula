@@ -669,6 +669,8 @@ pub enum Mensagem {
     PassoAnterior,
     /// Os campos do código com o exemplo, para ensaiar sem um código de verdade
     PreencherExemplo,
+    /// O Entrar da sala ou do convite de exemplo: termina o roteiro, sem ir a servidor nenhum
+    EntrarNoExemplo,
     /// O fim do roteiro do host: sai da sala aberta para o teste
     EncerrarSalaDeTeste,
     /// O relógio do passo a passo: mede onde o alvo está (a janela mudou de tamanho, um painel rolou)
@@ -3184,6 +3186,7 @@ impl App {
             self.mais_aberto = false;
             self.menu_da_conta = false;
         }
+        self.notar_clique_do_passo(&mensagem);
         let tarefa = self.tratar(mensagem);
         // O passo cuja ação acabou de acontecer segue
         let tarefa = Task::batch([tarefa, self.acompanhar_passo_a_passo()]);
@@ -3209,6 +3212,7 @@ impl App {
             | Mensagem::PassoSeguinte
             | Mensagem::PassoAnterior
             | Mensagem::PreencherExemplo
+            | Mensagem::EntrarNoExemplo
             | Mensagem::EncerrarSalaDeTeste
             | Mensagem::MedirAlvo
             | Mensagem::AlvoMedido(_)) => return self.tratar_passo_a_passo(m),

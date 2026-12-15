@@ -57,11 +57,18 @@ fn dia_legivel(dia: chrono::NaiveDate) -> String {
 
 /// A largura do balão do passo a passo
 const LARGURA_DO_BALAO: f32 = 340.0;
+/// A lista dos roteiros, embaixo do "Como entrar numa sala?"
+const LARGURA_DA_LISTA: f32 = 600.0;
 
 /// Quanto o balão de um passo ocupa de altura, pelo tamanho do texto: para escolher o lado sem cobrir o alvo
 fn altura_do_balao(texto: &str) -> f32 {
     let linhas = (texto.chars().count() as f32 / 44.0).ceil().max(1.0);
     16.0 * 2.0 + 18.0 + 24.0 + linhas * 19.0 + 32.0 + 8.0 * 3.0
+}
+
+/// A marca do que o passo a passo mostra só como exemplo (a sala e o convite que não existem)
+fn etiqueta_de_exemplo<'a>() -> Element<'a, Mensagem> {
+    container(text("EXEMPLO").size(10).color(TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([2, 6])).style(caixa(AMBAR(), AMBAR(), 6.0)).into()
 }
 
 fn link<'a>(t: &'a str, tamanho: f32, c: Color, aperta: Mensagem) -> Element<'a, Mensagem> {
@@ -211,8 +218,8 @@ impl App {
             camadas = camadas.push(if saindo > 0.0 { Element::from(logo) } else { opaque(logo) });
         }
         if let Some(ponto) = self.lista_do_passo_a_passo.filter(|_| self.tela == Tela::Inicio) {
-            let x = (ponto.x - 170.0).clamp(8.0, (self.tamanho.width - 348.0).max(8.0));
-            camadas = camadas.push(pin(opaque(self.lista_do_passo_a_passo_())).x(x).y((ponto.y + 18.0).min(self.tamanho.height - 190.0)));
+            let x = (ponto.x - LARGURA_DA_LISTA / 2.0).clamp(8.0, (self.tamanho.width - LARGURA_DA_LISTA - 8.0).max(8.0));
+            camadas = camadas.push(pin(opaque(self.lista_do_passo_a_passo_())).x(x).y((ponto.y + 18.0).min(self.tamanho.height - 260.0).max(40.0)));
         }
         camadas = self.camada_do_passo_a_passo(camadas);
         camadas = self.bordas(camadas);
@@ -221,12 +228,35 @@ impl App {
 
     /// Os roteiros do passo a passo, embaixo do "Como entrar numa sala?"
     fn lista_do_passo_a_passo_(&self) -> Element<'_, Mensagem> {
-        let mut coluna = column![container(rotulo("O app te guia na própria tela: acende o botão certo e segue quando você clica.", 12.5, MUTED())).padding(Padding { top: 6.0, left: 12.0, right: 12.0, bottom: 4.0 })].spacing(2).padding(6);
-        for r in Roteiro::TODOS {
-            let dentro = column![rotulo(r.titulo(), 14.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(r.resumo(), 12.0, MUTED())].spacing(2);
-            coluna = coluna.push(botao(container(dentro).padding(Padding::from([8, 12])).width(Length::Fill), None, PANEL_3(), Color::TRANSPARENT, 10.0, Some(Mensagem::ComecarPassoAPasso(r))));
-        }
-        container(coluna).width(340).style(elevado()).into()
+        let coluna = column![
+            container(column![rotulo("Como você quer entrar?", 15.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo("O app te guia na própria tela: acende o botão certo e segue quando você clica.", 12.5, MUTED())].spacing(2)).padding(Padding { top: 6.0, left: 6.0, right: 6.0, bottom: 2.0 }),
+            self.roteiros_do_passo_a_passo(2),
+        ]
+        .spacing(10)
+        .padding(12);
+        container(coluna).width(LARGURA_DA_LISTA).style(elevado()).into()
+    }
+
+    /// Os 4 roteiros em cartões (a lista do Início e Configurações › Ajuda): o ícone, o nome e uma linha do que faz
+    fn roteiros_do_passo_a_passo(&self, por_linha: usize) -> Element<'_, Mensagem> {
+        let cartao = |r: Roteiro| -> Element<'_, Mensagem> {
+            let desenho = match r {
+                Roteiro::Codigo => PORTA,
+                Roteiro::Amigos => ESTRELA_PERFIL,
+                Roteiro::Convite => ENVELOPE,
+                Roteiro::Criar => MAIS,
+            };
+            let n = self.total_de_passos(r);
+            let resumo = format!("{} {n} {}.", r.resumo(), if n == 1 { "passo" } else { "passos" });
+            let dentro = row![
+                container(icone(desenho, ACCENT(), 18.0)).width(34).height(34).center(34).style(caixa(PANEL_3(), Color::TRANSPARENT, 10.0)),
+                column![rotulo(r.titulo(), 14.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(resumo, 12.0, MUTED())].spacing(3).width(Length::Fill),
+            ]
+            .spacing(12);
+            botao(container(dentro).padding(12).width(Length::Fill), Some(PANEL_2()), PANEL_3(), LINE(), 12.0, Some(Mensagem::ComecarPassoAPasso(r))).width(Length::Fill).into()
+        };
+        let linhas = Roteiro::TODOS.chunks(por_linha).map(|par| Element::from(iced::widget::Row::from_iter(par.iter().map(|r| cartao(*r))).spacing(10)));
+        iced::widget::Column::from_iter(linhas).spacing(10).into()
     }
 
     /// O passo a passo por cima de tudo: a janela escura, menos o alvo do passo (aceso, com o anel, e o único que recebe clique), e o
@@ -247,10 +277,14 @@ impl App {
             camadas = camadas.push(pin(anel).x(x0).y(y0));
             let altura = altura_do_balao(&passo.texto);
             let lugar = lugar_do_balao(Rectangle { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, self.tamanho, LARGURA_DO_BALAO, altura);
-            let total = self.passos(p.roteiro).len();
-            return camadas.push(pin(opaque(self.balao_do_passo(passo, p.i, total))).x(lugar.x).y(lugar.y));
+            return camadas.push(pin(opaque(self.balao_do_passo(passo))).x(lugar.x).y(lugar.y));
         }
         camadas = camadas.push(tampa(0.0, topo, l, a - topo));
+        // O passo sem alvo (o convite de exemplo): o balão no meio
+        if let Some(passo) = passo.as_ref().filter(|x| x.alvo.is_none()) {
+            let altura = altura_do_balao(&passo.texto) + if passo.convite_de_exemplo { 110.0 } else { 0.0 };
+            return camadas.push(pin(opaque(self.balao_do_passo(passo))).x(((l - LARGURA_DO_BALAO) / 2.0).max(12.0)).y(((a - altura) / 2.0).max(40.0)));
+        }
         if p.esperando_o_alvo() {
             return camadas;
         }
@@ -273,8 +307,9 @@ impl App {
     }
 
     /// O balão de um passo: em que passo está, o que é e o que fazer, Sair, Voltar e o botão do passo
-    fn balao_do_passo(&self, passo: &crate::passo_a_passo::Passo, i: usize, total: usize) -> Element<'_, Mensagem> {
-        let cabeca = row![rotulo(format!("Passo {} de {}", i + 1, total), 12.0, ACCENT()).font(peso(CORPO, SEMI)), Space::new().width(Length::Fill), link("Sair do passo a passo", 12.5, MUTED(), Mensagem::SairDoPassoAPasso)].align_y(Alignment::Center);
+    fn balao_do_passo(&self, passo: &crate::passo_a_passo::Passo) -> Element<'_, Mensagem> {
+        let (i, total) = self.numero_do_passo();
+        let cabeca = row![rotulo(format!("Passo {i} de {total}"), 12.0, ACCENT()).font(peso(CORPO, SEMI)), Space::new().width(Length::Fill), link("Sair do passo a passo", 12.5, MUTED(), Mensagem::SairDoPassoAPasso)].align_y(Alignment::Center);
         let mut pe = row![Space::new().width(Length::Fill)].spacing(8).align_y(Alignment::Center);
         if self.pode_voltar() {
             pe = pe.push(botao_texto("Voltar", Tipo::Normal, 32.0, 13.0, None, Some(Mensagem::PassoAnterior)).width(80));
@@ -282,6 +317,7 @@ impl App {
         match &passo.botao {
             Some(Botao::Entendi) => pe = pe.push(botao_texto("Entendi", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::PassoSeguinte)).width(92)),
             Some(Botao::Terminar) => pe = pe.push(botao_texto("Terminar", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::PassoSeguinte)).width(96)),
+            Some(Botao::Pular(t)) => pe = pe.push(botao_texto(*t, Tipo::Normal, 32.0, 13.0, None, Some(Mensagem::PassoSeguinte)).width(if t.len() > 10 { 210 } else { 80 })),
             Some(Botao::Exemplo { pode_seguir }) => {
                 pe = pe.push(botao_texto("Preencher exemplo", Tipo::Normal, 32.0, 13.0, None, Some(Mensagem::PreencherExemplo)).width(146));
                 pe = pe.push(botao_texto("Continuar", Tipo::Primario, 32.0, 13.0, None, pode_seguir.then_some(Mensagem::PassoSeguinte)).width(100));
@@ -289,6 +325,17 @@ impl App {
             None => {}
         }
         let mut coluna = column![cabeca, text(passo.titulo.clone()).size(17).color(TEXTO()).font(peso(TITULO, SEMI)), rotulo(passo.texto.clone(), 13.5, TEXTO_2())].spacing(8).padding(16);
+        // O convite de exemplo: o mesmo cartão das mensagens, marcado; o Entrar só termina o roteiro
+        if passo.convite_de_exemplo {
+            let cartao = column![
+                row![rotulo("Convite para a sala de Exemplo", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), etiqueta_de_exemplo()].align_y(Alignment::Center),
+                rotulo("EXEMPL · 3 pessoas", 12.0, MUTED()),
+                Space::new().height(6),
+                botao_texto("Entrar", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::EntrarNoExemplo)).width(96),
+            ]
+            .spacing(3);
+            coluna = coluna.push(container(cartao).padding(10).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 8.0)));
+        }
         if passo.botao.is_some() || self.pode_voltar() {
             coluna = coluna.push(pe);
         }
@@ -335,7 +382,7 @@ impl App {
 
     fn barra_de_conversas(&self) -> Element<'_, Mensagem> {
         let total = self.nao_lidas.values().sum();
-        let mut linha = row![Space::new().width(10), container(com_selo(botao_icone(ENVELOPE, TEXTO_2(), 26.0, 16.0, false, Mensagem::AlternarAmigos), total, 15.0)).height(32).center_y(32)].spacing(6).align_y(Alignment::Center);
+        let mut linha = row![Space::new().width(10), container(container(com_selo(botao_icone(ENVELOPE, TEXTO_2(), 26.0, 16.0, false, Mensagem::AlternarAmigos), total, 15.0)).id(alvos::ENVELOPE)).height(32).center_y(32)].spacing(6).align_y(Alignment::Center);
         for id in &self.chips {
             let online = self.conta.amigos.iter().any(|a| a.id == *id && a.online);
             let dentro = row![avatar(cor_da_pessoa(id, false), 20.0, false, false, false), rotulo(self.nome_do_amigo(id), 12.0, if online { TEXTO() } else { MUTED() }).wrapping(text::Wrapping::None)].spacing(6).align_y(Alignment::Center);
@@ -373,7 +420,10 @@ impl App {
             let pessoas = format!("{} · {} {}", c.codigo, c.pessoas, if c.pessoas == 1 { "pessoa" } else { "pessoas" });
             let mut cartao = column![rotulo(titulo_, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(pessoas, 12.0, MUTED())].spacing(3).width(Length::Fill);
             if !minha {
-                cartao = cartao.push(Space::new().height(6)).push(botao_texto("Entrar", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::EntrarPeloConvite(c))).width(96));
+                let entrar = botao_texto("Entrar", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::EntrarPeloConvite(c)));
+                // O convite que o passo a passo acende
+                let do_passo = self.convite_do_passo().is_some_and(|(de, quando)| de == m.de && quando == m.quando);
+                cartao = cartao.push(Space::new().height(6)).push(if do_passo { container(entrar.width(96)).id(alvos::CARTAO_DO_CONVITE) } else { container(entrar.width(96)) });
             }
             return container(cartao).padding(10).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 8.0)).into();
         }
@@ -495,20 +545,31 @@ impl App {
 
         // Salas dos amigos, em cartões
         let mut salas = column![text("Salas dos seus amigos").size(20).color(TEXTO()).font(peso(TITULO, BOLD))].spacing(14).width(Length::Fill);
-        if self.conta.salas.is_empty() {
+        if self.conta.salas.is_empty() && !self.mostra_sala_de_exemplo() {
             salas = salas.push(rotulo(if self.logado() { "Nenhum amigo com sala aberta agora. Crie uma e chame os amigos." } else { "Entre na sua conta para ver as salas dos seus amigos aqui." }, 14.0, MUTED()));
         }
-        let cartoes = self.conta.salas.iter().enumerate().take(6).map(|(i, s)| {
-            let meta = format!("{} {} · pela internet", s.pessoas, if s.pessoas == 1 { "pessoa" } else { "pessoas" });
+        let do_passo = self.passo_atual().is_some_and(|p| p.alvo == Some(alvos::SALA_DO_AMIGO)).then(|| self.sala_real_do_passo()).flatten();
+        let cartao_de_sala = |host: String, pessoas: u32, exemplo: bool, entrar: Mensagem, aceso: bool| -> Element<'_, Mensagem> {
+            let meta = format!("{} {} · pela internet", pessoas, if pessoas == 1 { "pessoa" } else { "pessoas" });
+            let mut nome = row![rotulo(format!("Sala de {host}"), 17.0, TEXTO()).font(peso(CORPO, SEMI))].spacing(8).align_y(Alignment::Center);
+            if exemplo {
+                nome = nome.push(etiqueta_de_exemplo());
+            }
+            let botao_ = botao_texto("Entrar", Tipo::Contorno, 40.0, 14.0, None, Some(entrar)).width(100);
             let dentro = row![
-                avatar(cor_da_pessoa(&s.host, false), 40.0, false, false, false),
-                column![rotulo(format!("Sala de {}", s.host), 17.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(meta, 13.0, MUTED())].spacing(3).width(Length::Fill),
-                botao_texto("Entrar", Tipo::Contorno, 40.0, 14.0, None, Some(Mensagem::EntrarNaSalaDoAmigo(i))).width(100),
+                avatar(cor_da_pessoa(&host, false), 40.0, false, false, false),
+                column![nome, rotulo(meta, 13.0, MUTED())].spacing(3).width(Length::Fill),
+                if aceso { container(botao_).id(alvos::SALA_DO_AMIGO) } else { container(botao_) },
             ]
             .spacing(14)
             .align_y(Alignment::Center);
             container(dentro).padding(Padding { top: 18.0, left: 20.0, right: 18.0, bottom: 18.0 }).width(420).style(caixa(PANEL(), LINE(), 20.0)).into()
-        });
+        };
+        let mut cartoes: Vec<Element<'_, Mensagem>> = self.conta.salas.iter().enumerate().take(6).map(|(i, s)| cartao_de_sala(s.host.clone(), s.pessoas, false, Mensagem::EntrarNaSalaDoAmigo(i), do_passo == Some(i))).collect();
+        // O exemplo do passo a passo, sem um amigo de verdade numa sala: só existe na tela
+        if self.mostra_sala_de_exemplo() {
+            cartoes.push(cartao_de_sala("Exemplo".to_owned(), 3, true, Mensagem::EntrarNoExemplo, true));
+        }
         salas = salas.push(iced::widget::Row::from_iter(cartoes).spacing(14).wrap());
         coluna = coluna.push(salas);
 
@@ -1766,12 +1827,20 @@ impl App {
             .height(Length::Fill)
             .into(),
             Aba::Testes => self.corpo_dos_testes(),
-            Aba::Ajuda => column![
-                rotulo(format!("Nebula nativo {}, em Rust.", env!("CARGO_PKG_VERSION")), 13.0, TEXTO()),
-                rotulo("Os atalhos de ligar o microfone e ensurdecer ficam em Atalhos e valem até com o jogo na frente.", 13.0, TEXTO_2()),
-                rotulo("Algo não funciona? Rode os Testes e use Copiar relatório.", 13.0, TEXTO_2()),
-            ]
-            .spacing(10)
+            Aba::Ajuda => rolagem(
+                column![
+                    rotulo("Passo a passo", 15.0, TEXTO()).font(peso(CORPO, SEMI)),
+                    rotulo("O app te guia na própria tela: acende o botão certo e segue quando você clica. Esc ou Sair do passo a passo para a qualquer hora.", 13.0, TEXTO_2()),
+                    self.roteiros_do_passo_a_passo(2),
+                    linha_fina(),
+                    rotulo(format!("Nebula nativo {}, em Rust.", env!("CARGO_PKG_VERSION")), 13.0, TEXTO()),
+                    rotulo("Os atalhos de ligar o microfone e ensurdecer ficam em Atalhos e valem até com o jogo na frente.", 13.0, TEXTO_2()),
+                    rotulo("Algo não funciona? Rode os Testes e use Copiar relatório.", 13.0, TEXTO_2()),
+                ]
+                .spacing(10)
+                .padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 }),
+            )
+            .height(Length::Fill)
             .into(),
         };
         let cabeca = row![text(titulo_da_aba).size(20).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::FecharConfiguracoes)].align_y(Alignment::Center);
@@ -2500,7 +2569,7 @@ impl App {
                 }
             }
         }
-        container(coluna).width(340).style(elevado()).into()
+        container(coluna).width(340).style(elevado()).id(alvos::CONTA).into()
     }
 
     fn painel_amigos(&self) -> Element<'_, Mensagem> {
@@ -2528,6 +2597,9 @@ impl App {
         let ultima = |id: &str| self.conversas.get(id).and_then(|c| c.last());
         let mut amigos: Vec<_> = self.conta.amigos.iter().collect();
         amigos.sort_by_key(|a| std::cmp::Reverse(ultima(&a.id).map_or(0, |m| m.quando)));
+        // O que o passo a passo acende aqui: a conversa do convite e o Convidar do primeiro amigo online
+        let do_convite = self.convite_do_passo().map(|(id, _)| id);
+        let mut convidar_aceso = false;
         for a in amigos {
             let situacao = if !a.sala.is_empty() { a.sala.clone() } else if a.online { "Online".to_owned() } else { String::new() };
             let n = self.nao_lidas.get(&a.id).copied().unwrap_or(0);
@@ -2536,16 +2608,19 @@ impl App {
             if n > 0 {
                 dados = dados.push(container(text(n.to_string()).size(10).color(TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([1, 5])).style(caixa(ACCENT(), ACCENT(), 8.0)));
             }
-            let mut linha = row![botao(container(dados).clip(true), None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirConversa(a.id.clone()))).width(Length::Fill)].spacing(4).align_y(Alignment::Center);
+            let conversa = botao(container(dados).clip(true), None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirConversa(a.id.clone()))).width(Length::Fill);
+            let conversa = if do_convite.as_deref() == Some(a.id.as_str()) { container(conversa).id(alvos::CONVERSA_DO_CONVITE) } else { container(conversa) };
+            let mut linha = row![conversa.width(Length::Fill)].spacing(4).align_y(Alignment::Center);
             if a.online {
                 linha = linha.push(botao_icone(TELEFONE, TEXTO(), 30.0, 14.0, false, Mensagem::Ligar(a.id.clone())));
                 if self.posso_convidar() {
-                    linha = linha.push(acao_pequena(ENVIAR, TEXTO(), "Convidar para a sala", Mensagem::ConvidarAmigo(a.id.clone())));
+                    let convidar = acao_pequena(ENVIAR, TEXTO(), "Convidar para a sala", Mensagem::ConvidarAmigo(a.id.clone()));
+                    linha = linha.push(if std::mem::replace(&mut convidar_aceso, true) { container(convidar) } else { container(convidar).id(alvos::CONVIDAR_AMIGO) });
                 }
             }
             lista = lista.push(linha.push(acao_pequena(LIXEIRA, MUTED(), "Remover amigo", Mensagem::RemoverAmigo(a.id.clone()))));
         }
-        let adicionar = row![campo("Identificador (nome#1234), link ou código", &self.amigo_novo, CORPO, false, Mensagem::AmigoNovo, Some(Mensagem::AdicionarAmigo)), botao_texto("Adicionar", Tipo::Normal, 40.0, 14.0, None, Some(Mensagem::AdicionarAmigo)).width(100)].spacing(6).align_y(Alignment::Center);
+        let adicionar = container(row![campo("Identificador (nome#1234), link ou código", &self.amigo_novo, CORPO, false, Mensagem::AmigoNovo, Some(Mensagem::AdicionarAmigo)), botao_texto("Adicionar", Tipo::Normal, 40.0, 14.0, None, Some(Mensagem::AdicionarAmigo)).width(100)].spacing(6).align_y(Alignment::Center)).id(alvos::ADICIONAR_AMIGO);
         let cabeca = row![container(titulo("Amigos")).width(Length::Fill), botao_texto("Copiar meu link", Tipo::Normal, 32.0, 12.0, Some(LINK), Some(Mensagem::CopiarMeuLink)).width(150)].align_y(Alignment::Center);
         let mut coluna = column![cabeca, adicionar].spacing(10).padding(14);
         // Links ativos, como no app atual: até quando valem e Revogar

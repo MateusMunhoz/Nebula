@@ -1,6 +1,7 @@
 //! O passo a passo guiado, como `renderer/tour.js` do app atual (docs/spec/tour-entrar-na-sala.md): a janela escurece, menos o
 //! botão ou campo do passo, que fica aceso; um balão diz o que fazer, e o passo segue quando a pessoa faz a ação de verdade.
-//! Só o alvo recebe clique. O roteiro nunca faz nada sozinho: a única ação real é a que a pessoa clica.
+//! Só o alvo recebe clique. O roteiro nunca faz nada sozinho: a única ação real é a que a pessoa clica. Sem o que um roteiro
+//! precisa (um amigo numa sala, um convite nas mensagens), ele mostra um exemplo marcado, que só existe na tela.
 
 use std::time::{Duration, Instant};
 
@@ -22,7 +23,14 @@ pub mod alvos {
     pub const CRIAR: &str = "passo-criar";
     pub const MENU_DA_SALA: &str = "passo-menu-da-sala";
     pub const MENU_DA_SALA_ABERTO: &str = "passo-menu-da-sala-aberto";
+    pub const CONVIDAR_AMIGO: &str = "passo-convidar-amigo";
     pub const CONVIDAR: &str = "passo-convidar";
+    pub const CONTA: &str = "passo-conta";
+    pub const ADICIONAR_AMIGO: &str = "passo-adicionar-amigo";
+    pub const SALA_DO_AMIGO: &str = "passo-sala-do-amigo";
+    pub const ENVELOPE: &str = "passo-envelope";
+    pub const CONVERSA_DO_CONVITE: &str = "passo-conversa-do-convite";
+    pub const CARTAO_DO_CONVITE: &str = "passo-cartao-do-convite";
 }
 
 /// O exemplo do roteiro do código: com ele, o Entrar só termina o ensaio
@@ -36,25 +44,33 @@ const SUMIDO: Duration = Duration::from_millis(1500);
 pub enum Roteiro {
     /// Entrar com código e senha: para quem recebeu os dois de alguém
     Codigo,
+    /// Entrar pela lista de amigos: a sala do amigo no Início
+    Amigos,
+    /// Entrar por um convite que chegou nas mensagens
+    Convite,
     /// Criar sala e chamar os amigos: o host
     Criar,
 }
 
 impl Roteiro {
-    pub const TODOS: [Roteiro; 2] = [Roteiro::Codigo, Roteiro::Criar];
+    pub const TODOS: [Roteiro; 4] = [Roteiro::Codigo, Roteiro::Amigos, Roteiro::Convite, Roteiro::Criar];
 
     pub fn titulo(self) -> &'static str {
         match self {
             Roteiro::Codigo => "Entrar com código e senha",
+            Roteiro::Amigos => "Entrar pela lista de amigos",
+            Roteiro::Convite => "Entrar por um convite",
             Roteiro::Criar => "Criar sala e chamar os amigos",
         }
     }
 
-    /// A linha embaixo do título, na lista do Início
+    /// A linha embaixo do título, na lista
     pub fn resumo(self) -> &'static str {
         match self {
-            Roteiro::Codigo => "Quem criou a sala te passou os dois · 4 passos",
-            Roteiro::Criar => "Abrir a sua sala e mandar o código · 7 passos",
+            Roteiro::Codigo => "Sem conta: com o código e a senha que o host te passou.",
+            Roteiro::Amigos => "Com conta: a sala do amigo aparece no Início e entra com um clique.",
+            Roteiro::Convite => "O amigo te chamou: o cartão chega nas mensagens.",
+            Roteiro::Criar => "Para o host: a senha, quem pode entrar e como convidar.",
         }
     }
 }
@@ -66,6 +82,8 @@ pub enum Botao {
     Entendi,
     /// Os campos do código: Preencher exemplo e, preenchidos, Continuar
     Exemplo { pode_seguir: bool },
+    /// Passo que dá para deixar de lado, com o texto do botão
+    Pular(&'static str),
     /// O último passo: Terminar
     Terminar,
 }
@@ -73,11 +91,18 @@ pub enum Botao {
 /// Um passo, montado na hora a partir do estado do app (o texto muda com o que a pessoa já fez)
 #[derive(Clone, Debug)]
 pub struct Passo {
-    pub alvo: &'static str,
+    /// None: o balão fica no meio, sem alvo (o convite de exemplo vai dentro dele)
+    pub alvo: Option<&'static str>,
     pub titulo: String,
     pub texto: String,
     /// None: segue sozinho quando a ação acontece
     pub botao: Option<Botao>,
+    /// A ação deste passo já aconteceu: ele segue
+    pub feito: bool,
+    /// O passo não se aplica agora (já tem conta, já tem amigos, não há convite de verdade...)
+    pub pular: bool,
+    /// O balão leva o cartão do convite de exemplo
+    pub convite_de_exemplo: bool,
 }
 
 /// O balão sozinho, sem alvo: o fim do roteiro ou o motivo de ter parado
@@ -98,17 +123,23 @@ pub struct PassoAPasso {
     pub alvo: Option<Rectangle>,
     pub sem_alvo_desde: Instant,
     pub fim: Option<Fim>,
+    /// O passo em que a pessoa clicou no alvo (os que seguem pelo clique, como Entrar na voz): vale só para ele
+    pub clicou_no_alvo: Option<usize>,
+    /// Os passos já mostrados, um bit cada: continuam contando no "Passo X de N" mesmo depois de deixar de valer
+    vistos: u32,
 }
 
 impl PassoAPasso {
     pub fn novo(roteiro: Roteiro) -> PassoAPasso {
-        PassoAPasso { roteiro, i: 0, alvo: None, sem_alvo_desde: Instant::now(), fim: None }
+        PassoAPasso { roteiro, i: 0, alvo: None, sem_alvo_desde: Instant::now(), fim: None, clicou_no_alvo: None, vistos: 0 }
     }
 
     fn ir_para(&mut self, i: usize) {
         self.i = i;
+        self.vistos |= 1 << i.min(31);
         self.alvo = None;
         self.sem_alvo_desde = Instant::now();
+        self.clicou_no_alvo = None;
     }
 
     /// Mediu há pouco e o alvo ainda não apareceu: só escurece, sem o balão no lugar errado
@@ -130,7 +161,7 @@ impl Operation<Option<Rectangle>> for Medir {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Option<Rectangle>>)) {
         let antes = self.deslocamento;
         if let Some(r) = self.rolagem.take() {
-            self.deslocamento = self.deslocamento + r;
+            self.deslocamento += r;
         }
         operate(self);
         self.deslocamento = antes;
@@ -174,43 +205,107 @@ pub fn lugar_do_balao(alvo: Rectangle, janela: iced::Size, largura: f32, altura:
 }
 
 impl App {
-    /// Os passos do roteiro em andamento, com o texto do momento
+    /// Os passos do roteiro, com o texto do momento
     pub fn passos(&self, roteiro: Roteiro) -> Vec<Passo> {
-        let passo = |alvo: &'static str, titulo: &str, texto: String, botao: Option<Botao>| Passo { alvo, titulo: titulo.to_owned(), texto, botao };
-        match roteiro {
+        let passo = |alvo: &'static str, titulo: &str, texto: String, botao: Option<Botao>| Passo { alvo: Some(alvo), titulo: titulo.to_owned(), texto, botao, feito: false, pular: false, convite_de_exemplo: false };
+        // O último passo de quem entrou: a voz (entrar nela também termina)
+        let voz = Passo {
+            feito: self.na_voz,
+            pular: self.tela != Tela::Sala,
+            ..passo(alvos::ENTRAR_NA_VOZ, "Você está na sala", "Para conversar, entre na voz. Para mostrar a sua tela, Transmitir minha tela, logo ao lado.".to_owned(), Some(Botao::Terminar))
+        };
+        let mut lista = match roteiro {
             Roteiro::Codigo => {
                 let ensaio = self.codigo.trim() == CODIGO_DE_EXEMPLO;
-                let mut lista = vec![
-                    passo(alvos::ENTRAR_COM_CODIGO, "Entrar numa sala", "Esse botão abre os campos do código e da senha. Funciona para qualquer pessoa, com ou sem conta.".to_owned(), None),
+                vec![
+                    Passo { feito: self.tela == Tela::Entrar, ..passo(alvos::ENTRAR_COM_CODIGO, "Entrar numa sala", "Esse botão abre os campos do código e da senha. Funciona para qualquer pessoa, com ou sem conta.".to_owned(), None) },
                     passo(
                         alvos::CODIGO_E_SENHA,
                         "Código e senha",
                         "Quem criou a sala te passa os dois: o código tem 6 letras e números, e a senha, pelo menos 4. Não tem um agora? Preencha o exemplo para ver o resto.".to_owned(),
                         Some(Botao::Exemplo { pode_seguir: !self.codigo.trim().is_empty() && !self.senha.is_empty() }),
                     ),
-                ];
-                // No ensaio, o Entrar termina o roteiro ali; o último passo só vale com um código de verdade
-                if ensaio {
-                    lista.push(passo(alvos::ENTRAR, "Entrar (ensaio)", "Com um código de verdade, o Entrar te leva para a sala. Clique nele para terminar o ensaio.".to_owned(), None));
-                } else {
-                    lista.push(passo(alvos::ENTRAR, "Entrar", "Pronto: clique em Entrar. O passo a passo segue quando você estiver na sala.".to_owned(), None));
-                }
-                lista.push(passo(alvos::ENTRAR_NA_VOZ, "Você está na sala", "Para conversar, entre na voz. Para mostrar a sua tela, Transmitir minha tela, logo ao lado.".to_owned(), Some(Botao::Terminar)));
-                lista
+                    // No ensaio, o Entrar termina o roteiro ali; o último passo só vale com um código de verdade
+                    Passo {
+                        feito: self.tela == Tela::Sala,
+                        ..if ensaio {
+                            passo(alvos::ENTRAR, "Entrar (ensaio)", "Com um código de verdade, o Entrar te leva para a sala. Clique nele para terminar o ensaio.".to_owned(), None)
+                        } else {
+                            passo(alvos::ENTRAR, "Entrar", "Pronto: clique em Entrar. O passo a passo segue quando você estiver na sala.".to_owned(), None)
+                        }
+                    },
+                    voz,
+                ]
+            }
+            Roteiro::Amigos => {
+                let real = self.sala_real_do_passo().map(|i| self.conta.salas[i].host.clone());
+                vec![
+                    Passo {
+                        feito: self.logado(),
+                        pular: self.logado(),
+                        ..passo(alvos::CONTA, "Entre na sua conta", "A lista de amigos precisa de conta. Entre com o identificador ou o e-mail e a senha, ou crie uma conta. O passo segue quando você entrar.".to_owned(), Some(Botao::Pular("Pular e ver com um exemplo")))
+                    },
+                    Passo {
+                        pular: !self.logado() || !self.conta.amigos.is_empty(),
+                        ..passo(alvos::ADICIONAR_AMIGO, "Adicione um amigo", "Digite o identificador completo do amigo (nome#1234) e Adicionar. Quando ele aceitar, a sala dele aparece no seu Início. Também dá para mandar o seu link: quem abre já vira amigo.".to_owned(), Some(Botao::Entendi))
+                    },
+                    Passo {
+                        feito: self.tela == Tela::Sala,
+                        ..match &real {
+                            Some(host) => passo(alvos::SALA_DO_AMIGO, &format!("A sala de {host}"), "Quando um amigo abre uma sala, ela aparece em Salas dos seus amigos. Entrar entra direto, sem senha: a lista dá um passe que só os amigos recebem.".to_owned(), None),
+                            None => passo(alvos::SALA_DO_AMIGO, "A sala do amigo aparece aqui", "Nenhum amigo está numa sala agora, então este cartão é um exemplo. Quando um amigo abrir uma sala, ela aparece assim. Entrar entra direto, sem senha.".to_owned(), None),
+                        }
+                    },
+                    voz,
+                ]
+            }
+            Roteiro::Convite => {
+                let real = self.convite_do_passo().map(|(id, _)| id);
+                let aberta = real.is_some() && self.conversa == real;
+                vec![
+                    Passo {
+                        feito: self.amigos_aberto || aberta,
+                        pular: real.is_none() || aberta,
+                        ..passo(alvos::ENVELOPE, "Você tem um convite", "O convite chega como mensagem de quem te chamou. Abra as mensagens no envelope.".to_owned(), None)
+                    },
+                    Passo { feito: aberta, pular: real.is_none() || aberta, ..passo(alvos::CONVERSA_DO_CONVITE, "A conversa do convite", "Abra a conversa com quem te convidou.".to_owned(), None) },
+                    Passo {
+                        feito: self.tela == Tela::Sala,
+                        pular: real.is_none(),
+                        ..passo(alvos::CARTAO_DO_CONVITE, "O cartão do convite", "O cartão mostra a sala e quantas pessoas estão nela. O app só entra quando você clica. Se você já estiver numa sala, ele pergunta antes de sair dela.".to_owned(), None)
+                    },
+                    Passo {
+                        alvo: None,
+                        pular: real.is_some(),
+                        convite_de_exemplo: true,
+                        ..passo("", "O convite chega assim", "Você não tem um convite agora, então este é um exemplo. Quando um amigo usar Convidar, este cartão aparece na conversa com ele, nas mensagens (o envelope, no canto de baixo). Pela internet ele entra sem senha. Clique em Entrar no cartão.".to_owned(), None)
+                    },
+                    voz,
+                ]
             }
             Roteiro::Criar => {
                 let amigos = if self.logado() { "Ligado, os amigos de quem está na sala entram sem senha, pela lista do Início deles." } else { "Com conta, os amigos de quem está na sala entram sem senha, pela lista do Início deles." };
+                let galera = if self.logado() { "Os seus amigos também veem a sala na lista do Início." } else { "Com uma conta, os seus amigos veem a sala na lista e entram com um clique." };
                 vec![
-                    passo(alvos::OPCOES, "Opções da sala", "Antes de criar, as opções deixam escolher a senha e quem entra sem ela. Criar sala, direto, usa o que estiver aqui.".to_owned(), None),
+                    Passo { feito: self.opcoes_abertas, ..passo(alvos::OPCOES, "Opções da sala", "Antes de criar, as opções deixam escolher a senha e quem entra sem ela. Criar sala, direto, usa o que estiver aqui.".to_owned(), None) },
                     passo(alvos::SENHA_DA_SALA, "A senha", "Pela internet a sala sempre tem senha: vazia, o app gera uma; se você escolher, no mínimo 4 letras.".to_owned(), Some(Botao::Entendi)),
                     passo(alvos::AMIGOS_AO_CRIAR, "Quem pode entrar sem senha", format!("{amigos} Desligado, só com o código e a senha."), Some(Botao::Entendi)),
-                    passo(alvos::CRIAR, "Criar a sala", "Isso abre uma sala de verdade. Ela fecha quando todo mundo sair, e no fim do passo a passo dá para encerrar.".to_owned(), None),
-                    passo(alvos::MENU_DA_SALA, "O menu da sala", "O nome da sala, no alto do painel, abre o que o host precisa: o código, a senha e quem pode entrar.".to_owned(), None),
+                    Passo { feito: self.tela == Tela::Sala, ..passo(alvos::CRIAR, "Criar a sala", "Isso abre uma sala de verdade. Ela fecha quando todo mundo sair, e no fim do passo a passo dá para encerrar.".to_owned(), None) },
+                    Passo { feito: self.menu_aberto, ..passo(alvos::MENU_DA_SALA, "O menu da sala", "O nome da sala, no alto do painel, abre o que o host precisa: o código, a senha e quem pode entrar.".to_owned(), None) },
                     passo(alvos::MENU_DA_SALA_ABERTO, "Código, senha e a porta dos amigos", "Copiar copia o código; mande junto com a senha (o olho mostra, Mudar troca). A chave deixa os amigos de quem está na sala entrarem sem senha.".to_owned(), Some(Botao::Entendi)),
-                    passo(alvos::CONVIDAR, "Chamar a galera", "Convidar, no alto das telas, copia o código da sala para você mandar por onde quiser, junto com a senha. Com conta, os amigos online têm Convidar no envelope, e o convite chega nas mensagens deles.".to_owned(), Some(Botao::Terminar)),
+                    Passo {
+                        pular: !self.logado() || !self.conta.amigos.iter().any(|a| a.online),
+                        ..passo(alvos::CONVIDAR_AMIGO, "Convidar um amigo", "No envelope, cada amigo online tem Convidar: o convite chega nas mensagens dele e ele entra com um clique, sem senha.".to_owned(), Some(Botao::Pular("Pular")))
+                    },
+                    passo(alvos::CONVIDAR, "Chamar a galera", format!("Convidar, no alto das telas, copia o código da sala para você mandar por onde quiser, junto com a senha. {galera}"), Some(Botao::Pular("Pular"))),
                 ]
             }
+        };
+        // O clique no alvo faz seguir só o passo em que ele aconteceu
+        if let Some(x) = self.passo_a_passo.as_ref().and_then(|p| p.clicou_no_alvo).and_then(|k| lista.get_mut(k)) {
+            x.feito = true;
         }
+        lista
     }
 
     /// O passo atual, se o roteiro não terminou
@@ -219,30 +314,39 @@ impl App {
         self.passos(p.roteiro).get(p.i).cloned()
     }
 
-    /// A ação do passo `i` aconteceu: ele segue sozinho. Os passos com botão seguem pelo botão
-    fn passo_feito(&self, roteiro: Roteiro, i: usize) -> bool {
-        match (roteiro, i) {
-            (Roteiro::Codigo, 0) => self.tela == Tela::Entrar,
-            (Roteiro::Codigo, 2) => self.tela == Tela::Sala,
-            (Roteiro::Criar, 0) => self.opcoes_abertas,
-            (Roteiro::Criar, 3) => self.tela == Tela::Sala,
-            (Roteiro::Criar, 4) => self.menu_aberto,
-            _ => false,
-        }
+    /// Quantos passos o roteiro tem agora: os que se aplicam e a voz, que vale depois de entrar
+    pub fn total_de_passos(&self, roteiro: Roteiro) -> usize {
+        self.passos(roteiro).iter().filter(|p| !p.pular || p.alvo == Some(alvos::ENTRAR_NA_VOZ)).count()
     }
 
-    /// Voltar só para um passo que se explica sozinho: voltar a um passo de ação o faria seguir de novo na hora
+    /// "Passo X de N" do balão: os passos já mostrados e os que se aplicam
+    pub fn numero_do_passo(&self) -> (usize, usize) {
+        let Some(p) = self.passo_a_passo.as_ref() else { return (0, 0) };
+        let passos = self.passos(p.roteiro);
+        let conta = |k: usize, x: &Passo| k == p.i || p.vistos & (1 << k.min(31)) != 0 || !x.pular || x.alvo == Some(alvos::ENTRAR_NA_VOZ);
+        let antes = passos.iter().enumerate().take(p.i).filter(|(k, x)| conta(*k, x)).count();
+        (antes + 1, passos.iter().enumerate().filter(|(k, x)| conta(*k, x)).count())
+    }
+
+    /// O passo anterior que se aplica, se ele se explica sozinho: voltar a um passo de ação o faria seguir de novo na hora
+    fn passo_para_voltar(&self) -> Option<usize> {
+        let p = self.passo_a_passo.as_ref().filter(|p| p.fim.is_none())?;
+        let passos = self.passos(p.roteiro);
+        let k = (0..p.i).rev().find(|&k| !passos[k].pular)?;
+        (passos[k].botao.is_some() && !passos[k].feito).then_some(k)
+    }
+
     pub fn pode_voltar(&self) -> bool {
-        let Some(p) = self.passo_a_passo.as_ref().filter(|p| p.fim.is_none() && p.i > 0) else { return false };
-        self.passos(p.roteiro).get(p.i - 1).is_some_and(|anterior| anterior.botao.is_some())
+        self.passo_para_voltar().is_some()
     }
 
-    /// Depois de cada mensagem: o passo cuja ação aconteceu segue, e o próximo é medido
+    /// Depois de cada mensagem: o passo cuja ação aconteceu (ou que deixou de valer) segue, e o próximo é medido
     pub fn acompanhar_passo_a_passo(&mut self) -> Task<Mensagem> {
         let Some(p) = self.passo_a_passo.as_ref().filter(|p| p.fim.is_none()) else { return Task::none() };
-        let (roteiro, mut i) = (p.roteiro, p.i);
-        let inicio = i;
-        while self.passo_feito(roteiro, i) {
+        let (roteiro, inicio) = (p.roteiro, p.i);
+        let passos = self.passos(roteiro);
+        let mut i = inicio;
+        while passos.get(i).is_some_and(|x| x.feito || x.pular) {
             i += 1;
         }
         if i == inicio {
@@ -251,37 +355,94 @@ impl App {
         self.seguir_para(i)
     }
 
-    /// Vai para o passo `i` (além do último: termina)
+    /// Vai para o passo `i`, ou o próximo que se aplica (além do último: termina)
     fn seguir_para(&mut self, i: usize) -> Task<Mensagem> {
-        let total = self.passo_a_passo.as_ref().map_or(0, |p| self.passos(p.roteiro).len());
-        let Some(p) = self.passo_a_passo.as_mut() else { return Task::none() };
-        if i >= total {
-            match p.roteiro {
-                Roteiro::Criar if self.tela == Tela::Sala => p.fim = Some(Fim::SalaAberta),
+        let Some(roteiro) = self.passo_a_passo.as_ref().map(|p| p.roteiro) else { return Task::none() };
+        let passos = self.passos(roteiro);
+        let Some(i) = (i..passos.len()).find(|&k| !passos[k].pular) else {
+            match roteiro {
+                Roteiro::Criar if self.tela == Tela::Sala => {
+                    if let Some(p) = self.passo_a_passo.as_mut() {
+                        p.fim = Some(Fim::SalaAberta);
+                    }
+                    self.amigos_aberto = false;
+                }
                 _ => self.passo_a_passo = None,
             }
             return Task::none();
+        };
+        if let Some(p) = self.passo_a_passo.as_mut() {
+            p.ir_para(i);
         }
-        p.ir_para(i);
         self.preparar_o_passo();
-        self.medir_o_alvo()
+        Task::batch([self.medir_o_alvo(), self.acompanhar_passo_a_passo()])
     }
 
-    /// O que o passo precisa aberto: o menu da sala no passo que o explica, e fechado no Convidar (aberto, o clique fora dele
-    /// só fecharia o menu)
+    /// Abre o que o passo mostra e fecha o resto: o menu da sala no passo que o explica (aberto num passo seguinte, o clique fora
+    /// dele só fecharia o menu), a conta, o envelope dos amigos
     fn preparar_o_passo(&mut self) {
-        let Some(p) = self.passo_a_passo.as_ref() else { return };
-        if p.roteiro == Roteiro::Criar && self.tela == Tela::Sala {
-            match p.i {
-                5 => self.menu_aberto = true,
-                6 => self.menu_aberto = false,
-                _ => {}
+        let Some(alvo) = self.passo_atual().and_then(|p| p.alvo) else { return };
+        match alvo {
+            alvos::CONTA => self.conta_aberta = true,
+            alvos::ADICIONAR_AMIGO => {
+                self.conta_aberta = false;
+                self.amigos_aberto = true;
             }
+            alvos::SALA_DO_AMIGO => {
+                self.conta_aberta = false;
+                self.amigos_aberto = false;
+            }
+            alvos::MENU_DA_SALA_ABERTO => self.menu_aberto = true,
+            alvos::CONVIDAR_AMIGO => {
+                self.menu_aberto = false;
+                self.amigos_aberto = true;
+            }
+            alvos::CONVIDAR => {
+                self.menu_aberto = false;
+                self.amigos_aberto = false;
+            }
+            _ => {}
         }
     }
 
     pub fn medir_o_alvo(&self) -> Task<Mensagem> {
-        self.passo_atual().map_or(Task::none(), |passo| medir(passo.alvo))
+        self.passo_atual().and_then(|p| p.alvo).map_or(Task::none(), medir)
+    }
+
+    /// Antes de cada mensagem: o clique no alvo de um passo que segue pelo clique (Entrar na voz, Convidar)
+    pub fn notar_clique_do_passo(&mut self, mensagem: &Mensagem) {
+        let Some(alvo) = self.passo_atual().and_then(|p| p.alvo) else { return };
+        let clicou = matches!(
+            (alvo, mensagem),
+            (alvos::ENTRAR_NA_VOZ, Mensagem::AlternarVoz) | (alvos::CONVIDAR, Mensagem::Convidar) | (alvos::CONVIDAR_AMIGO, Mensagem::ConvidarAmigo(_))
+        );
+        if clicou && let Some(p) = self.passo_a_passo.as_mut() {
+            p.clicou_no_alvo = Some(p.i);
+        }
+    }
+
+    /// O primeiro amigo com sala aberta pela internet que não é a minha (a lista do Início), sem contar o exemplo
+    pub fn sala_real_do_passo(&self) -> Option<usize> {
+        let minha = |s: &nebula_conta::SalaDeAmigo| self.sala.as_ref().is_some_and(|m| m.codigo == s.codigo) && self.servidor == s.servidor;
+        self.conta.salas.iter().take(6).position(|s| !minha(s))
+    }
+
+    /// O exemplo da lista no Início: no passo da sala do amigo, sem um amigo de verdade numa sala
+    pub fn mostra_sala_de_exemplo(&self) -> bool {
+        self.passo_atual().is_some_and(|p| p.alvo == Some(alvos::SALA_DO_AMIGO)) && self.sala_real_do_passo().is_none()
+    }
+
+    /// Um convite de verdade nas mensagens: a última mensagem de uma conversa, de quem me chamou (não uma ligação). O amigo e
+    /// quando chegou, para o cartão certo acender
+    pub fn convite_do_passo(&self) -> Option<(String, i64)> {
+        let eu = self.conta.usuario.as_ref()?.id.as_str();
+        self.conversas
+            .iter()
+            .filter_map(|(id, lista)| {
+                let m = lista.last().filter(|m| m.de != eu && !m.sem_criptografia && !m.trancada)?;
+                nebula_conta::mensagens::ler_convite(&m.texto).filter(|c| c.chave.is_none()).map(|_| (id.clone(), m.quando))
+            })
+            .max_by_key(|(_, quando)| *quando)
     }
 
     /// As mensagens do passo a passo
@@ -292,9 +453,24 @@ impl App {
                 self.lista_do_passo_a_passo = if self.lista_do_passo_a_passo.is_some() { None } else { Some(ponto) };
             }
             Mensagem::ComecarPassoAPasso(roteiro) => {
+                // Pela lista do Início ou por Configurações › Ajuda: fecha o que estiver aberto e começa no Início
                 self.lista_do_passo_a_passo = None;
+                self.configuracoes = None;
                 self.passo_a_passo = Some(PassoAPasso::novo(roteiro));
-                return Task::batch([self.medir_o_alvo(), self.acompanhar_passo_a_passo()]);
+                if matches!(self.tela, Tela::Sala | Tela::Conectando) {
+                    if let Some(p) = self.passo_a_passo.as_mut() {
+                        p.fim = Some(Fim::Pronto {
+                            titulo: "O passo a passo começa no Início".to_owned(),
+                            texto: "Você está numa sala. Saia dela e abra o passo a passo de novo, por aqui ou pelo \"Como entrar numa sala?\" do Início.".to_owned(),
+                        });
+                    }
+                    return Task::none();
+                }
+                if self.tela == Tela::Entrar {
+                    self.tela = Tela::Inicio;
+                    self.no_formulario = false;
+                }
+                return self.seguir_para(0);
             }
             Mensagem::SairDoPassoAPasso => self.passo_a_passo = None,
             Mensagem::RecomecarPassoAPasso => {
@@ -305,19 +481,16 @@ impl App {
                     self.no_formulario = false;
                 }
                 self.passo_a_passo = Some(PassoAPasso::novo(roteiro));
-                return Task::batch([self.medir_o_alvo(), self.acompanhar_passo_a_passo()]);
+                return self.seguir_para(0);
             }
             Mensagem::PassoSeguinte => {
                 let Some(i) = self.passo_a_passo.as_ref().filter(|p| p.fim.is_none()).map(|p| p.i) else { return Task::none() };
                 return self.seguir_para(i + 1);
             }
             Mensagem::PassoAnterior => {
-                if !self.pode_voltar() {
-                    return Task::none();
-                }
-                let i = self.passo_a_passo.as_ref().map_or(0, |p| p.i);
+                let Some(k) = self.passo_para_voltar() else { return Task::none() };
                 if let Some(p) = self.passo_a_passo.as_mut() {
-                    p.ir_para(i - 1);
+                    p.ir_para(k);
                 }
                 self.preparar_o_passo();
                 return self.medir_o_alvo();
@@ -325,6 +498,19 @@ impl App {
             Mensagem::PreencherExemplo => {
                 self.codigo = CODIGO_DE_EXEMPLO.to_owned();
                 self.senha = SENHA_DE_EXEMPLO.to_owned();
+            }
+            Mensagem::EntrarNoExemplo => {
+                let Some(p) = self.passo_a_passo.as_mut().filter(|p| p.fim.is_none()) else { return Task::none() };
+                p.fim = Some(match p.roteiro {
+                    Roteiro::Convite => Fim::Pronto {
+                        titulo: "Assim se entra por um convite".to_owned(),
+                        texto: "Com um convite de verdade, esse Entrar abre a sala na hora. Convite antigo, que não vale mais, abre o Entrar numa sala já preenchido: só falta a senha.".to_owned(),
+                    },
+                    _ => Fim::Pronto {
+                        titulo: "Assim se entra pela lista".to_owned(),
+                        texto: "Com a sala de um amigo de verdade, esse Entrar abre a sala na hora, sem código nem senha. Se o passe não valer mais (o amigo fechou a sala para os amigos), abre o Entrar numa sala com o código preenchido: só falta a senha.".to_owned(),
+                    },
+                });
             }
             Mensagem::EncerrarSalaDeTeste => {
                 self.passo_a_passo = None;
@@ -334,7 +520,8 @@ impl App {
             Mensagem::AlvoMedido(r) => {
                 // A sala abrindo: o alvo do passo seguinte ainda vem
                 let abrindo = self.tela == Tela::Conectando;
-                let Some(p) = self.passo_a_passo.as_mut().filter(|p| p.fim.is_none()) else { return Task::none() };
+                let com_alvo = self.passo_atual().is_some_and(|p| p.alvo.is_some());
+                let Some(p) = self.passo_a_passo.as_mut().filter(|p| p.fim.is_none() && com_alvo) else { return Task::none() };
                 match r {
                     Some(r) => {
                         p.alvo = Some(r);

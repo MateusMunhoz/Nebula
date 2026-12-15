@@ -1222,3 +1222,139 @@ fn o_passo_a_passo_do_host_e_o_alvo_que_some() {
     let p = app.passo_a_passo.as_ref().unwrap();
     assert!(p.fim.is_none() && p.i == 0, "recomeça do primeiro passo");
 }
+
+#[test]
+fn o_passo_a_passo_sem_conta_mostra_a_sala_e_o_convite_de_exemplo() {
+    use nebula_iced::passo_a_passo::{Fim, Roteiro, alvos};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Nome("Ana".into())]);
+    // A lista do Início tem os 4 roteiros
+    let m = clicar(&app, "Como entrar numa sala?");
+    aplicar(&mut app, m);
+    for r in Roteiro::TODOS {
+        assert!(ve(&app, r.titulo()), "{r:?} na lista");
+    }
+    let m = clicar(&app, "Entrar pela lista de amigos");
+    assert!(matches!(&m[..], [Mensagem::ComecarPassoAPasso(Roteiro::Amigos)]), "{m:?}");
+    aplicar(&mut app, m);
+
+    // Sem conta: o primeiro passo abre a conta, e dá para pular e ver com um exemplo
+    assert!(app.conta_aberta, "o passo abre a conta");
+    let r = onde_esta(&app, alvos::CONTA);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 1 de 3") && ve(&app, "Entre na sua conta"));
+    let m = clicar(&app, "Pular e ver com um exemplo");
+    aplicar(&mut app, m);
+    assert!(!app.conta_aberta, "a conta fecha ao seguir");
+    // Sem amigo numa sala, a lista ganha o cartão de exemplo, marcado
+    assert!(ve(&app, "Sala de Exemplo") && ve(&app, "EXEMPLO"));
+    let r = onde_esta(&app, alvos::SALA_DO_AMIGO);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 2 de 3") && ve(&app, "A sala do amigo aparece aqui"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::EntrarNoExemplo]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.tela, Tela::Inicio, "o exemplo não vai a servidor nenhum");
+    assert!(matches!(app.passo_a_passo.as_ref().unwrap().fim, Some(Fim::Pronto { .. })));
+    assert!(ve(&app, "Assim se entra pela lista"));
+    let m = clicar(&app, "Fechar");
+    aplicar(&mut app, m);
+    assert!(!ve(&app, "Sala de Exemplo"), "o exemplo sai da lista");
+
+    // O convite, sem nenhum nas mensagens: o cartão de exemplo vai no balão, no meio da janela
+    aplicar(&mut app, vec![Mensagem::ComecarPassoAPasso(Roteiro::Convite)]);
+    assert!(ve(&app, "Passo 1 de 2") && ve(&app, "O convite chega assim") && ve(&app, "Convite para a sala de Exemplo"));
+    let m = clicar(&app, "Entrar");
+    assert!(matches!(&m[..], [Mensagem::EntrarNoExemplo]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Assim se entra por um convite"));
+    aplicar(&mut app, vec![Mensagem::SairDoPassoAPasso]);
+
+    // Configurações › Ajuda tem os mesmos roteiros: escolher um fecha as configurações e começa
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Ajuda)]);
+    assert!(ve(&app, "Passo a passo"));
+    let m = clicar(&app, "Criar sala e chamar os amigos");
+    assert!(matches!(&m[..], [Mensagem::ComecarPassoAPasso(Roteiro::Criar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.configuracoes.is_none());
+    assert_eq!(app.passo_a_passo.as_ref().map(|p| (p.roteiro, p.i)), Some((Roteiro::Criar, 0)));
+    // Numa sala, o passo a passo diz que começa no Início
+    aplicar(&mut app, vec![Mensagem::SairDoPassoAPasso, Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::ComecarPassoAPasso(Roteiro::Codigo)]);
+    assert!(ve(&app, "O passo a passo começa no Início"));
+}
+
+#[test]
+fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
+    use nebula_iced::passo_a_passo::{PassoAPasso, Roteiro, alvos};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let (eu, beto) = ("a".repeat(32), "b".repeat(32));
+    let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None };
+    aplicar(&mut app, vec![Mensagem::Nome("Ana".into()), Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo.clone()], ..EstadoDaConta::default() }))]);
+    let convite = texto_de_convite("ws://127.0.0.1:1", "ABC234", Some(&"p".repeat(43)), 3);
+    let agora = chrono::Local::now().timestamp_millis();
+    let mensagem = MensagemDireta { id: "1".into(), seq: 1, de: beto.clone(), texto: convite, quando: agora, trancada: false, sem_criptografia: false, chave_mudou: false };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem })]);
+    assert!(app.convite_do_passo().is_some());
+
+    // O convite de verdade: o envelope, a conversa de quem convidou e o Entrar do cartão
+    aplicar(&mut app, vec![Mensagem::ComecarPassoAPasso(Roteiro::Convite)]);
+    let r = onde_esta(&app, alvos::ENVELOPE);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 1 de 4") && ve(&app, "Você tem um convite"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::AlternarAmigos]), "{m:?}");
+    aplicar(&mut app, m);
+    let r = onde_esta(&app, alvos::CONVERSA_DO_CONVITE);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "A conversa do convite"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::AbrirConversa(id)] if *id == beto), "{m:?}");
+    aplicar(&mut app, m);
+    let r = onde_esta(&app, alvos::CARTAO_DO_CONVITE);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 3 de 4") && ve(&app, "O cartão do convite"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::EntrarPeloConvite(c)] if c.codigo == "ABC234"), "o Entrar de verdade: {m:?}");
+    aplicar(&mut app, vec![Mensagem::SairDoPassoAPasso, Mensagem::MinimizarConversa]);
+
+    // A sala de um amigo de verdade: a conta e o amigo já existem, então o roteiro vai direto ao cartão dela
+    let sala = nebula_conta::SalaDeAmigo { servidor: "ws://127.0.0.1:1".into(), codigo: "XYZ789".into(), passe: Some("p".repeat(43)), host: "Beto".into(), pessoas: 2, amigos: vec![beto.clone()] };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo.clone()], salas: vec![sala], ..EstadoDaConta::default() }))]);
+    aplicar(&mut app, vec![Mensagem::ComecarPassoAPasso(Roteiro::Amigos)]);
+    assert!(!ve(&app, "Sala de Exemplo"), "com sala de verdade, nada de exemplo");
+    let r = onde_esta(&app, alvos::SALA_DO_AMIGO);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 1 de 2") && ve(&app, "A sala de Beto"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::EntrarNaSalaDoAmigo(0)]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::SairDoPassoAPasso]);
+
+    // Com conta e sem amigos: o passo de adicionar abre o envelope no campo do identificador
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), ..EstadoDaConta::default() })), Mensagem::ComecarPassoAPasso(Roteiro::Amigos)]);
+    assert!(app.amigos_aberto);
+    let r = onde_esta(&app, alvos::ADICIONAR_AMIGO);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Adicione um amigo"));
+    let m = clicar(&app, "Entendi");
+    aplicar(&mut app, m);
+    assert!(!app.amigos_aberto && ve(&app, "Sala de Exemplo"));
+    aplicar(&mut app, vec![Mensagem::SairDoPassoAPasso]);
+
+    // Na sala, o host com um amigo online: o Convidar do envelope acende, e clicar nele segue
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() })), Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    let mut p = PassoAPasso::novo(Roteiro::Criar);
+    p.i = 5;
+    app.passo_a_passo = Some(p);
+    aplicar(&mut app, vec![Mensagem::PassoSeguinte]);
+    assert!(app.amigos_aberto && !app.menu_aberto, "o envelope abre e o menu da sala fecha");
+    let r = onde_esta(&app, alvos::CONVIDAR_AMIGO);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Convidar um amigo"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::ConvidarAmigo(id)] if *id == beto), "{m:?}");
+    aplicar(&mut app, m);
+    let p = app.passo_a_passo.as_ref().unwrap();
+    assert_eq!(app.passos(Roteiro::Criar)[p.i].alvo, Some(alvos::CONVIDAR), "convidou: segue para o Convidar de cima");
+    assert!(!app.amigos_aberto);
+}

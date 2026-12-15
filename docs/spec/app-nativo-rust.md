@@ -542,14 +542,22 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   amigos que não é a minha; a API diz quais amigos estão em cada sala), Mensagem, Ligar e Chamar para a minha sala (fora de sala,
   Abrir sala e chamar: cria a sala e manda o convite assim que entra). Entrar na sala de um amigo estando noutra pergunta antes de
   sair. Provado no exemplo `conta_real`: o menu com as 4 ações, entrar pela sala do amigo e abrir a sala chamando.
-- **Passo a passo guiado** (`passo_a_passo.rs`), aberto pelo "Como entrar numa sala?" do Início: escurece a janela menos o botão do
-  passo (aceso, com o anel verde, e o único que recebe clique), com o balão ao lado, e segue sozinho quando a pessoa faz o que ele
-  pede. Cada alvo tem um id (`container(...).id`), medido na janela a cada 200 ms por uma `Operation` que desconta a rolagem; se o
-  alvo some por mais de 1,5 s, o balão oferece Recomeçar. Esc fecha. Dois roteiros, como no app atual: Entrar com código e senha
-  (4 passos; com o exemplo `ABC234` o Entrar só termina o ensaio, sem conectar) e Criar sala e chamar os amigos (7 passos, cria uma
-  sala de verdade e no fim pergunta se fica nela ou encerra). Provado nos testes de cliques e no exemplo `passo_a_passo_real`, com a
-  janela e um servidor de salas local. Faltam os roteiros da lista de amigos e do convite, a oferta depois da primeira entrada e o
-  passo a passo em Configurações › Ajuda.
+- **Passo a passo guiado** (`passo_a_passo.rs`), aberto pelo "Como entrar numa sala?" do Início ou por Configurações › Ajuda:
+  escurece a janela menos o botão do passo (aceso, com o anel verde, e o único que recebe clique), com o balão ao lado, e segue
+  sozinho quando a pessoa faz o que ele pede. Cada alvo tem um id (`container(...).id`), medido na janela a cada 200 ms por uma
+  `Operation` que desconta a rolagem; se o alvo some por mais de 1,5 s, o balão oferece Recomeçar. Esc fecha. Os 4 roteiros do app
+  atual, e cada passo sabe se já foi feito e se vale agora (já tem conta, já tem amigos, há um convite de verdade):
+  - Entrar com código e senha: com o exemplo `ABC234`, o Entrar só termina o ensaio, sem conectar.
+  - Entrar pela lista de amigos: sem conta, abre a conta (ou pula para o exemplo); sem amigos, o campo de adicionar; e o cartão da
+    sala do amigo, ou um cartão marcado EXEMPLO que só existe na tela.
+  - Entrar por um convite: o envelope, a conversa e o Entrar do cartão de um convite de verdade; sem convite, um cartão de exemplo
+    dentro do balão.
+  - Criar sala e chamar os amigos: cria uma sala de verdade, mostra o menu da sala, o Convidar de cada amigo online (com conta) e o
+    Convidar de cima, e no fim pergunta se fica nela ou encerra.
+
+  O app atual não oferece mais o passo a passo depois da primeira entrada (o redesenho tirou), e o nativo também não. Provado nos
+  testes de cliques e no exemplo `passo_a_passo_real`, com a janela, um servidor de salas local e uma conta simulada pelas
+  mensagens do app (o Entrar de um convite no fim de uma conversa que rola).
 - **Palco em grade:** na voz, com mais alguém no meu canal, uma tela por pessoa, do maior tamanho que cabe em 7:5, como
   `ajustarPalcoGrade`. Quem transmite vem primeiro, com o selo Ao vivo e o clique para assistir; quem fala ganha a borda verde e as
   barrinhas. A miniatura da tela e a imagem do jogo no fundo ainda não existem.

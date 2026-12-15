@@ -1,5 +1,7 @@
-//! O passo a passo guiado com a janela de verdade, contra um servidor de salas local: o roteiro do código em ensaio e o do host,
-//! que cria uma sala real e a encerra no fim. Confere a medida de cada alvo na janela e tira uma foto de cada passo:
+//! O passo a passo guiado com a janela de verdade, contra um servidor de salas local: o roteiro do código em ensaio, o do host,
+//! que cria uma sala real e a encerra no fim, e os de amigos e convite (com os exemplos e, com uma conta simulada pelas próprias
+//! mensagens do app, com um convite de verdade no fim de uma conversa longa). Confere a medida de cada alvo na janela e tira uma
+//! foto de cada passo:
 //! `cargo run -p nebula-iced --example passo_a_passo_real -- PASTA_DAS_FOTOS`
 
 use std::io::{BufRead, BufReader};
@@ -8,6 +10,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use nebula_iced::app::{App, Mensagem, Opcoes, Tela, rodar};
+use nebula_conta::mensagens::{MensagemDireta, texto_de_convite};
+use nebula_conta::{Amigo, EstadoDaConta, EventoConta, Usuario};
 use nebula_iced::passo_a_passo::{Fim, Roteiro};
 
 fn main() {
@@ -84,7 +88,8 @@ fn main() {
             21 => avancar(22, vec![Mensagem::AlternarMenu]),
             22 if medido(5) => avancar(23, vec![foto("host-6")]),
             23 => avancar(24, vec![Mensagem::PassoSeguinte]),
-            24 if medido(6) => {
+            // Sem conta, o "Convidar um amigo" (6) fica de fora: o próximo é o Convidar do topo
+            24 if medido(7) => {
                 assert!(!a.menu_aberto, "no Convidar, o menu da sala fecha (aberto, ele engoliria o clique)");
                 avancar(31, vec![foto("host-7"), Mensagem::PassoAnterior])
             }
@@ -93,12 +98,56 @@ fn main() {
                 assert!(a.menu_aberto, "voltando, o menu da sala abre");
                 avancar(32, vec![Mensagem::PassoSeguinte])
             }
-            32 if medido(6) => avancar(25, vec![]),
+            32 if medido(7) => avancar(25, vec![]),
             25 => avancar(26, vec![Mensagem::PassoSeguinte]),
             26 if p.is_some_and(|p| p.fim == Some(Fim::SalaAberta)) => avancar(27, vec![foto("host-fim")]),
             27 => avancar(28, vec![Mensagem::EncerrarSalaDeTeste]),
             28 if a.tela == Tela::Inicio && p.is_none() => {
                 println!("ROTEIRO DO HOST OK");
+                avancar(40, vec![Mensagem::ComecarPassoAPasso(Roteiro::Amigos)])
+            }
+            // Os amigos, sem conta: a conta, e o exemplo na lista do Início
+            40 if medido(0) && a.conta_aberta => avancar(41, vec![foto("amigos-1")]),
+            41 => avancar(42, vec![Mensagem::PassoSeguinte]),
+            42 if medido(2) => {
+                let r = p.unwrap().alvo.unwrap();
+                assert!(r.y + r.height < a.tamanho.height && r.width > 60.0, "o Entrar do exemplo, à vista: {r:?}");
+                avancar(43, vec![foto("amigos-2")])
+            }
+            43 => avancar(44, vec![Mensagem::EntrarNoExemplo]),
+            // A foto um quadro depois: no mesmo instante da mudança, ela pode sair do quadro de antes, sem o texto
+            44 if p.is_some_and(|p| matches!(p.fim, Some(Fim::Pronto { .. }))) => avancar(54, vec![]),
+            54 => avancar(45, vec![foto("amigos-fim")]),
+            // O convite de exemplo, no balão
+            45 => avancar(46, vec![Mensagem::SairDoPassoAPasso, Mensagem::ComecarPassoAPasso(Roteiro::Convite)]),
+            46 if p.is_some_and(|p| p.roteiro == Roteiro::Convite && p.i == 3) => avancar(56, vec![]),
+            56 => avancar(47, vec![foto("convite-exemplo")]),
+            // Com conta: o convite de verdade, no fim de uma conversa que rola
+            47 => {
+                println!("EXEMPLOS OK");
+                let (eu, beto) = ("a".repeat(32), "b".repeat(32));
+                let usuario = Usuario { id: eu, nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+                let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None };
+                let agora = chrono::Local::now().timestamp_millis() - 60_000;
+                let dele = |n: u64, texto: String| Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem: MensagemDireta { id: n.to_string(), seq: n, de: beto.clone(), texto, quando: agora + n as i64 * 1000, trancada: false, sem_criptografia: false, chave_mudou: false } });
+                let mut mensagens = vec![Mensagem::SairDoPassoAPasso, Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() }))];
+                mensagens.extend((1..=25).map(|n| dele(n, format!("mensagem {n} da conversa, para ela rolar"))));
+                mensagens.push(dele(26, texto_de_convite(&url, "ABC234", Some(&"p".repeat(43)), 3)));
+                mensagens.push(Mensagem::ComecarPassoAPasso(Roteiro::Convite));
+                avancar(48, mensagens)
+            }
+            48 if medido(0) => avancar(49, vec![foto("convite-1")]),
+            49 => avancar(50, vec![Mensagem::AlternarAmigos]),
+            50 if medido(1) => avancar(51, vec![foto("convite-2")]),
+            51 => avancar(52, vec![Mensagem::AbrirConversa("b".repeat(32))]),
+            52 if medido(2) => {
+                let r = p.unwrap().alvo.unwrap();
+                println!("Entrar do convite: {r:?}");
+                assert!(r.x < 420.0 && r.y > a.tamanho.height / 2.0 && r.y + r.height < a.tamanho.height - 40.0, "o Entrar do convite, no fim da conversa rolada: {r:?}");
+                avancar(53, vec![foto("convite-3")])
+            }
+            53 => {
+                println!("ROTEIROS DE AMIGOS E CONVITE OK");
                 avancar(29, vec![Mensagem::Fechar])
             }
             _ => vec![],
