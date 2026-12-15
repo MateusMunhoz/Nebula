@@ -227,8 +227,11 @@ pequena da captura a cada 15 s e responde no máximo a cada 8 s por pessoa, só 
 só com os cartões das telas à vista e o app em foco, e confere tamanho, JPEG, hash e até 640x360 antes de mostrar no cartão
 "Transmitindo" e no fundo do cartão da grade.
 
-Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só" e o menu do botão direito
-(o vídeo é uma janela à parte, que deixa o mouse passar).
+**Menu do botão direito** da tela assistida, como `#telaMenu`: o clique direito em cima do vídeo (a janela do vídeo deixa o mouse
+passar) abre no ponto do clique o volume só dessa transmissão, Silenciar a transmissão, Tela cheia e Sair da transmissão. O vídeo
+some enquanto o menu está aberto, como com os outros cartões, e Esc fecha.
+
+Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a câmera e a Janela flutuante (fase G).
 
 ## O som da voz
 A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu

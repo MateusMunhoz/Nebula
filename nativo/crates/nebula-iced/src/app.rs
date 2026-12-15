@@ -285,6 +285,9 @@ pub enum Mensagem {
     TirarAtalho(crate::atalhos::Acao),
     AtalhosSugeridos,
     AlternarSomDaTela(String),
+    /// O botão direito em cima de uma tela assistida: o menu dela, no ponto do clique
+    MenuDaTela(String, Point),
+    FecharMenuDaTela,
     RodaNaTela(String, f32),
     VideoTerminou(String, String),
     Aba(&'static str),
@@ -807,6 +810,8 @@ pub struct App {
     pub ceu_eventos: Vec<(crate::tema::EventoDoCeu, Instant, f32)>,
     /// O balão do canal aberto no mapa, como `skyCard`
     pub sol_aberto: Option<String>,
+    /// O menu do botão direito de uma tela assistida: de quem é e onde foi o clique
+    pub menu_da_tela: Option<(String, Point)>,
     /// O Mapa grande aberto (sem contar o fixado), a vez do relógio dele e se o chat pediu para ficar (até o mouse sair da voz)
     pub mapa_grande: bool,
     pub mapa_vez: u32,
@@ -1189,6 +1194,7 @@ impl App {
             arrasto_voz: None,
             ceu_antes: None,
             sol_aberto: None,
+            menu_da_tela: None,
             mapa_grande: false,
             mapa_vez: 0,
             mapa_bloqueado: false,
@@ -1355,7 +1361,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -2104,6 +2110,9 @@ impl App {
     }
 
     fn parar_video(&mut self, id: &str) {
+        if self.menu_da_tela.as_ref().is_some_and(|(de, _)| de == id) {
+            self.menu_da_tela = None;
+        }
         // A minha própria tela não tem conexão: só para a cópia
         if id == self.eu_na_sala() {
             self.midia.me_ver(None);
@@ -3000,6 +3009,11 @@ impl App {
                 if self.tela == Tela::Conectando {
                     return self.tratar(Mensagem::CancelarEntrada);
                 }
+                // e fecha o menu da tela antes de sair da tela cheia
+                if self.menu_da_tela.take().is_some() {
+                    self.atualizar_janelas();
+                    return Task::none();
+                }
                 if self.tela_cheia {
                     return Task::done(Mensagem::AlternarTelaCheia);
                 }
@@ -3529,6 +3543,16 @@ impl App {
                 self.sol_aberto = if self.sol_aberto.as_deref() == Some(canal.as_str()) { None } else { Some(canal) };
             }
             Mensagem::FecharSol => self.sol_aberto = None,
+            Mensagem::MenuDaTela(id, ponto) => {
+                if self.videos.iter().any(|v| v.id == id) {
+                    self.menu_da_tela = Some((id, ponto));
+                    self.atualizar_janelas();
+                }
+            }
+            Mensagem::FecharMenuDaTela => {
+                self.menu_da_tela = None;
+                self.atualizar_janelas();
+            }
             Mensagem::Abrindo => {
                 self.agora = Instant::now();
                 self.abertura = Some(self.agora);

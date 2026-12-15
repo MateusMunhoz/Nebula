@@ -911,3 +911,39 @@ fn minimizar_as_telas_e_me_ver() {
     aplicar(&mut app, vec![Mensagem::TelaAnunciada(true)]);
     assert!(ve(&app, "Parar de transmitir"));
 }
+
+#[test]
+fn o_botao_direito_na_tela_abre_o_menu_dela() {
+    use iced::mouse;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.membros[1].som_da_tela = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala))]);
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    aplicar(&mut app, vec![Mensagem::VolumeDaTela("Mateus".into(), 100.0)]);
+    // O botão direito no meio do vídeo avisa de quem é e onde foi
+    let l = app.lugares()[0].clone();
+    let (x, y) = (l.x + l.largura / 2.0, l.y + l.altura / 2.0);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(iced::Point::new(x, y));
+    let _ = tela.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)), iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right))]);
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    assert!(m.iter().any(|m| matches!(m, Mensagem::MenuDaTela(id, p) if id == "2" && (p.x - x).abs() < 1.0)), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.menu_da_tela.is_some() && app.cobre_palco());
+    assert!(ve(&app, "Mateus") && ve(&app, "Sair da transmissão"), "sair");
+    assert!(ve(&app, "Tela cheia"), "tela cheia");
+    assert!(ve(&app, "Silenciar a transmissão"), "silenciar");
+    let m = clicar(&app, "Silenciar a transmissão");
+    assert!(matches!(&m[..], [Mensagem::AlternarSomDaTela(n)] if n == "Mateus"), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Voltar o som da transmissão"));
+    // Esc fecha o menu, e o vídeo volta
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.menu_da_tela.is_none() && !app.cobre_palco());
+    // Sair da transmissão pelo menu
+    aplicar(&mut app, vec![Mensagem::MenuDaTela("2".into(), iced::Point::new(x, y))]);
+    let m = clicar(&app, "Sair da transmissão");
+    assert!(matches!(&m[..], [Mensagem::PararDeAssistir(id)] if id == "2"), "{m:?}");
+}

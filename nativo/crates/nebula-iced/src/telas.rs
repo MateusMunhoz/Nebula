@@ -147,6 +147,9 @@ impl App {
         } else if let Some(cartao) = self.cartao_do_sol().filter(|_| !self.escolhendo_tela && self.configuracoes.is_none()) {
             camadas = camadas.push(opaque(cartao));
         }
+        if let Some(menu) = self.menu_da_tela() {
+            camadas = camadas.push(opaque(menu));
+        }
         if self.menu_aberto {
             camadas = camadas.push(pin(opaque(self.menu_da_sala())).x(self.largura_do_palco() + 4.0).y(80.0));
         }
@@ -834,13 +837,15 @@ impl App {
         let fundo_preto = container(rotulo(v.estado.as_str(), 13.0, MUTED())).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa(Color::BLACK, LINE(), if self.tela_cheia { 0.0 } else { 10.0 }));
         let area = mouse_area(fundo_preto);
         let nome = v.nome.clone();
+        let id = v.id.clone();
         let area = area.on_scroll(move |d| {
             let y = match d {
                 mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. } => y,
             };
             Mensagem::RodaNaTela(nome.clone(), y.signum())
         });
-        if lugar.grande { area.on_double_click(Mensagem::AlternarTelaCheia).into() } else { area.interaction(mouse::Interaction::Pointer).on_press(Mensagem::Destacar(v.id.clone())).into() }
+        let area: Element<'a, Mensagem> = if lugar.grande { area.on_double_click(Mensagem::AlternarTelaCheia).into() } else { area.interaction(mouse::Interaction::Pointer).on_press(Mensagem::Destacar(v.id.clone())).into() };
+        crate::onde::ao_apertar_direito(area, move |p| Mensagem::MenuDaTela(id.clone(), p))
     }
 
     /// A barra da tela grande
@@ -1904,6 +1909,44 @@ impl App {
 
     /// O balão de um canal no mapa, como `skyCard`: o nome, que é também o Entrar, quantos estão e quantos ao vivo, a música e quem
     /// está nele. Clicar na pessoa abre o cartão dela; quem transmite tem o olho de Assistir
+    /// O menu do botão direito da tela assistida, como `#telaMenu`: o volume só dessa transmissão (o alto-falante silencia ou
+    /// volta), Silenciar a transmissão, Tela cheia e Sair da transmissão. O vídeo é uma janela à parte, então ele some enquanto o
+    /// menu está aberto
+    fn menu_da_tela(&self) -> Option<Element<'_, Mensagem>> {
+        let (id, ponto) = self.menu_da_tela.clone()?;
+        let v = self.videos.iter().find(|v| v.id == id)?;
+        let minha = id == self.eu_na_sala();
+        let com_som = !minha && self.pessoas.iter().find(|p| p.id == id).is_some_and(|p| p.som_da_tela);
+        let item = |desenho: &'static str, texto: String, cor: Color, aperta: Mensagem| -> Element<'_, Mensagem> {
+            let linha = row![icone(desenho, cor, 16.0), rotulo(texto, 13.0, cor)].spacing(10).align_y(Alignment::Center);
+            botao(container(linha).padding(Padding::from([0, 10])).height(34).center_y(34).width(Length::Fill), None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(aperta)).into()
+        };
+        let mut coluna = column![rotulo(v.nome.clone(), 12.0, MUTED()).font(peso(CORPO, SEMI))].spacing(2).width(240);
+        if com_som {
+            let volume = self.volume_de_tela(&v.nome);
+            let nome = v.nome.clone();
+            let linha = row![
+                botao_icone(if volume > 0.0 { ALTO_FALANTE } else { SEM_SOM }, TEXTO(), 30.0, 16.0, false, Mensagem::AlternarSomDaTela(v.nome.clone())),
+                deslizante(0.0..=100.0, volume * 100.0, move |x| Mensagem::VolumeDaTela(nome.clone(), x), Mensagem::SalvarVoz),
+                rotulo(format!("{:.0}%", volume * 100.0), 12.0, MUTED()).width(36),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            coluna = coluna.push(linha);
+            let silenciada = volume == 0.0;
+            coluna = coluna.push(item(if silenciada { ALTO_FALANTE } else { SEM_SOM }, if silenciada { "Voltar o som da transmissão".to_owned() } else { "Silenciar a transmissão".to_owned() }, TEXTO(), Mensagem::AlternarSomDaTela(v.nome.clone())));
+        }
+        coluna = coluna.push(item(TELA_CHEIA, if self.tela_cheia { "Sair da tela cheia".to_owned() } else { "Tela cheia".to_owned() }, TEXTO(), Mensagem::AlternarTelaCheia));
+        coluna = coluna.push(item(J_FECHAR, if minha { "Fechar a minha tela".to_owned() } else { "Sair da transmissão".to_owned() }, DANGER(), Mensagem::PararDeAssistir(id.clone())));
+        let altura = if com_som { 170.0 } else { 100.0 };
+        let fundo = mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill)).on_press(Mensagem::FecharMenuDaTela).on_right_press(Mensagem::FecharMenuDaTela);
+        // Abre à direita e abaixo do clique, sem passar da janela
+        let x = ponto.x.min(self.tamanho.width - 264.0).max(12.0);
+        let y = ponto.y.min(self.tamanho.height - altura - 24.0).max(12.0);
+        let menu = container(opaque(container(coluna).padding(8).style(elevado()))).padding(Padding { top: y, left: x, right: 0.0, bottom: 0.0 });
+        Some(stack![fundo, container(menu).width(Length::Fill).height(Length::Fill)].into())
+    }
+
     fn cartao_do_sol(&self) -> Option<Element<'_, Mensagem>> {
         let canal = self.sol_aberto.clone()?;
         let (_, nome, _) = self.canais().into_iter().find(|(c, _, _)| *c == canal)?;

@@ -8,17 +8,23 @@ use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 /// Envolve `conteudo` e avisa `aviso(ponto)` quando o botão esquerdo é apertado em cima dele, antes do conteúdo tratar o clique.
 /// O ponto é da janela. Não segura o clique: o botão de dentro funciona como antes
 pub fn ao_apertar<'a, M: Clone + 'a>(conteudo: impl Into<Element<'a, M>>, aviso: fn(Point) -> M) -> Element<'a, M> {
-    Element::new(AoApertar { conteudo: conteudo.into(), aviso: Box::new(aviso) })
+    Element::new(AoApertar { conteudo: conteudo.into(), aviso: Box::new(aviso), botao: mouse::Button::Left })
+}
+
+/// Como `ao_apertar`, com o botão direito: o menu da tela assistida nasce onde ele foi apertado
+pub fn ao_apertar_direito<'a, M: Clone + 'a>(conteudo: impl Into<Element<'a, M>>, aviso: impl Fn(Point) -> M + 'a) -> Element<'a, M> {
+    Element::new(AoApertar { conteudo: conteudo.into(), aviso: Box::new(aviso), botao: mouse::Button::Right })
 }
 
 /// Como `ao_apertar`, mas avisa sempre a mesma mensagem: começar a arrastar alguém sem tirar o clique da linha
 pub fn ao_segurar<'a, M: Clone + 'a>(conteudo: impl Into<Element<'a, M>>, aviso: M) -> Element<'a, M> {
-    Element::new(AoApertar { conteudo: conteudo.into(), aviso: Box::new(move |_| aviso.clone()) })
+    Element::new(AoApertar { conteudo: conteudo.into(), aviso: Box::new(move |_| aviso.clone()), botao: mouse::Button::Left })
 }
 
 struct AoApertar<'a, M> {
     conteudo: Element<'a, M>,
     aviso: Box<dyn Fn(Point) -> M + 'a>,
+    botao: mouse::Button,
 }
 
 impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for AoApertar<'_, M> {
@@ -50,8 +56,8 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for AoApertar<'_, M> {
         self.conteudo.as_widget_mut().operate(arvore, l, r, op);
     }
     fn update(&mut self, arvore: &mut Tree, evento: &Event, l: Layout<'_>, cursor: mouse::Cursor, r: &iced::Renderer, area: &mut dyn Clipboard, shell: &mut Shell<'_, M>, vista: &Rectangle) {
-        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = evento {
-            if let Some(ponto) = cursor.position_over(l.bounds()) {
+        if let Event::Mouse(mouse::Event::ButtonPressed(botao)) = evento {
+            if let Some(ponto) = cursor.position_over(l.bounds()).filter(|_| *botao == self.botao) {
                 shell.publish((self.aviso)(ponto));
             }
         }
