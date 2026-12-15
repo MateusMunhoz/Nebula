@@ -9,7 +9,7 @@ use nebula_core::ArquivoChat;
 use nebula_core::chat::{self, Trecho};
 
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
-use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, MUSICA_NA_FLUTUANTE, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, CONTROLES_DA_MUSICA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::tema::icones::*;
 use crate::tema::*;
 use crate::testes::Situacao;
@@ -59,6 +59,8 @@ fn dia_legivel(dia: chrono::NaiveDate) -> String {
 const LARGURA_DO_BALAO: f32 = 340.0;
 /// A lista dos roteiros, embaixo do "Como entrar numa sala?"
 const LARGURA_DA_LISTA: f32 = 600.0;
+/// A altura de cada item da fila: fixa, para o arraste saber em que metade do item o mouse está
+const ALTURA_NA_FILA: f32 = 48.0;
 
 /// Quanto o balão de um passo ocupa de altura, pelo tamanho do texto: para escolher o lado sem cobrir o alvo
 fn altura_do_balao(texto: &str) -> f32 {
@@ -753,7 +755,7 @@ impl App {
                 let selo = if vendo {
                     container(text("Assistindo").size(12).color(TEXTO()).font(peso(CORPO, BOLD))).padding(Padding::from([4, 8])).style(caixa(Color { a: 0.85, ..PANEL_2() }, LINE_STRONG(), 4.0))
                 } else {
-                    container(row![container(Space::new()).width(5).height(5).style(caixa(TINTA(), TINTA(), 3.0)), text("Ao vivo").size(12).color(TINTA()).font(peso(CORPO, BOLD))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([4, 8])).style(caixa(ACCENT(), ACCENT(), 4.0))
+                    selo_ao_vivo()
                 };
                 camadas = camadas.push(container(selo).padding(8));
             }
@@ -1223,7 +1225,10 @@ impl App {
         let na_fila = self.musica.as_ref().map_or(0, |m| m.fila.len());
         let na_flutuante = self.em_flutuante(MUSICA_NA_FLUTUANTE);
         let posicao = self.arrastando.unwrap_or(self.musica_pos);
-        let barra: Element<'_, Mensagem> = if self.musica_dur >= 1.0 {
+        let barra: Element<'_, Mensagem> = if self.musica_ao_vivo {
+            // Live: não há fim nem ponto para combinar
+            row![selo_ao_vivo()].height(20).align_y(Alignment::Center).into()
+        } else if self.musica_dur >= 1.0 {
             row![deslizante(0.0..=self.musica_dur, posicao.min(self.musica_dur), Mensagem::ArrastarMusica, Mensagem::SoltarMusica), text(self.musica_tempo.clone()).size(12).color(MUTED()).font(MONO)].spacing(10).align_y(Alignment::Center).height(20).into()
         } else {
             Space::new().height(20).into()
@@ -1261,8 +1266,12 @@ impl App {
         } else {
             rotulo(self.musica_estado.clone(), 13.0, MUTED()).into()
         };
+        // Com as telas minimizadas, a pílula delas fica acima do player (que é outra janela e a cobriria)
+        let pilula = if self.telas_minimizadas && !self.videos.is_empty() { PILULA_DAS_TELAS } else { 0.0 };
+        let altura = altura - pilula;
         let reserva = container(dentro).width(largura).height(altura).center_x(largura).center_y(altura).style(caixa(if na_flutuante { PANEL_2() } else { Color::BLACK }, if na_flutuante { LINE() } else { Color::BLACK }, 10.0));
-        column![container(rotulo(titulo, 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)).height(36).center_y(36).clip(true), reserva, barra, controles].spacing(10).padding(Padding { top: 4.0, left: 16.0, right: 16.0, bottom: 8.0 }).into()
+        let titulo = column![container(rotulo(titulo, 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)).height(36).center_y(36).clip(true), Space::new().height(pilula)];
+        column![titulo, reserva, barra, controles].spacing(10).padding(Padding { top: 4.0, left: 16.0, right: 16.0, bottom: 8.0 }).into()
     }
 
     /// O que está tocando e o que vem depois
@@ -1272,10 +1281,23 @@ impl App {
         let agora = row![icone(MUSICA, ACCENT(), 16.0), column![rotulo(titulo_de(&m.titulo), 14.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), rotulo(format!("Tocando agora · pôs {}", self.nome_da_pessoa(&m.por)), 12.0, MUTED())].spacing(2).width(Length::Fill)].spacing(10).align_y(Alignment::Center);
         let mut lista = column![].spacing(4);
         let ultimo = m.fila.len().saturating_sub(1);
+        // Onde o item arrastado cairia: uma linha no destaque entre dois itens
+        let marca = || container(Space::new()).width(Length::Fill).height(2).style(fundo(ACCENT()));
+        let desfazer = self.fila_desfazer.as_ref().filter(|d| d.canal == m.canal);
         for (i, f) in m.fila.iter().enumerate() {
+            // A linha do que eu tirei, no lugar dele, com Desfazer
+            if let Some(d) = desfazer.filter(|d| d.pos == i) {
+                lista = lista.push(self.linha_do_desfazer(d));
+            }
+            if self.sobre_na_fila == Some((i, false)) {
+                lista = lista.push(marca());
+            }
             let subir = botao_com_dica(SUBIR, if i == 0 { LINE_STRONG() } else { TEXTO() }, 28.0, 14.0, "Subir", false, Mensagem::FilaMover(f.id, -1));
             let descer = botao_com_dica(DESCER, if i == ultimo { LINE_STRONG() } else { TEXTO() }, 28.0, 14.0, "Descer", false, Mensagem::FilaMover(f.id, 1));
+            // O puxador: arrastar só por ele (o resto da linha tem botões)
+            let puxador = mouse_area(container(text("⠿").size(16).color(MUTED())).width(18).center_x(18)).interaction(mouse::Interaction::Grab).on_press(Mensagem::PegarNaFila(f.id));
             let linha = row![
+                puxador,
                 column![rotulo(titulo_de(&f.titulo), 13.0, TEXTO()).wrapping(text::Wrapping::None), rotulo(format!("pôs {}", self.nome_da_pessoa(&f.por)), 11.0, MUTED())].spacing(2).width(Length::Fill),
                 botao_com_dica(TOCAR, TEXTO(), 28.0, 14.0, "Tocar agora", false, Mensagem::FilaTocar(f.id)),
                 subir,
@@ -1284,9 +1306,18 @@ impl App {
             ]
             .spacing(4)
             .align_y(Alignment::Center);
-            lista = lista.push(container(linha).padding(Padding::from([6, 8])).clip(true).style(caixa(PANEL_3(), Color::TRANSPARENT, 6.0)));
+            let arrastado = self.arrasto_fila == Some(f.id);
+            let item = container(linha).padding(Padding::from([6, 8])).height(ALTURA_NA_FILA).center_y(ALTURA_NA_FILA).clip(true).style(caixa(if arrastado { PANEL_2() } else { PANEL_3() }, if arrastado { ACCENT() } else { Color::TRANSPARENT }, 6.0));
+            // Arrastando: o mouse em cima de um item diz onde o arrastado cairia
+            lista = lista.push(if self.arrasto_fila.is_some() { mouse_area(item).on_move(move |p| Mensagem::SobreNaFila(Some((i, p.y > ALTURA_NA_FILA / 2.0)))).on_exit(Mensagem::SobreNaFila(None)).into() } else { Element::from(item) });
+            if self.sobre_na_fila == Some((i, true)) {
+                lista = lista.push(marca());
+            }
         }
-        let vazia: Element<'_, Mensagem> = if m.fila.is_empty() { rotulo("Nada na fila. Quando esta acabar, o canal fica livre.", 12.0, MUTED()).into() } else { rolagem(lista).height(Length::Fill).into() };
+        if let Some(d) = desfazer.filter(|d| d.pos >= m.fila.len()) {
+            lista = lista.push(self.linha_do_desfazer(d));
+        }
+        let vazia: Element<'_, Mensagem> = if m.fila.is_empty() && desfazer.is_none() { rotulo("Nada na fila. Quando esta acabar, o canal fica livre.", 12.0, MUTED()).into() } else { rolagem(lista).height(Length::Fill).into() };
         let por = row![campo("Cole o link do YouTube", &self.link_musica, CORPO, false, Mensagem::LinkMusica, Some(Mensagem::PorMusica)), botao_com_dica(MAIS, TEXTO(), 38.0, 17.0, "Pôr na fila", false, Mensagem::PorMusica), botao_com_dica(TROCAR, TEXTO(), 38.0, 17.0, "Trocar a atual por este link", false, Mensagem::TrocarMusica)].spacing(6).align_y(Alignment::Center);
         let procurar = row![botao_texto("Procurar no YouTube", Tipo::Primario, 38.0, 13.0, None, Some(Mensagem::AbrirYoutube(ModoDoYoutube::Por))).width(Length::Fill), botao_texto("Trocar a atual", Tipo::Normal, 38.0, 13.0, None, Some(Mensagem::AbrirYoutube(ModoDoYoutube::Trocar))).width(Length::Fill)].spacing(6);
         let cabeca = row![text("Fila").size(20).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::AlternarFila)].align_y(Alignment::Center);
@@ -1294,11 +1325,77 @@ impl App {
         container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK })).into()
     }
 
+    /// A música como uma tela entre as transmissões: o espaço do player (que é outra janela, por cima) e, na grande, a barra com
+    /// o título e os controles em cima; na pequena, o título (que a traz para o destaque) embaixo
+    fn musica_entre_as_telas<'a>(&'a self, camadas: iced::widget::Stack<'a, Mensagem>, lugar: &Lugar, y0: f32) -> iced::widget::Stack<'a, Mensagem> {
+        let titulo = self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone());
+        let na_flutuante = self.em_flutuante(MUSICA_NA_FLUTUANTE);
+        let dentro: Element<'a, Mensagem> = if na_flutuante {
+            column![icone(SOBREPOSTO, MUTED(), 22.0), rotulo("Tocando na janela flutuante", 13.0, TEXTO()), botao_texto("Trazer de volta", Tipo::Primario, 30.0, 12.0, None, Some(Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))).width(140)].spacing(6).align_x(Alignment::Center).into()
+        } else {
+            rotulo(self.musica_estado.clone(), 13.0, MUTED()).into()
+        };
+        // Na grande, o player deixa embaixo o espaço dos controles
+        let altura = if lugar.grande { lugar.altura - CONTROLES_DA_MUSICA } else { lugar.altura };
+        let reserva = container(dentro).width(lugar.largura).height(altura).center_x(lugar.largura).center_y(altura).style(caixa(if na_flutuante { PANEL_2() } else { Color::BLACK }, LINE(), 10.0));
+        let camadas = camadas.push(pin(reserva).x(lugar.x).y(lugar.y - y0));
+        if !lugar.grande {
+            let nome = botao(rotulo(titulo, 12.0, TEXTO()).wrapping(text::Wrapping::None), None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(Mensagem::Destacar(MUSICA_NO_PALCO.into()))).width(Length::Fill);
+            let faixa = row![icone(MUSICA, ACCENT(), 13.0), nome, botao_icone(MINIMIZAR, MUTED(), 26.0, 13.0, false, Mensagem::MinimizarMusica)].spacing(4).align_y(Alignment::Center).height(32);
+            return camadas.push(pin(container(faixa).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 + lugar.altura + 2.0));
+        }
+        let tocando = self.musica.as_ref().is_some_and(|m| m.tocando);
+        let na_fila = self.musica.as_ref().map_or(0, |m| m.fila.len());
+        // A posição, como no palco só da música (na live, só o selo)
+        let posicao = self.arrastando.unwrap_or(self.musica_pos);
+        let tempo: Element<'a, Mensagem> = if self.musica_ao_vivo {
+            row![selo_ao_vivo(), Space::new().width(Length::Fill)].into()
+        } else if self.musica_dur >= 1.0 {
+            row![deslizante(0.0..=self.musica_dur, posicao.min(self.musica_dur), Mensagem::ArrastarMusica, Mensagem::SoltarMusica), text(self.musica_tempo.clone()).size(12).color(MUTED()).font(MONO)].spacing(8).align_y(Alignment::Center).into()
+        } else {
+            Space::new().width(Length::Fill).into()
+        };
+        let volume = container(deslizante(0.0..=100.0, f32::from(self.prefs.volume_da_musica), Mensagem::VolumeDaMusica, Mensagem::SalvarVoz)).width(80);
+        // O título em cima, como o nome de quem transmite (Convidar e Mais ficam por cima do fim dele)
+        let nome = row![icone(MUSICA, ACCENT(), 16.0), rotulo(titulo, 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)].spacing(8).align_y(Alignment::Center).height(36);
+        let controles = row![
+            botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO(), 32.0, 16.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
+            botao_com_dica(PROXIMA, TEXTO(), 32.0, 16.0, "Próxima", true, Mensagem::Proxima),
+            com_selo(botao_com_dica(LISTA, TEXTO(), 32.0, 16.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 20.0),
+            container(tempo).width(Length::Fill),
+            icone(ALTO_FALANTE, MUTED(), 15.0),
+            volume,
+            if na_flutuante {
+                botao_com_dica(SOBREPOSTO, ACCENT(), 32.0, 16.0, "Trazer de volta da janela flutuante", true, Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))
+            } else {
+                botao_com_dica(SOBREPOSTO, TEXTO(), 32.0, 16.0, "Abrir em janela flutuante (fica por cima do jogo)", true, Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))
+            },
+            botao_com_dica(MINIMIZAR, TEXTO(), 32.0, 16.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
+            botao_com_dica(PARAR, DANGER(), 32.0, 16.0, "Parar a música para todos", true, Mensagem::PararMusica),
+            botao_com_dica(J_FECHAR, TEXTO(), 32.0, 15.0, "Parar de ouvir", true, Mensagem::PararDeOuvir),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .height(36);
+        camadas.push(pin(container(nome).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 - 46.0)).push(pin(container(controles).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 + altura + 10.0))
+    }
+
+    /// "Tirou … · Desfazer", no lugar do que saiu da fila
+    fn linha_do_desfazer<'a>(&self, d: &'a crate::app::Desfazer) -> Element<'a, Mensagem> {
+        let titulo = if d.titulo.is_empty() { "Música do YouTube" } else { d.titulo.as_str() };
+        let desfazer = botao(rotulo("Desfazer", 13.0, ACCENT()).font(peso(CORPO, SEMI)), None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(Mensagem::DesfazerTirar));
+        container(row![rotulo(format!("Tirou {titulo}"), 13.0, MUTED()).wrapping(text::Wrapping::None), rotulo(" · ", 13.0, MUTED()), desfazer].align_y(Alignment::Center)).padding(Padding::from([6, 8])).height(ALTURA_NA_FILA).center_y(ALTURA_NA_FILA).clip(true).into()
+    }
+
     fn palco_de_videos(&self) -> Element<'_, Mensagem> {
         // Os lugares são da janela, e o palco começa abaixo da barra de título
         let y0 = 32.0;
         let mut camadas = stack![Space::new().width(Length::Fill).height(Length::Fill)].width(Length::Fill).height(Length::Fill);
         for lugar in self.lugares() {
+            if lugar.id == MUSICA_NO_PALCO {
+                camadas = self.musica_entre_as_telas(camadas, &lugar, y0);
+                continue;
+            }
             let Some(v) = self.videos.iter().find(|v| v.id == lugar.id) else { continue };
             camadas = camadas.push(pin(self.reserva_de_video(v, &lugar)).x(lugar.x).y(lugar.y - y0));
             if lugar.grande {
@@ -2824,4 +2921,9 @@ fn divisoria_de_novas<'a>(n: u32) -> Element<'a, Mensagem> {
     let traco = || container(Space::new()).width(Length::Fill).height(1).style(fundo(Color { a: 0.5, ..ACCENT() }));
     let texto = if n == 1 { "1 mensagem nova".to_owned() } else { format!("{n} mensagens novas") };
     row![traco(), rotulo(texto, 12.0, ACCENT()).font(peso(CORPO, SEMI)), traco()].spacing(8).align_y(Alignment::Center).padding(Padding { top: 8.0, right: 0.0, bottom: 2.0, left: 0.0 }).into()
+}
+
+/// O selo "Ao vivo", como `.tile-chip.live`: uma bolinha e o texto, no destaque
+fn selo_ao_vivo<'a>() -> iced::widget::Container<'a, Mensagem> {
+    container(row![container(Space::new()).width(5).height(5).style(caixa(TINTA(), TINTA(), 3.0)), text("Ao vivo").size(12).color(TINTA()).font(peso(CORPO, BOLD))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([4, 8])).style(caixa(ACCENT(), ACCENT(), 4.0))
 }

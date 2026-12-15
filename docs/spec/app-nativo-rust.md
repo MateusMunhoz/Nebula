@@ -496,17 +496,27 @@ não lê a página: olha o endereço a cada 250 ms, porque o YouTube troca o end
 o vídeo deixa tocar fora do YouTube. `examples/youtube_real.rs` busca e clica no YouTube de verdade.
 
 A música minimiza sem parar: o traço na tela dela, ou na linha da música no canal, devolve o palco, e essa linha fica com pausar, próxima,
-abrir e parar de ouvir. Assistir a uma transmissão minimiza a música em vez de parar. Enquanto minimizado ou com um painel na frente, o
-player fica fora da tela em vez de escondido, porque escondido o YouTube não começa a próxima da fila (`examples/minimizar_real.rs`).
+abrir e parar de ouvir. Enquanto minimizado ou com um painel na frente, o player fica fora da tela em vez de escondido, porque escondido
+o YouTube não começa a próxima da fila (`examples/minimizar_real.rs`).
+
+Com transmissões abertas, a música é mais uma tela no palco, como no app atual. Ouvir põe a música como a tela grande, com o título em
+cima e os controles embaixo do player, porque em cima ficariam sob Convidar e Mais. Na coluna ao lado, clicar no título traz a música de
+volta para o destaque. Assistir a uma transmissão põe a transmissão no destaque e não minimiza a música. Com "Só esta" noutra tela ou as
+telas minimizadas, o player sai da coluna. Com as telas minimizadas, a música fica com o palco e o player desce para não cobrir a
+pílula "Abrir as telas".
+
+Na live do YouTube (`isLive` do player, ou a duração que cresce), a barra vira o selo AO VIVO e o app só combina tocar e pausar. Na live,
+a posição não é combinada, porque cada um está no ao vivo do seu player.
+
+Tirar da fila deixa "Tirou … · Desfazer" no lugar por 5 s. O Desfazer põe a música de volta na mesma posição (`fila-por` com `pos`).
+Fechar a fila esquece o Desfazer. A fila se arrasta pelo puxador ⠿ de cada item. A linha de destaque mostra onde ele cai, e soltar fora
+dos itens não muda nada. A conta de para onde vai é a do `ondrop` de `renderer/musica-fila.js`.
 
 Os botões da música, da fila, dos amigos e da aba Testes são só o símbolo, com o nome ao parar o mouse em cima. No palco a dica fica
 abaixo do botão, porque em cima dele está o player, que cobre tudo.
 
 Esc e F6 não fecham nem trocam o foco com a página aberta, porque as teclas ficam com ela: fecha pelo X. Sem o WebView2, fica o campo de
 colar o link. O erro de rede é o do próprio WebView2, sem o Tentar de novo do app atual.
-
-Falta a live, o Desfazer ao tirar da fila, arrastar para reordenar e a
-música como uma tela no palco ao lado das transmissões.
 
 ## Queda e troca de host
 Quando a conexão com a sala cai, o app volta sozinho com o mesmo número, a mesma voz e a mesma transmissão, pelos 30 s que a sala guarda
@@ -529,11 +539,10 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
 1. Voz: atenuação, volume de cada toque, trocar os atalhos e o que mais está em O som da voz.
 2. Assistir: janela flutuante, clipes e parar o vídeo com o app minimizado.
 3. Subsalas: modo Líder, arrastar pessoas e o mapa animado.
-4. Música: live e música ao lado das telas no palco.
-5. Sala: abrir sala no PC, salas abertas, escolha de rede e Encerrar para todos.
-6. Conta e perfil: foto, atividade, 2FA, e-mail e Google na aba Conta; nas mensagens, a conexão direta, arquivos e a ordem dos chips.
-7. Configurações, temas, modo gamer, chat por cima do jogo, clipes, comando de voz e diagnóstico.
-8. Janela e sistema: bandeja, notificações, atualização, primeira entrada, Linux e o `.exe` assinado.
+4. Sala: abrir sala no PC, salas abertas, escolha de rede e Encerrar para todos.
+5. Conta e perfil: foto, atividade, 2FA, e-mail e Google na aba Conta; nas mensagens, a conexão direta, arquivos e a ordem dos chips.
+6. Configurações, temas, modo gamer, chat por cima do jogo, clipes, comando de voz e diagnóstico.
+7. Janela e sistema: bandeja, notificações, atualização, primeira entrada, Linux e o `.exe` assinado.
 
 ## Fase A: base (`nativo-paridade.md`)
 - **Ícone** da janela e do .exe (`build.rs`, winresource), o mesmo de `assets/icone`.

@@ -29,11 +29,19 @@ use crate::superficie::Superficie;
 use crate::tema::{CORPO, cor_da_pessoa};
 
 /// Segundos de diferença para o ponto da sala antes de corrigir, como em renderer/musica.js
-const DESVIO_DA_MUSICA: f64 = 1.5;
 /// O protótipo só tem a Voz geral
 const CANAL: &str = "";
 /// Vídeo que não toca: quem está ouvindo pula para a próxima da fila depois desse tempo
 const ESPERA_DO_ERRO: Duration = Duration::from_secs(3);
+/// A música no palco, entre as transmissões: o lugar dela em `lugares` e o destaque, quando ela é a grande
+pub const MUSICA_NO_PALCO: &str = "musica";
+/// Na música grande entre as transmissões, os controles ficam embaixo do player, dentro do lugar dela: em cima, ficariam
+/// sob Convidar e Mais
+pub const CONTROLES_DA_MUSICA: f32 = 46.0;
+/// O espaço da pílula "Abrir as telas" acima do player, quando as telas estão minimizadas e a música está no palco
+pub const PILULA_DAS_TELAS: f32 = 56.0;
+/// Quanto tempo o "Tirou … · Desfazer" fica na fila
+const DESFAZER_MS: u64 = 5000;
 /// Sem resposta do player nesse tempo, a página é carregada de novo (o WebView2 pode perder o primeiro pedido)
 const SEM_RESPOSTA_DO_PLAYER: Duration = Duration::from_secs(8);
 const TENTATIVAS_DO_PLAYER: u32 = 3;
@@ -579,6 +587,13 @@ pub enum Mensagem {
     FilaTocar(u32),
     FilaMover(u32, i32),
     FilaTirar(u32),
+    /// Pôr de volta, no mesmo lugar, o que acabei de tirar da fila
+    DesfazerTirar,
+    FimDoDesfazer(u64),
+    /// Arrastar um item da fila pelo puxador: pegou, está sobre o item (e na metade de baixo dele; None: saiu dele), soltou
+    PegarNaFila(u32),
+    SobreNaFila(Option<(usize, bool)>),
+    SoltouNaFila,
     ArrastarMusica(f32),
     SoltarMusica,
     VolumeDaMusica(f32),
@@ -967,6 +982,14 @@ pub struct App {
     /// Onde a música está, em segundos, e quanto dura
     pub musica_pos: f32,
     pub musica_dur: f32,
+    /// O que acabei de tirar da fila, com Desfazer por 5 s, como `filaDesfazer`
+    pub fila_desfazer: Option<Desfazer>,
+    desfazer_n: u64,
+    /// O item da fila sendo arrastado, e onde ele cairia (o item embaixo do mouse e se é a metade de baixo dele)
+    pub arrasto_fila: Option<u32>,
+    pub sobre_na_fila: Option<(usize, bool)>,
+    /// O que toca é uma live: no lugar do progresso, só o selo "Ao vivo"
+    pub musica_ao_vivo: bool,
     /// A posição enquanto a pessoa arrasta a barra
     pub arrastando: Option<f32>,
     pub musica_estado: String,
@@ -1281,6 +1304,25 @@ fn abrir_no_navegador(endereco: &str) {
     unsafe { ShellExecuteW(std::ptr::null_mut(), acao.as_ptr(), alvo.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
 }
 
+/// O que tirei da fila, para o Desfazer pôr de volta no mesmo lugar
+#[derive(Clone, Debug, PartialEq)]
+pub struct Desfazer {
+    pub canal: String,
+    pub video: String,
+    pub titulo: String,
+    pub pos: usize,
+}
+
+/// Para onde vai o item `de` solto sobre o item `sobre` (na metade de cima ou de baixo dele), como o `ondrop` de
+/// renderer/musica-fila.js. None: fica onde está
+pub fn para_onde_na_fila(de: usize, sobre: usize, baixo: bool) -> Option<usize> {
+    let mut para = sobre + usize::from(baixo);
+    if de < para {
+        para -= 1;
+    }
+    (para != de).then_some(para)
+}
+
 fn esperar(ms: u64, depois: Mensagem) -> Task<Mensagem> {
     Task::future(async move {
         let (envia, recebe) = iced::futures::channel::oneshot::channel();
@@ -1542,6 +1584,11 @@ impl App {
             fila_aberta: false,
             musica_pos: 0.0,
             musica_dur: 0.0,
+            fila_desfazer: None,
+            desfazer_n: 0,
+            arrasto_fila: None,
+            sobre_na_fila: None,
+            musica_ao_vivo: false,
             arrastando: None,
             musica_estado: String::new(),
             musica_tempo: String::new(),
@@ -1804,26 +1851,33 @@ impl App {
         if self.telas_minimizadas {
             return Vec::new();
         }
-        let Some(destaque) = self.videos.iter().find(|v| Some(&v.id) == self.destaque.as_ref()).or(self.videos.first()) else { return Vec::new() };
+        let Some(primeiro) = self.videos.first() else { return Vec::new() };
         if self.tela_cheia {
+            let destaque = self.videos.iter().find(|v| Some(&v.id) == self.destaque.as_ref()).unwrap_or(primeiro);
             return vec![Lugar { id: destaque.id.clone(), x: 0.0, y: 0.0, largura: self.tamanho.width, altura: self.tamanho.height, grande: true }];
         }
+        // A música ouvida é mais uma tela, depois das transmissões, como no app atual
+        let mut telas: Vec<&str> = self.videos.iter().map(|v| v.id.as_str()).collect();
+        if self.ouvindo && !self.musica_minimizada {
+            telas.push(MUSICA_NO_PALCO);
+        }
+        let destaque = telas.iter().copied().find(|id| Some(*id) == self.destaque.as_deref()).unwrap_or(primeiro.id.as_str());
         let (x, y) = (16.0, 82.0);
         // Embaixo ficam a barra da chamada e a das conversas: nada do app aparece em cima do vídeo
         let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - 82.0 - ESPACO_DA_BARRA);
-        let outros: Vec<&Video> = self.videos.iter().filter(|v| v.id != destaque.id).collect();
+        let outros: Vec<&str> = telas.iter().copied().filter(|id| *id != destaque).collect();
         if outros.is_empty() {
-            return vec![Lugar { id: destaque.id.clone(), x, y, largura, altura, grande: true }];
+            return vec![Lugar { id: destaque.to_owned(), x, y, largura, altura, grande: true }];
         }
         // Nada aparece em cima do vídeo: a pílula de quem está em pausa fica num espaço só dela, embaixo
         if self.so_esta {
-            return vec![Lugar { id: destaque.id.clone(), x, y, largura, altura: altura - FAIXA_DE_PAUSA, grande: true }];
+            return vec![Lugar { id: destaque.to_owned(), x, y, largura, altura: altura - FAIXA_DE_PAUSA, grande: true }];
         }
         let grande = largura - COLUNA_DE_VIDEOS - 12.0;
-        let mut lugares = vec![Lugar { id: destaque.id.clone(), x, y, largura: grande, altura, grande: true }];
+        let mut lugares = vec![Lugar { id: destaque.to_owned(), x, y, largura: grande, altura, grande: true }];
         let cabem = (altura / (ALTURA_PEQUENA + FAIXA_PEQUENA)).floor() as usize;
-        for (i, v) in outros.iter().take(cabem).enumerate() {
-            lugares.push(Lugar { id: v.id.clone(), x: x + grande + 12.0, y: y + i as f32 * (ALTURA_PEQUENA + FAIXA_PEQUENA), largura: COLUNA_DE_VIDEOS, altura: ALTURA_PEQUENA, grande: false });
+        for (i, id) in outros.iter().take(cabem).enumerate() {
+            lugares.push(Lugar { id: (*id).to_owned(), x: x + grande + 12.0, y: y + i as f32 * (ALTURA_PEQUENA + FAIXA_PEQUENA), largura: COLUNA_DE_VIDEOS, altura: ALTURA_PEQUENA, grande: false });
         }
         lugares
     }
@@ -1947,6 +2001,41 @@ impl App {
             }
         }
         melhor
+    }
+
+    /// Onde o player fica: com transmissões no palco, no lugar da música entre elas (None se ela não coube, como com "Só esta"
+    /// noutra tela); só com a música, no palco dela
+    pub fn lugar_da_musica(&self) -> Option<(f32, f32, f32, f32)> {
+        if !self.videos.is_empty() && !self.telas_minimizadas {
+            return self.lugares().into_iter().find(|l| l.id == MUSICA_NO_PALCO).map(|l| (l.x, l.y, l.largura, if l.grande { l.altura - CONTROLES_DA_MUSICA } else { l.altura }));
+        }
+        let (l, a) = self.area_do_player();
+        // Com as telas minimizadas, a pílula delas fica em cima e o player desce
+        let pilula = if self.telas_minimizadas && !self.videos.is_empty() { PILULA_DAS_TELAS } else { 0.0 };
+        Some((16.0, 82.0 + pilula, l, a - pilula))
+    }
+
+    /// Põe o player no lugar da música, ou fora da tela (minimizada, com um painel por cima ou sem lugar entre as transmissões).
+    /// Fora da tela em vez de escondido, porque escondido o YouTube não começa a próxima da fila
+    fn posicionar_player(&mut self) {
+        // Na janela flutuante, o lugar dele é lá (acertar_a_musica_flutuante)
+        if !self.ouvindo || self.em_flutuante(MUSICA_NA_FLUTUANTE) {
+            return;
+        }
+        let lugar = self.lugar_da_musica().filter(|_| !self.cobre_palco() && !self.musica_minimizada);
+        let ouvinte = &mut self.ouvinte;
+        let Some(player) = &ouvinte.player else { return };
+        match lugar {
+            None if ouvinte.lugar != Some(FORA_DA_TELA) => {
+                ouvinte.lugar = Some(FORA_DA_TELA);
+                player.estacionar();
+            }
+            Some((x, y, l, a)) if ouvinte.lugar != Some((x as i64, y as i64, l as i64, a as i64)) => {
+                ouvinte.lugar = Some((x as i64, y as i64, l as i64, a as i64));
+                player.mostrar(f64::from(x), f64::from(y), f64::from(l), f64::from(a));
+            }
+            _ => {}
+        }
     }
 
     pub fn area_do_player(&self) -> (f32, f32) {
@@ -2819,6 +2908,7 @@ impl App {
     /// Acerta a janela do vídeo. Ela só aparece com o primeiro quadro: até lá, a tela mostra "Conectando…"
     fn atualizar_janelas(&mut self) {
         self.acertar_a_musica_flutuante();
+        self.posicionar_player();
         let e = self.escala;
         let lugares = self.lugares();
         let cobre = self.cobre_palco();
@@ -2926,6 +3016,9 @@ impl App {
                 self.ouvindo = false;
             }
             self.musica_minimizada = false;
+            if self.destaque.as_deref() == Some(MUSICA_NO_PALCO) {
+                self.destaque = self.videos.first().map(|v| v.id.clone());
+            }
             // Parou de ouvir (ou a música acabou): a janela flutuante dela fecha junto
             if self.em_flutuante(MUSICA_NA_FLUTUANTE) {
                 self.fechar_flutuante(MUSICA_NA_FLUTUANTE);
@@ -2952,12 +3045,9 @@ impl App {
                 return;
             }
         }
-        let (largura, altura) = self.area_do_player();
-        let cobre = self.cobre_palco() || self.musica_minimizada;
         let posicao = musica.posicao(sala.agora());
         let ouvinte = &mut self.ouvinte;
         let Some(player) = &ouvinte.player else { return };
-
         if ouvinte.video != musica.video {
             if ouvinte.video.is_empty() {
                 self.partes.enviar(Comando::Musica(protocolo::musica_ouvindo(&musica.canal, true)));
@@ -2972,20 +3062,9 @@ impl App {
             player.abrir(&musica.video, posicao, self.sem_som);
             ouvinte.aberto_em = Some(Instant::now());
         }
-
-        let lugar = (16, 82, largura as i64, altura as i64);
-        if self.flutuantes.iter().any(|(de, _)| de == MUSICA_NA_FLUTUANTE) {
-            // Na janela flutuante: o lugar dele é lá (acertar_a_musica_flutuante)
-        } else if cobre {
-            if ouvinte.lugar != Some(FORA_DA_TELA) {
-                ouvinte.lugar = Some(FORA_DA_TELA);
-                player.estacionar();
-            }
-        } else if ouvinte.lugar != Some(lugar) {
-            ouvinte.lugar = Some(lugar);
-            player.mostrar(16.0, 82.0, f64::from(largura), f64::from(altura));
-        }
-
+        self.posicionar_player();
+        let ouvinte = &mut self.ouvinte;
+        let Some(player) = &ouvinte.player else { return };
         let agora = ouvinte.situacao.clone();
         if agora.erro != 0 {
             self.musica_estado = format!("O YouTube não deixou tocar este vídeo aqui (erro {}).", agora.erro);
@@ -3012,7 +3091,8 @@ impl App {
             return;
         }
         self.musica_estado.clear();
-        self.musica_tempo = format!("{} / {}", relogio(agora.tempo), relogio(agora.duracao));
+        self.musica_ao_vivo = agora.ao_vivo;
+        self.musica_tempo = if agora.ao_vivo { String::new() } else { format!("{} / {}", relogio(agora.tempo), relogio(agora.duracao)) };
         self.musica_pos = agora.tempo as f32;
         self.musica_dur = agora.duracao as f32;
         let volume = if self.surdo { 0 } else { self.prefs.volume_da_musica };
@@ -3025,21 +3105,17 @@ impl App {
             ouvinte.contou_titulo = true;
             self.partes.enviar(Comando::Musica(protocolo::musica_controle(&musica.canal, "titulo", json!({ "title": agora.titulo }))));
         }
-        if !ouvinte.contou_duracao && agora.duracao >= 1.0 {
+        // A live não tem duração: o que o player diz é só o que já foi transmitido
+        if !ouvinte.contou_duracao && agora.duracao >= 1.0 && !agora.ao_vivo {
             ouvinte.contou_duracao = true;
             self.partes.enviar(Comando::Musica(protocolo::musica_controle(&musica.canal, "duracao", json!({ "dur": agora.duracao, "videoId": musica.video }))));
         }
-        if agora.duracao >= 1.0 && posicao >= agora.duracao {
-            return; // acabou: a sala passa para a próxima
-        }
-        if (agora.tempo - posicao).abs() > DESVIO_DA_MUSICA {
-            player.ir_para(posicao);
-        }
-        let tocando = agora.estado == 1 || agora.estado == 3;
-        if musica.tocando && !tocando {
-            player.tocar();
-        } else if !musica.tocando && tocando {
-            player.pausar();
+        for acerto in crate::player::acertos(&agora, musica.tocando, posicao) {
+            match acerto {
+                crate::player::Acerto::IrPara(segundos) => player.ir_para(segundos),
+                crate::player::Acerto::Tocar => player.tocar(),
+                crate::player::Acerto::Pausar => player.pausar(),
+            }
         }
     }
 
@@ -3713,11 +3789,6 @@ impl App {
                     let nome = self.pessoas.iter().find(|p| p.id == id).map(|p| p.nome.clone()).unwrap_or_default();
                     let canal = self.nome_do_canal(&self.canal_de_quem(&id));
                     return self.avisar(&format!("{nome} deixou a transmissão só para quem está em {canal}."));
-                }
-                // A música segue tocando, minimizada: o palco fica com a transmissão
-                if self.ouvindo {
-                    self.musica_minimizada = true;
-                    self.acompanhar_a_musica();
                 }
                 let Some(nova) = Superficie::criar(self.hwnd) else { return self.avisar("Não foi possível abrir o vídeo.") };
                 self.partes.superficies.lock().unwrap().insert(id.clone(), nova);
@@ -5143,7 +5214,15 @@ impl App {
                 self.fila_aberta = false;
                 self.controlar("stop", json!({ "tudo": true }));
             }
-            Mensagem::AlternarFila => self.fila_aberta = !self.fila_aberta,
+            Mensagem::AlternarFila => {
+                self.fila_aberta = !self.fila_aberta;
+                // Fechar a fila esquece o Desfazer e o arraste, como `fecharFila`
+                if !self.fila_aberta {
+                    self.fila_desfazer = None;
+                    self.arrasto_fila = None;
+                    self.sobre_na_fila = None;
+                }
+            }
             Mensagem::FilaTocar(item) => {
                 if let Some(m) = &self.musica {
                     self.controlar("pular", json!({ "videoId": m.video, "item": item }));
@@ -5155,7 +5234,40 @@ impl App {
                     self.controlar("fila-mover", json!({ "item": item, "para": i as i32 + passo }));
                 }
             }
-            Mensagem::FilaTirar(item) => self.controlar("fila-tirar", json!({ "item": item })),
+            Mensagem::FilaTirar(item) => {
+                let Some(m) = &self.musica else { return Task::none() };
+                let Some((pos, f)) = m.fila.iter().enumerate().find(|(_, f)| f.id == item) else { return Task::none() };
+                self.desfazer_n += 1;
+                self.fila_desfazer = Some(Desfazer { canal: m.canal.clone(), video: f.video.clone(), titulo: f.titulo.clone(), pos });
+                self.controlar("fila-tirar", json!({ "item": item }));
+                return esperar(DESFAZER_MS, Mensagem::FimDoDesfazer(self.desfazer_n));
+            }
+            Mensagem::DesfazerTirar => {
+                if let Some(d) = self.fila_desfazer.take() {
+                    self.partes.enviar(Comando::Musica(protocolo::musica_controle(&d.canal, "fila-por", json!({ "videoId": d.video, "title": d.titulo, "pos": d.pos }))));
+                }
+            }
+            Mensagem::FimDoDesfazer(n) => {
+                if n == self.desfazer_n {
+                    self.fila_desfazer = None;
+                }
+            }
+            Mensagem::PegarNaFila(item) => {
+                self.arrasto_fila = Some(item);
+                self.sobre_na_fila = None;
+            }
+            Mensagem::SobreNaFila(onde) => {
+                if self.arrasto_fila.is_some() {
+                    self.sobre_na_fila = onde;
+                }
+            }
+            Mensagem::SoltouNaFila => {
+                let (Some(item), Some((sobre, baixo))) = (self.arrasto_fila.take(), self.sobre_na_fila.take()) else { return Task::none() };
+                let de = self.musica.iter().flat_map(|m| &m.fila).position(|f| f.id == item);
+                if let Some(para) = de.and_then(|de| para_onde_na_fila(de, sobre, baixo)) {
+                    self.controlar("fila-mover", json!({ "item": item, "para": para }));
+                }
+            }
             Mensagem::ArrastarMusica(segundos) => self.arrastando = Some(segundos),
             Mensagem::SoltarMusica => {
                 if let Some(pos) = self.arrastando.take() {
@@ -5174,7 +5286,8 @@ impl App {
                 }
                 self.ouvinte.canal = canal;
                 self.musica_minimizada = false;
-                self.parar_de_assistir();
+                // Com transmissões no palco, a música entra como mais uma tela, a grande
+                self.destaque = Some(MUSICA_NO_PALCO.into());
                 self.musica_estado = "Carregando o YouTube…".into();
                 self.musica_tempo.clear();
                 self.ouvindo = true;
@@ -5183,11 +5296,12 @@ impl App {
             }
             Mensagem::MinimizarMusica => {
                 self.musica_minimizada = !self.musica_minimizada;
-                // Trazer a música de volta tira a transmissão do palco, como Ouvir faz
+                // Trazer a música de volta: ela volta como a tela grande, ao lado das transmissões
                 if !self.musica_minimizada {
-                    self.parar_de_assistir();
+                    self.destaque = Some(MUSICA_NO_PALCO.into());
                 }
                 self.acompanhar_a_musica();
+                self.atualizar_janelas();
             }
             Mensagem::PararDeOuvir => {
                 self.ouvindo = false;
@@ -5763,6 +5877,9 @@ impl App {
         if self.arrasto_voz.is_some() {
             lista.push(iced::event::listen_with(soltar_pessoa));
         }
+        if self.arrasto_fila.is_some() {
+            lista.push(iced::event::listen_with(soltar_na_fila));
+        }
         // 30 quadros por segundo bastam para os enfeites, e só enquanto há algo mexendo
         // A abertura anima por 2,6 s (e com "reduzir movimento" ainda precisa do relógio para sair)
         if self.abertura.is_some() && self.abertura().is_some() {
@@ -5800,6 +5917,11 @@ fn arrasto_da_voce(evento: iced::Event, _: iced::event::Status, _: window::Id) -
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => Some(Mensagem::SoltarVoce),
         _ => None,
     }
+}
+
+/// Soltou o botão em qualquer lugar: termina o arraste de um item da fila
+fn soltar_na_fila(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
+    matches!(evento, iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))).then_some(Mensagem::SoltouNaFila)
 }
 
 /// Soltou o botão em qualquer lugar: termina o arraste de alguém da voz

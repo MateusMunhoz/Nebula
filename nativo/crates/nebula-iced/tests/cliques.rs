@@ -6,7 +6,7 @@ use iced_test::Simulator;
 use iced_test::simulator::click;
 use nebula_conta::mensagens::{MensagemDireta, texto_de_chamada, texto_de_convite};
 use nebula_conta::{Amigo, EstadoDaConta, EventoConta, Usuario};
-use nebula_core::{Evento, Musica};
+use nebula_core::{Evento, ItemDaFila, Musica};
 use nebula_iced::app::{Aba, App, EstadoArquivo, Etapa, Fonte, Mensagem, ModoDoYoutube, Opcoes, Tela, Video, link_seguro};
 use nebula_iced::exemplo::sala_cheia;
 use nebula_iced::testes::{EventoTeste, Situacao, Teste, relatorio};
@@ -1528,4 +1528,87 @@ fn o_arquivo_vai_sem_os_metadados_e_avisa_o_que_nao_deu() {
     aplicar(&mut app, vec![Mensagem::AnexosPreparados(String::new(), vec![Ok(foto.clone())])]);
     assert_eq!(app.estados.len(), antes);
     let _ = std::fs::remove_dir_all(&pasta);
+}
+
+#[test]
+fn tirar_da_fila_tem_desfazer_e_a_fila_se_arrasta_pelo_puxador() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    let item = |id: u32, titulo: &str| ItemDaFila { id, video: format!("vid{id:08}"), titulo: titulo.into(), por: "2".into() };
+    sala.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Tocando".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "2".into(), fila: vec![item(7, "Primeira"), item(8, "Segunda"), item(9, "Terceira")] }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::AlternarFila]);
+    assert!(ve(&app, "Segunda"));
+    // Tirar a segunda: a sala tira, e a linha "Tirou Segunda · Desfazer" fica no lugar dela
+    aplicar(&mut app, vec![Mensagem::FilaTirar(8)]);
+    sala.musicas[0].fila.remove(1);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(ve(&app, "Tirou Segunda") && ve(&app, "Desfazer"));
+    assert_eq!(app.fila_desfazer.as_ref().map(|d| (d.video.as_str(), d.pos)), Some(("vid00000008", 1)));
+    let m = clicar(&app, "Desfazer");
+    assert!(matches!(m[..], [Mensagem::DesfazerTirar]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.fila_desfazer.is_none() && !ve(&app, "Tirou Segunda"));
+    // Depois de 5 s a linha some sozinha; um aviso velho não apaga um Desfazer novo
+    aplicar(&mut app, vec![Mensagem::FilaTirar(9)]);
+    aplicar(&mut app, vec![Mensagem::FimDoDesfazer(1)]);
+    assert!(app.fila_desfazer.is_some(), "o fim do primeiro não vale para o segundo");
+    aplicar(&mut app, vec![Mensagem::FimDoDesfazer(2)]);
+    assert!(app.fila_desfazer.is_none());
+    // Arrastar: pegar a primeira e soltar na metade de baixo da última
+    aplicar(&mut app, vec![Mensagem::PegarNaFila(7), Mensagem::SobreNaFila(Some((1, true)))]);
+    assert_eq!(app.sobre_na_fila, Some((1, true)));
+    // Saiu da lista e soltou: nada muda
+    aplicar(&mut app, vec![Mensagem::SobreNaFila(None)]);
+    assert_eq!(app.sobre_na_fila, None);
+    aplicar(&mut app, vec![Mensagem::SobreNaFila(Some((1, true)))]);
+    aplicar(&mut app, vec![Mensagem::SoltouNaFila]);
+    assert!(app.arrasto_fila.is_none() && app.sobre_na_fila.is_none());
+    // Sem arrastar, passar o mouse não marca nada; fechar a fila esquece o Desfazer
+    aplicar(&mut app, vec![Mensagem::SobreNaFila(Some((0, false))), Mensagem::FilaTirar(7), Mensagem::AlternarFila]);
+    assert!(app.sobre_na_fila.is_none() && app.fila_desfazer.is_none());
+    // Para onde cada soltura leva, como o ondrop do app atual
+    use nebula_iced::app::para_onde_na_fila;
+    assert_eq!(para_onde_na_fila(0, 2, true), Some(2), "a primeira solta embaixo da última vira a última");
+    assert_eq!(para_onde_na_fila(0, 2, false), Some(1), "em cima da última fica antes dela");
+    assert_eq!(para_onde_na_fila(2, 0, false), Some(0));
+    assert_eq!(para_onde_na_fila(1, 1, true), None, "em cima dela mesma não muda");
+    assert_eq!(para_onde_na_fila(1, 2, false), None, "logo antes da seguinte é o mesmo lugar");
+}
+
+#[test]
+fn a_musica_fica_no_palco_ao_lado_das_transmissoes() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    sala.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Trilha da partida".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "2".into(), fila: Vec::new() }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala))]);
+    // Sem janela de verdade não há vídeo nem player: a tela e a música entram direto
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    app.ouvindo = true;
+    // A transmissão grande, a música na coluna ao lado, com o título embaixo
+    let lugares = app.lugares();
+    assert_eq!(lugares.iter().map(|l| (l.id.as_str(), l.grande)).collect::<Vec<_>>(), vec![("2", true), ("musica", false)]);
+    let pequena = lugares.iter().find(|l| l.id == "musica").map(|l| (l.x, l.y, l.largura, l.altura));
+    assert_eq!(app.lugar_da_musica(), pequena, "o player vai para o lugar dela");
+    let m = clicar(&app, "Trilha da partida");
+    assert!(matches!(&m[..], [Mensagem::Destacar(id)] if id == "musica"), "{m:?}");
+    aplicar(&mut app, m);
+    // Agora ela é a grande, com a barra dos controles em cima, e a transmissão vai para o lado
+    let lugares = app.lugares();
+    assert_eq!(lugares.iter().map(|l| (l.id.as_str(), l.grande)).collect::<Vec<_>>(), vec![("musica", true), ("2", false)]);
+    assert!(ve(&app, "Trilha da partida") && ve(&app, "Mateus"));
+    // Minimizada, sai do palco e o player fica fora da tela; com as telas minimizadas, a música fica com o palco
+    app.musica_minimizada = true;
+    assert_eq!(app.lugares().len(), 1);
+    assert_eq!(app.lugar_da_musica(), None);
+    app.musica_minimizada = false;
+    aplicar(&mut app, vec![Mensagem::MinimizarTelas]);
+    assert!(app.lugar_da_musica().is_some_and(|(x, y, _, _)| (x, y) == (16.0, 82.0 + nebula_iced::app::PILULA_DAS_TELAS)), "o palco da música, abaixo da pílula das telas");
+    assert!(ve(&app, "Abrir as telas"));
+    // Sem transmissão, a música ocupa o palco todo, como antes
+    aplicar(&mut app, vec![Mensagem::MinimizarTelas]);
+    app.videos.clear();
+    assert!(app.lugares().is_empty() && app.lugar_da_musica().is_some_and(|(_, y, _, _)| y == 82.0));
 }

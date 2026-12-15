@@ -63,6 +63,18 @@ fn main() {
         ("chat-gif-1", vec![Mensagem::Foco(true), Mensagem::Sala(Evento::Mudou(sala_com_gif())), Mensagem::ImagemPronta("gif-exemplo".into(), gif_de_exemplo())]),
         ("chat-gif-2", vec![Mensagem::Sala(Evento::Mudou(sala_com_gif()))]),
         ("chat-no-fim", vec![Mensagem::EditarChat(iced::widget::text_editor::Action::SelectAll), Mensagem::EditarChat(iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Delete)), Mensagem::Sala(Evento::Mudou(sala_do_chat(2)))]),
+        // A música como tela no palco, ao lado da transmissão (a minha, pelo Me ver): grande, depois na coluna. O player é outra
+        // janela e não sai na foto: o espaço dele aparece preto
+        // (abrir o player trava a janela um pouco: a primeira foto sai antes, e a segunda redesenha)
+        ("palco-musica-abrindo", vec![Mensagem::Aba("chat"), Mensagem::Sala(Evento::Mudou(sala_com_musica(3))), Mensagem::TelaAnunciada(true), Mensagem::MeVer, Mensagem::Ouvir(String::new())]),
+        ("palco-musica-grande", vec![Mensagem::Sala(Evento::Mudou(pausada(sala_com_musica(3))))]),
+        ("palco-musica-pequena", vec![Mensagem::Destacar("1".into())]),
+        // As telas minimizadas com a música no palco: a pílula fica acima do player
+        ("palco-musica-telas-minimizadas", vec![Mensagem::MinimizarTelas]),
+        ("palco-musica-telas-abertas", vec![Mensagem::MinimizarTelas]),
+        // A fila: tirar com Desfazer e arrastar pelo puxador
+        ("fila-desfazer", vec![Mensagem::AlternarFila, Mensagem::FilaTirar(12), Mensagem::Sala(Evento::Mudou(sala_com_musica(2)))]),
+        ("fila-arrastando", vec![Mensagem::PegarNaFila(11), Mensagem::SobreNaFila(Some((1, true)))]),
     ];
     let mut telas = telas.into_iter();
     let mut foto: Option<&str> = None;
@@ -118,6 +130,27 @@ fn sala_do_chat(novas: usize) -> nebula_core::Sala {
     for (i, texto) in textos.iter().take(novas).enumerate() {
         s.chat.push(nebula_core::LinhaChat { id: format!("nova-{i}"), de: "2".into(), nome: "Mateus".into(), texto: (*texto).into(), quando: agora + i as i64 * 200_000, arquivo: None });
     }
+    s
+}
+
+/// A mesma sala com a música pausada: muda o desenho, para a foto pegar a janela redesenhada
+fn pausada(mut s: nebula_core::Sala) -> nebula_core::Sala {
+    s.musicas[0].tocando = false;
+    s
+}
+
+/// A sala com música na Voz geral e `na_fila` itens na fila (sem o 12, a "Segunda", quando são 2)
+fn sala_com_musica(na_fila: usize) -> nebula_core::Sala {
+    let mut s = nebula_iced::exemplo::sala_cheia();
+    // Eu transmito, para o Me ver
+    s.membros[0].transmitindo = true;
+    s.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    let item = |id: u32, titulo: &str, por: &str| nebula_core::ItemDaFila { id, video: format!("jNQXAC9IV{id}"), titulo: titulo.into(), por: por.into() };
+    let mut fila = vec![item(11, "Primeira da fila, uma abertura de anime", "2"), item(12, "Segunda", "3"), item(13, "Terceira, ao vivo do festival", "1")];
+    if na_fila == 2 {
+        fila.remove(1);
+    }
+    s.musicas = vec![nebula_core::Musica { canal: String::new(), video: "jNQXAC9IVRw".into(), titulo: "Trilha de fim de partida".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "2".into(), fila }];
     s
 }
 

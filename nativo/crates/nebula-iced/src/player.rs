@@ -24,7 +24,7 @@ const HTML: &str = r#"<!doctype html><meta charset="utf-8">
 const YT = 'https://www.youtube-nocookie.com';
 const f = document.getElementById('f');
 const pedido = new URLSearchParams(location.search);
-const mu = { estado: -1, tempo: 0, duracao: 0, titulo: '', erro: 0 };
+const mu = { estado: -1, tempo: 0, duracao: 0, titulo: '', erro: 0, vivo: false };
 let pronto = false;
 window.comando = (func, args = []) => f.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), YT);
 addEventListener('message', (e) => {
@@ -37,7 +37,12 @@ addEventListener('message', (e) => {
     const i = d.info;
     if (typeof i.playerState === 'number') mu.estado = i.playerState;
     if (typeof i.currentTime === 'number') mu.tempo = i.currentTime;
-    if (typeof i.duration === 'number') mu.duracao = i.duration;
+    // Live: o YouTube diz, ou a duração cresce com o vídeo já carregado (vídeo normal tem duração fixa)
+    if (i.videoData?.isLive === true) mu.vivo = true;
+    if (typeof i.duration === 'number') {
+      if (mu.duracao > 0 && i.duration > mu.duracao + 2) mu.vivo = true;
+      mu.duracao = i.duration;
+    }
     if (i.videoData?.title) mu.titulo = i.videoData.title;
   }
 });
@@ -63,12 +68,14 @@ pub struct Situacao {
     pub titulo: String,
     /// Código de erro do YouTube. 0: sem erro
     pub erro: i64,
+    /// Live do YouTube: a "duração" é só o que já foi transmitido e cresce aos pedaços
+    pub ao_vivo: bool,
 }
 
 impl Default for Situacao {
     /// -1: o player ainda não disse nada. O 0 da API do YouTube quer dizer que o vídeo acabou
     fn default() -> Self {
-        Situacao { estado: -1, tempo: 0.0, duracao: 0.0, titulo: String::new(), erro: 0 }
+        Situacao { estado: -1, tempo: 0.0, duracao: 0.0, titulo: String::new(), erro: 0, ao_vivo: false }
     }
 }
 
@@ -80,7 +87,41 @@ fn ler_situacao(texto: &str) -> Option<Situacao> {
         duracao: v["duracao"].as_f64().filter(|t| t.is_finite()).unwrap_or(0.0),
         titulo: v["titulo"].as_str().unwrap_or("").chars().take(200).collect(),
         erro: v["erro"].as_i64().unwrap_or(0),
+        ao_vivo: v["vivo"].as_bool().unwrap_or(false),
     })
+}
+
+/// O quanto o player pode se afastar do ponto da sala antes de ser levado de volta, em segundos
+pub const DESVIO_DA_MUSICA: f64 = 1.5;
+
+/// Um comando para o player ficar onde a sala está
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Acerto {
+    IrPara(f64),
+    Tocar,
+    Pausar,
+}
+
+/// O que mandar ao player para ele ficar como a sala (tocando ou pausada, no ponto `posicao`), como `correct` de
+/// renderer/musica.js. Na live cada um fica na ponta da transmissão, e a sala só diz tocar ou pausar: combinar o ponto pelo
+/// relógio passaria do que já foi transmitido, e o player pararia esperando
+pub fn acertos(agora: &Situacao, tocando_na_sala: bool, posicao: f64) -> Vec<Acerto> {
+    let mut lista = Vec::new();
+    if !agora.ao_vivo {
+        if agora.duracao >= 1.0 && posicao >= agora.duracao {
+            return lista; // acabou: a sala passa para a próxima
+        }
+        if (agora.tempo - posicao).abs() > DESVIO_DA_MUSICA {
+            lista.push(Acerto::IrPara(posicao));
+        }
+    }
+    let tocando = agora.estado == 1 || agora.estado == 3;
+    if tocando_na_sala && !tocando {
+        lista.push(Acerto::Tocar);
+    } else if !tocando_na_sala && tocando {
+        lista.push(Acerto::Pausar);
+    }
+    lista
 }
 
 /// Id de vídeo do YouTube: 11 letras, números, _ ou -. Vem de outros PCs e entra num endereço
@@ -256,6 +297,22 @@ mod testes {
         assert_eq!((s.estado, s.tempo), (1, 3.5));
         assert!(ler_situacao("lixo").is_none());
         assert!(ler_situacao(r#"{"tempo":1}"#).is_none());
+    }
+
+    #[test]
+    fn na_live_so_toca_e_pausa() {
+        let s = ler_situacao(r#"{"estado":2,"tempo":5000,"duracao":5010,"titulo":"t","erro":0,"vivo":true}"#).unwrap();
+        assert!(s.ao_vivo);
+        // A sala acha que está no começo (ou além do que foi transmitido): na live o ponto não importa
+        assert_eq!(acertos(&s, true, 3.0), vec![Acerto::Tocar]);
+        assert_eq!(acertos(&s, true, 9000.0), vec![Acerto::Tocar]);
+        assert_eq!(acertos(&Situacao { estado: 1, ..s.clone() }, false, 3.0), vec![Acerto::Pausar]);
+        // Vídeo comum: vai para o ponto da sala, e no fim não faz nada
+        let comum = Situacao { ao_vivo: false, ..s };
+        assert_eq!(acertos(&comum, true, 3.0), vec![Acerto::IrPara(3.0), Acerto::Tocar]);
+        assert_eq!(acertos(&comum, true, 5001.0), vec![Acerto::Tocar], "perto do ponto, não mexe");
+        assert_eq!(acertos(&comum, true, 5010.0), vec![]);
+        assert!(!ler_situacao(r#"{"estado":1,"tempo":3.5}"#).unwrap().ao_vivo);
     }
 
     #[test]
