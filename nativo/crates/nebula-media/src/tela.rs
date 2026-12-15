@@ -142,9 +142,24 @@ pub(crate) struct Espelho {
     ajustes: Arc<Ajustes>,
 }
 
-fn mandar_quadro(quadro: &DesktopFrame, qualidade: Qualidade, origem: &NativeVideoSource, espelho: &Espelho, ultimo: &mut Instant) {
+/// A foto da miniatura da sala é refeita a cada 15 s, como `MINI_IDADE`
+const MINIATURA_A_CADA: Duration = Duration::from_secs(15);
+
+fn mandar_quadro(quadro: &DesktopFrame, qualidade: Qualidade, origem: &NativeVideoSource, espelho: &Espelho, ultimo: &mut Instant, ultima_mini: &mut Option<Instant>) {
     let Some(mut imagem) = em_i420(quadro) else { return };
     let (largura, altura) = (imagem.width(), imagem.height());
+    // A foto pequena para a miniatura que a sala pede: em R, G, B, A, até 320x180
+    if ultima_mini.is_none_or(|t| t.elapsed() >= MINIATURA_A_CADA) {
+        *ultima_mini = Some(Instant::now());
+        let (l, a) = tamanho_para(largura, altura, (320, 180));
+        if l > 0 && a > 0 {
+            let reduzido = imagem.scale(l as i32, a as i32);
+            let buffer: &dyn VideoBuffer = &reduzido;
+            let mut rgba = vec![0u8; l as usize * a as usize * 4];
+            buffer.to_argb(VideoFormatType::ABGR, &mut rgba, l * 4, l as i32, a as i32);
+            *espelho.ajustes.miniatura.lock().unwrap() = Some((Quadro { largura: l, altura: a, rgba }, Instant::now()));
+        }
+    }
     // A cópia para mim, do tamanho da área no palco, em BGRA como o Windows pinta
     let id = espelho.ajustes.espelho.lock().unwrap().clone();
     if let Some(id) = id.filter(|_| ultimo.elapsed() >= ESPELHO_A_CADA) {
@@ -185,8 +200,9 @@ fn capturar(fonte: FonteTela, qualidade: Qualidade, cursor: bool, origem: Native
     let caiu = Arc::new(AtomicBool::new(false));
     let c = caiu.clone();
     let mut ultimo = Instant::now() - ESPELHO_A_CADA;
+    let mut ultima_mini = None;
     capturador.start_capture(Some(alvo), move |resultado| match resultado {
-        Ok(quadro) => mandar_quadro(&quadro, qualidade, &origem, &espelho, &mut ultimo),
+        Ok(quadro) => mandar_quadro(&quadro, qualidade, &origem, &espelho, &mut ultimo, &mut ultima_mini),
         Err(CaptureError::Permanent) => c.store(true, Ordering::Relaxed),
         Err(CaptureError::Temporary) => {}
     });

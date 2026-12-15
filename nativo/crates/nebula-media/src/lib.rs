@@ -138,6 +138,8 @@ pub(crate) struct Ajustes {
     pub(crate) bgra: AtomicBool,
     /// Me ver: a minha transmissão também vem para mim, com este id (o meu na sala). None: não vem
     pub(crate) espelho: Mutex<Option<String>>,
+    /// Uma foto pequena (até 320x180, R, G, B, A) da minha captura, refeita a cada 15 s, para a miniatura da sala
+    pub(crate) miniatura: Mutex<Option<(Quadro, std::time::Instant)>>,
 }
 
 /// O maior tamanho que cabe em `area` com a proporção do quadro, sem aumentar, em números pares (o I420 pede)
@@ -171,6 +173,11 @@ impl Midia {
     /// O tamanho em pixels da área do vídeo de uma pessoa. Mandar quadros maiores que isso para a janela só gasta CPU
     /// Me ver, como a própria transmissão no palco do app atual: os quadros que eu capturo chegam também como `Quadro` com
     /// esse id, sem passar pela rede. None desliga
+    /// A foto mais recente da minha captura (até 320x180, R, G, B, A) e de quando é, para a miniatura que a sala pede
+    pub fn foto_da_minha_tela(&self) -> Option<(Quadro, std::time::Instant)> {
+        self.ajustes.miniatura.lock().unwrap().clone()
+    }
+
     pub fn me_ver(&self, id: Option<&str>) {
         *self.ajustes.espelho.lock().unwrap() = id.map(str::to_owned);
     }

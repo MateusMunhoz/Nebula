@@ -5,6 +5,7 @@ pub mod atalhos;
 pub mod bandeja;
 pub mod fonte_do_nome;
 pub mod fotos;
+pub mod miniaturas;
 pub mod onde;
 pub mod player;
 pub mod preferencias;

@@ -378,6 +378,10 @@ pub enum Mensagem {
     TirarFoto,
     /// Um pedido ou uma foto de outra pessoa, pela sala
     SinalDeFoto(String, serde_json::Value),
+    /// A miniatura da tela: um pedido para mim (want) ou a imagem que pedi
+    SinalDeMiniatura(String, serde_json::Value),
+    /// A cada 8 s, com os cartões das telas à vista: pede a miniatura a quem transmite
+    PedirMiniaturas,
     /// Desiste de entrar na sala que está abrindo
     CancelarEntrada,
     /// Criar conta, do Início: abre o painel da conta já no cadastro
@@ -852,6 +856,7 @@ pub struct App {
     pub seg_email: String,
     pub seg_nova_senha: String,
     pub fotos: crate::fotos::Fotos,
+    pub miniaturas: crate::miniaturas::Miniaturas,
     pub menu_da_conta: bool,
     pub editando_nome: bool,
     pub volume_aberto: bool,
@@ -1297,6 +1302,7 @@ impl App {
             seg_email: String::new(),
             seg_nova_senha: String::new(),
             fotos,
+            miniaturas: Default::default(),
             menu_da_conta: false,
             editando_nome: false,
             volume_aberto: false,
@@ -1665,6 +1671,7 @@ impl App {
             Evento::Sinal { de, dados } if dados["side"] == "file" => a.receber(&de, &dados),
             // As fotos de perfil são da janela; o resto é da voz e das telas
             Evento::Sinal { de, dados } if dados["side"] == "foto" => drop(s.send(Mensagem::SinalDeFoto(de, dados))),
+            Evento::Sinal { de, dados } if dados["side"] == "mini" => drop(s.send(Mensagem::SinalDeMiniatura(de, dados))),
             Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
             outro => {
                 let _ = s.send(Mensagem::Sala(outro));
@@ -3295,6 +3302,7 @@ impl App {
                 self.transmitindo = sim;
                 if !sim {
                     self.quem_assiste_mandado = None;
+                    self.miniaturas.zerar_minha();
                     // Parou de transmitir: o Me ver fecha junto
                     let eu = self.eu_na_sala();
                     if self.videos.iter().any(|v| v.id == eu) {
@@ -3435,6 +3443,25 @@ impl App {
                 self.fotos.usar_minha(None);
                 self.partes.enviar(Comando::Foto(String::new()));
             }
+            Mensagem::SinalDeMiniatura(de, dados) => {
+                let agora = Instant::now();
+                if dados.get("want").is_some() {
+                    // Só para quem pode assistir a minha tela, como `mayWatchMe`
+                    if !self.transmitindo || !self.pode_ver_a_minha(&de) {
+                        return Task::none();
+                    }
+                    let quer = dados["want"].as_str();
+                    if let Some(resposta) = self.miniaturas.responder(&de, quer, self.midia.foto_da_minha_tela(), agora) {
+                        self.partes.enviar(Comando::Sinal { para: de, dados: resposta });
+                    }
+                } else if let (Some(hash), Some(imagem)) = (dados["hash"].as_str(), dados["data"].as_str()) {
+                    let transmite = self.pessoas.iter().any(|p| p.id == de && p.transmitindo);
+                    if transmite {
+                        self.miniaturas.receber(&de, hash, imagem, agora);
+                    }
+                }
+            }
+            Mensagem::PedirMiniaturas => self.pedir_miniaturas(),
             Mensagem::SinalDeFoto(de, dados) => {
                 if let Some(want) = dados["want"].as_str() {
                     if let Some(resposta) = self.fotos.resposta(want) {
@@ -4163,6 +4190,10 @@ impl App {
         if self.transmitindo {
             self.atualizar_quem_assiste();
         }
+        // Alguém começou a transmitir com os cartões à vista: a miniatura vem logo, sem esperar 8 s
+        if self.cartoes_de_tela_a_vista() {
+            self.pedir_miniaturas();
+        }
         use crate::tema::EventoDoCeu as E;
         let canais: Vec<(String, Vec<String>)> = self
             .canais()
@@ -4286,11 +4317,30 @@ impl App {
         }
     }
 
+    /// Pede a miniatura a quem transmite e eu posso ver (no máximo a cada 8 s por pessoa)
+    fn pedir_miniaturas(&mut self) {
+        let ids: Vec<String> = self.pessoas.iter().filter(|p| p.transmitindo && !p.eu && self.posso_assistir(&p.id)).map(|p| p.id.clone()).collect();
+        for (id, tenho) in self.miniaturas.pedidos(&ids, Instant::now()) {
+            let quer = tenho.map_or(serde_json::Value::Bool(true), serde_json::Value::String);
+            self.partes.enviar(Comando::Sinal { para: id, dados: json!({ "side": "mini", "want": quer }) });
+        }
+    }
+
+    /// Quem pode ver a minha tela, como `mayWatchMe`: aberta, na Líder, ou no meu canal
+    pub fn pode_ver_a_minha(&self, id: &str) -> bool {
+        self.transmissao_aberta || self.na_lider() || self.canal_de_quem(id) == self.canal_de_quem(&self.eu_na_sala())
+    }
+
     /// A transmissão de alguém, como `canWatch`: aberta, no mesmo canal, ou na Líder
     pub fn posso_assistir(&self, id: &str) -> bool {
         let Some(p) = self.pessoas.iter().find(|p| p.id == id) else { return true };
         let canal = self.canal_de_quem(id);
         p.tela_aberta || canal == self.canal_de_quem(&self.eu_na_sala()) || self.canal_lider().is_some_and(|l| l == canal)
+    }
+
+    /// Os cartões das telas ao vivo estão à vista: palco sem vídeo na frente (ou minimizado), com alguém transmitindo
+    pub fn cartoes_de_tela_a_vista(&self) -> bool {
+        self.tela == Tela::Sala && self.em_foco && (self.videos.is_empty() || self.telas_minimizadas) && self.pessoas.iter().any(|p| p.transmitindo && !p.eu)
     }
 
     pub fn ceu_girando(&self) -> bool {
@@ -4306,6 +4356,10 @@ impl App {
         // Os relógios só rodam quando servem: cada tique recalcula a tela
         if self.ouvindo {
             lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::Tique));
+        }
+        // As miniaturas de quem transmite: a cada 8 s, só com os cartões à vista e o app em foco
+        if self.cartoes_de_tela_a_vista() {
+            lista.push(iced::time::every(crate::miniaturas::INTERVALO).map(|_| Mensagem::PedirMiniaturas));
         }
         // O tempo da call aparece também para quem está fora da voz
         if self.na_voz || self.sala.as_ref().is_some_and(|s| s.membros.iter().any(|m| m.na_voz_desde.is_some())) {

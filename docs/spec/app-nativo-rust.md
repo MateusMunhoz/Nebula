@@ -222,7 +222,12 @@ continua e o vídeo pausa (`video_de` falso) até **Abrir as telas**, na pílula
 Assistir da sua linha) mostra a sua transmissão no palco como uma tela assistida: a captura manda para o app uma cópia do tamanho da
 área, até 15 quadros por segundo, sem passar pela rede (provado em `transmitir_real`); fecha sozinho ao parar de transmitir.
 
-Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a miniatura para quem está na sala e o menu do botão direito
+**Miniatura da tela**, no formato do app atual (`side: 'mini'` pela sala, JPEG 320x180 de até 40 KB): quem transmite guarda uma foto
+pequena da captura a cada 15 s e responde no máximo a cada 8 s por pessoa, só a quem pode assistir; quem está na sala pede a cada 8 s,
+só com os cartões das telas à vista e o app em foco, e confere tamanho, JPEG, hash e até 640x360 antes de mostrar no cartão
+"Transmitindo" e no fundo do cartão da grade.
+
+Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só" e o menu do botão direito
 (o vídeo é uma janela à parte, que deixa o mouse passar).
 
 ## O som da voz

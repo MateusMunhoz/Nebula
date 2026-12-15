@@ -122,6 +122,9 @@ fn o_chromium_assiste_a_tela_do_nativo() {
         std::thread::sleep(Duration::from_millis(20));
     }
     midia.me_ver(None);
+    // A foto pequena para a miniatura da sala já existe, em R, G, B, A, até 320x180
+    let (foto, _) = midia.foto_da_minha_tela().expect("a foto da miniatura");
+    assert!(foto.largura <= 320 && foto.altura <= 180 && foto.largura > 0 && foto.rgba.len() == (foto.largura * foto.altura * 4) as usize, "{}x{}", foto.largura, foto.altura);
     assert!(meus >= 10 && tamanho.0 <= 640 && tamanho.1 <= 360 && tamanho.0 > 0, "Me ver: {meus} quadros, {tamanho:?}");
     println!("me ver: {meus} quadros em {:?}, {}x{}", fim.elapsed(), tamanho.0, tamanho.1);
 

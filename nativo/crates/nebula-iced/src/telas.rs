@@ -509,7 +509,12 @@ impl App {
 
     fn cartao_de_tela(&self, p: &Pessoa) -> Element<'_, Mensagem> {
         let raio = iced::border::Radius::new(0.0).top(8.0);
-        let midia = container(icone(MONITOR, MUTED(), 30.0)).width(Length::Fill).height(145).center_x(Length::Fill).center_y(145).style(move |_| container::Style { background: Some(Background::Color(CAMPO())), border: Border { radius: raio, ..Border::default() }, ..container::Style::default() });
+        // A miniatura da tela, quando chegou; senão, o monitor
+        let dentro: Element<'_, Mensagem> = match self.miniaturas.imagem(&p.id) {
+            Some(img) => image(img).width(Length::Fill).height(145).content_fit(ContentFit::Cover).into(),
+            None => icone(MONITOR, MUTED(), 30.0).into(),
+        };
+        let midia = container(dentro).width(Length::Fill).height(145).clip(true).center_x(Length::Fill).center_y(145).style(move |_| container::Style { background: Some(Background::Color(CAMPO())), border: Border { radius: raio, ..Border::default() }, ..container::Style::default() });
         let assistir = container(container(rotulo("Assistir", 13.0, Color::WHITE).font(peso(CORPO, BOLD))).width(100).height(34).center_x(100).center_y(34).style(caixa(ACCENT(), ACCENT(), 18.0))).width(Length::Fill).height(145).center_x(Length::Fill).center_y(145).style(fundo(Color { a: 0.55, ..cor(0x05080E) }));
         let info = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 30.0, p.falando, !p.falando, false), column![rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, peso(CORPO, SEMI))), rotulo("Transmitindo", 12.0, MUTED())].spacing(2)].spacing(8).align_y(Alignment::Center);
         let corpo = column![hover(midia, assistir), container(info).padding(Padding::from([0, 9])).height(56).center_y(56)];
@@ -528,7 +533,11 @@ impl App {
         let cartoes = gente.iter().map(|p| {
             let borda = if p.falando { OK() } else { LINE() };
             let mut camadas = stack![container(avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), foto, p.falando, false, p.host)).width(Length::Fill).height(Length::Fill).center(Length::Fill)];
+            // Quem transmite: a miniatura da tela no fundo, como a prévia ao vivo do app atual
             if p.transmitindo && !p.eu {
+                if let Some(img) = self.miniaturas.imagem(&p.id) {
+                    camadas = stack![image(img).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover), container(Space::new()).width(Length::Fill).height(Length::Fill).style(caixa(Color { a: 0.35, ..Color::BLACK }, Color::TRANSPARENT, 0.0)), camadas].width(Length::Fill).height(Length::Fill);
+                }
                 let selo = container(row![container(Space::new()).width(5).height(5).style(caixa(TINTA(), TINTA(), 3.0)), text("Ao vivo").size(12).color(TINTA()).font(peso(CORPO, BOLD))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([4, 8])).style(caixa(ACCENT(), ACCENT(), 4.0));
                 camadas = camadas.push(container(selo).padding(8));
             }
