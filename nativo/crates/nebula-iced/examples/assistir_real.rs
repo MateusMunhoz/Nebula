@@ -9,7 +9,15 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use nebula_iced::app::{App, Mensagem, Opcoes, Tela, rodar};
+use nebula_iced::app::{App, Mensagem, MudancaDoGrupo, Opcoes, Tela, rodar};
+use nebula_iced::flutuante::{Canto, Fila, area_de};
+
+/// Como a pessoa puxando a borda: o app não fica sabendo, só vê o tamanho novo na próxima conferida
+fn puxar_a_borda(janela: u64, (x, y, l, a): (i32, i32, i32, i32)) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
+    // Segurança: a janela é do app, viva enquanto ele roda
+    unsafe { SetWindowPos(janela as usize as _, std::ptr::null_mut(), x, y, l, a, SWP_NOZORDER | SWP_NOACTIVATE) };
+}
 
 fn vermelho(cor: Option<(u8, u8, u8)>) -> bool {
     cor.is_some_and(|(r, g, b)| r > 150 && g < 90 && b < 90)
@@ -131,10 +139,33 @@ fn main() {
                 let (_, _, l, h) = a.flutuantes[0].1.lugar();
                 assert_eq!((l, h), (640, 360), "o tamanho Grande");
                 assert!(vermelho(a.cor_do_video(&vermelha)), "o vídeo acompanha o tamanho");
-                avancar(11, vec![Mensagem::AlternarTrava])
+                // A segunda janela, e o grupo: todas do mesmo tamanho, em linha, a partir de cima à esquerda
+                avancar(20, vec![
+                    Mensagem::AbrirFlutuante(verdinha.clone()),
+                    Mensagem::GrupoDasFlutuantes(MudancaDoGrupo::MesmoTamanho(true)),
+                    Mensagem::GrupoDasFlutuantes(MudancaDoGrupo::Fila(Fila::Linha)),
+                    Mensagem::GrupoDasFlutuantes(MudancaDoGrupo::Canto(Canto::CimaEsq)),
+                ])
+            }
+            20 if passou > Duration::from_secs(2) && (firme || (cores_ok("verde") && cores_ok("vermelho"))) => {
+                let (v, g) = (a.flutuantes[0].1.lugar(), a.flutuantes[1].1.lugar());
+                let area = area_de(v);
+                println!("em linha: {v:?} {g:?}, cores {:?} {:?}", a.cor_do_video(&vermelha), a.cor_do_video(&verdinha));
+                assert_eq!((v.2, v.3, g.2, g.3), (640, 360, 640, 360), "todas do tamanho da primeira");
+                assert_eq!((v.0, v.1, g.0, g.1), (area.esq + 24, area.cima + 24, area.esq + 24 + 652, area.cima + 24), "em linha, a partir de cima à esquerda");
+                assert!(verde(a.cor_do_video(&verdinha)) && vermelho(a.cor_do_video(&vermelha)), "cada vídeo na sua janela");
+                // A pessoa puxa a borda da segunda: com o mesmo tamanho, a outra acompanha
+                puxar_a_borda(a.flutuantes[1].1.hwnd(), (g.0, g.1, 480, 270));
+                avancar(21, vec![])
+            }
+            21 if passou > Duration::from_secs(1) => {
+                let (v, g) = (a.flutuantes[0].1.lugar(), a.flutuantes[1].1.lugar());
+                assert_eq!((v.2, v.3, g.2, g.3), (480, 270, 480, 270), "a outra acompanhou o tamanho: {v:?} {g:?}");
+                assert_eq!(g.0, v.0 + 480 + 12, "e a fila se arrumou");
+                avancar(11, vec![Mensagem::GrupoDasFlutuantes(MudancaDoGrupo::MesmoTamanho(false)), Mensagem::FecharFlutuante(verdinha.clone()), Mensagem::AlternarTrava])
             }
             // Travada, o mouse passa direto: o Windows nem acha a janela no ponto (o clique iria para o que está atrás)
-            11 if passou > Duration::from_secs(1) => {
+            11 if passou > Duration::from_secs(2) => {
                 assert!(a.flutuantes_travadas);
                 assert_eq!(a.cor_do_video(&vermelha), None, "travada, a janela não devia pegar o mouse");
                 avancar(12, vec![Mensagem::AlternarTrava, Mensagem::FecharFlutuante(vermelha.clone())])

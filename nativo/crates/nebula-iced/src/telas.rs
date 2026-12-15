@@ -904,8 +904,33 @@ impl App {
                 tamanhos = tamanhos.push(botao_texto(*nome, Tipo::Normal, 30.0, 12.5, None, Some(Mensagem::TamanhoDaFlutuante(v.id.clone(), i))));
             }
             coluna = coluna.push(tamanhos);
-            let opacidade = f32::from(self.opacidade_flutuante) / 2.55;
-            coluna = coluna.push(row![rotulo("Transparência", 12.0, MUTED()), container(deslizante(15.0..=100.0, opacidade, Mensagem::OpacidadeDaFlutuante, Mensagem::SalvarVoz)).width(140)].spacing(10).align_y(Alignment::Center));
+            let janela = self.flutuantes.iter().find(|(de, _)| *de == v.id).map(|(_, j)| j);
+            let opacidade = janela.map_or(100.0, |j| f32::from(j.opacidade()) / 2.55);
+            let id = v.id.clone();
+            coluna = coluna.push(
+                row![rotulo("Transparência", 12.0, MUTED()), container(deslizante(40.0..=100.0, opacidade, move |x| Mensagem::OpacidadeDaFlutuante(id.clone(), x), Mensagem::SalvarVoz)).width(140)]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+            );
+            // Com duas ou mais: todas do mesmo tamanho, e como enfileirar (coluna ou linha, a partir de qual canto)
+            if self.flutuantes.len() > 1 {
+                use crate::app::MudancaDoGrupo as M;
+                use crate::flutuante::{Canto, Fila};
+                let g = self.memoria_do_grupo();
+                coluna = coluna.push(
+                    row![chave(g.mesmo_tamanho, Mensagem::GrupoDasFlutuantes(M::MesmoTamanho(!g.mesmo_tamanho))), rotulo("Todas do mesmo tamanho", 12.5, TEXTO())]
+                        .spacing(8)
+                        .align_y(Alignment::Center),
+                );
+                let cantos = Canto::TODOS.into_iter().map(|c| (c.seta(), g.canto == c, Mensagem::GrupoDasFlutuantes(M::Canto(c)))).collect();
+                coluna = coluna.push(
+                    row![
+                        segmentos(vec![("Coluna", g.fila == Fila::Coluna, Mensagem::GrupoDasFlutuantes(M::Fila(Fila::Coluna))), ("Linha", g.fila == Fila::Linha, Mensagem::GrupoDasFlutuantes(M::Fila(Fila::Linha)))]),
+                        segmentos(cantos),
+                    ]
+                    .spacing(8),
+                );
+            }
             coluna = coluna.push(
                 row![
                     botao_texto(if travada { "Destravar" } else { "Travar" }, Tipo::Normal, 32.0, 13.0, Some(CADEADO), Some(Mensagem::AlternarTrava)),

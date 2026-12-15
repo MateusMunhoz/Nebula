@@ -213,6 +213,14 @@ pub struct Fonte {
     pub miniatura: Option<image::Handle>,
 }
 
+/// Um dos controles de grupo das janelas flutuantes
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MudancaDoGrupo {
+    MesmoTamanho(bool),
+    Fila(crate::flutuante::Fila),
+    Canto(crate::flutuante::Canto),
+}
+
 #[derive(Clone, Debug)]
 pub enum Mensagem {
     Nada,
@@ -311,7 +319,9 @@ pub enum Mensagem {
     FecharFlutuante(String),
     /// Um dos três tamanhos rápidos
     TamanhoDaFlutuante(String, usize),
-    OpacidadeDaFlutuante(f32),
+    OpacidadeDaFlutuante(String, f32),
+    /// Os controles de grupo (com duas ou mais janelas): mesmo tamanho, coluna ou linha, e o canto
+    GrupoDasFlutuantes(MudancaDoGrupo),
     /// Trava ou destrava todas (o botão ou Ctrl+Shift+E)
     AlternarTrava,
     /// De tempo em tempo, com janelas flutuantes: acompanha o tamanho que a pessoa puxou
@@ -893,8 +903,8 @@ pub struct App {
     pub flutuantes: Vec<(String, crate::flutuante::Flutuante)>,
     /// Travadas: o mouse passa direto por todas (Ctrl+Shift+E)
     pub flutuantes_travadas: bool,
-    /// A transparência das janelas flutuantes, de 40 a 255
-    pub opacidade_flutuante: u8,
+    /// Lugar, tamanho e transparência de cada vaga, e o grupo (`janela-flutuante.json`); lido na primeira janela
+    memoria_flutuante: Option<crate::flutuante::Memoria>,
     /// Ver grande: a miniatura Você ocupa o palco
     pub voce_grande: bool,
     /// Arrastando a miniatura Você: onde o mouse está agora
@@ -1304,7 +1314,7 @@ impl App {
             voce_minimizada: false,
             flutuantes: Vec::new(),
             flutuantes_travadas: false,
-            opacidade_flutuante: 255,
+            memoria_flutuante: None,
             voce_grande: false,
             arrastando_voce: None,
             cameras_escondidas: HashSet::new(),
@@ -2236,6 +2246,75 @@ impl App {
         }
         self.lugares_mostrados.remove(id);
         self.flutuantes.remove(i);
+    }
+
+    fn memoria_flutuante(&mut self) -> &mut crate::flutuante::Memoria {
+        let lembrar = self.lembrar;
+        self.memoria_flutuante.get_or_insert_with(|| if lembrar { crate::flutuante::Memoria::ler(&pasta_do_app()) } else { Default::default() })
+    }
+
+    fn salvar_memoria_flutuante(&self) {
+        if let (true, Some(m)) = (self.lembrar, &self.memoria_flutuante) {
+            m.salvar(&pasta_do_app());
+        }
+    }
+
+    /// Guarda o lugar, o tamanho e a transparência da janela `n` na vaga dela
+    fn guardar_flutuante(&mut self, n: usize) {
+        let Some((_, j)) = self.flutuantes.get(n) else { return };
+        let (vaga, lugar, opacidade) = (j.vaga, j.lugar(), j.opacidade());
+        self.memoria_flutuante().guardar(vaga, lugar, opacidade);
+        self.salvar_memoria_flutuante();
+    }
+
+    /// Enfileira todas a partir do canto escolhido, na tela da janela `ancora` (com "mesmo tamanho", do tamanho dela)
+    fn arrumar_flutuantes(&mut self, ancora: usize) {
+        let grupo = self.memoria_flutuante().grupo;
+        let mut ordem: Vec<usize> = (0..self.flutuantes.len()).collect();
+        ordem.sort_by_key(|n| self.flutuantes[*n].1.vaga);
+        let Some(pos) = ordem.iter().position(|n| *n == ancora) else { return };
+        let lugares: Vec<crate::flutuante::Lugar> = ordem.iter().map(|n| self.flutuantes[*n].1.lugar()).collect();
+        let area = crate::flutuante::area_de(lugares[pos]);
+        for (n, lugar) in ordem.iter().zip(crate::flutuante::arrumar(&lugares, pos, area, grupo)) {
+            self.flutuantes[*n].1.mover(lugar);
+        }
+        for n in 0..self.flutuantes.len() {
+            self.guardar_flutuante(n);
+        }
+    }
+
+    /// A pessoa arrastou ou puxou a borda: com "mesmo tamanho", arruma todas; senão, se cresceu para fora da tela, volta para
+    /// dentro. Guarda quando para de mexer
+    fn conferir_flutuantes(&mut self) {
+        let grupo = self.memoria_flutuante().grupo;
+        for n in 0..self.flutuantes.len() {
+            let j = &self.flutuantes[n].1;
+            let (antes, agora) = (j.visto.get(), j.lugar());
+            if agora == antes {
+                if j.mexida.replace(false) {
+                    self.guardar_flutuante(n);
+                }
+                continue;
+            }
+            j.visto.set(agora);
+            j.mexida.set(true);
+            if (agora.2, agora.3) == (antes.2, antes.3) {
+                continue;
+            }
+            if grupo.mesmo_tamanho {
+                self.arrumar_flutuantes(n);
+                return;
+            }
+            let ajustado = crate::flutuante::dentro(agora, crate::flutuante::area_de(agora));
+            if ajustado != agora {
+                j.mover(ajustado);
+            }
+        }
+    }
+
+    /// O grupo das janelas flutuantes, para a tela (o padrão antes de abrir a primeira)
+    pub fn memoria_do_grupo(&self) -> crate::flutuante::Grupo {
+        self.memoria_flutuante.as_ref().map(|m| m.grupo).unwrap_or_default()
     }
 
     pub fn em_flutuante(&self, id: &str) -> bool {
@@ -3910,12 +3989,15 @@ impl App {
                 }
             }
             Mensagem::AbrirFlutuante(id) => {
-                if self.flutuantes.iter().any(|(de, _)| *de == id) || !self.videos.iter().any(|v| v.id == id) || self.flutuantes.len() >= 6 {
+                if self.flutuantes.iter().any(|(de, _)| *de == id) || !self.videos.iter().any(|v| v.id == id) || self.flutuantes.len() >= crate::flutuante::MAX_VAGAS {
                     return Task::none();
                 }
-                let (_, l, a) = crate::flutuante::TAMANHOS[1];
-                let (x, y) = crate::flutuante::lugar_inicial(self.flutuantes.len(), l, a);
-                let Some(janela) = crate::flutuante::Flutuante::criar(x, y, l, a, self.opacidade_flutuante) else {
+                // A primeira vaga livre, com o lugar e a transparência que ela tinha da última vez
+                let vaga = (0..).find(|n| !self.flutuantes.iter().any(|(_, j)| j.vaga == *n)).unwrap_or(0);
+                let memoria = self.memoria_flutuante();
+                let lugar = memoria.onde_abrir(vaga, &crate::flutuante::telas(), crate::flutuante::area_principal());
+                let opacidade = memoria.vagas.get(vaga).copied().flatten().map_or(255, |v| v.opacidade);
+                let Some(janela) = crate::flutuante::Flutuante::criar(vaga, lugar, opacidade) else {
                     return self.avisar("Não deu para abrir a janela flutuante.");
                 };
                 if let Some(s) = self.partes.superficies.lock().unwrap().get(&id) {
@@ -3923,6 +4005,10 @@ impl App {
                 }
                 self.lugares_mostrados.remove(&id);
                 self.flutuantes.push((id, janela));
+                // Com "todas do mesmo tamanho", a nova entra na fila com o tamanho das outras
+                if self.memoria_flutuante().grupo.mesmo_tamanho && self.flutuantes.len() > 1 {
+                    self.arrumar_flutuantes(0);
+                }
                 self.menu_da_tela = None;
                 self.atualizar_janelas();
                 self.registrar_atalhos();
@@ -3933,16 +4019,36 @@ impl App {
                 self.registrar_atalhos();
             }
             Mensagem::TamanhoDaFlutuante(id, i) => {
-                if let (Some((_, j)), Some((_, l, a))) = (self.flutuantes.iter().find(|(de, _)| *de == id), crate::flutuante::TAMANHOS.get(i)) {
-                    j.redimensionar(*l, *a);
+                let Some(n) = self.flutuantes.iter().position(|(de, _)| *de == id) else { return Task::none() };
+                if let Some((_, l, a)) = crate::flutuante::TAMANHOS.get(i) {
+                    self.flutuantes[n].1.redimensionar(*l, *a);
+                }
+                if self.memoria_flutuante().grupo.mesmo_tamanho {
+                    self.arrumar_flutuantes(n);
+                } else {
+                    self.guardar_flutuante(n);
                 }
                 self.atualizar_janelas();
             }
-            Mensagem::OpacidadeDaFlutuante(v) => {
-                self.opacidade_flutuante = (v.clamp(15.0, 100.0) * 2.55) as u8;
-                for (_, j) in &self.flutuantes {
-                    j.opacidade(self.opacidade_flutuante);
+            Mensagem::OpacidadeDaFlutuante(id, v) => {
+                if let Some(n) = self.flutuantes.iter().position(|(de, _)| *de == id) {
+                    self.flutuantes[n].1.mudar_opacidade((v.clamp(40.0, 100.0) * 2.55).round() as u8);
+                    self.guardar_flutuante(n);
                 }
+            }
+            Mensagem::GrupoDasFlutuantes(mudanca) => {
+                let grupo = &mut self.memoria_flutuante().grupo;
+                match mudanca {
+                    MudancaDoGrupo::MesmoTamanho(ligado) => grupo.mesmo_tamanho = ligado,
+                    MudancaDoGrupo::Fila(fila) => grupo.fila = fila,
+                    MudancaDoGrupo::Canto(canto) => grupo.canto = canto,
+                }
+                // Ligar "mesmo tamanho" ou escolher a fila ou o canto já arruma na hora
+                if !matches!(mudanca, MudancaDoGrupo::MesmoTamanho(false)) {
+                    self.arrumar_flutuantes(0);
+                    self.atualizar_janelas();
+                }
+                self.salvar_memoria_flutuante();
             }
             Mensagem::AlternarTrava => {
                 if self.flutuantes.is_empty() {
@@ -3952,7 +4058,10 @@ impl App {
                 let janelas: Vec<&crate::flutuante::Flutuante> = self.flutuantes.iter().map(|(_, j)| j).collect();
                 crate::flutuante::travar(&janelas, self.flutuantes_travadas);
             }
-            Mensagem::ConferirFlutuantes => self.atualizar_janelas(),
+            Mensagem::ConferirFlutuantes => {
+                self.conferir_flutuantes();
+                self.atualizar_janelas();
+            }
             Mensagem::MinimizarVoce => {
                 self.voce_minimizada = !self.voce_minimizada;
                 self.voce_grande = false;

@@ -283,8 +283,14 @@ filha do palco, que muda de pai (`SetParent`) e volta ao fechar. No ajuste, arra
 uma janela aberta) liga `WS_EX_TRANSPARENT` em todas, e o mouse passa direto. No palco, o lugar da tela mostra "Na janela flutuante"
 com os três tamanhos, a transparência, Travar e Trazer de volta. Nascem empilhadas no canto de baixo à direita; até 6. Provado com
 `FLUTUANTE=1` no exemplo `assistir_real`: a cor do vídeo aparece na janela flutuante, o tamanho Grande fica 640x360, e travada o
-Windows não acha a janela no ponto. Falta: lembrar posição e tamanho de cada uma, arrumar em grupo, a borda de quem fala, a música
-do YouTube e o aviso de "transmissão pausada".
+Windows não acha a janela no ponto.
+
+Cada vaga lembra lugar, tamanho e transparência (40% a 100%) em `janela-flutuante.json`, no mesmo formato do app atual; abre no
+último lugar se ele ainda aparece numa das telas. Puxando a borda, fica em 16:9 (`WM_SIZING`), no mínimo 192x108, e volta para dentro
+da tela se passou da borda. Com duas ou mais, o palco mostra o grupo: Todas do mesmo tamanho, Coluna ou Linha e o canto de onde a fila
+começa (`flutuante::arrumar`, com testes). No exemplo, as duas telas ficam em linha a partir de cima à esquerda, cada vídeo na sua
+janela, e puxar a borda de uma muda a outra. Falta: os controles dentro da própria janela (no app atual ficam nela; aqui, no palco),
+a borda de quem fala, a roda do volume, a música do YouTube e o aviso de "transmissão pausada".
 
 **Nota sobre o exemplo `assistir_real` (dez/2026):** neste PC, a cor lida na tela no meio do vídeo do palco vem preta até no
 commit em que o exemplo nasceu e passava; a da janela flutuante (uma janela própria) vem certa. O vídeo do palco é uma janela filha
