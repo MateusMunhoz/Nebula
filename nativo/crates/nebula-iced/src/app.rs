@@ -149,6 +149,7 @@ pub struct Pessoa {
     pub mudo: bool,
     pub falando: bool,
     pub som_da_tela: bool,
+    pub tela_aberta: bool,
     /// O canal de voz. Vazio é a Voz geral
     pub canal: String,
 }
@@ -314,6 +315,9 @@ pub enum Mensagem {
     FontesProntas(Vec<Fonte>),
     /// O som do PC: ligar e desligar, os apps tocando som agora e marcar um app para ficar de fora
     AlternarSomDoPc,
+    /// "Outros canais podem assistir" na janela (o começo de cada transmissão) e, no ar, a sala toda ou só o meu canal
+    AlternarOutrosCanais,
+    AlternarQuemAssiste,
     AppsComSom(Vec<nebula_media::som_do_pc::AppComSom>),
     IgnorarApp(String),
     ProcurarAppsComSom,
@@ -742,6 +746,9 @@ pub struct App {
     pub cursor: bool,
     /// Os apps tocando som, para a lista "Ignorar o som destes apps" (None: procurando)
     pub apps_com_som: Option<Vec<nebula_media::som_do_pc::AppComSom>>,
+    /// A transmissão no ar aberta para a sala toda, e o que já foi mandado à mídia (para não repetir)
+    pub transmissao_aberta: bool,
+    quem_assiste_mandado: Option<Option<Vec<String>>>,
     pub transmitindo: bool,
     pub espectadores: Vec<String>,
     pub ouvindo: bool,
@@ -1221,6 +1228,8 @@ impl App {
             qualidade: QUALIDADE_INICIAL,
             cursor: true,
             apps_com_som: None,
+            transmissao_aberta: true,
+            quem_assiste_mandado: None,
             transmitindo: false,
             espectadores: Vec::new(),
             ouvindo: false,
@@ -1689,6 +1698,7 @@ impl App {
                 mudo: m.mudo,
                 falando: falando.get(&m.id).copied().unwrap_or(false),
                 som_da_tela: m.som_da_tela,
+                tela_aberta: m.tela_aberta,
                 canal: m.canal_voz.clone(),
             })
             .collect();
@@ -2867,6 +2877,12 @@ impl App {
                 if self.videos.iter().any(|v| v.id == id) {
                     return Task::done(Mensagem::Destacar(id));
                 }
+                // Fechada para outros canais
+                if !self.posso_assistir(&id) {
+                    let nome = self.pessoas.iter().find(|p| p.id == id).map(|p| p.nome.clone()).unwrap_or_default();
+                    let canal = self.nome_do_canal(&self.canal_de_quem(&id));
+                    return self.avisar(&format!("{nome} deixou a transmissão só para quem está em {canal}."));
+                }
                 // A música segue tocando, minimizada: o palco fica com a transmissão
                 if self.ouvindo {
                     self.musica_minimizada = true;
@@ -3164,6 +3180,19 @@ impl App {
                 }
                 return Task::batch(tarefas);
             }
+            Mensagem::AlternarOutrosCanais => {
+                self.prefs.outros_canais_podem = !self.prefs.outros_canais_podem;
+                self.salvar_voz();
+            }
+            Mensagem::AlternarQuemAssiste => {
+                if self.na_lider() {
+                    return Task::none();
+                }
+                self.transmissao_aberta = !self.transmissao_aberta;
+                self.atualizar_quem_assiste();
+                let texto = if self.transmissao_aberta { "Transmissão aberta: qualquer um da sala pode assistir.".to_owned() } else { format!("Agora só quem está em {} pode assistir.", self.nome_do_canal(&self.canal_de_quem(&self.eu_na_sala()))) };
+                return self.avisar(&texto);
+            }
             Mensagem::AlternarSomDoPc => {
                 self.prefs.som_do_pc = !self.prefs.som_do_pc;
                 self.salvar_voz();
@@ -3202,6 +3231,12 @@ impl App {
                 self.escolhendo_tela = false;
                 let ice = self.sala.as_ref().map(|s| s.ice.clone()).unwrap_or_default();
                 let som = self.prefs.som_do_pc.then(|| self.prefs.apps_ignorados.clone());
+                // Trocando a fonte no ar, quem pode assistir fica como estava; uma transmissão nova começa pela janela
+                if !self.transmitindo {
+                    self.transmissao_aberta = self.prefs.outros_canais_podem;
+                }
+                self.quem_assiste_mandado = None;
+                self.atualizar_quem_assiste();
                 self.midia.transmitir(fonte, QUALIDADES[self.qualidade], self.cursor, ice, som);
             }
             Mensagem::PararDeTransmitir => self.midia.parar_de_transmitir(),
@@ -3210,6 +3245,9 @@ impl App {
                     self.tocar(if sim { EventoDeSom::Transmitiu } else { EventoDeSom::ParouDeTransmitir });
                 }
                 self.transmitindo = sim;
+                if !sim {
+                    self.quem_assiste_mandado = None;
+                }
             }
             Mensagem::Espectadores(ids) => self.espectadores = ids,
             Mensagem::AbrirAjustesDeVoz => return self.tratar(Mensagem::AbrirConfiguracoes(Aba::Voz)),
@@ -4068,6 +4106,10 @@ impl App {
 
     /// Compara o céu de agora com o de antes e guarda o que aconteceu, como `skyNoteEvents`
     fn notar_eventos_do_ceu(&mut self) {
+        // A sala mudou (alguém, ou eu, trocou de canal): quem pode assistir a minha tela acompanha
+        if self.transmitindo {
+            self.atualizar_quem_assiste();
+        }
         use crate::tema::EventoDoCeu as E;
         let canais: Vec<(String, Vec<String>)> = self
             .canais()
@@ -4162,6 +4204,40 @@ impl App {
         let ordem = |a: &AppComSom| ["discord.exe", "spotify.exe"].iter().position(|e| a.exe.eq_ignore_ascii_case(e)).unwrap_or(usize::MAX);
         apps.sort_by(|a, b| ordem(a).cmp(&ordem(b)).then_with(|| a.nome.to_lowercase().cmp(&b.nome.to_lowercase())));
         apps
+    }
+
+    /// O canal de alguém: o da voz; fora da voz, a Voz geral, como `channelOfMember`
+    pub fn canal_de_quem(&self, id: &str) -> String {
+        self.pessoas.iter().find(|p| p.id == id).filter(|p| p.na_voz).map_or(String::new(), |p| p.canal.clone())
+    }
+
+    /// Estou na subsala Líder: a transmissão é sempre para a sala toda
+    pub fn na_lider(&self) -> bool {
+        self.na_voz && self.canal_lider().is_some_and(|c| c == self.meu_canal)
+    }
+
+    /// Quem pode assistir a minha tela agora, como `mayWatchMe`: aberta (ou na Líder), a sala toda; fechada, quem está no meu canal.
+    /// Manda à mídia só quando muda (a sala muda a toda hora)
+    pub fn atualizar_quem_assiste(&mut self) {
+        let lista = if self.transmissao_aberta || self.na_lider() {
+            None
+        } else {
+            let meu = self.canal_de_quem(&self.eu_na_sala());
+            let mut ids: Vec<String> = self.pessoas.iter().filter(|p| !p.eu && self.canal_de_quem(&p.id) == meu).map(|p| p.id.clone()).collect();
+            ids.sort();
+            Some(ids)
+        };
+        if self.quem_assiste_mandado.as_ref() != Some(&lista) {
+            self.midia.quem_pode_assistir(lista.clone());
+            self.quem_assiste_mandado = Some(lista);
+        }
+    }
+
+    /// A transmissão de alguém, como `canWatch`: aberta, no mesmo canal, ou na Líder
+    pub fn posso_assistir(&self, id: &str) -> bool {
+        let Some(p) = self.pessoas.iter().find(|p| p.id == id) else { return true };
+        let canal = self.canal_de_quem(id);
+        p.tela_aberta || canal == self.canal_de_quem(&self.eu_na_sala()) || self.canal_lider().is_some_and(|l| l == canal)
     }
 
     pub fn ceu_girando(&self) -> bool {

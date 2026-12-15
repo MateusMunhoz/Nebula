@@ -208,8 +208,17 @@ abrir, a tela vai sem som e avisa (o app atual volta para a captura comum do Win
 ainda não tem essa volta). Trocando a fonte no ar, o som fica como estava. Provado em `transmitir_real`: o Chromium recebeu o
 anúncio com som, o Opus em estéreo e mais de 800 pacotes de som junto com a imagem.
 
-Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a escolha de quem pode assistir, Me ver e a miniatura para
-quem está na sala.
+**Quem pode assistir**, como `mayWatchMe` e `canWatch`: na janela de transmitir, **Outros canais podem assistir** (salvo,
+`outrosCanaisPodem`) é o começo de cada transmissão; no ar, o botão ao lado de **Trocar** (globo = a sala toda, cadeado = só o
+seu canal) muda só a transmissão atual, com o aviso do app atual. Fechada, o anúncio diz `open: false`, a mídia recusa quem está
+fora do canal com `unavailable` e `closed`, e quem já assistia de fora para de ver (também quando alguém muda de canal). Na
+subsala Líder, é sempre a sala toda. Do lado de quem assiste, o **Assistir** de uma transmissão fechada de outro canal avisa
+"Fulano deixou a transmissão só para quem está em…". Provado em `transmitir_real`: o Chromium recebeu a recusa "fechada" e o
+anúncio com `open: false`. O **olho** com quantos assistem fica na barra da chamada, e o mouse em cima mostra os nomes. O
+menu com as duas opções do app atual virou um botão que alterna.
+
+Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", Me ver, a miniatura para quem está na sala, o menu do botão
+direito e minimizar as telas.
 
 ## O som da voz
 A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu

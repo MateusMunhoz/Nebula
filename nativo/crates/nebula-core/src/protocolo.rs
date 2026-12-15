@@ -22,6 +22,8 @@ pub struct Membro {
     pub transmitindo: bool,
     /// A transmissão vai com o som do PC. Quem não diz, como versões antigas, conta como com som
     pub som_da_tela: bool,
+    /// A transmissão aberta para a sala toda (`shareInfo.open`). Fechada, só quem está no mesmo canal assiste. Quem não diz, aberta
+    pub tela_aberta: bool,
     pub na_voz: bool,
     pub mudo: bool,
     /// Onde a pessoa abriria a sala se virasse host, só em IPv4
@@ -367,6 +369,7 @@ fn ler_membro(v: &Value) -> Option<Membro> {
         nome: ler_nome(&v["name"]),
         transmitindo: v["sharing"].as_bool().unwrap_or(false),
         som_da_tela: v["shareInfo"]["audio"].as_bool().unwrap_or(true),
+        tela_aberta: v["shareInfo"]["open"].as_bool().unwrap_or(true),
         enderecos: ler_enderecos(&v["addrs"]),
         na_voz: !sessao.is_empty(),
         mudo: v["muted"].as_bool().unwrap_or(false),
@@ -594,7 +597,7 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
         "error" => Some(Err(limpar(v["message"].as_str().unwrap_or("A sala recusou a entrada."), 200, false))),
         "welcome" => {
             let eu = ler_id(&v["id"])?;
-            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new(), conta: None, fonte_do_nome: String::new(), na_voz_desde: None }];
+            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, tela_aberta: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new(), conta: None, fonte_do_nome: String::new(), na_voz_desde: None }];
             let outros = v["members"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             membros.extend(outros.iter().filter_map(ler_membro).filter(|m| m.id != eu).take(MAX_MEMBROS - 1));
             let conversa = v["chat"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -677,10 +680,12 @@ impl Sala {
             "share-state" => {
                 let transmitindo = v["sharing"].as_bool().unwrap_or(false);
                 let som = v["info"]["audio"].as_bool().unwrap_or(true);
+                let aberta = v["info"]["open"].as_bool().unwrap_or(true);
                 self.membro(v)
                     .map(|m| {
                         m.transmitindo = transmitindo;
                         m.som_da_tela = som;
+                        m.tela_aberta = aberta;
                     })
                     .is_some()
             }

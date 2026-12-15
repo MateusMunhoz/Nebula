@@ -39,7 +39,7 @@ function assistir(porta) {
     if (m.type === 'welcome') console.log('pronto');
     else if (m.type === 'share-state') {
       if (m.sharing) {
-        console.log(`anuncio audio=${!!m.info?.audio}`);
+        console.log(`anuncio audio=${!!m.info?.audio} open=${m.info?.open !== false}`);
         pedir(m.id);
       }
       else console.log('parou');
@@ -51,7 +51,7 @@ function assistir(porta) {
         sinal(m.from, { side: 'viewer', sdp: pc.localDescription });
       } else if (m.data.candidate) await pc.addIceCandidate(m.data.candidate);
       else if (m.data.vendo) console.log(`vendo ${m.data.vendo}`);
-      else if (m.data.unavailable) console.log('indisponivel');
+      else if (m.data.unavailable) console.log(m.data.closed ? 'fechada' : 'indisponivel');
     }
   };
 }

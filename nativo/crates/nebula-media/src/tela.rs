@@ -210,15 +210,17 @@ pub(crate) struct Tela {
     avisar: Avisar,
     interno: mpsc::UnboundedSender<Pedido>,
     ativa: Option<Ativa>,
+    /// Quem pode assistir: `None`, a sala toda; com a lista, só quem está nela
+    permitidos: Option<std::collections::HashSet<String>>,
 }
 
 impl Tela {
     pub(crate) fn new(fabrica: PeerConnectionFactory, avisar: Avisar, interno: mpsc::UnboundedSender<Pedido>) -> Tela {
-        Tela { fabrica, avisar, interno, ativa: None }
+        Tela { fabrica, avisar, interno, ativa: None, permitidos: None }
     }
 
     fn anunciar(&self, qualidade: Qualidade, audio: bool) {
-        let info = json!({ "quality": qualidade.nome, "mode": "per", "engine": "WebRTC", "audio": audio, "open": true });
+        let info = json!({ "quality": qualidade.nome, "mode": "per", "engine": "WebRTC", "audio": audio, "open": self.permitidos.is_none() });
         (self.avisar)(EventoMidia::AnunciarTela { transmitindo: true, info });
     }
 
@@ -279,6 +281,27 @@ impl Tela {
         }
     }
 
+    /// Muda quem pode assistir, anuncia, e quem já assistia de fora recebe a recusa e para de ver, como `syncShareOpen`
+    pub(crate) fn quem_pode_assistir(&mut self, ids: Option<std::collections::HashSet<String>>) {
+        if ids == self.permitidos {
+            return;
+        }
+        self.permitidos = ids;
+        let Some(ativa) = &self.ativa else { return };
+        let (qualidade, audio) = (ativa.qualidade, ativa.som.is_some());
+        let fora: Vec<String> = ativa.espectadores.keys().filter(|id| !self.pode_assistir(id)).cloned().collect();
+        for id in fora {
+            (self.avisar)(EventoMidia::Sinal { para: id.clone(), dados: json!({ "side": "sharer", "unavailable": true, "closed": true }) });
+            self.fechar(&id);
+        }
+        self.anunciar(qualidade, audio);
+        self.contar();
+    }
+
+    fn pode_assistir(&self, id: &str) -> bool {
+        self.permitidos.as_ref().is_none_or(|p| p.contains(id))
+    }
+
     fn recusar(&self, para: &str) {
         (self.avisar)(EventoMidia::Sinal { para: para.to_owned(), dados: json!({ "side": "sharer", "unavailable": true }) });
     }
@@ -330,6 +353,11 @@ impl Tela {
 
     async fn novo_espectador(&mut self, id: &str) -> Result<(), String> {
         self.fechar(id);
+        // Fechada para outros canais: quem está fora do meu recebe a recusa, como `addWatcher`
+        if self.ativa.is_some() && !self.pode_assistir(id) {
+            (self.avisar)(EventoMidia::Sinal { para: id.to_owned(), dados: json!({ "side": "sharer", "unavailable": true, "closed": true }) });
+            return Ok(());
+        }
         let Some(ativa) = &mut self.ativa else { return Ok(()) };
         if ativa.espectadores.len() >= MAX_ESPECTADORES {
             return Err("a transmissão está cheia".to_owned());

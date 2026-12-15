@@ -703,6 +703,22 @@ impl App {
         if self.transmitindo {
             linha = linha.push(b(MONITOR, "Parar de transmitir", Jeito::AoVivo, Mensagem::PararDeTransmitir));
             linha = linha.push(b(TROCAR, "Trocar", Jeito::Normal, Mensagem::AbrirTransmitir));
+            // Quem pode assistir: globo, a sala toda; cadeado, só o meu canal. Na Líder, sempre a sala toda
+            let aberta = self.transmissao_aberta || self.na_lider();
+            let dica_de_quem = if self.na_lider() {
+                "Na subsala Líder, a transmissão é sempre para a sala toda".to_owned()
+            } else if aberta {
+                "Quem pode assistir: a sala toda. Clique para só o seu canal".to_owned()
+            } else {
+                format!("Quem pode assistir: só {}. Clique para a sala toda", self.nome_do_canal(&self.canal_de_quem(&self.eu_na_sala())))
+            };
+            linha = linha.push(dica(botao(container(icone(if aberta { GLOBO } else { CADEADO }, if aberta { TEXTO() } else { AMBAR() }, 18.0)).width(44).height(44).center(44), Some(PANEL_2()), PANEL_3(), LINE(), 22.0, (!self.na_lider()).then_some(Mensagem::AlternarQuemAssiste)), dica_de_quem));
+            // O olho com quantos assistem; o mouse em cima mostra os nomes
+            if !self.espectadores.is_empty() {
+                let nomes: Vec<String> = self.espectadores.iter().map(|id| self.pessoas.iter().find(|p| &p.id == id).map_or("Alguém".to_owned(), |p| p.nome.clone())).collect();
+                let olho = container(row![icone(OLHO, ACCENT(), 16.0), rotulo(self.espectadores.len().to_string(), 13.0, TEXTO()).font(peso(CORPO, SEMI))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([0, 10])).height(44).center_y(44);
+                linha = linha.push(dica(olho, format!("Assistindo: {}", nomes.join(", "))));
+            }
         } else {
             linha = linha.push(b(MONITOR, "Transmitir minha tela", Jeito::Normal, Mensagem::AbrirTransmitir));
         }
@@ -1968,6 +1984,7 @@ impl App {
             opcao(4, "4K", "· 2160p 30 fps", "Uns 20 Mbps por pessoa assistindo"),
             Space::new().height(6),
             row![rotulo("Mostrar o mouse", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), chave(self.cursor, Mensagem::AlternarCursor)].align_y(Alignment::Center),
+            row![rotulo("Outros canais podem assistir", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), chave(self.prefs.outros_canais_podem, Mensagem::AlternarOutrosCanais)].align_y(Alignment::Center),
             row![rotulo("Som do PC", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), chave(self.prefs.som_do_pc, Mensagem::AlternarSomDoPc)].align_y(Alignment::Center),
             self.apps_ignorados(),
         ]

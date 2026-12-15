@@ -114,6 +114,7 @@ pub(crate) enum Pedido {
     LiderCaiu { id: String, chamada: String },
     LiderSincronizar,
     Transmitir { fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>> },
+    QuemPodeAssistir(Option<std::collections::HashSet<String>>),
     PararDeTransmitir,
     TelaAcabou(String),
     EstadoDaTela { id: String, estado: PeerConnectionState },
@@ -285,6 +286,12 @@ impl Midia {
     }
 
     /// Começa a transmitir, ou troca a fonte de quem já está transmitindo. Quem assiste chega depois, pelos sinais da sala
+    /// Quem pode assistir a minha tela: `None` é a sala toda; com a lista, só essas pessoas (as do meu canal). Quem já assiste
+    /// e ficou de fora para de ver
+    pub fn quem_pode_assistir(&self, ids: Option<Vec<String>>) {
+        let _ = self.pedidos.send(Pedido::QuemPodeAssistir(ids.map(|l| l.into_iter().take(64).collect())));
+    }
+
     /// `som`: o som do PC vai junto, menos esses apps (`None`: sem som). Trocando a fonte, o som fica como estava
     pub fn transmitir(&self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>>) {
         let _ = self.pedidos.send(Pedido::Transmitir { fonte, qualidade, cursor, ice, som });
@@ -372,6 +379,7 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
             Pedido::LiderCaiu { id, chamada } => voz.lider_caiu(&id, &chamada).await,
             Pedido::LiderSincronizar => voz.sincronizar_lider().await,
             Pedido::Transmitir { fonte, qualidade, cursor, ice, som } => tela.iniciar(fonte, qualidade, cursor, ice, som),
+            Pedido::QuemPodeAssistir(ids) => tela.quem_pode_assistir(ids),
             Pedido::PararDeTransmitir => tela.parar(),
             Pedido::TelaAcabou(motivo) => tela.acabou(motivo),
             Pedido::EstadoDaTela { id, estado } => tela.mudou(id, estado).await,
@@ -399,7 +407,9 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
                     if let Some(link) = links.remove(&de) {
                         link.fechar();
                     }
-                    avisar(EventoMidia::Terminou { de, motivo: "A transmissão não está disponível.".to_owned() });
+                    // closed: a transmissão é só para quem está no canal de quem transmite
+                    let motivo = if dados["closed"] == true { "A transmissão é só para quem está no mesmo canal." } else { "A transmissão não está disponível." };
+                    avisar(EventoMidia::Terminou { de, motivo: motivo.to_owned() });
                 } else if let Err(e) = tratar_sinal(link, &de, &dados, &avisar).await {
                     if let Some(link) = links.remove(&de) {
                         link.fechar();

@@ -861,3 +861,32 @@ fn a_abertura_fica_dois_segundos_e_some() {
     aplicar(&mut app, vec![Mensagem::Quadro(comeco + Duration::from_millis(2700)), Mensagem::Quadro(Instant::now() + Duration::from_secs(3))]);
     assert!(app.abertura().is_none());
 }
+
+#[test]
+fn transmissao_fechada_so_para_o_mesmo_canal() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    // O Mateus transmite só para a Voz geral, e eu estou nela
+    sala.membros[1].tela_aberta = false;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    assert!(app.posso_assistir("2"));
+    // Na subsala, não dá: o Assistir avisa em vez de abrir
+    sala.membros[0].canal_voz = "1".into();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(!app.posso_assistir("2"));
+    aplicar(&mut app, vec![Mensagem::Assistir("2".into())]);
+    assert!(app.videos.is_empty() && app.aviso.as_deref() == Some("Mateus deixou a transmissão só para quem está em Voz geral."), "{:?}", app.aviso);
+    // A minha transmissão: começa como está na janela, e no ar o globo vira cadeado
+    aplicar(&mut app, vec![Mensagem::AlternarOutrosCanais]);
+    assert!(!app.prefs.outros_canais_podem);
+    app.transmissao_aberta = false;
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true)]);
+    assert!(ve(&app, "Parar de transmitir"));
+    aplicar(&mut app, vec![Mensagem::AlternarQuemAssiste]);
+    assert!(app.transmissao_aberta && app.aviso.as_deref() == Some("Transmissão aberta: qualquer um da sala pode assistir."));
+    aplicar(&mut app, vec![Mensagem::AlternarQuemAssiste]);
+    assert!(!app.transmissao_aberta && app.aviso.as_deref() == Some("Agora só quem está em Subsala_1 pode assistir."), "{:?}", app.aviso);
+    // O olho com quem assiste
+    aplicar(&mut app, vec![Mensagem::Espectadores(vec!["3".into()])]);
+    assert!(ve(&app, "1"));
+}

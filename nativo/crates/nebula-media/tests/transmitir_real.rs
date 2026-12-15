@@ -79,7 +79,7 @@ fn o_chromium_assiste_a_tela_do_nativo() {
         }
         while let Ok(linha) = linhas.try_recv() {
             estereo |= linha == "estereo";
-            anunciou_som |= linha == "anuncio audio=true";
+            anunciou_som |= linha == "anuncio audio=true open=true";
             if let Some(n) = linha.strip_prefix("som ") {
                 pacotes_de_som = n.parse().unwrap_or(0);
             }
@@ -101,6 +101,27 @@ fn o_chromium_assiste_a_tela_do_nativo() {
     assert!(estereo, "o Opus da tela devia ir em estéreo");
     assert!(pacotes_de_som >= 100, "o som do PC devia chegar ao Chromium: {pacotes_de_som} pacotes");
     println!("{} em {:.1} s", quadros.1, inicio.elapsed().as_secs_f32());
+
+    // Só para o meu canal, sem ninguém nele: quem assistia recebe a recusa "fechada" e o anúncio diz open: false
+    midia.quem_pode_assistir(Some(Vec::new()));
+    let fim = Instant::now();
+    let (mut fechou, mut anunciou_fechada, mut ninguem) = (false, false, false);
+    while !(fechou && anunciou_fechada && ninguem) && fim.elapsed() < Duration::from_secs(10) {
+        while let Ok(evento) = eventos_midia.try_recv() {
+            match evento {
+                EventoMidia::Sinal { para, dados } => conexao.enviar(Comando::Sinal { para, dados }),
+                EventoMidia::AnunciarTela { transmitindo, info } => conexao.enviar(Comando::Tela { transmitindo, info }),
+                EventoMidia::Espectadores(ids) => ninguem = ids.is_empty(),
+                _ => {}
+            }
+        }
+        for l in linhas.try_iter() {
+            fechou |= l == "fechada";
+            anunciou_fechada |= l == "anuncio audio=true open=false";
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(fechou && anunciou_fechada && ninguem, "fechar para o canal: recusa {fechou}, anúncio {anunciou_fechada}, ninguém vendo {ninguem}");
 
     // Parar avisa a sala, e quem assiste fica sabendo
     midia.parar_de_transmitir();
