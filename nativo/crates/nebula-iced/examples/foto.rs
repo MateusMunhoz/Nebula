@@ -48,6 +48,9 @@ fn main() {
         ("seguranca-qr", vec![Mensagem::Conta(EventoConta::ChaveDoisFatores { segredo: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP".into(), endereco: "otpauth://totp/Nebula:cristian%230001?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Nebula".into() })]),
         ("seguranca-codigos", vec![Mensagem::Conta(EventoConta::CodigosDeRecuperacao((1..=10).map(|i| format!("ab{i:02}c-d3f{i:02}")).collect()))]),
         ("conta", vec![Mensagem::FecharSeguranca, Mensagem::FecharConfiguracoes, Mensagem::AlternarConta]),
+        // A grade da chamada: a tela de quem transmite no lugar da foto, com a miniatura que chegou; e eu transmitindo também
+        ("grade", vec![Mensagem::AlternarConta, Mensagem::Sala(Evento::Mudou(sala_cheia())), Mensagem::EstadoDeVoz(true, false, false), Mensagem::PedirMiniaturas, Mensagem::SinalDeMiniatura("2".into(), miniatura_de_exemplo())]),
+        ("grade-eu", vec![Mensagem::TelaAnunciada(true), Mensagem::Sala(Evento::Mudou(sala_eu_transmitindo()))]),
     ];
     let mut telas = telas.into_iter();
     let mut foto = None;
@@ -72,6 +75,27 @@ fn main() {
         }
     });
     rodar(Opcoes { sem_som: true, roteiro: Some(roteiro) }).unwrap();
+}
+
+/// Uma miniatura de tela, como a que chega de quem transmite: um céu, o chão e um sol, para parecer um jogo
+fn miniatura_de_exemplo() -> serde_json::Value {
+    let (l, a) = (640u32, 360u32);
+    let rgba: Vec<u8> = (0..l * a)
+        .flat_map(|i| {
+            let (x, y) = ((i % l) as f32, (i / l) as f32);
+            let sol = (x - 470.0).hypot(y - 90.0) < 38.0;
+            if sol { [250, 210, 120, 255] } else if y > 250.0 { [40, 90 + (x as u32 % 40) as u8, 60, 255] } else { [30, 60 + (y / 4.0) as u8, 140 + (y / 3.0) as u8, 255] }
+        })
+        .collect();
+    let m = nebula_iced::miniaturas::fazer(&nebula_media::Quadro { largura: l, altura: a, rgba }).expect("miniatura");
+    serde_json::json!({ "side": "mini", "hash": m.hash, "data": m.base64 })
+}
+
+/// A sala cheia comigo transmitindo
+fn sala_eu_transmitindo() -> nebula_core::Sala {
+    let mut s = sala_cheia();
+    s.membros[0].transmitindo = true;
+    s
 }
 
 /// A subsala 1 em Modo Líder, com o Andrick nela e o Naitsi com a palavra

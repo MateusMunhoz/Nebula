@@ -727,23 +727,42 @@ impl App {
     /// Uma tela por pessoa do meu canal, do maior tamanho que cabe, como o palco do redesenho
     fn grade_de_pessoas(&self) -> Element<'_, Mensagem> {
         let mut gente: Vec<&Pessoa> = self.pessoas.iter().filter(|p| p.na_voz && p.canal == self.meu_canal).collect();
-        // Quem transmite vem primeiro
-        gente.sort_by_key(|p| !p.transmitindo);
+        // Quem transmite vem primeiro, e você por último (entre quem transmite e entre quem não)
+        gente.sort_by_key(|p| (!p.transmitindo, p.eu));
         let (colunas, largura) = self.grade_do_palco(gente.len());
         let altura = largura * 5.0 / 7.0;
         let foto = (largura * 0.24).clamp(48.0, 96.0);
         let cartoes = gente.iter().map(|p| {
             let borda = if p.falando { OK() } else { LINE() };
-            let mut camadas = stack![container(avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), foto, p.falando, false, p.host)).width(Length::Fill).height(Length::Fill).center(Length::Fill)];
-            // Quem transmite: a miniatura da tela no fundo, como a prévia ao vivo do app atual
-            if p.transmitindo && !p.eu {
-                if let Some(img) = self.miniaturas.imagem(&p.id) {
-                    camadas = stack![image(img).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover), container(Space::new()).width(Length::Fill).height(Length::Fill).style(caixa(Color { a: 0.35, ..Color::BLACK }, Color::TRANSPARENT, 0.0)), camadas].width(Length::Fill).height(Length::Fill);
+            let ao_vivo = p.transmitindo && !p.eu;
+            // Já assisto essa tela (com as telas minimizadas, a grade volta ao palco)
+            let vendo = ao_vivo && self.videos.iter().any(|v| v.id == p.id);
+            // Quem transmite: a tela no lugar da foto, como o app atual. A miniatura chega a cada 15 s; sem ela (e na minha), o
+            // monitor. A imagem do jogo, que o app atual põe aqui, vem com a Atividade (fase I)
+            let midia: Element<'_, Mensagem> = if p.transmitindo {
+                match self.miniaturas.imagem(&p.id).filter(|_| ao_vivo) {
+                    Some(img) => image(img).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover).into(),
+                    None => container(icone(MONITOR, MUTED(), (largura * 0.12).clamp(24.0, 44.0))).width(Length::Fill).height(Length::Fill).center(Length::Fill).into(),
                 }
-                let selo = container(row![container(Space::new()).width(5).height(5).style(caixa(TINTA(), TINTA(), 3.0)), text("Ao vivo").size(12).color(TINTA()).font(peso(CORPO, BOLD))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([4, 8])).style(caixa(ACCENT(), ACCENT(), 4.0));
+            } else {
+                container(avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), foto, p.falando, false, p.host)).width(Length::Fill).height(Length::Fill).center(Length::Fill).into()
+            };
+            let mut camadas = stack![midia].width(Length::Fill).height(Length::Fill);
+            if p.transmitindo {
+                // O selo: Ao vivo; para quem já assiste, Assistindo
+                let selo = if vendo {
+                    container(text("Assistindo").size(12).color(TEXTO()).font(peso(CORPO, BOLD))).padding(Padding::from([4, 8])).style(caixa(Color { a: 0.85, ..PANEL_2() }, LINE_STRONG(), 4.0))
+                } else {
+                    container(row![container(Space::new()).width(5).height(5).style(caixa(TINTA(), TINTA(), 3.0)), text("Ao vivo").size(12).color(TINTA()).font(peso(CORPO, BOLD))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([4, 8])).style(caixa(ACCENT(), ACCENT(), 4.0))
+                };
                 camadas = camadas.push(container(selo).padding(8));
             }
-            let mut pilula = row![rotulo(p.nome.clone(), 12.0, Color::WHITE).font(self.fonte_de(&p.id, peso(CORPO, SEMI)))].spacing(6).align_y(Alignment::Center);
+            // O pé: a foto pequena só em quem transmite (a tela cobre a grande), o nome, as barrinhas e o microfone
+            let mut pilula = row![].spacing(6).align_y(Alignment::Center);
+            if p.transmitindo {
+                pilula = pilula.push(avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 18.0, false, false, false));
+            }
+            pilula = pilula.push(rotulo(p.nome.clone(), 12.0, Color::WHITE).font(self.fonte_de(&p.id, peso(CORPO, SEMI))));
             if p.falando && !p.mudo {
                 pilula = pilula.push(barrinhas(self.segundos(), self.pode_animar()));
             }
@@ -753,9 +772,21 @@ impl App {
             camadas = camadas.push(container(container(pilula).padding(Padding::from([3, 8])).style(caixa(Color { a: 0.6, ..Color::BLACK }, Color::TRANSPARENT, 12.0))).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(8));
             let fundo_ = if p.transmitindo { CAMPO() } else { PANEL() };
             let cartao = container(camadas).width(largura).height(altura).clip(true).style(caixa(fundo_, borda, 8.0));
-            if p.transmitindo && !p.eu {
-                // Clicar assiste, como a pílula Assistir do app atual
-                mouse_area(cartao).interaction(mouse::Interaction::Pointer).on_press(Mensagem::Assistir(p.id.clone())).into()
+            if ao_vivo && self.posso_assistir(&p.id) {
+                // Passar o mouse mostra Assistir (Voltar, para quem já assiste); clicar assiste ou traz a tela de volta
+                let assistir = container(
+                    container(row![icone(MONITOR, TINTA(), 15.0), text(if vendo { "Voltar" } else { "Assistir" }).size(13).color(TINTA()).font(peso(CORPO, BOLD))].spacing(6).align_y(Alignment::Center))
+                        .padding(Padding::from([8, 16]))
+                        .style(caixa(ACCENT(), ACCENT(), 18.0)),
+                )
+                .width(largura)
+                .height(altura)
+                .center(Length::Fill)
+                .style(caixa(Color { a: 0.35, ..Color::BLACK }, Color::TRANSPARENT, 8.0));
+                mouse_area(hover(cartao, assistir)).interaction(mouse::Interaction::Pointer).on_press(Mensagem::Assistir(p.id.clone())).into()
+            } else if ao_vivo {
+                // Fechada para o meu canal: sem a pílula; o clique diz por quê
+                mouse_area(cartao).on_press(Mensagem::Assistir(p.id.clone())).into()
             } else {
                 cartao.into()
             }
@@ -1493,8 +1524,13 @@ impl App {
             coluna = coluna.push(text(espacado(&format!("TRANSMITINDO · {}", telas.len()))).size(10).color(MUTED()).font(peso(CORPO, font_extra())));
             coluna = coluna.push(row(telas.iter().map(|p| {
                 let selo = container(text("AO VIVO").size(9).color(TINTA()).font(peso(CORPO, font_extra()))).padding(Padding::from([3, 6])).style(caixa(ACCENT(), ACCENT(), 5.0));
+                // A miniatura da tela, quando chegou (como o cartão do app atual); sem ela, a foto
+                let fundo_: Element<'_, Mensagem> = match self.miniaturas.imagem(&p.id) {
+                    Some(img) => stack![image(img).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover), container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.25, ..Color::BLACK }))].into(),
+                    None => container(avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 40.0, false, false, false)).width(Length::Fill).height(Length::Fill).center(Length::Fill).into(),
+                };
                 let dentro = stack![
-                    container(avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 40.0, false, false, false)).width(Length::Fill).height(Length::Fill).center(Length::Fill),
+                    fundo_,
                     container(selo).padding(6),
                     container(text(p.nome.clone()).size(11.5).color(Color::WHITE).font(peso(CORPO, BOLD))).padding(Padding { top: 75.0, left: 8.0, right: 0.0, bottom: 0.0 }),
                 ];

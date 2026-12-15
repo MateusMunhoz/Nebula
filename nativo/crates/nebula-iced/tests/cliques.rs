@@ -1358,3 +1358,50 @@ fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
     assert_eq!(app.passos(Roteiro::Criar)[p.i].alvo, Some(alvos::CONVIDAR), "convidou: segue para o Convidar de cima");
     assert!(!app.amigos_aberto);
 }
+
+#[test]
+fn a_grade_mostra_a_tela_de_quem_transmite_no_lugar_da_foto() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::EstadoDeVoz(true, false, false)]);
+    // Mateus transmite e está na voz comigo: a grade, com o selo Ao vivo no cartão dele
+    assert!(ve(&app, "Ao vivo") && !ve(&app, "Assistindo"));
+    let m = clicar(&app, "Ao vivo");
+    assert!(matches!(&m[..], [Mensagem::Assistir(id)] if id == "2"), "clicar no cartão assiste: {m:?}");
+    // A miniatura que chegou vai no cartão (o monitor sai)
+    let agora = std::time::Instant::now();
+    let _ = app.miniaturas.pedidos(&["2".to_owned()], agora);
+    let rgba: Vec<u8> = (0..640 * 360).flat_map(|i| [(i % 640 / 3) as u8, 90, 160, 255]).collect();
+    let minha = nebula_iced::miniaturas::fazer(&nebula_media::Quadro { largura: 640, altura: 360, rgba }).unwrap();
+    assert!(app.miniaturas.receber("2", &minha.hash, &minha.base64, agora));
+    assert!(app.miniaturas.imagem("2").is_some());
+    // Já assistindo, com as telas minimizadas: Assistindo, e o clique traz a tela de volta
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    aplicar(&mut app, vec![Mensagem::MinimizarTelas]);
+    assert!(ve(&app, "Assistindo"));
+    let m = clicar(&app, "Assistindo");
+    assert!(matches!(&m[..], [Mensagem::Assistir(id)] if id == "2"), "{m:?}");
+    // Assistir de quem já assisto pede o destaque, que tira as telas de minimizadas
+    let tarefa_destaque = vec![Mensagem::Destacar("2".into())];
+    aplicar(&mut app, tarefa_destaque);
+    assert!(!app.telas_minimizadas, "voltou para a tela");
+    // Eu transmitindo: o meu cartão também ganha o selo (e não é clicável: é a minha tela)
+    app.videos.clear();
+    app.telas_minimizadas = false;
+    // (a sala devolve que eu transmito, como o servidor faz depois do anúncio)
+    let mut sala = sala_cheia();
+    sala.membros[0].transmitindo = true;
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true), Mensagem::Sala(Evento::Mudou(sala))]);
+    // Conta os selos: o seletor nunca diz que achou, só soma
+    let mut selos = 0;
+    {
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        let _ = tela.find(|c: iced_test::selector::Candidate<'_>| {
+            if matches!(c, iced_test::selector::Candidate::Text { content, .. } if content == "Ao vivo") {
+                selos += 1;
+            }
+            None::<()>
+        });
+    }
+    assert_eq!(selos, 2, "Mateus e eu");
+}

@@ -560,7 +560,10 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   mensagens do app (o Entrar de um convite no fim de uma conversa que rola).
 - **Palco em grade:** na voz, com mais alguém no meu canal, uma tela por pessoa, do maior tamanho que cabe em 7:5, como
   `ajustarPalcoGrade`. Quem transmite vem primeiro, com o selo Ao vivo e o clique para assistir; quem fala ganha a borda verde e as
-  barrinhas. A miniatura da tela e a imagem do jogo no fundo ainda não existem.
+  barrinhas. No cartão de quem transmite, a tela fica no lugar da foto: a miniatura que chega da sala (sem ela, e na minha
+  transmissão, o monitor), a foto pequena no pé, o selo Assistindo para quem já assiste e, ao passar o mouse, a pílula Assistir (ou
+  Voltar). O cartão Transmitindo do painel também mostra a miniatura. A imagem do jogo no fundo vem com a Atividade (fase I).
+  Provado no teste de cliques e nas fotos `grade` e `grade-eu` do exemplo `foto`.
 - **Entrando na sala…** com Cancelar (e Esc).
 
 ## Fase C: pessoas e perfil
