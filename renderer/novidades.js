@@ -3,6 +3,13 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.29",
+    "date": "2026-12-15",
+    "items": [
+      "Tema Hook: cinco cenas, cada uma com a sua luz, ícones da chama, lamparina e foice"
+    ]
+  },
+  {
     "version": "1.20.28",
     "date": "2026-12-14",
     "items": [
@@ -94,15 +101,6 @@ const NOVIDADES = [
       "test(ios): teste do WebKit espera as 162 chaves da ponte (ytEscolher*)",
       "chore(ios): MARKETING_VERSION na versão do desktop (1.20.19)",
       "ci(linux): AppImage gerado no GitHub Actions a cada Release"
-    ]
-  },
-  {
-    "version": "1.20.19",
-    "date": "2026-11-14",
-    "items": [
-      "fix(ui): miniatura nas linhas da voz, foco da lista e tela de mensagens fecha ao entrar na sala",
-      "chore(dev): npm run demo, sala e amigos falsos para testar a interface sozinho",
-      "feat(ui): miniatura do perfil, mensagens em tela inteira e ícones do silenciar"
     ]
   }
 ];
