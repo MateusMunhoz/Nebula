@@ -8,6 +8,7 @@ use nebula_conta::mensagens::{self, MensagemDireta};
 use nebula_core::ArquivoChat;
 use nebula_core::chat::{self, Trecho};
 
+use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
 use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, MUSICA_NA_FLUTUANTE, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::tema::icones::*;
 use crate::tema::*;
@@ -52,6 +53,15 @@ fn dia_legivel(dia: chrono::NaiveDate) -> String {
         1 => "Ontem".to_owned(),
         _ => dia.format("%d/%m/%Y").to_string(),
     }
+}
+
+/// A largura do balão do passo a passo
+const LARGURA_DO_BALAO: f32 = 340.0;
+
+/// Quanto o balão de um passo ocupa de altura, pelo tamanho do texto: para escolher o lado sem cobrir o alvo
+fn altura_do_balao(texto: &str) -> f32 {
+    let linhas = (texto.chars().count() as f32 / 44.0).ceil().max(1.0);
+    16.0 * 2.0 + 18.0 + 24.0 + linhas * 19.0 + 32.0 + 8.0 * 3.0
 }
 
 fn link<'a>(t: &'a str, tamanho: f32, c: Color, aperta: Mensagem) -> Element<'a, Mensagem> {
@@ -200,8 +210,89 @@ impl App {
             let logo = canvas(crate::tema::Abertura { t, saindo }).width(Length::Fill).height(Length::Fill);
             camadas = camadas.push(if saindo > 0.0 { Element::from(logo) } else { opaque(logo) });
         }
+        if let Some(ponto) = self.lista_do_passo_a_passo.filter(|_| self.tela == Tela::Inicio) {
+            let x = (ponto.x - 170.0).clamp(8.0, (self.tamanho.width - 348.0).max(8.0));
+            camadas = camadas.push(pin(opaque(self.lista_do_passo_a_passo_())).x(x).y((ponto.y + 18.0).min(self.tamanho.height - 190.0)));
+        }
+        camadas = self.camada_do_passo_a_passo(camadas);
         camadas = self.bordas(camadas);
         camadas.into()
+    }
+
+    /// Os roteiros do passo a passo, embaixo do "Como entrar numa sala?"
+    fn lista_do_passo_a_passo_(&self) -> Element<'_, Mensagem> {
+        let mut coluna = column![container(rotulo("O app te guia na própria tela: acende o botão certo e segue quando você clica.", 12.5, MUTED())).padding(Padding { top: 6.0, left: 12.0, right: 12.0, bottom: 4.0 })].spacing(2).padding(6);
+        for r in Roteiro::TODOS {
+            let dentro = column![rotulo(r.titulo(), 14.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(r.resumo(), 12.0, MUTED())].spacing(2);
+            coluna = coluna.push(botao(container(dentro).padding(Padding::from([8, 12])).width(Length::Fill), None, PANEL_3(), Color::TRANSPARENT, 10.0, Some(Mensagem::ComecarPassoAPasso(r))));
+        }
+        container(coluna).width(340).style(elevado()).into()
+    }
+
+    /// O passo a passo por cima de tudo: a janela escura, menos o alvo do passo (aceso, com o anel, e o único que recebe clique), e o
+    /// balão ao lado dele. A barra de cima continua valendo (mover, minimizar, fechar)
+    fn camada_do_passo_a_passo<'a>(&'a self, mut camadas: iced::widget::Stack<'a, Mensagem>) -> iced::widget::Stack<'a, Mensagem> {
+        // Entrando numa sala, o "Entrando…" com Cancelar fica livre
+        let Some(p) = self.passo_a_passo.as_ref().filter(|_| self.tela != Tela::Conectando) else { return camadas };
+        let (l, a, topo) = (self.tamanho.width, self.tamanho.height, 32.0);
+        let tampa = |x: f32, y: f32, w: f32, h: f32| pin(opaque(container(Space::new()).width(w.max(0.0)).height(h.max(0.0)).style(fundo(Color { a: 0.62, ..Color::BLACK })))).x(x).y(y);
+        let passo = self.passo_atual();
+        if let (Some(r), Some(passo)) = (p.alvo, passo.as_ref()) {
+            let folga = 6.0;
+            let (x0, y0) = ((r.x - folga).max(0.0), (r.y - folga).max(topo));
+            let (x1, y1) = ((r.x + r.width + folga).min(l), (r.y + r.height + folga).min(a));
+            camadas = camadas.push(tampa(0.0, topo, l, y0 - topo)).push(tampa(0.0, y1, l, a - y1)).push(tampa(0.0, y0, x0, y1 - y0)).push(tampa(x1, y0, l - x1, y1 - y0));
+            // O anel: só desenha, o clique passa para o alvo
+            let anel = container(Space::new()).width((x1 - x0).max(0.0)).height((y1 - y0).max(0.0)).style(|_| container::Style { border: Border { color: OK(), width: 2.0, radius: 10.0.into() }, ..container::Style::default() });
+            camadas = camadas.push(pin(anel).x(x0).y(y0));
+            let altura = altura_do_balao(&passo.texto);
+            let lugar = lugar_do_balao(Rectangle { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, self.tamanho, LARGURA_DO_BALAO, altura);
+            let total = self.passos(p.roteiro).len();
+            return camadas.push(pin(opaque(self.balao_do_passo(passo, p.i, total))).x(lugar.x).y(lugar.y));
+        }
+        camadas = camadas.push(tampa(0.0, topo, l, a - topo));
+        if p.esperando_o_alvo() {
+            return camadas;
+        }
+        let (titulo_, texto, botoes): (String, String, Vec<Element<'_, Mensagem>>) = match &p.fim {
+            Some(Fim::Pronto { titulo, texto }) => (titulo.clone(), texto.clone(), vec![botao_texto("Fechar", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::SairDoPassoAPasso)).width(110).into()]),
+            Some(Fim::SalaAberta) => (
+                "Sua sala está aberta".to_owned(),
+                "Quem tiver o código e a senha entra, e os seus amigos a veem na lista. Quer ficar nela ou encerrar a sala de teste?".to_owned(),
+                vec![botao_texto("Encerrar a sala de teste", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::EncerrarSalaDeTeste)).width(190).into(), botao_texto("Ficar na sala", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::SairDoPassoAPasso)).width(120).into()],
+            ),
+            Some(Fim::Sumiu) | None => (
+                "O passo saiu da tela".to_owned(),
+                "O botão deste passo não está mais à vista: talvez você tenha ido por outro caminho. Dá para recomeçar o roteiro de onde você está.".to_owned(),
+                vec![botao_texto("Sair", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::SairDoPassoAPasso)).width(80).into(), botao_texto("Recomeçar", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::RecomecarPassoAPasso)).width(110).into()],
+            ),
+        };
+        let pe = iced::widget::Row::from_iter(std::iter::once(Element::from(Space::new().width(Length::Fill))).chain(botoes)).spacing(8).align_y(Alignment::Center);
+        let balao = container(column![text(titulo_).size(17).color(TEXTO()).font(peso(TITULO, SEMI)), rotulo(texto, 13.5, TEXTO_2()), pe].spacing(12).padding(18)).width(LARGURA_DO_BALAO + 40.0).style(elevado());
+        camadas.push(pin(opaque(balao)).x(((l - LARGURA_DO_BALAO - 40.0) / 2.0).max(12.0)).y(((a - 200.0) / 2.0).max(40.0)))
+    }
+
+    /// O balão de um passo: em que passo está, o que é e o que fazer, Sair, Voltar e o botão do passo
+    fn balao_do_passo(&self, passo: &crate::passo_a_passo::Passo, i: usize, total: usize) -> Element<'_, Mensagem> {
+        let cabeca = row![rotulo(format!("Passo {} de {}", i + 1, total), 12.0, ACCENT()).font(peso(CORPO, SEMI)), Space::new().width(Length::Fill), link("Sair do passo a passo", 12.5, MUTED(), Mensagem::SairDoPassoAPasso)].align_y(Alignment::Center);
+        let mut pe = row![Space::new().width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+        if self.pode_voltar() {
+            pe = pe.push(botao_texto("Voltar", Tipo::Normal, 32.0, 13.0, None, Some(Mensagem::PassoAnterior)).width(80));
+        }
+        match &passo.botao {
+            Some(Botao::Entendi) => pe = pe.push(botao_texto("Entendi", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::PassoSeguinte)).width(92)),
+            Some(Botao::Terminar) => pe = pe.push(botao_texto("Terminar", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::PassoSeguinte)).width(96)),
+            Some(Botao::Exemplo { pode_seguir }) => {
+                pe = pe.push(botao_texto("Preencher exemplo", Tipo::Normal, 32.0, 13.0, None, Some(Mensagem::PreencherExemplo)).width(146));
+                pe = pe.push(botao_texto("Continuar", Tipo::Primario, 32.0, 13.0, None, pode_seguir.then_some(Mensagem::PassoSeguinte)).width(100));
+            }
+            None => {}
+        }
+        let mut coluna = column![cabeca, text(passo.titulo.clone()).size(17).color(TEXTO()).font(peso(TITULO, SEMI)), rotulo(passo.texto.clone(), 13.5, TEXTO_2())].spacing(8).padding(16);
+        if passo.botao.is_some() || self.pode_voltar() {
+            coluna = coluna.push(pe);
+        }
+        container(coluna).width(LARGURA_DO_BALAO).style(elevado()).into()
     }
 
     /// Janela sem moldura: as bordas e os cantos mudam o tamanho
@@ -393,11 +484,11 @@ impl App {
             let dentro = container(row![icone(desenho, letra, 22.0), rotulo(texto, 17.0, letra).font(peso(CORPO, SEMI))].spacing(10).align_y(Alignment::Center)).padding(Padding::from([0, 30])).height(56).center_y(56);
             if primario { botao(dentro, Some(ACCENT()), ACCENT(), ACCENT(), 28.0, Some(aperta)) } else { botao(dentro, Some(PANEL_2()), PANEL_3(), LINE_STRONG(), 28.0, Some(aperta)) }
         };
-        let botoes = row![grande(MAIS, if criando { "Criando a sala…".to_owned() } else { "Criar sala".to_owned() }, true, Mensagem::Criar), grande(PORTA, "Entrar com código".to_owned(), false, Mensagem::IrEntrar)].spacing(14);
+        let botoes = row![grande(MAIS, if criando { "Criando a sala…".to_owned() } else { "Criar sala".to_owned() }, true, Mensagem::Criar), container(grande(PORTA, "Entrar com código".to_owned(), false, Mensagem::IrEntrar)).id(alvos::ENTRAR_COM_CODIGO)].spacing(14);
         let pe_dos_botoes = row![
             rotulo("Abre na hora. Os amigos entram só com o código.", 13.0, MUTED()),
-            link("Opções", 13.0, MUTED(), Mensagem::AlternarOpcoes),
-            link("Como entrar numa sala?", 13.0, MUTED(), Mensagem::EmBreve("O passo a passo ainda não existe no app nativo.")),
+            container(link("Opções", 13.0, MUTED(), Mensagem::AlternarOpcoes)).id(alvos::OPCOES),
+            crate::onde::ao_apertar(link("Como entrar numa sala?", 13.0, if self.lista_do_passo_a_passo.is_some() { TEXTO() } else { MUTED() }, Mensagem::AbrirListaDoPassoAPasso), Mensagem::Apertou),
         ]
         .spacing(18);
         coluna = coluna.push(column![botoes, pe_dos_botoes].spacing(14).align_x(Alignment::Center));
@@ -521,14 +612,14 @@ impl App {
         let curta = !self.senha_escolhida.trim().is_empty() && self.senha_escolhida.trim().len() < 4;
         let mut coluna = column![
             row![text("Opções da sala").size(20).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::AlternarOpcoes)].align_y(Alignment::Center),
-            rotulado("Senha", campo("Vazia, o app gera uma", &self.senha_escolhida, CORPO, false, Mensagem::SenhaDaSala, Some(Mensagem::Criar))),
+            container(rotulado("Senha", campo("Vazia, o app gera uma", &self.senha_escolhida, CORPO, false, Mensagem::SenhaDaSala, Some(Mensagem::Criar)))).id(alvos::SENHA_DA_SALA),
         ]
         .spacing(14);
         if curta {
             coluna = coluna.push(rotulo("A senha precisa ter pelo menos 4 caracteres.", 12.0, DANGER()));
         }
-        coluna = coluna.push(row![rotulo("Amigos de quem está na sala podem entrar", 13.0, TEXTO()).width(Length::Fill), chave(self.amigos_ao_criar, Mensagem::AlternarAmigosAoCriar)].spacing(8).align_y(Alignment::Center));
-        coluna = coluna.push(botao_texto("Criar sala", Tipo::Primario, 40.0, 14.0, None, (!curta).then_some(Mensagem::Criar)).width(Length::Fill));
+        coluna = coluna.push(container(row![rotulo("Amigos de quem está na sala podem entrar", 13.0, TEXTO()).width(Length::Fill), chave(self.amigos_ao_criar, Mensagem::AlternarAmigosAoCriar)].spacing(8).align_y(Alignment::Center)).id(alvos::AMIGOS_AO_CRIAR));
+        coluna = coluna.push(container(botao_texto("Criar sala", Tipo::Primario, 40.0, 14.0, None, (!curta).then_some(Mensagem::Criar)).width(Length::Fill)).id(alvos::CRIAR));
         let dialogo = container(coluna).padding(20).width(420).style(elevado());
         container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK })).into()
     }
@@ -538,17 +629,20 @@ impl App {
         let mut campos = column![
             rotulado("Servidor", campo("IP:porta", &self.endereco, CORPO, false, Mensagem::Endereco, Some(Mensagem::Entrar))),
             rotulado("Seu nome", campo("Seu nome", &self.nome, CORPO, false, Mensagem::Nome, Some(Mensagem::Entrar))),
-            row![
-                container(rotulado("Código da sala", campo("Vazio na rede local", &self.codigo, CORPO, false, Mensagem::Codigo, Some(Mensagem::Entrar)))).width(Length::Fill),
-                container(rotulado("Senha", campo("Se a sala tiver", &self.senha, CORPO, true, Mensagem::Senha, Some(Mensagem::Entrar)))).width(Length::Fill),
-            ]
-            .spacing(12),
+            container(
+                row![
+                    container(rotulado("Código da sala", campo("Vazio na rede local", &self.codigo, CORPO, false, Mensagem::Codigo, Some(Mensagem::Entrar)))).width(Length::Fill),
+                    container(rotulado("Senha", campo("Se a sala tiver", &self.senha, CORPO, true, Mensagem::Senha, Some(Mensagem::Entrar)))).width(Length::Fill),
+                ]
+                .spacing(12)
+            )
+            .id(alvos::CODIGO_E_SENHA),
         ]
         .spacing(12);
         if let Some(aviso) = &self.aviso {
             campos = campos.push(rotulo(aviso.as_str(), 13.0, DANGER()));
         }
-        campos = campos.push(botao_texto(if self.tela == Tela::Conectando { "Conectando…" } else { "Entrar" }, Tipo::Primario, 40.0, 14.0, None, ativo.then_some(Mensagem::Entrar)).width(Length::Fill));
+        campos = campos.push(container(botao_texto(if self.tela == Tela::Conectando { "Conectando…" } else { "Entrar" }, Tipo::Primario, 40.0, 14.0, None, ativo.then_some(Mensagem::Entrar)).width(Length::Fill)).id(alvos::ENTRAR));
         let cabeca = row![text("Entrar numa sala").size(24).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Voltar", Tipo::Normal, 36.0, 14.0, None, Some(Mensagem::Voltar)).width(90)].align_y(Alignment::Center);
         let cartao = container(campos).padding(19).style(caixa(PANEL(), LINE(), 12.0));
         container(column![cabeca, cartao].spacing(14).width(466)).width(Length::Fill).height(Length::Fill).center(Length::Fill).into()
@@ -721,7 +815,7 @@ impl App {
         };
         let mut linha = row![].spacing(8);
         if !self.codigo.is_empty() || !self.endereco.is_empty() {
-            linha = linha.push(b(LINK, "Convidar", Mensagem::Convidar, false));
+            linha = linha.push(container(b(LINK, "Convidar", Mensagem::Convidar, false)).id(alvos::CONVIDAR));
         }
         linha = linha.push(b(RECOLHER, if self.painel_aberto { "Ocultar painel" } else { "Mostrar painel" }, Mensagem::AlternarPainel, false));
         linha = linha.push(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto));
@@ -784,7 +878,7 @@ impl App {
             linha = linha.push(b(if self.surdo { FONE_OFF } else { FONE }, if self.surdo { "Sem som" } else { "Fone" }, if self.surdo { Jeito::Desligado } else { Jeito::Normal }, Mensagem::Surdo));
             linha = linha.push(b(DESLIGAR, "Sair da voz", Jeito::SairDaVoz, Mensagem::AlternarVoz));
         } else {
-            linha = linha.push(b(MIC, "Entrar na voz", Jeito::Primario, Mensagem::AlternarVoz));
+            linha = linha.push(container(b(MIC, "Entrar na voz", Jeito::Primario, Mensagem::AlternarVoz)).id(alvos::ENTRAR_NA_VOZ));
         }
         if self.transmitindo {
             linha = linha.push(b(MONITOR, "Parar de transmitir", Jeito::AoVivo, Mensagem::PararDeTransmitir));
@@ -1502,7 +1596,7 @@ impl App {
         if !self.painel_aberto {
             return Space::new().into();
         }
-        let cabeca = botao(row![estrela(ACCENT(), 11.0), rotulo("Sua sala", 15.0, TEXTO()).font(peso(CORPO, BOLD)), icone(SETA, TEXTO(), 15.0)].spacing(7).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 8.0, Some(Mensagem::AlternarMenu));
+        let cabeca = container(botao(row![estrela(ACCENT(), 11.0), rotulo("Sua sala", 15.0, TEXTO()).font(peso(CORPO, BOLD)), icone(SETA, TEXTO(), 15.0)].spacing(7).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 8.0, Some(Mensagem::AlternarMenu))).id(alvos::MENU_DA_SALA);
         let visao = container(row![botao_icone(LISTA, if self.ver_mapa { MUTED() } else { TEXTO() }, 28.0, 15.0, !self.ver_mapa, Mensagem::VerMapa(false)), botao_icone(MAPA, if self.ver_mapa { TEXTO() } else { MUTED() }, 28.0, 15.0, self.ver_mapa, Mensagem::VerMapa(true)), Space::new().width(5), botao_icone(RECOLHER, MUTED(), 28.0, 15.0, false, Mensagem::AlternarPainel)].spacing(2)).padding(2).style(caixa(Color::TRANSPARENT, LINE(), 8.0));
         let abas = row![
             self.aba(format!("PESSOAS {}", self.pessoas.len()), self.aba_voz, Mensagem::Aba("voz")),
@@ -2322,7 +2416,7 @@ impl App {
         }
         coluna = coluna.push(linha_fina());
         coluna = coluna.push(botao(container(row![icone(SAIR, DANGER(), 17.0), rotulo("Sair da sala", 13.0, DANGER())].spacing(10).align_y(Alignment::Center)).padding(Padding::from([0, 10])).height(38).center_y(38).width(Length::Fill), None, PANEL_3(), Color::TRANSPARENT, 6.0, Some(Mensagem::Sair)));
-        container(coluna).width(340).style(elevado()).into()
+        container(coluna).width(340).style(elevado()).id(alvos::MENU_DA_SALA_ABERTO).into()
     }
 
     fn painel_conta(&self) -> Element<'_, Mensagem> {

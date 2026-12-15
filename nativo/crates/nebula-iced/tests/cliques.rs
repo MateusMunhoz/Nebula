@@ -1115,3 +1115,110 @@ fn a_moldura_da_janela_flutuante_fica_verde_quando_a_pessoa_fala() {
     assert_eq!(cor_da_moldura(false, false), Some(false), "no ajuste, a cor de destaque");
     assert_eq!(cor_da_moldura(false, true), None, "travada e calada, sem moldura");
 }
+
+/// Onde está o alvo do passo a passo na tela (o que a medida da janela de verdade traria)
+fn onde_esta(app: &App, alvo: &'static str) -> iced::Rectangle {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.find(iced::widget::Id::new(alvo)).unwrap_or_else(|e| panic!("não achou {alvo}: {e:?}")).bounds()
+}
+
+#[test]
+fn o_passo_a_passo_do_codigo_acende_o_alvo_e_so_ele_recebe_clique() {
+    use nebula_iced::passo_a_passo::{Fim, Roteiro, alvos};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Nome("Ana".into()), Mensagem::Endereco("ws://127.0.0.1:1".into())]);
+    // O link do Início abre a lista dos roteiros
+    let m = clicar(&app, "Como entrar numa sala?");
+    assert!(matches!(&m[..], [Mensagem::Apertou(_), Mensagem::AbrirListaDoPassoAPasso]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Entrar com código e senha");
+    assert!(matches!(&m[..], [Mensagem::ComecarPassoAPasso(Roteiro::Codigo)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.lista_do_passo_a_passo.is_none());
+
+    // Medido o alvo, o balão aparece e só o alvo recebe clique
+    let r = onde_esta(&app, alvos::ENTRAR_COM_CODIGO);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 1 de 4") && ve(&app, "Entrar numa sala"));
+    assert!(clicar_em(&app, 40.0, 300.0).is_empty(), "o escuro não responde");
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::IrEntrar]), "o alvo responde: {m:?}");
+    aplicar(&mut app, m);
+
+    // Abriu o formulário: o passo segue sozinho. Os campos com o exemplo, e Continuar
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 1);
+    let r = onde_esta(&app, alvos::CODIGO_E_SENHA);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(clicar(&app, "Continuar").is_empty(), "sem código, não segue");
+    assert!(!app.pode_voltar(), "voltar ao passo de ação não aparece");
+    let m = clicar(&app, "Preencher exemplo");
+    aplicar(&mut app, m);
+    assert_eq!((app.codigo.as_str(), app.senha.as_str()), (nebula_iced::passo_a_passo::CODIGO_DE_EXEMPLO, nebula_iced::passo_a_passo::SENHA_DE_EXEMPLO));
+    let m = clicar(&app, "Continuar");
+    aplicar(&mut app, m);
+    let r = onde_esta(&app, alvos::ENTRAR);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Entrar (ensaio)"));
+    // Daqui dá para voltar aos campos, que se explicam sozinhos (o Voltar do formulário, no escuro, não responde)
+    assert!(app.pode_voltar());
+    aplicar(&mut app, vec![Mensagem::PassoAnterior]);
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 1);
+    aplicar(&mut app, vec![Mensagem::PassoSeguinte]);
+
+    // O Entrar com o exemplo termina o ensaio, sem conectar
+    let r = onde_esta(&app, alvos::ENTRAR);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::Entrar]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.tela, Tela::Entrar, "o ensaio não entra");
+    assert!(matches!(app.passo_a_passo.as_ref().unwrap().fim, Some(Fim::Pronto { .. })));
+    assert!(app.codigo.is_empty() && app.senha.is_empty(), "o exemplo sai dos campos");
+    assert!(ve(&app, "Esse é o caminho"));
+    let m = clicar(&app, "Fechar");
+    aplicar(&mut app, m);
+    assert!(app.passo_a_passo.is_none());
+
+    // Esc fecha em qualquer passo
+    aplicar(&mut app, vec![Mensagem::ComecarPassoAPasso(Roteiro::Criar), Mensagem::SairDaTelaCheia]);
+    assert!(app.passo_a_passo.is_none());
+}
+
+#[test]
+fn o_passo_a_passo_do_host_e_o_alvo_que_some() {
+    use nebula_iced::passo_a_passo::{Fim, Roteiro, alvos};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Nome("Ana".into()), Mensagem::ComecarPassoAPasso(Roteiro::Criar)]);
+    let r = onde_esta(&app, alvos::OPCOES);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::AlternarOpcoes]), "{m:?}");
+    aplicar(&mut app, m);
+    // As opções abertas: a senha e a chave dos amigos só se explicam
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 1);
+    let r = onde_esta(&app, alvos::SENHA_DA_SALA);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    let m = clicar(&app, "Entendi");
+    aplicar(&mut app, m);
+    let r = onde_esta(&app, alvos::AMIGOS_AO_CRIAR);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Quem pode entrar sem senha"));
+    let m = clicar(&app, "Entendi");
+    aplicar(&mut app, m);
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 3);
+    let r = onde_esta(&app, alvos::CRIAR);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Isso abre uma sala de verdade. Ela fecha quando todo mundo sair, e no fim do passo a passo dá para encerrar."));
+
+    // A pessoa fecha as opções: o alvo some e, depois de um tempo, o balão oferece Recomeçar
+    aplicar(&mut app, vec![Mensagem::AlternarOpcoes, Mensagem::AlvoMedido(None)]);
+    assert!(app.passo_a_passo.as_ref().unwrap().fim.is_none(), "um instante sem o alvo ainda não é sumiço");
+    std::thread::sleep(std::time::Duration::from_millis(1600));
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(None)]);
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().fim, Some(Fim::Sumiu));
+    assert!(ve(&app, "O passo saiu da tela"));
+    let m = clicar(&app, "Recomeçar");
+    aplicar(&mut app, m);
+    let p = app.passo_a_passo.as_ref().unwrap();
+    assert!(p.fim.is_none() && p.i == 0, "recomeça do primeiro passo");
+}

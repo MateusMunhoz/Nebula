@@ -541,8 +541,15 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   menu dele, embaixo da foto (ou em cima, sem espaço), como `abrirMenuAmigo`: Entrar na sala de X (se ele está numa sala aberta aos
   amigos que não é a minha; a API diz quais amigos estão em cada sala), Mensagem, Ligar e Chamar para a minha sala (fora de sala,
   Abrir sala e chamar: cria a sala e manda o convite assim que entra). Entrar na sala de um amigo estando noutra pergunta antes de
-  sair. Provado no exemplo `conta_real`: o menu com as 4 ações, entrar pela sala do amigo e abrir a sala chamando. O "Como entrar"
-  (o passo a passo guiado do app atual) ainda não existe.
+  sair. Provado no exemplo `conta_real`: o menu com as 4 ações, entrar pela sala do amigo e abrir a sala chamando.
+- **Passo a passo guiado** (`passo_a_passo.rs`), aberto pelo "Como entrar numa sala?" do Início: escurece a janela menos o botão do
+  passo (aceso, com o anel verde, e o único que recebe clique), com o balão ao lado, e segue sozinho quando a pessoa faz o que ele
+  pede. Cada alvo tem um id (`container(...).id`), medido na janela a cada 200 ms por uma `Operation` que desconta a rolagem; se o
+  alvo some por mais de 1,5 s, o balão oferece Recomeçar. Esc fecha. Dois roteiros, como no app atual: Entrar com código e senha
+  (4 passos; com o exemplo `ABC234` o Entrar só termina o ensaio, sem conectar) e Criar sala e chamar os amigos (7 passos, cria uma
+  sala de verdade e no fim pergunta se fica nela ou encerra). Provado nos testes de cliques e no exemplo `passo_a_passo_real`, com a
+  janela e um servidor de salas local. Faltam os roteiros da lista de amigos e do convite, a oferta depois da primeira entrada e o
+  passo a passo em Configurações › Ajuda.
 - **Palco em grade:** na voz, com mais alguém no meu canal, uma tela por pessoa, do maior tamanho que cabe em 7:5, como
   `ajustarPalcoGrade`. Quem transmite vem primeiro, com o selo Ao vivo e o clique para assistir; quem fala ganha a borda verde e as
   barrinhas. A miniatura da tela e a imagem do jogo no fundo ainda não existem.

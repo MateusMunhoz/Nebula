@@ -10,6 +10,7 @@ pub mod flutuante;
 pub mod fotos;
 pub mod miniaturas;
 pub mod onde;
+pub mod passo_a_passo;
 pub mod player;
 pub mod preferencias;
 pub mod superficie;

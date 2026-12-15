@@ -922,7 +922,8 @@ mod testes {
         // 3 s, em passos de 10 ms: o meu microfone (300 Hz), a voz de alguém no alto-falante (1 kHz) e a tela (2,5 kHz)
         let comeco = crate::clipe::agora_us();
         for i in 0..300 {
-            envia.send(tom(300.0, i * QUADRO).collect()).unwrap();
+            // A voz ouvida deste quadro entra antes do microfone: se a thread do microfone passasse na frente, o quadro dela
+            // sairia sem a voz (com a máquina ocupada, isso vira buracos e o teste falha à toa)
             {
                 let mut m = mistura.lock().unwrap();
                 m.empurrar("alguem", tom(1000.0, i * QUADRO));
@@ -931,6 +932,7 @@ mod testes {
                     m.proxima();
                 }
             }
+            envia.send(tom(300.0, i * QUADRO).collect()).unwrap();
             std::thread::sleep(Duration::from_millis(10));
         }
         let fim = crate::clipe::agora_us();

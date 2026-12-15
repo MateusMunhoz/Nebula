@@ -659,6 +659,21 @@ pub enum Mensagem {
     MenuDoAmigo(String),
     /// "Abrir sala e chamar": cria uma sala e manda o convite ao amigo assim que entrar
     AbrirSalaEChamar(String),
+    /// O "Como entrar numa sala?" do Início: abre (ou fecha) a lista dos roteiros
+    AbrirListaDoPassoAPasso,
+    ComecarPassoAPasso(crate::passo_a_passo::Roteiro),
+    SairDoPassoAPasso,
+    RecomecarPassoAPasso,
+    /// Entendi, Continuar: o passo que só explica segue
+    PassoSeguinte,
+    PassoAnterior,
+    /// Os campos do código com o exemplo, para ensaiar sem um código de verdade
+    PreencherExemplo,
+    /// O fim do roteiro do host: sai da sala aberta para o teste
+    EncerrarSalaDeTeste,
+    /// O relógio do passo a passo: mede onde o alvo está (a janela mudou de tamanho, um painel rolou)
+    MedirAlvo,
+    AlvoMedido(Option<iced::Rectangle>),
 }
 
 /// Quem chega de fora: as threads da sala, da mídia e da conta mandam por aqui
@@ -1068,6 +1083,10 @@ pub struct App {
     convidar_ao_entrar: Option<String>,
     /// O menu de um amigo online do Início (Entrar na sala dele, Mensagem, Ligar, Chamar) e onde ele foi aberto
     pub menu_do_amigo: Option<(String, Point)>,
+    /// O passo a passo guiado em andamento
+    pub passo_a_passo: Option<crate::passo_a_passo::PassoAPasso>,
+    /// A lista dos roteiros, aberta pelo "Como entrar numa sala?", e onde o link foi clicado
+    pub lista_do_passo_a_passo: Option<Point>,
     /// Sala de chamada: não aparece para os amigos
     sala_escondida: bool,
     midia: Arc<Midia>,
@@ -1544,6 +1563,8 @@ impl App {
             chamar_ao_entrar: None,
             convidar_ao_entrar: None,
             menu_do_amigo: None,
+            passo_a_passo: None,
+            lista_do_passo_a_passo: None,
             sala_escondida: false,
             midia,
             partes,
@@ -1561,7 +1582,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some()
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some()
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -3164,6 +3185,8 @@ impl App {
             self.menu_da_conta = false;
         }
         let tarefa = self.tratar(mensagem);
+        // O passo cuja ação acabou de acontecer segue
+        let tarefa = Task::batch([tarefa, self.acompanhar_passo_a_passo()]);
         self.bordas_das_flutuantes();
         self.atualizar_chat_jogo();
         if let Some(b) = &self.bandeja {
@@ -3179,6 +3202,16 @@ impl App {
     fn tratar(&mut self, mensagem: Mensagem) -> Task<Mensagem> {
         match mensagem {
             Mensagem::Nada => {}
+            m @ (Mensagem::AbrirListaDoPassoAPasso
+            | Mensagem::ComecarPassoAPasso(_)
+            | Mensagem::SairDoPassoAPasso
+            | Mensagem::RecomecarPassoAPasso
+            | Mensagem::PassoSeguinte
+            | Mensagem::PassoAnterior
+            | Mensagem::PreencherExemplo
+            | Mensagem::EncerrarSalaDeTeste
+            | Mensagem::MedirAlvo
+            | Mensagem::AlvoMedido(_)) => return self.tratar_passo_a_passo(m),
             Mensagem::Aberta(id) => {
                 self.id = Some(id);
                 return Task::batch([window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero)]);
@@ -3330,6 +3363,10 @@ impl App {
                 self.tela = Tela::Inicio;
             }
             Mensagem::Entrar => {
+                // O exemplo do passo a passo só termina o ensaio
+                if self.entrar_do_ensaio() {
+                    return Task::none();
+                }
                 if self.tela != Tela::Entrar || self.nome.trim().is_empty() || self.endereco.trim().is_empty() {
                     return Task::none();
                 }
@@ -3585,6 +3622,10 @@ impl App {
                 return self.id.map_or(Task::none(), |id| window::set_mode(id, modo));
             }
             Mensagem::SairDaTelaCheia => {
+                // Esc fecha o passo a passo antes de tudo, e deixa o app como está
+                if self.passo_a_passo.take().is_some() || self.lista_do_passo_a_passo.take().is_some() {
+                    return Task::none();
+                }
                 // Esc também desiste de entrar numa sala
                 if self.tela == Tela::Conectando {
                     return self.tratar(Mensagem::CancelarEntrada);
@@ -3724,6 +3765,7 @@ impl App {
             Mensagem::AlternarMenu => self.menu_aberto = !self.menu_aberto,
             Mensagem::FecharPaineis => {
                 self.menu_do_amigo = None;
+                self.lista_do_passo_a_passo = None;
                 self.conta_aberta = false;
                 self.amigos_aberto = false;
                 self.menu_aberto = false;
@@ -5475,6 +5517,10 @@ impl App {
         }
         if self.roteiro.is_some() {
             lista.push(iced::time::every(Duration::from_millis(300)).map(|_| Mensagem::Roteiro));
+        }
+        // O destaque do passo a passo acompanha o alvo quando a janela muda de tamanho ou um painel rola
+        if self.passo_a_passo.as_ref().is_some_and(|p| p.fim.is_none()) {
+            lista.push(iced::time::every(Duration::from_millis(200)).map(|_| Mensagem::MedirAlvo));
         }
         if self.arrastando_voce.is_some() {
             lista.push(iced::event::listen_with(arrasto_da_voce));
