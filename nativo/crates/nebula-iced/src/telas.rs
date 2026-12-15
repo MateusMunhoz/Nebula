@@ -597,7 +597,7 @@ impl App {
     }
 
     fn palco(&self) -> Element<'_, Mensagem> {
-        let miolo: Element<'_, Mensagem> = if !self.videos.is_empty() {
+        let miolo: Element<'_, Mensagem> = if !self.videos.is_empty() && !self.telas_minimizadas {
             self.palco_de_videos()
         } else if self.ouvindo && !self.musica_minimizada {
             self.palco_da_musica()
@@ -618,6 +618,13 @@ impl App {
             }
         };
         let mut camadas = stack![container(miolo).width(Length::Fill).height(Length::Fill).padding(Padding { top: 0.0, left: 0.0, right: 0.0, bottom: 84.0 })].width(Length::Fill).height(Length::Fill);
+        // As telas minimizadas: uma pílula no alto à esquerda traz de volta, e o som continua enquanto isso
+        if self.telas_minimizadas && !self.videos.is_empty() {
+            let nomes: Vec<&str> = self.videos.iter().map(|v| v.nome.as_str()).collect();
+            let texto = if nomes.len() == 1 { format!("Assistindo {} (vídeo pausado)", nomes[0]) } else { format!("Assistindo {} telas (vídeo pausado)", nomes.len()) };
+            let pilula = row![icone(MONITOR, ACCENT(), 16.0), rotulo(texto, 13.0, TEXTO()), botao_texto("Abrir as telas", Tipo::Primario, 30.0, 12.5, Some(RESTAURAR), Some(Mensagem::MinimizarTelas))].spacing(10).align_y(Alignment::Center);
+            camadas = camadas.push(container(container(pilula).padding(Padding::from([5, 6])).padding(Padding { top: 5.0, left: 14.0, right: 6.0, bottom: 5.0 }).style(caixa(PANEL(), LINE(), 20.0))).padding(Padding { top: 62.0, left: 16.0, right: 0.0, bottom: 0.0 }));
+        }
         camadas = camadas.push(container(self.topo_da_sala()).width(Length::Fill).align_right(Length::Fill).padding(Padding { top: 12.0, left: 0.0, right: 12.0, bottom: 0.0 }));
         camadas = camadas.push(container(self.pe_da_sala()).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).center_x(Length::Fill).padding(Padding { top: 0.0, left: 0.0, right: 0.0, bottom: 16.0 }));
         column![camadas, self.barra_de_conversas()].width(Length::Fill).into()
@@ -703,6 +710,8 @@ impl App {
         if self.transmitindo {
             linha = linha.push(b(MONITOR, "Parar de transmitir", Jeito::AoVivo, Mensagem::PararDeTransmitir));
             linha = linha.push(b(TROCAR, "Trocar", Jeito::Normal, Mensagem::AbrirTransmitir));
+            let vendo_a_minha = self.videos.iter().any(|v| v.id == self.eu_na_sala());
+            linha = linha.push(dica(botao(container(icone(TELA_CHEIA, if vendo_a_minha { ACCENT() } else { TEXTO() }, 17.0)).width(44).height(44).center(44), Some(if vendo_a_minha { Color { a: 0.14, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), LINE(), 22.0, Some(Mensagem::MeVer)), if vendo_a_minha { "Fechar a minha tela".to_owned() } else { "Me ver: a sua transmissão no palco".to_owned() }));
             // Quem pode assistir: globo, a sala toda; cadeado, só o meu canal. Na Líder, sempre a sala toda
             let aberta = self.transmissao_aberta || self.na_lider();
             let dica_de_quem = if self.na_lider() {
@@ -835,7 +844,10 @@ impl App {
         barra = barra.push(Space::new().width(Length::Fill));
         // Quem transmite sem o som do PC não tem o que ouvir
         let com_som = self.pessoas.iter().find(|p| p.id == v.id).is_some_and(|p| p.som_da_tela);
-        if com_som {
+        // Na minha própria tela não há o que ouvir
+        if v.id == self.eu_na_sala() {
+            barra = barra.push(rotulo("a sua transmissão", 12.0, MUTED()));
+        } else if com_som {
             let nome = v.nome.clone();
             barra = barra.push(botao_icone(if volume > 0.0 { ALTO_FALANTE } else { SEM_SOM }, TEXTO(), 32.0, 16.0, false, Mensagem::AlternarSomDaTela(v.nome.clone())));
             barra = barra.push(container(deslizante(0.0..=100.0, volume * 100.0, move |x| Mensagem::VolumeDaTela(nome.clone(), x), Mensagem::SalvarVoz)).width(110));
@@ -845,6 +857,7 @@ impl App {
         if self.videos.len() > 1 {
             barra = barra.push(botao_icone(MONITOR, if self.so_esta { ACCENT() } else { TEXTO() }, 32.0, 16.0, self.so_esta, Mensagem::SoEsta));
         }
+        barra = barra.push(dica(botao_icone(MINIMIZAR, TEXTO(), 32.0, 16.0, false, Mensagem::MinimizarTelas), "Minimizar, sem parar de assistir".to_owned()));
         barra = barra.push(botao_icone(TELA_CHEIA, TEXTO(), 32.0, 16.0, false, Mensagem::AlternarTelaCheia));
         barra.push(botao_icone(J_FECHAR, TEXTO(), 32.0, 15.0, false, Mensagem::PararDeAssistir(v.id.clone()))).into()
     }

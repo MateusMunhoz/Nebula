@@ -102,6 +102,29 @@ fn o_chromium_assiste_a_tela_do_nativo() {
     assert!(pacotes_de_som >= 100, "o som do PC devia chegar ao Chromium: {pacotes_de_som} pacotes");
     println!("{} em {:.1} s", quadros.1, inicio.elapsed().as_secs_f32());
 
+    // Me ver: os quadros que eu capturo chegam para mim, do tamanho da área, sem passar pela rede
+    midia.area_do_video("eu", 640, 360);
+    midia.me_ver(Some("eu"));
+    let fim = Instant::now();
+    let (mut meus, mut tamanho) = (0u32, (0u32, 0u32));
+    while meus < 10 && fim.elapsed() < Duration::from_secs(10) {
+        while let Ok(evento) = eventos_midia.try_recv() {
+            match evento {
+                EventoMidia::Sinal { para, dados } => conexao.enviar(Comando::Sinal { para, dados }),
+                EventoMidia::Quadro { de, quadro } if de == "eu" => {
+                    meus += 1;
+                    tamanho = (quadro.largura, quadro.altura);
+                    assert_eq!(quadro.rgba.len(), (quadro.largura * quadro.altura * 4) as usize);
+                }
+                _ => {}
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    midia.me_ver(None);
+    assert!(meus >= 10 && tamanho.0 <= 640 && tamanho.1 <= 360 && tamanho.0 > 0, "Me ver: {meus} quadros, {tamanho:?}");
+    println!("me ver: {meus} quadros em {:?}, {}x{}", fim.elapsed(), tamanho.0, tamanho.1);
+
     // Só para o meu canal, sem ninguém nele: quem assistia recebe a recusa "fechada" e o anúncio diz open: false
     midia.quem_pode_assistir(Some(Vec::new()));
     let fim = Instant::now();

@@ -131,11 +131,13 @@ pub struct Midia {
 
 /// O que a tela pede dos quadros
 #[derive(Default)]
-struct Ajustes {
+pub(crate) struct Ajustes {
     /// Largura e altura em pixels da área de cada vídeo
-    areas: Mutex<HashMap<String, (u32, u32)>>,
+    pub(crate) areas: Mutex<HashMap<String, (u32, u32)>>,
     /// Bytes em B, G, R, A, como o Windows pinta, em vez de R, G, B, A
-    bgra: AtomicBool,
+    pub(crate) bgra: AtomicBool,
+    /// Me ver: a minha transmissão também vem para mim, com este id (o meu na sala). None: não vem
+    pub(crate) espelho: Mutex<Option<String>>,
 }
 
 /// O maior tamanho que cabe em `area` com a proporção do quadro, sem aumentar, em números pares (o I420 pede)
@@ -167,6 +169,12 @@ impl Midia {
     }
 
     /// O tamanho em pixels da área do vídeo de uma pessoa. Mandar quadros maiores que isso para a janela só gasta CPU
+    /// Me ver, como a própria transmissão no palco do app atual: os quadros que eu capturo chegam também como `Quadro` com
+    /// esse id, sem passar pela rede. None desliga
+    pub fn me_ver(&self, id: Option<&str>) {
+        *self.ajustes.espelho.lock().unwrap() = id.map(str::to_owned);
+    }
+
     pub fn area_do_video(&self, id: &str, largura: u32, altura: u32) {
         self.ajustes.areas.lock().unwrap().insert(id.to_owned(), (largura, altura));
     }
@@ -335,7 +343,7 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
     let _sempre_viva = fabrica.create_peer_connection(RtcConfiguration::default());
     let mut links: HashMap<String, Link> = HashMap::new();
     let mut voz = Voz::new(fabrica.clone(), avisar.clone(), interno.clone(), som.clone(), avisos);
-    let mut tela = Tela::new(fabrica.clone(), avisar.clone(), interno);
+    let mut tela = Tela::new(fabrica.clone(), avisar.clone(), interno, ajustes.clone());
     while let Some(pedido) = pedidos.recv().await {
         match pedido {
             Pedido::Assistir { id, ice } => {

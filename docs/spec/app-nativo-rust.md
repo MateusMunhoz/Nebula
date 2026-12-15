@@ -217,8 +217,13 @@ subsala Líder, é sempre a sala toda. Do lado de quem assiste, o **Assistir** d
 anúncio com `open: false`. O **olho** com quantos assistem fica na barra da chamada, e o mouse em cima mostra os nomes. O
 menu com as duas opções do app atual virou um botão que alterna.
 
-Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", Me ver, a miniatura para quem está na sala, o menu do botão
-direito e minimizar as telas.
+**Minimizar** (o traço na faixa da tela assistida) tira as telas da frente sem parar de assistir: o palco volta aos cartões, o som
+continua e o vídeo pausa (`video_de` falso) até **Abrir as telas**, na pílula do alto. **Me ver** (o botão ao lado de Trocar, ou o
+Assistir da sua linha) mostra a sua transmissão no palco como uma tela assistida: a captura manda para o app uma cópia do tamanho da
+área, até 15 quadros por segundo, sem passar pela rede (provado em `transmitir_real`); fecha sozinho ao parar de transmitir.
+
+Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a miniatura para quem está na sala e o menu do botão direito
+(o vídeo é uma janela à parte, que deixa o mouse passar).
 
 ## O som da voz
 A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu

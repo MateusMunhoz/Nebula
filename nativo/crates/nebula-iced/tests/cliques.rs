@@ -890,3 +890,24 @@ fn transmissao_fechada_so_para_o_mesmo_canal() {
     aplicar(&mut app, vec![Mensagem::Espectadores(vec!["3".into()])]);
     assert!(ve(&app, "1"));
 }
+
+#[test]
+fn minimizar_as_telas_e_me_ver() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // Sem janela de verdade não há vídeo: a tela entra direto na lista
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    assert_eq!(app.lugares().len(), 1);
+    aplicar(&mut app, vec![Mensagem::MinimizarTelas]);
+    assert!(app.telas_minimizadas && app.lugares().is_empty() && ve(&app, "Assistindo Mateus (vídeo pausado)"));
+    let m = clicar(&app, "Abrir as telas");
+    assert!(matches!(m[..], [Mensagem::MinimizarTelas]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.telas_minimizadas && app.lugares().len() == 1);
+    // Me ver só existe transmitindo
+    aplicar(&mut app, vec![Mensagem::MeVer]);
+    assert_eq!(app.videos.len(), 1);
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true)]);
+    assert!(ve(&app, "Parar de transmitir"));
+}

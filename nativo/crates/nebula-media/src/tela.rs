@@ -29,7 +29,7 @@ use nebula_core::IceServidor;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use crate::{Avisar, EventoMidia, MAX_PENDENTES, Pedido, configuracao, ler_candidato, ler_sdp, tamanho_para};
+use crate::{Ajustes, Avisar, EventoMidia, MAX_PENDENTES, Pedido, Quadro, configuracao, ler_candidato, ler_sdp, tamanho_para};
 
 /// `MAX_MEMBERS` da sala: ninguém mais cabe nela
 const MAX_ESPECTADORES: usize = 50;
@@ -132,9 +132,39 @@ pub fn fontes_de_tela() -> Vec<FonteTela> {
     fontes
 }
 
-fn mandar_quadro(quadro: &DesktopFrame, qualidade: Qualidade, origem: &NativeVideoSource) {
+/// Me ver: no máximo 15 quadros por segundo para a minha própria tela (é só para conferir o que os outros veem)
+const ESPELHO_A_CADA: Duration = Duration::from_millis(66);
+
+/// Quem recebe a cópia da captura: o aviso para o app e os ajustes (o id e o tamanho da área)
+#[derive(Clone)]
+pub(crate) struct Espelho {
+    avisar: Avisar,
+    ajustes: Arc<Ajustes>,
+}
+
+fn mandar_quadro(quadro: &DesktopFrame, qualidade: Qualidade, origem: &NativeVideoSource, espelho: &Espelho, ultimo: &mut Instant) {
     let Some(mut imagem) = em_i420(quadro) else { return };
     let (largura, altura) = (imagem.width(), imagem.height());
+    // A cópia para mim, do tamanho da área no palco, em BGRA como o Windows pinta
+    let id = espelho.ajustes.espelho.lock().unwrap().clone();
+    if let Some(id) = id.filter(|_| ultimo.elapsed() >= ESPELHO_A_CADA) {
+        *ultimo = Instant::now();
+        let area = espelho.ajustes.areas.lock().unwrap().get(&id).copied().unwrap_or((960, 540));
+        let (l, a) = tamanho_para(largura, altura, area);
+        if l > 0 && a > 0 {
+            let mut bgra = vec![0u8; l as usize * a as usize * 4];
+            let formato = if espelho.ajustes.bgra.load(Ordering::Relaxed) { VideoFormatType::ARGB } else { VideoFormatType::ABGR };
+            if (l, a) == (largura, altura) {
+                let buffer: &dyn VideoBuffer = &imagem;
+                buffer.to_argb(formato, &mut bgra, l * 4, l as i32, a as i32);
+            } else {
+                let reduzido = imagem.scale(l as i32, a as i32);
+                let buffer: &dyn VideoBuffer = &reduzido;
+                buffer.to_argb(formato, &mut bgra, l * 4, l as i32, a as i32);
+            }
+            (espelho.avisar)(EventoMidia::Quadro { de: id, quadro: Quadro { largura: l, altura: a, rgba: bgra } });
+        }
+    }
     let (l, a) = tamanho_para(largura, altura, (qualidade.largura, qualidade.altura));
     let imagem = if (l, a) == (largura, altura) { imagem } else { imagem.scale(l as i32, a as i32) };
     // Sem carimbo de tempo: o libwebrtc usa o relógio dele
@@ -142,7 +172,7 @@ fn mandar_quadro(quadro: &DesktopFrame, qualidade: Qualidade, origem: &NativeVid
 }
 
 /// Roda numa thread só dela. Sai quando `parar` liga ou quando a fonte some, como uma janela fechada
-fn capturar(fonte: FonteTela, qualidade: Qualidade, cursor: bool, origem: NativeVideoSource, parar: Arc<AtomicBool>, interno: mpsc::UnboundedSender<Pedido>) {
+fn capturar(fonte: FonteTela, qualidade: Qualidade, cursor: bool, origem: NativeVideoSource, parar: Arc<AtomicBool>, interno: mpsc::UnboundedSender<Pedido>, espelho: Espelho) {
     let tipo = if fonte.janela { DesktopCaptureSourceType::Window } else { DesktopCaptureSourceType::Screen };
     let mut opcoes = DesktopCapturerOptions::new(tipo);
     opcoes.set_include_cursor(cursor);
@@ -154,8 +184,9 @@ fn capturar(fonte: FonteTela, qualidade: Qualidade, cursor: bool, origem: Native
 
     let caiu = Arc::new(AtomicBool::new(false));
     let c = caiu.clone();
+    let mut ultimo = Instant::now() - ESPELHO_A_CADA;
     capturador.start_capture(Some(alvo), move |resultado| match resultado {
-        Ok(quadro) => mandar_quadro(&quadro, qualidade, &origem),
+        Ok(quadro) => mandar_quadro(&quadro, qualidade, &origem, &espelho, &mut ultimo),
         Err(CaptureError::Permanent) => c.store(true, Ordering::Relaxed),
         Err(CaptureError::Temporary) => {}
     });
@@ -210,13 +241,15 @@ pub(crate) struct Tela {
     avisar: Avisar,
     interno: mpsc::UnboundedSender<Pedido>,
     ativa: Option<Ativa>,
+    espelho: Espelho,
     /// Quem pode assistir: `None`, a sala toda; com a lista, só quem está nela
     permitidos: Option<std::collections::HashSet<String>>,
 }
 
 impl Tela {
-    pub(crate) fn new(fabrica: PeerConnectionFactory, avisar: Avisar, interno: mpsc::UnboundedSender<Pedido>) -> Tela {
-        Tela { fabrica, avisar, interno, ativa: None, permitidos: None }
+    pub(crate) fn new(fabrica: PeerConnectionFactory, avisar: Avisar, interno: mpsc::UnboundedSender<Pedido>, ajustes: Arc<Ajustes>) -> Tela {
+        let espelho = Espelho { avisar: avisar.clone(), ajustes };
+        Tela { fabrica, avisar, interno, ativa: None, espelho, permitidos: None }
     }
 
     fn anunciar(&self, qualidade: Qualidade, audio: bool) {
@@ -234,8 +267,8 @@ impl Tela {
             for espectador in ativa.espectadores.values() {
                 aplicar_qualidade(&espectador.pc, qualidade);
             }
-            let (origem, interno) = (ativa.origem.clone(), self.interno.clone());
-            std::thread::spawn(move || capturar(fonte, qualidade, cursor, origem, parar, interno));
+            let (origem, interno, espelho) = (ativa.origem.clone(), self.interno.clone(), self.espelho.clone());
+            std::thread::spawn(move || capturar(fonte, qualidade, cursor, origem, parar, interno, espelho));
             let audio = ativa.som.is_some();
             self.anunciar(qualidade, audio);
             return;
@@ -244,8 +277,8 @@ impl Tela {
         let origem = NativeVideoSource::new(VideoResolution { width: qualidade.largura, height: qualidade.altura }, false);
         let faixa = self.fabrica.create_video_track("tela", origem.clone());
         let parar = Arc::new(AtomicBool::new(false));
-        let (p, interno, o) = (parar.clone(), self.interno.clone(), origem.clone());
-        std::thread::spawn(move || capturar(fonte, qualidade, cursor, o, p, interno));
+        let (p, interno, o, espelho) = (parar.clone(), self.interno.clone(), origem.clone(), self.espelho.clone());
+        std::thread::spawn(move || capturar(fonte, qualidade, cursor, o, p, interno, espelho));
         // O som do PC, sem os filtros da voz (é música e jogo, não fala). Se o capturador não abrir, a tela vai sem som e avisa
         let som = som.and_then(|ignorar| {
             let opcoes = AudioSourceOptions { echo_cancellation: false, noise_suppression: false, auto_gain_control: false };

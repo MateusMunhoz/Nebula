@@ -473,6 +473,10 @@ pub enum Mensagem {
     Conta(EventoConta),
     /// Minimiza a tela da música, sem parar, ou traz de volta
     MinimizarMusica,
+    /// Tira as telas da frente sem parar de assistir (o som continua, o vídeo pausa) e as traz de volta
+    MinimizarTelas,
+    /// Me ver: a minha transmissão no palco, como a de quem eu assisto (abre e fecha)
+    MeVer,
     AbrirYoutube(ModoDoYoutube),
     FecharYoutube,
     VoltarYoutube,
@@ -820,6 +824,8 @@ pub struct App {
     bandeja: Option<crate::bandeja::Bandeja>,
     /// A música segue tocando, sem ocupar o palco
     pub musica_minimizada: bool,
+    /// As telas que assisto fora da frente: o palco volta aos cartões, o som continua e o vídeo pausa até voltar
+    pub telas_minimizadas: bool,
     pub youtube: Option<Procura>,
     /// Pus a música agora: quando ela chegar da sala, a tela dela abre
     ouvir_ao_chegar: Option<String>,
@@ -1270,6 +1276,7 @@ impl App {
             conta_servico: conta_servico.flatten(),
             bandeja,
             musica_minimizada: false,
+            telas_minimizadas: false,
             youtube: None,
             ouvir_ao_chegar: None,
             resposta_do_youtube: None,
@@ -1491,6 +1498,9 @@ impl App {
     /// Onde cada vídeo fica. Com duas ou mais telas, uma fica grande à esquerda e as outras numa coluna ao lado, como o app atual.
     /// O que não cabe na coluna continua conectado, mas não aparece
     pub fn lugares(&self) -> Vec<Lugar> {
+        if self.telas_minimizadas {
+            return Vec::new();
+        }
         let Some(destaque) = self.videos.iter().find(|v| Some(&v.id) == self.destaque.as_ref()).or(self.videos.first()) else { return Vec::new() };
         if self.tela_cheia {
             return vec![Lugar { id: destaque.id.clone(), x: 0.0, y: 0.0, largura: self.tamanho.width, altura: self.tamanho.height, grande: true }];
@@ -1611,7 +1621,7 @@ impl App {
     /// Com "Só esta", as outras telas param de vir: quem transmite deixa de mandar, e este PC de decodificar
     fn aplicar_pausas(&self) {
         for v in &self.videos {
-            self.midia.video_de(&v.id, !self.so_esta || self.destaque.as_ref() == Some(&v.id));
+            self.midia.video_de(&v.id, !self.telas_minimizadas && (!self.so_esta || self.destaque.as_ref() == Some(&v.id)));
         }
         self.aplicar_som_das_telas();
     }
@@ -2087,7 +2097,12 @@ impl App {
     }
 
     fn parar_video(&mut self, id: &str) {
-        self.midia.parar(id);
+        // A minha própria tela não tem conexão: só para a cópia
+        if id == self.eu_na_sala() {
+            self.midia.me_ver(None);
+        } else {
+            self.midia.parar(id);
+        }
         self.videos.retain(|v| v.id != id);
         self.partes.superficies.lock().unwrap().remove(id);
         self.partes.com_quadro.lock().unwrap().remove(id);
@@ -2100,6 +2115,7 @@ impl App {
         }
         if self.videos.is_empty() {
             self.sair_da_tela_cheia();
+            self.telas_minimizadas = false;
         }
         self.aplicar_pausas();
         self.atualizar_janelas();
@@ -2877,6 +2893,10 @@ impl App {
                 if self.videos.iter().any(|v| v.id == id) {
                     return Task::done(Mensagem::Destacar(id));
                 }
+                // A minha própria transmissão: Me ver
+                if id == self.eu_na_sala() {
+                    return Task::done(Mensagem::MeVer);
+                }
                 // Fechada para outros canais
                 if !self.posso_assistir(&id) {
                     let nome = self.pessoas.iter().find(|p| p.id == id).map(|p| p.nome.clone()).unwrap_or_default();
@@ -2924,7 +2944,35 @@ impl App {
                     v.vendo = quantos;
                 }
             }
+            Mensagem::MeVer => {
+                let eu = self.eu_na_sala();
+                if self.videos.iter().any(|v| v.id == eu) {
+                    self.parar_video(&eu);
+                    return Task::none();
+                }
+                if !self.transmitindo || eu.is_empty() {
+                    return Task::none();
+                }
+                let Some(nova) = Superficie::criar(self.hwnd) else { return self.avisar("Não foi possível abrir o vídeo.") };
+                self.partes.superficies.lock().unwrap().insert(eu.clone(), nova);
+                self.midia.quadros_em_bgra();
+                self.videos.push(Video { id: eu.clone(), nome: "Você".into(), estado: "Esperando o primeiro quadro…".into(), tem_quadro: false, tem_som: false, vendo: 0 });
+                self.destaque = Some(eu.clone());
+                self.telas_minimizadas = false;
+                self.aplicar_pausas();
+                self.atualizar_janelas();
+                self.midia.me_ver(Some(&eu));
+            }
+            Mensagem::MinimizarTelas => {
+                self.telas_minimizadas = !self.telas_minimizadas && !self.videos.is_empty();
+                if self.telas_minimizadas {
+                    self.sair_da_tela_cheia();
+                }
+                self.aplicar_pausas();
+                self.atualizar_janelas();
+            }
             Mensagem::Destacar(id) => {
+                self.telas_minimizadas = false;
                 self.destaque = Some(id);
                 self.aplicar_pausas();
                 self.atualizar_janelas();
@@ -3247,6 +3295,11 @@ impl App {
                 self.transmitindo = sim;
                 if !sim {
                     self.quem_assiste_mandado = None;
+                    // Parou de transmitir: o Me ver fecha junto
+                    let eu = self.eu_na_sala();
+                    if self.videos.iter().any(|v| v.id == eu) {
+                        self.parar_video(&eu);
+                    }
                 }
             }
             Mensagem::Espectadores(ids) => self.espectadores = ids,
