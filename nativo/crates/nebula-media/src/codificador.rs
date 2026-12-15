@@ -1,0 +1,298 @@
+//! Um codificador H.264 só para o clipe de quem eu assisto, como o "modo uma por pessoa" do `renderer/clipes.js`: o vídeo chega
+//! já decodificado, então é codificado de novo aqui, pelo processador, em até 720p a 30 quadros, para pesar pouco. Usa o
+//! codificador H.264 da Media Foundation, que vem no Windows. Os quadros saem em Annex B, com SPS e PPS em cada quadro-chave, que
+//! vem a cada 2 s (o clipe começa no máximo 2 s antes do pedido).
+
+use std::mem::ManuallyDrop;
+
+use windows::Win32::Media::MediaFoundation::{
+    CLSID_MSH264EncoderMFT, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, eAVEncH264VProfile_Base, ICodecAPI, IMFMediaType, IMFSample, IMFTransform, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE,
+    MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MAX_KEYFRAME_SPACING, MF_MT_MPEG2_PROFILE, MF_MT_MPEG_SEQUENCE_HEADER, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
+    MF_VERSION, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Video, MFSTARTUP_FULL, MFSampleExtension_CleanPoint, MFStartup, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
+    MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER, MFVideoFormat_H264, MFVideoFormat_IYUV, MFVideoInterlace_Progressive,
+};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::System::Variant::VARIANT;
+use windows::core::Interface;
+
+use crate::clipe::{QuadroDoClipe, separar_nals};
+
+/// O maior tamanho e a taxa do clipe codificado aqui, como `CLIP_SOFT_MAX`
+pub const MAIOR: (u32, u32, u32) = (1280, 720, 30);
+
+pub struct CodificadorH264 {
+    mft: IMFTransform,
+    largura: u32,
+    altura: u32,
+    fps: u32,
+    /// SPS e PPS em Annex B, para pôr na frente de um quadro-chave que venha sem eles
+    cabeca: Vec<u8>,
+    tamanho_da_saida: u32,
+}
+
+fn erro(e: windows::core::Error) -> String {
+    e.message().to_string()
+}
+
+fn tipo_de_video(subtipo: &windows::core::GUID, largura: u32, altura: u32, fps: u32) -> windows::core::Result<IMFMediaType> {
+    // Segurança: só cria e preenche um tipo da Media Foundation
+    unsafe {
+        let tipo = MFCreateMediaType()?;
+        tipo.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+        tipo.SetGUID(&MF_MT_SUBTYPE, subtipo)?;
+        tipo.SetUINT64(&MF_MT_FRAME_SIZE, (u64::from(largura) << 32) | u64::from(altura))?;
+        tipo.SetUINT64(&MF_MT_FRAME_RATE, (u64::from(fps) << 32) | 1)?;
+        tipo.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
+        tipo.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
+        Ok(tipo)
+    }
+}
+
+impl CodificadorH264 {
+    /// Largura e altura pares; a taxa em bits por segundo
+    pub fn novo(largura: u32, altura: u32, fps: u32, bitrate: u32) -> Result<CodificadorH264, String> {
+        // Segurança: chamadas da Media Foundation com os tipos que ela pede; o codificador fica com quem criou
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            MFStartup(MF_VERSION, MFSTARTUP_FULL).map_err(erro)?;
+            let mft: IMFTransform = CoCreateInstance(&CLSID_MSH264EncoderMFT, None, CLSCTX_INPROC_SERVER).map_err(erro)?;
+            // Um quadro-chave a cada 2 s: o codificador da Microsoft só aceita isso antes dos tipos
+            if let Ok(api) = mft.cast::<ICodecAPI>() {
+                let _ = api.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(fps * 2));
+                // Sem quadros B: os quadros saem na ordem em que entraram, e o buffer do clipe conta com isso
+                let _ = api.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &VARIANT::from(0u32));
+            }
+            let saida = tipo_de_video(&MFVideoFormat_H264, largura, altura, fps).map_err(erro)?;
+            saida.SetUINT32(&MF_MT_AVG_BITRATE, bitrate).map_err(erro)?;
+            saida.SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, fps * 2).map_err(erro)?;
+            saida.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Base.0 as u32).map_err(erro)?;
+            mft.SetOutputType(0, &saida, 0).map_err(erro)?;
+            let entrada = tipo_de_video(&MFVideoFormat_IYUV, largura, altura, fps).map_err(erro)?;
+            mft.SetInputType(0, &entrada, 0).map_err(erro)?;
+            mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).map_err(erro)?;
+            mft.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(erro)?;
+            let mut c = CodificadorH264 { mft, largura, altura, fps, cabeca: Vec::new(), tamanho_da_saida: 0 };
+            c.ler_saida()?;
+            Ok(c)
+        }
+    }
+
+    /// O tipo da saída mudou (ou acabou de ser posto): relê o SPS/PPS e o tamanho que cada amostra precisa
+    fn ler_saida(&mut self) -> Result<(), String> {
+        // Segurança: o buffer tem o tamanho que a própria Media Foundation informou
+        unsafe {
+            let tipo = self.mft.GetOutputCurrentType(0).map_err(erro)?;
+            if let Ok(n) = tipo.GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER) {
+                let mut cabeca = vec![0u8; n as usize];
+                if tipo.GetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, &mut cabeca, None).is_ok() {
+                    self.cabeca = cabeca;
+                }
+            }
+            let info = self.mft.GetOutputStreamInfo(0).map_err(erro)?;
+            self.tamanho_da_saida = info.cbSize.max(self.largura * self.altura * 3 / 2);
+        }
+        Ok(())
+    }
+
+    pub fn tamanho(&self) -> (u32, u32) {
+        (self.largura, self.altura)
+    }
+
+    /// Codifica um quadro I420 (Y, depois U, depois V, sem sobras) no tempo `ts` (µs) e devolve os quadros prontos
+    pub fn codificar(&mut self, i420: &[u8], ts: i64) -> Result<Vec<QuadroDoClipe>, String> {
+        let esperado = (self.largura * self.altura * 3 / 2) as usize;
+        if i420.len() != esperado {
+            return Err(format!("quadro com {} bytes, esperava {esperado}", i420.len()));
+        }
+        // Segurança: o buffer é travado, recebe exatamente `esperado` bytes e é destravado
+        unsafe {
+            let buffer = MFCreateMemoryBuffer(esperado as u32).map_err(erro)?;
+            let mut ponteiro = std::ptr::null_mut();
+            buffer.Lock(&mut ponteiro, None, None).map_err(erro)?;
+            std::ptr::copy_nonoverlapping(i420.as_ptr(), ponteiro, esperado);
+            buffer.Unlock().map_err(erro)?;
+            buffer.SetCurrentLength(esperado as u32).map_err(erro)?;
+            let amostra = MFCreateSample().map_err(erro)?;
+            amostra.AddBuffer(&buffer).map_err(erro)?;
+            amostra.SetSampleTime(ts * 10).map_err(erro)?;
+            amostra.SetSampleDuration(10_000_000 / i64::from(self.fps)).map_err(erro)?;
+            let mut prontos = self.tirar()?;
+            self.mft.ProcessInput(0, &amostra, 0).map_err(erro)?;
+            prontos.extend(self.tirar()?);
+            Ok(prontos)
+        }
+    }
+
+    /// Tira tudo que o codificador já tem pronto
+    fn tirar(&mut self) -> Result<Vec<QuadroDoClipe>, String> {
+        let mut prontos = Vec::new();
+        loop {
+            // Segurança: a amostra de saída é deste laço e o resultado é lido antes de soltá-la
+            unsafe {
+                let buffer = MFCreateMemoryBuffer(self.tamanho_da_saida).map_err(erro)?;
+                let amostra = MFCreateSample().map_err(erro)?;
+                amostra.AddBuffer(&buffer).map_err(erro)?;
+                let mut saida = [MFT_OUTPUT_DATA_BUFFER { dwStreamID: 0, pSample: ManuallyDrop::new(Some(amostra)), dwStatus: 0, pEvents: ManuallyDrop::new(None) }];
+                let mut estado = 0u32;
+                let resultado = self.mft.ProcessOutput(0, &mut saida, &mut estado);
+                let amostra: Option<IMFSample> = ManuallyDrop::take(&mut saida[0].pSample);
+                drop(ManuallyDrop::take(&mut saida[0].pEvents));
+                match resultado {
+                    Ok(()) => {
+                        let Some(amostra) = amostra else { continue };
+                        let contiguo = amostra.ConvertToContiguousBuffer().map_err(erro)?;
+                        let mut ponteiro = std::ptr::null_mut();
+                        let mut tamanho = 0u32;
+                        contiguo.Lock(&mut ponteiro, None, Some(&mut tamanho)).map_err(erro)?;
+                        let mut dados = std::slice::from_raw_parts(ponteiro, tamanho as usize).to_vec();
+                        contiguo.Unlock().map_err(erro)?;
+                        let chave = amostra.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) == 1;
+                        let ts = amostra.GetSampleTime().unwrap_or(0) / 10;
+                        // O MP4 tira o SPS e o PPS do quadro-chave: se não vieram nele, vão da cabeça
+                        if chave && !separar_nals(&dados).iter().any(|u| u[0] & 0x1f == 7) && !self.cabeca.is_empty() {
+                            let mut com = self.cabeca.clone();
+                            com.extend_from_slice(&dados);
+                            dados = com;
+                        }
+                        prontos.push(QuadroDoClipe { chave, ts, dados });
+                    }
+                    Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(prontos),
+                    Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
+                        let tipo = self.mft.GetOutputAvailableType(0, 0).map_err(erro)?;
+                        self.mft.SetOutputType(0, &tipo, 0).map_err(erro)?;
+                        self.ler_saida()?;
+                    }
+                    Err(e) => return Err(erro(e)),
+                }
+            }
+        }
+    }
+}
+
+/// Um quadro reduzido, esperando a thread do codificador
+struct QuadroCru {
+    i420: Vec<u8>,
+    largura: u32,
+    altura: u32,
+    ts: i64,
+}
+
+/// O gravador do clipe de uma pessoa que assisto: recebe os quadros decodificados e codifica numa thread só dele, para não
+/// atrasar a tela. Com a thread ocupada, o quadro é pulado (o clipe fica com menos quadros, a tela não sente)
+pub(crate) struct Gravador {
+    envia: std::sync::mpsc::SyncSender<QuadroCru>,
+    comeco: std::time::Instant,
+    ultimo: Option<std::time::Instant>,
+}
+
+static GERACAO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+impl Gravador {
+    pub(crate) fn novo(de: String, ajustes: std::sync::Arc<crate::Ajustes>) -> Gravador {
+        let (envia, recebe) = std::sync::mpsc::sync_channel::<QuadroCru>(1);
+        let geracao = GERACAO.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::thread::spawn(move || {
+            let mut codificador: Option<CodificadorH264> = None;
+            while let Ok(q) = recebe.recv() {
+                if codificador.as_ref().is_none_or(|c| c.tamanho() != (q.largura, q.altura)) {
+                    match CodificadorH264::novo(q.largura, q.altura, MAIOR.2, 4_000_000) {
+                        Ok(c) => codificador = Some(c),
+                        Err(e) => {
+                            eprintln!("[clipe] o codificador do Windows não abriu: {e}");
+                            break;
+                        }
+                    }
+                }
+                let Some(c) = codificador.as_mut() else { break };
+                let prontos = match c.codificar(&q.i420, q.ts) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        eprintln!("[clipe] {e}");
+                        continue;
+                    }
+                };
+                let mut clipes = ajustes.clipes.lock().unwrap();
+                let novo = || (geracao, crate::clipe::ClipeDaTela { buffer: crate::clipe::BufferDoClipe::novo(ajustes.janela_do_clipe(), crate::clipe::MAX_BYTES), largura: q.largura, altura: q.altura });
+                let entrada = clipes.entry(de.clone()).or_insert_with(novo);
+                if entrada.0 != geracao || (entrada.1.largura, entrada.1.altura) != (q.largura, q.altura) {
+                    *entrada = novo();
+                }
+                for p in prontos {
+                    entrada.1.buffer.guardar(p);
+                }
+            }
+            // A tela fechou: o clipe dela vai junto (se não for de um gravador mais novo da mesma pessoa)
+            let mut clipes = ajustes.clipes.lock().unwrap();
+            if clipes.get(&de).is_some_and(|(g, _)| *g == geracao) {
+                clipes.remove(&de);
+            }
+        });
+        Gravador { envia, comeco: std::time::Instant::now(), ultimo: None }
+    }
+
+    /// Cada quadro decodificado: no máximo 30 por segundo, reduzido a até 720p
+    pub(crate) fn quadro(&mut self, buffer: &dyn libwebrtc::video_frame::VideoBuffer) {
+        if self.ultimo.is_some_and(|u| u.elapsed() < std::time::Duration::from_millis(1000 / u64::from(MAIOR.2) - 2)) {
+            return;
+        }
+        self.ultimo = Some(std::time::Instant::now());
+        let (l, a) = tamanho_do_clipe(buffer.width(), buffer.height());
+        let mut i420 = buffer.to_i420();
+        let i420 = if (buffer.width(), buffer.height()) == (l, a) { i420 } else { i420.scale(l as i32, a as i32) };
+        let (sy, su, sv) = i420.strides();
+        let (y, u, v) = i420.data();
+        let mut bytes = Vec::with_capacity((l * a * 3 / 2) as usize);
+        for linha in 0..a as usize {
+            bytes.extend_from_slice(&y[linha * sy as usize..][..l as usize]);
+        }
+        for (plano, passo) in [(u, su), (v, sv)] {
+            for linha in 0..(a / 2) as usize {
+                bytes.extend_from_slice(&plano[linha * passo as usize..][..(l / 2) as usize]);
+            }
+        }
+        let _ = self.envia.try_send(QuadroCru { i420: bytes, largura: l, altura: a, ts: self.comeco.elapsed().as_micros() as i64 });
+    }
+}
+
+/// O tamanho do clipe para um vídeo que chega em `largura` x `altura`: cabe em 1280x720, com a proporção, em números pares
+pub fn tamanho_do_clipe(largura: u32, altura: u32) -> (u32, u32) {
+    let escala = (f64::from(MAIOR.0) / f64::from(largura)).min(f64::from(MAIOR.1) / f64::from(altura)).min(1.0);
+    let par = |v: f64| ((v.round() as u32) & !1).max(2);
+    (par(f64::from(largura) * escala), par(f64::from(altura) * escala))
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn o_clipe_cabe_em_720p_com_a_proporcao() {
+        assert_eq!(tamanho_do_clipe(1920, 1080), (1280, 720));
+        assert_eq!(tamanho_do_clipe(2560, 1440), (1280, 720));
+        assert_eq!(tamanho_do_clipe(3440, 1440), (1280, 536));
+        assert_eq!(tamanho_do_clipe(640, 360), (640, 360));
+        assert_eq!(tamanho_do_clipe(1001, 563), (1000, 562));
+    }
+
+    #[test]
+    fn codifica_e_o_mp4_comeca_num_quadro_chave() {
+        let (l, a) = (320u32, 180u32);
+        let mut c = CodificadorH264::novo(l, a, 30, 1_000_000).expect("o codificador do Windows abriu");
+        let mut quadros = Vec::new();
+        for i in 0..90i64 {
+            // Um degradê que anda, para não ser tudo igual
+            let mut i420 = vec![128u8; (l * a * 3 / 2) as usize];
+            for (p, y) in i420[..(l * a) as usize].iter_mut().enumerate() {
+                *y = ((p as i64 + i * 7) % 255) as u8;
+            }
+            quadros.extend(c.codificar(&i420, i * 33_333).unwrap());
+        }
+        // O codificador segura alguns quadros (sai com atraso), e o clipe é contínuo: não precisa esvaziar no fim
+        assert!(quadros.len() >= 60, "saíram {}", quadros.len());
+        assert!(quadros[0].chave, "o primeiro é quadro-chave");
+        assert!(quadros.iter().filter(|q| q.chave).count() >= 2, "um quadro-chave a cada 2 s");
+        assert!(quadros.windows(2).all(|w| w[1].ts > w[0].ts), "na ordem, sem quadros B");
+        let mp4 = crate::clipe::montar_mp4(&quadros, l, a).unwrap();
+        assert!(mp4.segundos > 2.0, "{}", mp4.segundos);
+    }
+}

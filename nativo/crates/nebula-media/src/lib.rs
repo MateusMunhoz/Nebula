@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 pub mod avisos;
 pub mod clipe;
+pub mod codificador;
 mod porta;
 mod som;
 pub mod som_do_pc;
@@ -163,6 +164,8 @@ pub(crate) struct Ajustes {
     pub(crate) cameras: Mutex<HashMap<String, String>>,
     /// O clipe da minha transmissão no "uma vez só": os quadros do NVENC, sem recodificar
     pub(crate) clipe: Mutex<Option<clipe::ClipeDaTela>>,
+    /// O clipe de cada pessoa que assisto, codificado de novo aqui (com a geração do gravador)
+    pub(crate) clipes: Mutex<HashMap<String, (u64, clipe::ClipeDaTela)>>,
     /// Quantos segundos o clipe guarda (0: o padrão, 30)
     pub(crate) segundos_do_clipe: std::sync::atomic::AtomicU32,
 }
@@ -362,6 +365,9 @@ impl Midia {
         if let Some(c) = self.ajustes.clipe.lock().unwrap().as_mut() {
             c.buffer.mudar_segundos(segundos + 1);
         }
+        for (_, c) in self.ajustes.clipes.lock().unwrap().values_mut() {
+            c.buffer.mudar_segundos(segundos + 1);
+        }
     }
 
     /// Os últimos `segundos` da minha transmissão (no "uma vez só"), começando num quadro-chave, e o tamanho dos quadros.
@@ -370,6 +376,18 @@ impl Midia {
         let c = self.ajustes.clipe.lock().unwrap();
         let c = c.as_ref().filter(|c| c.buffer.duracao() >= 1.0)?;
         Some((c.buffer.tirar(segundos), c.largura, c.altura))
+    }
+
+    /// Os últimos `segundos` de quem eu assisto, começando num quadro-chave, e o tamanho. None: ainda não deu um segundo
+    pub fn clipe_de(&self, id: &str, segundos: u32) -> Option<(Vec<clipe::QuadroDoClipe>, u32, u32)> {
+        let clipes = self.ajustes.clipes.lock().unwrap();
+        let (_, c) = clipes.get(id).filter(|(_, c)| c.buffer.duracao() >= 1.0)?;
+        Some((c.buffer.tirar(segundos), c.largura, c.altura))
+    }
+
+    /// De quem já dá para salvar um clipe (quem assisto, com um segundo guardado)
+    pub fn clipes_prontos(&self) -> Vec<String> {
+        self.ajustes.clipes.lock().unwrap().iter().filter(|(_, (_, c))| c.buffer.duracao() >= 1.0).map(|(id, _)| id.clone()).collect()
     }
 
     pub fn transmitir(&self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>>, uma_vez: bool) {
@@ -585,6 +603,7 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
         let tarefa = rt.spawn(async move {
             let mut quadros = NativeVideoStream::new(faixa);
             let camera = id_da_camera(&de);
+            let mut gravador: Option<codificador::Gravador> = None;
             while let Some(quadro) = quadros.next().await {
                 let (largura, altura) = (quadro.buffer.width(), quadro.buffer.height());
                 if largura == 0 || altura == 0 || largura > MAX_LADO || altura > MAX_LADO {
@@ -593,6 +612,10 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
                 // A cada quadro: o camId pode chegar depois da faixa
                 let e_camera = !stream.is_empty() && ajustes.cameras.lock().unwrap().get(&de).is_some_and(|c| *c == stream);
                 let para = if e_camera { &camera } else { &de };
+                // O clipe da tela (não da câmera no canto), codificado de novo, numa thread só dele
+                if !e_camera {
+                    gravador.get_or_insert_with(|| codificador::Gravador::novo(de.clone(), ajustes.clone())).quadro(quadro.buffer.as_ref());
+                }
                 let area = ajustes.areas.lock().unwrap().get(para).copied().unwrap_or((0, 0));
                 let (l, a) = tamanho_para(largura, altura, area);
                 let mut rgba = vec![0u8; l as usize * a as usize * 4];

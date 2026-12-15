@@ -59,6 +59,8 @@ fn main() {
     let foto = move |nome: &str| Mensagem::Fotografar(format!("{fotos}/{nome}.png"));
     let inicio = Instant::now();
     let so_flutuante = std::env::var("FLUTUANTE").is_ok_and(|v| v == "1");
+    let so_clipe = std::env::var("CLIPE").is_ok_and(|v| v == "1");
+    let raiz_do_clipe = raiz.clone();
     let mut passo = 0;
     let mut marca = Instant::now();
     let (mut vermelha, mut verdinha) = (String::new(), String::new());
@@ -90,6 +92,25 @@ fn main() {
                 vermelha = a.pessoas.iter().find(|p| p.nome == "Transmissor").unwrap().id.clone();
                 verdinha = a.pessoas.iter().find(|p| p.nome == "Segundo").unwrap().id.clone();
                 avancar(2, vec![Mensagem::Assistir(vermelha.clone()), Mensagem::Assistir(verdinha.clone())])
+            }
+            // Com CLIPE=1: assiste uns segundos e salva o clipe de quem está em destaque, codificado de novo aqui
+            2 if so_clipe && a.videos.len() == 2 && a.videos.iter().all(|v| v.tem_quadro) && passou > Duration::from_secs(6) => avancar(30, vec![Mensagem::SalvarClipe]),
+            30 if a.aviso.is_some() => {
+                let aviso = a.aviso.clone().unwrap();
+                println!("{aviso}");
+                assert!(aviso.starts_with("Clipe salvo") && aviso.contains("Segundo"), "o clipe de quem está em destaque: {aviso}");
+                let pasta = nebula_iced::app::pasta_de_clipes(false);
+                let arquivo = std::fs::read_dir(&pasta).unwrap().filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "mp4")).expect("o MP4 está na pasta");
+                let saida = Command::new(raiz_do_clipe.join("node_modules/electron/dist/electron.exe")).arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../nebula-media/tests/tocar-mp4.cjs")).arg(&arquivo).output().unwrap();
+                let texto = String::from_utf8_lossy(&saida.stdout).to_string();
+                let linha = texto.lines().rev().find(|l| l.starts_with('{')).unwrap_or_default().to_owned();
+                println!("Chromium: {linha}");
+                let v: serde_json::Value = serde_json::from_str(&linha).expect("o Chromium respondeu");
+                assert!(v["erro"].is_null() && v["quadros"].as_u64().unwrap_or(0) >= 20, "o clipe toca: {linha}");
+                assert!(v["duracao"].as_f64().unwrap() >= 3.0, "uns segundos de clipe: {linha}");
+                let _ = std::fs::remove_dir_all(pasta);
+                println!("CLIPE DE QUEM EU ASSISTO OK");
+                vec![Mensagem::Fechar]
             }
             // Com FLUTUANTE=1, vai direto para a janela flutuante (ela é uma janela própria: a cor nela se lê mesmo quando a do palco não dá)
             2 if so_flutuante && a.videos.len() == 2 && a.videos.iter().all(|v| v.tem_quadro) && passou > Duration::from_secs(2) => avancar(9, vec![Mensagem::AbrirFlutuante(vermelha.clone())]),

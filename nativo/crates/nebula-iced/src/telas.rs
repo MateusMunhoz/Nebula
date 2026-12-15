@@ -472,7 +472,7 @@ impl App {
             separador(),
             item(NOVIDADE, "Novidades", None, TEXTO(), Mensagem::AbrirNovidades),
             separador(),
-            item(TESOURA, "Salvar clipe", Some("Os últimos segundos da sua tela"), TEXTO(), Mensagem::SalvarClipe),
+            item(TESOURA, "Salvar clipe", Some("Os últimos segundos da transmissão"), TEXTO(), Mensagem::SalvarClipe),
             if self.chat_jogo.is_some() {
                 item(SOBREPOSTO, "Fechar o chat por cima do jogo", None, TEXTO(), Mensagem::AlternarChatJogo)
             } else {

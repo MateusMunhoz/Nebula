@@ -4208,16 +4208,21 @@ impl App {
                     return Task::none();
                 }
                 let segundos = self.prefs.segundos_do_clipe;
-                let Some((quadros, largura, altura)) = self.midia.clipe_da_minha_tela(segundos) else {
-                    let texto = if self.videos.iter().any(|v| v.id != self.eu_na_sala()) && !self.codificando_no_nvenc {
-                        "Por enquanto o app nativo só clipa a sua tela, transmitindo com \"Codificar uma vez só\"."
-                    } else {
-                        "Nada para clipar agora. Transmita com \"Codificar uma vez só\" e espere uns segundos."
-                    };
-                    return self.avisar(texto);
+                // Quem o atalho salva, como `clipTargetId`: a tela em destaque; sem destaque, a única com clipe; senão a de outra pessoa
+                let eu = self.eu_na_sala();
+                let mut prontos = self.midia.clipes_prontos();
+                if self.midia.clipe_da_minha_tela(0).is_some() {
+                    prontos.push(eu.clone());
+                }
+                let destaque = self.lugares().iter().find(|l| l.grande).map(|l| l.id.clone());
+                let alvo = destaque.filter(|d| prontos.contains(d)).or_else(|| prontos.iter().find(|id| **id != eu).cloned()).or_else(|| prontos.first().cloned());
+                let tirado = alvo.as_ref().and_then(|id| if *id == eu { self.midia.clipe_da_minha_tela(segundos) } else { self.midia.clipe_de(id, segundos) });
+                let (Some(alvo), Some((quadros, largura, altura))) = (alvo, tirado) else {
+                    return self.avisar("Nada para clipar agora. Abra uma transmissão (ou transmita com \"Codificar uma vez só\") e espere uns segundos.");
                 };
                 self.salvando_clipe = true;
-                let rotulo = format!("Clipe - Minha tela - {}", Local::now().format("%Y-%m-%d %H-%M-%S"));
+                let quem = if alvo == eu { "Minha tela".to_owned() } else { self.pessoas.iter().find(|p| p.id == alvo).map_or_else(|| "Transmissão".to_owned(), |p| p.nome.clone()) };
+                let rotulo = format!("Clipe - {quem} - {}", Local::now().format("%Y-%m-%d %H-%M-%S"));
                 let pasta = pasta_de_clipes(self.lembrar);
                 return em_thread(
                     move || {

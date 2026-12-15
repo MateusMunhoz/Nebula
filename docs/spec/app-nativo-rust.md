@@ -308,8 +308,14 @@ mdat), sem biblioteca. No "uma vez só", cada quadro do NVENC também entra no b
 Atalho "Salvar clipe" (`clip`, sugerido Ctrl+Shift+C) e o item no menu Mais; duração 15 s, 30 s, 1 min ou 2 min (`clipSeconds`) em
 Configurações › Atalhos; vai para Vídeos › Tela P2P › Clipes, com o aviso "Mostrar na pasta". Provado: `clipe_real` (nebula-media)
 captura pelo `videocap.exe` e o MP4 toca no Chromium; `transmitir_real` com `UMA_VEZ=1` salva 15 s da minha tela pelo app e o
-Chromium toca 16 s em 1920x1080. Falta: o som (do jogo e, opcional, da voz), o clipe de quem eu assisto (precisa codificar de novo,
-provavelmente pela Media Foundation) e a tesoura em cada transmissão.
+Chromium toca 16 s em 1920x1080.
+
+O clipe de quem eu assisto (`codificador.rs`): o vídeo chega decodificado, então cada quadro é reduzido a até 720p30 e codificado de novo
+pelo codificador H.264 da Media Foundation (o do Windows, pelo processador), numa thread por pessoa que pula quadro quando está
+ocupada. Baseline e sem quadros B (os quadros saem na ordem), quadro-chave a cada 2 s. O atalho salva a tela em destaque; sem ela, a
+de outra pessoa; senão a minha. Provado com `CLIPE=1` no exemplo `assistir_real`: 4 s de quem estava em destaque, em 1280x720, tocam
+no Chromium. Falta: o som (do jogo e, opcional, da voz), medir quanto o codificador pesa por tela assistida (grava sempre, como o app
+atual), usar a placa de vídeo quando houver, e a tesoura em cada transmissão.
 
 **Nota sobre o exemplo `assistir_real` (dez/2026):** neste PC, a cor lida na tela no meio do vídeo do palco vem preta até no
 commit em que o exemplo nasceu e passava; a da janela flutuante (uma janela própria) vem certa. O vídeo do palco é uma janela filha
