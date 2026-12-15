@@ -287,6 +287,14 @@ pub enum Mensagem {
     AlternarSomDaTela(String),
     /// O botão direito em cima de uma tela assistida: o menu dela, no ponto do clique
     MenuDaTela(String, Point),
+    /// A câmera no canto de quem eu assisto ligou ou desligou
+    CameraNoCanto(String, bool),
+    /// O botão da câmera ao lado de Trocar: liga ou desliga a câmera no canto da minha transmissão
+    AlternarCameraNoCanto,
+    /// As câmeras do PC, para ligar no canto
+    CamerasParaOCanto(Vec<FonteTela>),
+    /// A câmera no canto da minha transmissão ligou ou desligou (com o motivo, se caiu sozinha)
+    MinhaCameraNoCanto(bool, Option<String>),
     FecharMenuDaTela,
     RodaNaTela(String, f32),
     VideoTerminou(String, String),
@@ -822,6 +830,10 @@ pub struct App {
     pub sol_aberto: Option<String>,
     /// O menu do botão direito de uma tela assistida: de quem é e onde foi o clique
     pub menu_da_tela: Option<(String, Point)>,
+    /// De quem eu assisto, quem está com a câmera no canto ligada
+    pub cameras_no_canto: HashSet<String>,
+    /// A câmera no canto da minha transmissão está ligada
+    pub minha_camera_no_canto: bool,
     /// O Mapa grande aberto (sem contar o fixado), a vez do relógio dele e se o chat pediu para ficar (até o mouse sair da voz)
     pub mapa_grande: bool,
     pub mapa_vez: u32,
@@ -1137,6 +1149,12 @@ impl App {
             EventoMidia::Vendo { de, quantos } => {
                 let _ = s.send(Mensagem::Vendo(de, quantos));
             }
+            EventoMidia::MinhaCameraNoCanto { ligada, motivo } => {
+                let _ = s.send(Mensagem::MinhaCameraNoCanto(ligada, motivo));
+            }
+            EventoMidia::CameraNoCanto { de, ligada } => {
+                let _ = s.send(Mensagem::CameraNoCanto(de, ligada));
+            }
         }));
 
         let s = saida.clone();
@@ -1206,6 +1224,8 @@ impl App {
             ceu_antes: None,
             sol_aberto: None,
             menu_da_tela: None,
+            cameras_no_canto: HashSet::new(),
+            minha_camera_no_canto: false,
             mapa_grande: false,
             mapa_vez: 0,
             mapa_bloqueado: false,
@@ -2123,6 +2143,10 @@ impl App {
     }
 
     fn parar_video(&mut self, id: &str) {
+        let canto = nebula_media::id_da_camera(id);
+        self.cameras_no_canto.remove(id);
+        self.partes.superficies.lock().unwrap().remove(&canto);
+        self.lugares_mostrados.remove(&canto);
         if self.menu_da_tela.as_ref().is_some_and(|(de, _)| de == id) {
             self.menu_da_tela = None;
         }
@@ -2187,6 +2211,32 @@ impl App {
             match agora {
                 Some((x, y, l, a)) => s.mostrar(x, y, l, a),
                 None => s.esconder(),
+            }
+        }
+        // A câmera no canto de baixo da tela grande, como .tile-cam: um quarto da largura, em 16:9
+        for video in &self.videos {
+            let canto = nebula_media::id_da_camera(&video.id);
+            let Some(s) = superficies.get(&canto) else { continue };
+            let lugar = lugares.iter().find(|l| l.id == video.id && l.grande).filter(|_| video.tem_quadro && !cobre && self.cameras_no_canto.contains(&video.id));
+            let agora = lugar.map(|l| {
+                let largura = (l.largura * 0.24).clamp(140.0, 380.0);
+                let altura = largura * 9.0 / 16.0;
+                self.midia.area_do_video(&canto, (largura * e) as u32, (altura * e) as u32);
+                let (x, y) = (l.x + l.largura - largura - 12.0, l.y + l.altura - altura - 12.0);
+                ((x * e) as i32, (y * e) as i32, (largura * e) as i32, (altura * e) as i32)
+            });
+            if agora == self.lugares_mostrados.get(&canto).copied() {
+                continue;
+            }
+            match agora {
+                Some(lugar) => {
+                    self.lugares_mostrados.insert(canto, lugar);
+                    s.mostrar(lugar.0, lugar.1, lugar.2, lugar.3);
+                }
+                None => {
+                    self.lugares_mostrados.remove(&canto);
+                    s.esconder();
+                }
             }
         }
     }
@@ -3360,6 +3410,7 @@ impl App {
                 if !sim {
                     self.quem_assiste_mandado = None;
                     self.transmitindo_camera = false;
+                    self.minha_camera_no_canto = false;
                     self.miniaturas.zerar_minha();
                     // Parou de transmitir: o Me ver fecha junto
                     let eu = self.eu_na_sala();
@@ -3587,6 +3638,48 @@ impl App {
                 self.sol_aberto = if self.sol_aberto.as_deref() == Some(canal.as_str()) { None } else { Some(canal) };
             }
             Mensagem::FecharSol => self.sol_aberto = None,
+            Mensagem::AlternarCameraNoCanto => {
+                if !self.transmitindo || self.transmitindo_camera {
+                    return Task::none();
+                }
+                if self.minha_camera_no_canto {
+                    self.midia.camera_no_canto(None);
+                    return Task::none();
+                }
+                return em_thread(nebula_media::fontes_de_camera, Mensagem::CamerasParaOCanto);
+            }
+            Mensagem::CamerasParaOCanto(cameras) => {
+                let Some(camera) = cameras.iter().find(|c| c.camera.as_deref() == Some(self.prefs.camera.as_str())).or(cameras.first()).cloned() else {
+                    return self.avisar("Nenhuma câmera encontrada neste PC.");
+                };
+                if !self.transmitindo {
+                    return Task::none();
+                }
+                self.prefs.camera = camera.camera.clone().unwrap_or_default();
+                self.salvar_voz();
+                self.midia.camera_no_canto(camera.camera);
+            }
+            Mensagem::MinhaCameraNoCanto(ligada, motivo) => {
+                self.minha_camera_no_canto = ligada;
+                if let Some(motivo) = motivo {
+                    return self.avisar(&format!("A câmera desligou: {motivo}"));
+                }
+            }
+            Mensagem::CameraNoCanto(id, ligada) => {
+                let canto = nebula_media::id_da_camera(&id);
+                if ligada && self.videos.iter().any(|v| v.id == id) {
+                    if !self.partes.superficies.lock().unwrap().contains_key(&canto) {
+                        let Some(nova) = Superficie::criar(self.hwnd) else { return Task::none() };
+                        self.partes.superficies.lock().unwrap().insert(canto, nova);
+                    }
+                    self.cameras_no_canto.insert(id);
+                } else {
+                    self.cameras_no_canto.remove(&id);
+                    self.partes.superficies.lock().unwrap().remove(&canto);
+                    self.lugares_mostrados.remove(&canto);
+                }
+                self.atualizar_janelas();
+            }
             Mensagem::MenuDaTela(id, ponto) => {
                 if self.videos.iter().any(|v| v.id == id) {
                     self.menu_da_tela = Some((id, ponto));

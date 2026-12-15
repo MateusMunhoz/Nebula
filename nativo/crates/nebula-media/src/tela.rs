@@ -20,6 +20,7 @@ use libwebrtc::peer_connection::{OfferOptions, PeerConnection, PeerConnectionSta
 use libwebrtc::peer_connection_factory::PeerConnectionFactory;
 use libwebrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
 use libwebrtc::rtp_parameters::RtpCodecCapability;
+use libwebrtc::rtp_transceiver::{RtpTransceiver, RtpTransceiverDirection, RtpTransceiverInit};
 use libwebrtc::session_description::SdpType;
 use libwebrtc::video_frame::{I420Buffer, VideoBuffer, VideoFormatType, VideoFrame, VideoRotation};
 use libwebrtc::video_source::VideoResolution;
@@ -181,6 +182,21 @@ fn mandar_bgra(bgra: &[u8], passo: u32, largura: u32, altura: u32, qualidade: Qu
     mandar_imagem(imagem, qualidade, origem, espelho, ultimo, ultima_mini);
 }
 
+/// Um quadro da câmera no canto: em I420, até 1280x720
+fn mandar_camera(bgra: &[u8], passo: u32, largura: u32, altura: u32, origem: &NativeVideoSource) {
+    let (l, a) = (largura & !1, altura & !1);
+    if l == 0 || a == 0 {
+        return;
+    }
+    let mut imagem = I420Buffer::new(l, a);
+    let (passo_y, passo_u, passo_v) = imagem.strides();
+    let (y, u, v) = imagem.data_mut();
+    argb_to_i420(bgra, passo, y, passo_y, u, passo_u, v, passo_v, l as i32, a as i32);
+    let (dl, da) = tamanho_para(l, a, (CAMERA_NO_CANTO.0, CAMERA_NO_CANTO.1));
+    let imagem = if (dl, da) == (l, a) { imagem } else { imagem.scale(dl as i32, da as i32) };
+    origem.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, imagem));
+}
+
 fn mandar_imagem(mut imagem: I420Buffer, qualidade: Qualidade, origem: &NativeVideoSource, espelho: &Espelho, ultimo: &mut Instant, ultima_mini: &mut Option<Instant>) {
     let (largura, altura) = (imagem.width(), imagem.height());
     // A foto pequena para a miniatura que a sala pede: em R, G, B, A, até 320x180
@@ -282,7 +298,20 @@ fn ordem_dos_codecs(codecs: Vec<RtpCodecCapability>) -> Vec<RtpCodecCapability> 
     codecs
 }
 
+/// O stream da câmera no canto: quem assiste reconhece a faixa dela por este id (`camId`)
+const STREAM_DA_CAMERA: &str = "camera-no-canto";
+/// A câmera no canto, como `CAM_CORNER` (renderer/rtc.js)
+const CAMERA_NO_CANTO: (u32, u32, u32) = (1280, 720, 30);
+
+/// A câmera no canto ligada: a faixa e o fim da captura
+struct CameraLigada {
+    faixa: RtcVideoTrack,
+    parar: Arc<AtomicBool>,
+}
+
 struct Espectador {
+    /// O lugar da câmera no canto, só para quem pediu (cam: true). Ligar e desligar é trocar a faixa dele
+    camera: Option<RtpTransceiver>,
     pc: PeerConnection,
     tem_resposta: bool,
     pendentes: Vec<IceCandidate>,
@@ -298,6 +327,7 @@ struct Ativa {
     espectadores: HashMap<String, Espectador>,
     /// O som do PC: a faixa e o capturador, que fecha ao soltar
     som: Option<(RtcAudioTrack, crate::som_do_pc::SomDoPc)>,
+    camera: Option<CameraLigada>,
 }
 
 pub(crate) struct Tela {
@@ -356,13 +386,53 @@ impl Tela {
             }
         });
         let audio = som.is_some();
-        self.ativa = Some(Ativa { origem, faixa, parar, qualidade, ice, espectadores: HashMap::new(), som });
+        self.ativa = Some(Ativa { origem, faixa, parar, qualidade, ice, espectadores: HashMap::new(), som, camera: None });
         self.anunciar(qualidade, audio);
+    }
+
+    /// Liga ou desliga a câmera no canto, como `setCam`: troca a faixa no lugar de cada um que pediu e avisa `cam`
+    pub(crate) fn camera_no_canto(&mut self, caminho: Option<String>) {
+        let Some(ativa) = &mut self.ativa else { return };
+        if let Some(antiga) = ativa.camera.take() {
+            antiga.parar.store(true, Ordering::Relaxed);
+        }
+        let faixa = caminho.map(|caminho| {
+            let (l, a, fps) = CAMERA_NO_CANTO;
+            let origem = NativeVideoSource::new(VideoResolution { width: l, height: a }, false);
+            let faixa = self.fabrica.create_video_track("camera", origem.clone());
+            let parar = Arc::new(AtomicBool::new(false));
+            let (p, interno) = (parar.clone(), self.interno.clone());
+            std::thread::spawn(move || {
+                let r = crate::camera::capturar(&caminho, (l, a), fps, p.clone(), |bgra, passo, largura, altura| mandar_camera(bgra, passo, largura, altura, &origem));
+                if let Err(motivo) = r {
+                    if !p.load(Ordering::Relaxed) {
+                        let _ = interno.send(Pedido::CameraNoCantoCaiu(motivo));
+                    }
+                }
+            });
+            ativa.camera = Some(CameraLigada { faixa: faixa.clone(), parar });
+            faixa
+        });
+        let ligada = faixa.is_some();
+        for (id, espectador) in &ativa.espectadores {
+            let Some(lugar) = &espectador.camera else { continue };
+            let _ = lugar.sender().set_track(faixa.clone().map(MediaStreamTrack::Video));
+            (self.avisar)(EventoMidia::Sinal { para: id.clone(), dados: json!({ "side": "sharer", "cam": ligada }) });
+        }
+        (self.avisar)(EventoMidia::MinhaCameraNoCanto { ligada, motivo: None });
+    }
+
+    pub(crate) fn camera_no_canto_caiu(&mut self, motivo: String) {
+        self.camera_no_canto(None);
+        (self.avisar)(EventoMidia::MinhaCameraNoCanto { ligada: false, motivo: Some(motivo) });
     }
 
     pub(crate) fn parar(&mut self) {
         let Some(ativa) = self.ativa.take() else { return };
         ativa.parar.store(true, Ordering::Relaxed);
+        if let Some(camera) = &ativa.camera {
+            camera.parar.store(true, Ordering::Relaxed);
+        }
         for (_, espectador) in ativa.espectadores {
             espectador.pc.close();
         }
@@ -428,7 +498,7 @@ impl Tela {
             return;
         }
         if dados["subscribe"] == true {
-            if let Err(e) = self.novo_espectador(de).await {
+            if let Err(e) = self.novo_espectador(de, dados["cam"] == true).await {
                 self.fechar(de);
                 self.recusar(de);
                 (self.avisar)(EventoMidia::ErroDeTela(format!("Não foi possível atender quem quer assistir: {e}")));
@@ -448,7 +518,7 @@ impl Tela {
         }
     }
 
-    async fn novo_espectador(&mut self, id: &str) -> Result<(), String> {
+    async fn novo_espectador(&mut self, id: &str, quer_camera: bool) -> Result<(), String> {
         self.fechar(id);
         // Fechada para outros canais: quem está fora do meu recebe a recusa, como `addWatcher`
         if self.ativa.is_some() && !self.pode_assistir(id) {
@@ -466,7 +536,20 @@ impl Tela {
         }
         let codecs = self.fabrica.get_rtp_sender_capabilities(MediaType::Video).codecs;
         if let Some(transceptor) = pc.transceivers().into_iter().next() {
-            let _ = transceptor.set_codec_preferences(ordem_dos_codecs(codecs));
+            let _ = transceptor.set_codec_preferences(ordem_dos_codecs(codecs.clone()));
+        }
+        // O lugar da câmera no canto nasce com a conexão, vazio, só para quem pediu: ligar e desligar depois é trocar a faixa
+        let mut lugar_da_camera = None;
+        if quer_camera {
+            let init = RtpTransceiverInit { direction: RtpTransceiverDirection::SendOnly, stream_ids: vec![STREAM_DA_CAMERA.to_owned()], send_encodings: Vec::new() };
+            let lugar = pc.add_transceiver_for_media(MediaType::Video, init).map_err(|e| e.to_string())?;
+            let _ = lugar.set_codec_preferences(ordem_dos_codecs(codecs));
+            let ligada = ativa.camera.as_ref().map(|c| c.faixa.clone());
+            if let Some(faixa) = &ligada {
+                let _ = lugar.sender().set_track(Some(MediaStreamTrack::Video(faixa.clone())));
+            }
+            (self.avisar)(EventoMidia::Sinal { para: id.to_owned(), dados: json!({ "side": "sharer", "camId": STREAM_DA_CAMERA, "cam": ligada.is_some() }) });
+            lugar_da_camera = Some(lugar);
         }
 
         let (de, av) = (id.to_owned(), self.avisar.clone());
@@ -484,7 +567,7 @@ impl Tela {
         let texto = if ativa.som.is_some() { crate::som_do_pc::opus_estereo(&oferta.to_string()) } else { oferta.to_string() };
         let oferta = if ativa.som.is_some() { SessionDescription::parse(&texto, SdpType::Offer).map_err(|e| e.to_string())? } else { oferta };
         pc.set_local_description(oferta).await.map_err(|e| e.to_string())?;
-        ativa.espectadores.insert(id.to_owned(), Espectador { pc, tem_resposta: false, pendentes: Vec::new(), religar_ate: None });
+        ativa.espectadores.insert(id.to_owned(), Espectador { camera: lugar_da_camera, pc, tem_resposta: false, pendentes: Vec::new(), religar_ate: None });
         (self.avisar)(EventoMidia::Sinal { para: id.to_owned(), dados: json!({ "side": "sharer", "sdp": { "type": "offer", "sdp": texto } }) });
         self.contar();
         Ok(())

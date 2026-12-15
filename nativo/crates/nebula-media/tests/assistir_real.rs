@@ -59,10 +59,21 @@ fn assiste_uma_transmissao_do_chromium() {
     let mut quadros = 0u32;
     let mut inicio = None;
     let mut ultimo = None;
+    let (mut camera_ligou, mut quadros_da_camera, mut camera) = (false, 0u32, None);
+    let id_da_camera = nebula_media::id_da_camera(&transmissor);
     let limite = Instant::now() + Duration::from_secs(40);
-    while quadros < 300 {
+    while quadros < 300 || quadros_da_camera < 30 {
         match eventos_midia.recv_timeout(limite.saturating_duration_since(Instant::now())).unwrap_or_else(|_| panic!("só chegaram {quadros} quadros")) {
             EventoMidia::Sinal { para, dados } => conexao.enviar(Comando::Sinal { para, dados }),
+            EventoMidia::CameraNoCanto { de, ligada } => {
+                assert_eq!(de, transmissor);
+                camera_ligou |= ligada;
+            }
+            // A câmera no canto chega separada da tela
+            EventoMidia::Quadro { de, quadro } if de == id_da_camera => {
+                quadros_da_camera += 1;
+                camera = Some(quadro);
+            }
             EventoMidia::Quadro { de, quadro } => {
                 assert_eq!(de, transmissor);
                 // O WebRTC começa em resolução baixa e sobe: conta só quando chega ao 1080p
@@ -87,6 +98,13 @@ fn assiste_uma_transmissao_do_chromium() {
     let (r, g, b, a) = (quadro.rgba[meio], quadro.rgba[meio + 1], quadro.rgba[meio + 2], quadro.rgba[meio + 3]);
     println!("meio do quadro: {r} {g} {b} {a}");
     assert!(r > 150 && g < 80 && b < 80 && a == 255, "cor errada: {r} {g} {b} {a}");
+
+    // A câmera no canto: avisada, e verde (a tela é vermelha)
+    let camera = camera.unwrap();
+    let meio = (camera.altura as usize / 2 * camera.largura as usize + camera.largura as usize / 2) * 4;
+    let (r, g, b) = (camera.rgba[meio], camera.rgba[meio + 1], camera.rgba[meio + 2]);
+    println!("câmera no canto: {quadros_da_camera} quadros de {}x{}, meio {r} {g} {b}", camera.largura, camera.altura);
+    assert!(camera_ligou && g > 150 && r < 80 && b < 80, "câmera: avisou {camera_ligou}, cor {r} {g} {b}");
 
     midia.parar(&transmissor);
     let fim = Instant::now() + Duration::from_secs(5);

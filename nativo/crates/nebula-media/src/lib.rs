@@ -67,6 +67,10 @@ pub enum EventoMidia {
     SomDaTela { de: String },
     /// Quantas pessoas estão assistindo `de`
     Vendo { de: String, quantos: u32 },
+    /// A câmera no canto da MINHA transmissão ligou (true) ou desligou; com motivo quando caiu sozinha
+    MinhaCameraNoCanto { ligada: bool, motivo: Option<String> },
+    /// A câmera no canto de quem eu assisto ligou ou desligou. Os quadros dela chegam como `Quadro` de "<id>#cam"
+    CameraNoCanto { de: String, ligada: bool },
     Terminou { de: String, motivo: String },
     /// Avisar a sala de como estou na voz. Sessão vazia: saí
     AnunciarVoz { sessao: String, canal: String, mudo: bool, surdo: bool },
@@ -116,6 +120,10 @@ pub(crate) enum Pedido {
     LiderSincronizar,
     Transmitir { fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>> },
     QuemPodeAssistir(Option<std::collections::HashSet<String>>),
+    /// A câmera no canto da minha transmissão: o caminho dela, ou None para desligar
+    CameraNoCanto(Option<String>),
+    /// A câmera no canto parou sozinha (desconectada, ocupada)
+    CameraNoCantoCaiu(String),
     PararDeTransmitir,
     TelaAcabou(String),
     EstadoDaTela { id: String, estado: PeerConnectionState },
@@ -141,6 +149,13 @@ pub(crate) struct Ajustes {
     pub(crate) espelho: Mutex<Option<String>>,
     /// Uma foto pequena (até 320x180, R, G, B, A) da minha captura, refeita a cada 15 s, para a miniatura da sala
     pub(crate) miniatura: Mutex<Option<(Quadro, std::time::Instant)>>,
+    /// De cada pessoa que assisto, o id do stream da câmera no canto (`camId`): a faixa desse stream é a câmera, não a tela
+    pub(crate) cameras: Mutex<HashMap<String, String>>,
+}
+
+/// O id dos quadros da câmera no canto de alguém
+pub fn id_da_camera(de: &str) -> String {
+    format!("{de}#cam")
 }
 
 /// O maior tamanho que cabe em `area` com a proporção do quadro, sem aumentar, em números pares (o I420 pede)
@@ -313,6 +328,12 @@ impl Midia {
         let _ = self.pedidos.send(Pedido::Transmitir { fonte, qualidade, cursor, ice, som });
     }
 
+    /// Liga a câmera de `caminho` no canto da transmissão, ou desliga (None), como `setCam`: quem assiste pelo app vê um
+    /// quadrinho no canto da tela; ligar e desligar não renegocia
+    pub fn camera_no_canto(&self, caminho: Option<String>) {
+        let _ = self.pedidos.send(Pedido::CameraNoCanto(caminho));
+    }
+
     pub fn parar_de_transmitir(&self) {
         let _ = self.pedidos.send(Pedido::PararDeTransmitir);
     }
@@ -362,12 +383,14 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
                     Ok(link) => {
                         links.insert(id.clone(), link);
                         // Sem "once": o vídeo vem como faixa WebRTC, e não pelo canal de dados do modo "uma vez só"
-                        avisar(EventoMidia::Sinal { para: id, dados: json!({ "side": "viewer", "subscribe": true, "once": false }) });
+                        // cam: este app desenha a câmera no canto (a segunda faixa de vídeo da mesma conexão)
+                        avisar(EventoMidia::Sinal { para: id, dados: json!({ "side": "viewer", "subscribe": true, "once": false, "cam": true }) });
                     }
                     Err(e) => avisar(EventoMidia::Terminou { de: id, motivo: format!("Não foi possível assistir: {e}") }),
                 }
             }
             Pedido::Parar { id } => {
+                ajustes.cameras.lock().unwrap().remove(&id);
                 if let Some(link) = links.remove(&id) {
                     link.fechar();
                     avisar(EventoMidia::Sinal { para: id, dados: json!({ "side": "viewer", "unsubscribe": true }) });
@@ -396,6 +419,8 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
             Pedido::LiderSincronizar => voz.sincronizar_lider().await,
             Pedido::Transmitir { fonte, qualidade, cursor, ice, som } => tela.iniciar(fonte, qualidade, cursor, ice, som),
             Pedido::QuemPodeAssistir(ids) => tela.quem_pode_assistir(ids),
+            Pedido::CameraNoCanto(caminho) => tela.camera_no_canto(caminho),
+            Pedido::CameraNoCantoCaiu(motivo) => tela.camera_no_canto_caiu(motivo),
             Pedido::PararDeTransmitir => tela.parar(),
             Pedido::TelaAcabou(motivo) => tela.acabou(motivo),
             Pedido::EstadoDaTela { id, estado } => tela.mudou(id, estado).await,
@@ -417,6 +442,19 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
                     continue;
                 }
                 let Some(link) = links.get_mut(&de) else { continue };
+                // A câmera no canto: o id do stream dela e se está ligada. Vem sem sdp nem candidato
+                let cam_id = dados["camId"].as_str().filter(|c| !c.is_empty() && c.len() <= 128);
+                if cam_id.is_some() || dados["cam"].is_boolean() {
+                    if let Some(c) = cam_id {
+                        ajustes.cameras.lock().unwrap().insert(de.clone(), c.to_owned());
+                    }
+                    if let Some(ligada) = dados["cam"].as_bool() {
+                        avisar(EventoMidia::CameraNoCanto { de: de.clone(), ligada });
+                    }
+                    if !dados["sdp"].is_object() && dados.get("candidate").is_none() {
+                        continue;
+                    }
+                }
                 if let Some(quantos) = dados["vendo"].as_u64() {
                     avisar(EventoMidia::Vendo { de, quantos: quantos.min(1000) as u32 });
                 } else if dados["unavailable"] == true {
@@ -469,6 +507,8 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
 
     let (de, av, lista, rt, ajustes, s) = (id.to_owned(), avisar.clone(), tarefas.clone(), Handle::current(), ajustes.clone(), som.clone());
     pc.on_track(Some(Box::new(move |evento| {
+        // O stream da faixa: o da câmera no canto tem o id que quem transmite avisou (camId)
+        let stream = evento.streams.first().map(|s| s.id()).unwrap_or_default();
         let faixa = match evento.track {
             MediaStreamTrack::Video(faixa) => faixa,
             // O som da tela passa pela mistura: cada tela tem o seu volume, e todas começam em zero, como no app atual
@@ -494,12 +534,16 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
         let (de, av, ajustes) = (de.clone(), av.clone(), ajustes.clone());
         let tarefa = rt.spawn(async move {
             let mut quadros = NativeVideoStream::new(faixa);
+            let camera = id_da_camera(&de);
             while let Some(quadro) = quadros.next().await {
                 let (largura, altura) = (quadro.buffer.width(), quadro.buffer.height());
                 if largura == 0 || altura == 0 || largura > MAX_LADO || altura > MAX_LADO {
                     continue;
                 }
-                let area = ajustes.areas.lock().unwrap().get(&de).copied().unwrap_or((0, 0));
+                // A cada quadro: o camId pode chegar depois da faixa
+                let e_camera = !stream.is_empty() && ajustes.cameras.lock().unwrap().get(&de).is_some_and(|c| *c == stream);
+                let para = if e_camera { &camera } else { &de };
+                let area = ajustes.areas.lock().unwrap().get(para).copied().unwrap_or((0, 0));
                 let (l, a) = tamanho_para(largura, altura, area);
                 let mut rgba = vec![0u8; l as usize * a as usize * 4];
                 // Nomes do libyuv: ABGR fica na memória como R, G, B, A, e ARGB como B, G, R, A
@@ -511,7 +555,7 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
                     let reduzido: &dyn VideoBuffer = &reduzido;
                     reduzido.to_argb(formato, &mut rgba, l * 4, l as i32, a as i32);
                 }
-                av(EventoMidia::Quadro { de: de.clone(), quadro: Quadro { largura: l, altura: a, rgba } });
+                av(EventoMidia::Quadro { de: para.clone(), quadro: Quadro { largura: l, altura: a, rgba } });
             }
         });
         lista.lock().unwrap().push(tarefa.abort_handle());

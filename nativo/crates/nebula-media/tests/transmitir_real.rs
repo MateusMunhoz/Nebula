@@ -66,6 +66,7 @@ fn o_chromium_assiste_a_tela_do_nativo() {
     let mut largura = 0u32;
     let mut espectadores = 0;
     let (mut pacotes_de_som, mut estereo, mut anunciou_som) = (0u32, false, false);
+    let (mut avisou_camera, mut faixa_da_camera) = (false, false);
     while inicio.elapsed() < Duration::from_secs(40) {
         while let Ok(evento) = eventos_midia.try_recv() {
             match evento {
@@ -79,6 +80,9 @@ fn o_chromium_assiste_a_tela_do_nativo() {
         }
         while let Ok(linha) = linhas.try_recv() {
             estereo |= linha == "estereo";
+            // Quem pede cam: true recebe o lugar da câmera no canto (vazio) e o id do stream dela, como addWatcher
+            avisou_camera |= linha == "camera camera-no-canto false";
+            faixa_da_camera |= linha == "faixa de video camera-no-canto";
             anunciou_som |= linha == "anuncio audio=true open=true";
             if let Some(n) = linha.strip_prefix("som ") {
                 pacotes_de_som = n.parse().unwrap_or(0);
@@ -99,6 +103,7 @@ fn o_chromium_assiste_a_tela_do_nativo() {
     assert_eq!(espectadores, 1, "a tela devia contar quem assiste");
     assert!(anunciou_som, "o anúncio devia dizer que a tela tem som");
     assert!(estereo, "o Opus da tela devia ir em estéreo");
+    assert!(avisou_camera && faixa_da_camera, "câmera no canto: camId {avisou_camera}, faixa {faixa_da_camera}");
     assert!(pacotes_de_som >= 100, "o som do PC devia chegar ao Chromium: {pacotes_de_som} pacotes");
     println!("{} em {:.1} s", quadros.1, inicio.elapsed().as_secs_f32());
 

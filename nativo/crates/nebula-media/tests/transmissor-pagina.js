@@ -29,15 +29,31 @@ function transmitir(porta, nome = 'Transmissor', cor = '#e01010', cliente = 'b'.
   // Como preferH264 (renderer/rtc.js)
   function preferirH264(conexao) {
     const tr = conexao.getTransceivers().find((t) => t.sender.track?.kind === 'video');
+    if (!tr) return;
     const codecs = RTCRtpReceiver.getCapabilities('video').codecs;
     const nota = (c) => (c.mimeType.toLowerCase() === 'video/h264' ? (c.sdpFmtpLine || '').includes('packetization-mode=1') ? 0 : 1 : 5);
     tr.setCodecPreferences([...codecs].sort((a, b) => nota(a) - nota(b)));
   }
 
-  async function assistiram(id) {
+  // A câmera no canto, como setCam/addWatcher (renderer/transmitir.js): um quadro verde 640x360, num stream só dela
+  const camTela = document.createElement('canvas');
+  camTela.width = 640;
+  camTela.height = 360;
+  const cg = camTela.getContext('2d');
+  setInterval(() => { cg.fillStyle = '#10c010'; cg.fillRect(0, 0, 640, 360); }, 33);
+  const camStream = new MediaStream();
+  const camFaixa = camTela.captureStream(30).getVideoTracks()[0];
+
+  async function assistiram(id, querCam) {
     pc = new RTCPeerConnection({ iceServers: [] });
     stream.getTracks().forEach((t) => pc.addTrack(t, stream));
     preferirH264(pc);
+    if (querCam) {
+      const camTr = pc.addTransceiver('video', { direction: 'sendonly', streams: [camStream] });
+      await camTr.sender.replaceTrack(camFaixa);
+      sinal(id, { side: 'sharer', camId: camStream.id, cam: true });
+      console.log('camera no canto');
+    }
     pc.onicecandidate = (e) => { if (e.candidate) sinal(id, { side: 'sharer', candidate: e.candidate }); };
     pc.onconnectionstatechange = () => {
       console.log(`estado ${pc.connectionState}`);
@@ -73,7 +89,7 @@ function transmitir(porta, nome = 'Transmissor', cor = '#e01010', cliente = 'b'.
       mandar({ type: 'share', sharing: true });
       console.log('pronto');
     } else if (m.type === 'signal' && m.data.side === 'viewer') {
-      if (m.data.subscribe) await assistiram(m.from);
+      if (m.data.subscribe) await assistiram(m.from, m.data.cam === true);
       else if (m.data.unsubscribe) { pc.close(); console.log('parou'); }
       else if (m.data.sdp) await pc.setRemoteDescription(m.data.sdp);
       else if (m.data.candidate) await pc.addIceCandidate(m.data.candidate);

@@ -722,6 +722,11 @@ impl App {
         if self.transmitindo {
             linha = linha.push(b(MONITOR, "Parar de transmitir", Jeito::AoVivo, Mensagem::PararDeTransmitir));
             linha = linha.push(b(TROCAR, "Trocar", Jeito::Normal, Mensagem::AbrirTransmitir));
+            // A câmera no canto da tela, como #camBtn: liga e desliga sem parar a transmissão
+            if !self.transmitindo_camera {
+                let acesa = self.minha_camera_no_canto;
+                linha = linha.push(dica(botao(container(icone(CAMERA, if acesa { ACCENT() } else { TEXTO() }, 17.0)).width(44).height(44).center(44), Some(if acesa { Color { a: 0.14, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), LINE(), 22.0, Some(Mensagem::AlternarCameraNoCanto)), if acesa { "Desligar a câmera no canto".to_owned() } else { "Câmera no canto da tela".to_owned() }));
+            }
             let vendo_a_minha = self.videos.iter().any(|v| v.id == self.eu_na_sala());
             linha = linha.push(dica(botao(container(icone(TELA_CHEIA, if vendo_a_minha { ACCENT() } else { TEXTO() }, 17.0)).width(44).height(44).center(44), Some(if vendo_a_minha { Color { a: 0.14, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), LINE(), 22.0, Some(Mensagem::MeVer)), if vendo_a_minha { "Fechar a minha tela".to_owned() } else { "Me ver: a sua transmissão no palco".to_owned() }));
             // Quem pode assistir: globo, a sala toda; cadeado, só o meu canal. Na Líder, sempre a sala toda

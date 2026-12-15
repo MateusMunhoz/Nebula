@@ -238,8 +238,16 @@ protocolo. As câmeras aparecem na aba **Câmera** do diálogo (sem foto, para n
 câmera com um clique, sem o som do PC, na qualidade Normal, e lembra a câmera (`camera` nas preferências). Neste PC não havia
 câmera: a listagem e o erro de câmera desconectada estão testados; a imagem de uma câmera de verdade, não.
 
-Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a câmera no canto junto com a tela, a miniatura **Você** e a
-Janela flutuante (fase G).
+**Câmera no canto**, como `setCam`/`addWatcher`: quem assiste pede `cam: true`; quem transmite abre, só para quem pediu, um
+segundo lugar de vídeo vazio no stream `camera-no-canto` e avisa `{ camId, cam }`; ligar e desligar só troca a faixa desse lugar,
+sem renegociar. O botão da câmera ao lado de Trocar liga a câmera guardada (1280x720 30 fps). Quem assiste separa a faixa pelo id do
+stream (o `camId` pode chegar depois da faixa, por isso a conferência é a cada quadro) e desenha a câmera numa segunda janela de
+vídeo, no canto de baixo da tela grande, com um quarto da largura. Provado com o Chromium nos dois sentidos: o nativo recebeu a
+câmera verde separada da tela vermelha, e o Chromium recebeu o `camId` e a segunda faixa do nativo. A imagem de uma câmera de
+verdade saindo do nativo não foi vista (sem câmera neste PC).
+
+Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a miniatura **Você**, trocar a câmera e a tela de lugar, esconder
+a câmera de quem transmite e a Janela flutuante (fase G).
 
 ## O som da voz
 A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu

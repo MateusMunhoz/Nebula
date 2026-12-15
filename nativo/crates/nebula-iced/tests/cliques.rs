@@ -976,3 +976,24 @@ fn a_camera_e_uma_fonte_e_tem_botao_na_barra() {
     aplicar(&mut app, vec![Mensagem::TelaAnunciada(false)]);
     assert!(!app.transmitindo_camera);
 }
+
+#[test]
+fn a_camera_no_canto_liga_desliga_e_avisa_quando_cai() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // Sem transmitir, o botão não existe e a mensagem não faz nada
+    aplicar(&mut app, vec![Mensagem::AlternarCameraNoCanto]);
+    assert!(!app.minha_camera_no_canto);
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true)]);
+    // Sem câmera no PC, avisa
+    aplicar(&mut app, vec![Mensagem::CamerasParaOCanto(Vec::new())]);
+    assert_eq!(app.aviso.as_deref(), Some("Nenhuma câmera encontrada neste PC."));
+    // A mídia confirma que ligou; depois cai sozinha, com o motivo
+    aplicar(&mut app, vec![Mensagem::MinhaCameraNoCanto(true, None)]);
+    assert!(app.minha_camera_no_canto);
+    aplicar(&mut app, vec![Mensagem::MinhaCameraNoCanto(false, Some("A câmera foi desconectada.".into()))]);
+    assert!(!app.minha_camera_no_canto && app.aviso.as_deref() == Some("A câmera desligou: A câmera foi desconectada."));
+    // Parar de transmitir apaga a câmera no canto
+    aplicar(&mut app, vec![Mensagem::MinhaCameraNoCanto(true, None), Mensagem::TelaAnunciada(false)]);
+    assert!(!app.minha_camera_no_canto);
+}
