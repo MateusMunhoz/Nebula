@@ -1447,8 +1447,8 @@ impl App {
 
     fn cartao_de_arquivo<'a>(&'a self, a: &'a ArquivoChat, de: &'a str) -> Element<'a, Mensagem> {
         // Imagem aparece só como imagem: clicar abre grande, com o Salvar
-        if let Some(imagem) = self.imagens.get(&a.id) {
-            return mouse_area(container(image(imagem.clone()).width(Length::Shrink).height(Length::Shrink).content_fit(ContentFit::ScaleDown)).max_width(260).max_height(180)).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirImagem(a.id.clone())).into();
+        if let Some(imagem) = self.imagem_do_chat(&a.id) {
+            return mouse_area(container(image(imagem).width(Length::Shrink).height(Length::Shrink).content_fit(ContentFit::ScaleDown)).max_width(260).max_height(180)).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirImagem(a.id.clone())).into();
         }
         let meu = self.sala_eu() == de;
         let estado = self.estados.get(&a.id);
@@ -1541,10 +1541,10 @@ impl App {
     /// A imagem grande, com o Salvar
     fn imagem_grande(&self) -> Element<'_, Mensagem> {
         let Some(id) = &self.imagem_aberta else { return Space::new().into() };
-        let Some(imagem) = self.imagens.get(id) else { return Space::new().into() };
+        let Some(imagem) = self.imagem_do_chat(id) else { return Space::new().into() };
         let nome = self.chat.iter().filter_map(|l| l.arquivo.as_ref()).find(|a| &a.id == id).map(|a| a.nome.clone()).unwrap_or_default();
         let barra = row![Space::new().width(Length::Fill), botao_texto("Salvar", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::SalvarArquivo(id.clone(), nome))).width(90), botao_icone(J_FECHAR, TEXTO(), 34.0, 16.0, false, Mensagem::FecharImagem)].spacing(8).align_y(Alignment::Center);
-        let foto = container(image(imagem.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::ScaleDown)).width(Length::Fill).height(Length::Fill).center(Length::Fill);
+        let foto = container(image(imagem).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::ScaleDown)).width(Length::Fill).height(Length::Fill).center(Length::Fill);
         container(column![barra, foto].spacing(10)).padding(20).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.85, ..Color::BLACK })).into()
     }
 

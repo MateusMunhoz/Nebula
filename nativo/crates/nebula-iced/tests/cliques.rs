@@ -7,7 +7,7 @@ use iced_test::simulator::click;
 use nebula_conta::mensagens::{MensagemDireta, texto_de_chamada, texto_de_convite};
 use nebula_conta::{Amigo, EstadoDaConta, EventoConta, Usuario};
 use nebula_core::{Evento, Musica};
-use nebula_iced::app::{Aba, App, Etapa, Fonte, Mensagem, ModoDoYoutube, Opcoes, Tela, Video, link_seguro};
+use nebula_iced::app::{Aba, App, EstadoArquivo, Etapa, Fonte, Mensagem, ModoDoYoutube, Opcoes, Tela, Video, link_seguro};
 use nebula_iced::exemplo::sala_cheia;
 use nebula_iced::testes::{EventoTeste, Situacao, Teste, relatorio};
 use nebula_media::{FonteTela, Ruido};
@@ -1504,4 +1504,28 @@ fn a_barra_no_chat_mostra_os_comandos() {
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(antiga))]);
     app.chat_texto = iced::widget::text_editor::Content::with_text("/musica ");
     assert!(ve(&app, "Esta sala não tem música: quem criou precisa atualizar o app."));
+}
+
+#[test]
+fn o_arquivo_vai_sem_os_metadados_e_avisa_o_que_nao_deu() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::Aba("chat")]);
+    let pasta = std::env::temp_dir().join(format!("nebula-cliques-envio-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    // Uma foto com data no nome e um documento quebrado: a foto vai como "foto.png", o documento não vai e diz por quê
+    let foto = pasta.join("IMG_20260927_153012.png");
+    image_crate::RgbaImage::from_pixel(4, 4, image_crate::Rgba([1, 2, 3, 255])).save(&foto).unwrap();
+    let quebrado = pasta.join("planilha.xlsx");
+    std::fs::write(&quebrado, b"PK\x03\x04 sem indice").unwrap();
+    let prontos: Vec<_> = [&foto, &quebrado].iter().enumerate().map(|(i, c)| nebula_iced::envio::preparar(c, &pasta.join(format!("envio-{i}")))).collect();
+    assert_eq!(prontos[0].as_ref().unwrap().file_name().unwrap(), "foto.png");
+    aplicar(&mut app, vec![Mensagem::AnexosPreparados("olha".into(), prontos)]);
+    assert!(ve(&app, "Não deu para tirar os metadados de planilha.xlsx (arquivo fora do padrão), então ele não foi enviado. Para mandar assim mesmo, compacte num .zip."));
+    assert!(app.estados.values().any(|e| matches!(e, EstadoArquivo::Pronto(c) if c.ends_with(std::path::Path::new("envio-0").join("foto.png")))), "{:?}", app.estados);
+    // Fora da sala, o que ficou pronto depois não vai
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Terminou("acabou".into()))]);
+    let antes = app.estados.len();
+    aplicar(&mut app, vec![Mensagem::AnexosPreparados(String::new(), vec![Ok(foto.clone())])]);
+    assert_eq!(app.estados.len(), antes);
+    let _ = std::fs::remove_dir_all(&pasta);
 }

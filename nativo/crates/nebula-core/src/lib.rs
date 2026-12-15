@@ -3,6 +3,7 @@
 pub mod arquivos;
 pub mod chat;
 pub mod cliente;
+pub mod metadados;
 pub mod protocolo;
 
 pub use cliente::{AvisoLider, Comando, Conexao, Config, Evento, conectar};

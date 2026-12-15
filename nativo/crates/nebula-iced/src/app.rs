@@ -62,9 +62,6 @@ const VK_ESC: i32 = 0x1B;
 const AGRUPAR_MS: i64 = 5 * 60 * 1000;
 /// Até esse tamanho, as imagens do chat baixam sozinhas
 const IMAGEM_AUTOMATICA: u64 = 8 * 1024 * 1024;
-const LADO_MAXIMO_DA_IMAGEM: u32 = 16_384;
-const MEMORIA_DA_IMAGEM: u64 = 512 * 1024 * 1024;
-const LADO_NA_TELA: u32 = 1600;
 /// Depois disso, a subsala nova que aparecer não é mais a que eu pedi
 const ESPERA_DA_SUBSALA: Duration = Duration::from_secs(5);
 /// A coluna das telas pequenas
@@ -394,13 +391,15 @@ pub enum Mensagem {
     AbrirLink(String),
     AnexarArquivo,
     AnexosEscolhidos(Vec<std::path::PathBuf>),
+    /// Os anexos já sem os metadados (ou o aviso de por que um não vai), com o texto que vai com eles
+    AnexosPreparados(String, Vec<Result<std::path::PathBuf, String>>),
     TirarAnexo(usize),
     Colar,
     BaixarArquivo(String, ArquivoChat),
     CancelarArquivo(String),
     SalvarArquivo(String, String),
     Arquivo(EventoArquivo),
-    ImagemPronta(String, image::Handle),
+    ImagemPronta(String, crate::figura::Figura),
     AbrirImagem(String),
     FecharImagem,
     EnviarChat,
@@ -897,7 +896,8 @@ pub struct App {
     /// O que vai junto com a próxima mensagem
     pub anexos: Vec<std::path::PathBuf>,
     pub estados: HashMap<String, EstadoArquivo>,
-    pub imagens: HashMap<String, image::Handle>,
+    /// As imagens do chat, abertas (as animadas com os quadros)
+    pub imagens: HashMap<String, crate::figura::Figura>,
     pub imagem_aberta: Option<String>,
     pub aba_voz: bool,
     pub aba_chat: bool,
@@ -1066,6 +1066,9 @@ pub struct App {
     /// Fora da voz, o Pedir para falar entra na voz e manda o pedido quando ela ligar
     pedir_ao_entrar: bool,
     arquivos: Arquivos,
+    /// Onde ficam as cópias sem metadados do que mandei, até a sala acabar. E quantas já preparei
+    enviados: std::path::PathBuf,
+    envios: u64,
     /// As subsalas de quando pedi uma nova: a que aparecer é a minha, e eu entro nela
     esperando_subsala: Option<(Vec<String>, Instant)>,
     lugares_mostrados: HashMap<String, (i32, i32, i32, i32)>,
@@ -1241,19 +1244,6 @@ pub fn e_imagem(arquivo: &ArquivoChat) -> bool {
 }
 
 /// Lê a imagem aqui, com limites, em vez de deixar para a tela: ela vem de outro PC, e um arquivo pequeno pode virar gigabytes
-fn decodificar(caminho: &std::path::Path) -> Option<image::Handle> {
-    use image_crate::{ImageReader, Limits};
-    let mut limites = Limits::default();
-    limites.max_image_width = Some(LADO_MAXIMO_DA_IMAGEM);
-    limites.max_image_height = Some(LADO_MAXIMO_DA_IMAGEM);
-    limites.max_alloc = Some(MEMORIA_DA_IMAGEM);
-    let mut leitor = ImageReader::open(caminho).ok()?.with_guessed_format().ok()?;
-    leitor.limits(limites);
-    let imagem = leitor.decode().ok()?;
-    let imagem = if imagem.width() > LADO_NA_TELA || imagem.height() > LADO_NA_TELA { imagem.thumbnail(LADO_NA_TELA, LADO_NA_TELA) } else { imagem };
-    let rgba = imagem.to_rgba8();
-    Some(image::Handle::from_rgba(rgba.width(), rgba.height(), rgba.into_raw()))
-}
 
 /// Um print copiado vira arquivo, com um nome com a hora, como no app atual
 fn imagem_colada(pasta: std::path::PathBuf) -> Vec<std::path::PathBuf> {
@@ -1419,6 +1409,7 @@ impl App {
 
         // Os recebidos ficam até a pessoa salvar. Nos testes, numa pasta só deles
         let recebidos = if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("recebidos");
+        let enviados = recebidos.with_file_name("enviados");
         let s = saida.clone();
         let arquivos = Arquivos::new(recebidos, PelaSala(partes.conexao.clone()), move |e| {
             let _ = s.send(Mensagem::Arquivo(e));
@@ -1495,6 +1486,8 @@ impl App {
             sobre_canal: None,
             pedir_ao_entrar: false,
             arquivos,
+            enviados,
+            envios: 0,
             aba_voz: true,
             aba_chat: false,
             aba_pessoas: false,
@@ -2379,7 +2372,7 @@ impl App {
     }
 
     fn ver_imagem_de(&self, id: String, caminho: std::path::PathBuf) -> Task<Mensagem> {
-        em_thread(move || decodificar(&caminho), move |h| h.map_or(Mensagem::Nada, |h| Mensagem::ImagemPronta(id, h)))
+        em_thread(move || crate::figura::abrir(&caminho), move |f| f.map_or(Mensagem::Nada, |f| Mensagem::ImagemPronta(id, f)))
     }
 
     fn enviar_chat(&mut self) -> Task<Mensagem> {
@@ -2406,11 +2399,24 @@ impl App {
             self.partes.enviar(Comando::Chat(texto));
             return Task::none();
         }
+        // Os arquivos saem sem os metadados, preparados fora da tela (um vídeo grande leva um tempo), cada um numa pasta só dele
+        let pastas: Vec<_> = (0..anexos.len() as u64).map(|i| self.enviados.join(format!("{}-{}", std::process::id(), self.envios + i))).collect();
+        self.envios += anexos.len() as u64;
+        em_thread(move || anexos.iter().zip(&pastas).map(|(caminho, pasta)| crate::envio::preparar(caminho, pasta)).collect(), move |prontos| Mensagem::AnexosPreparados(texto, prontos))
+    }
+
+    /// Os anexos prontos: cada um vai como arquivo no chat, e o texto vai junto do primeiro (ou sozinho, se nenhum foi)
+    fn mandar_anexos(&mut self, texto: String, prontos: Vec<Result<std::path::PathBuf, String>>) -> Task<Mensagem> {
+        if !self.em_sala() {
+            return Task::none();
+        }
         let mut tarefas = Vec::new();
-        for (i, caminho) in anexos.into_iter().enumerate() {
-            match self.arquivos.oferecer(&caminho) {
-                Ok(arquivo) => {
-                    self.partes.enviar(Comando::ChatComArquivo(protocolo::chat_com_arquivo(if i == 0 { &texto } else { "" }, &arquivo)));
+        let mut legenda = Some(texto);
+        for pronto in prontos {
+            match pronto.and_then(|caminho| self.arquivos.oferecer(&caminho).map(|arquivo| (caminho, arquivo))) {
+                Ok((caminho, arquivo)) => {
+                    let texto = legenda.take().unwrap_or_default();
+                    self.partes.enviar(Comando::ChatComArquivo(protocolo::chat_com_arquivo(&texto, &arquivo)));
                     self.estados.insert(arquivo.id.clone(), EstadoArquivo::Pronto(caminho.clone()));
                     if e_imagem(&arquivo) {
                         tarefas.push(self.ver_imagem_de(arquivo.id, caminho));
@@ -2418,6 +2424,9 @@ impl App {
                 }
                 Err(e) => tarefas.push(self.avisar(e)),
             }
+        }
+        if let Some(texto) = legenda.filter(|t| !t.is_empty()) {
+            self.partes.enviar(Comando::Chat(texto));
         }
         Task::batch(tarefas)
     }
@@ -3634,6 +3643,7 @@ impl App {
                     self.midia.sair_da_voz();
                     self.midia.parar_de_transmitir();
                     self.arquivos.limpar();
+                    let _ = std::fs::remove_dir_all(&self.enviados);
                     self.estados.clear();
                     self.imagens.clear();
                     self.anexos.clear();
@@ -4005,6 +4015,7 @@ impl App {
                     self.anexos.extend(caminhos);
                 }
             }
+            Mensagem::AnexosPreparados(texto, prontos) => return self.mandar_anexos(texto, prontos),
             Mensagem::TirarAnexo(i) => {
                 if i < self.anexos.len() {
                     self.anexos.remove(i);
@@ -5469,10 +5480,23 @@ impl App {
     /// Algo está mexendo agora: o aviso entrando ou alguém falando na voz
     pub fn animando(&self) -> bool {
         self.pode_animar() && (self.aviso.is_some() && self.aviso_desde.elapsed() < ENTRADA_DO_AVISO || self.pessoas.iter().any(|p| p.na_voz && p.falando)
+            // Um GIF à vista
+            || self.gif_a_vista()
             // Um evento do céu andando (no mapa)
             || self.ver_mapa && self.ceu_eventos.iter().any(|(e, i, _)| i.elapsed().as_secs_f32() < e.duracao())
             // No mapa, as ondas de quem transmite e as notinhas da música
             || self.ver_mapa && self.sala.is_some() && (self.pessoas.iter().any(|p| p.na_voz && p.transmitindo) || !self.musicas.is_empty()))
+    }
+
+    /// Um GIF (ou WebP, PNG animado) do chat à vista ou aberto grande, com a janela em foco: o relógio anda para os quadros
+    pub fn gif_a_vista(&self) -> bool {
+        let animada = |id: &str| self.imagens.get(id).is_some_and(crate::figura::Figura::animada);
+        self.em_foco && (self.imagem_aberta.as_deref().is_some_and(animada) || self.chat_a_vista() && self.chat.iter().filter_map(|l| l.arquivo.as_ref()).any(|a| animada(&a.id)))
+    }
+
+    /// O quadro de agora de uma imagem do chat (sem animação, o primeiro)
+    pub fn imagem_do_chat(&self, id: &str) -> Option<image::Handle> {
+        self.imagens.get(id).map(|f| f.quadro(self.segundos()).clone())
     }
 
     /// De 0 a 1: quanto o aviso já entrou. Sem animação, entra inteiro
@@ -5891,29 +5915,6 @@ mod testes {
     fn endereco_ganha_o_esquema() {
         assert_eq!(com_esquema("1.2.3.4:8765"), "ws://1.2.3.4:8765");
         assert_eq!(com_esquema(" wss://x.com "), "wss://x.com");
-    }
-
-    #[test]
-    fn imagem_do_chat_passa_por_limites() {
-        let pasta = std::env::temp_dir().join(format!("nebula-imagem-{}", std::process::id()));
-        std::fs::create_dir_all(&pasta).unwrap();
-        let boa = pasta.join("boa.png");
-        image_crate::save_buffer(&boa, &[255u8; 4 * 4 * 4], 4, 4, image_crate::ExtendedColorType::Rgba8).unwrap();
-        assert!(decodificar(&boa).is_some());
-
-        let lixo = pasta.join("lixo.png");
-        std::fs::write(&lixo, b"isso nao e imagem").unwrap();
-        assert!(decodificar(&lixo).is_none());
-
-        // Cabeçalho de PNG dizendo 100000 x 100000: uns bytes que virariam dezenas de gigabytes
-        let mut bomba = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
-        bomba.extend(100_000u32.to_be_bytes());
-        bomba.extend(100_000u32.to_be_bytes());
-        bomba.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
-        let grande = pasta.join("bomba.png");
-        std::fs::write(&grande, bomba).unwrap();
-        assert!(decodificar(&grande).is_none());
-        let _ = std::fs::remove_dir_all(pasta);
     }
 
     #[test]

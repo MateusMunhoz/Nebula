@@ -6,6 +6,8 @@ pub mod bandeja;
 pub mod camada;
 pub mod fonte_do_nome;
 pub mod chat_jogo;
+pub mod envio;
+pub mod figura;
 pub mod flutuante;
 pub mod fotos;
 pub mod miniaturas;

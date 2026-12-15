@@ -441,6 +441,21 @@ pela sala para quem clicar em Baixar. Dá para anexar pelo clipe, arrastar para 
 conferido: o nome nunca vira caminho, um pedaço fora de ordem ou a mais derruba o download, e a imagem passa por limites de tamanho antes
 de ser aberta. Imagens até 8 MB aparecem sozinhas.
 
+GIF, WebP e PNG animados se mexem no chat e na imagem aberta (`nebula-iced/src/figura.rs`): cada quadro com o seu tempo, em volta, com o
+mesmo relógio dos outros desenhos. Ficam parados com Reduzir movimento, com a janela fora de foco e com o chat fora de vista. Para não
+encher a memória, a animação vai a até 800 px no lado maior e 1000 quadros; passou de 200 MB, fica só o primeiro quadro.
+
+O que eu mando sai sem os metadados, como `renderer/metadados.js` (`nebula-core/src/metadados.rs`, com as mesmas regras): localização,
+aparelho, datas, autor, programa, pasta do PC e comentários de JPEG, PNG, WebP, GIF, HEIC/AVIF, MP4/MOV, PDF e Word/Excel/PowerPoint/
+LibreOffice, sem recomprimir a imagem nem o vídeo. A cópia limpa fica numa pasta do app até a sala acabar, e o original não muda. Foto
+com data no nome vai como "foto.jpg". Foto estranha demais para limpar byte a byte é desenhada de novo (um GIF assim vira PNG, só com o
+primeiro quadro); outro arquivo estranho não vai, com o aviso do app atual ("compacte num .zip"). Formato sem o que limpar vai como está.
+`tests/metadados_real.rs` roda o próprio `renderer/metadados.js` nos arquivos de `tests/metadados.test.js`, nas imagens do repositório e
+em cada um cortado em todo tamanho e com cada byte trocado (14 mil arquivos): o Rust sai igual byte a byte, com o mesmo nome e erro nos
+mesmos casos. A única diferença é o perfil de cor do PNG, comprimido de novo, que cada zlib comprime de um jeito (descomprimido, é igual).
+Para ficar igual, a descompressão confere o que o zlib confere: fluxo cortado, soma errada, sobra depois do fim e referência para antes
+do começo dão erro. O app atual não carrega mensagens além das que a sala guarda (as últimas 100); o nativo guarda as últimas 200.
+
 `tests/arquivos_real.rs` e `examples/chat_real.rs` trocam arquivos nos dois sentidos numa sala de verdade, com hash igual. O outro lado é um
 script em Node que segue o formato de `renderer/chat.js`, e não o próprio arquivo, que depende da página.
 
@@ -462,8 +477,8 @@ Provado nos testes de cliques e nas fotos `chat-*` do exemplo `foto` (sem intern
 YouTube está num teste ignorado (`cargo test -p nebula-iced previa -- --ignored`), que passou. Nas fotos o campo do chat aparece vazio
 mesmo com texto: a foto redesenha o quadro anterior, e o iced recria o editor a cada mudança; na janela o texto aparece.
 
-Falta GIF animado (aparece parado), tirar os metadados dos arquivos antes de mandar e carregar além das últimas mensagens. O colar e o
-arrastar só foram testados pelo código, sem uso real; o botão das novas, só pelo teste de cliques, sem rolar com o mouse.
+O colar e o arrastar só foram testados pelo código, sem uso real; o botão das novas, só pelo teste de cliques, sem rolar com o mouse. O
+GIF animado foi visto na janela de verdade (fotos `chat-gif-1` e `chat-gif-2`, em quadros diferentes), mas não com um GIF de outro PC.
 
 ## Música
 Cada canal tem a sua música, e dá para ouvir a de outro canal. Com música tocando, o que entra vai para a fila do canal. O painel da fila
@@ -514,12 +529,11 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
 1. Voz: atenuação, volume de cada toque, trocar os atalhos e o que mais está em O som da voz.
 2. Assistir: janela flutuante, clipes e parar o vídeo com o app minimizado.
 3. Subsalas: modo Líder, arrastar pessoas e o mapa animado.
-4. Chat: GIF animado e tirar os metadados dos arquivos antes de mandar.
-5. Música: live e música ao lado das telas no palco.
-6. Sala: abrir sala no PC, salas abertas, escolha de rede e Encerrar para todos.
-7. Conta e perfil: foto, atividade, 2FA, e-mail e Google na aba Conta; nas mensagens, a conexão direta, arquivos e a ordem dos chips.
-8. Configurações, temas, modo gamer, chat por cima do jogo, clipes, comando de voz e diagnóstico.
-9. Janela e sistema: bandeja, notificações, atualização, primeira entrada, Linux e o `.exe` assinado.
+4. Música: live e música ao lado das telas no palco.
+5. Sala: abrir sala no PC, salas abertas, escolha de rede e Encerrar para todos.
+6. Conta e perfil: foto, atividade, 2FA, e-mail e Google na aba Conta; nas mensagens, a conexão direta, arquivos e a ordem dos chips.
+7. Configurações, temas, modo gamer, chat por cima do jogo, clipes, comando de voz e diagnóstico.
+8. Janela e sistema: bandeja, notificações, atualização, primeira entrada, Linux e o `.exe` assinado.
 
 ## Fase A: base (`nativo-paridade.md`)
 - **Ícone** da janela e do .exe (`build.rs`, winresource), o mesmo de `assets/icone`.

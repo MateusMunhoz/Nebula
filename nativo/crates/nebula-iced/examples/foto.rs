@@ -59,6 +59,9 @@ fn main() {
         ("chat-comando", vec![Mensagem::EditarChat(iced::widget::text_editor::Action::SelectAll), Mensagem::EditarChat(iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Delete)), colar("/")]),
         ("chat-comando-link", vec![colar("musica https://youtu.be/dQw4w9WgXcQ")]),
         // Chegando com o chat no fim e à vista: não conta (o botão Ir para as mensagens novas só aparece rolando de verdade, e está no teste de cliques)
+        // Um GIF no chat: duas fotos seguidas, em quadros diferentes
+        ("chat-gif-1", vec![Mensagem::Foco(true), Mensagem::Sala(Evento::Mudou(sala_com_gif())), Mensagem::ImagemPronta("gif-exemplo".into(), gif_de_exemplo())]),
+        ("chat-gif-2", vec![Mensagem::Sala(Evento::Mudou(sala_com_gif()))]),
         ("chat-no-fim", vec![Mensagem::EditarChat(iced::widget::text_editor::Action::SelectAll), Mensagem::EditarChat(iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Delete)), Mensagem::Sala(Evento::Mudou(sala_do_chat(2)))]),
     ];
     let mut telas = telas.into_iter();
@@ -116,6 +119,32 @@ fn sala_do_chat(novas: usize) -> nebula_core::Sala {
         s.chat.push(nebula_core::LinhaChat { id: format!("nova-{i}"), de: "2".into(), nome: "Mateus".into(), texto: (*texto).into(), quando: agora + i as i64 * 200_000, arquivo: None });
     }
     s
+}
+
+/// A sala do chat com um GIF do Andrick no fim
+fn sala_com_gif() -> nebula_core::Sala {
+    let mut s = sala_do_chat(2);
+    let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let arquivo = nebula_core::ArquivoChat { id: "gif-exemplo".into(), nome: "comemoracao.gif".into(), tamanho: 40_000, mime: "image/gif".into() };
+    s.chat.push(nebula_core::LinhaChat { id: "nova-gif".into(), de: "3".into(), nome: "Andrick".into(), texto: String::new(), quando: agora + 600_000, arquivo: Some(arquivo) });
+    s
+}
+
+/// Um GIF de 4 quadros de 250 ms: uma bola andando
+fn gif_de_exemplo() -> nebula_iced::figura::Figura {
+    use image_crate::{Delay, Frame, Rgba, RgbaImage};
+    let caminho = std::env::temp_dir().join(format!("nebula-foto-{}.gif", std::process::id()));
+    let quadros = (0..4u32).map(|i| {
+        let img = RgbaImage::from_fn(160, 90, |x, y| {
+            let (cx, cy) = (20.0 + i as f32 * 40.0, 45.0);
+            if (x as f32 - cx).hypot(y as f32 - cy) < 14.0 { Rgba([250, 200, 90, 255]) } else { Rgba([30, 40, 80, 255]) }
+        });
+        Frame::from_parts(img, 0, 0, Delay::from_numer_denom_ms(250, 1))
+    });
+    image_crate::codecs::gif::GifEncoder::new(std::fs::File::create(&caminho).expect("gif")).encode_frames(quadros).expect("gif");
+    let figura = nebula_iced::figura::abrir(&caminho).expect("abrir o gif");
+    let _ = std::fs::remove_file(&caminho);
+    figura
 }
 
 /// Uma prévia de YouTube de mentira (a foto não busca na internet), com uma capa desenhada

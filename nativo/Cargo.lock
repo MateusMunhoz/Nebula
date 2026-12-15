@@ -3576,8 +3576,11 @@ name = "nebula-core"
 version = "0.0.1"
 dependencies = [
  "base64 0.23.1",
+ "flate2",
  "futures-util",
  "getrandom 0.4.3",
+ "miniz_oxide 0.9.1",
+ "regex",
  "serde_json",
  "tokio",
  "tokio-tungstenite",
