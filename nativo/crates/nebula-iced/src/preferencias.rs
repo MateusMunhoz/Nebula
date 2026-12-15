@@ -60,13 +60,15 @@ pub struct Preferencias {
     pub segundos_do_clipe: u32,
     /// Gravar a voz da call nos clipes (o que eu ouço na voz e o meu microfone), como `clipVoice`; começa desligado
     pub voz_no_clipe: bool,
+    /// A fração da coluna que a voz ocupa com o chat junto, arrastada na divisória, como `voiceSplit`. None: o automático
+    pub fracao_da_voz: Option<f32>,
     /// Codificar a tela uma vez só, no NVENC, e mandar o mesmo vídeo para todos (como `encodeMode: once` do app atual)
     pub uma_vez: bool,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None }
     }
 }
 
@@ -138,8 +140,10 @@ impl Preferencias {
         let segundos_do_clipe = v["clipSeconds"].as_u64().map(|s| s as u32).filter(|s| nebula_media::clipe::DURACOES.contains(s)).unwrap_or(30);
         // O app atual guarda "1" ou "0"
         let voz_no_clipe = v["clipVoice"].as_bool().unwrap_or(v["clipVoice"].as_str() == Some("1"));
+        // O app atual guarda o texto do número; vazio é o automático
+        let fracao_da_voz = v["voiceSplit"].as_f64().or_else(|| v["voiceSplit"].as_str().and_then(|t| t.parse().ok())).map(|f| f as f32).filter(|f| (0.15..=0.85).contains(f));
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -175,6 +179,7 @@ impl Preferencias {
             "cantoDaVoce": self.canto_da_voce,
             "clipSeconds": self.segundos_do_clipe,
             "clipVoice": self.voz_no_clipe,
+            "voiceSplit": self.fracao_da_voz,
             "umaVez": self.uma_vez,
             "vozRuido": self.ruidos,
         });
@@ -279,6 +284,25 @@ mod testes_dos_atalhos {
         assert_eq!(lido.atalhos["deafen"], "Ctrl+Shift+D");
         assert_eq!((lido.atenuacao, lido.volume_da_lider), (0, 100));
         assert_eq!(lido.ruidos.len(), 1);
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
+
+    #[test]
+    fn a_divisoria_e_a_voz_no_clipe_voltam_ao_abrir() {
+        let pasta = std::env::temp_dir().join(format!("nebula-divisoria-{}", std::process::id()));
+        let mut antes = Preferencias::default();
+        antes.fracao_da_voz = Some(0.4);
+        antes.voz_no_clipe = true;
+        antes.salvar(&pasta);
+        let depois = Preferencias::ler(&pasta);
+        assert_eq!((depois.fracao_da_voz, depois.voz_no_clipe), (Some(0.4), true));
+        // Como o app atual guarda: texto; vazio ou fora da faixa é o automático
+        for (texto, esperado) in [(r#""0.3""#, Some(0.3)), (r#""""#, None), ("0.95", None), ("null", None)] {
+            std::fs::write(pasta.join(ARQUIVO), format!(r#"{{"voiceSplit":{texto},"clipVoice":"1"}}"#)).unwrap();
+            let lido = Preferencias::ler(&pasta);
+            assert_eq!(lido.fracao_da_voz, esperado, "{texto}");
+            assert!(lido.voz_no_clipe);
+        }
         let _ = std::fs::remove_dir_all(&pasta);
     }
 }

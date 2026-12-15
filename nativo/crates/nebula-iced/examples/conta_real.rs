@@ -1,5 +1,6 @@
 //! O caminho da conta com a janela de verdade, contra uma RazzeAPI e um servidor de salas locais, com contas de teste:
-//! entrar, adicionar um amigo, ver a sala dele no Início e entrar nela sem senha. Nada toca a conta real:
+//! entrar, adicionar um amigo, ver a sala dele no Início, entrar nela sem senha pelo menu do amigo e abrir uma sala chamando
+//! o amigo. Nada toca a conta real:
 //! `cargo run -p nebula-iced --example conta_real -- PASTA_DAS_FOTOS`
 
 use std::io::{BufRead, BufReader};
@@ -24,7 +25,10 @@ fn main() {
 
     let porta = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut salas = Command::new("node").arg(format!("{testes}/nebula-core/tests/servidor-teste.js")).arg(porta.to_string()).stdout(Stdio::piped()).spawn().unwrap();
-    BufReader::new(salas.stdout.take().unwrap()).read_line(&mut String::new()).unwrap();
+    let mut saida_das_salas = BufReader::new(salas.stdout.take().unwrap());
+    saida_das_salas.read_line(&mut String::new()).unwrap();
+    // O servidor escreve uma linha por mensagem: a saída continua sendo lida, senão ele cai ao escrever
+    std::thread::spawn(move || saida_das_salas.lines().for_each(drop));
     let url = format!("ws://127.0.0.1:{porta}");
     let base = format!("http://127.0.0.1:{}", dados["porta"]);
 
@@ -52,6 +56,7 @@ fn main() {
     let foto = move |nome: &str| Mensagem::Fotografar(format!("{fotos}/{nome}.png"));
     let inicio = Instant::now();
     let mut passo = 0;
+    let mut pedidos_de_foco = 0;
     let endereco = url.clone();
 
     let roteiro = Box::new(move |a: &App| {
@@ -96,14 +101,32 @@ fn main() {
                 avancar(7, vec![])
             }
             // A presença anda sozinha, a cada 20 s
-            7 if a.conta.salas.len() == 1 && a.conta.amigos.len() == 1 => avancar(8, vec![Mensagem::AlternarConta, Mensagem::AlternarAmigos]),
+            // Na espera, outro programa pode ter tirado a janela da frente: volta como pelo clique na bandeja, para as fotos
+            7 if a.conta.salas.len() == 1 && a.conta.amigos.len() == 1 => avancar(8, vec![Mensagem::DaBandeja(nebula_iced::bandeja::EventoBandeja::Abrir), Mensagem::Comecar, Mensagem::AlternarConta, Mensagem::AlternarAmigos]),
             8 => avancar(9, vec![foto("amigos")]),
             9 => avancar(10, vec![Mensagem::AlternarAmigos, Mensagem::AlternarConta]),
             10 => avancar(11, vec![foto("conta")]),
             11 => avancar(12, vec![Mensagem::AlternarConta]),
             12 => avancar(13, vec![foto("inicio-com-conta")]),
-            13 => {
+            // O menu do amigo online, embaixo da foto dele
+            13 if a.conta.amigos.first().is_some_and(|b| b.online) => {
                 assert_eq!(a.conta.salas[0].host, "Beto");
+                let beto_id = a.conta.amigos[0].id.clone();
+                assert_eq!(a.sala_do_amigo(&beto_id), Some(0), "o Beto está na sala dele");
+                // Onde fica a foto do Beto, o primeiro dos amigos online
+                avancar(40, vec![Mensagem::Apertou(iced::Point::new(184.0, 545.0)), Mensagem::MenuDoAmigo(beto_id)])
+            }
+            // Fora de foco, a janela pode não redesenhar: pede a frente algumas vezes antes da foto
+            40 if !a.em_foco && pedidos_de_foco < 15 => {
+                pedidos_de_foco += 1;
+                vec![Mensagem::PedirFoco]
+            }
+            40 => {
+                assert!(a.menu_do_amigo.as_ref().is_some_and(|(_, p)| p.x == 184.0), "o menu abre onde o amigo foi clicado");
+                avancar(41, vec![foto("inicio-menu-do-amigo")])
+            }
+            41 => {
+                assert!(a.menu_do_amigo.is_some(), "o menu continua aberto até escolher");
                 avancar(14, vec![Mensagem::EntrarNaSalaDoAmigo(0)])
             }
             14 if a.tela == Tela::Sala => {
@@ -112,6 +135,16 @@ fn main() {
             }
             15 if a.pessoas.len() == 2 => {
                 println!("ENTROU NA SALA DO AMIGO SEM SENHA");
+                assert!(a.menu_do_amigo.is_none(), "o menu fecha ao escolher");
+                assert_eq!(a.sala_do_amigo(&a.conta.amigos[0].id), None, "a sala em que estou não aparece no menu");
+                avancar(42, vec![Mensagem::Sair])
+            }
+            // Abrir sala e chamar: cria a sala e manda o convite ao Beto assim que entra
+            42 if a.tela == Tela::Inicio => avancar(43, vec![Mensagem::AbrirSalaEChamar(a.conta.amigos[0].id.clone())]),
+            43 if a.tela == Tela::Sala && a.aviso.as_deref().is_some_and(|t| t.starts_with("Convite enviado")) => {
+                assert_eq!(a.aviso.as_deref(), Some("Convite enviado para Beto."));
+                assert_eq!(a.pessoas.len(), 1, "uma sala nova, só minha");
+                println!("ABRIU A SALA E CHAMOU O AMIGO");
                 avancar(16, vec![Mensagem::ContaSair])
             }
             16 if !a.logado() => vec![Mensagem::Fechar],

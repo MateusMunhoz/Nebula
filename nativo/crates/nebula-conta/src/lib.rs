@@ -129,6 +129,8 @@ pub struct SalaDeAmigo {
     pub passe: Option<String>,
     pub host: String,
     pub pessoas: u32,
+    /// Os meus amigos que estão nela (os ids), para o "Entrar na sala de X" de cada amigo
+    pub amigos: Vec<String>,
 }
 
 /// A sala em que estou, para os amigos verem
@@ -456,7 +458,12 @@ fn ler_sala(v: &Value) -> Option<SalaDeAmigo> {
     }
     let passe = texto(&v["passe"], 43);
     let passe_ok = passe.len() == 43 && passe.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    Some(SalaDeAmigo { servidor, codigo, passe: passe_ok.then_some(passe), host: texto(&v["host"], 32), pessoas: v["pessoas"].as_u64().unwrap_or(1).min(1000) as u32 })
+    // Os amigos que estão nela; a API antiga só manda quem anunciou
+    let mut amigos: Vec<String> = v["amigos"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|a| a["userId"].as_str()).filter(|id| id_valido(id)).take(10).map(str::to_owned).collect();
+    if amigos.is_empty() {
+        amigos.extend(v["userId"].as_str().filter(|id| id_valido(id)).map(str::to_owned));
+    }
+    Some(SalaDeAmigo { servidor, codigo, passe: passe_ok.then_some(passe), host: texto(&v["host"], 32), pessoas: v["pessoas"].as_u64().unwrap_or(1).min(1000) as u32, amigos })
 }
 
 fn lista<T>(v: &Value, ler: impl Fn(&Value) -> Option<T>) -> Vec<T> {
@@ -1012,6 +1019,16 @@ mod testes {
         assert!(ler_sala(&json!({ "servidor": "http://x", "codigo": "ABC234" })).is_none());
         assert!(ler_sala(&json!({ "servidor": "ws://x", "codigo": "abc" })).is_none());
         assert!(ler_sala(&json!({ "servidor": "ws://x", "codigo": "ABC234", "passe": "curto" })).unwrap().passe.is_none());
+    }
+
+    #[test]
+    fn a_sala_do_amigo_diz_quais_amigos_estao_nela() {
+        let (a, b) = ("a".repeat(32), "b".repeat(32));
+        let sala = ler_sala(&json!({ "servidor": "ws://x", "codigo": "ABC234", "userId": a, "amigos": [{ "userId": a }, { "userId": b }, { "userId": "../x" }] })).unwrap();
+        assert_eq!(sala.amigos, [a.clone(), b]);
+        // A API antiga: só quem anunciou
+        assert_eq!(ler_sala(&json!({ "servidor": "ws://x", "codigo": "ABC234", "userId": a })).unwrap().amigos, [a]);
+        assert!(ler_sala(&json!({ "servidor": "ws://x", "codigo": "ABC234", "userId": "nao" })).unwrap().amigos.is_empty());
     }
 
     #[test]

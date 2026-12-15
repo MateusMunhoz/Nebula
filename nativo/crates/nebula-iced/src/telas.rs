@@ -120,6 +120,14 @@ impl App {
         if self.menu_da_conta && (self.tela != Tela::Sala || self.no_inicio) {
             camadas = camadas.push(pin(opaque(self.menu_da_conta_())).x(self.tamanho.width - 24.0 - 260.0).y(32.0 + 56.0));
         }
+        if let Some((id, ponto)) = self.menu_do_amigo.as_ref().filter(|_| self.tela != Tela::Sala || self.no_inicio) {
+            // Embaixo do amigo clicado; sem espaço embaixo, em cima dele. A altura é a do menu com 3 ou 4 itens
+            let altura = if self.sala_do_amigo(id).is_some() { 210.0 } else { 172.0 };
+            let x = (ponto.x - 130.0).clamp(8.0, (self.tamanho.width - 268.0).max(8.0));
+            let embaixo = ponto.y + 70.0;
+            let y = if embaixo + altura <= self.tamanho.height - 8.0 { embaixo } else { (ponto.y - 60.0 - altura).max(40.0) };
+            camadas = camadas.push(pin(opaque(self.menu_do_amigo_(id))).x(x).y(y));
+        }
         if self.mais_aberto && self.tela == Tela::Sala {
             camadas = camadas.push(pin(opaque(self.menu_mais())).x(self.largura_do_palco() - 12.0 - 270.0).y(32.0 + 12.0 + 38.0 + 8.0));
         }
@@ -414,7 +422,7 @@ impl App {
         coluna = coluna.push(salas);
 
         if self.logado() {
-            // Amigos online: a foto, o nome e o que estão fazendo. Clicar abre a conversa
+            // Amigos online: a foto, o nome e o que estão fazendo. Clicar abre as ações (entrar na sala, mensagem, ligar, chamar)
             let online: Vec<&nebula_conta::Amigo> = self.conta.amigos.iter().filter(|a| a.online).collect();
             let mut amigos = column![text(format!("Amigos online · {}", online.len())).size(17).color(TEXTO()).font(peso(TITULO, SEMI))].spacing(12).width(Length::Fill);
             if online.is_empty() {
@@ -423,7 +431,8 @@ impl App {
             let rostos = online.iter().take(8).map(|a| {
                 let estado = if a.sala.is_empty() { "Online" } else { "Na sala" };
                 let dentro = column![avatar(cor_da_pessoa(&a.id, false), 48.0, false, false, false), rotulo(a.nome.clone(), 13.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), rotulo(estado, 12.0, if a.sala.is_empty() { MUTED() } else { ACCENT() })].spacing(4).align_x(Alignment::Center);
-                botao(container(dentro).width(92).padding(Padding { top: 10.0, left: 4.0, right: 4.0, bottom: 8.0 }).clip(true), None, PANEL_2(), Color::TRANSPARENT, 14.0, Some(Mensagem::AbrirConversa(a.id.clone()))).into()
+                let aberto = self.menu_do_amigo.as_ref().is_some_and(|(id, _)| *id == a.id);
+                crate::onde::ao_apertar(botao(container(dentro).width(92).padding(Padding { top: 10.0, left: 4.0, right: 4.0, bottom: 8.0 }).clip(true), aberto.then(PANEL_2), PANEL_2(), Color::TRANSPARENT, 14.0, Some(Mensagem::MenuDoAmigo(a.id.clone()))), Mensagem::Apertou)
             });
             amigos = amigos.push(iced::widget::Row::from_iter(rostos).spacing(4).wrap());
             coluna = coluna.push(amigos);
@@ -483,6 +492,27 @@ impl App {
         .spacing(2)
         .padding(6);
         coluna = if self.logado() { coluna.push(item(SAIR, "Sair da conta", None, AVISO(), Mensagem::ContaSair)) } else { coluna.push(item(PORTA, "Entrar na conta", Some("Amigos, mensagens e as salas deles aqui"), TEXTO(), Mensagem::AlternarConta)) };
+        container(coluna).width(260).style(elevado()).into()
+    }
+
+    /// As ações de um amigo online do Início, como `abrirMenuAmigo`: entrar na sala dele, mensagem, ligar e chamar
+    fn menu_do_amigo_(&self, id: &str) -> Element<'_, Mensagem> {
+        let item = |desenho: &'static str, texto: String, sub: Option<&'static str>, aperta: Mensagem| -> Element<'_, Mensagem> {
+            let mut textos = column![rotulo(texto, 14.0, TEXTO())];
+            if let Some(sub) = sub {
+                textos = textos.push(rotulo(sub, 12.0, MUTED()));
+            }
+            botao(container(row![icone(desenho, MUTED(), 18.0), textos].spacing(12).align_y(Alignment::Center)).padding(Padding::from([8, 12])).width(Length::Fill), None, PANEL_3(), Color::TRANSPARENT, 10.0, Some(aperta)).into()
+        };
+        let mut coluna = column![container(rotulo(self.nome_do_amigo(id), 14.0, TEXTO()).font(peso(CORPO, SEMI))).padding(Padding { top: 6.0, left: 12.0, right: 12.0, bottom: 4.0 })].spacing(2).padding(6);
+        if let Some(i) = self.sala_do_amigo(id) {
+            coluna = coluna.push(item(PORTA, format!("Entrar na sala de {}", self.conta.salas[i].host), None, Mensagem::EntrarNaSalaDoAmigo(i)));
+        }
+        let na_sala = self.tela == Tela::Sala;
+        coluna = coluna
+            .push(item(FEEDBACK, "Mensagem".to_owned(), None, Mensagem::AbrirConversa(id.to_owned())))
+            .push(item(TELEFONE, "Ligar".to_owned(), Some("Cria uma sala só para vocês"), Mensagem::Ligar(id.to_owned())))
+            .push(item(ENVELOPE, if na_sala { "Chamar para a minha sala" } else { "Abrir sala e chamar" }.to_owned(), None, Mensagem::AbrirSalaEChamar(id.to_owned())));
         container(coluna).width(260).style(elevado()).into()
     }
 

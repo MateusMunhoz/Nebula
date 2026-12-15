@@ -655,6 +655,10 @@ pub enum Mensagem {
     CancelarPedido(String),
     RemoverAmigo(String),
     EntrarNaSalaDoAmigo(usize),
+    /// O clique num amigo online do Início: abre (ou fecha) o menu dele
+    MenuDoAmigo(String),
+    /// "Abrir sala e chamar": cria uma sala e manda o convite ao amigo assim que entrar
+    AbrirSalaEChamar(String),
 }
 
 /// Quem chega de fora: as threads da sala, da mídia e da conta mandam por aqui
@@ -761,6 +765,9 @@ pub enum Aba {
     Ajuda,
 }
 
+/// Quanto da coluna a voz ocupa com o chat junto, sem a pessoa ter arrastado a divisória
+const FRACAO_AUTOMATICA: f32 = 0.62;
+
 /// Entrar numa sala por um convite ou por uma chamada
 #[derive(Clone, Debug)]
 pub struct Entrada {
@@ -770,6 +777,8 @@ pub struct Entrada {
     voz: bool,
     /// Ao entrar, liga para este amigo
     chamar: Option<String>,
+    /// Ao entrar, convida este amigo para a sala pelas mensagens
+    convidar: Option<String>,
 }
 
 pub struct App {
@@ -1055,6 +1064,10 @@ pub struct App {
     depois_de_sair: Option<Entrada>,
     voz_ao_entrar: bool,
     chamar_ao_entrar: Option<String>,
+    /// Abri a sala pelo "Abrir sala e chamar": ao entrar, manda o convite para este amigo
+    convidar_ao_entrar: Option<String>,
+    /// O menu de um amigo online do Início (Entrar na sala dele, Mensagem, Ligar, Chamar) e onde ele foi aberto
+    pub menu_do_amigo: Option<(String, Point)>,
     /// Sala de chamada: não aparece para os amigos
     sala_escondida: bool,
     midia: Arc<Midia>,
@@ -1321,6 +1334,7 @@ impl App {
             let _ = s.send(Mensagem::Arquivo(e));
         });
 
+        let fracao_da_voz = prefs.fracao_da_voz.unwrap_or(FRACAO_AUTOMATICA);
         let app = App {
             lembrar,
             tela: Tela::Inicio,
@@ -1501,7 +1515,7 @@ impl App {
             silencio_aplicado: None,
             conta_anunciada: None,
             silencio_desligou: (false, false),
-            fracao_da_voz: 0.62,
+            fracao_da_voz,
             arrastando_divisoria: false,
             configuracoes: None,
             resultados: TESTES.iter().map(|t| (*t, EstadoDoTeste::Parado)).collect(),
@@ -1528,6 +1542,8 @@ impl App {
             depois_de_sair: None,
             voz_ao_entrar: false,
             chamar_ao_entrar: None,
+            convidar_ao_entrar: None,
+            menu_do_amigo: None,
             sala_escondida: false,
             midia,
             partes,
@@ -1545,7 +1561,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some()
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -3116,6 +3132,7 @@ impl App {
         self.voz_ao_entrar = entrada.voz;
         self.sala_escondida = entrada.chamar.is_some();
         self.chamar_ao_entrar = entrada.chamar;
+        self.convidar_ao_entrar = entrada.convidar;
         self.conectar(entrada.config);
     }
 
@@ -3136,7 +3153,7 @@ impl App {
         }
         let senha = convite.chave.clone().unwrap_or_default();
         let config = Config { url: convite.servidor, nome: self.nome.trim().to_owned(), senha: senha.clone(), sala: Some(convite.codigo), criar: false, passe: convite.passe };
-        self.entrar_em(Entrada { config, senha, voz: convite.chave.is_some(), chamar: None })
+        self.entrar_em(Entrada { config, senha, voz: convite.chave.is_some(), chamar: None, convidar: None })
     }
 
     pub fn update(&mut self, mensagem: Mensagem) -> Task<Mensagem> {
@@ -3363,6 +3380,9 @@ impl App {
                         let texto = mensagens::texto_de_chamada(&self.servidor, &self.codigo, &self.senha);
                         self.com_a_conta(|c| c.enviar(&amigo, &texto));
                     }
+                    if let Some(amigo) = self.convidar_ao_entrar.take() {
+                        return Task::done(Mensagem::ConvidarAmigo(amigo));
+                    }
                 }
                 Evento::Mudou(sala) => {
                     self.mostrar_sala(sala);
@@ -3447,6 +3467,7 @@ impl App {
                     self.voz_desde = None;
                     self.voz_ao_entrar = false;
                     self.chamar_ao_entrar = None;
+                    self.convidar_ao_entrar = None;
                     self.sala_escondida = false;
                     self.tela = if self.no_formulario { Tela::Entrar } else { Tela::Inicio };
                     if let Some(entrada) = self.depois_de_sair.take() {
@@ -3702,6 +3723,7 @@ impl App {
             }
             Mensagem::AlternarMenu => self.menu_aberto = !self.menu_aberto,
             Mensagem::FecharPaineis => {
+                self.menu_do_amigo = None;
                 self.conta_aberta = false;
                 self.amigos_aberto = false;
                 self.menu_aberto = false;
@@ -4168,8 +4190,17 @@ impl App {
                 self.fracao_da_voz = ((y - topo) / total.max(1.0)).clamp(0.15, 0.85);
             }
             Mensagem::MoverDivisoria(_) => {}
-            Mensagem::SoltarDivisoria => self.arrastando_divisoria = false,
-            Mensagem::DivisoriaAutomatica => self.fracao_da_voz = 0.62,
+            Mensagem::SoltarDivisoria => {
+                if std::mem::take(&mut self.arrastando_divisoria) {
+                    self.prefs.fracao_da_voz = Some(self.fracao_da_voz);
+                    self.salvar_voz();
+                }
+            }
+            Mensagem::DivisoriaAutomatica => {
+                self.fracao_da_voz = FRACAO_AUTOMATICA;
+                self.prefs.fracao_da_voz = None;
+                self.salvar_voz();
+            }
             Mensagem::EuFalando(fala) => {
                 let eu = self.sala.as_ref().map(|s| s.eu.clone()).unwrap_or_default();
                 self.partes.falando.lock().unwrap().insert(eu.clone(), fala);
@@ -5045,6 +5076,7 @@ impl App {
                 self.com_a_conta(|c| c.trocar_senha(&atual, &nova, &segundo));
             }
             Mensagem::AbrirConversa(id) => {
+                self.menu_do_amigo = None;
                 if self.conversa.as_deref() != Some(id.as_str()) {
                     self.texto_da_conversa.clear();
                 }
@@ -5072,6 +5104,7 @@ impl App {
                 }
             }
             Mensagem::ConvidarAmigo(id) => {
+                self.menu_do_amigo = None;
                 let Some(sala) = self.sala.as_ref().filter(|s| !s.codigo.is_empty()) else { return Task::none() };
                 let texto = mensagens::texto_de_convite(&self.servidor, &sala.codigo, sala.passe_sala.as_deref(), sala.membros.len() as u32);
                 self.com_a_conta(|c| c.enviar(&id, &texto));
@@ -5080,6 +5113,7 @@ impl App {
             }
             Mensagem::EntrarPeloConvite(convite) => return self.entrar_pelo_convite(convite),
             Mensagem::Ligar(id) => {
+                self.menu_do_amigo = None;
                 self.amigos_aberto = false;
                 self.ligando_para = Some(id);
             }
@@ -5090,7 +5124,7 @@ impl App {
                 }
                 let senha = protocolo::senha_nova();
                 let config = Config { url: com_esquema(&self.endereco), nome: self.nome.trim().to_owned(), senha: senha.clone(), sala: None, criar: true, passe: None };
-                return self.entrar_em(Entrada { config, senha, voz: true, chamar: Some(amigo) });
+                return self.entrar_em(Entrada { config, senha, voz: true, chamar: Some(amigo), convidar: None });
             }
             Mensagem::RecusarChamada => self.chamada = None,
             Mensagem::ConfirmarTrocaDeSala => {
@@ -5151,17 +5185,33 @@ impl App {
             Mensagem::CancelarPedido(id) => self.com_a_conta(|c| c.cancelar(&id)),
             Mensagem::RemoverAmigo(id) => self.com_a_conta(|c| c.remover(&id)),
             Mensagem::EntrarNaSalaDoAmigo(i) => {
+                self.menu_do_amigo = None;
                 let Some(sala) = self.conta.salas.get(i).cloned() else { return Task::none() };
-                if self.nome.trim().is_empty() {
-                    return self.avisar("Digite o seu nome para entrar.");
+                // Já numa sala (vendo o Início), pergunta antes de sair dela
+                let config = Config { url: sala.servidor, nome: self.nome.trim().to_owned(), senha: String::new(), sala: Some(sala.codigo), criar: false, passe: sala.passe };
+                return self.entrar_em(Entrada { config, senha: String::new(), voz: false, chamar: None, convidar: None });
+            }
+            Mensagem::MenuDoAmigo(id) => {
+                let ponto = self.apertou_em.take().unwrap_or(Point::new(self.tamanho.width / 2.0, self.tamanho.height / 2.0));
+                self.menu_do_amigo = if self.menu_do_amigo.as_ref().is_some_and(|(atual, _)| *atual == id) { None } else { Some((id, ponto)) };
+            }
+            Mensagem::AbrirSalaEChamar(id) => {
+                self.menu_do_amigo = None;
+                if self.tela == Tela::Sala {
+                    return Task::done(Mensagem::ConvidarAmigo(id));
                 }
-                self.aviso = None;
-                self.senha.clear();
-                self.codigo.clone_from(&sala.codigo);
-                self.conectar(Config { url: sala.servidor, nome: self.nome.trim().to_owned(), senha: String::new(), sala: Some(sala.codigo), criar: false, passe: sala.passe });
+                let senha = if self.senha_escolhida.trim().len() >= 4 { self.senha_escolhida.trim().to_owned() } else { protocolo::senha_nova() };
+                let config = Config { url: com_esquema(&self.endereco), nome: self.nome.trim().to_owned(), senha: senha.clone(), sala: None, criar: true, passe: None };
+                return self.entrar_em(Entrada { config, senha, voz: false, chamar: None, convidar: Some(id) });
             }
         }
         Task::none()
+    }
+
+    /// A sala aberta para os amigos em que este amigo está (o índice em `conta.salas`), menos a minha, como `salaDoAmigo`
+    pub fn sala_do_amigo(&self, id: &str) -> Option<usize> {
+        let minha = |s: &nebula_conta::SalaDeAmigo| self.sala.as_ref().is_some_and(|m| m.codigo == s.codigo) && self.servidor == s.servidor;
+        self.conta.salas.iter().position(|s| s.amigos.iter().any(|a| a == id) && !minha(s))
     }
 
     /// Pode animar: com o app em foco e as animações do Windows ligadas

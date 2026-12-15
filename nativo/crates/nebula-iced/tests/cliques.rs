@@ -348,9 +348,15 @@ fn mensagens_diretas_na_janela() {
     aplicar(&mut app, vec![chegou(dele(1, "oi Ana".into(), agora))]);
     assert_eq!((app.nao_lidas.get(&beto), app.chips.len()), (Some(&1), 1));
     assert!(app.chamada.is_none());
+    // O amigo online do Início abre o menu dele, embaixo do clique; Mensagem abre a conversa
     let m = clicar(&app, "Beto");
+    assert!(matches!(&m[..], [Mensagem::Apertou(_), Mensagem::MenuDoAmigo(id)] if *id == beto), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Abrir sala e chamar"), "fora de sala, chamar abre uma sala");
+    let m = clicar(&app, "Mensagem");
     assert!(matches!(&m[..], [Mensagem::AbrirConversa(id)] if *id == beto), "{m:?}");
     aplicar(&mut app, m);
+    assert!(app.menu_do_amigo.is_none(), "o menu fecha ao escolher");
     assert!(app.nao_lidas.is_empty());
     assert_eq!(app.conversas[&beto].len(), 1);
     assert!(ve(&app, "Beto"), "a janela abriu");

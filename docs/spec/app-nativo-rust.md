@@ -535,10 +535,14 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
 - **Aviso de falar no mudo,** com Ligar microfone e o X que esconde até desligar o microfone de novo. A mídia avisa quando a porta do
   microfone abre com o mudo ligado (`EventoMidia::FalandoNoMudo`).
 - **Painel com 2 abas:** Pessoas (a voz, os canais e quem está fora da voz) e Chat. As duas juntas dividem a coluna, com 62% para a voz e
-  uma divisória arrastável (dois cliques voltam ao automático). A fração ainda não fica salva.
+  uma divisória arrastável (dois cliques voltam ao automático). A fração fica salva neste PC (`voiceSplit`, como o app atual).
 - **Início novo:** a conexão e a conta no topo (com o menu da conta), a saudação com o nome e o lápis, Criar sala e Entrar com código,
-  as salas dos amigos em cartões, os amigos online (clicar abre a conversa) e, sem conta, o cartão "Crie sua conta grátis". O menu de
-  cada amigo online (Entrar na sala, Ligar, Chamar) e o "Como entrar" 2×2 ainda não existem.
+  as salas dos amigos em cartões, os amigos online e, sem conta, o cartão "Crie sua conta grátis". Clicar num amigo online abre o
+  menu dele, embaixo da foto (ou em cima, sem espaço), como `abrirMenuAmigo`: Entrar na sala de X (se ele está numa sala aberta aos
+  amigos que não é a minha; a API diz quais amigos estão em cada sala), Mensagem, Ligar e Chamar para a minha sala (fora de sala,
+  Abrir sala e chamar: cria a sala e manda o convite assim que entra). Entrar na sala de um amigo estando noutra pergunta antes de
+  sair. Provado no exemplo `conta_real`: o menu com as 4 ações, entrar pela sala do amigo e abrir a sala chamando. O "Como entrar"
+  (o passo a passo guiado do app atual) ainda não existe.
 - **Palco em grade:** na voz, com mais alguém no meu canal, uma tela por pessoa, do maior tamanho que cabe em 7:5, como
   `ajustarPalcoGrade`. Quem transmite vem primeiro, com o selo Ao vivo e o clique para assistir; quem fala ganha a borda verde e as
   barrinhas. A miniatura da tela e a imagem do jogo no fundo ainda não existem.
