@@ -289,8 +289,14 @@ Cada vaga lembra lugar, tamanho e transparência (40% a 100%) em `janela-flutuan
 último lugar se ele ainda aparece numa das telas. Puxando a borda, fica em 16:9 (`WM_SIZING`), no mínimo 192x108, e volta para dentro
 da tela se passou da borda. Com duas ou mais, o palco mostra o grupo: Todas do mesmo tamanho, Coluna ou Linha e o canto de onde a fila
 começa (`flutuante::arrumar`, com testes). No exemplo, as duas telas ficam em linha a partir de cima à esquerda, cada vídeo na sua
-janela, e puxar a borda de uma muda a outra. Falta: os controles dentro da própria janela (no app atual ficam nela; aqui, no palco),
-a borda de quem fala, a roda do volume, a música do YouTube e o aviso de "transmissão pausada".
+janela, e puxar a borda de uma muda a outra.
+
+A moldura e a roda: o vídeo fica 2 px para dentro, e a janela pinta a moldura (`WM_PAINT`, com `WS_CLIPCHILDREN`): verde quando a
+pessoa fala na voz (como o `speakRing`), a cor de destaque no modo de ajuste, preta travada. A roda do mouse em cima da janela
+(`WM_MOUSEWHEEL`, só no ajuste: travada, ela vai para o jogo) muda o som daquela transmissão de 5 em 5%, como `wheelVolume`. Provado
+no `assistir_real` com `FLUTUANTE=1`: a moldura sai na cor de destaque, dois dentes sobem o som para 10% e, travada, a moldura some.
+Falta: os controles dentro da própria janela (no app atual ficam nela; aqui, no palco), o balão com o volume novo, quem mais está
+falando no pé da janela, a música do YouTube e o aviso de "transmissão pausada".
 
 **Chat por cima do jogo** (fase G): pelo menu Mais, ou Ctrl+Enter de dentro do jogo. O iced desenha numa janela só, então
 esta é uma janela do Windows desenhada com GDI (`chat_jogo.rs`): o fundo é uma cor-chave que o Windows deixa transparente

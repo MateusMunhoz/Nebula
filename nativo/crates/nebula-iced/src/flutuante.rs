@@ -9,17 +9,18 @@ use std::cell::Cell;
 use std::ffi::c_void;
 use std::path::Path;
 use std::ptr::{null, null_mut};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BLACK_BRUSH, EnumDisplayMonitors, GetMonitorInfoW, GetStockObject, HBRUSH, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, ScreenToClient,
+    BLACK_BRUSH, BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, EnumDisplayMonitors, FillRect, GetMonitorInfoW, GetStockObject, HBRUSH, HDC, HMONITOR, InvalidateRect,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, PAINTSTRUCT, ScreenToClient,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA, WM_ERASEBKGND, WM_MOUSEWHEEL, WM_PAINT, WS_CLIPCHILDREN, GetClientRect, GetWindowLongPtrW, GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT,
     HTTOP, HTTOPLEFT, HTTOPRIGHT, HTTRANSPARENT, LWA_ALPHA, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SPI_GETWORKAREA, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
     SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, WM_GETMINMAXINFO, WM_MOUSEACTIVATE, WM_NCHITTEST, WM_SIZING, WMSZ_BOTTOM,
     WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
@@ -40,6 +41,20 @@ const VAO: i32 = 12;
 
 /// Travadas: o mouse passa direto, em todas as janelas flutuantes ao mesmo tempo (como o Ctrl+Shift+E do app atual)
 static TRAVADAS: AtomicBool = AtomicBool::new(false);
+
+/// A roda do mouse em cada janela (a janela e o quanto girou, em 120 por dente), até o app ler
+static RODAS: Mutex<Vec<(u64, i32)>> = Mutex::new(Vec::new());
+
+/// A largura da borda colorida em volta do vídeo (quem fala, em verde; no ajuste, a cor de destaque)
+pub const MOLDURA: i32 = 2;
+
+/// Cor em RGB
+pub type Rgb = (u8, u8, u8);
+
+/// O que a roda girou nas janelas flutuantes desde a última leitura
+pub fn tirar_rodas() -> Vec<(u64, i32)> {
+    std::mem::take(&mut *RODAS.lock().unwrap())
+}
 
 /// Os três tamanhos rápidos, como os retângulos da barra do app atual
 pub const TAMANHOS: [(&str, i32, i32); 3] = [("Pequena", 320, 180), ("Média", 480, 270), ("Grande", 640, 360)];
@@ -296,6 +311,7 @@ pub struct Flutuante {
     pub visto: Cell<Lugar>,
     /// Mexeu e ainda não guardou: guarda quando parar de mexer
     pub mexida: Cell<bool>,
+    borda: Cell<Option<Rgb>>,
 }
 
 fn alca(janela: usize) -> HWND {
@@ -352,6 +368,31 @@ unsafe extern "system" fn ao_receber(janela: HWND, mensagem: u32, w: WPARAM, l: 
         }
         // Nunca tira o foco do jogo, nem no ajuste
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        // A roda (no ajuste; travada, ela vai para o jogo): o volume dessa transmissão, que o app aplica
+        WM_MOUSEWHEEL => {
+            let giro = ((w >> 16) & 0xFFFF) as u16 as i16;
+            RODAS.lock().unwrap().push((janela as u64, i32::from(giro)));
+            0
+        }
+        // O fundo é pintado no WM_PAINT (só a moldura aparece: o vídeo cobre o resto)
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            // Segurança: a pintura começa e termina aqui, e o pincel criado é apagado
+            unsafe {
+                let mut ps: PAINTSTRUCT = std::mem::zeroed();
+                let dc = BeginPaint(janela, &mut ps);
+                let guardada = GetWindowLongPtrW(janela, GWLP_USERDATA);
+                if guardada == 0 {
+                    FillRect(dc, &ps.rcPaint, GetStockObject(BLACK_BRUSH) as HBRUSH);
+                } else {
+                    let pincel = CreateSolidBrush((guardada - 1) as u32);
+                    FillRect(dc, &ps.rcPaint, pincel);
+                    DeleteObject(pincel);
+                }
+                EndPaint(janela, &ps);
+            }
+            0
+        }
         // Segurança: repassa a mensagem que o Windows mandou, com os mesmos dados
         _ => unsafe { DefWindowProcW(janela, mensagem, w, l) },
     }
@@ -383,13 +424,13 @@ impl Flutuante {
                 RegisterClassW(&classe);
             });
             let estilo = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE | if TRAVADAS.load(Ordering::Relaxed) { WS_EX_TRANSPARENT } else { 0 };
-            let janela = CreateWindowExW(estilo, CLASSE.as_ptr(), null(), WS_POPUP, x, y, largura, altura, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            let janela = CreateWindowExW(estilo, CLASSE.as_ptr(), null(), WS_POPUP | WS_CLIPCHILDREN, x, y, largura, altura, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             if janela.is_null() {
                 return None;
             }
             SetLayeredWindowAttributes(janela, 0, opacidade, LWA_ALPHA);
             ShowWindow(janela, SW_SHOWNOACTIVATE);
-            let f = Flutuante { janela: janela as usize, vaga, opacidade: Cell::new(opacidade), visto: Cell::new((0, 0, 0, 0)), mexida: Cell::new(false) };
+            let f = Flutuante { janela: janela as usize, vaga, opacidade: Cell::new(opacidade), visto: Cell::new((0, 0, 0, 0)), mexida: Cell::new(false), borda: Cell::new(None) };
             f.visto.set(f.lugar());
             Some(f)
         }
@@ -421,6 +462,23 @@ impl Flutuante {
         let (x, y, l, a) = self.lugar();
         let lugar = (x + l - largura, y + a - altura, largura, altura);
         self.mover(dentro(lugar, area_de((x, y, l, a))));
+    }
+
+    /// A cor da moldura em volta do vídeo (None: preta, como o fundo)
+    pub fn mudar_borda(&self, cor: Option<Rgb>) {
+        if self.borda.replace(cor) == cor {
+            return;
+        }
+        let valor = cor.map_or(0, |(r, g, b)| (isize::from(b) << 16 | isize::from(g) << 8 | isize::from(r)) + 1);
+        // Segurança: guarda um número na janela desta estrutura e pede para pintar de novo
+        unsafe {
+            SetWindowLongPtrW(alca(self.janela), GWLP_USERDATA, valor);
+            InvalidateRect(alca(self.janela), null(), 0);
+        }
+    }
+
+    pub fn borda(&self) -> Option<Rgb> {
+        self.borda.get()
     }
 
     pub fn opacidade(&self) -> u8 {

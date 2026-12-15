@@ -1100,3 +1100,12 @@ fn codificar_uma_vez_so_depende_do_nvenc() {
     aplicar(&mut app, vec![Mensagem::Codificacao(true, None), Mensagem::TelaAnunciada(false)]);
     assert!(!app.codificando_no_nvenc);
 }
+
+#[test]
+fn a_moldura_da_janela_flutuante_fica_verde_quando_a_pessoa_fala() {
+    use nebula_iced::app::cor_da_moldura;
+    assert_eq!(cor_da_moldura(true, true), Some(true), "falando, verde mesmo travada");
+    assert_eq!(cor_da_moldura(true, false), Some(true));
+    assert_eq!(cor_da_moldura(false, false), Some(false), "no ajuste, a cor de destaque");
+    assert_eq!(cor_da_moldura(false, true), None, "travada e calada, sem moldura");
+}

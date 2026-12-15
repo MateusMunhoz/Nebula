@@ -924,6 +924,8 @@ pub struct App {
     pub flutuantes: Vec<(String, crate::flutuante::Flutuante)>,
     /// Travadas: o mouse passa direto por todas (Ctrl+Shift+E), e pelo chat por cima do jogo
     pub flutuantes_travadas: bool,
+    /// O que a roda girou em cada janela flutuante e ainda não virou um passo de volume
+    roda_das_flutuantes: HashMap<String, i32>,
     /// O chat por cima do jogo, quando aberto
     pub chat_jogo: Option<crate::chat_jogo::ChatJogo>,
     /// Ctrl+Enter: o chat por cima do jogo está com o teclado
@@ -1348,6 +1350,7 @@ impl App {
             voce_minimizada: false,
             flutuantes: Vec::new(),
             flutuantes_travadas: false,
+            roda_das_flutuantes: HashMap::new(),
             memoria_flutuante: None,
             chat_jogo: None,
             escrevendo_no_jogo: false,
@@ -2336,7 +2339,35 @@ impl App {
 
     /// A pessoa arrastou ou puxou a borda: com "mesmo tamanho", arruma todas; senão, se cresceu para fora da tela, volta para
     /// dentro. Guarda quando para de mexer
+    /// A cor da moldura de cada janela flutuante, como o `speakRing` e a borda do modo de ajuste do app atual
+    fn bordas_das_flutuantes(&self) {
+        let rgb = |c: iced::Color| ((c.r * 255.0).round() as u8, (c.g * 255.0).round() as u8, (c.b * 255.0).round() as u8);
+        for (de, janela) in &self.flutuantes {
+            let fala = self.pessoas.iter().any(|p| p.id == *de && p.na_voz && p.falando);
+            janela.mudar_borda(cor_da_moldura(fala, self.flutuantes_travadas).map(|verde| rgb(if verde { crate::tema::OK() } else { crate::tema::ACCENT() })));
+        }
+    }
+
+    /// A roda numa janela flutuante: o som dessa transmissão, de 5 em 5%, como `wheelVolume`
+    fn rodas_das_flutuantes(&mut self) {
+        for (hwnd, giro) in crate::flutuante::tirar_rodas() {
+            let Some(de) = self.flutuantes.iter().find(|(_, j)| j.hwnd() == hwnd).map(|(de, _)| de.clone()) else { continue };
+            let Some(nome) = self.videos.iter().find(|v| v.id == de).map(|v| v.nome.clone()) else { continue };
+            let soma = self.roda_das_flutuantes.entry(de).or_default();
+            *soma += giro;
+            let passos = *soma / 120;
+            *soma -= passos * 120;
+            if passos != 0 {
+                let novo = (self.volume_de_tela(&nome) + passos as f32 * 0.05).clamp(0.0, 1.0);
+                self.guardar_volume_de_tela(&nome, novo);
+                self.aplicar_som_das_telas();
+                self.salvar_voz();
+            }
+        }
+    }
+
     fn conferir_flutuantes(&mut self) {
+        self.rodas_das_flutuantes();
         let grupo = self.memoria_flutuante().grupo;
         for n in 0..self.flutuantes.len() {
             let j = &self.flutuantes[n].1;
@@ -2525,7 +2556,9 @@ impl App {
             if let Some((_, janela)) = self.flutuantes.iter().find(|(de, _)| *de == video.id) {
                 let (_, _, l, a) = janela.lugar();
                 self.midia.area_do_video(&video.id, l.max(1) as u32, a.max(1) as u32);
-                let agora = Some((0, 0, l, a)).filter(|_| video.tem_quadro);
+                // Uma moldura em volta, que fica verde quando a pessoa fala (e com a cor de destaque no ajuste)
+                let m = crate::flutuante::MOLDURA;
+                let agora = Some((m, m, (l - 2 * m).max(1), (a - 2 * m).max(1))).filter(|_| video.tem_quadro);
                 if agora != self.lugares_mostrados.get(&video.id).copied() {
                     if let Some(s) = superficies.get(&video.id) {
                         match agora {
@@ -3032,6 +3065,7 @@ impl App {
             self.menu_da_conta = false;
         }
         let tarefa = self.tratar(mensagem);
+        self.bordas_das_flutuantes();
         self.atualizar_chat_jogo();
         if let Some(b) = &self.bandeja {
             b.em_call(self.na_voz);
@@ -5420,6 +5454,17 @@ pub fn rodar(opcoes: Opcoes) -> iced::Result {
         .antialiasing(true)
         .window(window::Settings { size: Size::new(1186.0, 718.0), min_size: Some(Size::new(820.0, 560.0)), decorations: false, icon: window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(), ..window::Settings::default() })
         .run()
+}
+
+/// A moldura da janela flutuante: Some(true) verde (a pessoa fala), Some(false) a cor de destaque (no ajuste), None preta
+pub fn cor_da_moldura(falando: bool, travadas: bool) -> Option<bool> {
+    if falando {
+        Some(true)
+    } else if !travadas {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]

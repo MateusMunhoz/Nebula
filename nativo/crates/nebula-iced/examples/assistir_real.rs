@@ -12,6 +12,26 @@ use std::time::{Duration, Instant};
 use nebula_iced::app::{App, Mensagem, MudancaDoGrupo, Opcoes, Tela, rodar};
 use nebula_iced::flutuante::{Canto, Fila, area_de};
 
+/// A cor de um ponto da tela, como o olho vê
+fn cor_na_tela(x: i32, y: i32) -> (u8, u8, u8) {
+    use windows_sys::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
+    // Segurança: o contexto da tela é devolvido logo depois
+    unsafe {
+        let dc = GetDC(std::ptr::null_mut());
+        let c = GetPixel(dc, x, y);
+        ReleaseDC(std::ptr::null_mut(), dc);
+        ((c & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, ((c >> 16) & 0xFF) as u8)
+    }
+}
+
+/// Como a pessoa girando a roda com o mouse em cima da janela (`dentes` para cima: mais alto)
+fn girar_a_roda(janela: u64, dentes: i32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_MOUSEWHEEL};
+    let giro = ((dentes * 120) as i16 as u16 as usize) << 16;
+    // Segurança: a janela é do app, viva enquanto ele roda
+    unsafe { PostMessageW(janela as usize as _, WM_MOUSEWHEEL, giro, 0) };
+}
+
 /// Como a pessoa puxando a borda: o app não fica sabendo, só vê o tamanho novo na próxima conferida
 fn puxar_a_borda(janela: u64, (x, y, l, a): (i32, i32, i32, i32)) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
@@ -167,11 +187,24 @@ fn main() {
                 let (_, _, l, h) = a.flutuantes[0].1.lugar();
                 println!("flutuante: {l}x{h}, cor {:?}", a.cor_do_video(&vermelha));
                 assert!(vermelho(a.cor_do_video(&vermelha)), "o vermelho devia estar na janela flutuante");
+                // No ajuste, a moldura tem a cor de destaque (e o vídeo fica dentro dela)
+                let (x, y, _, _) = a.flutuantes[0].1.lugar();
+                let moldura = cor_na_tela(x, y);
+                println!("moldura no ajuste: {moldura:?}, pedida {:?}", a.flutuantes[0].1.borda());
+                assert!(a.flutuantes[0].1.borda().is_some(), "no ajuste, a moldura tem cor");
+                assert!(u32::from(moldura.0) + u32::from(moldura.1) + u32::from(moldura.2) > 90 && !vermelho(Some(moldura)), "a moldura aparece em volta do vídeo: {moldura:?}");
+                // A roda em cima da janela: dois dentes para cima, o som dessa tela sobe 10%
+                let nome = a.videos.iter().find(|v| v.id == vermelha).unwrap().nome.clone();
+                assert_eq!(a.volume_de_tela(&nome), 0.0, "toda tela começa sem som");
+                girar_a_roda(a.flutuantes[0].1.hwnd(), 2);
                 avancar(10, vec![foto("flutuante"), Mensagem::TamanhoDaFlutuante(vermelha.clone(), 2)])
             }
             10 if passou > Duration::from_secs(2) && (firme || cores_ok("vermelho")) => {
                 let (_, _, l, h) = a.flutuantes[0].1.lugar();
                 assert_eq!((l, h), (640, 360), "o tamanho Grande");
+                let nome = a.videos.iter().find(|v| v.id == vermelha).unwrap().nome.clone();
+                assert!((a.volume_de_tela(&nome) - 0.10).abs() < 0.001, "a roda subiu o som da tela: {}", a.volume_de_tela(&nome));
+                println!("roda: som da tela de {nome} em {:.0}%", a.volume_de_tela(&nome) * 100.0);
                 assert!(vermelho(a.cor_do_video(&vermelha)), "o vídeo acompanha o tamanho");
                 // A segunda janela, e o grupo: todas do mesmo tamanho, em linha, a partir de cima à esquerda
                 avancar(20, vec![
@@ -202,6 +235,7 @@ fn main() {
             11 if passou > Duration::from_secs(2) => {
                 assert!(a.flutuantes_travadas);
                 assert_eq!(a.cor_do_video(&vermelha), None, "travada, a janela não devia pegar o mouse");
+                assert_eq!(a.flutuantes[0].1.borda(), None, "travada e sem ninguém falando, a moldura some");
                 avancar(12, vec![Mensagem::AlternarTrava, Mensagem::FecharFlutuante(vermelha.clone())])
             }
             12 if passou > Duration::from_secs(2) && (firme || cores_ok("vermelho")) => {
