@@ -3,6 +3,7 @@
 pub mod app;
 pub mod atalhos;
 pub mod bandeja;
+pub mod camada;
 pub mod fonte_do_nome;
 pub mod chat_jogo;
 pub mod flutuante;

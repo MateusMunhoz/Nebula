@@ -926,6 +926,10 @@ pub struct App {
     pub flutuantes_travadas: bool,
     /// O que a roda girou em cada janela flutuante e ainda não virou um passo de volume
     roda_das_flutuantes: HashMap<String, i32>,
+    /// O balão do volume numa janela flutuante: de quem, o texto e desde quando
+    balao_da_flutuante: Option<(String, String, Instant)>,
+    /// Quando as janelas foram travadas (o aviso fica 3 s)
+    travou_em: Option<Instant>,
     /// O chat por cima do jogo, quando aberto
     pub chat_jogo: Option<crate::chat_jogo::ChatJogo>,
     /// Ctrl+Enter: o chat por cima do jogo está com o teclado
@@ -1351,6 +1355,8 @@ impl App {
             flutuantes: Vec::new(),
             flutuantes_travadas: false,
             roda_das_flutuantes: HashMap::new(),
+            balao_da_flutuante: None,
+            travou_em: None,
             memoria_flutuante: None,
             chat_jogo: None,
             escrevendo_no_jogo: false,
@@ -2342,10 +2348,26 @@ impl App {
     /// A cor da moldura de cada janela flutuante, como o `speakRing` e a borda do modo de ajuste do app atual
     fn bordas_das_flutuantes(&self) {
         let rgb = |c: iced::Color| ((c.r * 255.0).round() as u8, (c.g * 255.0).round() as u8, (c.b * 255.0).round() as u8);
+        let (destaque, verde) = (rgb(crate::tema::ACCENT()), rgb(crate::tema::OK()));
         for (de, janela) in &self.flutuantes {
             let fala = self.pessoas.iter().any(|p| p.id == *de && p.na_voz && p.falando);
-            janela.mudar_borda(cor_da_moldura(fala, self.flutuantes_travadas).map(|verde| rgb(if verde { crate::tema::OK() } else { crate::tema::ACCENT() })));
+            janela.mudar_borda(cor_da_moldura(fala, self.flutuantes_travadas).map(|v| if v { verde } else { destaque }));
+            janela.mostrar(self.conteudo_da_flutuante(de, janela, destaque, verde));
         }
+    }
+
+    /// Os controles por cima do vídeo de uma janela flutuante, como `buildPip`
+    pub fn conteudo_da_flutuante(&self, de: &str, janela: &crate::flutuante::Flutuante, destaque: (u8, u8, u8), verde: (u8, u8, u8)) -> crate::camada::Conteudo {
+        let nome = self.videos.iter().find(|v| v.id == de).map(|v| v.nome.clone()).unwrap_or_default();
+        let (_, _, l, _) = janela.lugar();
+        let tamanho = crate::flutuante::TAMANHOS.iter().position(|(_, largura, _)| (l - largura).abs() <= 1);
+        let falando = self.pessoas.iter().filter(|p| p.id != de && !p.eu && p.na_voz && p.falando).map(|p| p.nome.clone()).collect();
+        let balao = self.balao_da_flutuante.as_ref().filter(|(quem, _, desde)| quem == de && desde.elapsed() < Duration::from_millis(1100)).map(|(_, texto, _)| texto.clone());
+        let aviso = (self.flutuantes_travadas && self.travou_em.is_some_and(|t| t.elapsed() < Duration::from_secs(3))).then(|| {
+            let dica = self.dicas_de_atalho(&[(crate::atalhos::Acao::Ajustar, "para ajustar")]);
+            if dica.is_empty() { "Janela travada: o clique vai para o jogo".to_owned() } else { format!("Janela travada: o clique vai para o jogo · {dica}") }
+        });
+        crate::camada::Conteudo { nome, ajuste: !self.flutuantes_travadas, tamanho, opacidade: janela.opacidade(), falando, balao, aviso, destaque, verde }
     }
 
     /// A roda numa janela flutuante: o som dessa transmissão, de 5 em 5%, como `wheelVolume`
@@ -2353,7 +2375,7 @@ impl App {
         for (hwnd, giro) in crate::flutuante::tirar_rodas() {
             let Some(de) = self.flutuantes.iter().find(|(_, j)| j.hwnd() == hwnd).map(|(de, _)| de.clone()) else { continue };
             let Some(nome) = self.videos.iter().find(|v| v.id == de).map(|v| v.nome.clone()) else { continue };
-            let soma = self.roda_das_flutuantes.entry(de).or_default();
+            let soma = self.roda_das_flutuantes.entry(de.clone()).or_default();
             *soma += giro;
             let passos = *soma / 120;
             *soma -= passos * 120;
@@ -2362,6 +2384,8 @@ impl App {
                 self.guardar_volume_de_tela(&nome, novo);
                 self.aplicar_som_das_telas();
                 self.salvar_voz();
+                // O balão com o volume novo, como `volBubble`
+                self.balao_da_flutuante = Some((de, format!("Som da tela de {nome}: {}%", (novo * 100.0).round()), Instant::now()));
             }
         }
     }
@@ -4185,7 +4209,19 @@ impl App {
                 let memoria = self.memoria_flutuante();
                 let lugar = memoria.onde_abrir(vaga, &crate::flutuante::telas(), crate::flutuante::area_principal());
                 let opacidade = memoria.vagas.get(vaga).copied().flatten().map_or(255, |v| v.opacidade);
-                let Some(janela) = crate::flutuante::Flutuante::criar(vaga, lugar, opacidade) else {
+                // Os botões da própria janela viram as mesmas mensagens do palco
+                let (saida, de) = (self.saida.clone(), id.clone());
+                let ao_evento = move |e: crate::camada::EventoDaCamada| {
+                    use crate::camada::EventoDaCamada as E;
+                    let m = match e {
+                        E::Tamanho(i) => Mensagem::TamanhoDaFlutuante(de.clone(), i),
+                        E::Opacidade(v) => Mensagem::OpacidadeDaFlutuante(de.clone(), f32::from(v) / 2.55),
+                        E::Travar => Mensagem::AlternarTrava,
+                        E::Fechar => Mensagem::FecharFlutuante(de.clone()),
+                    };
+                    let _ = saida.send(m);
+                };
+                let Some(janela) = crate::flutuante::Flutuante::criar(vaga, lugar, opacidade, ao_evento) else {
                     return self.avisar("Não deu para abrir a janela flutuante.");
                 };
                 if let Some(s) = self.partes.superficies.lock().unwrap().get(&id) {
@@ -4352,6 +4388,7 @@ impl App {
                     return Task::none();
                 }
                 self.flutuantes_travadas = !self.flutuantes_travadas;
+                self.travou_em = self.flutuantes_travadas.then(Instant::now);
                 let janelas: Vec<&crate::flutuante::Flutuante> = self.flutuantes.iter().map(|(_, j)| j).collect();
                 crate::flutuante::travar(&janelas, self.flutuantes_travadas);
             }

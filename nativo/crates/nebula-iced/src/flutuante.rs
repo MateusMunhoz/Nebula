@@ -20,7 +20,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA, WM_ERASEBKGND, WM_MOUSEWHEEL, WM_PAINT, WS_CLIPCHILDREN, GetClientRect, GetWindowLongPtrW, GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA, WM_ERASEBKGND, WM_MOUSEWHEEL, WM_PAINT, WM_WINDOWPOSCHANGED, WS_CLIPCHILDREN, GetClientRect, GetWindowLongPtrW, GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT,
     HTTOP, HTTOPLEFT, HTTOPRIGHT, HTTRANSPARENT, LWA_ALPHA, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SPI_GETWORKAREA, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
     SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, WM_GETMINMAXINFO, WM_MOUSEACTIVATE, WM_NCHITTEST, WM_SIZING, WMSZ_BOTTOM,
     WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
@@ -312,6 +312,8 @@ pub struct Flutuante {
     /// Mexeu e ainda não guardou: guarda quando parar de mexer
     pub mexida: Cell<bool>,
     borda: Cell<Option<Rgb>>,
+    /// Os controles por cima do vídeo
+    camada: Option<crate::camada::Camada>,
 }
 
 fn alca(janela: usize) -> HWND {
@@ -374,6 +376,13 @@ unsafe extern "system" fn ao_receber(janela: HWND, mensagem: u32, w: WPARAM, l: 
             RODAS.lock().unwrap().push((janela as u64, i32::from(giro)));
             0
         }
+        // Mexeu (a pessoa ou o app): a camada dos controles vai junto
+        WM_WINDOWPOSCHANGED => {
+            // Segurança: repassa a mensagem como veio (o Windows manda o WM_MOVE e o WM_SIZE dela)
+            let r = unsafe { DefWindowProcW(janela, mensagem, w, l) };
+            crate::camada::seguir(janela);
+            r
+        }
         // O fundo é pintado no WM_PAINT (só a moldura aparece: o vídeo cobre o resto)
         WM_ERASEBKGND => 1,
         WM_PAINT => {
@@ -407,7 +416,7 @@ impl Drop for Flutuante {
 
 impl Flutuante {
     /// Abre a vaga no lugar dado (pixels da tela), com a transparência dada (até 255)
-    pub fn criar(vaga: usize, lugar: Lugar, opacidade: u8) -> Option<Flutuante> {
+    pub fn criar(vaga: usize, lugar: Lugar, opacidade: u8, ao_evento: impl Fn(crate::camada::EventoDaCamada) + 'static) -> Option<Flutuante> {
         static FEITO: OnceLock<()> = OnceLock::new();
         let (x, y, largura, altura) = lugar;
         let opacidade = opacidade.max(OPACIDADE_MINIMA);
@@ -430,7 +439,9 @@ impl Flutuante {
             }
             SetLayeredWindowAttributes(janela, 0, opacidade, LWA_ALPHA);
             ShowWindow(janela, SW_SHOWNOACTIVATE);
-            let f = Flutuante { janela: janela as usize, vaga, opacidade: Cell::new(opacidade), visto: Cell::new((0, 0, 0, 0)), mexida: Cell::new(false), borda: Cell::new(None) };
+            let f = Flutuante { janela: janela as usize, vaga, opacidade: Cell::new(opacidade), visto: Cell::new((0, 0, 0, 0)), mexida: Cell::new(false), borda: Cell::new(None), camada: None };
+            let mut f = f;
+            f.camada = crate::camada::Camada::criar(janela, opacidade, ao_evento);
             f.visto.set(f.lugar());
             Some(f)
         }
@@ -481,6 +492,22 @@ impl Flutuante {
         self.borda.get()
     }
 
+    /// O que os controles por cima do vídeo mostram
+    pub fn mostrar(&self, conteudo: crate::camada::Conteudo) {
+        if let Some(c) = &self.camada {
+            c.atualizar(conteudo);
+        }
+    }
+
+    pub fn conteudo(&self) -> crate::camada::Conteudo {
+        self.camada.as_ref().map(crate::camada::Camada::conteudo).unwrap_or_default()
+    }
+
+    /// A janela dos controles, para os testes clicarem nela
+    pub fn camada_hwnd(&self) -> Option<u64> {
+        self.camada.as_ref().map(crate::camada::Camada::hwnd)
+    }
+
     pub fn opacidade(&self) -> u8 {
         self.opacidade.get()
     }
@@ -490,6 +517,9 @@ impl Flutuante {
         self.opacidade.set(valor);
         // Segurança: a janela vive enquanto a estrutura existir
         unsafe { SetLayeredWindowAttributes(alca(self.janela), 0, valor, LWA_ALPHA) };
+        if let Some(c) = &self.camada {
+            c.mudar_opacidade(valor);
+        }
     }
 
     /// Trava ou destrava (todas): travada, a janela deixa o mouse passar

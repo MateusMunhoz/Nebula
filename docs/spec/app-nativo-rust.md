@@ -295,8 +295,17 @@ A moldura e a roda: o vídeo fica 2 px para dentro, e a janela pinta a moldura (
 pessoa fala na voz (como o `speakRing`), a cor de destaque no modo de ajuste, preta travada. A roda do mouse em cima da janela
 (`WM_MOUSEWHEEL`, só no ajuste: travada, ela vai para o jogo) muda o som daquela transmissão de 5 em 5%, como `wheelVolume`. Provado
 no `assistir_real` com `FLUTUANTE=1`: a moldura sai na cor de destaque, dois dentes sobem o som para 10% e, travada, a moldura some.
-Falta: os controles dentro da própria janela (no app atual ficam nela; aqui, no palco), o balão com o volume novo, quem mais está
-falando no pé da janela, a música do YouTube e o aviso de "transmissão pausada".
+
+Os controles dentro da janela (`camada.rs`), como `buildPip`: o vídeo é uma janela filha, então nada desenhado embaixo aparece por
+cima dele; a camada é outra janela, "dona" pela flutuante (fica sempre acima dela e a segue no `WM_WINDOWPOSCHANGED`), com o fundo
+numa cor-chave transparente, desenhada com GDI. No ajuste: o nome no canto e a barra embaixo (os três tamanhos, com o atual aceso, a
+transparência, que sai abaixo de 260 px, Travar e o X). Travada: uma etiqueta menor com o nome e, por 3 s, "Janela travada: o clique
+vai para o jogo". Nos dois: quem mais está falando (em verde, embaixo) e o balão do volume quando a roda gira. Só os botões pegam o
+mouse (`WM_NCHITTEST`); o resto passa para a flutuante, que continua arrastando. Os botões viram as mesmas mensagens do palco.
+Provado no `assistir_real` com `FLUTUANTE=1`: o X pega o clique e o meio não, a barra aparece escura por cima do vídeo, o balão diz
+"Som da tela de Transmissor: 10%", o botão Grande da própria janela muda o tamanho e a camada acompanha; travada, o aviso aparece.
+Falta: o grupo (mesmo tamanho, fila e canto) dentro da janela (fica no palco), dica ao passar o mouse nos botões e a música do
+YouTube na janela.
 
 **Chat por cima do jogo** (fase G): pelo menu Mais, ou Ctrl+Enter de dentro do jogo. O iced desenha numa janela só, então
 esta é uma janela do Windows desenhada com GDI (`chat_jogo.rs`): o fundo é uma cor-chave que o Windows deixa transparente

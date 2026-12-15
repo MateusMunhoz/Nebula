@@ -32,6 +32,61 @@ fn girar_a_roda(janela: u64, dentes: i32) {
     unsafe { PostMessageW(janela as usize as _, WM_MOUSEWHEEL, giro, 0) };
 }
 
+/// Como a pessoa clicando num ponto da janela (coordenadas de dentro dela)
+fn clicar_em(janela: u64, x: i32, y: i32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_LBUTTONDOWN, WM_LBUTTONUP};
+    let ponto = ((y as u16 as isize) << 16) | x as u16 as isize;
+    // Segurança: a janela é do app, viva enquanto ele roda
+    unsafe {
+        PostMessageW(janela as usize as _, WM_LBUTTONDOWN, 1, ponto);
+        PostMessageW(janela as usize as _, WM_LBUTTONUP, 0, ponto);
+    }
+}
+
+/// Um pedaço da tela como PNG, para olhar o que a camada desenhou por cima do vídeo
+fn foto_da_tela((x, y, l, a): (i32, i32, i32, i32), caminho: &Path) {
+    use windows_sys::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY,
+        SelectObject,
+    };
+    // Uma cópia da tela de uma vez (BitBlt) e os pixels dela (GetDIBits), de cima para baixo, em BGRA
+    let mut bgra = vec![0u8; (l * a * 4) as usize];
+    // Segurança: tudo que é criado é solto no fim; o buffer tem o tamanho pedido
+    unsafe {
+        let tela = GetDC(std::ptr::null_mut());
+        let dc = CreateCompatibleDC(tela);
+        let bitmap = CreateCompatibleBitmap(tela, l, a);
+        let antes = SelectObject(dc, bitmap as _);
+        BitBlt(dc, 0, 0, l, a, tela, x, y, SRCCOPY);
+        SelectObject(dc, antes);
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: l, biHeight: -a, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
+        GetDIBits(dc, bitmap, 0, a as u32, bgra.as_mut_ptr().cast(), &mut info, DIB_RGB_COLORS);
+        DeleteObject(bitmap as _);
+        DeleteDC(dc);
+        ReleaseDC(std::ptr::null_mut(), tela);
+    }
+    let rgba: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
+    if let Some(img) = image_crate::RgbaImage::from_raw(l as u32, a as u32, rgba) {
+        let _ = img.save(caminho);
+    }
+}
+
+/// Quem o Windows acha num ponto da tela (o que receberia o clique)
+fn janela_no_ponto(x: i32, y: i32) -> u64 {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, WindowFromPoint};
+    // Segurança: só consulta
+    unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) as u64 }
+}
+
+/// O meio de um alvo da camada, em pontos da tela
+fn meio_do_alvo(lugar: (i32, i32, i32, i32), alvo: nebula_iced::camada::Alvo) -> (i32, i32) {
+    let (x, y, l, h) = lugar;
+    let (_, r) = nebula_iced::camada::alvos(l, h, true).into_iter().find(|(a, _)| *a == alvo).expect("o alvo existe");
+    (x + (r.left + r.right) / 2, y + (r.top + r.bottom) / 2)
+}
+
 /// Como a pessoa puxando a borda: o app não fica sabendo, só vê o tamanho novo na próxima conferida
 fn puxar_a_borda(janela: u64, (x, y, l, a): (i32, i32, i32, i32)) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
@@ -80,6 +135,7 @@ fn main() {
     let inicio = Instant::now();
     let so_flutuante = std::env::var("FLUTUANTE").is_ok_and(|v| v == "1");
     let so_clipe = std::env::var("CLIPE").is_ok_and(|v| v == "1");
+    let fotos_da_camada = std::env::args().nth(1).unwrap_or_default();
     let raiz_do_clipe = raiz.clone();
     let mut passo = 0;
     let mut marca = Instant::now();
@@ -197,14 +253,40 @@ fn main() {
                 let nome = a.videos.iter().find(|v| v.id == vermelha).unwrap().nome.clone();
                 assert_eq!(a.volume_de_tela(&nome), 0.0, "toda tela começa sem som");
                 girar_a_roda(a.flutuantes[0].1.hwnd(), 2);
-                avancar(10, vec![foto("flutuante"), Mensagem::TamanhoDaFlutuante(vermelha.clone(), 2)])
+                avancar(90, vec![])
+            }
+            // Os controles por cima do vídeo: nome, barra, o balão do volume; o X pega o clique, o meio deixa arrastar
+            90 if passou > Duration::from_millis(500) => {
+                let j = &a.flutuantes[0].1;
+                let nome = a.videos.iter().find(|v| v.id == vermelha).unwrap().nome.clone();
+                assert!((a.volume_de_tela(&nome) - 0.10).abs() < 0.001, "a roda subiu o som da tela: {}", a.volume_de_tela(&nome));
+                let c = j.conteudo();
+                println!("camada: nome {:?}, tamanho {:?}, balão {:?}", c.nome, c.tamanho, c.balao);
+                assert!(c.ajuste && c.nome == nome && c.tamanho == Some(1), "no ajuste, com o nome e a Média acesa: {c:?}");
+                assert!(c.balao.as_deref().is_some_and(|b| b.contains(&nome) && b.ends_with("10%")), "o balão do volume: {:?}", c.balao);
+                let lugar = j.lugar();
+                let camada = j.camada_hwnd().expect("a camada existe");
+                let fechar = meio_do_alvo(lugar, nebula_iced::camada::Alvo::Fechar);
+                assert_eq!(janela_no_ponto(fechar.0, fechar.1), camada, "o X pega o clique");
+                let meio = (lugar.0 + lugar.2 / 2, lugar.1 + lugar.3 / 3);
+                assert_eq!(janela_no_ponto(meio.0, meio.1), j.hwnd(), "o meio fica com a janela (arrastar)");
+                let barra = cor_na_tela(lugar.0 + 104, lugar.1 + lugar.3 - 20);
+                println!("barra: {barra:?}");
+                assert!(barra.0 < 50 && barra.1 < 50 && barra.2 < 60 && !vermelho(Some(barra)), "a barra escura por cima do vídeo: {barra:?}");
+                foto_da_tela(lugar, &Path::new(&fotos_da_camada).join("flutuante-camada.png"));
+                // O botão Grande da própria janela
+                let grande = meio_do_alvo(lugar, nebula_iced::camada::Alvo::Tamanho(2));
+                clicar_em(camada, grande.0 - lugar.0, grande.1 - lugar.1);
+                avancar(10, vec![foto("flutuante")])
             }
             10 if passou > Duration::from_secs(2) && (firme || cores_ok("vermelho")) => {
                 let (_, _, l, h) = a.flutuantes[0].1.lugar();
-                assert_eq!((l, h), (640, 360), "o tamanho Grande");
-                let nome = a.videos.iter().find(|v| v.id == vermelha).unwrap().nome.clone();
-                assert!((a.volume_de_tela(&nome) - 0.10).abs() < 0.001, "a roda subiu o som da tela: {}", a.volume_de_tela(&nome));
-                println!("roda: som da tela de {nome} em {:.0}%", a.volume_de_tela(&nome) * 100.0);
+                assert_eq!((l, h), (640, 360), "o botão Grande da janela mudou o tamanho");
+                assert_eq!(a.flutuantes[0].1.conteudo().tamanho, Some(2), "e a Grande acende");
+                let (cx, cy, cl, ch) = a.flutuantes[0].1.lugar();
+                let camada = a.flutuantes[0].1.camada_hwnd().unwrap();
+                assert_eq!(janela_no_ponto(cx + cl - 20, cy + ch - 20), camada, "a camada acompanhou o tamanho");
+                let _ = (cx, cy);
                 assert!(vermelho(a.cor_do_video(&vermelha)), "o vídeo acompanha o tamanho");
                 // A segunda janela, e o grupo: todas do mesmo tamanho, em linha, a partir de cima à esquerda
                 avancar(20, vec![
@@ -236,6 +318,9 @@ fn main() {
                 assert!(a.flutuantes_travadas);
                 assert_eq!(a.cor_do_video(&vermelha), None, "travada, a janela não devia pegar o mouse");
                 assert_eq!(a.flutuantes[0].1.borda(), None, "travada e sem ninguém falando, a moldura some");
+                let c = a.flutuantes[0].1.conteudo();
+                println!("travada: aviso {:?}", c.aviso);
+                assert!(!c.ajuste && c.aviso.as_deref().is_some_and(|t| t.starts_with("Janela travada")), "o aviso de travada: {c:?}");
                 avancar(12, vec![Mensagem::AlternarTrava, Mensagem::FecharFlutuante(vermelha.clone())])
             }
             12 if passou > Duration::from_secs(2) && (firme || cores_ok("vermelho")) => {
