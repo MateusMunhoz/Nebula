@@ -332,7 +332,7 @@ borda, cabeçalho para arrastar e o campo de escrever (um EDIT do Windows). Ctrl
 pega o teclado, e Enter manda ou Esc cancela, devolvendo o teclado ao jogo; Ctrl+Shift+O (`hideChat`) esconde e mostra. Lembra o
 lugar em `janela-chat.json`, como o app atual. Provado no exemplo `chat_jogo_real`: fundo escuro e mouse no ajuste, mouse passando
 travada, o texto digitado no campo vai para a sala e aparece num balão por cima de tudo. Falta: testar com um jogo de verdade (o
-Windows pode recusar dar a frente), a roda do volume e as figurinhas/GIF.
+Windows pode recusar dar a frente). O chat por cima do jogo do app atual também não tem roda do volume nem figurinhas/GIF.
 
 **Clipes** (fase G, começo): `nebula-media/src/clipe.rs` porta o `clipe-mp4.js`: o buffer circular (sempre começa num quadro-chave,
 recomeça se o tempo pular ou o SPS mudar, limite de 400 MB), Annex B para AVCC, o `avcC` e um gravador de MP4 próprio (moov antes do
@@ -359,8 +359,19 @@ codificado em AAC-LC 48 kHz estéreo 192 kbps pelo AAC da Media Foundation, numa
 som usam o mesmo relógio (`clipe::agora_us`; o carimbo do videocap ganha o desvio do primeiro quadro). Ao salvar, o som é colado no
 vídeo (`alinhar_som`): o que falta vira um quadro AAC de silêncio, o que sobra sai; vai numa segunda faixa (`mp4a` + `esds`). Provado:
 o clipe de quem assisto leva o tom do transmissor de teste (o Chromium mede o pico pelo Web Audio); o da minha tela sai com a faixa,
-mas o teste não toca nada no PC, então o nível dela não foi conferido. Falta: a voz da call (opcional no app atual) e conferir a placa
-de vídeo da AMD e da Intel (só a NVIDIA foi testada).
+mas o teste não toca nada no PC, então o nível dela não foi conferido. Falta conferir a placa de vídeo da AMD e da Intel (só a NVIDIA
+foi testada).
+
+A voz da call no clipe (Configurações › Atalhos › "Gravar a voz da call nos clipes", `clipVoice`, desligada no começo): o que eu ouço
+na voz e o meu microfone. A mistura do alto-falante guarda à parte só as vozes, já com o volume de cada pessoa e o geral (sem as telas, o
+teste do microfone e os sons do app), até 100 ms; a thread do microfone, a cada 10 ms, junta esse trecho ao meu microfone tratado
+(só quando ele vai para a sala: porta aberta, sem mudo, com a tecla de falar) e manda para um gravador AAC como o das telas, com a chave
+`VOZ_DA_CALL`. Só grava estando na voz. Ao salvar, se há voz no trecho, a voz e o som da transmissão são decodificados (o AAC da Media
+Foundation), somados no tempo de cada quadro e codificados de novo numa faixa só, como o `mixClipAudio`; se falhar, vai só o som da
+transmissão. Desligar apaga a voz guardada. O app atual desliga a opção no modo gamer, que o nativo ainda não tem. Provado nos testes de
+unidade: a voz de alguém e um microfone falso passam pela mistura, pela thread do microfone e pelo AAC e voltam com as duas
+frequências, sem a da tela; a mistura de dois sons AAC soma os dois. Falta: uma call de verdade (o teste não abre microfone nem
+alto-falante).
 
 A tesoura: cada transmissão tem na barra o botão de clipe daquela tela (`SalvarClipeDe`); a minha só no "uma vez só". O atalho e o
 menu Mais escolhem a tela e passam pelo mesmo caminho. Provado no `assistir_real` com `CLIPE=1`: a tesoura da tela fora do destaque

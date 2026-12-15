@@ -250,6 +250,8 @@ pub fn agora_us() -> i64 {
 
 /// A chave do som da minha tela entre os sons dos clipes
 pub const MINHA: &str = "";
+/// A chave da voz da call (o que eu ouço na voz e o meu microfone), com a opção ligada; nenhum id da sala começa assim
+pub const VOZ_DA_CALL: &str = "\u{1}voz";
 
 /// O som do clipe: AAC-LC, 48 kHz, estéreo, 1024 amostras por quadro
 pub const TAXA_DO_SOM: u32 = 48_000;
@@ -257,7 +259,7 @@ pub const AMOSTRAS_POR_QUADRO: u32 = 1024;
 /// Quanto dura um quadro de som, em µs
 pub const QUADRO_DE_SOM_US: f64 = AMOSTRAS_POR_QUADRO as f64 * 1e6 / TAXA_DO_SOM as f64;
 /// AudioSpecificConfig: AAC-LC (2), 48 kHz (índice 3), 2 canais
-const CONFIG_DO_SOM: [u8; 2] = [0x11, 0x90];
+pub(crate) const CONFIG_DO_SOM: [u8; 2] = [0x11, 0x90];
 
 /// Um quadro AAC cru e quando começa (µs, no relógio `agora_us`)
 #[derive(Clone, Debug, PartialEq, Eq)]

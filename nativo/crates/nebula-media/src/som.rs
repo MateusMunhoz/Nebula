@@ -83,11 +83,17 @@ struct Mistura {
     toques: VecDeque<f32>,
     /// Tudo que saiu, para o cancelamento de eco
     reversa: VecDeque<f32>,
+    /// Com a voz no clipe: só as vozes que tocaram (sem as telas, o teste e os toques), estéreo, até a thread do microfone tirar
+    voz_ouvida: Option<VecDeque<(f32, f32)>>,
 }
+
+/// Quanto da voz ouvida espera a thread do microfone (os dois relógios andam um pouco diferente): no máximo esse atraso entre as
+/// vozes e o meu microfone no clipe
+const MAX_VOZ_OUVIDA: usize = TAXA as usize / 10;
 
 impl Default for Mistura {
     fn default() -> Self {
-        Mistura { entradas: HashMap::new(), ganhos: HashMap::new(), todas: 1.0, toques: VecDeque::new(), reversa: VecDeque::new() }
+        Mistura { entradas: HashMap::new(), ganhos: HashMap::new(), todas: 1.0, toques: VecDeque::new(), reversa: VecDeque::new(), voz_ouvida: None }
     }
 }
 
@@ -105,6 +111,7 @@ impl Mistura {
 
     fn proxima(&mut self) -> (f32, f32) {
         let (mut esquerda, mut direita) = (0f32, 0f32);
+        let (mut so_vozes_e, mut so_vozes_d) = (0f32, 0f32);
         for (id, entrada) in &mut self.entradas {
             if !entrada.tocando {
                 entrada.tocando = entrada.fila.len() >= FOLGA;
@@ -126,6 +133,15 @@ impl Mistura {
             };
             esquerda += e * ganho;
             direita += d * ganho;
+            if id != TESTE && !id.starts_with(TELA) {
+                so_vozes_e += e * ganho;
+                so_vozes_d += d * ganho;
+            }
+        }
+        if let Some(fila) = self.voz_ouvida.as_mut() {
+            fila.push_back((so_vozes_e, so_vozes_d));
+            let sobra = fila.len().saturating_sub(MAX_VOZ_OUVIDA);
+            fila.drain(..sobra);
         }
         let toque = self.toques.pop_front().unwrap_or(0.0);
         let saida = ((esquerda + toque).clamp(-1.0, 1.0), (direita + toque).clamp(-1.0, 1.0));
@@ -491,10 +507,18 @@ pub(crate) struct Som {
     mudo: Arc<AtomicBool>,
     /// O último ruído medido em cada microfone e filtro (`chave_do_ruido`)
     ruidos: Arc<Mutex<HashMap<String, f64>>>,
+    /// Com a voz no clipe: o gravador da voz da call, que a thread do microfone alimenta
+    voz_do_clipe: Arc<Mutex<Option<crate::codificador::GravadorDeSom>>>,
     avisar: Avisar,
 }
 
 impl Som {
+    /// Liga (com o gravador) ou desliga a voz da call no clipe
+    pub(crate) fn gravar_voz(&self, gravador: Option<crate::codificador::GravadorDeSom>) {
+        self.mistura.lock().unwrap().voz_ouvida = gravador.is_some().then(VecDeque::new);
+        *self.voz_do_clipe.lock().unwrap() = gravador;
+    }
+
     pub(crate) fn new(avisar: Avisar) -> Som {
         Som {
             mistura: Arc::default(),
@@ -508,6 +532,7 @@ impl Som {
             medir: Arc::default(),
             mudo: Arc::default(),
             ruidos: Arc::default(),
+            voz_do_clipe: Arc::default(),
             avisar,
         }
     }
@@ -611,6 +636,7 @@ impl Som {
             medir: self.medir.clone(),
             mudo: self.mudo.clone(),
             ruidos: self.ruidos.clone(),
+            voz_do_clipe: self.voz_do_clipe.clone(),
             avisar: self.avisar.clone(),
         };
         std::thread::spawn(move || tarefa.rodar());
@@ -756,7 +782,20 @@ struct Tarefa {
     medir: Arc<AtomicBool>,
     mudo: Arc<AtomicBool>,
     ruidos: Arc<Mutex<HashMap<String, f64>>>,
+    voz_do_clipe: Arc<Mutex<Option<crate::codificador::GravadorDeSom>>>,
     avisar: Avisar,
+}
+
+/// A voz da call do clipe em 10 ms: o que tocou das vozes (o que faltar vira silêncio) mais o meu microfone, só com ele aberto
+fn voz_da_call(ouvida: &[(f32, f32)], microfone: &[i16], aberto: bool) -> Vec<i16> {
+    let mut pcm = Vec::with_capacity(microfone.len() * 2);
+    for (i, m) in microfone.iter().enumerate() {
+        let (e, d) = ouvida.get(i).copied().unwrap_or((0.0, 0.0));
+        let eu = if aberto { f32::from(*m) / 32768.0 } else { 0.0 };
+        pcm.push(((e + eu).clamp(-1.0, 1.0) * 32767.0) as i16);
+        pcm.push(((d + eu).clamp(-1.0, 1.0) * 32767.0) as i16);
+    }
+    pcm
 }
 
 impl Tarefa {
@@ -813,6 +852,11 @@ impl Tarefa {
                 if self.teste.load(Ordering::Relaxed) {
                     self.mistura.lock().unwrap().empurrar(TESTE, quadro.iter().map(|a| f32::from(*a) / 32768.0));
                 }
+                // A voz da call do clipe: os mesmos 10 ms das vozes que tocaram, com o meu microfone quando ele vai para a sala
+                if let Some(gravador) = self.voz_do_clipe.lock().unwrap().as_ref() {
+                    let ouvida: Vec<(f32, f32)> = self.mistura.lock().unwrap().voz_ouvida.as_mut().map(|f| f.drain(..f.len().min(QUADRO)).collect()).unwrap_or_default();
+                    gravador.empurrar(&voz_da_call(&ouvida, &quadro, fala));
+                }
                 if let Some(fonte) = &self.fonte {
                     let mut saida = AudioFrame::new(TAXA, 1, QUADRO as u32);
                     saida.data.to_mut().copy_from_slice(&quadro);
@@ -835,6 +879,97 @@ impl Tarefa {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// A força da frequência `hz` no som (Goertzel), de 0 a ~1 para um seno de amplitude 1
+    fn na_frequencia(pcm: &[f32], hz: f32) -> f32 {
+        let k = 2.0 * (std::f32::consts::TAU * hz / TAXA as f32).cos();
+        let (mut s1, mut s2) = (0f32, 0f32);
+        for a in pcm {
+            let s = a + k * s1 - s2;
+            s2 = s1;
+            s1 = s;
+        }
+        (s1 * s1 + s2 * s2 - k * s1 * s2).max(0.0).sqrt() * 2.0 / pcm.len() as f32
+    }
+
+    #[test]
+    fn a_voz_de_alguem_e_o_meu_microfone_viram_o_som_do_clipe() {
+        let ajustes = Arc::new(crate::Ajustes::default());
+        let gravador = Arc::new(Mutex::new(Some(crate::codificador::GravadorDeSom::novo(crate::clipe::VOZ_DA_CALL.to_owned(), ajustes.clone()))));
+        let mistura: Arc<Mutex<Mistura>> = Arc::default();
+        mistura.lock().unwrap().voz_ouvida = Some(VecDeque::new());
+        // Uma tela tocando junto, que não pode entrar na voz do clipe
+        mistura.lock().unwrap().ganhos.insert(format!("{TELA}x"), 1.0);
+        let (envia, recebe) = std::sync::mpsc::channel();
+        let parar = Arc::new(AtomicBool::new(false));
+        let voz = AjustesDeVoz { ruido: Ruido::Desligado, eco: false, sensibilidade_automatica: false, limite_db: -100.0, ..AjustesDeVoz::default() };
+        let tarefa = Tarefa {
+            recebe,
+            fonte: None,
+            mistura: mistura.clone(),
+            ajustes: Arc::new(Mutex::new(voz)),
+            versao: Arc::default(),
+            parar: parar.clone(),
+            teste: Arc::default(),
+            medir: Arc::default(),
+            mudo: Arc::default(),
+            ruidos: Arc::default(),
+            voz_do_clipe: gravador.clone(),
+            avisar: Arc::new(|_| {}),
+        };
+        let fio = std::thread::spawn(move || tarefa.rodar());
+        let tom = |hz: f32, de: usize| (de..de + QUADRO).map(move |n| (n as f32 * hz * std::f32::consts::TAU / TAXA as f32).sin() * 0.3);
+        // 3 s, em passos de 10 ms: o meu microfone (300 Hz), a voz de alguém no alto-falante (1 kHz) e a tela (2,5 kHz)
+        let comeco = crate::clipe::agora_us();
+        for i in 0..300 {
+            envia.send(tom(300.0, i * QUADRO).collect()).unwrap();
+            {
+                let mut m = mistura.lock().unwrap();
+                m.empurrar("alguem", tom(1000.0, i * QUADRO));
+                m.empurrar(&format!("{TELA}x"), tom(2500.0, i * QUADRO));
+                for _ in 0..QUADRO {
+                    m.proxima();
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let fim = crate::clipe::agora_us();
+        parar.store(true, Ordering::Relaxed);
+        fio.join().unwrap();
+        // O codificador anda na thread dele: espera chegar o trecho
+        let limite = std::time::Instant::now() + Duration::from_secs(5);
+        let quadros = loop {
+            let q = ajustes.clipes_de_som.lock().unwrap().get(crate::clipe::VOZ_DA_CALL).map(|(_, b)| b.quadros()).unwrap_or_default();
+            if q.last().is_some_and(|q| q.ts > fim - 300_000) || std::time::Instant::now() > limite {
+                break q;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert!(quadros.len() > 100, "uns 3 s de AAC: {}", quadros.len());
+        // O meio do trecho, decodificado, em mono
+        let mut d = crate::codificador::DecodificadorAac::novo().unwrap();
+        let mut pcm = Vec::new();
+        for q in &quadros {
+            for (ts, p) in d.decodificar(&q.dados, q.ts).unwrap() {
+                if ts > comeco + 1_000_000 && ts < fim - 500_000 {
+                    pcm.extend(p.chunks(2).map(|a| f32::from(a[0]) / 32768.0));
+                }
+            }
+        }
+        assert!(pcm.len() > TAXA as usize, "mais de 1 s no meio: {}", pcm.len());
+        let (eu, alguem, tela) = (na_frequencia(&pcm, 300.0), na_frequencia(&pcm, 1000.0), na_frequencia(&pcm, 2500.0));
+        println!("microfone {eu:.3}, alguém {alguem:.3}, tela {tela:.3}");
+        assert!(eu > 0.15, "o meu microfone está no clipe: {eu}");
+        assert!(alguem > 0.15, "a voz de alguém está no clipe: {alguem}");
+        assert!(tela < 0.02, "a tela não entra na voz da call: {tela}");
+        // Desligar apaga o que estava guardado
+        *gravador.lock().unwrap() = None;
+        let limite = std::time::Instant::now() + Duration::from_secs(3);
+        while ajustes.clipes_de_som.lock().unwrap().contains_key(crate::clipe::VOZ_DA_CALL) {
+            assert!(std::time::Instant::now() < limite, "desligada, a voz guardada sai");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 
     /// Uma amostra de ruído branco, com gerador fixo
     fn ruido(semente: &mut u32) -> i16 {
@@ -883,6 +1018,29 @@ mod testes {
         m.empurrar("b", std::iter::repeat_n(0.9, FOLGA));
         assert_eq!(m.proxima(), (1.0, 1.0));
         assert_eq!(m.reversa.len(), 1);
+    }
+
+    #[test]
+    fn a_voz_do_clipe_leva_so_as_vozes_e_o_microfone_aberto() {
+        let mut m = Mistura::default();
+        m.ganhos.insert(format!("{TELA}1"), 1.0);
+        m.empurrar("a", std::iter::repeat_n(0.25, FOLGA));
+        m.empurrar(&format!("{TELA}1"), std::iter::repeat_n(0.5, FOLGA));
+        m.empurrar(TESTE, std::iter::repeat_n(0.1, FOLGA));
+        m.proxima();
+        assert!(m.voz_ouvida.is_none(), "desligada, nada guardado");
+        m.voz_ouvida = Some(VecDeque::new());
+        let tocou = m.proxima();
+        assert!((tocou.0 - 0.85).abs() < 1e-6, "no alto-falante, tudo: {tocou:?}");
+        assert_eq!(m.voz_ouvida.as_ref().unwrap().front().copied(), Some((0.25, 0.25)), "no clipe, só a voz");
+        for _ in 0..MAX_VOZ_OUVIDA * 2 {
+            m.proxima();
+        }
+        assert!(m.voz_ouvida.as_ref().unwrap().len() <= MAX_VOZ_OUVIDA, "sem a thread do microfone tirar, não cresce");
+        // O microfone entra só aberto; o que faltou da voz ouvida vira silêncio
+        let microfone = [16384i16; 4];
+        assert_eq!(voz_da_call(&[(0.25, -0.25)], &microfone, true), [24575, 8191, 16383, 16383, 16383, 16383, 16383, 16383]);
+        assert_eq!(voz_da_call(&[(0.25, -0.25)], &microfone, false), [8191, -8191, 0, 0, 0, 0, 0, 0]);
     }
 
     #[test]

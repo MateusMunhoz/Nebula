@@ -58,13 +58,15 @@ pub struct Preferencias {
     pub canto_da_voce: String,
     /// Quantos segundos o clipe guarda: 15, 30, 60 ou 120, como `clipSeconds`
     pub segundos_do_clipe: u32,
+    /// Gravar a voz da call nos clipes (o que eu ouço na voz e o meu microfone), como `clipVoice`; começa desligado
+    pub voz_no_clipe: bool,
     /// Codificar a tela uma vez só, no NVENC, e mandar o mesmo vídeo para todos (como `encodeMode: once` do app atual)
     pub uma_vez: bool,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30 }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false }
     }
 }
 
@@ -134,8 +136,10 @@ impl Preferencias {
         let camera = v["camera"].as_str().filter(|c| c.len() <= 512).unwrap_or_default().to_owned();
         let uma_vez = v["umaVez"].as_bool().unwrap_or(true);
         let segundos_do_clipe = v["clipSeconds"].as_u64().map(|s| s as u32).filter(|s| nebula_media::clipe::DURACOES.contains(s)).unwrap_or(30);
+        // O app atual guarda "1" ou "0"
+        let voz_no_clipe = v["clipVoice"].as_bool().unwrap_or(v["clipVoice"].as_str() == Some("1"));
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -170,6 +174,7 @@ impl Preferencias {
             "camera": self.camera,
             "cantoDaVoce": self.canto_da_voce,
             "clipSeconds": self.segundos_do_clipe,
+            "clipVoice": self.voz_no_clipe,
             "umaVez": self.uma_vez,
             "vozRuido": self.ruidos,
         });

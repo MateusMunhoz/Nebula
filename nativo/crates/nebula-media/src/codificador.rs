@@ -17,7 +17,7 @@ use windows::Win32::Media::MediaFoundation::{
     CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVLowLatencyMode, IMFActivate, IMFMediaEventGenerator, METransformHaveOutput, METransformNeedInput, MF_E_NO_EVENTS_AVAILABLE,
     MF_EVENT_FLAG_NO_WAIT, MF_TRANSFORM_ASYNC_UNLOCK, MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG, MFT_ENUM_FLAG_HARDWARE, MFT_ENUM_FLAG_SORTANDFILTER, MFT_FRIENDLY_NAME_Attribute,
     MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_REGISTER_TYPE_INFO, MFTEnumEx, MFVideoFormat_NV12, eAVEncCommonRateControlMode_CBR,
-    eAVEncH264VProfile_Main,
+    eAVEncH264VProfile_Main, CLSID_MSAACDecMFT, MF_MT_USER_DATA,
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::System::Variant::VARIANT;
@@ -636,6 +636,115 @@ pub fn silencio_aac() -> Option<Vec<u8>> {
         .clone()
 }
 
+/// O caminho de volta do AAC do clipe, para misturar a voz da call com o som da transmissão ao salvar (o decodificador AAC da
+/// Media Foundation)
+pub struct DecodificadorAac {
+    mft: IMFTransform,
+    tamanho_da_saida: u32,
+}
+
+impl DecodificadorAac {
+    pub fn novo() -> Result<DecodificadorAac, String> {
+        // Segurança: chamadas da Media Foundation com os tipos que ela pede
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            MFStartup(MF_VERSION, MFSTARTUP_FULL).map_err(erro)?;
+            let mft: IMFTransform = CoCreateInstance(&CLSID_MSAACDecMFT, None, CLSCTX_INPROC_SERVER).map_err(erro)?;
+            let entrada = tipo_de_som(&MFAudioFormat_AAC).map_err(erro)?;
+            entrada.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0).map_err(erro)?;
+            // O resto do HEAACWAVEINFO (pacote cru, perfil não informado) e o AudioSpecificConfig, como o decodificador pede
+            let mut dados = vec![0u8, 0, 0xFE, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            dados.extend_from_slice(&crate::clipe::CONFIG_DO_SOM);
+            entrada.SetBlob(&MF_MT_USER_DATA, &dados).map_err(erro)?;
+            mft.SetInputType(0, &entrada, 0).map_err(erro)?;
+            let saida = tipo_de_som(&MFAudioFormat_PCM).map_err(erro)?;
+            saida.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4).map_err(erro)?;
+            saida.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, crate::clipe::TAXA_DO_SOM * 4).map_err(erro)?;
+            mft.SetOutputType(0, &saida, 0).map_err(erro)?;
+            mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).map_err(erro)?;
+            mft.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(erro)?;
+            let info = mft.GetOutputStreamInfo(0).map_err(erro)?;
+            Ok(DecodificadorAac { mft, tamanho_da_saida: info.cbSize.max(crate::clipe::AMOSTRAS_POR_QUADRO * 4 * 2) })
+        }
+    }
+
+    /// Um quadro AAC que começa em `ts` (µs): devolve o PCM pronto, estéreo intercalado, e quando cada pedaço começa
+    pub fn decodificar(&mut self, quadro: &[u8], ts: i64) -> Result<Vec<(i64, Vec<i16>)>, String> {
+        // Segurança: o buffer recebe exatamente o quadro, travado; cada amostra de saída é lida antes de soltá-la
+        unsafe {
+            let buffer = MFCreateMemoryBuffer(quadro.len() as u32).map_err(erro)?;
+            let mut ponteiro = std::ptr::null_mut();
+            buffer.Lock(&mut ponteiro, None, None).map_err(erro)?;
+            std::ptr::copy_nonoverlapping(quadro.as_ptr(), ponteiro, quadro.len());
+            buffer.Unlock().map_err(erro)?;
+            buffer.SetCurrentLength(quadro.len() as u32).map_err(erro)?;
+            let amostra = MFCreateSample().map_err(erro)?;
+            amostra.AddBuffer(&buffer).map_err(erro)?;
+            amostra.SetSampleTime(ts * 10).map_err(erro)?;
+            amostra.SetSampleDuration(crate::clipe::QUADRO_DE_SOM_US as i64 * 10).map_err(erro)?;
+            self.mft.ProcessInput(0, &amostra, 0).map_err(erro)?;
+            let mut prontos = Vec::new();
+            loop {
+                let buffer = MFCreateMemoryBuffer(self.tamanho_da_saida).map_err(erro)?;
+                let amostra = MFCreateSample().map_err(erro)?;
+                amostra.AddBuffer(&buffer).map_err(erro)?;
+                let mut saida = [MFT_OUTPUT_DATA_BUFFER { dwStreamID: 0, pSample: ManuallyDrop::new(Some(amostra)), dwStatus: 0, pEvents: ManuallyDrop::new(None) }];
+                let mut estado = 0u32;
+                let resultado = self.mft.ProcessOutput(0, &mut saida, &mut estado);
+                let amostra: Option<IMFSample> = ManuallyDrop::take(&mut saida[0].pSample);
+                drop(ManuallyDrop::take(&mut saida[0].pEvents));
+                match resultado {
+                    Ok(()) => {
+                        let Some(amostra) = amostra else { continue };
+                        let contiguo = amostra.ConvertToContiguousBuffer().map_err(erro)?;
+                        let mut ponteiro = std::ptr::null_mut();
+                        let mut tamanho = 0u32;
+                        contiguo.Lock(&mut ponteiro, None, Some(&mut tamanho)).map_err(erro)?;
+                        let pcm = std::slice::from_raw_parts(ponteiro.cast::<i16>(), tamanho as usize / 2).to_vec();
+                        contiguo.Unlock().map_err(erro)?;
+                        if !pcm.is_empty() {
+                            prontos.push((amostra.GetSampleTime().unwrap_or(ts * 10) / 10, pcm));
+                        }
+                    }
+                    Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(prontos),
+                    Err(e) => return Err(erro(e)),
+                }
+            }
+        }
+    }
+}
+
+/// Junta os sons do clipe (o da transmissão e a voz da call) num só, no trecho de `t0` a `fim` (µs): decodifica cada um, soma as
+/// amostras no tempo de cada pedaço e codifica de novo, como o `mixClipAudio` do app atual
+pub fn misturar_sons(sons: &[&[crate::clipe::QuadroDeSom]], t0: i64, fim: i64) -> Result<Vec<crate::clipe::QuadroDeSom>, String> {
+    let taxa = i64::from(crate::clipe::TAXA_DO_SOM);
+    // Uma folga antes, para o quadro que começa um pouco antes do vídeo
+    let inicio = t0 - 100_000;
+    let total = ((fim + 100_000 - inicio).max(0) * taxa / 1_000_000) as usize;
+    let mut soma = vec![0i32; total * 2];
+    for lista in sons.iter().filter(|l| !l.is_empty()) {
+        let mut decodificador = DecodificadorAac::novo()?;
+        for q in lista.iter().filter(|q| q.ts + 50_000 >= inicio && q.ts <= fim) {
+            for (ts, pcm) in decodificador.decodificar(&q.dados, q.ts)? {
+                let lugar = ((ts - inicio).max(0) * taxa / 1_000_000) as usize * 2;
+                if let Some(resto) = soma.get_mut(lugar..) {
+                    for (s, a) in resto.iter_mut().zip(&pcm) {
+                        *s += i32::from(*a);
+                    }
+                }
+            }
+        }
+    }
+    let pcm: Vec<i16> = soma.into_iter().map(|s| s.clamp(-32768, 32767) as i16).collect();
+    let mut codificador = CodificadorAac::novo()?;
+    let mut saida = Vec::new();
+    // Em pedaços de 100 ms
+    for (i, pedaco) in pcm.chunks((crate::clipe::TAXA_DO_SOM / 10) as usize * 2).enumerate() {
+        saida.extend(codificador.codificar(pedaco, inicio + i as i64 * 100_000)?);
+    }
+    Ok(saida)
+}
+
 /// Um pedaço de som esperando a thread do codificador, e quando chegou
 struct SomCru {
     pcm: Vec<i16>,
@@ -787,6 +896,64 @@ mod testes {
         assert!(quadros.windows(2).all(|w| w[1].ts > w[0].ts), "na ordem, sem quadros B");
         let mp4 = crate::clipe::montar_mp4(&quadros, l, a).unwrap();
         assert!(mp4.segundos > 1.5, "{}", mp4.segundos);
+    }
+
+    /// Um tom de `hz` com amplitude `altura` (0 a 1), estéreo, por `segundos`
+    fn tom(hz: f64, altura: f64, segundos: f64) -> Vec<i16> {
+        let n = (segundos * 48_000.0) as usize;
+        (0..n).flat_map(|i| {
+            let a = ((i as f64 * hz * std::f64::consts::TAU / 48_000.0).sin() * altura * 32767.0) as i16;
+            [a, a]
+        })
+        .collect()
+    }
+
+    fn em_aac(pcm: &[i16], ts: i64) -> Vec<crate::clipe::QuadroDeSom> {
+        let mut c = CodificadorAac::novo().unwrap();
+        let mut saida = Vec::new();
+        for (i, pedaco) in pcm.chunks(960).enumerate() {
+            saida.extend(c.codificar(pedaco, ts + i as i64 * 10_000).unwrap());
+        }
+        saida
+    }
+
+    /// A força (RMS, de 0 a 1) do som decodificado entre `de` e `ate` (µs)
+    fn forca(quadros: &[crate::clipe::QuadroDeSom], de: i64, ate: i64) -> f64 {
+        let mut d = DecodificadorAac::novo().unwrap();
+        let (mut soma, mut n) = (0f64, 0usize);
+        for q in quadros {
+            for (ts, pcm) in d.decodificar(&q.dados, q.ts).unwrap() {
+                if ts >= de && ts < ate {
+                    soma += pcm.iter().map(|a| (f64::from(*a) / 32768.0).powi(2)).sum::<f64>();
+                    n += pcm.len();
+                }
+            }
+        }
+        if n == 0 { 0.0 } else { (soma / n as f64).sqrt() }
+    }
+
+    #[test]
+    fn o_aac_do_clipe_volta_a_ser_som() {
+        let quadros = em_aac(&tom(440.0, 0.5, 2.0), 0);
+        let rms = forca(&quadros, 200_000, 1_800_000);
+        // Um seno de amplitude 0,5 tem RMS de 0,354
+        assert!((rms - 0.354).abs() < 0.05, "o tom voltou com a mesma força: {rms}");
+    }
+
+    #[test]
+    fn a_voz_da_call_entra_no_som_da_transmissao() {
+        // O som da tela em 2 s; a voz começa 1 s depois e vai até o fim
+        let tela = em_aac(&tom(440.0, 0.3, 2.0), 1_000_000);
+        let voz = em_aac(&tom(1000.0, 0.3, 1.0), 2_000_000);
+        let junto = misturar_sons(&[&tela, &voz], 1_000_000, 3_000_000).unwrap();
+        let (so_a_tela, os_dois) = (forca(&junto, 1_200_000, 1_800_000), forca(&junto, 2_200_000, 2_800_000));
+        println!("só a tela {so_a_tela:.3}, as duas {os_dois:.3}");
+        // Dois senos de 0,3 somados: RMS de 0,3 (0,212 cada, em quadratura)
+        assert!((so_a_tela - 0.212).abs() < 0.04, "antes da voz, só a tela: {so_a_tela}");
+        assert!((os_dois - 0.3).abs() < 0.05, "com a voz, as duas juntas: {os_dois}");
+        // Sem a voz, a mistura é o próprio som
+        let so = misturar_sons(&[&tela, &[]], 1_000_000, 3_000_000).unwrap();
+        assert!((forca(&so, 1_200_000, 2_800_000) - 0.212).abs() < 0.04);
     }
 
     #[test]

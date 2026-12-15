@@ -334,6 +334,7 @@ pub enum Mensagem {
     /// "Mostrar na pasta", no aviso do clipe
     MostrarClipe(std::path::PathBuf),
     SegundosDoClipe(u32),
+    AlternarVozNoClipe,
     /// O botão do aviso
     AcaoDoAviso,
     /// Abre ou fecha o chat por cima do jogo (menu Mais)
@@ -1310,6 +1311,7 @@ impl App {
         midia.ajustes_de_voz(prefs.voz.clone());
         midia.lembrar_ruidos(prefs.ruidos.clone());
         midia.segundos_do_clipe(prefs.segundos_do_clipe);
+        midia.voz_no_clipe(prefs.voz_no_clipe);
         midia.avisos().ajustar(nebula_media::avisos::AjustesDeSom { saida: prefs.voz.saida.clone(), ..prefs.sons.clone() });
 
         // Os recebidos ficam até a pessoa salvar. Nos testes, numa pasta só deles
@@ -4380,8 +4382,8 @@ impl App {
                 let pasta = pasta_de_clipes(self.lembrar);
                 return em_thread(
                     move || {
-                        let mp4 = clipe.mp4().map_err(|e| format!("Não deu para montar o clipe: {e}"))?;
-                        nebula_media::clipe::salvar(&pasta, &rotulo, &mp4.bytes).map(|caminho| (caminho, mp4.segundos, !clipe.som.is_empty()))
+                        let (mp4, com_som) = clipe.mp4().map_err(|e| format!("Não deu para montar o clipe: {e}"))?;
+                        nebula_media::clipe::salvar(&pasta, &rotulo, &mp4.bytes).map(|caminho| (caminho, mp4.segundos, com_som))
                     },
                     Mensagem::ClipeSalvo,
                 );
@@ -4411,6 +4413,11 @@ impl App {
                     self.midia.segundos_do_clipe(s);
                     self.salvar_voz();
                 }
+            }
+            Mensagem::AlternarVozNoClipe => {
+                self.prefs.voz_no_clipe = !self.prefs.voz_no_clipe;
+                self.midia.voz_no_clipe(self.prefs.voz_no_clipe);
+                self.salvar_voz();
             }
             Mensagem::AcaoDoAviso => {
                 if let Some((_, m)) = self.acao_do_aviso.take() {

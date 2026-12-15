@@ -1804,6 +1804,12 @@ impl App {
             ]
             .spacing(12)
             .align_y(Alignment::Center),
+            row![
+                column![rotulo("Gravar a voz da call nos clipes", 14.0, TEXTO()), rotulo("O que você ouve na voz e o seu microfone. Avise quem está na call.", 12.0, MUTED())].spacing(2).width(Length::Fill),
+                chave(self.prefs.voz_no_clipe, Mensagem::AlternarVozNoClipe),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
             linha_fina(),
         ]
         .spacing(14);

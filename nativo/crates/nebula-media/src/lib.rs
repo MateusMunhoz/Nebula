@@ -140,17 +140,37 @@ pub(crate) enum Pedido {
     EstadoDaTela { id: String, estado: PeerConnectionState },
     ReligarTela { id: String },
 }
-/// Um clipe tirado do buffer: os quadros (começando num quadro-chave), o tamanho e o som AAC colado neles (vazio: sem som)
+/// Um clipe tirado do buffer: os quadros (começando num quadro-chave), o tamanho, o som da transmissão e, com a opção ligada, a
+/// voz da call, em AAC como foram gravados
 pub struct Clipe {
     pub quadros: Vec<clipe::QuadroDoClipe>,
     pub largura: u32,
     pub altura: u32,
-    pub som: Vec<Vec<u8>>,
+    pub som: Vec<clipe::QuadroDeSom>,
+    pub voz: Vec<clipe::QuadroDeSom>,
 }
 
 impl Clipe {
-    pub fn mp4(&self) -> Result<clipe::Mp4, String> {
-        clipe::montar_mp4_com_som(&self.quadros, self.largura, self.altura, &self.som)
+    /// Monta o MP4 (demora um pouco: rode fora da tela). A voz da call, se houver no trecho, é misturada ao som da transmissão;
+    /// se a mistura falhar, vai só o som da transmissão, como no app atual. Diz também se o clipe saiu com som
+    pub fn mp4(&self) -> Result<(clipe::Mp4, bool), String> {
+        let (t0, fim) = match (self.quadros.first(), self.quadros.last()) {
+            (Some(a), Some(b)) => (a.ts, b.ts + 33_333),
+            _ => (0, 0),
+        };
+        let no_trecho = |sons: &[clipe::QuadroDeSom]| sons.iter().any(|q| q.ts as f64 + clipe::QUADRO_DE_SOM_US > t0 as f64 && q.ts < fim);
+        let misturado = if no_trecho(&self.voz) {
+            codificador::misturar_sons(&[&self.som, &self.voz], t0, fim).map_err(|e| eprintln!("[clipe] voz da call: {e}")).ok()
+        } else {
+            None
+        };
+        let sons = misturado.as_deref().unwrap_or(&self.som);
+        let som = match codificador::silencio_aac() {
+            Some(silencio) if !sons.is_empty() => clipe::alinhar_som(sons, t0, fim, &silencio),
+            _ => Vec::new(),
+        };
+        let mp4 = clipe::montar_mp4_com_som(&self.quadros, self.largura, self.altura, &som)?;
+        Ok((mp4, !som.is_empty()))
     }
 }
 
@@ -396,14 +416,17 @@ impl Midia {
         Some(self.com_som(clipe::MINHA, quadros, largura, altura))
     }
 
-    /// O som que acompanha os quadros, colado neles (vazio: essa tela não tem som guardado)
+    /// O som que acompanha os quadros e a voz da call (vazios: essa tela não tem som guardado, a opção está desligada)
     fn com_som(&self, id: &str, quadros: Vec<clipe::QuadroDoClipe>, largura: u32, altura: u32) -> Clipe {
-        let sons = self.ajustes.clipes_de_som.lock().unwrap().get(id).map(|(_, b)| b.quadros()).unwrap_or_default();
-        let som = match (quadros.first(), quadros.last(), codificador::silencio_aac()) {
-            (Some(a), Some(b), Some(silencio)) if !sons.is_empty() => clipe::alinhar_som(&sons, a.ts, b.ts + 33_333, &silencio),
-            _ => Vec::new(),
-        };
-        Clipe { quadros, largura, altura, som }
+        let sons = self.ajustes.clipes_de_som.lock().unwrap();
+        let de = |chave: &str| sons.get(chave).map(|(_, b)| b.quadros()).unwrap_or_default();
+        Clipe { quadros, largura, altura, som: de(id), voz: de(clipe::VOZ_DA_CALL) }
+    }
+
+    /// Gravar a voz da call para os clipes (o que eu ouço na voz e o meu microfone), como a opção `clipVoice` do app atual. Desligar
+    /// apaga o que estava guardado
+    pub fn voz_no_clipe(&self, ligada: bool) {
+        self.som.gravar_voz(ligada.then(|| codificador::GravadorDeSom::novo(clipe::VOZ_DA_CALL.to_owned(), self.ajustes.clone())));
     }
 
     /// Os últimos `segundos` de quem eu assisto, começando num quadro-chave, e o tamanho. None: ainda não deu um segundo
