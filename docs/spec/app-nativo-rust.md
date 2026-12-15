@@ -300,12 +300,17 @@ Os controles dentro da janela (`camada.rs`), como `buildPip`: o vídeo é uma ja
 cima dele; a camada é outra janela, "dona" pela flutuante (fica sempre acima dela e a segue no `WM_WINDOWPOSCHANGED`), com o fundo
 numa cor-chave transparente, desenhada com GDI. No ajuste: o nome no canto e a barra embaixo (os três tamanhos, com o atual aceso, a
 transparência, que sai abaixo de 260 px, Travar e o X). Travada: uma etiqueta menor com o nome e, por 3 s, "Janela travada: o clique
-vai para o jogo". Nos dois: quem mais está falando (em verde, embaixo) e o balão do volume quando a roda gira. Só os botões pegam o
-mouse (`WM_NCHITTEST`); o resto passa para a flutuante, que continua arrastando. Os botões viram as mesmas mensagens do palco.
-Provado no `assistir_real` com `FLUTUANTE=1`: o X pega o clique e o meio não, a barra aparece escura por cima do vídeo, o balão diz
-"Som da tela de Transmissor: 10%", o botão Grande da própria janela muda o tamanho e a camada acompanha; travada, o aviso aparece.
-Falta: o grupo (mesmo tamanho, fila e canto) dentro da janela (fica no palco), dica ao passar o mouse nos botões e a música do
-YouTube na janela.
+vai para o jogo". Nos dois: quem mais está falando (em verde, embaixo) e o balão do volume quando a roda gira. Com duas ou mais
+janelas, a linha do grupo acima da barra, como o `groupRow`: a caixa "Todas do mesmo tamanho", Coluna ou Linha e os quatro cantos
+(setas desenhadas), quebrando linha na janela pequena; a arrumação parte da janela em que se mexeu (`GrupoDasFlutuantes` leva de
+quem é), e com "mesmo tamanho" todas ficam do tamanho dela. Parado meio segundo num botão, a dica dele em cima, como o `title` do
+app atual (Travar mostra o atalho); some quando o mouse sai (`TrackMouseEvent`). Só os botões pegam o mouse (`WM_NCHITTEST`); o
+resto passa para a flutuante, que continua arrastando. Os botões viram as mesmas mensagens do palco. Provado no `assistir_real` com
+`FLUTUANTE=1`: o X pega o clique e o meio não, a barra aparece escura por cima do vídeo, o balão diz "Som da tela de Transmissor:
+10%", o botão Grande da própria janela muda o tamanho e a camada acompanha; com a segunda janela, a linha do grupo aparece com a
+caixa marcada e os botões Linha e ↖ da própria janela enfileiram as duas em linha a partir de cima à esquerda; travada, o aviso
+aparece. A dica não tem teste automático (precisaria mover o cursor de verdade): o texto tem teste, e o desenho foi conferido numa
+foto. Falta a música do YouTube na janela.
 
 **Chat por cima do jogo** (fase G): pelo menu Mais, ou Ctrl+Enter de dentro do jogo. O iced desenha numa janela só, então
 esta é uma janela do Windows desenhada com GDI (`chat_jogo.rs`): o fundo é uma cor-chave que o Windows deixa transparente

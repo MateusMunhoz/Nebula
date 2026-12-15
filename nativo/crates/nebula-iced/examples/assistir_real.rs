@@ -81,9 +81,9 @@ fn janela_no_ponto(x: i32, y: i32) -> u64 {
 }
 
 /// O meio de um alvo da camada, em pontos da tela
-fn meio_do_alvo(lugar: (i32, i32, i32, i32), alvo: nebula_iced::camada::Alvo) -> (i32, i32) {
+fn meio_do_alvo(lugar: (i32, i32, i32, i32), alvo: nebula_iced::camada::Alvo, grupo: bool) -> (i32, i32) {
     let (x, y, l, h) = lugar;
-    let (_, r) = nebula_iced::camada::alvos(l, h, true).into_iter().find(|(a, _)| *a == alvo).expect("o alvo existe");
+    let (_, r) = nebula_iced::camada::alvos(l, h, true, grupo).into_iter().find(|(a, _)| *a == alvo).expect("o alvo existe");
     (x + (r.left + r.right) / 2, y + (r.top + r.bottom) / 2)
 }
 
@@ -277,7 +277,7 @@ fn main() {
                 assert!(c.balao.as_deref().is_some_and(|b| b.contains(&nome) && b.ends_with("10%")), "o balão do volume: {:?}", c.balao);
                 let lugar = j.lugar();
                 let camada = j.camada_hwnd().expect("a camada existe");
-                let fechar = meio_do_alvo(lugar, nebula_iced::camada::Alvo::Fechar);
+                let fechar = meio_do_alvo(lugar, nebula_iced::camada::Alvo::Fechar, false);
                 assert_eq!(janela_no_ponto(fechar.0, fechar.1), camada, "o X pega o clique");
                 let meio = (lugar.0 + lugar.2 / 2, lugar.1 + lugar.3 / 3);
                 assert_eq!(janela_no_ponto(meio.0, meio.1), j.hwnd(), "o meio fica com a janela (arrastar)");
@@ -286,7 +286,7 @@ fn main() {
                 assert!(barra.0 < 50 && barra.1 < 50 && barra.2 < 60 && !vermelho(Some(barra)), "a barra escura por cima do vídeo: {barra:?}");
                 foto_da_tela(lugar, &Path::new(&fotos_da_camada).join("flutuante-camada.png"));
                 // O botão Grande da própria janela
-                let grande = meio_do_alvo(lugar, nebula_iced::camada::Alvo::Tamanho(2));
+                let grande = meio_do_alvo(lugar, nebula_iced::camada::Alvo::Tamanho(2), false);
                 clicar_em(camada, grande.0 - lugar.0, grande.1 - lugar.1);
                 avancar(10, vec![foto("flutuante")])
             }
@@ -299,13 +299,25 @@ fn main() {
                 assert_eq!(janela_no_ponto(cx + cl - 20, cy + ch - 20), camada, "a camada acompanhou o tamanho");
                 let _ = (cx, cy);
                 assert!(vermelho(a.cor_do_video(&vermelha)), "o vídeo acompanha o tamanho");
-                // A segunda janela, e o grupo: todas do mesmo tamanho, em linha, a partir de cima à esquerda
-                avancar(20, vec![
-                    Mensagem::AbrirFlutuante(verdinha.clone()),
-                    Mensagem::GrupoDasFlutuantes(MudancaDoGrupo::MesmoTamanho(true)),
-                    Mensagem::GrupoDasFlutuantes(MudancaDoGrupo::Fila(Fila::Linha)),
-                    Mensagem::GrupoDasFlutuantes(MudancaDoGrupo::Canto(Canto::CimaEsq)),
-                ])
+                // A segunda janela, e o grupo: todas do mesmo tamanho (pela mensagem do palco); em linha e a partir de cima à
+                // esquerda, pelos botões da própria janela
+                avancar(19, vec![Mensagem::AbrirFlutuante(verdinha.clone()), Mensagem::GrupoDasFlutuantes(vermelha.clone(), MudancaDoGrupo::MesmoTamanho(true))])
+            }
+            19 if passou > Duration::from_secs(1) && a.flutuantes.len() == 2 => {
+                let j = &a.flutuantes[0].1;
+                let c = j.conteudo();
+                println!("grupo na camada: {:?}", c.grupo);
+                assert!(c.grupo.is_some_and(|g| g.mesmo_tamanho), "com duas janelas, a linha do grupo aparece, com a caixa marcada: {:?}", c.grupo);
+                let lugar = j.lugar();
+                let camada = j.camada_hwnd().unwrap();
+                let linha = meio_do_alvo(lugar, nebula_iced::camada::Alvo::Fila(Fila::Linha), true);
+                assert_eq!(janela_no_ponto(linha.0, linha.1), camada, "o botão Linha pega o clique");
+                foto_da_tela(lugar, &Path::new(&fotos_da_camada).join("flutuante-grupo.png"));
+                let canto = meio_do_alvo(lugar, nebula_iced::camada::Alvo::Canto(Canto::CimaEsq), true);
+                // Os pontos são da janela: ela muda de lugar ao arrumar, o tamanho não (é a âncora)
+                clicar_em(camada, linha.0 - lugar.0, linha.1 - lugar.1);
+                clicar_em(camada, canto.0 - lugar.0, canto.1 - lugar.1);
+                avancar(20, vec![])
             }
             20 if passou > Duration::from_secs(2) && (firme || (cores_ok("verde") && cores_ok("vermelho"))) => {
                 let (v, g) = (a.flutuantes[0].1.lugar(), a.flutuantes[1].1.lugar());
@@ -322,7 +334,9 @@ fn main() {
                 let (v, g) = (a.flutuantes[0].1.lugar(), a.flutuantes[1].1.lugar());
                 assert_eq!((v.2, v.3, g.2, g.3), (480, 270, 480, 270), "a outra acompanhou o tamanho: {v:?} {g:?}");
                 assert_eq!(g.0, v.0 + 480 + 12, "e a fila se arrumou");
-                avancar(11, vec![Mensagem::GrupoDasFlutuantes(MudancaDoGrupo::MesmoTamanho(false)), Mensagem::FecharFlutuante(verdinha.clone()), Mensagem::AlternarTrava])
+                let g = a.memoria_do_grupo();
+                assert!(g.fila == Fila::Linha && g.canto == Canto::CimaEsq, "os botões da janela mudaram o grupo: {g:?}");
+                avancar(11, vec![Mensagem::GrupoDasFlutuantes(vermelha.clone(), MudancaDoGrupo::MesmoTamanho(false)), Mensagem::FecharFlutuante(verdinha.clone()), Mensagem::AlternarTrava])
             }
             // Travada, o mouse passa direto: o Windows nem acha a janela no ponto (o clique iria para o que está atrás)
             11 if passou > Duration::from_secs(2) => {

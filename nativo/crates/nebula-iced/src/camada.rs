@@ -1,6 +1,7 @@
 //! A camada da janela flutuante, como o que `renderer/pip.js` desenha por cima do vídeo: no ajuste, o nome num canto e a barra
-//! embaixo (tamanhos, transparência, Travar e fechar); travada, só uma etiqueta com o nome e, por 3 s, o aviso de que o clique vai
-//! para o jogo. Nos dois, quem mais está falando e o balão do volume quando a roda gira.
+//! embaixo (tamanhos, transparência, Travar e fechar) e, com duas ou mais janelas, a linha do grupo acima dela (todas do mesmo
+//! tamanho, coluna ou linha, o canto); parado num botão, a dica dele. Travada, só uma etiqueta com o nome e, por 3 s, o aviso de que
+//! o clique vai para o jogo. Nos dois, quem mais está falando e o balão do volume quando a roda gira.
 //!
 //! O vídeo é uma janela filha, e nada desenhado na janela de baixo aparece por cima dele. Por isso a camada é outra janela, "dona"
 //! pela flutuante (fica sempre acima dela e a acompanha), com o fundo numa cor-chave que o Windows deixa transparente, desenhada
@@ -21,15 +22,21 @@ use windows_sys::Win32::Graphics::Gdi::{
     PAINTSTRUCT, PS_SOLID, Rectangle, RoundRect, SRCCOPY, ScreenToClient, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect, HTCLIENT, HTTRANSPARENT, IsWindow, LWA_ALPHA, LWA_COLORKEY,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, KillTimer, SetTimer, WM_TIMER, GetClientRect, GetWindowLongPtrW, GetWindowRect, HTCLIENT, HTTRANSPARENT, IsWindow, LWA_ALPHA, LWA_COLORKEY,
     MA_NOACTIVATE, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_ERASEBKGND,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCHITTEST, WM_PAINT, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 
-use crate::flutuante::Rgb;
+use crate::flutuante::{Canto, Fila, Grupo, Rgb, TAMANHOS};
+
+/// `WM_MOUSELEAVE` (fica nos controles comuns do windows-sys)
+const WM_MOUSELEAVE: u32 = 0x02A3;
+/// Quanto o mouse fica parado num botão até a dica aparecer, como o `title` do navegador
+const ESPERA_DA_DICA_MS: u32 = 500;
+const TIMER_DA_DICA: usize = 1;
 
 const CLASSE: &[u16] = &[78, 101, 98, 117, 108, 97, 67, 97, 109, 97, 100, 97, 0]; // "NebulaCamada"
 /// O que fica transparente: um magenta que nada desenhado usa
@@ -69,6 +76,10 @@ pub struct Conteudo {
     pub balao: Option<String>,
     /// O aviso embaixo (ao travar)
     pub aviso: Option<String>,
+    /// Com duas ou mais janelas, a linha do grupo acima da barra
+    pub grupo: Option<Grupo>,
+    /// O atalho de Travar, para a dica (vazio sem atalho)
+    pub atalho_travar: String,
     pub destaque: Rgb,
     pub verde: Rgb,
 }
@@ -80,6 +91,9 @@ pub enum EventoDaCamada {
     Opacidade(u8),
     Travar,
     Fechar,
+    MesmoTamanho(bool),
+    Fila(Fila),
+    Canto(Canto),
 }
 
 /// Onde cada coisa clicável fica
@@ -89,14 +103,91 @@ pub enum Alvo {
     Opacidade,
     Travar,
     Fechar,
+    MesmoTamanho,
+    Fila(Fila),
+    Canto(Canto),
+}
+
+impl Alvo {
+    /// A dica de cada botão, como o `title` do app atual (a caixa "Todas do mesmo tamanho" já tem o texto ao lado)
+    pub fn dica(self, atalho_travar: &str) -> Option<String> {
+        Some(match self {
+            Alvo::Tamanho(i) => TAMANHOS.get(i)?.0.to_owned(),
+            Alvo::Opacidade => "Transparência".to_owned(),
+            Alvo::Travar if atalho_travar.is_empty() => "Travar todas".to_owned(),
+            Alvo::Travar => format!("Travar todas ({atalho_travar})"),
+            Alvo::Fechar => "Fechar a janela flutuante".to_owned(),
+            Alvo::MesmoTamanho => return None,
+            Alvo::Fila(Fila::Coluna) => "Enfileirar em coluna".to_owned(),
+            Alvo::Fila(Fila::Linha) => "Enfileirar em linha".to_owned(),
+            Alvo::Canto(c) => format!(
+                "Começar no canto {}",
+                match c {
+                    Canto::CimaEsq => "de cima à esquerda",
+                    Canto::CimaDir => "de cima à direita",
+                    Canto::BaixoEsq => "de baixo à esquerda",
+                    Canto::BaixoDir => "de baixo à direita",
+                }
+            ),
+        })
+    }
+}
+
+/// A altura de cada linha do grupo e o espaço entre elas
+const LINHA_DO_GRUPO: i32 = 24;
+const ENTRE_LINHAS: i32 = 6;
+
+/// Os blocos da linha do grupo, como o `groupRow` (que quebra linha quando não cabe): a caixa com o texto, Coluna e Linha, os
+/// quatro cantos. Cada bloco vai inteiro para a linha de baixo se não couber
+fn blocos_do_grupo() -> [Vec<(Alvo, i32)>; 3] {
+    [
+        vec![(Alvo::MesmoTamanho, 186)],
+        vec![(Alvo::Fila(Fila::Coluna), 54), (Alvo::Fila(Fila::Linha), 48)],
+        Canto::TODOS.map(|c| (Alvo::Canto(c), 26)).to_vec(),
+    ]
+}
+
+/// Os botões do grupo numa camada de largura `l`, com o topo do painel em 0, e a altura do painel (até a barra)
+fn grupo_em(l: i32) -> (Vec<(Alvo, RECT)>, i32) {
+    let (mut x, mut linha) = (10, 0);
+    let mut lista = Vec::new();
+    for bloco in blocos_do_grupo() {
+        let largura: i32 = bloco.iter().map(|(_, w)| w).sum::<i32>() + 2 * (bloco.len() as i32 - 1);
+        if x > 10 && x + largura > l - 10 {
+            linha += 1;
+            x = 10;
+        }
+        let cima = 8 + linha * (LINHA_DO_GRUPO + ENTRE_LINHAS);
+        for (alvo, w) in bloco {
+            lista.push((alvo, RECT { left: x, top: cima, right: x + w, bottom: cima + LINHA_DO_GRUPO }));
+            x += w + 2;
+        }
+        x += 10;
+    }
+    (lista, 8 + (linha + 1) * (LINHA_DO_GRUPO + ENTRE_LINHAS) - ENTRE_LINHAS + 2)
 }
 
 /// Os retângulos clicáveis numa camada de `l` x `a` (vazio travada): os três tamanhos à esquerda, Fechar e Travar à direita e, se
-/// couber, a transparência no meio
-pub fn alvos(l: i32, a: i32, ajuste: bool) -> Vec<(Alvo, RECT)> {
+/// couber, a transparência no meio; com `grupo`, a linha do grupo acima da barra
+pub fn alvos(l: i32, a: i32, ajuste: bool, grupo: bool) -> Vec<(Alvo, RECT)> {
     if !ajuste {
         return Vec::new();
     }
+    let mut lista = barra_em(l, a);
+    if grupo {
+        let (botoes, altura) = grupo_em(l);
+        let topo = a - BARRA - altura;
+        lista.extend(botoes.into_iter().map(|(alvo, r)| (alvo, RECT { left: r.left, top: r.top + topo, right: r.right, bottom: r.bottom + topo })));
+    }
+    lista
+}
+
+/// A altura do painel embaixo: a barra e, com o grupo, a linha dele
+pub fn altura_do_painel(l: i32, grupo: bool) -> i32 {
+    BARRA + if grupo { grupo_em(l).1 } else { 0 }
+}
+
+fn barra_em(l: i32, a: i32) -> Vec<(Alvo, RECT)> {
     let (cima, baixo) = (a - BARRA + 8, a - 8);
     let mut lista: Vec<(Alvo, RECT)> = (0..3).map(|i| (Alvo::Tamanho(i), RECT { left: 10 + i as i32 * 30, top: cima, right: 38 + i as i32 * 30, bottom: baixo })).collect();
     let fechar = RECT { left: l - 8 - 24, top: cima, right: l - 8, bottom: baixo };
@@ -124,6 +215,9 @@ struct Estado {
     conteudo: Conteudo,
     ao_evento: Rc<dyn Fn(EventoDaCamada)>,
     arrastando: bool,
+    /// O botão debaixo do mouse, e se a dica dele já está à vista
+    sobre: Option<Alvo>,
+    dica: bool,
 }
 
 thread_local! {
@@ -151,6 +245,34 @@ fn area(janela: HWND) -> (i32, i32) {
     (r.right, r.bottom)
 }
 
+/// O mouse parou em outro botão (ou saiu): a dica some e volta a esperar
+fn mudar_sobre(janela: HWND, sobre: Option<Alvo>) {
+    let mudou = ESTADOS.with_borrow_mut(|e| {
+        let Some(e) = e.get_mut(&(janela as usize)) else { return false };
+        if e.sobre == sobre {
+            return false;
+        }
+        let tinha_dica = e.dica;
+        e.sobre = sobre;
+        e.dica = false;
+        tinha_dica
+    });
+    // Segurança: o temporizador e a pintura são desta janela
+    unsafe {
+        KillTimer(janela, TIMER_DA_DICA);
+        if sobre.is_some() {
+            SetTimer(janela, TIMER_DA_DICA, ESPERA_DA_DICA_MS, None);
+        }
+        if mudou {
+            InvalidateRect(janela, null(), 0);
+        }
+    }
+}
+
+fn tem_grupo(janela: HWND) -> bool {
+    ESTADOS.with_borrow(|e| e.get(&(janela as usize)).is_some_and(|e| e.conteudo.grupo.is_some()))
+}
+
 fn avisar(janela: HWND, evento: EventoDaCamada) {
     // Copia a função e solta o estado antes de chamar
     let f = ESTADOS.with_borrow(|e| e.get(&(janela as usize)).map(|e| e.ao_evento.clone()));
@@ -169,16 +291,21 @@ unsafe extern "system" fn ao_receber(janela: HWND, mensagem: u32, w: WPARAM, l: 
             // Segurança: a janela é esta
             unsafe { ScreenToClient(janela, &mut p) };
             let (largura, altura) = area(janela);
-            let em_alvo = alvos(largura, altura, ajuste()).iter().any(|(_, r)| dentro(r, p.x, p.y));
+            let em_alvo = alvos(largura, altura, ajuste(), tem_grupo(janela)).iter().any(|(_, r)| dentro(r, p.x, p.y));
             if em_alvo { HTCLIENT as LRESULT } else { HTTRANSPARENT as LRESULT }
         }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         WM_LBUTTONDOWN => {
             let (x, y) = ponto(l);
             let (largura, altura) = area(janela);
-            let alvo = alvos(largura, altura, ajuste()).into_iter().find(|(_, r)| dentro(r, x, y));
+            let alvo = alvos(largura, altura, ajuste(), tem_grupo(janela)).into_iter().find(|(_, r)| dentro(r, x, y));
+            mudar_sobre(janela, None);
+            let grupo = ESTADOS.with_borrow(|e| e.get(&(janela as usize)).and_then(|e| e.conteudo.grupo));
             match alvo {
                 Some((Alvo::Tamanho(i), _)) => avisar(janela, EventoDaCamada::Tamanho(i)),
+                Some((Alvo::MesmoTamanho, _)) => avisar(janela, EventoDaCamada::MesmoTamanho(!grupo.is_some_and(|g| g.mesmo_tamanho))),
+                Some((Alvo::Fila(f), _)) => avisar(janela, EventoDaCamada::Fila(f)),
+                Some((Alvo::Canto(c), _)) => avisar(janela, EventoDaCamada::Canto(c)),
                 Some((Alvo::Travar, _)) => avisar(janela, EventoDaCamada::Travar),
                 Some((Alvo::Fechar, _)) => avisar(janela, EventoDaCamada::Fechar),
                 Some((Alvo::Opacidade, trilho)) => {
@@ -192,12 +319,33 @@ unsafe extern "system" fn ao_receber(janela: HWND, mensagem: u32, w: WPARAM, l: 
             0
         }
         WM_MOUSEMOVE => {
+            let (x, y) = ponto(l);
+            let (largura, altura) = area(janela);
             if ESTADOS.with_borrow(|e| e.get(&(janela as usize)).is_some_and(|e| e.arrastando)) {
-                let (x, _) = ponto(l);
-                let (largura, altura) = area(janela);
-                if let Some((_, trilho)) = alvos(largura, altura, true).into_iter().find(|(a, _)| *a == Alvo::Opacidade) {
+                if let Some((_, trilho)) = alvos(largura, altura, true, tem_grupo(janela)).into_iter().find(|(a, _)| *a == Alvo::Opacidade) {
                     avisar(janela, EventoDaCamada::Opacidade(opacidade_em(&trilho, x)));
                 }
+                return 0;
+            }
+            // Parado num botão: a dica dele, depois de meio segundo; e o aviso quando o mouse sair da camada
+            let sobre = alvos(largura, altura, ajuste(), tem_grupo(janela)).into_iter().find(|(_, r)| dentro(r, x, y)).map(|(a, _)| a);
+            let mut saida = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: janela, dwHoverTime: 0 };
+            // Segurança: a estrutura vale durante a chamada
+            unsafe { TrackMouseEvent(&mut saida) };
+            mudar_sobre(janela, sobre);
+            0
+        }
+        WM_MOUSELEAVE => {
+            mudar_sobre(janela, None);
+            0
+        }
+        WM_TIMER if w == TIMER_DA_DICA => {
+            // Segurança: o temporizador é desta janela
+            unsafe { KillTimer(janela, TIMER_DA_DICA) };
+            let mostrar = ESTADOS.with_borrow_mut(|e| e.get_mut(&(janela as usize)).filter(|e| e.sobre.is_some()).map(|e| e.dica = true).is_some());
+            if mostrar {
+                // Segurança: só pede para pintar de novo
+                unsafe { InvalidateRect(janela, null(), 0) };
             }
             0
         }
@@ -268,7 +416,7 @@ fn etiqueta(dc: HDC, texto: &str, x: i32, y: i32, centrada: bool, limite: i32, c
 }
 
 fn pintar(janela: HWND) {
-    let Some(c) = ESTADOS.with_borrow(|e| e.get(&(janela as usize)).map(|e| e.conteudo.clone())) else { return };
+    let Some((c, dica)) = ESTADOS.with_borrow(|e| e.get(&(janela as usize)).map(|e| (e.conteudo.clone(), e.sobre.filter(|_| e.dica)))) else { return };
     // Segurança: pintura com um bitmap fora da tela; tudo que é criado é apagado no fim
     unsafe {
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
@@ -301,12 +449,17 @@ fn pintar(janela: HWND) {
         // A barra do ajuste
         let mut pe = a - 8;
         if c.ajuste {
-            let barra = RECT { left: 0, top: a - BARRA, right: l, bottom: a };
+            let painel = altura_do_painel(l, c.grupo.is_some());
+            let barra = RECT { left: 0, top: a - painel, right: l, bottom: a };
             let pincel = CreateSolidBrush(VIDRO);
             FillRect(dc, &barra, pincel);
             DeleteObject(pincel as HGDIOBJ);
-            pe = a - BARRA - 6;
-            let lista = alvos(l, a, true);
+            pe = a - painel - 6;
+            let lista = alvos(l, a, true, c.grupo.is_some());
+            // Os blocos do grupo (Coluna e Linha; os cantos) sobre o mesmo fundo afundado dos tamanhos
+            if let Some(g) = c.grupo {
+                pintar_grupo(dc, &lista, g, &c);
+            }
             // Os três tamanhos: retângulos do menor para o maior, sobre um fundo afundado; aceso, na cor de destaque
             if let (Some((_, primeiro)), Some((_, ultimo))) = (lista.first(), lista.get(2)) {
                 caixa(dc, &RECT { left: primeiro.left - 2, top: primeiro.top - 2, right: ultimo.right + 2, bottom: ultimo.bottom + 2 }, FUNDO_DOS_TAMANHOS, None, 6);
@@ -358,6 +511,17 @@ fn pintar(janela: HWND) {
                         SelectObject(dc, antes);
                         DeleteObject(caneta as HGDIOBJ);
                     }
+                    // Já desenhados com o grupo
+                    Alvo::MesmoTamanho | Alvo::Fila(_) | Alvo::Canto(_) => {}
+                }
+            }
+            // A dica do botão debaixo do mouse, em cima dele
+            if let Some((alvo, r)) = dica.and_then(|d| lista.iter().find(|(a, _)| *a == d)) {
+                if let Some(texto) = alvo.dica(&c.atalho_travar) {
+                    let largura = (largura_do_texto(dc, &texto) + 18).min(l - 8);
+                    let meio = ((r.left + r.right) / 2).clamp(4 + largura / 2, (l - 4 - largura / 2).max(4 + largura / 2));
+                    let cima = if r.top - 30 >= 4 { r.top - 30 } else { r.bottom + 6 };
+                    etiqueta(dc, &texto, meio, cima, true, l - 8, TEXTO, Some(LINHA));
                 }
             }
         }
@@ -394,6 +558,78 @@ fn pintar(janela: HWND) {
         }
         DeleteDC(dc);
         EndPaint(janela, &ps);
+    }
+}
+
+/// A linha do grupo: a caixa "Todas do mesmo tamanho", Coluna e Linha, e os cantos com uma seta para cada um
+fn pintar_grupo(dc: HDC, lista: &[(Alvo, RECT)], g: Grupo, c: &Conteudo) {
+    let destaque = de_rgb(c.destaque);
+    let aceso = mistura(c.destaque, (20, 20, 26), 0.28);
+    let junto = |de: fn(&Alvo) -> bool| {
+        let rs: Vec<&RECT> = lista.iter().filter(|(a, _)| de(a)).map(|(_, r)| r).collect();
+        let (primeiro, ultimo) = (rs.first()?, rs.last()?);
+        Some(RECT { left: primeiro.left - 2, top: primeiro.top - 2, right: ultimo.right + 2, bottom: ultimo.bottom + 2 })
+    };
+    for fundo in [junto(|a| matches!(a, Alvo::Fila(_))), junto(|a| matches!(a, Alvo::Canto(_)))].into_iter().flatten() {
+        caixa(dc, &fundo, FUNDO_DOS_TAMANHOS, None, 6);
+    }
+    for (alvo, r) in lista {
+        // Segurança: o DC é o da pintura; a caneta é criada e apagada aqui
+        unsafe {
+            match *alvo {
+                Alvo::MesmoTamanho => {
+                    let meio = (r.top + r.bottom) / 2;
+                    let quadrado = RECT { left: r.left, top: meio - 7, right: r.left + 14, bottom: meio + 7 };
+                    if g.mesmo_tamanho {
+                        caixa(dc, &quadrado, destaque, None, 4);
+                        let caneta = CreatePen(PS_SOLID, 2, TINTA);
+                        let antes = SelectObject(dc, caneta as HGDIOBJ);
+                        MoveToEx(dc, quadrado.left + 3, meio, null_mut());
+                        LineTo(dc, quadrado.left + 6, meio + 3);
+                        LineTo(dc, quadrado.left + 11, meio - 3);
+                        SelectObject(dc, antes);
+                        DeleteObject(caneta as HGDIOBJ);
+                    } else {
+                        caixa(dc, &quadrado, FUNDO_DOS_TAMANHOS, Some(APAGADO), 4);
+                    }
+                    let mut t = RECT { left: r.left + 20, top: r.top, right: r.right, bottom: r.bottom };
+                    escrever(dc, "Todas do mesmo tamanho", &mut t, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS, TEXTO);
+                }
+                Alvo::Fila(f) => {
+                    let ligado = g.fila == f;
+                    if ligado {
+                        caixa(dc, r, aceso, None, 4);
+                    }
+                    let mut t = *r;
+                    escrever(dc, if f == Fila::Coluna { "Coluna" } else { "Linha" }, &mut t, DT_SINGLELINE | DT_VCENTER | DT_CENTER, if ligado { destaque } else { APAGADO });
+                }
+                Alvo::Canto(canto) => {
+                    let ligado = g.canto == canto;
+                    if ligado {
+                        caixa(dc, r, aceso, None, 4);
+                    }
+                    // A seta aponta para o canto: o traço na diagonal e a ponta em L
+                    let (sx, sy) = match canto {
+                        Canto::CimaEsq => (-1, -1),
+                        Canto::CimaDir => (1, -1),
+                        Canto::BaixoEsq => (-1, 1),
+                        Canto::BaixoDir => (1, 1),
+                    };
+                    let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+                    let ponta = (cx + sx * 4, cy + sy * 4);
+                    let caneta = CreatePen(PS_SOLID, 2, if ligado { destaque } else { APAGADO });
+                    let antes = SelectObject(dc, caneta as HGDIOBJ);
+                    MoveToEx(dc, cx - sx * 4, cy - sy * 4, null_mut());
+                    LineTo(dc, ponta.0, ponta.1);
+                    MoveToEx(dc, ponta.0 - sx * 5, ponta.1, null_mut());
+                    LineTo(dc, ponta.0, ponta.1);
+                    LineTo(dc, ponta.0, ponta.1 - sy * 5);
+                    SelectObject(dc, antes);
+                    DeleteObject(caneta as HGDIOBJ);
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -438,7 +674,7 @@ impl Camada {
                 return None;
             }
             SetLayeredWindowAttributes(janela, CHAVE, opacidade, LWA_COLORKEY | LWA_ALPHA);
-            ESTADOS.with_borrow_mut(|e| e.insert(janela as usize, Estado { conteudo: Conteudo::default(), ao_evento: Rc::new(ao_evento), arrastando: false }));
+            ESTADOS.with_borrow_mut(|e| e.insert(janela as usize, Estado { conteudo: Conteudo::default(), ao_evento: Rc::new(ao_evento), arrastando: false, sobre: None, dica: false }));
             DE_QUEM.with_borrow_mut(|d| d.insert(dona as usize, janela as usize));
             ShowWindow(janela, SW_SHOWNOACTIVATE);
             Some(Camada { janela: janela as usize })
@@ -507,15 +743,51 @@ mod testes {
 
     #[test]
     fn os_botoes_ficam_na_barra_e_a_transparencia_sai_na_janela_estreita() {
-        assert!(alvos(480, 270, false).is_empty(), "travada, nada pega o mouse");
-        let larga = alvos(480, 270, true);
+        assert!(alvos(480, 270, false, true).is_empty(), "travada, nada pega o mouse");
+        let larga = alvos(480, 270, true, false);
         let nomes: Vec<Alvo> = larga.iter().map(|(a, _)| *a).collect();
         assert_eq!(nomes, [Alvo::Tamanho(0), Alvo::Tamanho(1), Alvo::Tamanho(2), Alvo::Opacidade, Alvo::Travar, Alvo::Fechar]);
         assert!(larga.iter().all(|(_, r)| r.top >= 270 - BARRA && r.bottom <= 270), "tudo na barra de baixo");
         let (_, fechar) = larga.last().unwrap();
         assert_eq!(fechar.right, 480 - 8, "o X no canto");
-        let estreita: Vec<Alvo> = alvos(240, 135, true).iter().map(|(a, _)| *a).collect();
+        let estreita: Vec<Alvo> = alvos(240, 135, true, false).iter().map(|(a, _)| *a).collect();
         assert!(!estreita.contains(&Alvo::Opacidade), "estreita, sem a transparência: {estreita:?}");
+    }
+
+    #[test]
+    fn a_linha_do_grupo_fica_acima_da_barra_e_quebra_na_janela_pequena() {
+        let alto = |lista: &[(Alvo, RECT)]| lista.iter().filter(|(a, _)| matches!(a, Alvo::MesmoTamanho | Alvo::Fila(_) | Alvo::Canto(_))).map(|(_, r)| r.top).collect::<Vec<_>>();
+        // Média (480): tudo numa linha, logo acima da barra, sem encostar nela
+        let media = alvos(480, 270, true, true);
+        let topos = alto(&media);
+        assert_eq!(topos.len(), 7, "a caixa, Coluna, Linha e os quatro cantos");
+        assert!(topos.iter().all(|t| *t == topos[0]), "uma linha só: {topos:?}");
+        let fundo_do_grupo = media.iter().filter(|(a, _)| matches!(a, Alvo::Canto(_))).map(|(_, r)| r.bottom).max().unwrap();
+        assert!(fundo_do_grupo <= 270 - BARRA, "acima da barra");
+        assert!(media.iter().all(|(_, r)| r.right <= 480 - 8), "tudo dentro da janela");
+        // Pequena (320): os cantos descem para outra linha
+        let pequena = alvos(320, 180, true, true);
+        let canto = pequena.iter().find(|(a, _)| *a == Alvo::Canto(Canto::CimaEsq)).unwrap().1;
+        let caixa = pequena.iter().find(|(a, _)| *a == Alvo::MesmoTamanho).unwrap().1;
+        assert!(canto.top > caixa.top, "quebrou a linha");
+        assert!(pequena.iter().all(|(_, r)| r.right <= 320 - 8 && r.top >= 0), "tudo dentro");
+        assert_eq!(altura_do_painel(320, true) - BARRA, 2 * (LINHA_DO_GRUPO + ENTRE_LINHAS) + 4);
+        // Nenhum botão em cima do outro
+        for (i, (_, a)) in pequena.iter().enumerate() {
+            for (_, b) in &pequena[i + 1..] {
+                assert!(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top, "{:?} e {:?}", (a.left, a.top, a.right, a.bottom), (b.left, b.top, b.right, b.bottom));
+            }
+        }
+    }
+
+    #[test]
+    fn cada_botao_tem_a_dica_do_app_atual() {
+        assert_eq!(Alvo::Tamanho(1).dica("").as_deref(), Some("Média"));
+        assert_eq!(Alvo::Travar.dica("Ctrl+Shift+E").as_deref(), Some("Travar todas (Ctrl+Shift+E)"));
+        assert_eq!(Alvo::Travar.dica("").as_deref(), Some("Travar todas"));
+        assert_eq!(Alvo::Canto(Canto::BaixoDir).dica("").as_deref(), Some("Começar no canto de baixo à direita"));
+        assert_eq!(Alvo::Fila(Fila::Linha).dica("").as_deref(), Some("Enfileirar em linha"));
+        assert_eq!(Alvo::MesmoTamanho.dica(""), None, "a caixa já tem o texto");
     }
 
     #[test]

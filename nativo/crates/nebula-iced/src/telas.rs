@@ -929,14 +929,14 @@ impl App {
                 use crate::flutuante::{Canto, Fila};
                 let g = self.memoria_do_grupo();
                 coluna = coluna.push(
-                    row![chave(g.mesmo_tamanho, Mensagem::GrupoDasFlutuantes(M::MesmoTamanho(!g.mesmo_tamanho))), rotulo("Todas do mesmo tamanho", 12.5, TEXTO())]
+                    row![chave(g.mesmo_tamanho, Mensagem::GrupoDasFlutuantes(v.id.clone(), M::MesmoTamanho(!g.mesmo_tamanho))), rotulo("Todas do mesmo tamanho", 12.5, TEXTO())]
                         .spacing(8)
                         .align_y(Alignment::Center),
                 );
-                let cantos = Canto::TODOS.into_iter().map(|c| (c.seta(), g.canto == c, Mensagem::GrupoDasFlutuantes(M::Canto(c)))).collect();
+                let cantos = Canto::TODOS.into_iter().map(|c| (c.seta(), g.canto == c, Mensagem::GrupoDasFlutuantes(v.id.clone(), M::Canto(c)))).collect();
                 coluna = coluna.push(
                     row![
-                        segmentos(vec![("Coluna", g.fila == Fila::Coluna, Mensagem::GrupoDasFlutuantes(M::Fila(Fila::Coluna))), ("Linha", g.fila == Fila::Linha, Mensagem::GrupoDasFlutuantes(M::Fila(Fila::Linha)))]),
+                        segmentos(vec![("Coluna", g.fila == Fila::Coluna, Mensagem::GrupoDasFlutuantes(v.id.clone(), M::Fila(Fila::Coluna))), ("Linha", g.fila == Fila::Linha, Mensagem::GrupoDasFlutuantes(v.id.clone(), M::Fila(Fila::Linha)))]),
                         segmentos(cantos),
                     ]
                     .spacing(8),

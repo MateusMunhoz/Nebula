@@ -341,8 +341,9 @@ pub enum Mensagem {
     EscreverNoJogo,
     /// Enter ou Esc no campo do chat por cima do jogo
     DoChatJogo(crate::chat_jogo::EventoChatJogo),
-    /// Os controles de grupo (com duas ou mais janelas): mesmo tamanho, coluna ou linha, e o canto
-    GrupoDasFlutuantes(MudancaDoGrupo),
+    /// Os controles de grupo (com duas ou mais janelas), mexidos a partir da janela de quem: mesmo tamanho (do tamanho dela),
+    /// coluna ou linha, e o canto
+    GrupoDasFlutuantes(String, MudancaDoGrupo),
     /// Trava ou destrava todas (o botão ou Ctrl+Shift+E)
     AlternarTrava,
     /// De tempo em tempo, com janelas flutuantes: acompanha o tamanho que a pessoa puxou
@@ -2367,7 +2368,9 @@ impl App {
             let dica = self.dicas_de_atalho(&[(crate::atalhos::Acao::Ajustar, "para ajustar")]);
             if dica.is_empty() { "Janela travada: o clique vai para o jogo".to_owned() } else { format!("Janela travada: o clique vai para o jogo · {dica}") }
         });
-        crate::camada::Conteudo { nome, ajuste: !self.flutuantes_travadas, tamanho, opacidade: janela.opacidade(), falando, balao, aviso, destaque, verde }
+        let grupo = (self.flutuantes.len() > 1).then(|| self.memoria_do_grupo());
+        let atalho_travar = self.prefs.atalhos.get(crate::atalhos::Acao::Ajustar.chave()).cloned().unwrap_or_default();
+        crate::camada::Conteudo { nome, ajuste: !self.flutuantes_travadas, tamanho, opacidade: janela.opacidade(), falando, balao, aviso, grupo, atalho_travar, destaque, verde }
     }
 
     /// A roda numa janela flutuante: o som dessa transmissão, de 5 em 5%, como `wheelVolume`
@@ -4218,6 +4221,9 @@ impl App {
                         E::Opacidade(v) => Mensagem::OpacidadeDaFlutuante(de.clone(), f32::from(v) / 2.55),
                         E::Travar => Mensagem::AlternarTrava,
                         E::Fechar => Mensagem::FecharFlutuante(de.clone()),
+                        E::MesmoTamanho(ligado) => Mensagem::GrupoDasFlutuantes(de.clone(), MudancaDoGrupo::MesmoTamanho(ligado)),
+                        E::Fila(fila) => Mensagem::GrupoDasFlutuantes(de.clone(), MudancaDoGrupo::Fila(fila)),
+                        E::Canto(canto) => Mensagem::GrupoDasFlutuantes(de.clone(), MudancaDoGrupo::Canto(canto)),
                     };
                     let _ = saida.send(m);
                 };
@@ -4260,16 +4266,17 @@ impl App {
                     self.guardar_flutuante(n);
                 }
             }
-            Mensagem::GrupoDasFlutuantes(mudanca) => {
+            Mensagem::GrupoDasFlutuantes(de, mudanca) => {
                 let grupo = &mut self.memoria_flutuante().grupo;
                 match mudanca {
                     MudancaDoGrupo::MesmoTamanho(ligado) => grupo.mesmo_tamanho = ligado,
                     MudancaDoGrupo::Fila(fila) => grupo.fila = fila,
                     MudancaDoGrupo::Canto(canto) => grupo.canto = canto,
                 }
-                // Ligar "mesmo tamanho" ou escolher a fila ou o canto já arruma na hora
+                // Ligar "mesmo tamanho" ou escolher a fila ou o canto já arruma na hora, a partir da janela em que mexeu
                 if !matches!(mudanca, MudancaDoGrupo::MesmoTamanho(false)) {
-                    self.arrumar_flutuantes(0);
+                    let ancora = self.flutuantes.iter().position(|(id, _)| *id == de).unwrap_or(0);
+                    self.arrumar_flutuantes(ancora);
                     self.atualizar_janelas();
                 }
                 self.salvar_memoria_flutuante();
