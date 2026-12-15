@@ -177,6 +177,11 @@ impl App {
             let (fundo_, borda, letra) = (Color { a: p, ..PANEL_2() }, Color { a: p, ..LINE() }, Color { a: p, ..TEXTO() });
             camadas = camadas.push(pin(container(rotulo(aviso.as_str(), 13.0, letra)).padding(Padding::from([13, 14])).width(420).style(caixa(fundo_, borda, 10.0))).x(if self.tela == Tela::Sala { 16.0 } else { 40.0 }).y(y + 8.0 * (1.0 - p)));
         }
+        // A abertura por cima de tudo; saindo, já não segura os cliques
+        if let Some((t, saindo)) = self.abertura() {
+            let logo = canvas(crate::tema::Abertura { t, saindo }).width(Length::Fill).height(Length::Fill);
+            camadas = camadas.push(if saindo > 0.0 { Element::from(logo) } else { opaque(logo) });
+        }
         camadas = self.bordas(camadas);
         camadas.into()
     }
@@ -1086,7 +1091,8 @@ impl App {
 
     fn secao_voz(&self) -> Element<'_, Mensagem> {
         let voz: Vec<&Pessoa> = self.pessoas.iter().filter(|p| p.na_voz).collect();
-        let altura = if self.ver_mapa { 230.0 } else { 115.0 };
+        // No Mapa grande, o céu cresce para o painel todo
+        let altura = if self.mapa_em_foco() { (self.tamanho.height - 380.0).max(230.0) } else if self.ver_mapa { 230.0 } else { 115.0 };
         let sistemas = self
             .canais()
             .into_iter()
@@ -1104,7 +1110,14 @@ impl App {
             .collect();
         let orbita = container(crate::onde::ao_apertar(canvas(Orbita { sistemas, nomes: self.ver_mapa, t: self.tempo_do_ceu(), eventos: if self.ver_mapa { self.eventos_do_ceu() } else { Vec::new() }, alvo: self.arrasto_voz.as_ref().and(self.sobre_canal.clone()) }).width(Length::Fill).height(altura), Mensagem::Apertou)).clip(true).style(caixa(Color::TRANSPARENT, LINE(), 6.0));
         let mut coluna = column![].spacing(10).padding(Padding { top: 14.0, left: 14.0, right: 14.0, bottom: 14.0 });
-        coluna = coluna.push(orbita);
+        if self.mapa_grande_cabe() {
+            // O céu avisa quando o mouse entra e sai (abre o Mapa grande), e em cima dele fica o Fixar
+            let fixar = row![Space::new().width(Length::Fill), dica(botao(row![rotulo("Fixar", 12.0, MUTED()), chave(self.prefs.mapa_fixo, Mensagem::FixarMapa)].spacing(6).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 6.0, Some(Mensagem::FixarMapa)), if self.prefs.mapa_fixo { "Soltar o mapa (o chat volta)" } else { "Fixar o mapa aberto" }.to_owned())];
+            coluna = coluna.push(fixar);
+            coluna = coluna.push(mouse_area(orbita).on_enter(Mensagem::MouseNoMapa).on_exit(Mensagem::MouseSaiuDoMapa));
+        } else {
+            coluna = coluna.push(orbita);
+        }
         let telas: Vec<&Pessoa> = self.pessoas.iter().filter(|p| p.transmitindo && !p.eu).collect();
         if !telas.is_empty() {
             coluna = coluna.push(text(espacado(&format!("TRANSMITINDO · {}", telas.len()))).size(10).color(MUTED()).font(peso(CORPO, font_extra())));
@@ -1295,9 +1308,21 @@ impl App {
                     .interaction(mouse::Interaction::ResizingVertically)
                     .on_press(Mensagem::ArrastarDivisoria)
                     .on_double_click(Mensagem::DivisoriaAutomatica);
-                corpo = corpo.push(container(self.secao_pessoas_e_voz()).height(Length::FillPortion(voz)));
-                corpo = corpo.push(divisoria);
-                corpo = corpo.push(container(self.secao_chat()).height(Length::FillPortion(1000 - voz)));
+                let voz_e_pessoas = mouse_area(self.secao_pessoas_e_voz()).on_enter(Mensagem::MouseNaVoz).on_exit(Mensagem::MouseSaiuDaVoz);
+                if self.mapa_em_foco() {
+                    // O mapa por cima do chat: embaixo, só a faixa que volta para ele, com as mensagens novas
+                    let novas: u32 = self.nao_lidas.values().sum();
+                    let mut faixa = row![icone(ENVELOPE, MUTED(), 14.0), rotulo("Chat escondido enquanto você olha o mapa", 12.5, MUTED())].spacing(8).align_y(Alignment::Center);
+                    if novas > 0 {
+                        faixa = faixa.push(container(text(novas.to_string()).size(10).color(TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([1, 6])).style(caixa(ACCENT(), ACCENT(), 8.0)));
+                    }
+                    corpo = corpo.push(container(voz_e_pessoas).height(Length::Fill));
+                    corpo = corpo.push(botao(container(faixa).padding(Padding::from([10, 14])).width(Length::Fill), Some(PANEL_2()), PANEL_3(), LINE(), 0.0, Some(Mensagem::VoltarAoChat)));
+                } else {
+                    corpo = corpo.push(container(voz_e_pessoas).height(Length::FillPortion(voz)));
+                    corpo = corpo.push(divisoria);
+                    corpo = corpo.push(container(self.secao_chat()).height(Length::FillPortion(1000 - voz)));
+                }
             }
             (false, true) => corpo = corpo.push(container(self.secao_chat()).height(Length::Fill)),
             _ => corpo = corpo.push(container(self.secao_pessoas_e_voz()).height(Length::Fill)),

@@ -470,7 +470,7 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
   Quem iniciou a chamada refaz; o outro pede com `{ refazer: true }` no sinal. Testado com o `voice.js` nos dois papéis (`voz_real`).
   Falta mostrar o atraso de cada pessoa ("Voz: atraso de cada pessoa até você", com a linha laranja).
 
-## Fase E: céu da voz animado (em andamento)
+## Fase E: céu da voz animado (concluída)
 
 Como `renderer/ceu-voz.js` (`Orbita` em `nebula-iced/src/tema.rs`, um canvas).
 - **Movimento:** cada canal é um sol e quem está nele gira em 1, 2 ou 3 anéis (`SKY_GEO`: até 3 pessoas num anel, até 8 em dois),
@@ -501,7 +501,14 @@ Como `renderer/ceu-voz.js` (`Orbita` em `nebula-iced/src/tema.rs`, um canvas).
   segue o mouse, o sol debaixo dele acende, e soltar nele muda a pessoa (ou você) de canal pelo mesmo caminho do arraste da Lista.
 - **Zoom e andar,** como a câmera do mapa: a roda do mouse aproxima até 4 vezes, em volta do ponto debaixo dele; com zoom, arrastar
   o fundo anda pelo mapa sem sair da área. Afastar tudo volta ao tamanho normal. Falta o + e o − e o "ver tudo".
-- **Falta:** Mapa grande e Fixar, e a abertura (logo animada).
+- **Mapa grande e Fixar,** como `mapFocus`: com Pessoas e Chat juntos no mapa, o mouse parado no céu por 250 ms abre o mapa por
+  cima do chat, e o céu cresce. Sair da voz fecha em 400 ms, a não ser que algo do mapa esteja em uso (arrastando, o cartão da
+  pessoa ou o balão). Embaixo fica a faixa "Chat escondido enquanto você olha o mapa", com as mensagens novas, que volta ao chat e
+  só deixa o mapa abrir de novo depois de o mouse sair e voltar. **Fixar** deixa o mapa aberto, salvo neste PC (`mapaFixo`).
+- **Abertura,** como `#abertura`: o card com o anel nas três cores correndo pela borda, as estrelas do N acendendo e o rastro
+  pelos pontos, num ciclo de 2,4 s. Fica pelo menos 2 s e some em 0,6 s, crescendo; saindo, já não segura os cliques. Com
+  "reduzir movimento", aparece parada e sai sem animar. O card de atualização (etapa e barra) fica para a fase K.
+- **Falta:** os botões + e − e o "ver tudo" do mapa.
 
 ## Aba Testes
 A engrenagem abre a aba **Testes**, o começo do Diagnóstico das Configurações. Ela roda no PC de quem usa, com o microfone e os servidores

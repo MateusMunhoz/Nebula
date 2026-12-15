@@ -404,6 +404,18 @@ pub enum Mensagem {
     /// O balão de um canal no mapa: abrir (clicou no sol) e fechar
     AbrirSol(String),
     FecharSol,
+    /// O Mapa grande, como `mapFocus`: o mouse parado no céu abre o mapa por cima do chat; sair da voz fecha. O número é a vez
+    /// do relógio, para um relógio velho não fazer nada
+    /// Mostra a abertura de novo, do começo
+    Abrindo,
+    MouseNoMapa,
+    MouseSaiuDoMapa,
+    MouseNaVoz,
+    MouseSaiuDaVoz,
+    AbrirMapaGrande(u32),
+    FecharMapaGrande(u32),
+    FixarMapa,
+    VoltarAoChat,
     NovaSubsala,
     /// Arrastar alguém da voz até outro canal: apertou na linha, o mouse passou por um canal, soltou
     SegurouPessoa(String, String),
@@ -773,6 +785,12 @@ pub struct App {
     pub ceu_eventos: Vec<(crate::tema::EventoDoCeu, Instant, f32)>,
     /// O balão do canal aberto no mapa, como `skyCard`
     pub sol_aberto: Option<String>,
+    /// O Mapa grande aberto (sem contar o fixado), a vez do relógio dele e se o chat pediu para ficar (até o mouse sair da voz)
+    pub mapa_grande: bool,
+    pub mapa_vez: u32,
+    pub mapa_bloqueado: bool,
+    /// Quando a abertura começou a sair (fica ao menos 2 s, como `ABERTURA_MIN_MS`, e some em 0,6 s). Sem ela: já saiu
+    pub abertura: Option<Instant>,
     /// Arrastando alguém da voz: quem e de qual canal. E o canal debaixo do mouse
     pub arrasto_voz: Option<(String, String)>,
     pub sobre_canal: Option<String>,
@@ -1143,6 +1161,10 @@ impl App {
             arrasto_voz: None,
             ceu_antes: None,
             sol_aberto: None,
+            mapa_grande: false,
+            mapa_vez: 0,
+            mapa_bloqueado: false,
+            abertura: (!opcoes.sem_som).then(Instant::now),
             ceu_eventos: Vec::new(),
             sobre_canal: None,
             pedir_ao_entrar: false,
@@ -3352,6 +3374,69 @@ impl App {
                 self.sol_aberto = if self.sol_aberto.as_deref() == Some(canal.as_str()) { None } else { Some(canal) };
             }
             Mensagem::FecharSol => self.sol_aberto = None,
+            Mensagem::Abrindo => {
+                self.agora = Instant::now();
+                self.abertura = Some(self.agora);
+            }
+            Mensagem::MouseNoMapa => {
+                if !self.mapa_grande && !self.mapa_bloqueado && self.mapa_grande_cabe() && self.arrasto_voz.is_none() && self.sol_aberto.is_none() {
+                    self.mapa_vez += 1;
+                    return esperar(250, Mensagem::AbrirMapaGrande(self.mapa_vez));
+                }
+            }
+            // Saiu do céu antes de abrir: desiste
+            Mensagem::MouseSaiuDoMapa => {
+                if !self.mapa_grande {
+                    self.mapa_vez += 1;
+                }
+            }
+            // Voltou à voz: o mapa não fecha
+            Mensagem::MouseNaVoz => {
+                if self.mapa_grande {
+                    self.mapa_vez += 1;
+                }
+            }
+            Mensagem::MouseSaiuDaVoz => {
+                self.mapa_bloqueado = false;
+                if self.mapa_grande {
+                    self.mapa_vez += 1;
+                    return esperar(400, Mensagem::FecharMapaGrande(self.mapa_vez));
+                }
+            }
+            Mensagem::AbrirMapaGrande(vez) => {
+                if vez == self.mapa_vez && self.mapa_grande_cabe() {
+                    self.mapa_grande = true;
+                    // O balão ficaria fora do lugar com o mapa mudando de tamanho
+                    self.sol_aberto = None;
+                }
+            }
+            Mensagem::FecharMapaGrande(vez) => {
+                if vez == self.mapa_vez && self.mapa_grande {
+                    // Algo do mapa ainda em uso (arrastando, o cartão da pessoa ou o balão): confere de novo depois
+                    if self.prefs.mapa_fixo || self.arrasto_voz.is_some() || self.volume_de.is_some() || self.sol_aberto.is_some() {
+                        return esperar(400, Mensagem::FecharMapaGrande(vez));
+                    }
+                    self.mapa_grande = false;
+                }
+            }
+            // Fixar: o mapa fica aberto até soltar (ou clicar na faixa do chat). Salvo neste PC
+            Mensagem::FixarMapa => {
+                self.prefs.mapa_fixo = !self.prefs.mapa_fixo;
+                self.mapa_grande = self.prefs.mapa_fixo && self.mapa_grande_cabe();
+                self.sol_aberto = None;
+                self.salvar_voz();
+            }
+            // A faixa do chat: volta ao chat e só abre o mapa de novo depois que o mouse sair e voltar
+            Mensagem::VoltarAoChat => {
+                self.mapa_bloqueado = true;
+                self.mapa_grande = false;
+                self.mapa_vez += 1;
+                if self.prefs.mapa_fixo {
+                    self.prefs.mapa_fixo = false;
+                    self.salvar_voz();
+                }
+                self.sol_aberto = None;
+            }
             Mensagem::FecharVolume => {
                 self.volume_de = None;
                 self.salvar_voz();
@@ -4006,6 +4091,23 @@ impl App {
     }
 
     /// O céu da voz girando: alguém na voz, com a sala aberta
+    /// O Mapa grande só faz sentido no mapa, com Pessoas e Chat juntos no painel, como `mapFocusFits`
+    pub fn mapa_grande_cabe(&self) -> bool {
+        self.sala.is_some() && self.painel_aberto && self.ver_mapa && self.aba_voz && self.aba_chat
+    }
+
+    /// O mapa está por cima do chat: aberto pelo mouse ou fixado
+    pub fn mapa_em_foco(&self) -> bool {
+        self.mapa_grande_cabe() && (self.mapa_grande || self.prefs.mapa_fixo)
+    }
+
+    /// A abertura: o relógio dela e quanto já saiu (0 a 1). Some depois de 2,6 s; com "reduzir movimento", sai sem animar
+    pub fn abertura(&self) -> Option<(f32, f32)> {
+        let desde = self.agora.saturating_duration_since(self.abertura?).as_secs_f32();
+        let saindo = if self.reduzir_movimento { if desde >= 2.0 { 1.0 } else { 0.0 } } else { ((desde - 2.0) / 0.6).clamp(0.0, 1.0) };
+        (saindo < 1.0).then_some((if self.reduzir_movimento { 0.6 } else { desde }, saindo))
+    }
+
     pub fn ceu_girando(&self) -> bool {
         self.pode_animar() && self.sala.is_some() && self.pessoas.iter().any(|p| p.na_voz)
     }
@@ -4040,6 +4142,10 @@ impl App {
             lista.push(iced::event::listen_with(soltar_pessoa));
         }
         // 30 quadros por segundo bastam para os enfeites, e só enquanto há algo mexendo
+        // A abertura anima por 2,6 s (e com "reduzir movimento" ainda precisa do relógio para sair)
+        if self.abertura.is_some() && self.abertura().is_some() {
+            lista.push(iced::time::every(Duration::from_millis(16)).map(Mensagem::Quadro));
+        }
         if self.religando_som {
             lista.push(iced::time::every(Duration::from_secs(2)).map(|_| Mensagem::ReligarSom));
         }

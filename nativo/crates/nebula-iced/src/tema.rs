@@ -1295,6 +1295,210 @@ pub fn ceu() -> iced::widget::image::Handle {
     iced::widget::image::Handle::from_rgba(L as u32, A as u32, bytes)
 }
 
+/// Os pontos do N da logo, na ordem do caminho: x, y, raio, cor (1, 2, 3, 12 ou 13, como `logo-c*`) e a vez do rastro (`--i`)
+const PONTOS_DO_N: [(f32, f32, f32, u8, u8); 31] = [
+    (21.42, 70.12, 1.04, 2, 0),
+    (22.41, 64.72, 0.92, 2, 1),
+    (23.47, 59.34, 0.81, 2, 2),
+    (24.61, 53.98, 0.69, 12, 3),
+    (25.81, 48.63, 0.57, 12, 4),
+    (27.09, 43.3, 0.65, 12, 5),
+    (28.44, 37.99, 0.76, 1, 6),
+    (29.86, 32.69, 0.88, 1, 7),
+    (31.36, 27.41, 1.0, 1, 8),
+    (41.26, 26.79, 1.03, 1, 10),
+    (42.86, 30.18, 0.95, 1, 11),
+    (44.49, 33.56, 0.88, 1, 12),
+    (46.14, 36.92, 0.81, 1, 13),
+    (47.81, 40.27, 0.74, 1, 14),
+    (49.52, 43.61, 0.66, 13, 15),
+    (51.24, 46.93, 0.59, 13, 16),
+    (52.99, 50.24, 0.58, 13, 17),
+    (54.77, 53.54, 0.66, 13, 18),
+    (56.57, 56.82, 0.73, 3, 19),
+    (58.4, 60.09, 0.8, 3, 20),
+    (60.25, 63.35, 0.88, 3, 21),
+    (62.13, 66.59, 0.95, 3, 22),
+    (74.9, 64.29, 1.25, 3, 24),
+    (76.28, 58.03, 1.14, 3, 25),
+    (77.75, 51.79, 1.02, 3, 26),
+    (79.32, 45.57, 0.91, 3, 27),
+    (80.98, 39.38, 0.8, 3, 28),
+    (82.73, 33.21, 0.69, 3, 29),
+    (84.57, 27.07, 0.57, 3, 30),
+    (86.5, 20.94, 0.46, 3, 31),
+    (88.52, 14.85, 0.35, 3, 32),
+];
+
+/// As cores da logo, como `--logo-1`, `--logo-2` e `--logo-3`
+const LOGO: [Color; 3] = [Color::from_rgb8(0xFF, 0x6B, 0x61), Color::from_rgb8(0x8B, 0x93, 0xFF), Color::from_rgb8(0x22, 0xE5, 0xFA)];
+
+/// A abertura, como `#abertura` (styles-abertura.css): o card com o anel girando nas três cores, as estrelas do N acendendo uma
+/// depois da outra e o rastro correndo pelos pontos, num ciclo de 2,4 s. `saindo` vai de 0 a 1 enquanto o card cresce e some
+pub struct Abertura {
+    pub t: f32,
+    pub saindo: f32,
+}
+
+impl Abertura {
+    fn cor(n: u8) -> Color {
+        let mistura = |a: Color, b: Color| Color::from_rgb((a.r + b.r) / 2.0, (a.g + b.g) / 2.0, (a.b + b.b) / 2.0);
+        match n {
+            1 => LOGO[0],
+            2 => LOGO[1],
+            12 => mistura(LOGO[0], LOGO[1]),
+            13 => mistura(LOGO[0], LOGO[2]),
+            _ => LOGO[2],
+        }
+    }
+
+    /// Uma estrela de quatro pontas da logo, em volta de `c`, de raio `r`, girada `giro`
+    fn estrela(c: Point, r: f32, giro: f32) -> canvas::Path {
+        canvas::Path::new(|p| {
+            for n in 0..4 {
+                let a = giro + n as f32 * std::f32::consts::FRAC_PI_2;
+                let ponta = Point::new(c.x + r * a.sin(), c.y - r * a.cos());
+                let seguinte = giro + (n + 1) as f32 * std::f32::consts::FRAC_PI_2;
+                let prox = Point::new(c.x + r * seguinte.sin(), c.y - r * seguinte.cos());
+                if n == 0 {
+                    p.move_to(ponta);
+                }
+                // A curva passa perto do meio: as pontas finas da logo
+                let meio = Point::new(c.x + (ponta.x - c.x + prox.x - c.x) * 0.08, c.y + (ponta.y - c.y + prox.y - c.y) * 0.08);
+                p.quadratic_curve_to(meio, prox);
+            }
+            p.close();
+        })
+    }
+}
+
+/// Pontos em volta de um quadrado de cantos redondos, começando em cima e no sentido do relógio
+fn contorno_arredondado(canto: Point, lado: f32, raio: f32, n: usize) -> Vec<Point> {
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    let r = raio.min(lado / 2.0);
+    let reto = lado - 2.0 * r;
+    let total = 4.0 * reto + TAU * r;
+    // Os quatro cantos: centro do arco e o ângulo de onde ele começa
+    let cantos = [(Point::new(canto.x + lado - r, canto.y + r), -FRAC_PI_2), (Point::new(canto.x + lado - r, canto.y + lado - r), 0.0), (Point::new(canto.x + r, canto.y + lado - r), FRAC_PI_2), (Point::new(canto.x + r, canto.y + r), std::f32::consts::PI)];
+    let lados = [(Point::new(canto.x + r, canto.y), (1.0, 0.0)), (Point::new(canto.x + lado, canto.y + r), (0.0, 1.0)), (Point::new(canto.x + lado - r, canto.y + lado), (-1.0, 0.0)), (Point::new(canto.x, canto.y + lado - r), (0.0, -1.0))];
+    (0..=n)
+        .map(|i| {
+            let mut d = total * i as f32 / n as f32;
+            for k in 0..4 {
+                let (inicio, (dx, dy)) = lados[k];
+                if d <= reto {
+                    return Point::new(inicio.x + dx * d, inicio.y + dy * d);
+                }
+                d -= reto;
+                let arco = FRAC_PI_2 * r;
+                if d <= arco {
+                    let (c, a0) = cantos[k];
+                    let a = a0 + d / r.max(1e-6);
+                    return Point::new(c.x + r * a.cos(), c.y + r * a.sin());
+                }
+                d -= arco;
+            }
+            Point::new(canto.x + r, canto.y)
+        })
+        .collect()
+}
+
+/// Os quadros-chave de `ab-rastro` e `ab-estrela`: o valor em `x` (de 0 a 1 no ciclo), com ease-out entre eles
+fn quadros(x: f32, chaves: &[(f32, f32)]) -> f32 {
+    let x = x.rem_euclid(1.0);
+    for par in chaves.windows(2) {
+        let ((a, va), (b, vb)) = (par[0], par[1]);
+        if x <= b {
+            let q = ((x - a) / (b - a).max(1e-6)).clamp(0.0, 1.0);
+            let suave = 1.0 - (1.0 - q).powi(2);
+            return va + (vb - va) * suave;
+        }
+    }
+    chaves.last().map_or(0.0, |c| c.1)
+}
+
+impl canvas::Program<Mensagem> for Abertura {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        let centro = Point::new(bounds.width / 2.0, bounds.height / 2.0);
+        let sai = self.saindo.clamp(0.0, 1.0);
+        let alfa = 1.0 - sai;
+        // O fundo, com um brilho da cor do meio da logo
+        quadro.fill_rectangle(Point::ORIGIN, bounds.size(), Color { a: alfa, ..BG() });
+        // Um brilho redondo e macio: círculos de dentro para fora, cada um quase transparente
+        let alcance = bounds.width.min(bounds.height) * 0.5;
+        for n in 0..24 {
+            let q = 1.0 - n as f32 / 24.0;
+            quadro.fill(&canvas::Path::circle(centro, alcance * q), Color { a: 0.007 * alfa, ..LOGO[1] });
+        }
+        // O card cresce até 1,6 vez enquanto some
+        let escala = 1.0 + 0.6 * sai;
+        let lado = 168.0 * escala;
+        let canto = Point::new(centro.x - lado / 2.0, centro.y - lado / 2.0);
+        let card = canvas::Path::rounded_rectangle(canto, iced::Size::new(lado, lado), (40.0 * escala).into());
+        quadro.fill(&card, Color { a: alfa, ..PANEL() });
+        quadro.stroke(&card, canvas::Stroke::default().with_color(Color { a: 0.12 * alfa, ..TEXTO() }).with_width(1.0));
+        // O anel na borda do card, como o conic-gradient de `.abertura-card::before`: cada pedacinho da borda pega a cor do ângulo
+        // dele (nada até 55%, depois roxo, coral e ciano, e some), e o ângulo gira uma volta a cada 2,4 s
+        let ciclo = (self.t / 2.4).rem_euclid(1.0);
+        let borda = contorno_arredondado(Point::new(canto.x - 1.0, canto.y - 1.0), lado + 2.0, 41.0 * escala, 240);
+        let cor_no_anel = |q: f32| -> Color {
+            let paradas = [(0.55, Color { a: 0.0, ..LOGO[1] }), (0.70, LOGO[1]), (0.82, LOGO[0]), (0.94, LOGO[2]), (1.0, Color { a: 0.0, ..LOGO[2] })];
+            if q < 0.55 {
+                return Color::TRANSPARENT;
+            }
+            for par in paradas.windows(2) {
+                let ((a, ca), (b, cb)) = (par[0], par[1]);
+                if q <= b {
+                    let m = (q - a) / (b - a);
+                    return Color::from_rgba(ca.r + (cb.r - ca.r) * m, ca.g + (cb.g - ca.g) * m, ca.b + (cb.b - ca.b) * m, ca.a + (cb.a - ca.a) * m);
+                }
+            }
+            Color::TRANSPARENT
+        };
+        for par in borda.windows(2) {
+            let meio = Point::new((par[0].x + par[1].x) / 2.0, (par[0].y + par[1].y) / 2.0);
+            // O ângulo como no CSS: 0 em cima, crescendo no sentido do relógio
+            let angulo = (meio.x - centro.x).atan2(centro.y - meio.y) / std::f32::consts::TAU;
+            let cor = cor_no_anel((angulo - ciclo).rem_euclid(1.0));
+            if cor.a > 0.0 {
+                quadro.stroke(&canvas::Path::line(par[0], par[1]), canvas::Stroke::default().with_color(Color { a: cor.a * alfa, ..cor }).with_width(2.0).with_line_cap(canvas::LineCap::Round));
+            }
+        }
+        // A logo: 104 px no card, em coordenadas de 0 a 100
+        let k = 1.04 * escala;
+        let em = |x: f32, y: f32| Point::new(centro.x + (x - 50.0) * k, centro.y + (y - 50.0) * k);
+        for (x, y, r, cor, vez) in PONTOS_DO_N {
+            let fase = (self.t - vez as f32 * 0.045) / 2.4;
+            let opacidade = quadros(fase, &[(0.0, 0.16), (0.05, 1.0), (0.28, 0.55), (1.0, 0.16)]);
+            let tamanho = quadros(fase, &[(0.0, 1.0), (0.05, 2.4), (0.28, 1.1), (1.0, 1.0)]);
+            quadro.fill(&canvas::Path::circle(em(x, y), r * k * tamanho), Color { a: opacidade * alfa, ..Abertura::cor(cor) });
+        }
+        // As três estrelas: a de baixo à esquerda começa o N, a do alto acende quando o rastro chega, depois a grande
+        for ((x, y, r), cor, atraso) in [((19.5, 82.0, 9.0), 2u8, 0.0f32), ((35.5, 14.0, 11.0), 1, 0.405), ((71.5, 82.0, 15.0), 3, 0.99)] {
+            let fase = (self.t - atraso) / 2.4;
+            let opacidade = quadros(fase, &[(0.0, 0.35), (0.07, 1.0), (0.3, 0.95), (1.0, 0.45)]);
+            let tamanho = quadros(fase, &[(0.0, 0.7), (0.07, 1.3), (0.3, 1.0), (1.0, 0.85)]);
+            let giro = quadros(fase, &[(0.0, 0.0), (0.07, 45.0), (0.3, 90.0), (1.0, 90.0)]).to_radians();
+            quadro.fill(&Abertura::estrela(em(x, y), r * k * tamanho, giro), Color { a: opacidade * alfa, ..Abertura::cor(cor) });
+        }
+        // O nome embaixo do card, espaçado
+        quadro.fill_text(canvas::Text {
+            content: "N E B U L A".into(),
+            position: Point::new(centro.x, centro.y + lado / 2.0 + 28.0),
+            color: Color { a: 0.55 * alfa, ..TEXTO() },
+            size: 13.0.into(),
+            font: peso(CORPO, SEMI),
+            align_x: iced::widget::text::Alignment::Center,
+            align_y: iced::alignment::Vertical::Center,
+            ..canvas::Text::default()
+        });
+        vec![quadro.into_geometry()]
+    }
+}
+
 #[cfg(test)]
 mod testes_do_ceu {
     use super::*;

@@ -44,11 +44,13 @@ pub struct Preferencias {
     pub volume_da_lider: u8,
     /// O último ruído medido em cada microfone e filtro, como `vozRuido` do app atual
     pub ruidos: HashMap<String, f64>,
+    /// O mapa fixado aberto por cima do chat, como `mapaFixo` do app atual
+    pub mapa_fixo: bool,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new() }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false }
     }
 }
 
@@ -108,7 +110,8 @@ impl Preferencias {
             .map(|o| o.iter().filter_map(|(c, v)| v.as_f64().filter(|d| d.is_finite() && *d > -100.0 && *d < 0.0).map(|d| (c.clone(), d))).take(nebula_media::MAX_RUIDOS).collect())
             .unwrap_or_default();
         let volume_da_lider = v["liderVolume"].as_u64().filter(|d| *d <= 100).map_or(100, |d| d as u8);
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos }
+        let mapa_fixo = v["mapaFixo"].as_bool().unwrap_or(false);
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -136,6 +139,7 @@ impl Preferencias {
             "duckSelf": self.atenuar_quando_eu_falo,
             "atalhos": self.atalhos,
             "liderVolume": self.volume_da_lider,
+            "mapaFixo": self.mapa_fixo,
             "vozRuido": self.ruidos,
         });
         let _ = std::fs::create_dir_all(pasta);

@@ -788,3 +788,60 @@ fn o_sol_do_mapa_abre_o_balao_do_canal() {
     aplicar(&mut app, vec![Mensagem::AbrirSol("1".into()), Mensagem::AbrirSol("1".into())]);
     assert!(app.sol_aberto.is_none());
 }
+
+#[test]
+fn o_mapa_grande_abre_por_cima_do_chat_e_fixa() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::VerMapa(true)]);
+    if !app.aba_chat {
+        aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    }
+    if !app.aba_voz {
+        aplicar(&mut app, vec![Mensagem::Aba("voz")]);
+    }
+    assert!(app.mapa_grande_cabe() && ve(&app, "Fixar") && !ve(&app, "Chat escondido enquanto você olha o mapa"));
+    // O mouse parado no céu: um relógio velho não abre, o da vez abre
+    aplicar(&mut app, vec![Mensagem::MouseNoMapa]);
+    let vez = app.mapa_vez;
+    aplicar(&mut app, vec![Mensagem::AbrirMapaGrande(vez + 7)]);
+    assert!(!app.mapa_em_foco());
+    aplicar(&mut app, vec![Mensagem::AbrirMapaGrande(vez)]);
+    assert!(app.mapa_em_foco() && ve(&app, "Chat escondido enquanto você olha o mapa"));
+    // Sair da voz fecha; voltar antes do relógio, não
+    aplicar(&mut app, vec![Mensagem::MouseSaiuDaVoz]);
+    let velha = app.mapa_vez;
+    aplicar(&mut app, vec![Mensagem::MouseNaVoz, Mensagem::FecharMapaGrande(velha)]);
+    assert!(app.mapa_em_foco(), "voltou à voz antes de fechar");
+    aplicar(&mut app, vec![Mensagem::MouseSaiuDaVoz]);
+    let vez = app.mapa_vez;
+    aplicar(&mut app, vec![Mensagem::FecharMapaGrande(vez)]);
+    assert!(!app.mapa_em_foco());
+    // Fixado, fica; a faixa do chat solta e só abre de novo depois de sair e voltar
+    aplicar(&mut app, vec![Mensagem::FixarMapa]);
+    assert!(app.mapa_em_foco());
+    let m = clicar(&app, "Chat escondido enquanto você olha o mapa");
+    aplicar(&mut app, m);
+    assert!(!app.mapa_em_foco() && !app.prefs.mapa_fixo);
+    aplicar(&mut app, vec![Mensagem::MouseNoMapa]);
+    assert!(app.mapa_bloqueado, "bloqueado até o mouse sair da voz");
+    aplicar(&mut app, vec![Mensagem::MouseSaiuDaVoz]);
+    assert!(!app.mapa_bloqueado);
+    // Na Lista não há Mapa grande
+    aplicar(&mut app, vec![Mensagem::FixarMapa, Mensagem::VerMapa(false)]);
+    assert!(!app.mapa_em_foco() && !ve(&app, "Fixar"));
+}
+
+#[test]
+fn a_abertura_fica_dois_segundos_e_some() {
+    use std::time::{Duration, Instant};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    assert!(app.abertura().is_none(), "nos testes, sem abertura");
+    aplicar(&mut app, vec![Mensagem::Abrindo]);
+    let comeco = app.abertura.unwrap();
+    aplicar(&mut app, vec![Mensagem::Quadro(comeco + Duration::from_millis(1500))]);
+    assert_eq!(app.abertura().map(|a| a.1), Some(0.0), "inteira até 2 s");
+    aplicar(&mut app, vec![Mensagem::Quadro(comeco + Duration::from_millis(2300))]);
+    assert!(app.abertura().is_some_and(|a| a.1 > 0.0 && a.1 < 1.0), "saindo");
+    aplicar(&mut app, vec![Mensagem::Quadro(comeco + Duration::from_millis(2700)), Mensagem::Quadro(Instant::now() + Duration::from_secs(3))]);
+    assert!(app.abertura().is_none());
+}
