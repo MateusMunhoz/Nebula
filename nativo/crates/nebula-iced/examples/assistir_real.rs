@@ -99,6 +99,7 @@ fn main() {
                 let aviso = a.aviso.clone().unwrap();
                 println!("{aviso}");
                 assert!(aviso.starts_with("Clipe salvo") && aviso.contains("Segundo"), "o clipe de quem está em destaque: {aviso}");
+                assert!(!aviso.contains("sem som"), "o clipe leva o som da tela: {aviso}");
                 let pasta = nebula_iced::app::pasta_de_clipes(false);
                 let arquivo = std::fs::read_dir(&pasta).unwrap().filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "mp4")).expect("o MP4 está na pasta");
                 let saida = Command::new(raiz_do_clipe.join("node_modules/electron/dist/electron.exe")).arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../nebula-media/tests/tocar-mp4.cjs")).arg(&arquivo).output().unwrap();
@@ -108,6 +109,8 @@ fn main() {
                 let v: serde_json::Value = serde_json::from_str(&linha).expect("o Chromium respondeu");
                 assert!(v["erro"].is_null() && v["quadros"].as_u64().unwrap_or(0) >= 20, "o clipe toca: {linha}");
                 assert!(v["duracao"].as_f64().unwrap() >= 3.0, "uns segundos de clipe: {linha}");
+                // O transmissor manda um tom: o som do clipe não pode ser só silêncio
+                assert!(v["som"].as_f64().unwrap_or(0.0) > 0.02, "o tom de quem transmite está no clipe: {linha}");
                 let _ = std::fs::remove_dir_all(pasta);
                 println!("CLIPE DE QUEM EU ASSISTO OK");
                 vec![Mensagem::Fechar]

@@ -6,7 +6,8 @@
 use std::mem::ManuallyDrop;
 
 use windows::Win32::Media::MediaFoundation::{
-    CLSID_MSH264EncoderMFT, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, eAVEncH264VProfile_Base, ICodecAPI, IMFMediaType, IMFSample, IMFTransform, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE,
+    CLSID_MSH264EncoderMFT, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, eAVEncH264VProfile_Base, ICodecAPI, IMFMediaType, IMFSample, IMFTransform, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, AACMFTEncoder, MFAudioFormat_AAC, MFAudioFormat_PCM, MFMediaType_Audio,
+    MF_MT_AAC_PAYLOAD_TYPE, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
     MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MAX_KEYFRAME_SPACING, MF_MT_MPEG2_PROFILE, MF_MT_MPEG_SEQUENCE_HEADER, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
     MF_VERSION, MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Video, MFSTARTUP_FULL, MFSampleExtension_CleanPoint, MFStartup, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING,
     MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER, MFVideoFormat_H264, MFVideoFormat_IYUV, MFVideoInterlace_Progressive,
@@ -181,7 +182,6 @@ struct QuadroCru {
 /// atrasar a tela. Com a thread ocupada, o quadro é pulado (o clipe fica com menos quadros, a tela não sente)
 pub(crate) struct Gravador {
     envia: std::sync::mpsc::SyncSender<QuadroCru>,
-    comeco: std::time::Instant,
     ultimo: Option<std::time::Instant>,
 }
 
@@ -227,7 +227,7 @@ impl Gravador {
                 clipes.remove(&de);
             }
         });
-        Gravador { envia, comeco: std::time::Instant::now(), ultimo: None }
+        Gravador { envia, ultimo: None }
     }
 
     /// Cada quadro decodificado: no máximo 30 por segundo, reduzido a até 720p
@@ -250,7 +250,193 @@ impl Gravador {
                 bytes.extend_from_slice(&plano[linha * passo as usize..][..(l / 2) as usize]);
             }
         }
-        let _ = self.envia.try_send(QuadroCru { i420: bytes, largura: l, altura: a, ts: self.comeco.elapsed().as_micros() as i64 });
+        let _ = self.envia.try_send(QuadroCru { i420: bytes, largura: l, altura: a, ts: crate::clipe::agora_us() });
+    }
+}
+
+/// O codificador de som do clipe: PCM de 16 bits, 48 kHz, estéreo → AAC-LC cru, 192 kbps (o AAC da Media Foundation)
+pub struct CodificadorAac {
+    mft: IMFTransform,
+    tamanho_da_saida: u32,
+}
+
+fn tipo_de_som(subtipo: &windows::core::GUID) -> windows::core::Result<IMFMediaType> {
+    // Segurança: só cria e preenche um tipo da Media Foundation
+    unsafe {
+        let tipo = MFCreateMediaType()?;
+        tipo.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+        tipo.SetGUID(&MF_MT_SUBTYPE, subtipo)?;
+        tipo.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+        tipo.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, crate::clipe::TAXA_DO_SOM)?;
+        tipo.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, 2)?;
+        Ok(tipo)
+    }
+}
+
+impl CodificadorAac {
+    pub fn novo() -> Result<CodificadorAac, String> {
+        // Segurança: chamadas da Media Foundation com os tipos que ela pede
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            MFStartup(MF_VERSION, MFSTARTUP_FULL).map_err(erro)?;
+            let mft: IMFTransform = CoCreateInstance(&AACMFTEncoder, None, CLSCTX_INPROC_SERVER).map_err(erro)?;
+            let entrada = tipo_de_som(&MFAudioFormat_PCM).map_err(erro)?;
+            entrada.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4).map_err(erro)?;
+            entrada.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, crate::clipe::TAXA_DO_SOM * 4).map_err(erro)?;
+            mft.SetInputType(0, &entrada, 0).map_err(erro)?;
+            let saida = tipo_de_som(&MFAudioFormat_AAC).map_err(erro)?;
+            saida.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24_000).map_err(erro)?;
+            saida.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0).map_err(erro)?;
+            mft.SetOutputType(0, &saida, 0).map_err(erro)?;
+            mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).map_err(erro)?;
+            mft.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(erro)?;
+            let info = mft.GetOutputStreamInfo(0).map_err(erro)?;
+            Ok(CodificadorAac { mft, tamanho_da_saida: info.cbSize.max(8192) })
+        }
+    }
+
+    /// Amostras intercaladas (esquerda, direita) que começam em `ts` (µs); devolve os quadros AAC prontos
+    pub fn codificar(&mut self, pcm: &[i16], ts: i64) -> Result<Vec<crate::clipe::QuadroDeSom>, String> {
+        if pcm.is_empty() {
+            return Ok(Vec::new());
+        }
+        let bytes = pcm.len() * 2;
+        // Segurança: o buffer recebe exatamente `bytes` bytes, travado
+        unsafe {
+            let buffer = MFCreateMemoryBuffer(bytes as u32).map_err(erro)?;
+            let mut ponteiro = std::ptr::null_mut();
+            buffer.Lock(&mut ponteiro, None, None).map_err(erro)?;
+            std::ptr::copy_nonoverlapping(pcm.as_ptr().cast::<u8>(), ponteiro, bytes);
+            buffer.Unlock().map_err(erro)?;
+            buffer.SetCurrentLength(bytes as u32).map_err(erro)?;
+            let amostra = MFCreateSample().map_err(erro)?;
+            amostra.AddBuffer(&buffer).map_err(erro)?;
+            amostra.SetSampleTime(ts * 10).map_err(erro)?;
+            amostra.SetSampleDuration((pcm.len() / 2) as i64 * 10_000_000 / i64::from(crate::clipe::TAXA_DO_SOM)).map_err(erro)?;
+            self.mft.ProcessInput(0, &amostra, 0).map_err(erro)?;
+        }
+        let mut prontos = Vec::new();
+        loop {
+            // Segurança: a amostra de saída é deste laço e é lida antes de soltá-la
+            unsafe {
+                let buffer = MFCreateMemoryBuffer(self.tamanho_da_saida).map_err(erro)?;
+                let amostra = MFCreateSample().map_err(erro)?;
+                amostra.AddBuffer(&buffer).map_err(erro)?;
+                let mut saida = [MFT_OUTPUT_DATA_BUFFER { dwStreamID: 0, pSample: ManuallyDrop::new(Some(amostra)), dwStatus: 0, pEvents: ManuallyDrop::new(None) }];
+                let mut estado = 0u32;
+                let resultado = self.mft.ProcessOutput(0, &mut saida, &mut estado);
+                let amostra: Option<IMFSample> = ManuallyDrop::take(&mut saida[0].pSample);
+                drop(ManuallyDrop::take(&mut saida[0].pEvents));
+                match resultado {
+                    Ok(()) => {
+                        let Some(amostra) = amostra else { continue };
+                        let contiguo = amostra.ConvertToContiguousBuffer().map_err(erro)?;
+                        let mut ponteiro = std::ptr::null_mut();
+                        let mut tamanho = 0u32;
+                        contiguo.Lock(&mut ponteiro, None, Some(&mut tamanho)).map_err(erro)?;
+                        let dados = std::slice::from_raw_parts(ponteiro, tamanho as usize).to_vec();
+                        contiguo.Unlock().map_err(erro)?;
+                        if !dados.is_empty() {
+                            prontos.push(crate::clipe::QuadroDeSom { ts: amostra.GetSampleTime().unwrap_or(0) / 10, dados });
+                        }
+                    }
+                    Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(prontos),
+                    Err(e) => return Err(erro(e)),
+                }
+            }
+        }
+    }
+}
+
+/// Um quadro AAC de silêncio (o que o codificador dá para zeros, depois de assentar), para tapar buracos no som do clipe
+pub fn silencio_aac() -> Option<Vec<u8>> {
+    static SILENCIO: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+    SILENCIO
+        .get_or_init(|| {
+            let mut c = CodificadorAac::novo().ok()?;
+            let zeros = vec![0i16; crate::clipe::AMOSTRAS_POR_QUADRO as usize * 2];
+            let mut ultimo = None;
+            for i in 0..12i64 {
+                if let Some(q) = c.codificar(&zeros, (i as f64 * crate::clipe::QUADRO_DE_SOM_US) as i64).ok()?.pop() {
+                    ultimo = Some(q.dados);
+                }
+            }
+            ultimo
+        })
+        .clone()
+}
+
+/// Um pedaço de som esperando a thread do codificador, e quando chegou
+struct SomCru {
+    pcm: Vec<i16>,
+    ts: i64,
+}
+
+/// Um buraco ou atraso maior que isso no som que chega: recomeça a contagem (e o codificador)
+const DESVIO_US: i64 = 150_000;
+
+/// O gravador do som do clipe de uma tela (a minha ou a de quem assisto): codifica em AAC numa thread só dele e guarda em
+/// `clipes_de_som`. Com a thread ocupada, o pedaço é pulado (vira silêncio no clipe)
+pub(crate) struct GravadorDeSom {
+    envia: std::sync::mpsc::SyncSender<SomCru>,
+}
+
+impl GravadorDeSom {
+    pub(crate) fn novo(de: String, ajustes: std::sync::Arc<crate::Ajustes>) -> GravadorDeSom {
+        let (envia, recebe) = std::sync::mpsc::sync_channel::<SomCru>(64);
+        let geracao = GERACAO.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::thread::spawn(move || {
+            let mut codificador: Option<CodificadorAac> = None;
+            // Quando começou a contagem e quantas amostras (por canal) entraram desde então: o tempo do som é a contagem
+            let mut ancora: Option<(i64, u64)> = None;
+            while let Ok(s) = recebe.recv() {
+                let esperado = ancora.map(|(t, n)| t + (n * 1_000_000 / u64::from(crate::clipe::TAXA_DO_SOM)) as i64);
+                if codificador.is_none() || esperado.is_none_or(|e| (s.ts - e).abs() > DESVIO_US) {
+                    match CodificadorAac::novo() {
+                        Ok(c) => codificador = Some(c),
+                        Err(e) => {
+                            eprintln!("[clipe] o codificador de som do Windows não abriu: {e}");
+                            break;
+                        }
+                    }
+                    ancora = Some((s.ts, 0));
+                }
+                let (t, n) = ancora.unwrap();
+                let ts = t + (n * 1_000_000 / u64::from(crate::clipe::TAXA_DO_SOM)) as i64;
+                ancora = Some((t, n + (s.pcm.len() / 2) as u64));
+                let Some(c) = codificador.as_mut() else { break };
+                let prontos = match c.codificar(&s.pcm, ts) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        eprintln!("[clipe] som: {e}");
+                        codificador = None;
+                        continue;
+                    }
+                };
+                if prontos.is_empty() {
+                    continue;
+                }
+                let janela = ajustes.janela_do_clipe();
+                let mut sons = ajustes.clipes_de_som.lock().unwrap();
+                let entrada = sons.entry(de.clone()).or_insert_with(|| (geracao, crate::clipe::BufferDeSom::default()));
+                if entrada.0 != geracao {
+                    *entrada = (geracao, crate::clipe::BufferDeSom::default());
+                }
+                for q in prontos {
+                    entrada.1.guardar(q, janela);
+                }
+            }
+            let mut sons = ajustes.clipes_de_som.lock().unwrap();
+            if sons.get(&de).is_some_and(|(g, _)| *g == geracao) {
+                sons.remove(&de);
+            }
+        });
+        GravadorDeSom { envia }
+    }
+
+    /// Cada pedaço de som que chega, estéreo intercalado, a 48 kHz
+    pub(crate) fn empurrar(&self, pcm: &[i16]) {
+        let _ = self.envia.try_send(SomCru { pcm: pcm.to_vec(), ts: crate::clipe::agora_us() });
     }
 }
 
@@ -264,6 +450,30 @@ pub fn tamanho_do_clipe(largura: u32, altura: u32) -> (u32, u32) {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn o_som_vira_aac_e_entra_no_mp4() {
+        let mut c = CodificadorAac::novo().expect("o AAC do Windows abriu");
+        let mut som = Vec::new();
+        // 3 s de um tom, em pedaços de 10 ms
+        for i in 0..300i64 {
+            let pcm: Vec<i16> = (0..480).flat_map(|k| {
+                let v = ((((i * 480 + k) as f64) * 440.0 * std::f64::consts::TAU / 48_000.0).sin() * 8000.0) as i16;
+                [v, v]
+            }).collect();
+            som.extend(c.codificar(&pcm, 1_000_000 + i * 10_000).unwrap());
+        }
+        assert!(som.len() >= 130, "saíram {}", som.len());
+        assert!(som.windows(2).all(|w| w[1].ts > w[0].ts), "na ordem");
+        assert!((som[0].ts - 1_000_000).abs() < 50_000, "o tempo segue o da entrada: {}", som[0].ts);
+        let silencio = silencio_aac().expect("o quadro de silêncio");
+        // Taxa constante: até o silêncio ocupa o quadro inteiro (192 kbps → 512 bytes)
+        assert!(!silencio.is_empty() && silencio.len() <= 1024, "silêncio: {}", silencio.len());
+        // O vídeo começa meio segundo antes do som: o começo vira silêncio
+        let alinhado = crate::clipe::alinhar_som(&som, 500_000, 3_500_000, &silencio);
+        assert_eq!(alinhado.len(), (3_000_000.0 / crate::clipe::QUADRO_DE_SOM_US).round() as usize);
+        assert_eq!(alinhado[0], silencio);
+    }
 
     #[test]
     fn o_clipe_cabe_em_720p_com_a_proporcao() {

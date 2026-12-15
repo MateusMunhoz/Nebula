@@ -314,8 +314,16 @@ O clipe de quem eu assisto (`codificador.rs`): o vídeo chega decodificado, ent�
 pelo codificador H.264 da Media Foundation (o do Windows, pelo processador), numa thread por pessoa que pula quadro quando está
 ocupada. Baseline e sem quadros B (os quadros saem na ordem), quadro-chave a cada 2 s. O atalho salva a tela em destaque; sem ela, a
 de outra pessoa; senão a minha. Provado com `CLIPE=1` no exemplo `assistir_real`: 4 s de quem estava em destaque, em 1280x720, tocam
-no Chromium. Falta: o som (do jogo e, opcional, da voz), medir quanto o codificador pesa por tela assistida (grava sempre, como o app
-atual), usar a placa de vídeo quando houver, e a tesoura em cada transmissão.
+no Chromium.
+
+O som do clipe: o som de cada tela (o do PC, no meu "uma vez só"; o que chega, em quem assisto, mesmo com o volume dela no zero) é
+codificado em AAC-LC 48 kHz estéreo 192 kbps pelo AAC da Media Foundation, numa thread por tela, e guardado à parte do vídeo. Vídeo e
+som usam o mesmo relógio (`clipe::agora_us`; o carimbo do videocap ganha o desvio do primeiro quadro). Ao salvar, o som é colado no
+vídeo (`alinhar_som`): o que falta vira um quadro AAC de silêncio, o que sobra sai; vai numa segunda faixa (`mp4a` + `esds`). Provado:
+o clipe de quem assisto leva o tom do transmissor de teste (o Chromium mede o pico pelo Web Audio); o da minha tela sai com a faixa,
+mas o teste não toca nada no PC, então o nível dela não foi conferido. Falta: a voz da call (opcional no app atual), medir quanto os
+codificadores pesam por tela assistida (gravam sempre, como o app atual), usar a placa de vídeo quando houver, e a tesoura em cada
+transmissão.
 
 **Nota sobre o exemplo `assistir_real` (dez/2026):** neste PC, a cor lida na tela no meio do vídeo do palco vem preta até no
 commit em que o exemplo nasceu e passava; a da janela flutuante (uma janela própria) vem certa. O vídeo do palco é uma janela filha

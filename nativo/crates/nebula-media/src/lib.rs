@@ -140,6 +140,19 @@ pub(crate) enum Pedido {
     EstadoDaTela { id: String, estado: PeerConnectionState },
     ReligarTela { id: String },
 }
+/// Um clipe tirado do buffer: os quadros (começando num quadro-chave), o tamanho e o som AAC colado neles (vazio: sem som)
+pub struct Clipe {
+    pub quadros: Vec<clipe::QuadroDoClipe>,
+    pub largura: u32,
+    pub altura: u32,
+    pub som: Vec<Vec<u8>>,
+}
+
+impl Clipe {
+    pub fn mp4(&self) -> Result<clipe::Mp4, String> {
+        clipe::montar_mp4_com_som(&self.quadros, self.largura, self.altura, &self.som)
+    }
+}
 
 /// Soltar a `Midia` encerra tudo
 pub struct Midia {
@@ -166,6 +179,8 @@ pub(crate) struct Ajustes {
     pub(crate) clipe: Mutex<Option<clipe::ClipeDaTela>>,
     /// O clipe de cada pessoa que assisto, codificado de novo aqui (com a geração do gravador)
     pub(crate) clipes: Mutex<HashMap<String, (u64, clipe::ClipeDaTela)>>,
+    /// O som do clipe de cada tela (`clipe::MINHA` é a minha), com a geração do gravador
+    pub(crate) clipes_de_som: Mutex<HashMap<String, (u64, clipe::BufferDeSom)>>,
     /// Quantos segundos o clipe guarda (0: o padrão, 30)
     pub(crate) segundos_do_clipe: std::sync::atomic::AtomicU32,
 }
@@ -372,17 +387,33 @@ impl Midia {
 
     /// Os últimos `segundos` da minha transmissão (no "uma vez só"), começando num quadro-chave, e o tamanho dos quadros.
     /// None: não estou transmitindo pelo NVENC, ou ainda não deu um segundo
-    pub fn clipe_da_minha_tela(&self, segundos: u32) -> Option<(Vec<clipe::QuadroDoClipe>, u32, u32)> {
-        let c = self.ajustes.clipe.lock().unwrap();
-        let c = c.as_ref().filter(|c| c.buffer.duracao() >= 1.0)?;
-        Some((c.buffer.tirar(segundos), c.largura, c.altura))
+    pub fn clipe_da_minha_tela(&self, segundos: u32) -> Option<Clipe> {
+        let (quadros, largura, altura) = {
+            let c = self.ajustes.clipe.lock().unwrap();
+            let c = c.as_ref().filter(|c| c.buffer.duracao() >= 1.0)?;
+            (c.buffer.tirar(segundos), c.largura, c.altura)
+        };
+        Some(self.com_som(clipe::MINHA, quadros, largura, altura))
+    }
+
+    /// O som que acompanha os quadros, colado neles (vazio: essa tela não tem som guardado)
+    fn com_som(&self, id: &str, quadros: Vec<clipe::QuadroDoClipe>, largura: u32, altura: u32) -> Clipe {
+        let sons = self.ajustes.clipes_de_som.lock().unwrap().get(id).map(|(_, b)| b.quadros()).unwrap_or_default();
+        let som = match (quadros.first(), quadros.last(), codificador::silencio_aac()) {
+            (Some(a), Some(b), Some(silencio)) if !sons.is_empty() => clipe::alinhar_som(&sons, a.ts, b.ts + 33_333, &silencio),
+            _ => Vec::new(),
+        };
+        Clipe { quadros, largura, altura, som }
     }
 
     /// Os últimos `segundos` de quem eu assisto, começando num quadro-chave, e o tamanho. None: ainda não deu um segundo
-    pub fn clipe_de(&self, id: &str, segundos: u32) -> Option<(Vec<clipe::QuadroDoClipe>, u32, u32)> {
-        let clipes = self.ajustes.clipes.lock().unwrap();
-        let (_, c) = clipes.get(id).filter(|(_, c)| c.buffer.duracao() >= 1.0)?;
-        Some((c.buffer.tirar(segundos), c.largura, c.altura))
+    pub fn clipe_de(&self, id: &str, segundos: u32) -> Option<Clipe> {
+        let (quadros, largura, altura) = {
+            let clipes = self.ajustes.clipes.lock().unwrap();
+            let (_, c) = clipes.get(id).filter(|(_, c)| c.buffer.duracao() >= 1.0)?;
+            (c.buffer.tirar(segundos), c.largura, c.altura)
+        };
+        Some(self.com_som(id, quadros, largura, altura))
     }
 
     /// De quem já dá para salvar um clipe (quem assisto, com um segundo guardado)
@@ -581,8 +612,10 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
             MediaStreamTrack::Video(faixa) => faixa,
             // O som da tela passa pela mistura: cada tela tem o seu volume, e todas começam em zero, como no app atual
             MediaStreamTrack::Audio(faixa) => {
-                let (de, av, s) = (de.clone(), av.clone(), s.clone());
+                let (de, av, s, aj) = (de.clone(), av.clone(), s.clone(), ajustes.clone());
                 let tarefa = rt.spawn(async move {
+                    // O som do clipe dessa tela, gravado à parte (com o volume dela no zero, o clipe ainda tem som)
+                    let gravador = codificador::GravadorDeSom::novo(de.clone(), aj);
                     let aberta = (s.clone(), de.clone());
                     let _ = tokio::task::spawn_blocking(move || aberta.0.abrir_tela(&aberta.1)).await;
                     let mut quadros = NativeAudioStream::new(faixa, TAXA as i32, 2);
@@ -593,6 +626,7 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
                             av(EventoMidia::SomDaTela { de: de.clone() });
                         }
                         s.empurrar_tela(&de, &quadro.data);
+                        gravador.empurrar(&quadro.data);
                     }
                 });
                 lista.lock().unwrap().push(tarefa.abort_handle());

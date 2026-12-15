@@ -500,7 +500,9 @@ impl Tela {
         let som = som.and_then(|ignorar| {
             let opcoes = AudioSourceOptions { echo_cancellation: false, noise_suppression: false, auto_gain_control: false };
             let fonte_do_som = NativeAudioSource::new(opcoes, 48_000, 2, 100);
-            match crate::som_do_pc::SomDoPc::iniciar(&ignorar, fonte_do_som.clone()) {
+            // No NVENC, o clipe da minha tela leva esse som também
+            let clipe = nvenc.then(|| crate::codificador::GravadorDeSom::novo(crate::clipe::MINHA.to_owned(), self.espelho.ajustes.clone()));
+            match crate::som_do_pc::SomDoPc::iniciar(&ignorar, fonte_do_som.clone(), clipe) {
                 Ok(captura) => Some((self.fabrica.create_audio_track("tela-som", fonte_do_som), captura)),
                 Err(e) => {
                     (self.avisar)(EventoMidia::TelaSemSom(e));

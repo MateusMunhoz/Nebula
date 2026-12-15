@@ -242,8 +242,105 @@ pub struct Mp4 {
     pub segundos: f64,
 }
 
+/// O relógio dos clipes, em µs, o mesmo para o vídeo e o som (cada um carimba com ele o que chega)
+pub fn agora_us() -> i64 {
+    static COMECO: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    COMECO.get_or_init(std::time::Instant::now).elapsed().as_micros() as i64
+}
+
+/// A chave do som da minha tela entre os sons dos clipes
+pub const MINHA: &str = "";
+
+/// O som do clipe: AAC-LC, 48 kHz, estéreo, 1024 amostras por quadro
+pub const TAXA_DO_SOM: u32 = 48_000;
+pub const AMOSTRAS_POR_QUADRO: u32 = 1024;
+/// Quanto dura um quadro de som, em µs
+pub const QUADRO_DE_SOM_US: f64 = AMOSTRAS_POR_QUADRO as f64 * 1e6 / TAXA_DO_SOM as f64;
+/// AudioSpecificConfig: AAC-LC (2), 48 kHz (índice 3), 2 canais
+const CONFIG_DO_SOM: [u8; 2] = [0x11, 0x90];
+
+/// Um quadro AAC cru e quando começa (µs, no relógio `agora_us`)
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuadroDeSom {
+    pub ts: i64,
+    pub dados: Vec<u8>,
+}
+
+/// Os últimos segundos de som de uma tela, separados do vídeo (chegam por outro caminho)
+#[derive(Debug, Default)]
+pub struct BufferDeSom {
+    quadros: VecDeque<QuadroDeSom>,
+}
+
+impl BufferDeSom {
+    /// Guarda e esquece o que passou de `segundos` (o tempo voltando é outra captura: recomeça)
+    pub fn guardar(&mut self, quadro: QuadroDeSom, segundos: u32) {
+        if self.quadros.back().is_some_and(|u| quadro.ts <= u.ts) {
+            self.quadros.clear();
+        }
+        let desde = quadro.ts - i64::from(segundos) * 1_000_000;
+        self.quadros.push_back(quadro);
+        while self.quadros.front().is_some_and(|q| q.ts < desde) {
+            self.quadros.pop_front();
+        }
+    }
+
+    pub fn quadros(&self) -> Vec<QuadroDeSom> {
+        self.quadros.iter().cloned().collect()
+    }
+}
+
+/// O som que vai no MP4, colado no vídeo: começa em `t0` e vai até `fim` (µs), sem buracos. O que falta (o som começou depois,
+/// ou parou um tempo) vira o quadro de `silencio`; o que sobra ou se sobrepõe sai. Vazio: não havia som nenhum no trecho
+pub fn alinhar_som(quadros: &[QuadroDeSom], t0: i64, fim: i64, silencio: &[u8]) -> Vec<Vec<u8>> {
+    let meio = QUADRO_DE_SOM_US / 2.0;
+    if !quadros.iter().any(|q| q.ts as f64 + QUADRO_DE_SOM_US > t0 as f64 && (q.ts as f64) < fim as f64) {
+        return Vec::new();
+    }
+    let mut saida = Vec::new();
+    let mut esperado = t0 as f64;
+    for q in quadros.iter().filter(|q| q.ts as f64 + meio > t0 as f64) {
+        while q.ts as f64 - esperado > meio && esperado < fim as f64 {
+            saida.push(silencio.to_vec());
+            esperado += QUADRO_DE_SOM_US;
+        }
+        if esperado >= fim as f64 {
+            break;
+        }
+        if (q.ts as f64) < esperado - meio {
+            continue;
+        }
+        saida.push(q.dados.clone());
+        esperado += QUADRO_DE_SOM_US;
+    }
+    while esperado + meio < fim as f64 {
+        saida.push(silencio.to_vec());
+        esperado += QUADRO_DE_SOM_US;
+    }
+    saida
+}
+
+/// O esds do som: ES_Descriptor > DecoderConfigDescriptor (AAC, áudio) > DecoderSpecificInfo (o AudioSpecificConfig)
+fn esds() -> Vec<u8> {
+    let mut decoder = vec![0x40, 0x15, 0, 0, 0];
+    decoder.extend_from_slice(&u32s(&[192_000, 192_000]));
+    decoder.extend_from_slice(&[0x05, CONFIG_DO_SOM.len() as u8]);
+    decoder.extend_from_slice(&CONFIG_DO_SOM);
+    let mut es = vec![0, 1, 0, 0x04, decoder.len() as u8];
+    es.extend_from_slice(&decoder);
+    es.extend_from_slice(&[0x06, 1, 2]);
+    let mut corpo = vec![0x03, es.len() as u8];
+    corpo.extend_from_slice(&es);
+    caixa_cheia(b"esds", 0, &[&corpo])
+}
+
 /// Quadros (começando num quadro-chave) viram um MP4 de vídeo, sem recodificar
 pub fn montar_mp4(quadros: &[QuadroDoClipe], largura: u32, altura: u32) -> Result<Mp4, String> {
+    montar_mp4_com_som(quadros, largura, altura, &[])
+}
+
+/// O mesmo, com uma faixa de som (quadros AAC seguidos, a partir do começo do vídeo; vazio: sem som)
+pub fn montar_mp4_com_som(quadros: &[QuadroDoClipe], largura: u32, altura: u32, som: &[Vec<u8>]) -> Result<Mp4, String> {
     let primeiro = quadros.first().filter(|q| q.chave).ok_or("O clipe precisa começar num quadro-chave.")?;
     let amostras: Vec<(bool, i64, Vec<u8>)> = quadros.iter().map(|q| (q.chave, q.ts, para_avcc(&q.dados).0)).collect();
     let (_, sps, pps) = para_avcc(&primeiro.dados);
@@ -298,6 +395,36 @@ pub fn montar_mp4(quadros: &[QuadroDoClipe], largura: u32, altura: u32) -> Resul
     let stsc = caixa_cheia(b"stsc", 0, &[&u32s(&[1, 1, n, 1])]);
     let stsz = caixa_cheia(b"stsz", 0, &[&u32s(&[0, n]), &u32s(&tamanhos)]);
 
+    let total_video: usize = amostras.iter().map(|a| a.2.len()).sum();
+    // A faixa de som: um pedaço só, logo depois do vídeo no mdat
+    let som_n = som.len() as u32;
+    let som_duracao = u64::from(som_n) * u64::from(AMOSTRAS_POR_QUADRO);
+    let som_ms = som_duracao * 1000 / u64::from(TAXA_DO_SOM);
+    let faixa_de_som = |deslocamento: u32| -> Vec<u8> {
+        let mut mp4a = vec![0u8; 6];
+        mp4a.extend_from_slice(&1u16.to_be_bytes());
+        mp4a.extend_from_slice(&[0u8; 8]);
+        mp4a.extend_from_slice(&[0, 2, 0, 16, 0, 0, 0, 0]);
+        mp4a.extend_from_slice(&u32s(&[TAXA_DO_SOM << 16]));
+        let mp4a = caixa(b"mp4a", &[&mp4a, &esds()]);
+        let stsd = caixa_cheia(b"stsd", 0, &[&u32s(&[1]), &mp4a]);
+        let stts = caixa_cheia(b"stts", 0, &[&u32s(&[1, som_n, AMOSTRAS_POR_QUADRO])]);
+        let stsc = caixa_cheia(b"stsc", 0, &[&u32s(&[1, 1, som_n, 1])]);
+        let tamanhos: Vec<u32> = som.iter().map(|q| q.len() as u32).collect();
+        let stsz = caixa_cheia(b"stsz", 0, &[&u32s(&[0, som_n]), &u32s(&tamanhos)]);
+        let stco = caixa_cheia(b"stco", 0, &[&u32s(&[1, deslocamento])]);
+        let stbl = caixa(b"stbl", &[&stsd, &stts, &stsc, &stsz, &stco]);
+        let url = caixa_cheia(b"url ", 1, &[]);
+        let dinf = caixa(b"dinf", &[&caixa_cheia(b"dref", 0, &[&u32s(&[1]), &url])]);
+        let smhd = caixa_cheia(b"smhd", 0, &[&[0u8; 4]]);
+        let minf = caixa(b"minf", &[&smhd, &dinf, &stbl]);
+        let hdlr = caixa_cheia(b"hdlr", 0, &[&u32s(&[0]), b"soun", &[0u8; 12], b"Nebula\0"]);
+        let mdhd = caixa_cheia(b"mdhd", 0, &[&u32s(&[0, 0, TAXA_DO_SOM, som_duracao as u32]), &[0x55, 0xc4, 0, 0]]);
+        let mdia = caixa(b"mdia", &[&mdhd, &hdlr, &minf]);
+        let tkhd = caixa_cheia(b"tkhd", 3, &[&u32s(&[0, 0, 2, 0, som_ms as u32, 0, 0, 0, 0x0100_0000]), &u32s(&MATRIZ), &u32s(&[0, 0])]);
+        caixa(b"trak", &[&tkhd, &mdia])
+    };
+
     // O moov vai antes do mdat: o deslocamento dos dados depende do tamanho dele, então monta com zero e corrige
     let montar_moov = |deslocamento: u32| -> Vec<u8> {
         let stco = caixa_cheia(b"stco", 0, &[&u32s(&[1, deslocamento])]);
@@ -311,13 +438,19 @@ pub fn montar_mp4(quadros: &[QuadroDoClipe], largura: u32, altura: u32) -> Resul
         let mdia = caixa(b"mdia", &[&mdhd, &hdlr, &minf]);
         let tkhd = caixa_cheia(b"tkhd", 3, &[&u32s(&[0, 0, 1, 0, duracao_ms as u32, 0, 0, 0, 0]), &u32s(&MATRIZ), &u32s(&[largura << 16, altura << 16])]);
         let trak = caixa(b"trak", &[&tkhd, &mdia]);
-        let mvhd = caixa_cheia(b"mvhd", 0, &[&u32s(&[0, 0, 1000, duracao_ms as u32, 0x0001_0000]), &[0x01, 0x00, 0, 0], &[0u8; 8], &u32s(&MATRIZ), &[0u8; 24], &u32s(&[2])]);
-        caixa(b"moov", &[&mvhd, &trak])
+        let total_ms = duracao_ms.max(som_ms) as u32;
+        if som.is_empty() {
+            let mvhd = caixa_cheia(b"mvhd", 0, &[&u32s(&[0, 0, 1000, total_ms, 0x0001_0000]), &[0x01, 0x00, 0, 0], &[0u8; 8], &u32s(&MATRIZ), &[0u8; 24], &u32s(&[2])]);
+            return caixa(b"moov", &[&mvhd, &trak]);
+        }
+        let mvhd = caixa_cheia(b"mvhd", 0, &[&u32s(&[0, 0, 1000, total_ms, 0x0001_0000]), &[0x01, 0x00, 0, 0], &[0u8; 8], &u32s(&MATRIZ), &[0u8; 24], &u32s(&[3])]);
+        let som = faixa_de_som(deslocamento + total_video as u32);
+        caixa(b"moov", &[&mvhd, &trak, &som])
     };
     let ftyp = caixa(b"ftyp", &[b"isom", &u32s(&[0x200]), b"isomiso2avc1mp41"]);
     let tamanho_do_moov = montar_moov(0).len();
     let moov = montar_moov((ftyp.len() + tamanho_do_moov + 8) as u32);
-    let total_dados: usize = amostras.iter().map(|a| a.2.len()).sum();
+    let total_dados = total_video + som.iter().map(Vec::len).sum::<usize>();
     let mut bytes = Vec::with_capacity(ftyp.len() + moov.len() + 8 + total_dados);
     bytes.extend_from_slice(&ftyp);
     bytes.extend_from_slice(&moov);
@@ -325,6 +458,9 @@ pub fn montar_mp4(quadros: &[QuadroDoClipe], largura: u32, altura: u32) -> Resul
     bytes.extend_from_slice(b"mdat");
     for a in &amostras {
         bytes.extend_from_slice(&a.2);
+    }
+    for q in som {
+        bytes.extend_from_slice(q);
     }
     Ok(Mp4 { bytes, segundos: duracao as f64 / ESCALA as f64 })
 }

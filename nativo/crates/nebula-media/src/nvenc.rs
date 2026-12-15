@@ -159,6 +159,8 @@ pub(crate) fn capturar(fonte: &FonteTela, qualidade: Qualidade, cursor: bool, or
     let mut cabecalho = [0u8; 13];
     let mut quadro = Vec::new();
     let mut chave_pedida = Instant::now();
+    // O carimbo do videocap passa para o relógio dos clipes (o do som), com o desvio do primeiro quadro
+    let mut desvio: Option<i64> = None;
     let fim = loop {
         if saida.read_exact(&mut cabecalho).is_err() {
             break None;
@@ -198,7 +200,8 @@ pub(crate) fn capturar(fonte: &FonteTela, qualidade: Qualidade, cursor: bool, or
             if (c.largura, c.altura) != (largura, altura) {
                 *c = novo();
             }
-            c.buffer.guardar(crate::clipe::QuadroDoClipe { chave, ts: frame.timestamp_us, dados: quadro.clone() });
+            let desvio = *desvio.get_or_insert_with(|| crate::clipe::agora_us() - frame.timestamp_us);
+            c.buffer.guardar(crate::clipe::QuadroDoClipe { chave, ts: frame.timestamp_us + desvio, dados: quadro.clone() });
             if c.buffer.desde_a_chave() > crate::clipe::CHAVE_A_CADA && chave_pedida.elapsed().as_secs_f64() > crate::clipe::CHAVE_A_CADA {
                 chave_pedida = Instant::now();
                 if let Some(e) = entrada.lock().unwrap().as_mut() {

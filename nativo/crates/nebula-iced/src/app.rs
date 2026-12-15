@@ -325,7 +325,7 @@ pub enum Mensagem {
     /// Ctrl+Shift+C ou o menu: os últimos segundos da transmissão viram um MP4
     SalvarClipe,
     /// O clipe ficou pronto (o caminho e os segundos), ou o motivo de não ter dado
-    ClipeSalvo(Result<(std::path::PathBuf, f64), String>),
+    ClipeSalvo(Result<(std::path::PathBuf, f64, bool), String>),
     /// "Mostrar na pasta", no aviso do clipe
     MostrarClipe(std::path::PathBuf),
     SegundosDoClipe(u32),
@@ -4217,7 +4217,7 @@ impl App {
                 let destaque = self.lugares().iter().find(|l| l.grande).map(|l| l.id.clone());
                 let alvo = destaque.filter(|d| prontos.contains(d)).or_else(|| prontos.iter().find(|id| **id != eu).cloned()).or_else(|| prontos.first().cloned());
                 let tirado = alvo.as_ref().and_then(|id| if *id == eu { self.midia.clipe_da_minha_tela(segundos) } else { self.midia.clipe_de(id, segundos) });
-                let (Some(alvo), Some((quadros, largura, altura))) = (alvo, tirado) else {
+                let (Some(alvo), Some(clipe)) = (alvo, tirado) else {
                     return self.avisar("Nada para clipar agora. Abra uma transmissão (ou transmita com \"Codificar uma vez só\") e espere uns segundos.");
                 };
                 self.salvando_clipe = true;
@@ -4226,8 +4226,8 @@ impl App {
                 let pasta = pasta_de_clipes(self.lembrar);
                 return em_thread(
                     move || {
-                        let mp4 = nebula_media::clipe::montar_mp4(&quadros, largura, altura).map_err(|e| format!("Não deu para montar o clipe: {e}"))?;
-                        nebula_media::clipe::salvar(&pasta, &rotulo, &mp4.bytes).map(|caminho| (caminho, mp4.segundos))
+                        let mp4 = clipe.mp4().map_err(|e| format!("Não deu para montar o clipe: {e}"))?;
+                        nebula_media::clipe::salvar(&pasta, &rotulo, &mp4.bytes).map(|caminho| (caminho, mp4.segundos, !clipe.som.is_empty()))
                     },
                     Mensagem::ClipeSalvo,
                 );
@@ -4235,10 +4235,10 @@ impl App {
             Mensagem::ClipeSalvo(resultado) => {
                 self.salvando_clipe = false;
                 match resultado {
-                    Ok((caminho, segundos)) => {
+                    Ok((caminho, segundos, com_som)) => {
                         let nome = caminho.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                         self.ultimo_clipe = Some(caminho.clone());
-                        let tarefa = self.avisar(format!("Clipe salvo ({} s, sem som): {nome}", segundos.round()));
+                        let tarefa = self.avisar(format!("Clipe salvo ({} s{}): {nome}", segundos.round(), if com_som { "" } else { ", sem som" }));
                         self.acao_do_aviso = Some(("Mostrar na pasta", Mensagem::MostrarClipe(caminho)));
                         return tarefa;
                     }

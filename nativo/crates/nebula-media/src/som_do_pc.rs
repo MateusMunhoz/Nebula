@@ -91,7 +91,7 @@ pub struct SomDoPc {
 
 impl SomDoPc {
     /// Abre o ajudante sem este app e sem os `ignorar`, e manda o som para `fonte` até soltar
-    pub fn iniciar(ignorar: &[String], fonte: NativeAudioSource) -> Result<SomDoPc, String> {
+    pub(crate) fn iniciar(ignorar: &[String], fonte: NativeAudioSource, clipe: Option<crate::codificador::GravadorDeSom>) -> Result<SomDoPc, String> {
         let caminho = ajudante().ok_or("o capturador de som (audiocap.exe) não foi encontrado")?;
         let mut c = comando(&caminho);
         c.arg("--exclude-pid").arg(std::process::id().to_string());
@@ -114,7 +114,7 @@ impl SomDoPc {
                 }
             }
         });
-        std::thread::spawn(move || passar_o_som(saida, fonte));
+        std::thread::spawn(move || passar_o_som(saida, fonte, clipe));
         let entrada = filho.stdin.take();
         match espera.recv_timeout(ESPERA) {
             Ok(Ok(())) => Ok(SomDoPc { filho, _entrada: entrada }),
@@ -141,13 +141,16 @@ impl Drop for SomDoPc {
 }
 
 /// Lê o PCM em blocos de 10 ms e entrega à fonte, até o ajudante fechar
-fn passar_o_som(mut saida: impl Read, fonte: NativeAudioSource) {
+fn passar_o_som(mut saida: impl Read, fonte: NativeAudioSource, clipe: Option<crate::codificador::GravadorDeSom>) {
     let Ok(relogio) = tokio::runtime::Builder::new_current_thread().enable_time().build() else { return };
     let mut bloco = [0u8; BYTES_DO_BLOCO];
     while saida.read_exact(&mut bloco).is_ok() {
         let mut quadro = AudioFrame::new(TAXA, 2, POR_BLOCO as u32);
         for (amostra, par) in quadro.data.to_mut().iter_mut().zip(bloco.chunks_exact(2)) {
             *amostra = i16::from_le_bytes([par[0], par[1]]);
+        }
+        if let Some(c) = &clipe {
+            c.empurrar(&quadro.data);
         }
         let _ = relogio.block_on(fonte.capture_frame(&quadro));
     }
