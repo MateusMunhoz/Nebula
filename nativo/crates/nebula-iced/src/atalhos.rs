@@ -18,10 +18,12 @@ pub enum Acao {
     Escrever,
     /// Esconder ou mostrar o chat por cima do jogo: só com ele aberto
     EsconderChat,
+    /// Salvar os últimos segundos da transmissão num MP4: numa sala
+    Clipe,
 }
 
 impl Acao {
-    pub const TODAS: [Acao; 5] = [Acao::Mudo, Acao::Surdo, Acao::Ajustar, Acao::Escrever, Acao::EsconderChat];
+    pub const TODAS: [Acao; 6] = [Acao::Mudo, Acao::Surdo, Acao::Ajustar, Acao::Escrever, Acao::EsconderChat, Acao::Clipe];
 
     /// A chave em `atalhos.json` do app atual
     pub fn chave(self) -> &'static str {
@@ -31,6 +33,7 @@ impl Acao {
             Acao::Ajustar => "edit",
             Acao::Escrever => "compose",
             Acao::EsconderChat => "hideChat",
+            Acao::Clipe => "clip",
         }
     }
 
@@ -41,6 +44,7 @@ impl Acao {
             Acao::Ajustar => "Ajustar/travar as janelas por cima do jogo",
             Acao::Escrever => "Escrever no chat por cima do jogo",
             Acao::EsconderChat => "Esconder ou mostrar o chat por cima do jogo",
+            Acao::Clipe => "Salvar clipe da transmissão (os últimos segundos; vai para Vídeos › Tela P2P › Clipes)",
         }
     }
 
@@ -52,6 +56,7 @@ impl Acao {
             Acao::Ajustar => "Ctrl+Shift+E",
             Acao::Escrever => "Ctrl+Enter",
             Acao::EsconderChat => "Ctrl+Shift+O",
+            Acao::Clipe => "Ctrl+Shift+C",
         }
     }
 
@@ -63,6 +68,7 @@ impl Acao {
             Acao::Ajustar => 3,
             Acao::Escrever => 4,
             Acao::EsconderChat => 5,
+            Acao::Clipe => 6,
         }
     }
 

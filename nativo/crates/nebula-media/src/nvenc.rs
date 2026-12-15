@@ -73,7 +73,7 @@ pub(crate) enum FimDoNvenc {
 
 /// Captura e codifica `fonte` pelo NVENC até `parar`, mandando o H.264 para `origem`. Chama `pronto` quando o primeiro quadro
 /// pode sair e devolve como acabou (nada, se foi `parar`)
-pub(crate) fn capturar(fonte: &FonteTela, qualidade: Qualidade, cursor: bool, origem: &NativeVideoSource, parar: &Arc<AtomicBool>, pronto: impl FnOnce()) -> Option<FimDoNvenc> {
+pub(crate) fn capturar(fonte: &FonteTela, qualidade: Qualidade, cursor: bool, origem: &NativeVideoSource, parar: &Arc<AtomicBool>, ajustes: &crate::Ajustes, pronto: impl FnOnce()) -> Option<FimDoNvenc> {
     let caminho = match caminho_do_videocap() {
         Some(c) => c,
         None => return Some(FimDoNvenc::NaoAbriu("o videocap.exe não está junto do app".into())),
@@ -158,6 +158,7 @@ pub(crate) fn capturar(fonte: &FonteTela, qualidade: Qualidade, cursor: bool, or
     let mut pronto = Some(pronto);
     let mut cabecalho = [0u8; 13];
     let mut quadro = Vec::new();
+    let mut chave_pedida = Instant::now();
     let fim = loop {
         if saida.read_exact(&mut cabecalho).is_err() {
             break None;
@@ -188,11 +189,30 @@ pub(crate) fn capturar(fonte: &FonteTela, qualidade: Qualidade, cursor: bool, or
             frame_metadata: None,
         };
         origem.capture_encoded_frame(&frame);
+        // O clipe: o mesmo quadro, sem recodificar. Sem quadro-chave pedido, o NVENC só manda um quando alguém entra
+        {
+            let (largura, altura) = (frame.resolution.width, frame.resolution.height);
+            let mut clipe = ajustes.clipe.lock().unwrap();
+            let novo = || crate::clipe::ClipeDaTela { buffer: crate::clipe::BufferDoClipe::novo(ajustes.janela_do_clipe(), crate::clipe::MAX_BYTES), largura, altura };
+            let c = clipe.get_or_insert_with(novo);
+            if (c.largura, c.altura) != (largura, altura) {
+                *c = novo();
+            }
+            c.buffer.guardar(crate::clipe::QuadroDoClipe { chave, ts: frame.timestamp_us, dados: quadro.clone() });
+            if c.buffer.desde_a_chave() > crate::clipe::CHAVE_A_CADA && chave_pedida.elapsed().as_secs_f64() > crate::clipe::CHAVE_A_CADA {
+                chave_pedida = Instant::now();
+                if let Some(e) = entrada.lock().unwrap().as_mut() {
+                    let _ = e.write_all(b"key\n").and_then(|()| e.flush());
+                }
+            }
+        }
         if parar.load(Ordering::Relaxed) {
             break None;
         }
     };
     entrada.lock().unwrap().take();
+    // Parou de transmitir: o clipe da minha tela vai junto
+    ajustes.clipe.lock().unwrap().take();
     let _ = filho.kill();
     let _ = filho.wait();
     if parar.load(Ordering::Relaxed) {

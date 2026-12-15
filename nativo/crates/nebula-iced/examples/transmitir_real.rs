@@ -112,6 +112,29 @@ fn main() {
                 let segundos = marca.0.elapsed().as_secs_f64();
                 let cpu = (cpu_do_processo() - marca.1).as_secs_f64() / segundos * 100.0;
                 println!("{} para {quantos}{}: {:.0} fps no Chromium, CPU do app {cpu:.0}% de um núcleo, {}", QUALIDADES[qualidade].nome, if a.codificando_no_nvenc { " (NVENC)" } else { "" }, f64::from(quadros.0 - marca.2) / segundos, quadros.2);
+                // No NVENC, o clipe: 15 s da minha tela, sem recodificar
+                if a.codificando_no_nvenc {
+                    return avancar(20, vec![Mensagem::SegundosDoClipe(15), Mensagem::SalvarClipe]);
+                }
+                avancar(8, vec![Mensagem::PararDeTransmitir])
+            }
+            20 if a.aviso.as_deref().is_some_and(|t| t.starts_with("Clipe salvo") || t.contains("clip")) => {
+                let aviso = a.aviso.clone().unwrap();
+                println!("{aviso}");
+                assert!(aviso.starts_with("Clipe salvo"), "{aviso}");
+                assert!(a.acao_do_aviso.is_some(), "o aviso traz Mostrar na pasta");
+                let pasta = nebula_iced::app::pasta_de_clipes(false);
+                let arquivo = std::fs::read_dir(&pasta).unwrap().filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "mp4")).expect("o MP4 está na pasta");
+                let saida = Command::new(raiz.join("node_modules/electron/dist/electron.exe")).arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../nebula-media/tests/tocar-mp4.cjs")).arg(&arquivo).output().unwrap();
+                let texto = String::from_utf8_lossy(&saida.stdout).to_string();
+                let linha = texto.lines().rev().find(|l| l.starts_with('{')).unwrap_or_default().to_owned();
+                println!("Chromium: {linha}");
+                let v: serde_json::Value = serde_json::from_str(&linha).expect("o Chromium respondeu");
+                assert!(v["erro"].is_null() && v["quadros"].as_u64().unwrap_or(0) >= 20, "o clipe toca: {linha}");
+                let duracao = v["duracao"].as_f64().unwrap();
+                assert!((14.0..24.0).contains(&duracao), "15 s mais o quadro-chave de antes: {duracao}");
+                let _ = std::fs::remove_dir_all(pasta);
+                println!("CLIPE DA MINHA TELA OK");
                 avancar(8, vec![Mensagem::PararDeTransmitir])
             }
             8 if !a.transmitindo => {

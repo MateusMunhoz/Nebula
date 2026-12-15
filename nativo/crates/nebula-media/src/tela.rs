@@ -314,13 +314,13 @@ fn capturar_para_mim(fonte: FonteTela, qualidade: Qualidade, cursor: bool, parar
 }
 
 /// O modo "uma vez só" rodando: a captura para mim e o NVENC; avisa quando ficou pronto, não abriu ou caiu
-fn rodar_nvenc(fonte: FonteTela, qualidade: Qualidade, cursor: bool, origem: NativeVideoSource, parar: Arc<AtomicBool>, interno: mpsc::UnboundedSender<Pedido>, espelho: Espelho) {
+fn rodar_nvenc(fonte: FonteTela, qualidade: Qualidade, cursor: bool, origem: NativeVideoSource, parar: Arc<AtomicBool>, interno: mpsc::UnboundedSender<Pedido>, espelho: Espelho, ajustes: Arc<Ajustes>) {
     {
         let (fonte, parar) = (fonte.clone(), parar.clone());
         std::thread::spawn(move || capturar_para_mim(fonte, qualidade, cursor, parar, espelho));
     }
     let i = interno.clone();
-    let fim = crate::nvenc::capturar(&fonte, qualidade, cursor, &origem, &parar, move || {
+    let fim = crate::nvenc::capturar(&fonte, qualidade, cursor, &origem, &parar, &ajustes, move || {
         let _ = i.send(Pedido::NvencPronto);
     });
     match fim {
@@ -474,9 +474,9 @@ impl Tela {
             for espectador in ativa.espectadores.values() {
                 aplicar_qualidade(&espectador.pc, qualidade);
             }
-            let (origem, interno, espelho, nvenc) = (ativa.origem.clone(), self.interno.clone(), self.espelho.clone(), ativa.nvenc);
+            let (origem, interno, espelho, nvenc, ajustes) = (ativa.origem.clone(), self.interno.clone(), self.espelho.clone(), ativa.nvenc, self.espelho.ajustes.clone());
             if nvenc {
-                std::thread::spawn(move || rodar_nvenc(fonte, qualidade, cursor, origem, parar, interno, espelho));
+                std::thread::spawn(move || rodar_nvenc(fonte, qualidade, cursor, origem, parar, interno, espelho, ajustes));
             } else {
                 std::thread::spawn(move || capturar(fonte, qualidade, cursor, origem, parar, interno, espelho));
             }
@@ -491,7 +491,8 @@ impl Tela {
         let parar = Arc::new(AtomicBool::new(false));
         let (p, interno, o, espelho, f) = (parar.clone(), self.interno.clone(), origem.clone(), self.espelho.clone(), fonte.clone());
         if nvenc {
-            std::thread::spawn(move || rodar_nvenc(f, qualidade, cursor, o, p, interno, espelho));
+            let ajustes = self.espelho.ajustes.clone();
+            std::thread::spawn(move || rodar_nvenc(f, qualidade, cursor, o, p, interno, espelho, ajustes));
         } else {
             std::thread::spawn(move || capturar(f, qualidade, cursor, o, p, interno, espelho));
         }

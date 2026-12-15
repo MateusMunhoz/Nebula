@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub mod avisos;
+pub mod clipe;
 mod porta;
 mod som;
 pub mod som_do_pc;
@@ -160,6 +161,20 @@ pub(crate) struct Ajustes {
     pub(crate) miniatura: Mutex<Option<(Quadro, std::time::Instant)>>,
     /// De cada pessoa que assisto, o id do stream da câmera no canto (`camId`): a faixa desse stream é a câmera, não a tela
     pub(crate) cameras: Mutex<HashMap<String, String>>,
+    /// O clipe da minha transmissão no "uma vez só": os quadros do NVENC, sem recodificar
+    pub(crate) clipe: Mutex<Option<clipe::ClipeDaTela>>,
+    /// Quantos segundos o clipe guarda (0: o padrão, 30)
+    pub(crate) segundos_do_clipe: std::sync::atomic::AtomicU32,
+}
+
+impl Ajustes {
+    /// A janela do buffer: a duração escolhida e um segundo a mais, como o app atual
+    pub(crate) fn janela_do_clipe(&self) -> u32 {
+        match self.segundos_do_clipe.load(Ordering::Relaxed) {
+            0 => 31,
+            s => s + 1,
+        }
+    }
 }
 
 /// O id dos quadros da minha própria câmera no canto, para a miniatura Você (espelhada, como num espelho)
@@ -338,6 +353,25 @@ impl Midia {
     /// `som`: o som do PC vai junto, menos esses apps (`None`: sem som). Trocando a fonte, o som fica como estava
     /// `uma_vez`: codificar uma vez só, no NVENC, e mandar o mesmo vídeo para todos (sem NVENC, ou numa câmera, fica uma
     /// codificação por pessoa; `EventoMidia::Codificacao` diz qual ficou)
+    /// Quantos segundos o clipe guarda: 15, 30, 60 ou 120
+    pub fn segundos_do_clipe(&self, segundos: u32) {
+        if !clipe::DURACOES.contains(&segundos) {
+            return;
+        }
+        self.ajustes.segundos_do_clipe.store(segundos, Ordering::Relaxed);
+        if let Some(c) = self.ajustes.clipe.lock().unwrap().as_mut() {
+            c.buffer.mudar_segundos(segundos + 1);
+        }
+    }
+
+    /// Os últimos `segundos` da minha transmissão (no "uma vez só"), começando num quadro-chave, e o tamanho dos quadros.
+    /// None: não estou transmitindo pelo NVENC, ou ainda não deu um segundo
+    pub fn clipe_da_minha_tela(&self, segundos: u32) -> Option<(Vec<clipe::QuadroDoClipe>, u32, u32)> {
+        let c = self.ajustes.clipe.lock().unwrap();
+        let c = c.as_ref().filter(|c| c.buffer.duracao() >= 1.0)?;
+        Some((c.buffer.tirar(segundos), c.largura, c.altura))
+    }
+
     pub fn transmitir(&self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>>, uma_vez: bool) {
         let _ = self.pedidos.send(Pedido::Transmitir { fonte, qualidade, cursor, ice, som, uma_vez });
     }

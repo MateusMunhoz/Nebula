@@ -181,7 +181,11 @@ impl App {
             // Entra subindo 8 px e aparecendo, como `toast-entra`
             let p = self.entrada_do_aviso();
             let (fundo_, borda, letra) = (Color { a: p, ..PANEL_2() }, Color { a: p, ..LINE() }, Color { a: p, ..TEXTO() });
-            camadas = camadas.push(pin(container(rotulo(aviso.as_str(), 13.0, letra)).padding(Padding::from([13, 14])).width(420).style(caixa(fundo_, borda, 10.0))).x(if self.tela == Tela::Sala { 16.0 } else { 40.0 }).y(y + 8.0 * (1.0 - p)));
+            let mut dentro = row![rotulo(aviso.as_str(), 13.0, letra).width(Length::Fill)].spacing(10).align_y(Alignment::Center);
+            if let Some((texto, _)) = &self.acao_do_aviso {
+                dentro = dentro.push(botao_texto(*texto, Tipo::Normal, 28.0, 12.5, None, Some(Mensagem::AcaoDoAviso)));
+            }
+            camadas = camadas.push(pin(container(dentro).padding(Padding::from([13, 14])).width(420).style(caixa(fundo_, borda, 10.0))).x(if self.tela == Tela::Sala { 16.0 } else { 40.0 }).y(y + 8.0 * (1.0 - p)));
         }
         // A abertura por cima de tudo; saindo, já não segura os cliques
         if let Some((t, saindo)) = self.abertura() {
@@ -468,6 +472,7 @@ impl App {
             separador(),
             item(NOVIDADE, "Novidades", None, TEXTO(), Mensagem::AbrirNovidades),
             separador(),
+            item(TESOURA, "Salvar clipe", Some("Os últimos segundos da sua tela"), TEXTO(), Mensagem::SalvarClipe),
             if self.chat_jogo.is_some() {
                 item(SOBREPOSTO, "Fechar o chat por cima do jogo", None, TEXTO(), Mensagem::AlternarChatJogo)
             } else {
@@ -1770,6 +1775,12 @@ impl App {
         let mut coluna = column![
             rotulo("Valem de qualquer lugar, até com o jogo na frente, enquanto você está numa sala. Fora dela, a tecla fica livre para os outros programas.", 13.0, TEXTO_2()),
             botao_texto("Usar os atalhos sugeridos", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::AtalhosSugeridos)).width(230),
+            row![
+                column![rotulo("Duração do clipe", 14.0, TEXTO()), rotulo("Quantos segundos o atalho Salvar clipe guarda", 12.0, MUTED())].spacing(2).width(Length::Fill),
+                segmentos(nebula_media::clipe::DURACOES.iter().map(|s| (["15 s", "30 s", "1 min", "2 min"][nebula_media::clipe::DURACOES.iter().position(|x| x == s).unwrap()], self.prefs.segundos_do_clipe == *s, Mensagem::SegundosDoClipe(*s))).collect()),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
             linha_fina(),
         ]
         .spacing(14);

@@ -302,6 +302,15 @@ lugar em `janela-chat.json`, como o app atual. Provado no exemplo `chat_jogo_rea
 travada, o texto digitado no campo vai para a sala e aparece num balão por cima de tudo. Falta: testar com um jogo de verdade (o
 Windows pode recusar dar a frente), a roda do volume e as figurinhas/GIF.
 
+**Clipes** (fase G, começo): `nebula-media/src/clipe.rs` porta o `clipe-mp4.js`: o buffer circular (sempre começa num quadro-chave,
+recomeça se o tempo pular ou o SPS mudar, limite de 400 MB), Annex B para AVCC, o `avcC` e um gravador de MP4 próprio (moov antes do
+mdat), sem biblioteca. No "uma vez só", cada quadro do NVENC também entra no buffer, e o clipe pede um quadro-chave a cada 8 s.
+Atalho "Salvar clipe" (`clip`, sugerido Ctrl+Shift+C) e o item no menu Mais; duração 15 s, 30 s, 1 min ou 2 min (`clipSeconds`) em
+Configurações › Atalhos; vai para Vídeos › Tela P2P › Clipes, com o aviso "Mostrar na pasta". Provado: `clipe_real` (nebula-media)
+captura pelo `videocap.exe` e o MP4 toca no Chromium; `transmitir_real` com `UMA_VEZ=1` salva 15 s da minha tela pelo app e o
+Chromium toca 16 s em 1920x1080. Falta: o som (do jogo e, opcional, da voz), o clipe de quem eu assisto (precisa codificar de novo,
+provavelmente pela Media Foundation) e a tesoura em cada transmissão.
+
 **Nota sobre o exemplo `assistir_real` (dez/2026):** neste PC, a cor lida na tela no meio do vídeo do palco vem preta até no
 commit em que o exemplo nasceu e passava; a da janela flutuante (uma janela própria) vem certa. O vídeo do palco é uma janela filha
 e a superfície da GPU do iced pode ficar por cima dela; é preciso olhar a janela de verdade para saber se o vídeo aparece no palco.

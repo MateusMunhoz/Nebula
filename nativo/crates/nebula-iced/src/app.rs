@@ -322,6 +322,15 @@ pub enum Mensagem {
     /// Um dos três tamanhos rápidos
     TamanhoDaFlutuante(String, usize),
     OpacidadeDaFlutuante(String, f32),
+    /// Ctrl+Shift+C ou o menu: os últimos segundos da transmissão viram um MP4
+    SalvarClipe,
+    /// O clipe ficou pronto (o caminho e os segundos), ou o motivo de não ter dado
+    ClipeSalvo(Result<(std::path::PathBuf, f64), String>),
+    /// "Mostrar na pasta", no aviso do clipe
+    MostrarClipe(std::path::PathBuf),
+    SegundosDoClipe(u32),
+    /// O botão do aviso
+    AcaoDoAviso,
     /// Abre ou fecha o chat por cima do jogo (menu Mais)
     AlternarChatJogo,
     /// Ctrl+Shift+O: esconde ou mostra, sem fechar
@@ -919,6 +928,12 @@ pub struct App {
     pub escrevendo_no_jogo: bool,
     /// Quando cada mensagem chegou, para o chat por cima do jogo apagar depois de 20 s
     chegadas: HashMap<String, Instant>,
+    /// Um clipe sendo montado: o atalho espera
+    pub salvando_clipe: bool,
+    /// O último clipe salvo, o único que "Mostrar na pasta" abre
+    ultimo_clipe: Option<std::path::PathBuf>,
+    /// O botão do aviso (como "Mostrar na pasta"), que some com ele
+    pub acao_do_aviso: Option<(&'static str, Mensagem)>,
     /// Lugar, tamanho e transparência de cada vaga, e o grupo (`janela-flutuante.json`); lido na primeira janela
     memoria_flutuante: Option<crate::flutuante::Memoria>,
     /// Ver grande: a miniatura Você ocupa o palco
@@ -1280,6 +1295,7 @@ impl App {
         let amigo_pendente = if opcoes.sem_som { None } else { amigo_da_linha_de_comando(std::env::args()) };
         midia.ajustes_de_voz(prefs.voz.clone());
         midia.lembrar_ruidos(prefs.ruidos.clone());
+        midia.segundos_do_clipe(prefs.segundos_do_clipe);
         midia.avisos().ajustar(nebula_media::avisos::AjustesDeSom { saida: prefs.voz.saida.clone(), ..prefs.sons.clone() });
 
         // Os recebidos ficam até a pessoa salvar. Nos testes, numa pasta só deles
@@ -1334,6 +1350,9 @@ impl App {
             chat_jogo: None,
             escrevendo_no_jogo: false,
             chegadas: HashMap::new(),
+            salvando_clipe: false,
+            ultimo_clipe: None,
+            acao_do_aviso: None,
             voce_grande: false,
             arrastando_voce: None,
             cameras_escondidas: HashSet::new(),
@@ -1813,6 +1832,7 @@ impl App {
     }
 
     fn avisar(&mut self, texto: impl Into<String>) -> Task<Mensagem> {
+        self.acao_do_aviso = None;
         self.aviso = Some(texto.into());
         self.aviso_desde = Instant::now();
         self.aviso_n += 1;
@@ -3086,6 +3106,7 @@ impl App {
                     Some(crate::atalhos::Acao::Ajustar) => return self.tratar(Mensagem::AlternarTrava),
                     Some(crate::atalhos::Acao::Escrever) => return self.tratar(Mensagem::EscreverNoJogo),
                     Some(crate::atalhos::Acao::EsconderChat) => return self.tratar(Mensagem::EsconderChatJogo),
+                    Some(crate::atalhos::Acao::Clipe) => return self.tratar(Mensagem::SalvarClipe),
                     _ => {}
                 },
                 crate::bandeja::EventoBandeja::AtalhoOcupado(id) => {
@@ -4180,6 +4201,63 @@ impl App {
                     self.atualizar_janelas();
                 }
                 self.salvar_memoria_flutuante();
+            }
+            Mensagem::SalvarClipe => {
+                self.mais_aberto = false;
+                if self.salvando_clipe {
+                    return Task::none();
+                }
+                let segundos = self.prefs.segundos_do_clipe;
+                let Some((quadros, largura, altura)) = self.midia.clipe_da_minha_tela(segundos) else {
+                    let texto = if self.videos.iter().any(|v| v.id != self.eu_na_sala()) && !self.codificando_no_nvenc {
+                        "Por enquanto o app nativo só clipa a sua tela, transmitindo com \"Codificar uma vez só\"."
+                    } else {
+                        "Nada para clipar agora. Transmita com \"Codificar uma vez só\" e espere uns segundos."
+                    };
+                    return self.avisar(texto);
+                };
+                self.salvando_clipe = true;
+                let rotulo = format!("Clipe - Minha tela - {}", Local::now().format("%Y-%m-%d %H-%M-%S"));
+                let pasta = pasta_de_clipes(self.lembrar);
+                return em_thread(
+                    move || {
+                        let mp4 = nebula_media::clipe::montar_mp4(&quadros, largura, altura).map_err(|e| format!("Não deu para montar o clipe: {e}"))?;
+                        nebula_media::clipe::salvar(&pasta, &rotulo, &mp4.bytes).map(|caminho| (caminho, mp4.segundos))
+                    },
+                    Mensagem::ClipeSalvo,
+                );
+            }
+            Mensagem::ClipeSalvo(resultado) => {
+                self.salvando_clipe = false;
+                match resultado {
+                    Ok((caminho, segundos)) => {
+                        let nome = caminho.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        self.ultimo_clipe = Some(caminho.clone());
+                        let tarefa = self.avisar(format!("Clipe salvo ({} s, sem som): {nome}", segundos.round()));
+                        self.acao_do_aviso = Some(("Mostrar na pasta", Mensagem::MostrarClipe(caminho)));
+                        return tarefa;
+                    }
+                    Err(e) => return self.avisar(e),
+                }
+            }
+            Mensagem::MostrarClipe(caminho) => {
+                // Só um clipe que este app salvou, como `clipShow`
+                if self.ultimo_clipe.as_ref() == Some(&caminho) && caminho.exists() {
+                    let _ = std::process::Command::new("explorer").arg(format!("/select,{}", caminho.display())).spawn();
+                }
+            }
+            Mensagem::SegundosDoClipe(s) => {
+                if nebula_media::clipe::DURACOES.contains(&s) {
+                    self.prefs.segundos_do_clipe = s;
+                    self.midia.segundos_do_clipe(s);
+                    self.salvar_voz();
+                }
+            }
+            Mensagem::AcaoDoAviso => {
+                if let Some((_, m)) = self.acao_do_aviso.take() {
+                    self.aviso = None;
+                    return self.tratar(m);
+                }
             }
             Mensagem::AlternarChatJogo => {
                 self.mais_aberto = false;
@@ -5288,6 +5366,28 @@ pub fn convite_da_linha_de_comando(argumentos: impl Iterator<Item = String>) -> 
 }
 
 /// Abre o app. Volta quando a janela fecha
+/// Vídeos › Tela P2P › Clipes, a mesma do app atual. Nos testes sem pasta própria, uma temporária
+pub fn pasta_de_clipes(lembrar: bool) -> std::path::PathBuf {
+    if !lembrar || std::env::var_os("NEBULA_PASTA").is_some() {
+        return if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("Clipes");
+    }
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Videos, SHGetKnownFolderPath};
+    let mut caminho: *mut u16 = std::ptr::null_mut();
+    // Segurança: o Windows devolve um texto terminado em zero, que é lido e liberado aqui
+    let videos = unsafe {
+        let ok = SHGetKnownFolderPath(&FOLDERID_Videos, 0, std::ptr::null_mut(), &mut caminho) == 0 && !caminho.is_null();
+        let texto = ok.then(|| {
+            let n = (0..).take_while(|i| *caminho.add(*i) != 0).count();
+            String::from_utf16_lossy(std::slice::from_raw_parts(caminho, n))
+        });
+        CoTaskMemFree(caminho.cast());
+        texto
+    };
+    let videos = videos.map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Videos"));
+    videos.join("Tela P2P").join("Clipes")
+}
+
 pub fn rodar(opcoes: Opcoes) -> iced::Result {
     let opcoes = Mutex::new(Some(opcoes));
     iced::application(move || App::nova(opcoes.lock().unwrap().take().unwrap_or_default()), App::update, App::view)
