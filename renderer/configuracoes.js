@@ -71,6 +71,14 @@ function nextTopGunPhoto() {
   save('fotoTopGun', photo);
   return photo;
 }
+// Tema Hook: a cena do fundo (styles-hook.css › data-cena), também uma a cada vez que o app abre
+const HOOK_SCENES = ['1', '2', '3', '4', '5'];
+function nextHookScene() {
+  const last = HOOK_SCENES.indexOf(load('cenaHook', ''));
+  const scene = HOOK_SCENES[(last + 1) % HOOK_SCENES.length];
+  save('cenaHook', scene);
+  return scene;
+}
 // Largura do chat e da voz (alça em renderer/navegacao.js). 0 = a automática do styles.css; nunca passa de 55% da janela
 function applyPaneWidth(px) {
   const root = document.documentElement;
@@ -101,6 +109,11 @@ function applyAppTheme(d = document) {
     fonts.display = 'Bahnschrift, "Segoe UI", system-ui, sans-serif';
     fonts.console = '"Cascadia Mono", Consolas, monospace';
   }
+  // Com a fonte padrão, o Hook usa a Space Grotesk no texto e as capitulares (Cinzel) nos títulos (incluídas no app)
+  if (skin === 'hook' && appPreferences.font.family === 'system') {
+    fonts.body = '"Space Grotesk Hook", "Segoe UI", system-ui, sans-serif';
+    fonts.display = '"Cinzel Hook", "Times New Roman", serif';
+  }
   // O letreiro na lateral (index.html › #themeDecor) é do E.V.A
   if (d === document) $('themeDecor').hidden = skin !== 'eva';
   root.style.setProperty('--font-body', fonts.body);
@@ -124,6 +137,7 @@ function applyAppTheme(d = document) {
   root.dataset.mirror = appPreferences.appearance.mirror ? 'on' : 'off';
   if (skin === 'renascenca' && !root.dataset.obra) root.dataset.obra = nextRenaissanceWork();
   if (skin === 'topgun' && !root.dataset.foto) root.dataset.foto = nextTopGunPhoto();
+  if (skin === 'hook' && !root.dataset.cena) root.dataset.cena = nextHookScene();
   applyPaneWidth(appPreferences.appearance.paneWidth);
   applyWindowMaterial();
   applyTitleBar();

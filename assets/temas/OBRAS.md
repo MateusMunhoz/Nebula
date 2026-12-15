@@ -44,3 +44,8 @@ Os desenhos clássicos (P-38, Hurricane, Mustang, Lancaster) vêm do Commons em 
 artes de marketing (Lockheed Martin, Airframe, revistas) **não** entram: têm direito autoral, e o app é distribuído em público.
 Su-57 e AC-130 pedem crédito (a placa já cita). Desenho novo: só real e com licença livre; entra aqui, em `TOPGUN_PHOTOS`
 (`renderer/configuracoes.js`), num `data-foto` com a placa em `styles-topgun.css` e em `PACK_FILES` (`publicar.js`).
+
+## Hook (styles-hook.css)
+
+Cenas `hook-cena-1.webp` a `hook-cena-5.webp`: arte do Andrick (geradas por ele no Google Stitch para o tema), ampliadas para 2560x1440.
+Ícones do tema (chama, lamparina e foice) desenhados em `styles-hook.css`. Fontes: Cinzel (já no app) e Space Grotesk (SIL OFL 1.1, `assets/fontes/OFL-space-grotesk.txt`).

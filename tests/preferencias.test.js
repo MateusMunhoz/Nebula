@@ -221,6 +221,16 @@ test('Tema Cloud: cores próprias e os sons da pessoa ficam como estão', () => 
   const pal = P.palette(p.colors);
   assert.equal(new Set([pal['--live'], pal['--ok'], pal['--warn']]).size, 3, 'você, quem fala e cuidado em cores diferentes');
 });
+test('Tema Hook: cores próprias e os sons da pessoa ficam', () => {
+  const hk = P.skins.find(k => k.id === 'hook');
+  assert.equal(P.cleanSkin('hook'), 'hook');
+  assert.equal(hk.label, 'Hook');
+  assert.equal(hk.sounds, undefined, 'sem sons próprios');
+  const p = P.applyTheme(P.normalize({ sounds: { volume: 40 } }), 'hook');
+  assert.equal(p.sounds.volume, 40, 'o volume fica');
+  const pal = P.palette(p.colors);
+  assert.equal(new Set([pal['--live'], pal['--ok'], pal['--warn']]).size, 3, 'você, quem fala e cuidado em cores diferentes');
+});
 test('Som com várias falas: sorteia uma e não repete a última', async () => {
   const P2 = P, played = [];
   const sound = P2.sounds.find(s => s.id === 'radioSplash');
