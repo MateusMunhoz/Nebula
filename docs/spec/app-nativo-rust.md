@@ -231,7 +231,15 @@ só com os cartões das telas à vista e o app em foco, e confere tamanho, JPEG,
 passar) abre no ponto do clique o volume só dessa transmissão, Silenciar a transmissão, Tela cheia e Sair da transmissão. O vídeo
 some enquanto o menu está aberto, como com os outros cartões, e Esc fecha.
 
-Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a câmera e a Janela flutuante (fase G).
+**Câmera sozinha**, como a aba Câmera e o botão da barra do app atual: o libwebrtc desta versão não captura câmera, então
+`nebula-media/src/camera.rs` lê pela Media Foundation do Windows (o próprio Windows converte MJPEG/NV12/YUY2 em BGRA), no formato
+mais perto da qualidade escolhida, e os quadros entram no mesmo caminho da tela; quem assiste não vê diferença, sem mudança no
+protocolo. As câmeras aparecem na aba **Câmera** do diálogo (sem foto, para não acender a luz). O botão da barra transmite só a
+câmera com um clique, sem o som do PC, na qualidade Normal, e lembra a câmera (`camera` nas preferências). Neste PC não havia
+câmera: a listagem e o erro de câmera desconectada estão testados; a imagem de uma câmera de verdade, não.
+
+Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a câmera no canto junto com a tela, a miniatura **Você** e a
+Janela flutuante (fase G).
 
 ## O som da voz
 A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu

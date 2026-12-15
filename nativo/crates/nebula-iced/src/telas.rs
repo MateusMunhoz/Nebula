@@ -743,6 +743,12 @@ impl App {
         } else {
             linha = linha.push(b(MONITOR, "Transmitir minha tela", Jeito::Normal, Mensagem::AbrirTransmitir));
         }
+        // A câmera com um clique: transmite só ela, sem o som do PC; acesa, para
+        if !self.transmitindo || self.transmitindo_camera {
+            let acesa = self.transmitindo_camera;
+            // Só o ícone (o nome aparece com o mouse em cima): a barra já é larga
+            linha = linha.push(dica(botao(container(icone(CAMERA, if acesa { ACCENT() } else { TEXTO() }, 18.0)).width(44).height(44).center(44), Some(if acesa { Color { a: 0.14, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), LINE(), 22.0, Some(Mensagem::TransmitirCamera)), if acesa { "Desligar a câmera (para de transmitir)".to_owned() } else { "Ligar a câmera".to_owned() }));
+        }
         linha = linha.push(b(ALTO_FALANTE, "Volume", if self.volume_aberto { Jeito::Destaque } else { Jeito::Normal }, Mensagem::AlternarVolumeDaSala));
         match self.destaque.clone().filter(|_| !self.videos.is_empty()) {
             Some(id) => linha = linha.push(b(J_FECHAR, "Fechar tela", Jeito::Destaque, Mensagem::PararDeAssistir(id))),
@@ -2022,17 +2028,24 @@ impl App {
     fn dialogo_transmitir(&self) -> Element<'_, Mensagem> {
         let (largura, altura) = ((self.tamanho.width - 80.0).min(900.0), (self.tamanho.height - 80.0).min(600.0));
         let lista = self.fontes.as_deref();
-        let conta = |janelas: bool| lista.map_or(0, |l| l.iter().filter(|f| f.fonte.janela == janelas).count());
+        let conta = |janelas: bool| lista.map_or(0, |l| l.iter().filter(|f| f.fonte.camera.is_none() && f.fonte.janela == janelas).count());
+        let cameras = lista.map_or(0, |l| l.iter().filter(|f| f.fonte.camera.is_some()).count());
         let aba = |nome: &'static str, janelas: bool| {
-            let ligada = self.ver_janelas == janelas;
+            let ligada = !self.ver_cameras && self.ver_janelas == janelas;
             let dentro = container(row![rotulo(nome, 13.0, if ligada { TEXTO() } else { MUTED() }).font(peso(CORPO, SEMI)), rotulo(conta(janelas).to_string(), 12.0, MUTED())].spacing(6)).padding(Padding::from([0, 14])).height(32).center_y(32);
             botao(dentro, ligada.then_some(PANEL_3()), PANEL_3(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbaDeFontes(janelas)))
         };
-        let abas = row![container(row![aba("Telas", false), aba("Janelas", true)].spacing(2)).padding(2).style(caixa(CAMPO(), LINE(), 8.0)), Space::new().width(Length::Fill), botao_icone(ATUALIZAR, TEXTO(), 36.0, 17.0, false, Mensagem::AbrirTransmitir)].align_y(Alignment::Center);
+        let aba_camera = {
+            let ligada = self.ver_cameras;
+            let dentro = container(row![rotulo("Câmera", 13.0, if ligada { TEXTO() } else { MUTED() }).font(peso(CORPO, SEMI)), rotulo(cameras.to_string(), 12.0, MUTED())].spacing(6)).padding(Padding::from([0, 14])).height(32).center_y(32);
+            botao(dentro, ligada.then_some(PANEL_3()), PANEL_3(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbaDeCameras))
+        };
+        let abas = row![container(row![aba("Telas", false), aba("Janelas", true), aba_camera].spacing(2)).padding(2).style(caixa(CAMPO(), LINE(), 8.0)), Space::new().width(Length::Fill), botao_icone(ATUALIZAR, TEXTO(), 36.0, 17.0, false, Mensagem::AbrirTransmitir)].align_y(Alignment::Center);
 
         let fontes: Element<'_, Mensagem> = match lista {
             None => container(rotulo("Procurando as telas e janelas…", 13.0, MUTED())).width(Length::Fill).height(Length::Fill).center(Length::Fill).into(),
-            Some(l) => rolagem(iced::widget::Row::from_iter(l.iter().filter(|f| f.fonte.janela == self.ver_janelas).map(|f| self.cartao_de_fonte(f))).spacing(12).wrap()).height(Length::Fill).width(Length::Fill).into(),
+            Some(_) if self.ver_cameras && cameras == 0 => container(rotulo("Nenhuma câmera encontrada neste PC.", 13.0, MUTED())).width(Length::Fill).height(Length::Fill).center(Length::Fill).into(),
+            Some(l) => rolagem(iced::widget::Row::from_iter(l.iter().filter(|f| if self.ver_cameras { f.fonte.camera.is_some() } else { f.fonte.camera.is_none() && f.fonte.janela == self.ver_janelas }).map(|f| self.cartao_de_fonte(f))).spacing(12).wrap()).height(Length::Fill).width(Length::Fill).into(),
         };
 
         let opcao = |i: usize, nome: &'static str, tecnica: &'static str, dica: &'static str| {

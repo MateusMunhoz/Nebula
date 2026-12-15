@@ -246,6 +246,8 @@ pub const BOLD: font::Weight = font::Weight::Bold;
 
 pub mod icones {
     pub const MONITOR: &str = "M3 5h18v12H3zM8 21h8M12 17v4";
+    /// A câmera, como o ícone de vídeo do app atual
+    pub const CAMERA: &str = "M15 10l5-3v10l-5-3M3 6h12v12H3z";
     pub const ENVIAR: &str = "M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z";
     pub const SAIR: &str = "M9 21H5V3h4M16 17l5-5-5-5M21 12H9";
     pub const SETA: &str = "m6 9 6 6 6-6";

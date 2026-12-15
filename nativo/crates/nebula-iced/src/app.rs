@@ -325,6 +325,12 @@ pub enum Mensagem {
     IgnorarApp(String),
     ProcurarAppsComSom,
     AbaDeFontes(bool),
+    /// A aba Câmera do diálogo de transmitir
+    AbaDeCameras,
+    /// O botão da câmera na barra da chamada: transmite só a câmera, sem abrir a janela e sem o som do PC (clicar de novo para)
+    TransmitirCamera,
+    /// As câmeras do PC, para o botão da barra
+    CamerasDoPc(Vec<FonteTela>),
     EscolherFonte(u64),
     EscolherQualidade(usize),
     AlternarCursor,
@@ -752,6 +758,10 @@ pub struct App {
     pub escolhendo_tela: bool,
     pub fontes: Option<Vec<Fonte>>,
     pub ver_janelas: bool,
+    /// A aba Câmera do diálogo de transmitir
+    pub ver_cameras: bool,
+    /// O que está no ar é uma câmera (o botão da barra mostra a câmera acesa e para)
+    pub transmitindo_camera: bool,
     pub fonte: Option<u64>,
     pub qualidade: usize,
     pub cursor: bool,
@@ -978,6 +988,7 @@ fn listar_fontes() -> Vec<Fonte> {
     fontes_de_tela()
         .into_iter()
         .filter(|f| f.titulo != TITULO)
+        .chain(nebula_media::fontes_de_camera())
         .map(|fonte| {
             let miniatura = miniatura_da_fonte(&fonte).map(|m| image::Handle::from_rgba(m.largura, m.altura, m.rgba));
             Fonte { fonte, miniatura }
@@ -1241,6 +1252,8 @@ impl App {
             escolhendo_tela: false,
             fontes: None,
             ver_janelas: false,
+            ver_cameras: false,
+            transmitindo_camera: false,
             fonte: None,
             qualidade: QUALIDADE_INICIAL,
             cursor: true,
@@ -3290,7 +3303,36 @@ impl App {
                 }
                 self.fontes = Some(fontes);
             }
-            Mensagem::AbaDeFontes(janelas) => self.ver_janelas = janelas,
+            Mensagem::AbaDeFontes(janelas) => {
+                self.ver_janelas = janelas;
+                self.ver_cameras = false;
+            }
+            Mensagem::AbaDeCameras => self.ver_cameras = true,
+            Mensagem::TransmitirCamera => {
+                // Já transmitindo a câmera: para
+                if self.transmitindo && self.transmitindo_camera {
+                    return self.tratar(Mensagem::PararDeTransmitir);
+                }
+                if self.transmitindo {
+                    return self.avisar("Pare a transmissão da tela para ligar só a câmera.");
+                }
+                return em_thread(nebula_media::fontes_de_camera, Mensagem::CamerasDoPc);
+            }
+            Mensagem::CamerasDoPc(cameras) => {
+                // A câmera guardada, senão a primeira
+                let Some(camera) = cameras.iter().find(|c| c.camera.as_deref() == Some(self.prefs.camera.as_str())).or(cameras.first()).cloned() else {
+                    return self.avisar("Nenhuma câmera encontrada neste PC.");
+                };
+                self.prefs.camera = camera.camera.clone().unwrap_or_default();
+                self.salvar_voz();
+                self.transmitindo_camera = true;
+                self.transmissao_aberta = self.prefs.outros_canais_podem;
+                self.quem_assiste_mandado = None;
+                self.atualizar_quem_assiste();
+                let q = QUALIDADES[1];
+                let ice = self.sala.as_ref().map(|s| s.ice.clone()).unwrap_or_default();
+                self.midia.transmitir(camera, q, false, ice, None);
+            }
             Mensagem::EscolherFonte(id) => self.fonte = Some(id),
             Mensagem::EscolherQualidade(i) => self.qualidade = i.min(QUALIDADES.len() - 1),
             Mensagem::AlternarCursor => self.cursor = !self.cursor,
@@ -3306,6 +3348,7 @@ impl App {
                 }
                 self.quem_assiste_mandado = None;
                 self.atualizar_quem_assiste();
+                self.transmitindo_camera = fonte.camera.is_some();
                 self.midia.transmitir(fonte, QUALIDADES[self.qualidade], self.cursor, ice, som);
             }
             Mensagem::PararDeTransmitir => self.midia.parar_de_transmitir(),
@@ -3316,6 +3359,7 @@ impl App {
                 self.transmitindo = sim;
                 if !sim {
                     self.quem_assiste_mandado = None;
+                    self.transmitindo_camera = false;
                     self.miniaturas.zerar_minha();
                     // Parou de transmitir: o Me ver fecha junto
                     let eu = self.eu_na_sala();

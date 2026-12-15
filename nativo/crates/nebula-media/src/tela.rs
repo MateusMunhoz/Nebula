@@ -44,6 +44,20 @@ pub struct FonteTela {
     pub id: u64,
     pub titulo: String,
     pub janela: bool,
+    /// Uma câmera (o caminho dela no Windows), em vez de uma tela ou janela: a aba Câmera do app atual
+    pub camera: Option<String>,
+}
+
+/// As câmeras como fontes: o id tem o bit de cima ligado, para nunca bater com o de uma tela ou janela
+pub fn fontes_de_camera() -> Vec<FonteTela> {
+    crate::camera::cameras()
+        .into_iter()
+        .map(|c| {
+            // FNV-1a do caminho: o mesmo id a cada abertura
+            let id = c.caminho.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)) | (1 << 63);
+            FonteTela { id, titulo: c.nome, janela: false, camera: Some(c.caminho) }
+        })
+        .collect()
 }
 
 /// As opções de `QUALITY` (renderer/estado.js)
@@ -88,6 +102,10 @@ fn em_i420(quadro: &DesktopFrame) -> Option<I420Buffer> {
 
 /// Tira uma foto da fonte, para o diálogo de transmitir. Janela minimizada pode não dar imagem
 pub fn miniatura_da_fonte(fonte: &FonteTela) -> Option<Miniatura> {
+    // A câmera fica sem foto: abri-la só para isso acenderia a luz dela
+    if fonte.camera.is_some() {
+        return None;
+    }
     let tipo = if fonte.janela { DesktopCaptureSourceType::Window } else { DesktopCaptureSourceType::Screen };
     let mut capturador = DesktopCapturer::new(DesktopCapturerOptions::new(tipo))?;
     let alvo = capturador.get_source_list().into_iter().find(|s| s.id() == fonte.id)?;
@@ -126,7 +144,7 @@ pub fn fontes_de_tela() -> Vec<FonteTela> {
                 continue;
             }
             let titulo = if janela { titulo } else { format!("Tela {}", i + 1) };
-            fontes.push(FonteTela { id: fonte.id(), titulo, janela });
+            fontes.push(FonteTela { id: fonte.id(), titulo, janela, camera: None });
         }
     }
     fontes
@@ -146,7 +164,24 @@ pub(crate) struct Espelho {
 const MINIATURA_A_CADA: Duration = Duration::from_secs(15);
 
 fn mandar_quadro(quadro: &DesktopFrame, qualidade: Qualidade, origem: &NativeVideoSource, espelho: &Espelho, ultimo: &mut Instant, ultima_mini: &mut Option<Instant>) {
-    let Some(mut imagem) = em_i420(quadro) else { return };
+    let Some(imagem) = em_i420(quadro) else { return };
+    mandar_imagem(imagem, qualidade, origem, espelho, ultimo, ultima_mini);
+}
+
+/// Uma imagem da câmera, em B, G, R, A, de cima para baixo
+fn mandar_bgra(bgra: &[u8], passo: u32, largura: u32, altura: u32, qualidade: Qualidade, origem: &NativeVideoSource, espelho: &Espelho, ultimo: &mut Instant, ultima_mini: &mut Option<Instant>) {
+    let (l, a) = (largura & !1, altura & !1);
+    if l == 0 || a == 0 {
+        return;
+    }
+    let mut imagem = I420Buffer::new(l, a);
+    let (passo_y, passo_u, passo_v) = imagem.strides();
+    let (y, u, v) = imagem.data_mut();
+    argb_to_i420(bgra, passo, y, passo_y, u, passo_u, v, passo_v, l as i32, a as i32);
+    mandar_imagem(imagem, qualidade, origem, espelho, ultimo, ultima_mini);
+}
+
+fn mandar_imagem(mut imagem: I420Buffer, qualidade: Qualidade, origem: &NativeVideoSource, espelho: &Espelho, ultimo: &mut Instant, ultima_mini: &mut Option<Instant>) {
     let (largura, altura) = (imagem.width(), imagem.height());
     // A foto pequena para a miniatura que a sala pede: em R, G, B, A, até 320x180
     if ultima_mini.is_none_or(|t| t.elapsed() >= MINIATURA_A_CADA) {
@@ -188,6 +223,19 @@ fn mandar_quadro(quadro: &DesktopFrame, qualidade: Qualidade, origem: &NativeVid
 
 /// Roda numa thread só dela. Sai quando `parar` liga ou quando a fonte some, como uma janela fechada
 fn capturar(fonte: FonteTela, qualidade: Qualidade, cursor: bool, origem: NativeVideoSource, parar: Arc<AtomicBool>, interno: mpsc::UnboundedSender<Pedido>, espelho: Espelho) {
+    // A câmera: mesmo caminho dos quadros, lidos pela Media Foundation
+    if let Some(caminho) = &fonte.camera {
+        let (mut ultimo, mut ultima_mini) = (Instant::now() - ESPELHO_A_CADA, None);
+        let r = crate::camera::capturar(caminho, (qualidade.largura, qualidade.altura), qualidade.fps, parar.clone(), |bgra, passo, l, a| {
+            mandar_bgra(bgra, passo, l, a, qualidade, &origem, &espelho, &mut ultimo, &mut ultima_mini);
+        });
+        if let Err(motivo) = r {
+            if !parar.load(Ordering::Relaxed) {
+                let _ = interno.send(Pedido::TelaAcabou(motivo));
+            }
+        }
+        return;
+    }
     let tipo = if fonte.janela { DesktopCaptureSourceType::Window } else { DesktopCaptureSourceType::Screen };
     let mut opcoes = DesktopCapturerOptions::new(tipo);
     opcoes.set_include_cursor(cursor);

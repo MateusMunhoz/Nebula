@@ -10,6 +10,7 @@ pub mod avisos;
 mod porta;
 mod som;
 pub mod som_do_pc;
+pub mod camera;
 mod teclas;
 mod tela;
 mod voz;
@@ -29,7 +30,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
-pub use tela::{FonteTela, Miniatura, QUALIDADES, Qualidade, fontes_de_tela, miniatura_da_fonte};
+pub use tela::{FonteTela, Miniatura, QUALIDADES, Qualidade, fontes_de_camera, fontes_de_tela, miniatura_da_fonte};
 pub use som::{AjustesDeVoz, MAX_RUIDOS, Ruido, dispositivos_de_voz, tocar_lado};
 pub use teclas::{nome_da_tecla, tecla_apertada_agora};
 pub use voz::{FonteVoz, PessoaVoz};

@@ -52,11 +52,13 @@ pub struct Preferencias {
     pub apps_ignorados: Vec<String>,
     /// "Outros canais podem assistir" na janela de transmitir: o começo de cada transmissão
     pub outros_canais_podem: bool,
+    /// A câmera do botão da barra (o caminho dela no Windows), como a escolha guardada do app atual
+    pub camera: String,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new() }
     }
 }
 
@@ -123,7 +125,8 @@ impl Preferencias {
             None => vec!["Discord.exe".to_owned()],
         };
         let outros_canais_podem = v["outrosCanaisPodem"].as_bool().unwrap_or(true);
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem }
+        let camera = v["camera"].as_str().filter(|c| c.len() <= 512).unwrap_or_default().to_owned();
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -155,6 +158,7 @@ impl Preferencias {
             "somDoPc": self.som_do_pc,
             "appsIgnorados": self.apps_ignorados,
             "outrosCanaisPodem": self.outros_canais_podem,
+            "camera": self.camera,
             "vozRuido": self.ruidos,
         });
         let _ = std::fs::create_dir_all(pasta);

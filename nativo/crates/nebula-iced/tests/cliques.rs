@@ -158,7 +158,7 @@ fn o_primeiro_clique_vale() {
     app.escolhendo_tela = true;
     aplicar(&mut app, vec![Mensagem::FontesProntas(Vec::new())]);
     assert!(clicar(&app, "Iniciar transmissão").is_empty());
-    let tela = |id, titulo: &str, janela| Fonte { fonte: FonteTela { id, titulo: titulo.into(), janela }, miniatura: None };
+    let tela = |id, titulo: &str, janela| Fonte { fonte: FonteTela { id, titulo: titulo.into(), janela, camera: None }, miniatura: None };
     aplicar(&mut app, vec![Mensagem::FontesProntas(vec![tela(1, "Tela 1", false), tela(2, "Bloco de notas", true)])]);
     assert_eq!(app.fonte, Some(1), "a primeira tela já vem escolhida");
     let m = clicar(&app, "Iniciar transmissão");
@@ -946,4 +946,33 @@ fn o_botao_direito_na_tela_abre_o_menu_dela() {
     aplicar(&mut app, vec![Mensagem::MenuDaTela("2".into(), iced::Point::new(x, y))]);
     let m = clicar(&app, "Sair da transmissão");
     assert!(matches!(&m[..], [Mensagem::PararDeAssistir(id)] if id == "2"), "{m:?}");
+}
+
+#[test]
+fn a_camera_e_uma_fonte_e_tem_botao_na_barra() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // Sem câmera no PC, avisa
+    aplicar(&mut app, vec![Mensagem::CamerasDoPc(Vec::new())]);
+    assert_eq!(app.aviso.as_deref(), Some("Nenhuma câmera encontrada neste PC."));
+    // No diálogo, a aba Câmera mostra só as câmeras
+    app.escolhendo_tela = true;
+    let fonte = |id, titulo: &str, camera: Option<&str>| Fonte { fonte: FonteTela { id, titulo: titulo.into(), janela: false, camera: camera.map(str::to_owned) }, miniatura: None };
+    aplicar(&mut app, vec![Mensagem::FontesProntas(vec![fonte(1, "Tela 1", None), fonte(1 << 63 | 7, "Webcam HD", Some("\\\\?\\usb#webcam"))])]);
+    assert!(!ve(&app, "Webcam HD"), "a câmera não aparece na aba Telas");
+    let m = clicar(&app, "Câmera");
+    assert!(matches!(m[..], [Mensagem::AbaDeCameras]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Webcam HD"), "a câmera aparece");
+    // "Tela 1" continua só no resumo do pé (é a escolhida); clicar nele não escolhe nada
+    assert!(!matches!(clicar(&app, "Tela 1")[..], [Mensagem::EscolherFonte(1)]), "a tela não tem cartão na aba Câmera");
+    let m = clicar(&app, "Webcam HD");
+    assert!(matches!(m[..], [Mensagem::EscolherFonte(id)] if id == 1 << 63 | 7), "{m:?}");
+    // Transmitindo a tela, ligar só a câmera avisa
+    app.escolhendo_tela = false;
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true), Mensagem::TransmitirCamera]);
+    assert_eq!(app.aviso.as_deref(), Some("Pare a transmissão da tela para ligar só a câmera."));
+    app.transmitindo_camera = true;
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(false)]);
+    assert!(!app.transmitindo_camera);
 }
