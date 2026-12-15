@@ -39,6 +39,8 @@ fn main() {
         ("ceu-sol", vec![Mensagem::Apertou(iced::Point::new(1140.0, 300.0)), Mensagem::AbrirSol(String::new())]),
         ("abertura", vec![Mensagem::Quadro(std::time::Instant::now()), Mensagem::Abrindo, Mensagem::Quadro(std::time::Instant::now() + std::time::Duration::from_millis(1300))]),
         ("abertura-fim", vec![Mensagem::Quadro(std::time::Instant::now() + std::time::Duration::from_millis(5000))]),
+        ("transmitir-som", vec![Mensagem::AbrirTransmitir]),
+        ("transmitir-fim", vec![Mensagem::FecharTransmitir]),
         ("mapa-grande", vec![Mensagem::FecharSol, Mensagem::Aba("chat"), Mensagem::FixarMapa]),
         ("ceu-lista", vec![Mensagem::FixarMapa, Mensagem::FecharSol, Mensagem::VerMapa(false)]),
         ("arrastar", vec![Mensagem::OuvirLider, Mensagem::Sala(Evento::Mudou(nebula_iced::exemplo::sala_cheia())), Mensagem::SegurouPessoa("3".into(), "1".into()), Mensagem::SobreCanal(String::new())]),

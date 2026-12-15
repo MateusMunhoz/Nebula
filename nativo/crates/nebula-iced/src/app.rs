@@ -312,6 +312,11 @@ pub enum Mensagem {
     AbrirTransmitir,
     FecharTransmitir,
     FontesProntas(Vec<Fonte>),
+    /// O som do PC: ligar e desligar, os apps tocando som agora e marcar um app para ficar de fora
+    AlternarSomDoPc,
+    AppsComSom(Vec<nebula_media::som_do_pc::AppComSom>),
+    IgnorarApp(String),
+    ProcurarAppsComSom,
     AbaDeFontes(bool),
     EscolherFonte(u64),
     EscolherQualidade(usize),
@@ -735,6 +740,8 @@ pub struct App {
     pub fonte: Option<u64>,
     pub qualidade: usize,
     pub cursor: bool,
+    /// Os apps tocando som, para a lista "Ignorar o som destes apps" (None: procurando)
+    pub apps_com_som: Option<Vec<nebula_media::som_do_pc::AppComSom>>,
     pub transmitindo: bool,
     pub espectadores: Vec<String>,
     pub ouvindo: bool,
@@ -1083,6 +1090,9 @@ impl App {
             EventoMidia::ErroDeTela(erro) => {
                 let _ = s.send(Mensagem::Avisar(erro));
             }
+            EventoMidia::TelaSemSom(erro) => {
+                let _ = s.send(Mensagem::Avisar(format!("A tela vai sem o som do PC: {erro}.")));
+            }
             EventoMidia::Conectado { de } => {
                 let _ = s.send(Mensagem::VideoConectado(de));
             }
@@ -1210,6 +1220,7 @@ impl App {
             fonte: None,
             qualidade: QUALIDADE_INICIAL,
             cursor: true,
+            apps_com_som: None,
             transmitindo: false,
             espectadores: Vec::new(),
             ouvindo: false,
@@ -3144,9 +3155,34 @@ impl App {
                 return Task::batch([iced::clipboard::write(texto), aviso]);
             }
             Mensagem::AbrirTransmitir => {
+                self.sol_aberto = None;
                 self.escolhendo_tela = true;
                 self.fontes = None;
-                return em_thread(listar_fontes, Mensagem::FontesProntas);
+                let mut tarefas = vec![em_thread(listar_fontes, Mensagem::FontesProntas)];
+                if self.prefs.som_do_pc && self.apps_com_som.is_none() {
+                    tarefas.push(em_thread(nebula_media::som_do_pc::apps_com_som, Mensagem::AppsComSom));
+                }
+                return Task::batch(tarefas);
+            }
+            Mensagem::AlternarSomDoPc => {
+                self.prefs.som_do_pc = !self.prefs.som_do_pc;
+                self.salvar_voz();
+                if self.prefs.som_do_pc && self.apps_com_som.is_none() {
+                    return em_thread(nebula_media::som_do_pc::apps_com_som, Mensagem::AppsComSom);
+                }
+            }
+            Mensagem::ProcurarAppsComSom => {
+                self.apps_com_som = None;
+                return em_thread(nebula_media::som_do_pc::apps_com_som, Mensagem::AppsComSom);
+            }
+            Mensagem::AppsComSom(apps) => self.apps_com_som = Some(apps),
+            Mensagem::IgnorarApp(exe) => {
+                let antes = self.prefs.apps_ignorados.len();
+                self.prefs.apps_ignorados.retain(|e| !e.eq_ignore_ascii_case(&exe));
+                if self.prefs.apps_ignorados.len() == antes && antes < nebula_media::som_do_pc::MAX_IGNORADOS {
+                    self.prefs.apps_ignorados.push(exe);
+                }
+                self.salvar_voz();
             }
             Mensagem::FecharTransmitir => self.escolhendo_tela = false,
             Mensagem::FontesProntas(fontes) => {
@@ -3165,7 +3201,8 @@ impl App {
                 let Some(fonte) = fonte else { return Task::none() };
                 self.escolhendo_tela = false;
                 let ice = self.sala.as_ref().map(|s| s.ice.clone()).unwrap_or_default();
-                self.midia.transmitir(fonte, QUALIDADES[self.qualidade], self.cursor, ice);
+                let som = self.prefs.som_do_pc.then(|| self.prefs.apps_ignorados.clone());
+                self.midia.transmitir(fonte, QUALIDADES[self.qualidade], self.cursor, ice, som);
             }
             Mensagem::PararDeTransmitir => self.midia.parar_de_transmitir(),
             Mensagem::TelaAnunciada(sim) => {
@@ -4106,6 +4143,25 @@ impl App {
         let desde = self.agora.saturating_duration_since(self.abertura?).as_secs_f32();
         let saindo = if self.reduzir_movimento { if desde >= 2.0 { 1.0 } else { 0.0 } } else { ((desde - 2.0) / 0.6).clamp(0.0, 1.0) };
         (saindo < 1.0).then_some((if self.reduzir_movimento { 0.6 } else { desde }, saindo))
+    }
+
+    /// A lista "Ignorar o som destes apps", como `loadAudioApps`: o Discord sempre aparece, os marcados antes também, e
+    /// Discord e Spotify vêm primeiro, o resto em ordem alfabética
+    pub fn apps_para_ignorar(&self) -> Vec<nebula_media::som_do_pc::AppComSom> {
+        use nebula_media::som_do_pc::AppComSom;
+        let mut apps = self.apps_com_som.clone().unwrap_or_default();
+        let falta = |apps: &Vec<AppComSom>, exe: &str| !apps.iter().any(|a| a.exe.eq_ignore_ascii_case(exe));
+        if falta(&apps, "Discord.exe") {
+            apps.push(AppComSom { exe: "Discord.exe".into(), nome: "Discord".into() });
+        }
+        for exe in &self.prefs.apps_ignorados {
+            if falta(&apps, exe) {
+                apps.push(AppComSom { exe: exe.clone(), nome: exe.trim_end_matches(".exe").trim_end_matches(".EXE").to_owned() });
+            }
+        }
+        let ordem = |a: &AppComSom| ["discord.exe", "spotify.exe"].iter().position(|e| a.exe.eq_ignore_ascii_case(e)).unwrap_or(usize::MAX);
+        apps.sort_by(|a, b| ordem(a).cmp(&ordem(b)).then_with(|| a.nome.to_lowercase().cmp(&b.nome.to_lowercase())));
+        apps
     }
 
     pub fn ceu_girando(&self) -> bool {

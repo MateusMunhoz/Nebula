@@ -198,8 +198,18 @@ a tela quase parada, o Chromium recebeu 1920x1080 a 29 fps em 1080p30, com 23% d
 codificação é pelo processador (OpenH264), e o custo com jogo ou vídeo na tela ainda não foi medido. A imagem começa pequena e
 sobe com a conexão: chegou a 1280x720 em 17,7 s, com o Chromium assistindo no mesmo PC.
 
-Falta o som do PC, a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a escolha de quem pode assistir, Me ver e a
-miniatura para quem está na sala.
+**Som do PC** (`nebula-media/src/som_do_pc.rs`): o mesmo `bin/audiocap.exe` do app atual captura tudo que toca no Windows
+menos o próprio app (as telas que você assiste e a voz da call não voltam) e menos os apps marcados. O PCM (16 bits, estéreo,
+48 kHz) entra numa faixa de áudio da mesma conexão de cada espectador, com o Opus em estéreo e 192 kbps (`enhanceOpus`), e o
+anúncio diz `audio: true`. O ajudante é procurado em `NEBULA_AUDIOCAP`, ao lado do app ou no `bin/` do projeto. Na janela de
+transmitir: a chave **Som do PC** e **Ignorar o som destes apps** (`audiocap.exe --list`, com Atualizar), com o Discord marcado
+na primeira vez e Discord e Spotify primeiro; as duas escolhas ficam salvas (`somDoPc`, `appsIgnorados`). Se o capturador não
+abrir, a tela vai sem som e avisa (o app atual volta para a captura comum do Windows quando nenhum app está marcado; o nativo
+ainda não tem essa volta). Trocando a fonte no ar, o som fica como estava. Provado em `transmitir_real`: o Chromium recebeu o
+anúncio com som, o Opus em estéreo e mais de 800 pacotes de som junto com a imagem.
+
+Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a escolha de quem pode assistir, Me ver e a miniatura para
+quem está na sala.
 
 ## O som da voz
 A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu

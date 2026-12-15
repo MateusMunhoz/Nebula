@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 pub mod avisos;
 mod porta;
 mod som;
+pub mod som_do_pc;
 mod teclas;
 mod tela;
 mod voz;
@@ -84,6 +85,8 @@ pub enum EventoMidia {
     /// Quem está assistindo a minha tela
     Espectadores(Vec<String>),
     ErroDeTela(String),
+    /// A transmissão continua, mas sem o som do PC (o capturador não abriu)
+    TelaSemSom(String),
 }
 
 pub(crate) enum Pedido {
@@ -110,7 +113,7 @@ pub(crate) enum Pedido {
     VolumeDaLider(f32),
     LiderCaiu { id: String, chamada: String },
     LiderSincronizar,
-    Transmitir { fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor> },
+    Transmitir { fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>> },
     PararDeTransmitir,
     TelaAcabou(String),
     EstadoDaTela { id: String, estado: PeerConnectionState },
@@ -282,8 +285,9 @@ impl Midia {
     }
 
     /// Começa a transmitir, ou troca a fonte de quem já está transmitindo. Quem assiste chega depois, pelos sinais da sala
-    pub fn transmitir(&self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>) {
-        let _ = self.pedidos.send(Pedido::Transmitir { fonte, qualidade, cursor, ice });
+    /// `som`: o som do PC vai junto, menos esses apps (`None`: sem som). Trocando a fonte, o som fica como estava
+    pub fn transmitir(&self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>>) {
+        let _ = self.pedidos.send(Pedido::Transmitir { fonte, qualidade, cursor, ice, som });
     }
 
     pub fn parar_de_transmitir(&self) {
@@ -367,7 +371,7 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
             Pedido::VolumeDaLider(volume) => voz.volume_da_lider(volume),
             Pedido::LiderCaiu { id, chamada } => voz.lider_caiu(&id, &chamada).await,
             Pedido::LiderSincronizar => voz.sincronizar_lider().await,
-            Pedido::Transmitir { fonte, qualidade, cursor, ice } => tela.iniciar(fonte, qualidade, cursor, ice),
+            Pedido::Transmitir { fonte, qualidade, cursor, ice, som } => tela.iniciar(fonte, qualidade, cursor, ice, som),
             Pedido::PararDeTransmitir => tela.parar(),
             Pedido::TelaAcabou(motivo) => tela.acabou(motivo),
             Pedido::EstadoDaTela { id, estado } => tela.mudou(id, estado).await,

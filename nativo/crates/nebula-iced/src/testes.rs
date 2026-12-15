@@ -355,7 +355,7 @@ impl Rodada {
         let qualidade = *QUALIDADES.iter().find(|q| q.nome == "1080p30").ok_or("Qualidade não encontrada.")?;
         let (a, mut b) = self.par()?;
         self.passo("Transmitindo para o robô…");
-        a.midia.transmitir(fonte, qualidade, false, a.sala.ice.clone());
+        a.midia.transmitir(fonte, qualidade, false, a.sala.ice.clone(), None);
         let id = a.sala.eu.clone();
         b.esperar(15, "a transmissão começar", |aviso, sala| matches!(aviso, Aviso::Sala(_)).then_some(()).filter(|()| sala.membros.iter().any(|m| m.id == id && m.transmitindo)))?;
         b.midia.assistir(&id, b.sala.ice.clone());

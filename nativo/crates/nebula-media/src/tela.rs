@@ -1,6 +1,6 @@
 //! Transmite a tela ou uma janela, com a mesma troca de mensagens de `renderer/transmitir.js`: anuncia pela sala e, a cada
 //! pessoa que clica em Assistir, abre uma conexão só para ela. O vídeo vai como faixa WebRTC, o caminho que o app atual usa
-//! com quem não tem o modo "uma vez só". O som do PC ainda não vai junto.
+//! com quem não tem o modo "uma vez só". O som do PC vai numa faixa de áudio da mesma conexão (som_do_pc.rs), em Opus estéreo.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -8,7 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use libwebrtc::desktop_capturer::{CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions, DesktopFrame};
+use libwebrtc::audio_source::AudioSourceOptions;
+use libwebrtc::audio_source::native::NativeAudioSource;
+use libwebrtc::audio_track::RtcAudioTrack;
 use libwebrtc::ice_candidate::IceCandidate;
+use libwebrtc::session_description::SessionDescription;
 use libwebrtc::media_stream_track::MediaStreamTrack;
 use libwebrtc::prelude::MediaType;
 use libwebrtc::native::yuv_helper::argb_to_i420;
@@ -197,6 +201,8 @@ struct Ativa {
     qualidade: Qualidade,
     ice: Vec<IceServidor>,
     espectadores: HashMap<String, Espectador>,
+    /// O som do PC: a faixa e o capturador, que fecha ao soltar
+    som: Option<(RtcAudioTrack, crate::som_do_pc::SomDoPc)>,
 }
 
 pub(crate) struct Tela {
@@ -211,13 +217,13 @@ impl Tela {
         Tela { fabrica, avisar, interno, ativa: None }
     }
 
-    fn anunciar(&self, qualidade: Qualidade) {
-        let info = json!({ "quality": qualidade.nome, "mode": "per", "engine": "WebRTC", "audio": false, "open": true });
+    fn anunciar(&self, qualidade: Qualidade, audio: bool) {
+        let info = json!({ "quality": qualidade.nome, "mode": "per", "engine": "WebRTC", "audio": audio, "open": true });
         (self.avisar)(EventoMidia::AnunciarTela { transmitindo: true, info });
     }
 
     /// Já transmitindo, troca a fonte sem derrubar quem assiste: a faixa é a mesma, só muda o que entra nela
-    pub(crate) fn iniciar(&mut self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>) {
+    pub(crate) fn iniciar(&mut self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>>) {
         if let Some(ativa) = &mut self.ativa {
             ativa.parar.store(true, Ordering::Relaxed);
             let parar = Arc::new(AtomicBool::new(false));
@@ -228,7 +234,8 @@ impl Tela {
             }
             let (origem, interno) = (ativa.origem.clone(), self.interno.clone());
             std::thread::spawn(move || capturar(fonte, qualidade, cursor, origem, parar, interno));
-            self.anunciar(qualidade);
+            let audio = ativa.som.is_some();
+            self.anunciar(qualidade, audio);
             return;
         }
         // Não é "screencast": como o contentHint "motion" do app atual, prefere manter os quadros por segundo
@@ -237,8 +244,21 @@ impl Tela {
         let parar = Arc::new(AtomicBool::new(false));
         let (p, interno, o) = (parar.clone(), self.interno.clone(), origem.clone());
         std::thread::spawn(move || capturar(fonte, qualidade, cursor, o, p, interno));
-        self.ativa = Some(Ativa { origem, faixa, parar, qualidade, ice, espectadores: HashMap::new() });
-        self.anunciar(qualidade);
+        // O som do PC, sem os filtros da voz (é música e jogo, não fala). Se o capturador não abrir, a tela vai sem som e avisa
+        let som = som.and_then(|ignorar| {
+            let opcoes = AudioSourceOptions { echo_cancellation: false, noise_suppression: false, auto_gain_control: false };
+            let fonte_do_som = NativeAudioSource::new(opcoes, 48_000, 2, 100);
+            match crate::som_do_pc::SomDoPc::iniciar(&ignorar, fonte_do_som.clone()) {
+                Ok(captura) => Some((self.fabrica.create_audio_track("tela-som", fonte_do_som), captura)),
+                Err(e) => {
+                    (self.avisar)(EventoMidia::TelaSemSom(e));
+                    None
+                }
+            }
+        });
+        let audio = som.is_some();
+        self.ativa = Some(Ativa { origem, faixa, parar, qualidade, ice, espectadores: HashMap::new(), som });
+        self.anunciar(qualidade, audio);
     }
 
     pub(crate) fn parar(&mut self) {
@@ -316,6 +336,9 @@ impl Tela {
         }
         let pc = self.fabrica.create_peer_connection(configuracao(ativa.ice.clone())).map_err(|e| e.to_string())?;
         pc.add_track(MediaStreamTrack::Video(ativa.faixa.clone()), &["tela"]).map_err(|e| e.to_string())?;
+        if let Some((som, _)) = &ativa.som {
+            pc.add_track(MediaStreamTrack::Audio(som.clone()), &["tela"]).map_err(|e| e.to_string())?;
+        }
         let codecs = self.fabrica.get_rtp_sender_capabilities(MediaType::Video).codecs;
         if let Some(transceptor) = pc.transceivers().into_iter().next() {
             let _ = transceptor.set_codec_preferences(ordem_dos_codecs(codecs));
@@ -332,7 +355,9 @@ impl Tela {
         })));
 
         let oferta = pc.create_offer(OfferOptions::default()).await.map_err(|e| e.to_string())?;
-        let texto = oferta.to_string();
+        // Com som, o Opus vai em estéreo e com bitrate alto, como o app atual
+        let texto = if ativa.som.is_some() { crate::som_do_pc::opus_estereo(&oferta.to_string()) } else { oferta.to_string() };
+        let oferta = if ativa.som.is_some() { SessionDescription::parse(&texto, SdpType::Offer).map_err(|e| e.to_string())? } else { oferta };
         pc.set_local_description(oferta).await.map_err(|e| e.to_string())?;
         ativa.espectadores.insert(id.to_owned(), Espectador { pc, tem_resposta: false, pendentes: Vec::new(), religar_ate: None });
         (self.avisar)(EventoMidia::Sinal { para: id.to_owned(), dados: json!({ "side": "sharer", "sdp": { "type": "offer", "sdp": texto } }) });
@@ -392,7 +417,9 @@ impl Tela {
         let mut opcoes = OfferOptions::default();
         opcoes.ice_restart = true;
         if let Ok(oferta) = espectador.pc.create_offer(opcoes).await {
-            let texto = oferta.to_string();
+            // O som continua em estéreo depois de religar
+            let texto = crate::som_do_pc::opus_estereo(&oferta.to_string());
+            let oferta = SessionDescription::parse(&texto, SdpType::Offer).unwrap_or(oferta);
             if espectador.pc.set_local_description(oferta).await.is_ok() {
                 (self.avisar)(EventoMidia::Sinal { para: id.to_owned(), dados: json!({ "side": "sharer", "sdp": { "type": "offer", "sdp": texto } }) });
             }

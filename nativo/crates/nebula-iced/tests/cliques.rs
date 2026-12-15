@@ -170,6 +170,22 @@ fn o_primeiro_clique_vale() {
     assert!(matches!(m[..], [Mensagem::EscolherFonte(2)]), "{m:?}");
     let m = clicar(&app, "Máxima");
     assert!(matches!(m[..], [Mensagem::EscolherQualidade(3)]), "{m:?}");
+    // O som do PC: o Discord já vem marcado, os apps tocando som aparecem, Discord e Spotify primeiro
+    use nebula_media::som_do_pc::AppComSom;
+    assert!(ve(&app, "Procurando apps que estão tocando som…"));
+    let app_ = |exe: &str, nome: &str| AppComSom { exe: exe.into(), nome: nome.into() };
+    aplicar(&mut app, vec![Mensagem::AppsComSom(vec![app_("chrome.exe", "Google Chrome"), app_("Spotify.exe", "Spotify")])]);
+    assert_eq!(app.apps_para_ignorar().iter().map(|a| a.nome.as_str()).collect::<Vec<_>>(), vec!["Discord", "Spotify", "Google Chrome"]);
+    let m = clicar(&app, "Spotify");
+    assert!(matches!(&m[..], [Mensagem::IgnorarApp(e)] if e == "Spotify.exe"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.apps_ignorados, vec!["Discord.exe", "Spotify.exe"]);
+    aplicar(&mut app, vec![Mensagem::IgnorarApp("discord.exe".into())]);
+    assert_eq!(app.prefs.apps_ignorados, vec!["Spotify.exe"], "clicar de novo desmarca");
+    let m = clicar(&app, "Som do PC");
+    aplicar(&mut app, vec![Mensagem::AlternarSomDoPc]);
+    assert!(!app.prefs.som_do_pc && !ve(&app, "Ignorar o som destes apps"), "sem som, a lista some: {m:?}");
+    aplicar(&mut app, vec![Mensagem::AlternarSomDoPc]);
     let m = clicar(&app, "Cancelar");
     assert!(matches!(m[..], [Mensagem::FecharTransmitir]), "{m:?}");
     aplicar(&mut app, m);

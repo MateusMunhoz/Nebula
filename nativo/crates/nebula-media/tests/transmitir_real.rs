@@ -58,12 +58,14 @@ fn o_chromium_assiste_a_tela_do_nativo() {
         }
     }
     let qualidade = *QUALIDADES.iter().find(|q| q.nome == "1080p60").unwrap();
-    midia.transmitir(fonte, qualidade, true, Vec::new());
+    // Com o som do PC (sem ignorar nenhum app): ele vai numa faixa de áudio da mesma conexão, em Opus estéreo
+    midia.transmitir(fonte, qualidade, true, Vec::new(), Some(Vec::new()));
 
     let inicio = Instant::now();
     let mut quadros = (0u32, String::new());
     let mut largura = 0u32;
     let mut espectadores = 0;
+    let (mut pacotes_de_som, mut estereo, mut anunciou_som) = (0u32, false, false);
     while inicio.elapsed() < Duration::from_secs(40) {
         while let Ok(evento) = eventos_midia.try_recv() {
             match evento {
@@ -71,10 +73,16 @@ fn o_chromium_assiste_a_tela_do_nativo() {
                 EventoMidia::AnunciarTela { transmitindo, info } => conexao.enviar(Comando::Tela { transmitindo, info }),
                 EventoMidia::Espectadores(ids) => espectadores = ids.len(),
                 EventoMidia::ErroDeTela(erro) => panic!("{erro}"),
+                EventoMidia::TelaSemSom(erro) => panic!("o som do PC não abriu: {erro}"),
                 _ => {}
             }
         }
         while let Ok(linha) = linhas.try_recv() {
+            estereo |= linha == "estereo";
+            anunciou_som |= linha == "anuncio audio=true";
+            if let Some(n) = linha.strip_prefix("som ") {
+                pacotes_de_som = n.parse().unwrap_or(0);
+            }
             let mut partes = linha.split(' ');
             if partes.next() == Some("quadros") {
                 quadros = (partes.next().unwrap().parse().unwrap(), linha.clone());
@@ -82,13 +90,16 @@ fn o_chromium_assiste_a_tela_do_nativo() {
             }
         }
         // A conexão começa baixa e sobe sozinha: o teste só acaba com a imagem em tamanho de gente
-        if quadros.0 >= 120 && largura >= 1280 {
+        if quadros.0 >= 120 && largura >= 1280 && pacotes_de_som >= 100 {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(quadros.0 >= 120 && largura >= 1280, "o Chromium ficou em {} depois de {:?}", quadros.1, inicio.elapsed());
     assert_eq!(espectadores, 1, "a tela devia contar quem assiste");
+    assert!(anunciou_som, "o anúncio devia dizer que a tela tem som");
+    assert!(estereo, "o Opus da tela devia ir em estéreo");
+    assert!(pacotes_de_som >= 100, "o som do PC devia chegar ao Chromium: {pacotes_de_som} pacotes");
     println!("{} em {:.1} s", quadros.1, inicio.elapsed().as_secs_f32());
 
     // Parar avisa a sala, e quem assiste fica sabendo

@@ -26,6 +26,7 @@ function assistir(porta) {
   async function contar() {
     const relatorio = await pc.getStats();
     for (const r of relatorio.values()) {
+      if (r.type === 'inbound-rtp' && r.kind === 'audio') console.log(`som ${r.packetsReceived || 0}`);
       if (r.type === 'inbound-rtp' && r.kind === 'video') {
         console.log(`quadros ${r.framesDecoded || 0} ${r.frameWidth || 0}x${r.frameHeight || 0} ${relatorio.get(r.codecId)?.mimeType || '?'}`);
       }
@@ -37,10 +38,14 @@ function assistir(porta) {
     const m = JSON.parse(e.data);
     if (m.type === 'welcome') console.log('pronto');
     else if (m.type === 'share-state') {
-      if (m.sharing) pedir(m.id);
+      if (m.sharing) {
+        console.log(`anuncio audio=${!!m.info?.audio}`);
+        pedir(m.id);
+      }
       else console.log('parou');
     } else if (m.type === 'signal' && m.data.side === 'sharer') {
       if (m.data.sdp) {
+        if (/a=fmtp:\d+ [^\r\n]*stereo=1/.test(m.data.sdp.sdp)) console.log('estereo');
         await pc.setRemoteDescription(m.data.sdp);
         await pc.setLocalDescription(await pc.createAnswer());
         sinal(m.from, { side: 'viewer', sdp: pc.localDescription });

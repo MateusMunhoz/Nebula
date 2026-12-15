@@ -144,7 +144,7 @@ impl App {
         }
         if self.pessoa_do_volume().is_some() {
             camadas = camadas.push(opaque(self.cartao_de_volume()));
-        } else if let Some(cartao) = self.cartao_do_sol() {
+        } else if let Some(cartao) = self.cartao_do_sol().filter(|_| !self.escolhendo_tela && self.configuracoes.is_none()) {
             camadas = camadas.push(opaque(cartao));
         }
         if self.menu_aberto {
@@ -1838,6 +1838,32 @@ impl App {
         stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].into()
     }
 
+    /// "Ignorar o som destes apps", como `#excludeApps`: cada app é um chip que acende marcado. Trocando a fonte com a
+    /// transmissão no ar, o som fica como estava
+    fn apps_ignorados(&self) -> Element<'_, Mensagem> {
+        if !self.prefs.som_do_pc {
+            return Space::new().into();
+        }
+        let cabeca = row![rotulo("Ignorar o som destes apps", 12.0, MUTED()).width(Length::Fill), botao_com_dica(ATUALIZAR, MUTED(), 26.0, 13.0, "Atualizar", false, Mensagem::ProcurarAppsComSom)].align_y(Alignment::Center);
+        let corpo: Element<'_, Mensagem> = if self.apps_com_som.is_none() {
+            rotulo("Procurando apps que estão tocando som…", 12.0, MUTED()).into()
+        } else {
+            let chips = self.apps_para_ignorar().into_iter().map(|a| {
+                let marcado = self.prefs.apps_ignorados.iter().any(|e| e.eq_ignore_ascii_case(&a.exe));
+                let ponto = container(Space::new()).width(6).height(6).style(caixa(if marcado { ACCENT() } else { Color::TRANSPARENT }, if marcado { ACCENT() } else { LINE_STRONG() }, 3.0));
+                let dentro = container(row![ponto, rotulo(a.nome.clone(), 12.5, if marcado { TEXTO() } else { TEXTO_2() })].spacing(6).align_y(Alignment::Center)).padding(Padding::from([5, 10]));
+                dica(botao(dentro, Some(if marcado { Color { a: 0.12, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), if marcado { ACCENT() } else { LINE() }, 14.0, Some(Mensagem::IgnorarApp(a.exe.clone()))), a.exe.clone())
+            });
+            row(chips).spacing(6).wrap().into()
+        };
+        let aviso = if self.transmitindo { Some(rotulo("Vale para a próxima transmissão.", 11.5, MUTED())) } else { None };
+        let mut coluna = column![cabeca, corpo].spacing(6);
+        if let Some(aviso) = aviso {
+            coluna = coluna.push(aviso);
+        }
+        coluna.into()
+    }
+
     /// O balão de um canal no mapa, como `skyCard`: o nome, que é também o Entrar, quantos estão e quantos ao vivo, a música e quem
     /// está nele. Clicar na pessoa abre o cartão dela; quem transmite tem o olho de Assistir
     fn cartao_do_sol(&self) -> Option<Element<'_, Mensagem>> {
@@ -1942,6 +1968,8 @@ impl App {
             opcao(4, "4K", "· 2160p 30 fps", "Uns 20 Mbps por pessoa assistindo"),
             Space::new().height(6),
             row![rotulo("Mostrar o mouse", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), chave(self.cursor, Mensagem::AlternarCursor)].align_y(Alignment::Center),
+            row![rotulo("Som do PC", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), chave(self.prefs.som_do_pc, Mensagem::AlternarSomDoPc)].align_y(Alignment::Center),
+            self.apps_ignorados(),
         ]
         .spacing(8)
         .width(300);

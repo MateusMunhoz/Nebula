@@ -46,11 +46,15 @@ pub struct Preferencias {
     pub ruidos: HashMap<String, f64>,
     /// O mapa fixado aberto por cima do chat, como `mapaFixo` do app atual
     pub mapa_fixo: bool,
+    /// O som do PC vai junto da tela, como `soundOn` do app atual
+    pub som_do_pc: bool,
+    /// Os apps cujo som fica de fora da transmissão, como `excludeApps`. O Discord vem marcado na primeira vez
+    pub apps_ignorados: Vec<String>,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()] }
     }
 }
 
@@ -111,7 +115,12 @@ impl Preferencias {
             .unwrap_or_default();
         let volume_da_lider = v["liderVolume"].as_u64().filter(|d| *d <= 100).map_or(100, |d| d as u8);
         let mapa_fixo = v["mapaFixo"].as_bool().unwrap_or(false);
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo }
+        let som_do_pc = v["somDoPc"].as_bool().unwrap_or(true);
+        let apps_ignorados = match v["appsIgnorados"].as_array() {
+            Some(lista) => lista.iter().filter_map(Value::as_str).filter(|e| !e.is_empty() && e.len() <= 260 && !e.contains(['/', '\\'])).take(nebula_media::som_do_pc::MAX_IGNORADOS).map(str::to_owned).collect(),
+            None => vec!["Discord.exe".to_owned()],
+        };
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -140,6 +149,8 @@ impl Preferencias {
             "atalhos": self.atalhos,
             "liderVolume": self.volume_da_lider,
             "mapaFixo": self.mapa_fixo,
+            "somDoPc": self.som_do_pc,
+            "appsIgnorados": self.apps_ignorados,
             "vozRuido": self.ruidos,
         });
         let _ = std::fs::create_dir_all(pasta);
