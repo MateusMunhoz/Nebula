@@ -997,3 +997,27 @@ fn a_camera_no_canto_liga_desliga_e_avisa_quando_cai() {
     aplicar(&mut app, vec![Mensagem::MinhaCameraNoCanto(true, None), Mensagem::TelaAnunciada(false)]);
     assert!(!app.minha_camera_no_canto);
 }
+
+#[test]
+fn a_camera_de_quem_assisto_esconde_e_troca_de_lugar() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    // Sem janela de verdade a câmera não abre: marca como ligada direto
+    app.cameras_no_canto.insert("2".into());
+    assert!(app.camera_a_vista("2"));
+    let grande = app.lugares()[0].clone();
+    let canto = nebula_iced::app::canto_de(&grande);
+    assert!(canto.largura < grande.largura / 3.0 && canto.x + canto.largura <= grande.x + grande.largura);
+    aplicar(&mut app, vec![Mensagem::TrocarCameraDeLugar("2".into())]);
+    assert!(app.cameras_em_foco.contains("2"));
+    // Esconder tira o foco: a tela volta a ser a grande
+    aplicar(&mut app, vec![Mensagem::EsconderCamera("2".into())]);
+    assert!(!app.camera_a_vista("2") && !app.cameras_em_foco.contains("2"));
+    aplicar(&mut app, vec![Mensagem::EsconderCamera("2".into())]);
+    assert!(app.camera_a_vista("2"));
+    // Parar de assistir esquece tudo
+    aplicar(&mut app, vec![Mensagem::TrocarCameraDeLugar("2".into()), Mensagem::PararDeAssistir("2".into())]);
+    assert!(app.cameras_no_canto.is_empty() && app.cameras_em_foco.is_empty());
+}

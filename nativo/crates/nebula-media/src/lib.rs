@@ -153,6 +153,9 @@ pub(crate) struct Ajustes {
     pub(crate) cameras: Mutex<HashMap<String, String>>,
 }
 
+/// O id dos quadros da minha própria câmera no canto, para a miniatura Você (espelhada, como num espelho)
+pub const ID_DA_MINHA_CAMERA: &str = "#voce";
+
 /// O id dos quadros da câmera no canto de alguém
 pub fn id_da_camera(de: &str) -> String {
     format!("{de}#cam")

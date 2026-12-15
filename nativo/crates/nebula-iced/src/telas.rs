@@ -630,6 +630,23 @@ impl App {
             }
         };
         let mut camadas = stack![container(miolo).width(Length::Fill).height(Length::Fill).padding(Padding { top: 0.0, left: 0.0, right: 0.0, bottom: 84.0 })].width(Length::Fill).height(Length::Fill);
+        // A miniatura Você: os botões ficam embaixo dela (o vídeo é uma janela à parte, nada aparece em cima dele)
+        if self.minha_camera_no_canto {
+            if let Some((x, y, l, a)) = self.lugar_da_voce() {
+                let y0 = 32.0;
+                let linha = if self.voce_minimizada {
+                    row![botao_texto("Você", Tipo::Normal, 30.0, 12.5, Some(CAMERA), Some(Mensagem::MinimizarVoce))]
+                } else {
+                    row![
+                        rotulo("Você", 12.0, MUTED()).width(Length::Fill),
+                        dica(botao_icone(MINIMIZAR, TEXTO(), 28.0, 14.0, false, Mensagem::MinimizarVoce), "Minimizar (a sala continua vendo a sua câmera)".to_owned()),
+                        dica(botao_icone(J_FECHAR, DANGER(), 28.0, 14.0, false, Mensagem::AlternarCameraNoCanto), "Desligar a câmera".to_owned()),
+                    ]
+                };
+                let topo = if self.voce_minimizada { y + a - 30.0 } else { y + a + 4.0 };
+                camadas = camadas.push(pin(container(linha.spacing(4).align_y(Alignment::Center)).width(l)).x(x).y(topo - y0));
+            }
+        }
         // As telas minimizadas: uma pílula no alto à esquerda traz de volta, e o som continua enquanto isso
         if self.telas_minimizadas && !self.videos.is_empty() {
             let nomes: Vec<&str> = self.videos.iter().map(|v| v.nome.as_str()).collect();
@@ -881,6 +898,15 @@ impl App {
         }
         if self.videos.len() > 1 {
             barra = barra.push(botao_icone(MONITOR, if self.so_esta { ACCENT() } else { TEXTO() }, 32.0, 16.0, self.so_esta, Mensagem::SoEsta));
+        }
+        // A câmera no canto de quem transmite: esconder só para mim, ou trocar com a tela de lugar
+        if self.cameras_no_canto.contains(&v.id) {
+            let escondida = self.cameras_escondidas.contains(&v.id);
+            barra = barra.push(dica(botao_icone(CAMERA, if escondida { MUTED() } else { TEXTO() }, 32.0, 16.0, false, Mensagem::EsconderCamera(v.id.clone())), if escondida { "Mostrar a câmera".to_owned() } else { "Esconder a câmera (só para você)".to_owned() }));
+            if !escondida {
+                let em_foco = self.cameras_em_foco.contains(&v.id);
+                barra = barra.push(dica(botao_icone(TROCAR, if em_foco { ACCENT() } else { TEXTO() }, 32.0, 16.0, em_foco, Mensagem::TrocarCameraDeLugar(v.id.clone())), "Trocar a câmera e a tela de lugar".to_owned()));
+            }
         }
         barra = barra.push(dica(botao_icone(MINIMIZAR, TEXTO(), 32.0, 16.0, false, Mensagem::MinimizarTelas), "Minimizar, sem parar de assistir".to_owned()));
         barra = barra.push(botao_icone(TELA_CHEIA, TEXTO(), 32.0, 16.0, false, Mensagem::AlternarTelaCheia));

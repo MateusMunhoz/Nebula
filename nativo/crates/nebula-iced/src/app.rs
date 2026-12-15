@@ -166,6 +166,13 @@ pub struct Video {
     pub vendo: u32,
 }
 
+/// O canto de baixo de um lugar grande, como .tile-cam: um quarto da largura, em 16:9
+pub fn canto_de(l: &Lugar) -> Lugar {
+    let largura = (l.largura * 0.24).clamp(140.0, 380.0);
+    let altura = largura * 9.0 / 16.0;
+    Lugar { id: l.id.clone(), x: l.x + l.largura - largura - 12.0, y: l.y + l.altura - altura - 12.0, largura, altura, grande: false }
+}
+
 /// Onde cada vídeo fica na janela, em pixels lógicos
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lugar {
@@ -291,6 +298,12 @@ pub enum Mensagem {
     CameraNoCanto(String, bool),
     /// O botão da câmera ao lado de Trocar: liga ou desliga a câmera no canto da minha transmissão
     AlternarCameraNoCanto,
+    /// Minimiza a miniatura Você, ou traz de volta
+    MinimizarVoce,
+    /// Esconde ou mostra, só para mim, a câmera no canto de quem transmite
+    EsconderCamera(String),
+    /// Troca a câmera e a tela de lugar: a câmera fica grande e a tela vai para o canto
+    TrocarCameraDeLugar(String),
     /// As câmeras do PC, para ligar no canto
     CamerasParaOCanto(Vec<FonteTela>),
     /// A câmera no canto da minha transmissão ligou ou desligou (com o motivo, se caiu sozinha)
@@ -834,6 +847,12 @@ pub struct App {
     pub cameras_no_canto: HashSet<String>,
     /// A câmera no canto da minha transmissão está ligada
     pub minha_camera_no_canto: bool,
+    /// A miniatura Você minimizada: vira o botão Você (a sala continua vendo a câmera)
+    pub voce_minimizada: bool,
+    /// De quem assisto, a câmera no canto escondida só para mim
+    pub cameras_escondidas: HashSet<String>,
+    /// De quem assisto, a câmera grande e a tela no canto (trocadas de lugar)
+    pub cameras_em_foco: HashSet<String>,
     /// O Mapa grande aberto (sem contar o fixado), a vez do relógio dele e se o chat pediu para ficar (até o mouse sair da voz)
     pub mapa_grande: bool,
     pub mapa_vez: u32,
@@ -1226,6 +1245,9 @@ impl App {
             menu_da_tela: None,
             cameras_no_canto: HashSet::new(),
             minha_camera_no_canto: false,
+            voce_minimizada: false,
+            cameras_escondidas: HashSet::new(),
+            cameras_em_foco: HashSet::new(),
             mapa_grande: false,
             mapa_vez: 0,
             mapa_bloqueado: false,
@@ -2145,6 +2167,7 @@ impl App {
     fn parar_video(&mut self, id: &str) {
         let canto = nebula_media::id_da_camera(id);
         self.cameras_no_canto.remove(id);
+        self.cameras_em_foco.remove(id);
         self.partes.superficies.lock().unwrap().remove(&canto);
         self.lugares_mostrados.remove(&canto);
         if self.menu_da_tela.as_ref().is_some_and(|(de, _)| de == id) {
@@ -2191,7 +2214,10 @@ impl App {
         let cobre = self.cobre_palco();
         let superficies = self.partes.superficies.lock().unwrap();
         for video in &self.videos {
-            let lugar = lugares.iter().find(|l| l.id == video.id);
+            // Com a câmera em foco, a tela vai para o canto
+            let em_foco = self.camera_a_vista(&video.id) && self.cameras_em_foco.contains(&video.id);
+            let lugar = lugares.iter().find(|l| l.id == video.id).map(|l| if em_foco && l.grande { canto_de(l) } else { l.clone() });
+            let lugar = lugar.as_ref();
             if let Some(l) = lugar {
                 self.midia.area_do_video(&video.id, (l.largura * e) as u32, (l.altura * e) as u32);
             }
@@ -2213,17 +2239,38 @@ impl App {
                 None => s.esconder(),
             }
         }
+        // A miniatura Você no canto de baixo do palco, acima da barra da chamada (só depois do primeiro quadro)
+        let voce = nebula_media::ID_DA_MINHA_CAMERA;
+        if let Some(s) = superficies.get(voce) {
+            let tem_quadro = self.partes.com_quadro.lock().unwrap().contains(voce);
+            let agora = self.lugar_da_voce().filter(|_| tem_quadro && !cobre && self.minha_camera_no_canto && !self.voce_minimizada).map(|(x, y, l, a)| {
+                self.midia.area_do_video(voce, (l * e) as u32, (a * e) as u32);
+                ((x * e) as i32, (y * e) as i32, (l * e) as i32, (a * e) as i32)
+            });
+            if agora != self.lugares_mostrados.get(voce).copied() {
+                match agora {
+                    Some(l) => {
+                        self.lugares_mostrados.insert(voce.to_owned(), l);
+                        s.mostrar(l.0, l.1, l.2, l.3);
+                    }
+                    None => {
+                        self.lugares_mostrados.remove(voce);
+                        s.esconder();
+                    }
+                }
+            }
+        }
         // A câmera no canto de baixo da tela grande, como .tile-cam: um quarto da largura, em 16:9
         for video in &self.videos {
             let canto = nebula_media::id_da_camera(&video.id);
             let Some(s) = superficies.get(&canto) else { continue };
-            let lugar = lugares.iter().find(|l| l.id == video.id && l.grande).filter(|_| video.tem_quadro && !cobre && self.cameras_no_canto.contains(&video.id));
+            let lugar = lugares.iter().find(|l| l.id == video.id && l.grande).filter(|_| video.tem_quadro && !cobre && self.camera_a_vista(&video.id));
+            let em_foco = self.cameras_em_foco.contains(&video.id);
             let agora = lugar.map(|l| {
-                let largura = (l.largura * 0.24).clamp(140.0, 380.0);
-                let altura = largura * 9.0 / 16.0;
-                self.midia.area_do_video(&canto, (largura * e) as u32, (altura * e) as u32);
-                let (x, y) = (l.x + l.largura - largura - 12.0, l.y + l.altura - altura - 12.0);
-                ((x * e) as i32, (y * e) as i32, (largura * e) as i32, (altura * e) as i32)
+                // Em foco, a câmera fica com o lugar grande
+                let c = if em_foco { l.clone() } else { canto_de(l) };
+                self.midia.area_do_video(&canto, (c.largura * e) as u32, (c.altura * e) as u32);
+                ((c.x * e) as i32, (c.y * e) as i32, (c.largura * e) as i32, (c.altura * e) as i32)
             });
             if agora == self.lugares_mostrados.get(&canto).copied() {
                 continue;
@@ -3659,8 +3706,42 @@ impl App {
                 self.salvar_voz();
                 self.midia.camera_no_canto(camera.camera);
             }
+            Mensagem::EsconderCamera(id) => {
+                if !self.cameras_escondidas.remove(&id) {
+                    self.cameras_escondidas.insert(id.clone());
+                    // A tela volta a ser a grande
+                    self.cameras_em_foco.remove(&id);
+                }
+                self.atualizar_janelas();
+            }
+            Mensagem::TrocarCameraDeLugar(id) => {
+                if !self.cameras_em_foco.remove(&id) {
+                    self.cameras_em_foco.insert(id);
+                }
+                self.atualizar_janelas();
+            }
+            Mensagem::MinimizarVoce => {
+                self.voce_minimizada = !self.voce_minimizada;
+                self.atualizar_janelas();
+            }
             Mensagem::MinhaCameraNoCanto(ligada, motivo) => {
                 self.minha_camera_no_canto = ligada;
+                // A miniatura Você: a minha câmera para mim, numa janela de vídeo no canto do palco
+                let voce = nebula_media::ID_DA_MINHA_CAMERA.to_owned();
+                if ligada {
+                    self.voce_minimizada = false;
+                    if !self.partes.superficies.lock().unwrap().contains_key(&voce) {
+                        if let Some(nova) = Superficie::criar(self.hwnd) {
+                            self.midia.quadros_em_bgra();
+                            self.partes.superficies.lock().unwrap().insert(voce, nova);
+                        }
+                    }
+                } else {
+                    self.partes.superficies.lock().unwrap().remove(&voce);
+                    self.partes.com_quadro.lock().unwrap().remove(&voce);
+                    self.lugares_mostrados.remove(&voce);
+                }
+                self.atualizar_janelas();
                 if let Some(motivo) = motivo {
                     return self.avisar(&format!("A câmera desligou: {motivo}"));
                 }
@@ -4485,6 +4566,20 @@ impl App {
             let quer = tenho.map_or(serde_json::Value::Bool(true), serde_json::Value::String);
             self.partes.enviar(Comando::Sinal { para: id, dados: json!({ "side": "mini", "want": quer }) });
         }
+    }
+
+    /// A câmera no canto de quem assisto está ligada e não escondida
+    pub fn camera_a_vista(&self, id: &str) -> bool {
+        self.cameras_no_canto.contains(id) && !self.cameras_escondidas.contains(id)
+    }
+
+    /// Onde fica a miniatura Você: no canto de baixo à direita do palco, acima da barra da chamada, em 16:9
+    pub fn lugar_da_voce(&self) -> Option<(f32, f32, f32, f32)> {
+        if self.tela != Tela::Sala {
+            return None;
+        }
+        let (largura, altura) = (240.0, 135.0);
+        Some((self.largura_do_palco() - largura - 16.0, self.tamanho.height - ESPACO_DA_BARRA - altura - 44.0, largura, altura))
     }
 
     /// Quem pode ver a minha tela, como `mayWatchMe`: aberta, na Líder, ou no meu canal

@@ -246,8 +246,13 @@ vídeo, no canto de baixo da tela grande, com um quarto da largura. Provado com 
 câmera verde separada da tela vermelha, e o Chromium recebeu o `camId` e a segunda faixa do nativo. A imagem de uma câmera de
 verdade saindo do nativo não foi vista (sem câmera neste PC).
 
-Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", a miniatura **Você**, trocar a câmera e a tela de lugar, esconder
-a câmera de quem transmite e a Janela flutuante (fase G).
+**Miniatura Você**: com a câmera no canto ligada, a sua câmera aparece espelhada (como num espelho; os outros veem normal) numa
+janela de vídeo no canto de baixo do palco, acima da barra, com Minimizar (vira o botão Você) e Desligar a câmera embaixo dela; a
+captura manda a cópia direto para o app, até 15 quadros por segundo. Na tela de quem tem câmera no canto, a faixa ganha **Esconder a
+câmera** (só para você) e **Trocar a câmera e a tela de lugar** (a câmera fica grande e a tela vai para o canto).
+
+Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só", arrastar a miniatura Você para outro canto, Ver grande, a
+pergunta de qual câmera usar e a Janela flutuante (fase G).
 
 ## O som da voz
 A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu

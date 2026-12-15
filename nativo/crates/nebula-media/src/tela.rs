@@ -182,6 +182,29 @@ fn mandar_bgra(bgra: &[u8], passo: u32, largura: u32, altura: u32, qualidade: Qu
     mandar_imagem(imagem, qualidade, origem, espelho, ultimo, ultima_mini);
 }
 
+/// A minha câmera para mim, espelhada (como num espelho; os outros veem normal), do tamanho da miniatura Você
+fn mandar_para_mim(bgra: &[u8], passo: u32, largura: u32, altura: u32, espelho: &Espelho) {
+    let area = espelho.ajustes.areas.lock().unwrap().get(crate::ID_DA_MINHA_CAMERA).copied().unwrap_or((320, 180));
+    let (l, a) = tamanho_para(largura, altura, area);
+    if l == 0 || a == 0 {
+        return;
+    }
+    let bgra_saida = espelho.ajustes.bgra.load(Ordering::Relaxed);
+    let mut saida = vec![0u8; (l * a * 4) as usize];
+    for y in 0..a {
+        let sy = (y as u64 * altura as u64 / a as u64) as usize;
+        for x in 0..l {
+            // Espelhada: a coluna da direita vira a da esquerda
+            let sx = ((l - 1 - x) as u64 * largura as u64 / l as u64) as usize;
+            let i = sy * passo as usize + sx * 4;
+            let o = ((y * l + x) * 4) as usize;
+            let (b, g, r) = (bgra[i], bgra[i + 1], bgra[i + 2]);
+            saida[o..o + 4].copy_from_slice(&if bgra_saida { [b, g, r, 255] } else { [r, g, b, 255] });
+        }
+    }
+    (espelho.avisar)(EventoMidia::Quadro { de: crate::ID_DA_MINHA_CAMERA.to_owned(), quadro: Quadro { largura: l, altura: a, rgba: saida } });
+}
+
 /// Um quadro da câmera no canto: em I420, até 1280x720
 fn mandar_camera(bgra: &[u8], passo: u32, largura: u32, altura: u32, origem: &NativeVideoSource) {
     let (l, a) = (largura & !1, altura & !1);
@@ -401,9 +424,17 @@ impl Tela {
             let origem = NativeVideoSource::new(VideoResolution { width: l, height: a }, false);
             let faixa = self.fabrica.create_video_track("camera", origem.clone());
             let parar = Arc::new(AtomicBool::new(false));
-            let (p, interno) = (parar.clone(), self.interno.clone());
+            let (p, interno, espelho) = (parar.clone(), self.interno.clone(), self.espelho.clone());
             std::thread::spawn(move || {
-                let r = crate::camera::capturar(&caminho, (l, a), fps, p.clone(), |bgra, passo, largura, altura| mandar_camera(bgra, passo, largura, altura, &origem));
+                let mut ultimo = Instant::now() - ESPELHO_A_CADA;
+                let r = crate::camera::capturar(&caminho, (l, a), fps, p.clone(), |bgra, passo, largura, altura| {
+                    mandar_camera(bgra, passo, largura, altura, &origem);
+                    // A miniatura Você: até 15 quadros por segundo, espelhada
+                    if ultimo.elapsed() >= ESPELHO_A_CADA {
+                        ultimo = Instant::now();
+                        mandar_para_mim(bgra, passo, largura, altura, &espelho);
+                    }
+                });
                 if let Err(motivo) = r {
                     if !p.load(Ordering::Relaxed) {
                         let _ = interno.send(Pedido::CameraNoCantoCaiu(motivo));
