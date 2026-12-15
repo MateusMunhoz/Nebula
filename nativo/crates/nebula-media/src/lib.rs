@@ -13,6 +13,8 @@ pub mod som_do_pc;
 pub mod camera;
 mod teclas;
 mod tela;
+mod nvenc;
+pub use nvenc::nvenc_disponivel;
 mod voz;
 
 use futures_util::StreamExt;
@@ -67,6 +69,9 @@ pub enum EventoMidia {
     SomDaTela { de: String },
     /// Quantas pessoas estão assistindo `de`
     Vendo { de: String, quantos: u32 },
+    /// Como a minha tela está sendo codificada: uma vez só no NVENC (`nvenc`), ou uma por pessoa; com o motivo quando o NVENC
+    /// foi pedido e não abriu
+    Codificacao { nvenc: bool, motivo: Option<String> },
     /// A câmera no canto da MINHA transmissão ligou (true) ou desligou; com motivo quando caiu sozinha
     MinhaCameraNoCanto { ligada: bool, motivo: Option<String> },
     /// A câmera no canto de quem eu assisto ligou ou desligou. Os quadros dela chegam como `Quadro` de "<id>#cam"
@@ -118,7 +123,11 @@ pub(crate) enum Pedido {
     VolumeDaLider(f32),
     LiderCaiu { id: String, chamada: String },
     LiderSincronizar,
-    Transmitir { fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>> },
+    Transmitir { fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>>, uma_vez: bool },
+    /// O NVENC mandou o primeiro quadro: a tela pode ser anunciada
+    NvencPronto,
+    /// O NVENC não abriu: volta para uma codificação por pessoa
+    NvencNaoAbriu(String),
     QuemPodeAssistir(Option<std::collections::HashSet<String>>),
     /// A câmera no canto da minha transmissão: o caminho dela, ou None para desligar
     CameraNoCanto(Option<String>),
@@ -327,8 +336,10 @@ impl Midia {
     }
 
     /// `som`: o som do PC vai junto, menos esses apps (`None`: sem som). Trocando a fonte, o som fica como estava
-    pub fn transmitir(&self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>>) {
-        let _ = self.pedidos.send(Pedido::Transmitir { fonte, qualidade, cursor, ice, som });
+    /// `uma_vez`: codificar uma vez só, no NVENC, e mandar o mesmo vídeo para todos (sem NVENC, ou numa câmera, fica uma
+    /// codificação por pessoa; `EventoMidia::Codificacao` diz qual ficou)
+    pub fn transmitir(&self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>>, uma_vez: bool) {
+        let _ = self.pedidos.send(Pedido::Transmitir { fonte, qualidade, cursor, ice, som, uma_vez });
     }
 
     /// Liga a câmera de `caminho` no canto da transmissão, ou desliga (None), como `setCam`: quem assiste pelo app vê um
@@ -420,7 +431,9 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
             Pedido::VolumeDaLider(volume) => voz.volume_da_lider(volume),
             Pedido::LiderCaiu { id, chamada } => voz.lider_caiu(&id, &chamada).await,
             Pedido::LiderSincronizar => voz.sincronizar_lider().await,
-            Pedido::Transmitir { fonte, qualidade, cursor, ice, som } => tela.iniciar(fonte, qualidade, cursor, ice, som),
+            Pedido::Transmitir { fonte, qualidade, cursor, ice, som, uma_vez } => tela.iniciar(fonte, qualidade, cursor, ice, som, uma_vez),
+            Pedido::NvencPronto => tela.nvenc_pronto(),
+            Pedido::NvencNaoAbriu(motivo) => tela.nvenc_nao_abriu(motivo),
             Pedido::QuemPodeAssistir(ids) => tela.quem_pode_assistir(ids),
             Pedido::CameraNoCanto(caminho) => tela.camera_no_canto(caminho),
             Pedido::CameraNoCantoCaiu(motivo) => tela.camera_no_canto_caiu(motivo),

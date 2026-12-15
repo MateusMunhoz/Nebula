@@ -1,5 +1,5 @@
 // Roda na janela invisível de espectador.cjs. Assiste quem anunciar transmissão e conta os quadros que o Chromium decodificou.
-function assistir(porta) {
+function assistir(porta, n = 0) {
   const ws = new WebSocket(`ws://127.0.0.1:${porta}`);
   const mandar = (m) => ws.send(JSON.stringify(m));
   const sinal = (to, data) => mandar({ type: 'signal', to, data });
@@ -34,7 +34,7 @@ function assistir(porta) {
     }
   }
 
-  ws.onopen = () => mandar({ type: 'hello', name: 'Espectador', client: 'c'.repeat(32) });
+  ws.onopen = () => mandar({ type: 'hello', name: 'Espectador', client: 'c'.repeat(31) + (n % 10) });
   ws.onmessage = async (e) => {
     const m = JSON.parse(e.data);
     if (m.type === 'welcome') console.log('pronto');

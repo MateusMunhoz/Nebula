@@ -164,7 +164,7 @@ pub(crate) struct Espelho {
 /// A foto da miniatura da sala é refeita a cada 15 s, como `MINI_IDADE`
 const MINIATURA_A_CADA: Duration = Duration::from_secs(15);
 
-fn mandar_quadro(quadro: &DesktopFrame, qualidade: Qualidade, origem: &NativeVideoSource, espelho: &Espelho, ultimo: &mut Instant, ultima_mini: &mut Option<Instant>) {
+fn mandar_quadro(quadro: &DesktopFrame, qualidade: Qualidade, origem: Option<&NativeVideoSource>, espelho: &Espelho, ultimo: &mut Instant, ultima_mini: &mut Option<Instant>) {
     let Some(imagem) = em_i420(quadro) else { return };
     mandar_imagem(imagem, qualidade, origem, espelho, ultimo, ultima_mini);
 }
@@ -179,7 +179,7 @@ fn mandar_bgra(bgra: &[u8], passo: u32, largura: u32, altura: u32, qualidade: Qu
     let (passo_y, passo_u, passo_v) = imagem.strides();
     let (y, u, v) = imagem.data_mut();
     argb_to_i420(bgra, passo, y, passo_y, u, passo_u, v, passo_v, l as i32, a as i32);
-    mandar_imagem(imagem, qualidade, origem, espelho, ultimo, ultima_mini);
+    mandar_imagem(imagem, qualidade, Some(origem), espelho, ultimo, ultima_mini);
 }
 
 /// A minha câmera para mim, espelhada (como num espelho; os outros veem normal), do tamanho da miniatura Você
@@ -220,7 +220,7 @@ fn mandar_camera(bgra: &[u8], passo: u32, largura: u32, altura: u32, origem: &Na
     origem.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, imagem));
 }
 
-fn mandar_imagem(mut imagem: I420Buffer, qualidade: Qualidade, origem: &NativeVideoSource, espelho: &Espelho, ultimo: &mut Instant, ultima_mini: &mut Option<Instant>) {
+fn mandar_imagem(mut imagem: I420Buffer, qualidade: Qualidade, origem: Option<&NativeVideoSource>, espelho: &Espelho, ultimo: &mut Instant, ultima_mini: &mut Option<Instant>) {
     let (largura, altura) = (imagem.width(), imagem.height());
     // A foto pequena para a miniatura que a sala pede: em R, G, B, A, até 320x180
     if ultima_mini.is_none_or(|t| t.elapsed() >= MINIATURA_A_CADA) {
@@ -254,10 +254,84 @@ fn mandar_imagem(mut imagem: I420Buffer, qualidade: Qualidade, origem: &NativeVi
             (espelho.avisar)(EventoMidia::Quadro { de: id, quadro: Quadro { largura: l, altura: a, rgba: bgra } });
         }
     }
+    // No modo "uma vez só" o vídeo sai do NVENC: esta captura é só para Me ver e a miniatura
+    let Some(origem) = origem else { return };
     let (l, a) = tamanho_para(largura, altura, (qualidade.largura, qualidade.altura));
     let imagem = if (l, a) == (largura, altura) { imagem } else { imagem.scale(l as i32, a as i32) };
     // Sem carimbo de tempo: o libwebrtc usa o relógio dele
     origem.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, imagem));
+}
+
+/// O canto de cima à esquerda de uma tela, em pixels físicos, pela primeira imagem dela (o NVENC acha a tela por um ponto)
+pub(crate) fn canto_da_tela(fonte: &FonteTela) -> Option<(i32, i32)> {
+    let mut capturador = DesktopCapturer::new(DesktopCapturerOptions::new(DesktopCaptureSourceType::Screen))?;
+    let alvo = capturador.get_source_list().into_iter().find(|s| s.id() == fonte.id)?;
+    let canto: Arc<Mutex<Option<(i32, i32)>>> = Arc::default();
+    let c = canto.clone();
+    capturador.start_capture(Some(alvo), move |r| {
+        if let Ok(quadro) = r {
+            *c.lock().unwrap() = Some((quadro.left(), quadro.top()));
+        }
+    });
+    for _ in 0..10 {
+        capturador.capture_frame();
+        if canto.lock().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    canto.lock().unwrap().take()
+}
+
+/// No modo "uma vez só": a imagem para Me ver (15 por segundo, só com ele ligado) e a miniatura (a cada 15 s), por uma captura à
+/// parte, porque o vídeo sai pronto do NVENC e não passa por aqui
+fn capturar_para_mim(fonte: FonteTela, qualidade: Qualidade, cursor: bool, parar: Arc<AtomicBool>, espelho: Espelho) {
+    let tipo = if fonte.janela { DesktopCaptureSourceType::Window } else { DesktopCaptureSourceType::Screen };
+    let mut opcoes = DesktopCapturerOptions::new(tipo);
+    opcoes.set_include_cursor(cursor);
+    let Some(mut capturador) = DesktopCapturer::new(opcoes) else { return };
+    let Some(alvo) = capturador.get_source_list().into_iter().find(|s| s.id() == fonte.id) else { return };
+    let (mut ultimo, mut ultima_mini) = (Instant::now() - ESPELHO_A_CADA, None);
+    let e = espelho.clone();
+    let estado: Arc<Mutex<(Instant, Option<Instant>)>> = Arc::new(Mutex::new((ultimo, ultima_mini)));
+    let s = estado.clone();
+    capturador.start_capture(Some(alvo), move |r| {
+        if let Ok(quadro) = r {
+            let mut st = s.lock().unwrap();
+            let (u, m) = &mut *st;
+            mandar_quadro(&quadro, qualidade, None, &e, u, m);
+        }
+    });
+    while !parar.load(Ordering::Relaxed) {
+        (ultimo, ultima_mini) = *estado.lock().unwrap();
+        let me_ver = espelho.ajustes.espelho.lock().unwrap().is_some();
+        let mini = ultima_mini.is_none_or(|t| t.elapsed() >= MINIATURA_A_CADA);
+        if (me_ver && ultimo.elapsed() >= ESPELHO_A_CADA) || mini {
+            capturador.capture_frame();
+        }
+        std::thread::sleep(Duration::from_millis(if me_ver { 20 } else { 250 }));
+    }
+}
+
+/// O modo "uma vez só" rodando: a captura para mim e o NVENC; avisa quando ficou pronto, não abriu ou caiu
+fn rodar_nvenc(fonte: FonteTela, qualidade: Qualidade, cursor: bool, origem: NativeVideoSource, parar: Arc<AtomicBool>, interno: mpsc::UnboundedSender<Pedido>, espelho: Espelho) {
+    {
+        let (fonte, parar) = (fonte.clone(), parar.clone());
+        std::thread::spawn(move || capturar_para_mim(fonte, qualidade, cursor, parar, espelho));
+    }
+    let i = interno.clone();
+    let fim = crate::nvenc::capturar(&fonte, qualidade, cursor, &origem, &parar, move || {
+        let _ = i.send(Pedido::NvencPronto);
+    });
+    match fim {
+        None => {}
+        Some(crate::nvenc::FimDoNvenc::NaoAbriu(motivo)) => {
+            let _ = interno.send(Pedido::NvencNaoAbriu(motivo));
+        }
+        Some(crate::nvenc::FimDoNvenc::Caiu(motivo)) => {
+            let _ = interno.send(Pedido::TelaAcabou(format!("A captura parou: {motivo}.")));
+        }
+    }
 }
 
 /// Roda numa thread só dela. Sai quando `parar` liga ou quando a fonte some, como uma janela fechada
@@ -289,7 +363,7 @@ fn capturar(fonte: FonteTela, qualidade: Qualidade, cursor: bool, origem: Native
     let mut ultimo = Instant::now() - ESPELHO_A_CADA;
     let mut ultima_mini = None;
     capturador.start_capture(Some(alvo), move |resultado| match resultado {
-        Ok(quadro) => mandar_quadro(&quadro, qualidade, &origem, &espelho, &mut ultimo, &mut ultima_mini),
+        Ok(quadro) => mandar_quadro(&quadro, qualidade, Some(&origem), &espelho, &mut ultimo, &mut ultima_mini),
         Err(CaptureError::Permanent) => c.store(true, Ordering::Relaxed),
         Err(CaptureError::Temporary) => {}
     });
@@ -351,6 +425,13 @@ struct Ativa {
     /// O som do PC: a faixa e o capturador, que fecha ao soltar
     som: Option<(RtcAudioTrack, crate::som_do_pc::SomDoPc)>,
     camera: Option<CameraLigada>,
+    /// O vídeo sai uma vez só do NVENC (fonte de quadros já codificados), em vez de um codificador por conexão
+    nvenc: bool,
+    /// A tela já foi anunciada (no NVENC, só depois do primeiro quadro)
+    anunciada: bool,
+    /// O que está sendo transmitido, para voltar a uma codificação por pessoa se o NVENC não abrir
+    fonte: FonteTela,
+    cursor: bool,
 }
 
 pub(crate) struct Tela {
@@ -369,33 +450,51 @@ impl Tela {
         Tela { fabrica, avisar, interno, ativa: None, espelho, permitidos: None }
     }
 
-    fn anunciar(&self, qualidade: Qualidade, audio: bool) {
-        let info = json!({ "quality": qualidade.nome, "mode": "per", "engine": "WebRTC", "audio": audio, "open": self.permitidos.is_none() });
+    fn anunciar(&self) {
+        let Some(ativa) = self.ativa.as_ref().filter(|a| a.anunciada) else { return };
+        let (qualidade, audio) = (ativa.qualidade, ativa.som.is_some());
+        let (mode, engine) = if ativa.nvenc { ("once", "NVENC direto") } else { ("per", "WebRTC") };
+        let info = json!({ "quality": qualidade.nome, "mode": mode, "engine": engine, "audio": audio, "open": self.permitidos.is_none() });
         (self.avisar)(EventoMidia::AnunciarTela { transmitindo: true, info });
     }
 
     /// Já transmitindo, troca a fonte sem derrubar quem assiste: a faixa é a mesma, só muda o que entra nela
-    pub(crate) fn iniciar(&mut self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>>) {
+    pub(crate) fn iniciar(&mut self, fonte: FonteTela, qualidade: Qualidade, cursor: bool, ice: Vec<IceServidor>, som: Option<Vec<String>>, uma_vez: bool) {
+        // Trocar para a câmera no meio do NVENC: a câmera não passa pelo NVENC, então a transmissão recomeça com uma por pessoa
+        if self.ativa.as_ref().is_some_and(|a| a.nvenc && fonte.camera.is_some()) {
+            self.parar();
+        }
         if let Some(ativa) = &mut self.ativa {
             ativa.parar.store(true, Ordering::Relaxed);
             let parar = Arc::new(AtomicBool::new(false));
             ativa.parar = parar.clone();
             ativa.qualidade = qualidade;
+            ativa.fonte = fonte.clone();
+            ativa.cursor = cursor;
             for espectador in ativa.espectadores.values() {
                 aplicar_qualidade(&espectador.pc, qualidade);
             }
-            let (origem, interno, espelho) = (ativa.origem.clone(), self.interno.clone(), self.espelho.clone());
-            std::thread::spawn(move || capturar(fonte, qualidade, cursor, origem, parar, interno, espelho));
-            let audio = ativa.som.is_some();
-            self.anunciar(qualidade, audio);
+            let (origem, interno, espelho, nvenc) = (ativa.origem.clone(), self.interno.clone(), self.espelho.clone(), ativa.nvenc);
+            if nvenc {
+                std::thread::spawn(move || rodar_nvenc(fonte, qualidade, cursor, origem, parar, interno, espelho));
+            } else {
+                std::thread::spawn(move || capturar(fonte, qualidade, cursor, origem, parar, interno, espelho));
+            }
+            self.anunciar();
             return;
         }
+        let nvenc = uma_vez && fonte.camera.is_none() && crate::nvenc::nvenc_disponivel().is_ok();
+        let resolucao = VideoResolution { width: qualidade.largura, height: qualidade.altura };
         // Não é "screencast": como o contentHint "motion" do app atual, prefere manter os quadros por segundo
-        let origem = NativeVideoSource::new(VideoResolution { width: qualidade.largura, height: qualidade.altura }, false);
+        let origem = if nvenc { NativeVideoSource::new_encoded(resolucao) } else { NativeVideoSource::new(resolucao, false) };
         let faixa = self.fabrica.create_video_track("tela", origem.clone());
         let parar = Arc::new(AtomicBool::new(false));
-        let (p, interno, o, espelho) = (parar.clone(), self.interno.clone(), origem.clone(), self.espelho.clone());
-        std::thread::spawn(move || capturar(fonte, qualidade, cursor, o, p, interno, espelho));
+        let (p, interno, o, espelho, f) = (parar.clone(), self.interno.clone(), origem.clone(), self.espelho.clone(), fonte.clone());
+        if nvenc {
+            std::thread::spawn(move || rodar_nvenc(f, qualidade, cursor, o, p, interno, espelho));
+        } else {
+            std::thread::spawn(move || capturar(f, qualidade, cursor, o, p, interno, espelho));
+        }
         // O som do PC, sem os filtros da voz (é música e jogo, não fala). Se o capturador não abrir, a tela vai sem som e avisa
         let som = som.and_then(|ignorar| {
             let opcoes = AudioSourceOptions { echo_cancellation: false, noise_suppression: false, auto_gain_control: false };
@@ -408,9 +507,44 @@ impl Tela {
                 }
             }
         });
-        let audio = som.is_some();
-        self.ativa = Some(Ativa { origem, faixa, parar, qualidade, ice, espectadores: HashMap::new(), som, camera: None });
-        self.anunciar(qualidade, audio);
+        self.ativa = Some(Ativa { origem, faixa, parar, qualidade, ice, espectadores: HashMap::new(), som, camera: None, nvenc, anunciada: !nvenc, fonte, cursor });
+        // No NVENC, o anúncio espera o primeiro quadro (ou a volta para uma por pessoa, se ele não abrir)
+        if !nvenc {
+            self.anunciar();
+            if uma_vez && self.ativa.as_ref().is_some_and(|a| a.fonte.camera.is_none()) {
+                let motivo = crate::nvenc::nvenc_disponivel().err();
+                (self.avisar)(EventoMidia::Codificacao { nvenc: false, motivo });
+            }
+        }
+    }
+
+    pub(crate) fn nvenc_pronto(&mut self) {
+        let Some(ativa) = self.ativa.as_mut().filter(|a| a.nvenc && !a.anunciada) else { return };
+        ativa.anunciada = true;
+        self.anunciar();
+        (self.avisar)(EventoMidia::Codificacao { nvenc: true, motivo: None });
+    }
+
+    /// O NVENC não abriu antes do anúncio: ninguém assiste ainda, então a faixa é trocada por uma comum, de um codificador por
+    /// conexão. Se já tinha anunciado (numa troca de fonte), a transmissão para
+    pub(crate) fn nvenc_nao_abriu(&mut self, motivo: String) {
+        let Some(ativa) = self.ativa.as_mut().filter(|a| a.nvenc) else { return };
+        if ativa.anunciada {
+            return self.acabou(format!("O NVENC parou: {motivo}."));
+        }
+        ativa.parar.store(true, Ordering::Relaxed);
+        let parar = Arc::new(AtomicBool::new(false));
+        let q = ativa.qualidade;
+        let origem = NativeVideoSource::new(VideoResolution { width: q.largura, height: q.altura }, false);
+        ativa.faixa = self.fabrica.create_video_track("tela", origem.clone());
+        ativa.origem = origem.clone();
+        ativa.parar = parar.clone();
+        ativa.nvenc = false;
+        ativa.anunciada = true;
+        let (fonte, cursor, interno, espelho) = (ativa.fonte.clone(), ativa.cursor, self.interno.clone(), self.espelho.clone());
+        std::thread::spawn(move || capturar(fonte, q, cursor, origem, parar, interno, espelho));
+        self.anunciar();
+        (self.avisar)(EventoMidia::Codificacao { nvenc: false, motivo: Some(motivo) });
     }
 
     /// Liga ou desliga a câmera no canto, como `setCam`: troca a faixa no lugar de cada um que pediu e avisa `cam`
@@ -486,13 +620,12 @@ impl Tela {
         }
         self.permitidos = ids;
         let Some(ativa) = &self.ativa else { return };
-        let (qualidade, audio) = (ativa.qualidade, ativa.som.is_some());
         let fora: Vec<String> = ativa.espectadores.keys().filter(|id| !self.pode_assistir(id)).cloned().collect();
         for id in fora {
             (self.avisar)(EventoMidia::Sinal { para: id.clone(), dados: json!({ "side": "sharer", "unavailable": true, "closed": true }) });
             self.fechar(&id);
         }
-        self.anunciar(qualidade, audio);
+        self.anunciar();
         self.contar();
     }
 
@@ -561,13 +694,19 @@ impl Tela {
             return Err("a transmissão está cheia".to_owned());
         }
         let pc = self.fabrica.create_peer_connection(configuracao(ativa.ice.clone())).map_err(|e| e.to_string())?;
-        pc.add_track(MediaStreamTrack::Video(ativa.faixa.clone()), &["tela"]).map_err(|e| e.to_string())?;
+        let enviador = pc.add_track(MediaStreamTrack::Video(ativa.faixa.clone()), &["tela"]).map_err(|e| e.to_string())?;
+        // No NVENC o quadro já vem codificado: o libwebrtc só repassa (sem isso ele usa o codificador comum, que não lê esse quadro)
+        if ativa.nvenc {
+            enviador.set_video_encoder_backend(libwebrtc::rtp_sender::VideoEncoderBackend::PreEncoded);
+        }
         if let Some((som, _)) = &ativa.som {
             pc.add_track(MediaStreamTrack::Audio(som.clone()), &["tela"]).map_err(|e| e.to_string())?;
         }
         let codecs = self.fabrica.get_rtp_sender_capabilities(MediaType::Video).codecs;
         if let Some(transceptor) = pc.transceivers().into_iter().next() {
-            let _ = transceptor.set_codec_preferences(ordem_dos_codecs(codecs.clone()));
+            // No NVENC o vídeo já sai em H.264: a conexão só pode escolher ele
+            let lista = if ativa.nvenc { codecs.iter().filter(|c| !matches!(c.mime_type.to_lowercase().as_str(), "video/vp8" | "video/vp9" | "video/av1" | "video/h265")).cloned().collect() } else { codecs.clone() };
+            let _ = transceptor.set_codec_preferences(ordem_dos_codecs(lista));
         }
         // O lugar da câmera no canto nasce com a conexão, vazio, só para quem pediu: ligar e desligar depois é trocar a faixa
         let mut lugar_da_camera = None;

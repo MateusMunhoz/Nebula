@@ -56,11 +56,13 @@ pub struct Preferencias {
     pub camera: String,
     /// O canto da miniatura Você ("tl", "tr", "bl" ou "br"), como o app atual lembra
     pub canto_da_voce: String,
+    /// Codificar a tela uma vez só, no NVENC, e mandar o mesmo vídeo para todos (como `encodeMode: once` do app atual)
+    pub uma_vez: bool,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned() }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true }
     }
 }
 
@@ -128,8 +130,9 @@ impl Preferencias {
         };
         let outros_canais_podem = v["outrosCanaisPodem"].as_bool().unwrap_or(true);
         let camera = v["camera"].as_str().filter(|c| c.len() <= 512).unwrap_or_default().to_owned();
+        let uma_vez = v["umaVez"].as_bool().unwrap_or(true);
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -163,6 +166,7 @@ impl Preferencias {
             "outrosCanaisPodem": self.outros_canais_podem,
             "camera": self.camera,
             "cantoDaVoce": self.canto_da_voce,
+            "umaVez": self.uma_vez,
             "vozRuido": self.ruidos,
         });
         let _ = std::fs::create_dir_all(pasta);

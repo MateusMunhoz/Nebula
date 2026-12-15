@@ -1077,3 +1077,26 @@ fn com_varias_cameras_o_app_pergunta_qual_usar() {
     aplicar(&mut app, vec![Mensagem::CamerasParaOCanto(vec![cam(3, "Única")])]);
     assert!(app.menu_de_cameras.is_none() && app.prefs.camera == "\\\\?\\usb#3");
 }
+
+#[test]
+fn codificar_uma_vez_so_depende_do_nvenc() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.escolhendo_tela = true;
+    app.prefs.uma_vez = true;
+    // Sem NVENC, a chave fica apagada e não liga
+    aplicar(&mut app, vec![Mensagem::NvencSondado(Err("placa sem NVENC".into())), Mensagem::AlternarUmaVez]);
+    assert!(ve(&app, "Codificar uma vez só (sem NVENC)"));
+    assert!(app.prefs.uma_vez, "a escolha guardada não muda sem NVENC");
+    // Com NVENC, liga e desliga
+    aplicar(&mut app, vec![Mensagem::NvencSondado(Ok("RTX 3060".into()))]);
+    assert!(ve(&app, "Codificar uma vez só"));
+    aplicar(&mut app, vec![Mensagem::AlternarUmaVez]);
+    assert!(!app.prefs.uma_vez);
+    aplicar(&mut app, vec![Mensagem::AlternarUmaVez]);
+    // O NVENC não abriu na hora: avisa e segue com uma por pessoa
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true), Mensagem::Codificacao(false, Some("a captura foi recusada".into()))]);
+    assert!(!app.codificando_no_nvenc && app.aviso.as_deref().is_some_and(|a| a.starts_with("O NVENC não abriu (a captura foi recusada)")));
+    aplicar(&mut app, vec![Mensagem::Codificacao(true, None), Mensagem::TelaAnunciada(false)]);
+    assert!(!app.codificando_no_nvenc);
+}

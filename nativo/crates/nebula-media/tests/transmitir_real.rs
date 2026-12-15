@@ -59,7 +59,9 @@ fn o_chromium_assiste_a_tela_do_nativo() {
     }
     let qualidade = *QUALIDADES.iter().find(|q| q.nome == "1080p60").unwrap();
     // Com o som do PC (sem ignorar nenhum app): ele vai numa faixa de áudio da mesma conexão, em Opus estéreo
-    midia.transmitir(fonte, qualidade, true, Vec::new(), Some(Vec::new()));
+    // Com UMA_VEZ=1, pelo NVENC (o mesmo videocap.exe do app atual)
+    let uma_vez = std::env::var("UMA_VEZ").is_ok_and(|v| v == "1");
+    midia.transmitir(fonte, qualidade, true, Vec::new(), Some(Vec::new()), uma_vez);
 
     let inicio = Instant::now();
     let mut quadros = (0u32, String::new());
@@ -67,6 +69,7 @@ fn o_chromium_assiste_a_tela_do_nativo() {
     let mut espectadores = 0;
     let (mut pacotes_de_som, mut estereo, mut anunciou_som) = (0u32, false, false);
     let (mut avisou_camera, mut faixa_da_camera) = (false, false);
+    let mut pelo_nvenc = false;
     while inicio.elapsed() < Duration::from_secs(40) {
         while let Ok(evento) = eventos_midia.try_recv() {
             match evento {
@@ -75,6 +78,10 @@ fn o_chromium_assiste_a_tela_do_nativo() {
                 EventoMidia::Espectadores(ids) => espectadores = ids.len(),
                 EventoMidia::ErroDeTela(erro) => panic!("{erro}"),
                 EventoMidia::TelaSemSom(erro) => panic!("o som do PC não abriu: {erro}"),
+                EventoMidia::Codificacao { nvenc, motivo } => {
+                    assert!(nvenc, "o NVENC não abriu: {motivo:?}");
+                    pelo_nvenc = true;
+                }
                 _ => {}
             }
         }
@@ -103,6 +110,7 @@ fn o_chromium_assiste_a_tela_do_nativo() {
     assert_eq!(espectadores, 1, "a tela devia contar quem assiste");
     assert!(anunciou_som, "o anúncio devia dizer que a tela tem som");
     assert!(estereo, "o Opus da tela devia ir em estéreo");
+    assert_eq!(pelo_nvenc, uma_vez, "o vídeo devia sair do NVENC só com UMA_VEZ");
     assert!(avisou_camera && faixa_da_camera, "câmera no canto: camId {avisou_camera}, faixa {faixa_da_camera}");
     assert!(pacotes_de_som >= 100, "o som do PC devia chegar ao Chromium: {pacotes_de_som} pacotes");
     println!("{} em {:.1} s", quadros.1, inicio.elapsed().as_secs_f32());

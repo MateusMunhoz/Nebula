@@ -2115,13 +2115,13 @@ impl App {
             opcao(2, "Equilibrada", "· 1080p 30 fps", "Filmes, séries e programas"),
             opcao(3, "Máxima", "· 1080p 60 fps", "Jogos, com o processador sobrando"),
             opcao(4, "4K", "· 2160p 30 fps", "Uns 20 Mbps por pessoa assistindo"),
-            Space::new().height(6),
             row![rotulo("Mostrar o mouse", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), chave(self.cursor, Mensagem::AlternarCursor)].align_y(Alignment::Center),
             row![rotulo("Outros canais podem assistir", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), chave(self.prefs.outros_canais_podem, Mensagem::AlternarOutrosCanais)].align_y(Alignment::Center),
             row![rotulo("Som do PC", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), chave(self.prefs.som_do_pc, Mensagem::AlternarSomDoPc)].align_y(Alignment::Center),
+            self.opcao_uma_vez(),
             self.apps_ignorados(),
         ]
-        .spacing(8)
+        .spacing(6)
         .width(300);
 
         let escolhida = lista.and_then(|l| l.iter().find(|f| Some(f.fonte.id) == self.fonte));
@@ -2140,6 +2140,20 @@ impl App {
         let corpo = row![column![abas, fontes].spacing(14).width(Length::Fill), container(Space::new()).width(1).height(Length::Fill).style(fundo(LINE())), ajustes].spacing(18).height(Length::Fill);
         let dialogo = container(column![cabeca, linha_fina(), corpo, linha_fina(), pe].spacing(14)).padding(20).width(largura).height(altura).style(elevado());
         container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK })).into()
+    }
+
+    /// "Codificar uma vez só": no NVENC, o mesmo vídeo para todos, como o modo "uma vez só" do app atual
+    fn opcao_uma_vez(&self) -> Element<'_, Mensagem> {
+        let (ligada, dica_texto) = match &self.nvenc {
+            None => (false, "Procurando o NVENC da placa de vídeo…".to_owned()),
+            Some(Ok(placa)) if self.prefs.uma_vez => (true, format!("No NVENC da {placa}: o mesmo vídeo para todos, sem pesar no processador")),
+            Some(Ok(_)) => (false, "Cada pessoa tem a própria codificação, no processador".to_owned()),
+            Some(Err(motivo)) => (false, format!("Sem NVENC neste PC ({motivo})")),
+        };
+        // Numa linha só, como as outras (a explicação fica na dica): a janela não tem altura sobrando
+        let nome = if matches!(self.nvenc, Some(Err(_))) { "Codificar uma vez só (sem NVENC)" } else { "Codificar uma vez só" };
+        let linha = row![rotulo(nome, 13.0, if matches!(self.nvenc, Some(Ok(_))) { TEXTO() } else { MUTED() }).font(peso(CORPO, SEMI)).width(Length::Fill), chave(ligada, Mensagem::AlternarUmaVez)].align_y(Alignment::Center);
+        dica(linha, dica_texto)
     }
 
     fn menu_da_sala(&self) -> Element<'_, Mensagem> {

@@ -256,7 +256,26 @@ canto mais perto e lembra (`cantoDaVoce` nas preferências). **Ver grande** a ab
 no palco), e **Trocar a câmera** pergunta qual usar. Com várias câmeras e nenhuma guardada, o botão da câmera e a câmera no canto
 perguntam "Qual câmera usar" (uma só vai direto), como `#camMenu`.
 
-Falta a codificação pela placa de vídeo (NVENC), o modo "uma vez só" e a Janela flutuante (fase G).
+**Medida para o NVENC e o "uma vez só"** (dezembro de 2026, RTX 3060, PC ocupado por outros programas): hoje cada pessoa que assiste
+tem o seu codificador H.264 (OpenH264, na CPU). A 1080p60, com `ESPECTADORES=N` no exemplo `transmitir_real` (release), o app gastou
+37% de um núcleo para 1 pessoa, 93% para 3 e 188% para 5: cerca de um terço de núcleo por pessoa a mais. O libwebrtc 0.4 já aceita
+quadros codificados (`NativeVideoSource::new_encoded` e `capture_encoded_frame`, com o pedido de taxa em `take_rate_control_request`),
+que é o caminho do "uma vez só"; o NVENC dele só é compilado no Linux, então no Windows a codificação viria do nosso próprio NVENC
+(como o `videocap.exe`). O preço: uma taxa só para todos, em vez de cada conexão se ajustar à sua rede.
+
+**Uma vez só, no NVENC** (feito): com "Codificar uma vez só" ligado na janela de transmitir (padrão, guardado em `umaVez`) e o
+NVENC disponível (`videocap.exe --probe`, perguntado ao abrir a janela), a tela sai do `bin/videocap.exe` do app atual (captura
+do Windows, escala e NVENC sem a imagem sair da placa) e entra numa fonte de quadros codificados (`new_encoded`). Cada conexão usa
+o repasse do libwebrtc (`set_video_encoder_backend(PreEncoded)`; sem isso ele tenta o codificador comum e nada sai) e só aceita
+H.264. Os pedidos de quadro-chave e de taxa do libwebrtc viram `key` e `bitrate N` na entrada do videocap. Diferente do app atual,
+que manda os pedaços por um canal de dados: aqui é uma faixa de vídeo comum, então o app atual, o nativo e o Chromium recebem sem
+mudar nada. A tela só é anunciada depois do primeiro quadro; se o NVENC não abrir, a faixa vira uma comum (uma por pessoa) e o app
+avisa o motivo. Câmera nunca vai pelo NVENC (trocar para ela no meio recomeça a transmissão). Me ver e a miniatura vêm de uma
+captura leve à parte, ligada só quando precisam. Medida com `UMA_VEZ=1`: a 1080p60, o app gastou 7% de um núcleo para 1 pessoa, 6%
+para 3 e 16% para 5 (contra 37%, 93% e 188%), e o videocap 0,6%; o Chromium recebeu 60 fps em 1920x1080 desde o começo. O teste
+`transmitir_real` passa pelo NVENC com `UMA_VEZ=1`.
+
+Falta a Janela flutuante (fase G).
 
 ## O som da voz
 A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu

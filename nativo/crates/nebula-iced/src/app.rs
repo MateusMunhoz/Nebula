@@ -298,6 +298,11 @@ pub enum Mensagem {
     CameraNoCanto(String, bool),
     /// O botão da câmera ao lado de Trocar: liga ou desliga a câmera no canto da minha transmissão
     AlternarCameraNoCanto,
+    /// "Codificar uma vez só" na janela de transmitir
+    AlternarUmaVez,
+    NvencSondado(Result<String, String>),
+    /// Como a minha tela ficou codificada (uma vez só no NVENC, ou uma por pessoa, com o motivo se o NVENC não abriu)
+    Codificacao(bool, Option<String>),
     /// Minimiza a miniatura Você, ou traz de volta
     MinimizarVoce,
     /// "Qual câmera usar": a escolhida (pela posição na lista)
@@ -867,6 +872,10 @@ pub struct App {
     pub cameras_no_canto: HashSet<String>,
     /// A câmera no canto da minha transmissão está ligada
     pub minha_camera_no_canto: bool,
+    /// O NVENC desta placa: o nome dela, ou por que não dá (perguntado ao abrir a janela de transmitir)
+    pub nvenc: Option<Result<String, String>>,
+    /// A minha tela está saindo uma vez só pelo NVENC
+    pub codificando_no_nvenc: bool,
     /// A miniatura Você minimizada: vira o botão Você (a sala continua vendo a câmera)
     pub voce_minimizada: bool,
     /// Ver grande: a miniatura Você ocupa o palco
@@ -1192,6 +1201,9 @@ impl App {
             EventoMidia::Vendo { de, quantos } => {
                 let _ = s.send(Mensagem::Vendo(de, quantos));
             }
+            EventoMidia::Codificacao { nvenc, motivo } => {
+                let _ = s.send(Mensagem::Codificacao(nvenc, motivo));
+            }
             EventoMidia::MinhaCameraNoCanto { ligada, motivo } => {
                 let _ = s.send(Mensagem::MinhaCameraNoCanto(ligada, motivo));
             }
@@ -1270,6 +1282,8 @@ impl App {
             menu_de_cameras: None,
             cameras_no_canto: HashSet::new(),
             minha_camera_no_canto: false,
+            nvenc: None,
+            codificando_no_nvenc: false,
             voce_minimizada: false,
             voce_grande: false,
             arrastando_voce: None,
@@ -3381,10 +3395,26 @@ impl App {
                 self.escolhendo_tela = true;
                 self.fontes = None;
                 let mut tarefas = vec![em_thread(listar_fontes, Mensagem::FontesProntas)];
+                if self.nvenc.is_none() {
+                    tarefas.push(em_thread(nebula_media::nvenc_disponivel, Mensagem::NvencSondado));
+                }
                 if self.prefs.som_do_pc && self.apps_com_som.is_none() {
                     tarefas.push(em_thread(nebula_media::som_do_pc::apps_com_som, Mensagem::AppsComSom));
                 }
                 return Task::batch(tarefas);
+            }
+            Mensagem::AlternarUmaVez => {
+                if matches!(self.nvenc, Some(Ok(_))) {
+                    self.prefs.uma_vez = !self.prefs.uma_vez;
+                    self.salvar_voz();
+                }
+            }
+            Mensagem::NvencSondado(r) => self.nvenc = Some(r),
+            Mensagem::Codificacao(nvenc, motivo) => {
+                self.codificando_no_nvenc = nvenc;
+                if let Some(motivo) = motivo {
+                    return self.avisar(format!("O NVENC não abriu ({motivo}): cada pessoa recebe a sua própria codificação."));
+                }
             }
             Mensagem::AlternarOutrosCanais => {
                 self.prefs.outros_canais_podem = !self.prefs.outros_canais_podem;
@@ -3492,7 +3522,7 @@ impl App {
                 self.atualizar_quem_assiste();
                 let q = QUALIDADES[1];
                 let ice = self.sala.as_ref().map(|s| s.ice.clone()).unwrap_or_default();
-                self.midia.transmitir(camera, q, false, ice, None);
+                self.midia.transmitir(camera, q, false, ice, None, false);
             }
             Mensagem::EscolherFonte(id) => self.fonte = Some(id),
             Mensagem::EscolherQualidade(i) => self.qualidade = i.min(QUALIDADES.len() - 1),
@@ -3510,7 +3540,7 @@ impl App {
                 self.quem_assiste_mandado = None;
                 self.atualizar_quem_assiste();
                 self.transmitindo_camera = fonte.camera.is_some();
-                self.midia.transmitir(fonte, QUALIDADES[self.qualidade], self.cursor, ice, som);
+                self.midia.transmitir(fonte, QUALIDADES[self.qualidade], self.cursor, ice, som, self.prefs.uma_vez);
             }
             Mensagem::PararDeTransmitir => self.midia.parar_de_transmitir(),
             Mensagem::TelaAnunciada(sim) => {
@@ -3522,6 +3552,7 @@ impl App {
                     self.quem_assiste_mandado = None;
                     self.transmitindo_camera = false;
                     self.minha_camera_no_canto = false;
+                    self.codificando_no_nvenc = false;
                     self.miniaturas.zerar_minha();
                     // Parou de transmitir: o Me ver fecha junto
                     let eu = self.eu_na_sala();

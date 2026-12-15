@@ -1,6 +1,7 @@
 //! Transmitir com a janela de verdade: entra numa sala do `signaling.js`, abre o diálogo, escolhe a tela e o Chromium, numa
 //! janela invisível, assiste. Mede a CPU do app enquanto transmite. A imagem não sai deste PC:
 //! `cargo run --release -p nebula-iced --example transmitir_real -- PASTA_DAS_FOTOS [QUALIDADE]`
+//! Com UMA_VEZ=1 (ou 0), codifica uma vez só no NVENC (ou uma por pessoa). Com ESPECTADORES=N, N Chromiums assistem ao mesmo tempo (para medir quanto cada um a mais custa: uma codificação por pessoa)
 
 use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
@@ -31,20 +32,36 @@ fn main() {
 
     let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let porta = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let mut espectador = Command::new(raiz.join("node_modules/electron/dist/electron.exe"))
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../nebula-media/tests/espectador.cjs"))
-        .arg(porta.to_string())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let saida = BufReader::new(espectador.stdout.take().unwrap());
+    let uma_vez = std::env::var("UMA_VEZ").map_or(true, |v| v != "0");
+    let quantos: usize = std::env::var("ESPECTADORES").ok().and_then(|n| n.parse().ok()).unwrap_or(1).clamp(1, 6);
     let (envia, linhas) = channel();
-    std::thread::spawn(move || {
-        for linha in saida.lines().map_while(Result::ok) {
-            let _ = envia.send(linha);
+    let mut espectadores = Vec::new();
+    for i in 0..quantos {
+        let mut espectador = Command::new(raiz.join("node_modules/electron/dist/electron.exe"))
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../nebula-media/tests/espectador.cjs"))
+            .arg(porta.to_string())
+            .env("ESPECTADOR_N", i.to_string())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let saida = BufReader::new(espectador.stdout.take().unwrap());
+        let envia = envia.clone();
+        // Só o primeiro conta os quadros; "pronto" vem de todos
+        std::thread::spawn(move || {
+            for linha in saida.lines().map_while(Result::ok) {
+                if i == 0 || linha == "pronto" {
+                    let _ = envia.send(linha);
+                }
+            }
+        });
+        espectadores.push(espectador);
+        if i == 0 {
+            while linhas.recv_timeout(Duration::from_secs(30)).expect("o espectador não abriu") != "pronto" {}
         }
-    });
-    while linhas.recv_timeout(Duration::from_secs(30)).expect("o espectador não abriu") != "pronto" {}
+    }
+    for _ in 1..quantos {
+        while linhas.recv_timeout(Duration::from_secs(30)).expect("o espectador não abriu") != "pronto" {}
+    }
 
     let foto = move |nome: &str| Mensagem::Fotografar(format!("{fotos}/{nome}.png"));
     let inicio = Instant::now();
@@ -71,7 +88,11 @@ fn main() {
         match atual {
             0 if a.pronta() && a.tela == Tela::Inicio => avancar(1, vec![Mensagem::Nome("Rust".into()), Mensagem::Endereco(format!("127.0.0.1:{porta}")), Mensagem::IrEntrar, Mensagem::Entrar]),
             1 if a.tela == Tela::Sala => avancar(2, vec![Mensagem::AbrirTransmitir]),
-            2 if a.fontes.is_some() => {
+            // Espera saber do NVENC, para escolher o modo
+            2 if a.fontes.is_some() && a.nvenc.is_some() => {
+                if a.prefs.uma_vez != uma_vez && matches!(a.nvenc, Some(Ok(_))) {
+                    return vec![Mensagem::AlternarUmaVez];
+                }
                 let lista = a.fontes.as_deref().unwrap();
                 println!("{} fontes, {} com miniatura", lista.len(), lista.iter().filter(|f| f.miniatura.is_some()).count());
                 assert!(lista.iter().any(|f| !f.fonte.janela && f.miniatura.is_some()), "a tela devia ter miniatura");
@@ -81,7 +102,7 @@ fn main() {
             3 => avancar(4, vec![foto("dialogo")]),
             // O desenho do diálogo termina antes da foto: um tique só não basta em depuração
             4 if inicio.elapsed() > Duration::from_secs(1) => avancar(5, vec![Mensagem::Transmitir]),
-            5 if a.transmitindo && a.espectadores.len() == 1 => avancar(6, vec![foto("transmitindo")]),
+            5 if a.transmitindo && a.espectadores.len() == quantos => avancar(6, vec![foto("transmitindo")]),
             // A qualidade sobe aos poucos: a medida só começa com a imagem em tamanho de gente
             6 if quadros.1 >= 1280 => {
                 marca = (Instant::now(), cpu_do_processo(), quadros.0);
@@ -90,7 +111,7 @@ fn main() {
             7 if marca.0.elapsed() > Duration::from_secs(15) => {
                 let segundos = marca.0.elapsed().as_secs_f64();
                 let cpu = (cpu_do_processo() - marca.1).as_secs_f64() / segundos * 100.0;
-                println!("{}: {:.0} fps no Chromium, CPU do app {cpu:.0}% de um núcleo, {}", QUALIDADES[qualidade].nome, f64::from(quadros.0 - marca.2) / segundos, quadros.2);
+                println!("{} para {quantos}{}: {:.0} fps no Chromium, CPU do app {cpu:.0}% de um núcleo, {}", QUALIDADES[qualidade].nome, if a.codificando_no_nvenc { " (NVENC)" } else { "" }, f64::from(quadros.0 - marca.2) / segundos, quadros.2);
                 avancar(8, vec![Mensagem::PararDeTransmitir])
             }
             8 if !a.transmitindo => {
@@ -98,11 +119,13 @@ fn main() {
                 vec![Mensagem::Fechar]
             }
             n => {
-                assert!(inicio.elapsed() < Duration::from_secs(90), "parou no passo {n}: {:?} {}", a.aviso, quadros.2);
+                assert!(inicio.elapsed() < Duration::from_secs(80), "parou no passo {n}: {:?} {} espectadores {:?}", a.aviso, quadros.2, a.espectadores);
                 vec![]
             }
         }
     });
     rodar(Opcoes { sem_som: true, roteiro: Some(roteiro) }).unwrap();
-    let _ = espectador.kill();
+    for mut espectador in espectadores {
+        let _ = espectador.kill();
+    }
 }
