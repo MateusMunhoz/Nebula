@@ -987,6 +987,10 @@ impl App {
                 barra = barra.push(dica(botao_icone(TROCAR, if em_foco { ACCENT() } else { TEXTO() }, 32.0, 16.0, em_foco, Mensagem::TrocarCameraDeLugar(v.id.clone())), "Trocar a câmera e a tela de lugar".to_owned()));
             }
         }
+        // A tesoura: quem assisto grava sempre; a minha tela, só no "uma vez só"
+        if v.id != self.eu_na_sala() || self.codificando_no_nvenc {
+            barra = barra.push(dica(botao_icone(TESOURA, TEXTO(), 32.0, 16.0, false, Mensagem::SalvarClipeDe(v.id.clone())), "Salvar clipe dos últimos segundos".to_owned()));
+        }
         if v.id != self.eu_na_sala() {
             barra = barra.push(dica(botao_icone(SOBREPOSTO, TEXTO(), 32.0, 16.0, false, Mensagem::AbrirFlutuante(v.id.clone())), "Janela flutuante, por cima do jogo".to_owned()));
         }

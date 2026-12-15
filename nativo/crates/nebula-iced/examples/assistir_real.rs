@@ -113,6 +113,16 @@ fn main() {
                 assert!(v["som"].as_f64().unwrap_or(0.0) > 0.02, "o tom de quem transmite está no clipe: {linha}");
                 let _ = std::fs::remove_dir_all(pasta);
                 println!("CLIPE DE QUEM EU ASSISTO OK");
+                // A tesoura da outra transmissão: o clipe é dela, não da que está em destaque
+                let outro = a.videos.iter().find(|v| v.nome != "Segundo").expect("a outra transmissão");
+                avancar(31, vec![Mensagem::SalvarClipeDe(outro.id.clone())])
+            }
+            31 if a.aviso.as_deref().is_some_and(|t| !t.contains("Segundo")) => {
+                let aviso = a.aviso.clone().unwrap();
+                println!("{aviso}");
+                assert!(aviso.starts_with("Clipe salvo") && !aviso.contains("sem som"), "a tesoura salvou o clipe da outra tela: {aviso}");
+                let _ = std::fs::remove_dir_all(nebula_iced::app::pasta_de_clipes(false));
+                println!("TESOURA OK");
                 vec![Mensagem::Fechar]
             }
             // Com FLUTUANTE=1, vai direto para a janela flutuante (ela é uma janela própria: a cor nela se lê mesmo quando a do palco não dá)

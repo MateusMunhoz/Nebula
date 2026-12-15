@@ -322,8 +322,11 @@ som usam o mesmo relógio (`clipe::agora_us`; o carimbo do videocap ganha o desv
 vídeo (`alinhar_som`): o que falta vira um quadro AAC de silêncio, o que sobra sai; vai numa segunda faixa (`mp4a` + `esds`). Provado:
 o clipe de quem assisto leva o tom do transmissor de teste (o Chromium mede o pico pelo Web Audio); o da minha tela sai com a faixa,
 mas o teste não toca nada no PC, então o nível dela não foi conferido. Falta: a voz da call (opcional no app atual), medir quanto os
-codificadores pesam por tela assistida (gravam sempre, como o app atual), usar a placa de vídeo quando houver, e a tesoura em cada
-transmissão.
+codificadores pesam por tela assistida (gravam sempre, como o app atual) e usar a placa de vídeo quando houver.
+
+A tesoura: cada transmissão tem na barra o botão de clipe daquela tela (`SalvarClipeDe`); a minha só no "uma vez só". O atalho e o
+menu Mais escolhem a tela e passam pelo mesmo caminho. Provado no `assistir_real` com `CLIPE=1`: a tesoura da tela fora do destaque
+salva o clipe dela, com som.
 
 **Nota sobre o exemplo `assistir_real` (dez/2026):** neste PC, a cor lida na tela no meio do vídeo do palco vem preta até no
 commit em que o exemplo nasceu e passava; a da janela flutuante (uma janela própria) vem certa. O vídeo do palco é uma janela filha

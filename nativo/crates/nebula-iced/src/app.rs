@@ -324,6 +324,8 @@ pub enum Mensagem {
     OpacidadeDaFlutuante(String, f32),
     /// Ctrl+Shift+C ou o menu: os últimos segundos da transmissão viram um MP4
     SalvarClipe,
+    /// A tesoura de uma transmissão: o clipe daquela tela
+    SalvarClipeDe(String),
     /// O clipe ficou pronto (o caminho e os segundos), ou o motivo de não ter dado
     ClipeSalvo(Result<(std::path::PathBuf, f64, bool), String>),
     /// "Mostrar na pasta", no aviso do clipe
@@ -4207,7 +4209,6 @@ impl App {
                 if self.salvando_clipe {
                     return Task::none();
                 }
-                let segundos = self.prefs.segundos_do_clipe;
                 // Quem o atalho salva, como `clipTargetId`: a tela em destaque; sem destaque, a única com clipe; senão a de outra pessoa
                 let eu = self.eu_na_sala();
                 let mut prontos = self.midia.clipes_prontos();
@@ -4216,9 +4217,21 @@ impl App {
                 }
                 let destaque = self.lugares().iter().find(|l| l.grande).map(|l| l.id.clone());
                 let alvo = destaque.filter(|d| prontos.contains(d)).or_else(|| prontos.iter().find(|id| **id != eu).cloned()).or_else(|| prontos.first().cloned());
-                let tirado = alvo.as_ref().and_then(|id| if *id == eu { self.midia.clipe_da_minha_tela(segundos) } else { self.midia.clipe_de(id, segundos) });
-                let (Some(alvo), Some(clipe)) = (alvo, tirado) else {
+                let Some(alvo) = alvo else {
                     return self.avisar("Nada para clipar agora. Abra uma transmissão (ou transmita com \"Codificar uma vez só\") e espere uns segundos.");
+                };
+                return self.tratar(Mensagem::SalvarClipeDe(alvo));
+            }
+            Mensagem::SalvarClipeDe(alvo) => {
+                self.mais_aberto = false;
+                if self.salvando_clipe {
+                    return Task::none();
+                }
+                let segundos = self.prefs.segundos_do_clipe;
+                let eu = self.eu_na_sala();
+                let tirado = if alvo == eu { self.midia.clipe_da_minha_tela(segundos) } else { self.midia.clipe_de(&alvo, segundos) };
+                let Some(clipe) = tirado else {
+                    return self.avisar("Ainda não deu para clipar essa transmissão. Espere uns segundos.");
                 };
                 self.salvando_clipe = true;
                 let quem = if alvo == eu { "Minha tela".to_owned() } else { self.pessoas.iter().find(|p| p.id == alvo).map_or_else(|| "Transmissão".to_owned(), |p| p.nome.clone()) };
