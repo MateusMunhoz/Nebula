@@ -325,19 +325,25 @@ Configurações › Atalhos; vai para Vídeos › Tela P2P › Clipes, com o avi
 captura pelo `videocap.exe` e o MP4 toca no Chromium; `transmitir_real` com `UMA_VEZ=1` salva 15 s da minha tela pelo app e o
 Chromium toca 16 s em 1920x1080.
 
-O clipe de quem eu assisto (`codificador.rs`): o vídeo chega decodificado, então cada quadro é reduzido a até 720p30 e codificado de novo
-pelo codificador H.264 da Media Foundation (o do Windows, pelo processador), numa thread por pessoa que pula quadro quando está
-ocupada. Baseline e sem quadros B (os quadros saem na ordem), quadro-chave a cada 2 s. O atalho salva a tela em destaque; sem ela, a
-de outra pessoa; senão a minha. Provado com `CLIPE=1` no exemplo `assistir_real`: 4 s de quem estava em destaque, em 1280x720, tocam
-no Chromium.
+O clipe de quem eu assisto (`codificador.rs`): o vídeo chega decodificado, então é codificado de novo, numa thread por pessoa que
+pula quadro quando está ocupada. Como o `clipEncoderConfig` do app atual, primeiro pela placa de vídeo: o codificador H.264 de hardware
+da Media Foundation (`MFTEnumEx` com `MFT_ENUM_FLAG_HARDWARE`: NVIDIA, AMD ou Intel), no tamanho que chega (até 1440p) e até 60
+quadros, recebendo NV12 da memória; ele trabalha por eventos (`METransformNeedInput`/`HaveOutput`), e a thread espera até 20 ms por
+cada um. Se a placa não abrir ou parar (o limite de sessões do NVENC, por exemplo), aquela tela passa para o H.264 do Windows pelo
+processador, em até 720p30. Taxa de 0,08 bit por pixel por quadro, entre 2 e 16 Mbit/s; sem quadros B (os quadros saem na ordem),
+quadro-chave a cada 2 s. O WebRTC baixa e sobe a resolução sozinho, e trocar o tamanho recomeça o buffer: o clipe fica no maior tamanho
+já visto (`tamanho_fixo`), e um quadro menor da mesma proporção é ampliado para ele. Custo medido (`medir_clipe`, release, 10 s de
+1080p30 mudando a imagem inteira): pela placa (NVIDIA), 5% de um núcleo em 1080p; pelo processador, 15 a 23% em 720p; o som (AAC),
+0,5%. O atalho salva a tela em destaque; sem ela, a de outra pessoa; senão a minha. Provado com `CLIPE=1` no exemplo `assistir_real`:
+5 s de quem estava em destaque, em 1280x720, pela placa, com 48 quadros por segundo no arquivo (os que chegam), tocam no Chromium.
 
 O som do clipe: o som de cada tela (o do PC, no meu "uma vez só"; o que chega, em quem assisto, mesmo com o volume dela no zero) é
 codificado em AAC-LC 48 kHz estéreo 192 kbps pelo AAC da Media Foundation, numa thread por tela, e guardado à parte do vídeo. Vídeo e
 som usam o mesmo relógio (`clipe::agora_us`; o carimbo do videocap ganha o desvio do primeiro quadro). Ao salvar, o som é colado no
 vídeo (`alinhar_som`): o que falta vira um quadro AAC de silêncio, o que sobra sai; vai numa segunda faixa (`mp4a` + `esds`). Provado:
 o clipe de quem assisto leva o tom do transmissor de teste (o Chromium mede o pico pelo Web Audio); o da minha tela sai com a faixa,
-mas o teste não toca nada no PC, então o nível dela não foi conferido. Falta: a voz da call (opcional no app atual), medir quanto os
-codificadores pesam por tela assistida (gravam sempre, como o app atual) e usar a placa de vídeo quando houver.
+mas o teste não toca nada no PC, então o nível dela não foi conferido. Falta: a voz da call (opcional no app atual) e conferir a placa
+de vídeo da AMD e da Intel (só a NVIDIA foi testada).
 
 A tesoura: cada transmissão tem na barra o botão de clipe daquela tela (`SalvarClipeDe`); a minha só no "uma vez só". O atalho e o
 menu Mais escolhem a tela e passam pelo mesmo caminho. Provado no `assistir_real` com `CLIPE=1`: a tesoura da tela fora do destaque

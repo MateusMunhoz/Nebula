@@ -102,6 +102,12 @@ fn verde(cor: Option<(u8, u8, u8)>) -> bool {
     cor.is_some_and(|(r, g, b)| g > 130 && r < 90 && b < 110)
 }
 
+/// Quantos quadros de vídeo o MP4 tem: o `stsz` da primeira faixa (a do vídeo)
+fn quadros_no_mp4(mp4: &[u8]) -> u32 {
+    let i = mp4.windows(4).position(|w| w == b"stsz").expect("o MP4 tem stsz");
+    u32::from_be_bytes(mp4[i + 12..i + 16].try_into().unwrap())
+}
+
 fn main() {
     let fotos = std::env::args().nth(1).expect("diga a pasta das fotos");
     let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -183,6 +189,11 @@ fn main() {
                 let linha = texto.lines().rev().find(|l| l.starts_with('{')).unwrap_or_default().to_owned();
                 println!("Chromium: {linha}");
                 let v: serde_json::Value = serde_json::from_str(&linha).expect("o Chromium respondeu");
+                // Quadros por segundo no arquivo (o Chromium numa janela escondida não toca todos): o transmissor manda uns 50
+                let no_arquivo = quadros_no_mp4(&std::fs::read(&arquivo).unwrap());
+                let por_segundo = f64::from(no_arquivo) / v["duracao"].as_f64().unwrap_or(1.0);
+                println!("no arquivo: {no_arquivo} quadros, {por_segundo:.0} por segundo");
+                assert!(por_segundo >= 25.0, "o clipe guarda os quadros que chegam: {por_segundo:.0} por segundo");
                 assert!(v["erro"].is_null() && v["quadros"].as_u64().unwrap_or(0) >= 20, "o clipe toca: {linha}");
                 assert!(v["duracao"].as_f64().unwrap() >= 3.0, "uns segundos de clipe: {linha}");
                 // O transmissor manda um tom: o som do clipe não pode ser só silêncio
