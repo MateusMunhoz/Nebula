@@ -35,7 +35,7 @@ fn clicar_em(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
     tela.into_messages().collect()
 }
 
-/// Um cartão da aba Tema: os de baixo só aparecem rolando a lista
+/// Algo que só aparece rolando a lista: os cartões de baixo da aba Tema, o fim da aba Conta
 fn clicar_no_tema(app: &App, nome: &str) -> Vec<Mensagem> {
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     if tela.click(nome).is_ok() {
@@ -2410,7 +2410,7 @@ fn administracao_pelo_perfil() {
     let admin = Usuario { admin: true, ..usuario.clone() };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(admin.clone()), ..EstadoDaConta::default() }))]);
     assert!(ve(&app, "Contas, convidados, feedback e o servidor"));
-    let m = clicar(&app, "Abrir");
+    let m = clicar_no_tema(&app, "Abrir");
     assert!(matches!(m[..], [Mensagem::Admin(MsgAdmin::Abrir)]), "{m:?}");
     aplicar(&mut app, m);
     assert!(app.admin_aberto && app.admin.carregando && ve(&app, "Atualizando…") && ve(&app, "Carregando…"));
@@ -2754,30 +2754,30 @@ fn backup_no_celular_pelas_configuracoes() {
     assert!(!app.celular.ativo());
 }
 
-/// O vidro, dentro do teste dos temas: os dois mexem na paleta, que é uma só no processo
+/// O vidro pela Aparência. A paleta é uma só no processo e outros testes a refazem em paralelo: aqui só as escolhas e a tela; as
+/// contas do vidro ficam no teste de `tema.rs`
 fn o_vidro_pela_aparencia(app: &mut App) {
-    use nebula_iced::tema::{Aparencia, Bordas, Material, PANEL, vidro};
+    use nebula_iced::tema::{Aparencia, Bordas, Material};
     aplicar(app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores)]);
     // Opaco por padrão, sem a transparência
     assert!(ve(app, "Material das janelas") && ve(app, "O mais leve para jogar e transmitir.") && !ve(app, "Transparência"));
-    // Transparente: começa em 70%, os painéis ficam transparentes e o céu ganha as manchas do tema
+    // Transparente: começa em 70%
     aplicar(app, vec![Mensagem::EscolherMaterial(Material::Transparente)]);
     assert_eq!(app.prefs.aparencia, Aparencia { material: Material::Transparente, nivel: 70, bordas: Bordas::Normal });
     assert!(ve(app, "Transparência") && ve(app, "70%") && ve(app, "Painéis transparentes, com as cores do tema ao fundo."));
-    assert!(PANEL().a < 0.5 && vidro().is_some());
     aplicar(app, vec![Mensagem::NivelDoVidro(20), Mensagem::SalvarNivelDoVidro, Mensagem::EscolherBordas(Bordas::Liquido)]);
-    assert!(ve(app, "20%") && app.prefs.aparencia.bordas == Bordas::Liquido && PANEL().a > 0.7);
+    assert!(ve(app, "20%") && app.prefs.aparencia.bordas == Bordas::Liquido);
     // Um tema pronto traz o material dele (Meia-noite: Líquido a 55%, bordas de vidro)
     aplicar(app, vec![Mensagem::EscolherTemaDeCores("meianoite".into())]);
     assert_eq!(app.prefs.aparencia, Aparencia { material: Material::Liquido, nivel: 55, bordas: Bordas::Liquido });
-    // No modo gamer o material fica opaco, e volta ao sair dele
+    // No modo gamer o material fica opaco (a escolha continua guardada), e volta ao sair dele
     aplicar(app, vec![Mensagem::AlternarModoGamer]);
-    assert!(vidro().is_none() && PANEL().a == 1.0 && ve(app, "No modo gamer, o material fica Opaco."));
+    assert!(ve(app, "No modo gamer, o material fica Opaco.") && app.prefs.aparencia.material == Material::Liquido);
     aplicar(app, vec![Mensagem::AlternarModoGamer]);
-    assert!(vidro().is_some());
+    assert!(!ve(app, "No modo gamer, o material fica Opaco."));
     // O padrão volta ao opaco
     aplicar(app, vec![Mensagem::EscolherTemaDeCores("grafiteaco".into())]);
-    assert!(app.prefs.aparencia == Aparencia::default() && vidro().is_none() && PANEL().a == 1.0);
+    assert_eq!(app.prefs.aparencia, Aparencia::default());
 }
 
 #[test]
