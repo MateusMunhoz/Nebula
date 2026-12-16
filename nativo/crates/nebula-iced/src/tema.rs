@@ -7,6 +7,7 @@ use iced::widget::{Space, button, canvas, column, container, pick_list, row, scr
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding, Point, Rectangle, Renderer, Shadow, Theme, font, mouse};
 
 use crate::app::Mensagem;
+use crate::astro::{Astro, astro, fraca};
 
 static ESCALA: AtomicU32 = AtomicU32::new(0x3F80_0000); // 1.0
 
@@ -214,6 +215,7 @@ pub enum Desenho {
     #[default]
     Estelar,
     DuSol,
+    DiLuna,
     Cloud,
 }
 
@@ -229,7 +231,7 @@ pub struct TemaEspecial {
 pub const NOTA_DO_PADRAO: &str = "Carta estelar: céu de fundo discreto, a voz como uma constelação e as cores que você escolher.";
 
 /// Na ordem e com as cores de `skins` (renderer/preferencias-modelo.js)
-pub const TEMAS_ESPECIAIS: [TemaEspecial; 2] = [
+pub const TEMAS_ESPECIAIS: [TemaEspecial; 3] = [
     // O Sol: laranja no destaque, amarelo em quem fala e vermelho-fogo nos avisos
     TemaEspecial {
         id: "dusol",
@@ -237,6 +239,14 @@ pub const TEMAS_ESPECIAIS: [TemaEspecial; 2] = [
         nota: "O Sol: um pedaço dele gigante à esquerda e o espaço no resto. Preto, amarelo e laranja, e o nome em pé no saguão.",
         desenho: Desenho::DuSol,
         cores: CoresDoTema { fundo: 0x050302, painel: 0x120A05, destaque: 0xFF7A1A, fala: 0xFFD23F, texto: Some(0xF5E9DA), aviso: Some(0xFF4A2E), linha: Some(0x3A2414) },
+    },
+    // A Lua cheia, irmã do Du'Sol: ciano no destaque, roxo em quem fala e rosa nos avisos
+    TemaEspecial {
+        id: "diluna",
+        nome: "Di'Luna",
+        nota: "A Lua cheia: um pedaço dela gigante à esquerda e a noite com faíscas de luz. Branco, ciano, azul e roxo.",
+        desenho: Desenho::DiLuna,
+        cores: CoresDoTema { fundo: 0x04050C, painel: 0x0B0E1E, destaque: 0x6FE3FF, fala: 0xA57BFF, texto: Some(0xE8EEFF), aviso: Some(0xFF7AA8), linha: Some(0x23264A) },
     },
     // Vermelho no destaque (você e ao vivo), osso em quem fala e laranja nos avisos
     TemaEspecial {
@@ -278,33 +288,6 @@ pub fn cloud() -> bool {
     desenho() == Desenho::Cloud
 }
 
-pub fn dusol() -> bool {
-    desenho() == Desenho::DuSol
-}
-
-/// O fogo do Du'Sol (`--ds-yellow`, `--ds-orange` e `--ds-ember`): fixo, não muda com as cores escolhidas
-pub const SOL_AMARELO: u32 = 0xFFD23F;
-pub const SOL_LARANJA: u32 = 0xFF7A1A;
-pub const SOL_BRASA: u32 = 0xC8400C;
-
-/// O degradê `--ds-fire` (135°, do amarelo à brasa), um pouco mais claro com `brilho` acima de 1
-pub fn fogo(brilho: f32) -> Background {
-    let claro = |c: u32| {
-        let c = cor(c);
-        Color { r: (c.r * brilho).min(1.0), g: (c.g * brilho).min(1.0), b: (c.b * brilho).min(1.0), a: 1.0 }
-    };
-    Background::Gradient(iced::Gradient::Linear(iced::gradient::Linear::new(iced::Degrees(135.0)).add_stop(0.0, claro(SOL_AMARELO)).add_stop(0.55, claro(SOL_LARANJA)).add_stop(1.0, claro(SOL_BRASA))))
-}
-
-/// O letreiro do Du'Sol: a Bahnschrift (vem no Windows), estreita e forte
-pub const BAHNSCHRIFT: iced::Font = iced::Font { weight: iced::font::Weight::Bold, stretch: iced::font::Stretch::Condensed, ..iced::Font::with_name("Bahnschrift") };
-
-/// Onde fica a borda do Sol do fundo do Du'Sol e o tamanho do nome em pé (`--ds-edge` e `--ds-name`). A imagem (2560 x 1440)
-/// cobre a janela pela esquerda e a borda do Sol fica a 20,5% da largura dela
-pub fn borda_do_sol(tamanho: iced::Size) -> (f32, f32) {
-    ((0.205 * tamanho.width).max(0.3644 * tamanho.height), (0.17 * tamanho.height).clamp(90.0, 170.0))
-}
-
 /// O raio dos cantos: retos no Cloud (2 px em toda caixa, botão, pílula e campo). As fotos das pessoas e as bolinhas continuam
 /// redondas: elas usam `redonda`
 pub fn canto(raio: f32) -> f32 {
@@ -316,10 +299,11 @@ pub fn redonda(fundo: Color, borda: Color, raio: f32) -> impl Fn(&Theme) -> cont
     move |_| container::Style { background: Some(Background::Color(fundo)), border: Border { color: borda, width: 1.0, radius: raio.into() }, ..container::Style::default() }
 }
 
-/// O céu da voz do Du'Sol: o mesmo desenho sobre um fundo quente, com o calor vindo da esquerda
-fn ceu_do_dusol(quadro: &mut canvas::Frame, bounds: Rectangle) {
-    quadro.fill_rectangle(Point::ORIGIN, bounds.size(), cor(0x070402));
-    let calor = canvas::gradient::Linear::new(Point::ORIGIN, Point::new(bounds.width * 0.7, 0.0)).add_stop(0.0, Color { a: 0.16, ..cor(SOL_LARANJA) }).add_stop(1.0, Color { a: 0.0, ..cor(SOL_LARANJA) });
+/// O céu da voz dos temas de astro: o mesmo desenho sobre o fundo do tema, com a luz do astro vindo da esquerda
+fn ceu_do_astro(quadro: &mut canvas::Frame, bounds: Rectangle, astro: &Astro) {
+    let (fundo_, luz) = astro.ceu;
+    quadro.fill_rectangle(Point::ORIGIN, bounds.size(), cor(fundo_));
+    let calor = canvas::gradient::Linear::new(Point::ORIGIN, Point::new(bounds.width * 0.7, 0.0)).add_stop(0.0, fraca(luz)).add_stop(1.0, Color { a: 0.0, ..fraca(luz) });
     quadro.fill_rectangle(Point::ORIGIN, bounds.size(), canvas::Fill { style: canvas::Style::Gradient(canvas::Gradient::Linear(calor)), ..canvas::Fill::default() });
 }
 
@@ -339,15 +323,16 @@ fn grade_do_ceu() -> Color {
     if cloud() { Color { a: 0.35, ..ACCENT() } } else { LINE_STRONG() }
 }
 
-/// O fio vermelho no alto e o colchete embaixo à direita dos painéis do Cloud, como o corte de uma lâmina (`--cl-bracket`); no
-/// Du'Sol, um fio de luz quente em cima, como a borda do Sol. No Padrão, o painel como está
+/// O fio vermelho no alto e o colchete embaixo à direita dos painéis do Cloud, como o corte de uma lâmina (`--cl-bracket`); nos
+/// temas de astro, um fio de luz em cima (quente no Du'Sol, de luar no Di'Luna). No Padrão, o painel como está
 pub fn moldura<'a>(dentro: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mensagem> {
     let dentro = dentro.into();
     let tamanho = dentro.as_widget().size_hint();
     match desenho() {
         Desenho::Estelar => dentro,
-        Desenho::DuSol => {
-            let fio = container(container(Space::new().width(Length::Fill).height(1)).style(fundo(Color::from_rgba8(255, 170, 60, 0.28)))).padding(Padding::from([0, 12]));
+        Desenho::DuSol | Desenho::DiLuna => {
+            let luz = astro().map_or(LINE(), |a| fraca(a.fio));
+            let fio = container(container(Space::new().width(Length::Fill).height(1)).style(fundo(luz))).padding(Padding::from([0, 12]));
             stack![dentro, fio].width(tamanho.width).height(tamanho.height).into()
         }
         Desenho::Cloud => {
@@ -371,37 +356,9 @@ pub fn logo() -> svg::Handle {
     }
     let base = include_str!("../recursos/logo.svg");
     match desenho() {
-        Desenho::Estelar | Desenho::DuSol => guardado(&ESTELAR_, || svg::Handle::from_memory(base.as_bytes())),
+        Desenho::Estelar | Desenho::DuSol | Desenho::DiLuna => guardado(&ESTELAR_, || svg::Handle::from_memory(base.as_bytes())),
         Desenho::Cloud => guardado(&CLOUD_, || svg::Handle::from_memory(base.replace("#FF6B61", "#E8E2D0").replace("#8B93FF", "#D1122B").replace("#22E5FA", "#7A0B1A").into_bytes())),
     }
-}
-
-/// O símbolo do Sol do Du'Sol (`--ds-sun`, pintado com `--ds-fire`): o disco e oito raios. Com `sombra`, o contorno escuro que
-/// deixa ver o símbolo em cima do Sol do fundo
-pub fn sol(sombra: bool) -> svg::Handle {
-    thread_local! {
-        static LIMPO: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() };
-        static ESCURO: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() };
-    }
-    let desenho = |filtro: &str, usa: &str| {
-        format!(
-            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><defs><linearGradient id='f' gradientUnits='userSpaceOnUse' x1='0' y1='0' x2='100' y2='100'><stop offset='0' stop-color='#FFD23F'/><stop offset='.55' stop-color='#FF7A1A'/><stop offset='1' stop-color='#C8400C'/></linearGradient>{filtro}</defs><g{usa}><circle cx='50' cy='50' r='22' fill='url(#f)'/><path d='M50 6V18M50 82V94M6 50H18M82 50H94M18.9 18.9 27.4 27.4M72.6 72.6 81.1 81.1M18.9 81.1 27.4 72.6M72.6 27.4 81.1 18.9' stroke='url(#f)' stroke-width='7' stroke-linecap='round'/></g></svg>"
-        )
-    };
-    if sombra {
-        guardado(&ESCURO, || svg::Handle::from_memory(desenho("<filter id='s' x='-20%' y='-20%' width='140%' height='140%'><feDropShadow dx='0' dy='0' stdDeviation='6' flood-color='#000'/><feDropShadow dx='0' dy='0' stdDeviation='2' flood-color='#000'/></filter>", " filter='url(#s)'").into_bytes()))
-    } else {
-        guardado(&LIMPO, || svg::Handle::from_memory(desenho("", "").into_bytes()))
-    }
-}
-
-/// O degradê de fogo para o SVG, de canto a canto do que ele pinta
-pub const FOGO_SVG: &str = "<linearGradient id='f' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#FFD23F'/><stop offset='.55' stop-color='#FF7A1A'/><stop offset='1' stop-color='#C8400C'/></linearGradient>";
-
-/// O Sol do fundo do Du'Sol (assets/temas/dusol-sol.webp, 2560 x 1440), lido uma vez
-pub fn imagem_do_sol() -> iced::widget::image::Handle {
-    thread_local! { static SOL: std::cell::OnceCell<iced::widget::image::Handle> = const { std::cell::OnceCell::new() }; }
-    SOL.with(|c| c.get_or_init(|| iced::widget::image::Handle::from_bytes(include_bytes!("../recursos/dusol-sol.webp").as_slice())).clone())
 }
 
 /// A nuvem vermelha de contorno claro do Cloud (`--cl-cloud`, 401 x 250)
@@ -419,7 +376,7 @@ pub fn palco_do_cloud() -> svg::Handle {
 /// O ícone da janela, como `applyAppIcon`: no Cloud, a nuvem no quadrado preto (`drawCloudIcon`); no Padrão, o do app
 pub fn icone_da_janela() -> Option<iced::window::Icon> {
     match desenho() {
-        Desenho::Estelar | Desenho::DuSol => iced::window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(),
+        Desenho::Estelar | Desenho::DuSol | Desenho::DiLuna => iced::window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(),
         Desenho::Cloud => icone_de_svg(include_bytes!("../recursos/icone-cloud.svg")),
     }
 }
@@ -616,20 +573,20 @@ pub fn linha_fina<'a>() -> Element<'a, Mensagem> {
 
 /// Um botão sem o desenho padrão: o conteúdo manda, e o mouse em cima clareia
 pub fn botao<'a>(conteudo: impl Into<Element<'a, Mensagem>>, normal: Option<Color>, em_cima: Color, borda: Color, raio: f32, aperta: Option<Mensagem>) -> button::Button<'a, Mensagem> {
-    // No Du'Sol, o botão principal (o de fundo na cor de destaque) é de fogo e brilha em volta
-    let de_fogo = dusol() && normal == Some(ACCENT());
-    let (raio, borda) = (canto(raio), if de_fogo { Color::TRANSPARENT } else { borda });
+    // Nos temas de astro, o botão principal (o de fundo na cor de destaque) vai no degradê do tema, com um aro e o brilho em volta
+    let do_astro = astro().filter(|_| normal == Some(ACCENT()));
+    let (raio, borda) = (canto(raio), do_astro.map_or(borda, |a| fraca(a.aro)));
     button(conteudo).padding(0).on_press_maybe(aperta).style(move |_, status| {
         let em_cima_ = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
-            background: match (de_fogo, em_cima_) {
-                (true, _) => Some(fogo(if em_cima_ { 1.08 } else { 1.0 })),
-                (false, true) => Some(Background::Color(em_cima)),
-                (false, false) => normal.map(Background::Color),
+            background: match (do_astro, em_cima_) {
+                (Some(a), _) => Some(a.fundo_do_botao(if em_cima_ { 1.08 } else { 1.0 })),
+                (None, true) => Some(Background::Color(em_cima)),
+                (None, false) => normal.map(Background::Color),
             },
             text_color: TEXTO(),
             border: Border { color: borda, width: if borda.a > 0.0 { 1.0 } else { 0.0 }, radius: raio.into() },
-            shadow: if de_fogo { Shadow { color: Color::from_rgba8(255, 122, 26, 0.25), offset: iced::Vector::new(0.0, 4.0), blur_radius: 18.0 } } else { Shadow::default() },
+            shadow: do_astro.map_or(Shadow::default(), |a| Shadow { color: fraca(a.halo), offset: iced::Vector::new(0.0, 4.0), blur_radius: 18.0 }),
             snap: true,
         }
     })
@@ -769,10 +726,10 @@ pub fn rotulado<'a>(nome: &'a str, entrada: impl Into<Element<'a, Mensagem>>) ->
 
 /// Rolagem com a barra fina do app
 pub fn rolagem<'a>(conteudo: impl Into<Element<'a, Mensagem>>) -> scrollable::Scrollable<'a, Mensagem> {
-    // No Cloud, a barra é vermelha e reta; no Du'Sol, laranja
+    // No Cloud, a barra é vermelha e reta; nos temas de astro, na cor do tema
     let propria = match desenho() {
         Desenho::Estelar => None,
-        Desenho::DuSol => Some((Color { a: 0.45, ..cor(SOL_LARANJA) }, 2.0)),
+        Desenho::DuSol | Desenho::DiLuna => astro().map(|a| (fraca(a.rolagem), 2.0)),
         Desenho::Cloud => Some((Color { a: 0.5, ..ACCENT() }, 0.0)),
     };
     scrollable(conteudo).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4))).style(move |tema, status| {
@@ -787,14 +744,32 @@ fn em_cima_(status: scrollable::Status) -> bool {
     !matches!(status, scrollable::Status::Active { .. })
 }
 
-/// Os letreiros dos temas especiais, como os `h2` e `h3` deles: caixa alta e espaçados. No Cloud, na cor de destaque; no Du'Sol,
-/// na Bahnschrift estreita e em laranja de fogo
+/// Os letreiros dos temas especiais, como os `h2` e `h3` deles. No Cloud, em caixa alta, espaçados e na cor de destaque; nos temas
+/// de astro, na letra e na cor do tema: em caixa alta no Du'Sol, em versalete no Di'Luna
 pub fn letreiro<'a>(texto: &str) -> Element<'a, Mensagem> {
-    let letras = espacado(&texto.to_uppercase());
-    if dusol() {
-        return text(letras).size(14).color(cor(SOL_LARANJA)).font(BAHNSCHRIFT).into();
+    if let Some(a) = astro() {
+        if a.versalete {
+            return versalete(texto, 14.0, cor(a.letreiro), a.letra);
+        }
+        return text(espacado(&texto.to_uppercase())).size(14).color(cor(a.letreiro)).font(a.letra).into();
     }
+    let letras = espacado(&texto.to_uppercase());
     text(letras).size(12.5).color(ACCENT()).font(peso(TITULO, SEMI)).into()
+}
+
+/// O texto em versalete (`font-variant: small-caps`): as maiúsculas como estão e as minúsculas em maiúsculas menores
+pub fn versalete<'a>(texto: &str, tamanho: f32, c: Color, letra: Font) -> Element<'a, Mensagem> {
+    let mut pedacos: Vec<(bool, String)> = Vec::new();
+    for letra_ in texto.chars() {
+        let menor = letra_.is_lowercase();
+        let maiuscula = letra_.to_uppercase().collect::<String>();
+        match pedacos.last_mut() {
+            Some((m, s)) if *m == menor => s.push_str(&maiuscula),
+            _ => pedacos.push((menor, maiuscula)),
+        }
+    }
+    let trechos: Vec<text::Span<'a, (), Font>> = pedacos.into_iter().map(|(menor, s)| iced::widget::span(s).size(if menor { tamanho * 0.78 } else { tamanho })).collect();
+    iced::widget::rich_text(trechos).size(tamanho).color(c).font(letra).into()
 }
 
 pub fn titulo<'a>(texto: impl text::IntoFragment<'a>) -> Element<'a, Mensagem> {
@@ -1192,7 +1167,11 @@ impl canvas::Program<Mensagem> for Orbita {
         let mut quadro = canvas::Frame::new(renderer, bounds.size());
         match desenho() {
             Desenho::Estelar => {}
-            Desenho::DuSol => ceu_do_dusol(&mut quadro, bounds),
+            Desenho::DuSol | Desenho::DiLuna => {
+                if let Some(a) = astro() {
+                    ceu_do_astro(&mut quadro, bounds, a);
+                }
+            }
             Desenho::Cloud => ceu_do_cloud(&mut quadro, bounds),
         }
         // A câmera do mapa: tudo é desenhado aproximado e deslocado

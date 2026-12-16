@@ -14,6 +14,7 @@ use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha,
 use crate::app::{Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_MUSICA, ENVELOPE_NA_BARRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::tema::icones::*;
 use crate::tema::*;
+use crate::astro::{astro, fraca};
 use crate::testes::Situacao;
 
 mod admin;
@@ -204,7 +205,7 @@ impl App {
         };
         let mut camadas = match desenho() {
             Desenho::Estelar => stack![ceu, estrelas],
-            Desenho::DuSol => stack![self.fundo_do_dusol()],
+            Desenho::DuSol | Desenho::DiLuna => stack![self.fundo_do_astro()],
             Desenho::Cloud => stack![self.fundo_do_cloud()],
         }
         .width(Length::Fill)
@@ -340,11 +341,11 @@ impl App {
             let p = self.entrada_do_aviso();
             let (fundo_, borda, letra) = (Color { a: p, ..PANEL_2() }, Color { a: p, ..LINE() }, Color { a: p, ..TEXTO() });
             let mut dentro = row![].spacing(10).align_y(Alignment::Center);
-            // Nos temas especiais, o aviso começa com o símbolo deles: "雲 //" no Cloud, o Sol no Du'Sol
-            match desenho() {
-                Desenho::Estelar => {}
-                Desenho::DuSol => dentro = dentro.push(rotulo("☉", 14.0, Color { a: p, ..cor(SOL_AMARELO) }).font(peso(CORPO, BOLD))),
-                Desenho::Cloud => dentro = dentro.push(rotulo("雲 //", 13.0, Color { a: p, ..ACCENT() }).font(peso(CORPO, BOLD))),
+            // Nos temas especiais, o aviso começa com o símbolo deles: "雲 //" no Cloud, o Sol no Du'Sol, a Lua no Di'Luna
+            match (desenho(), astro()) {
+                (_, Some(astro_)) => dentro = dentro.push(rotulo(astro_.simbolo, 14.0, Color { a: p, ..cor(astro_.cor_do_simbolo) }).font(peso(CORPO, BOLD))),
+                (Desenho::Cloud, _) => dentro = dentro.push(rotulo("雲 //", 13.0, Color { a: p, ..ACCENT() }).font(peso(CORPO, BOLD))),
+                _ => {}
             }
             dentro = dentro.push(rotulo(aviso.as_str(), 13.0, letra).width(Length::Fill));
             if let Some((texto, _)) = &self.acao_do_aviso {
@@ -505,19 +506,23 @@ impl App {
 
     fn barra(&self) -> Element<'_, Mensagem> {
         let logo = svg(crate::tema::logo()).width(lado_exato(27.0)).height(lado_exato(27.0));
-        let marca = match desenho() {
-            // O símbolo do Sol no lugar da logo, "NEBULA // DU'SOL" e a linha do Sol a 160 px da direita
-            Desenho::DuSol => row![
+        let marca = match (desenho(), astro()) {
+            // O símbolo do astro no lugar da logo, "NEBULA // NOME" e a linha do astro a 160 px da direita
+            (_, Some(a)) => row![
                 Space::new().width(16),
-                container(svg(sol(false)).width(16).height(16)).padding(Padding { top: 8.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                container(svg(a.simbolo(false)).width(16).height(16)).padding(Padding { top: 8.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(8),
-                container(row![text(espacado("NEBULA")).size(12).color(cor(SOL_AMARELO)).font(peso(CORPO, SEMI)), text(espacado(" // DU'SOL")).size(12).color(cor(SOL_LARANJA)).font(peso(CORPO, SEMI))]).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                container(row![
+                    text(espacado("NEBULA")).size(12).color(cor(a.barra.0)).font(peso(CORPO, SEMI)),
+                    text(espacado(&format!(" // {}", a.nome.to_uppercase()))).size(12).color(cor(a.barra.1)).font(peso(CORPO, SEMI))
+                ])
+                .padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(Length::Fill),
-                container(text(espacado("☉  FOTOSFERA  ·  5.778 K  ·  ATIVIDADE SOLAR")).size(11).color(Color { a: 0.8, ..cor(SOL_LARANJA) }).font(MONO)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                container(text(espacado(a.linha_da_barra.0)).size(11).color(fraca(a.linha_da_barra.1)).font(MONO)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(22),
             ],
             // O nome em caixa alta e vermelho, e "esconder-se nas nuvens · canal seguro" a 160 px da direita
-            Desenho::Cloud => row![
+            (Desenho::Cloud, _) => row![
                 Space::new().width(14),
                 logo,
                 container(text(espacado("EBULA")).size(12).color(ACCENT()).font(SORA)).padding(Padding { top: 11.0, left: 2.0, right: 0.0, bottom: 0.0 }),
@@ -525,7 +530,7 @@ impl App {
                 container(text(espacado("雲隠れ  ·  CANAL SEGURO")).size(11).color(Color { a: 0.6, ..cor(0xE8E2D0) }).font(MONO)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(22),
             ],
-            Desenho::Estelar => row![
+            _ => row![
                 Space::new().width(14),
                 logo,
                 container(text("ebula").size(14).color(MUTED()).font(SORA)).padding(Padding { top: 11.0, left: 0.0, right: 0.0, bottom: 0.0 }),
@@ -905,8 +910,12 @@ impl App {
         };
         let mut ola = column![].spacing(8).align_x(Alignment::Center);
         if nome.is_empty() || self.editando_nome {
-            // No Du'Sol, o título em caixa alta e na letra do letreiro
-            let titulo_ = if dusol() { text("SUA TELA, DIRETO NO PC DOS AMIGOS.").font(BAHNSCHRIFT) } else { text("Sua tela, direto no PC dos amigos.").font(peso(TITULO, BOLD)) };
+            // Nos temas de astro, o título na letra do letreiro (no Du'Sol, em caixa alta)
+            let titulo_ = match astro() {
+                Some(a) if a.titulo.1 => text("SUA TELA, DIRETO NO PC DOS AMIGOS.").font(a.titulo.0),
+                Some(a) => text("Sua tela, direto no PC dos amigos.").font(a.titulo.0),
+                None => text("Sua tela, direto no PC dos amigos.").font(peso(TITULO, BOLD)),
+            };
             ola = ola.push(titulo_.size(34).color(TEXTO()));
             ola = ola.push(rotulo("Você entra como", 14.0, MUTED()));
             ola = ola.push(container(campo("Seu nome", &self.nome, CORPO, false, Mensagem::Nome, (!nome.is_empty()).then_some(Mensagem::EditarNome)).size(16).padding(11)).width(280));
@@ -1007,8 +1016,8 @@ impl App {
         .spacing(16);
         coluna = coluna.push(rodape);
 
-        // No Du'Sol, o Início começa depois do Sol do fundo
-        let (antes, recuo) = self.recuo_do_sol();
+        // Nos temas de astro, o Início começa depois do astro do fundo
+        let (antes, recuo) = self.recuo_do_astro();
         let largura = (self.tamanho.width - antes - 64.0).min(880.0) - recuo;
         let meio = container(rolagem(container(coluna).width(largura).padding(Padding { top: 8.0, left: 0.0, right: 12.0, bottom: 24.0 })))
             .width(Length::Fill)

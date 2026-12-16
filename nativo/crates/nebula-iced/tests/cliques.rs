@@ -2479,8 +2479,18 @@ fn tema_especial_pela_aba_tema() {
     assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("dusol", "dusol", Some("neon"), Desenho::DuSol));
     assert!(ve(&app, &espacado("☉  FOTOSFERA  ·  5.778 K  ·  ATIVIDADE SOLAR")) && ve(&app, &espacado("TEMA")));
     // Na sala sozinho, o palco com a linha do Sol
-    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so))]);
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so.clone()))]);
     assert!(ve(&app, &espacado("DU'SOL  ☉  FOTOSFERA 5.778 K  //  AGUARDANDO SINAL")) && ve(&app, &espacado("SUA SALA")));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // O Di'Luna, irmão do Du'Sol: a Lua na barra de título e no palco
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar(&app, "Di'Luna");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "diluna"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("diluna", "diluna", Some("neon"), Desenho::DiLuna));
+    assert!(ve(&app, &espacado("☾  LUA CHEIA  ·  384.400 KM  ·  MARÉ ALTA")) && ve(&app, &espacado(" // DI'LUNA")));
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so))]);
+    assert!(ve(&app, &espacado("DI'LUNA  ☾  LUA CHEIA  //  AGUARDANDO SINAL")));
     aplicar(&mut app, vec![Mensagem::Sair]);
     // De volta ao Padrão: as cores de antes do Cloud
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
