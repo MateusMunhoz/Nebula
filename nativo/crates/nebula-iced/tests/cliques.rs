@@ -749,6 +749,84 @@ fn escolher_os_atalhos_nas_configuracoes() {
 }
 
 #[test]
+fn o_comando_de_voz_liga_nos_extras_e_faz_o_pedido() {
+    use nebula_iced::app::MsgComando;
+    use nebula_iced::comando_voz::Confirmacao;
+    use nebula_iced::whisper::{Estado, Modelo, NAO_CONFERE};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // Desligado: nada dele aparece fora de Recursos extras
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Atalhos)]);
+    assert!(!ve(&app, "Comando de voz (segure e fale)"));
+    let m = clicar(&app, "Recursos extras");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Comando de voz") && ve(&app, "Leve · 60 MB"));
+    assert!(ve(&app, "Ligar baixa o reconhecimento de fala (Whisper, feito para rodar no processador) uma vez só: uns 70 MB com o Leve, 200 MB com o Preciso. Depois funciona sem internet."));
+    // O modelo e a confirmação mudam sem baixar nada (desligado)
+    let m = clicar(&app, "Preciso · 190 MB");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Nenhuma");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.comando_voz.modelo, app.prefs.comando_voz.confirmar), (Modelo::Preciso, Confirmacao::Nada));
+    assert!(app.comando.baixando.is_none());
+
+    // Já baixado: ligar não baixa de novo, e a tecla sugerida vem junto
+    app.comando.estado = Estado { programa: true, modelos: vec![Modelo::Preciso] };
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Alternar)]);
+    assert!(app.prefs.comando_voz.ligado && app.comando.baixando.is_none());
+    assert_eq!(app.prefs.atalhos.get("voiceCmd").map(String::as_str), Some("Ctrl+Shift+V"));
+    assert!(ve(&app, "Pronto. Numa sala, segure Ctrl+Shift+V e fale.") && ve(&app, "Apagar o download"));
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Atalhos)]);
+    assert!(ve(&app, "Comando de voz (segure e fale)"));
+    // Fora de uma sala a tecla não vale: a voz não recebe as teclas, e apertar só avisa
+    assert!(app.prefs.voz.tecla_do_comando.is_empty());
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Tecla(true)), Mensagem::Comando(MsgComando::Tecla(false))]);
+    assert_eq!(app.aviso.as_deref(), Some("Entre numa sala para usar o comando de voz."));
+    assert!(app.comando.selo.is_empty());
+
+    // Na sala, a voz recebe Ctrl, Shift e V: enquanto estiverem apertadas, a call não ouve
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    assert_eq!(app.prefs.voz.tecla_do_comando, vec![0x11, 0x10, 0x56]);
+    let ouvir = |app: &mut App, texto: &str| {
+        aplicar(app, vec![Mensagem::Comando(MsgComando::Ouvido(Ok(texto.to_owned())))]);
+        app.aviso.clone().unwrap_or_default()
+    };
+    assert_eq!(ouvir(&mut app, "assistir o Ricardo"), "Não achei ricardo na sala.");
+    assert_eq!(ouvir(&mut app, "assistir o Andrick"), "Andrick não está transmitindo.");
+    assert_eq!(app.comando.ultimo, "assistir o Andrick");
+    app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    assert_eq!(ouvir(&mut app, "abre a live do Matheus"), "Você já está assistindo Mateus.");
+    assert_eq!(ouvir(&mut app, "liga o som da live do Mateus"), "Som da live de Mateus: 70%.");
+    assert_eq!(ouvir(&mut app, "abaixa o som da live do Mateus"), "Som da live de Mateus: 45%.");
+    assert!((app.volume_de_tela("Mateus") - 0.45).abs() < 0.001);
+    assert_eq!(ouvir(&mut app, "abaixa o Andrick"), "Voz de Andrick: 70%.");
+    assert_eq!(ouvir(&mut app, "silencia o Andrick"), "Andrick silenciado para você.");
+    assert!(app.silenciado_por_mim("Andrick"));
+    assert_eq!(ouvir(&mut app, "mutar"), "Você não está na voz.");
+    assert_eq!(ouvir(&mut app, "ir para a subsala 7"), "Não existe a Subsala_7.");
+    assert_eq!(ouvir(&mut app, "para a minha live"), "Você não está transmitindo.");
+    assert_eq!(ouvir(&mut app, "Sim."), "Nada para confirmar agora.");
+    assert_eq!(ouvir(&mut app, "tirar o Mateus da janela flutuante"), "Mateus não está na janela flutuante.");
+    assert_eq!(ouvir(&mut app, "parar de assistir o Mateus"), "Parou de assistir Mateus.");
+    assert!(app.videos.is_empty());
+    assert_eq!(ouvir(&mut app, "fecha todas"), "Você não está assistindo ninguém.");
+    assert_eq!(ouvir(&mut app, "qual é a previsão do tempo"), "Não entendi. Ouvi: \"qual é a previsão do tempo\". Tente: \"assistir o Fulano\".");
+    assert_eq!(ouvir(&mut app, ""), "Não ouvi nada. Segure a tecla enquanto fala.");
+
+    // O Whisper no disco não confere: volta a pedir o download, e a tecla para de valer
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Ouvido(Err(NAO_CONFERE.to_owned())))]);
+    assert_eq!(app.aviso.as_deref(), Some(NAO_CONFERE));
+    assert!(!app.comando_pronto() && app.prefs.voz.tecla_do_comando.is_empty());
+
+    // Apagar o download desliga
+    app.comando.estado = Estado { programa: true, modelos: vec![Modelo::Preciso] };
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Extras)]);
+    let m = clicar(&app, "Apagar o download");
+    aplicar(&mut app, m);
+    assert!(!app.prefs.comando_voz.ligado && app.comando.estado == Estado::default());
+    assert!(ve(&app, "Download apagado. Ligar baixa de novo."));
+}
+
+#[test]
 fn som_caiu_sem_nada_aberto_nao_fica_tentando() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     aplicar(&mut app, vec![Mensagem::SomCaiu]);

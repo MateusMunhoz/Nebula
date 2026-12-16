@@ -20,10 +20,13 @@ pub enum Acao {
     EsconderChat,
     /// Salvar os últimos segundos da transmissão num MP4: numa sala
     Clipe,
+    /// Segurar e falar o comando de voz. Nunca registrado como atalho comum: o app olha se as teclas estão apertadas (soltar
+    /// termina o comando), e só com o recurso ligado
+    ComandoDeVoz,
 }
 
 impl Acao {
-    pub const TODAS: [Acao; 6] = [Acao::Mudo, Acao::Surdo, Acao::Ajustar, Acao::Escrever, Acao::EsconderChat, Acao::Clipe];
+    pub const TODAS: [Acao; 7] = [Acao::Mudo, Acao::Surdo, Acao::Ajustar, Acao::Escrever, Acao::EsconderChat, Acao::Clipe, Acao::ComandoDeVoz];
 
     /// A chave em `atalhos.json` do app atual
     pub fn chave(self) -> &'static str {
@@ -34,6 +37,7 @@ impl Acao {
             Acao::Escrever => "compose",
             Acao::EsconderChat => "hideChat",
             Acao::Clipe => "clip",
+            Acao::ComandoDeVoz => "voiceCmd",
         }
     }
 
@@ -45,6 +49,7 @@ impl Acao {
             Acao::Escrever => "Escrever no chat por cima do jogo",
             Acao::EsconderChat => "Esconder ou mostrar o chat por cima do jogo",
             Acao::Clipe => "Salvar clipe da transmissão (os últimos segundos; vai para Vídeos › Tela P2P › Clipes)",
+            Acao::ComandoDeVoz => "Comando de voz (segure e fale)",
         }
     }
 
@@ -57,6 +62,7 @@ impl Acao {
             Acao::Escrever => "Ctrl+Enter",
             Acao::EsconderChat => "Ctrl+Shift+O",
             Acao::Clipe => "Ctrl+Shift+C",
+            Acao::ComandoDeVoz => "Ctrl+Shift+V",
         }
     }
 
@@ -69,6 +75,7 @@ impl Acao {
             Acao::Escrever => 4,
             Acao::EsconderChat => 5,
             Acao::Clipe => 6,
+            Acao::ComandoDeVoz => 7,
         }
     }
 
@@ -168,6 +175,18 @@ impl Combinacao {
         partes.join("+")
     }
 
+    /// As teclas virtuais para olhar se estão apertadas (Ctrl, Shift, Alt e Windows, depois a tecla), como `vksDoAtalho`
+    pub fn teclas(&self) -> Vec<i32> {
+        let mut vks = Vec::new();
+        for (m, vk) in [(MOD_CONTROL, 0x11), (MOD_SHIFT, 0x10), (MOD_ALT, 0x12), (MOD_WIN, 0x5B)] {
+            if self.modificadores & m != 0 {
+                vks.push(vk);
+            }
+        }
+        vks.push(self.tecla as i32);
+        vks
+    }
+
     /// Uma tecla sozinha fica só para o Nebula enquanto você está numa sala: a tela avisa
     pub fn sozinha(&self) -> bool {
         self.modificadores == 0
@@ -252,6 +271,8 @@ mod testes {
         assert!(Combinacao::ler("Ctrl+").is_none());
         assert!(Combinacao::ler("Hyper+M").is_none());
         assert!(Combinacao::ler("Ctrl+Coisa").is_none());
+        assert_eq!(Combinacao::ler("Ctrl+Shift+V").unwrap().teclas(), vec![0x11, 0x10, 0x56]);
+        assert_eq!(Combinacao::ler("F9").unwrap().teclas(), vec![0x78]);
     }
 
     #[test]

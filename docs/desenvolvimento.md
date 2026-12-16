@@ -230,6 +230,10 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
   médias e mede o processador deste PC de verdade. `cargo test -p nebula-iced --test cliques -- desempenho` abre a aba.
 - **Fundo do perfil e recorte:** `cargo test -p nebula-iced --lib fundos recorte` confere o WebP, a troca em pedaços entre dois apps, o
   que é recusado e a geometria do recorte. `cargo test -p nebula-iced --test cliques -- fundo recorte` passa pela aba e pelo cartão.
+- **Comando de voz:** `cargo test -p nebula-iced --lib comando_voz whisper` confere as regras (os casos do app atual), a busca no
+  YouTube e o download com SHA-256 por um servidor de mentira no próprio PC (zip pelo `tar.exe`, modelo, cancelar, apagar).
+  `cargo test -p nebula-iced --test cliques -- comando_de_voz` passa pela aba Recursos extras e pelas respostas a cada frase ouvida.
+  Ouvir de verdade (microfone e Whisper) é teste manual.
 - **Queda:** `cargo test -p nebula-core --test voltar_real` corta a conexão num túnel e confere a volta, a senha nova e a troca de host.
 - **Transmitir:** `cargo test -p nebula-media --test transmitir_real` faz o Chromium, numa janela invisível, assistir a tela deste PC.
   `cargo run --release -p nebula-iced --example transmitir_real -- PASTA [QUALIDADE]` faz o mesmo pela janela e mede a CPU. A imagem não sai do PC,

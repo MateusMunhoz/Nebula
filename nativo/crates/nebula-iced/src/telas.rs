@@ -414,6 +414,12 @@ impl App {
             let caixa_do_aviso: Element<'_, Mensagem> = if desenho() == Desenho::Eva { stack![caixa_do_aviso, container(Space::new().width(3).height(Length::Fill)).style(fundo(Color { a: p, ..ACCENT() }))].into() } else { caixa_do_aviso.into() };
             camadas = camadas.push(pin(caixa_do_aviso).x(if self.tela == Tela::Sala { 16.0 } else { 40.0 }).y(y + 8.0 * (1.0 - p)));
         }
+        // Comando de voz: "Ouvindo…" enquanto a tecla está apertada, "Entendendo…" depois (parado, sem animação)
+        if !self.comando.selo.is_empty() {
+            let ponto = container(Space::new()).width(8).height(8).style(caixa(ACCENT(), ACCENT(), 4.0));
+            let selo = container(row![ponto, rotulo(self.comando.selo, 12.5, TEXTO()).font(peso(CORPO, SEMI))].spacing(8).align_y(Alignment::Center)).padding(Padding::from([6, 12])).style(caixa(PANEL_2(), ACCENT(), 14.0));
+            camadas = camadas.push(pin(selo).x((self.tamanho.width - 150.0).max(8.0)).y(40.0));
+        }
         // A abertura por cima de tudo; saindo, já não segura os cliques
         if let Some((t, saindo)) = self.abertura() {
             let logo = canvas(crate::tema::Abertura { t, saindo }).width(Length::Fill).height(Length::Fill);
@@ -2942,7 +2948,7 @@ impl App {
             ("Áudio", &[(Aba::Voz, "Microfone e vozes"), (Aba::Sons, "Sons")]),
             ("Aparência", &[(Aba::Tema, "Tema"), (Aba::Cores, "Cores")]),
             ("Conta e privacidade", &[(Aba::Conta, "Perfil e conta"), (Aba::Privacidade, "Privacidade"), (Aba::Backup, "Backup no celular")]),
-            ("Avançado", &[(Aba::Atalhos, "Atalhos"), (Aba::Desempenho, "Desempenho"), (Aba::Testes, "Testes"), (Aba::Ajuda, "Ajuda")]),
+            ("Avançado", &[(Aba::Atalhos, "Atalhos"), (Aba::Extras, "Recursos extras"), (Aba::Desempenho, "Desempenho"), (Aba::Testes, "Testes"), (Aba::Ajuda, "Ajuda")]),
         ];
         let mut nav = column![].spacing(2).width(200);
         for (grupo, abas) in grupos {
@@ -2963,6 +2969,7 @@ impl App {
             Aba::Voz => self.corpo_da_voz(),
             Aba::Sons => self.corpo_dos_sons(),
             Aba::Atalhos => self.corpo_dos_atalhos(),
+            Aba::Extras => self.corpo_dos_extras(),
             Aba::Tema => self.corpo_do_tema(),
             Aba::Cores => self.corpo_das_cores(),
             Aba::Backup => self.corpo_do_backup(),
@@ -3453,7 +3460,8 @@ impl App {
             linha_fina(),
         ]
         .spacing(14);
-        for acao in crate::atalhos::Acao::TODAS {
+        // A tecla do comando de voz só aparece com ele ligado: desligado, nada dele aparece fora de Recursos extras
+        for acao in crate::atalhos::Acao::TODAS.into_iter().filter(|a| *a != crate::atalhos::Acao::ComandoDeVoz || self.prefs.comando_voz.ligado) {
             let atual = self.prefs.atalhos.get(acao.chave());
             let esperando = self.trocando_atalho == Some(acao);
             let texto = if esperando { "Aperte a tecla… (Esc cancela)".to_owned() } else { atual.cloned().unwrap_or_else(|| "Desligado".to_owned()) };
@@ -3473,6 +3481,65 @@ impl App {
             }
         }
         rolagem(coluna.padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 })).height(Length::Fill).into()
+    }
+
+    /// Recursos extras, como a aba do app atual: só funcionam para quem liga, e nada é baixado antes disso
+    fn corpo_dos_extras(&self) -> Element<'_, Mensagem> {
+        use crate::app::MsgComando as C;
+        use crate::comando_voz::Confirmacao;
+        use crate::whisper::{Etapa, Modelo};
+        let p = self.prefs.comando_voz;
+        let c = &self.comando;
+        let mut cartao = column![
+            row![rotulo("Comando de voz", 15.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), chave(p.ligado, Mensagem::Comando(C::Alternar))].align_y(Alignment::Center),
+            rotulo(
+                format!(
+                    "Numa sala, segure {} e fale, até dentro do jogo: “abre a live do Fulano no canto esquerdo de cima”, “parar de assistir o Fulano”, “ir para a subsala 2”, “desligar o microfone”. Enquanto você segura, a call não ouve. A voz é entendida neste PC e não sai dele. A tecla dá para trocar em Configurações › Atalhos.",
+                    self.atalho_do_comando()
+                ),
+                12.5,
+                MUTED()
+            ),
+            row![rotulo("Reconhecimento de fala", 13.0, TEXTO()).width(Length::Fill), segmentos(Modelo::TODOS.iter().map(|m| (m.rotulo(), p.modelo == *m, Mensagem::Comando(C::Modelo(*m)))).collect())].spacing(12).align_y(Alignment::Center),
+            row![
+                rotulo("Confirmação", 13.0, TEXTO()).width(Length::Fill),
+                segmentos(vec![
+                    ("Sons", p.confirmar == Confirmacao::Som, Mensagem::Comando(C::Confirmar(Confirmacao::Som))),
+                    ("Voz", p.confirmar == Confirmacao::Voz, Mensagem::Comando(C::Confirmar(Confirmacao::Voz))),
+                    ("Nenhuma", p.confirmar == Confirmacao::Nada, Mensagem::Comando(C::Confirmar(Confirmacao::Nada))),
+                ]),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(12);
+        let baixado = c.estado.programa || !c.estado.modelos.is_empty();
+        if !p.ligado && !baixado && c.baixando.is_none() {
+            cartao = cartao.push(rotulo("Ligar baixa o reconhecimento de fala (Whisper, feito para rodar no processador) uma vez só: uns 70 MB com o Leve, 200 MB com o Preciso. Depois funciona sem internet.", 12.0, MUTED()));
+        }
+        if let Some((etapa, feito, total)) = c.baixando {
+            let fracao = if total > 0 { feito as f32 / total as f32 } else { 0.0 };
+            let o_que = match etapa {
+                Etapa::Programa => "o Whisper",
+                Etapa::Modelo => "o modelo",
+            };
+            let texto = if total > 0 { format!("Baixando {o_que}: {} de {} MB", feito / 1_000_000, total / 1_000_000) } else { "Começando o download…".to_owned() };
+            let barra = iced::widget::progress_bar(0.0..=1.0, fracao).girth(6).style(|_| iced::widget::progress_bar::Style { background: PANEL_3().into(), bar: ACCENT().into(), border: iced::Border { radius: 3.0.into(), ..Default::default() } });
+            cartao = cartao.push(row![column![barra, rotulo(texto, 12.0, MUTED())].spacing(6).width(Length::Fill), botao_texto("Cancelar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::Comando(C::CancelarDownload))).width(90)].spacing(12).align_y(Alignment::Center));
+        }
+        if !c.status.is_empty() {
+            cartao = cartao.push(rotulo(c.status.clone(), 12.5, TEXTO_2()));
+        }
+        if !c.ultimo.is_empty() {
+            cartao = cartao.push(rotulo(format!("Último comando ouvido: “{}”", c.ultimo), 12.0, MUTED()));
+        }
+        if baixado && c.baixando.is_none() {
+            cartao = cartao.push(botao_texto("Apagar o download", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::Comando(C::ApagarDownload))).width(160));
+        }
+        let coluna = column![rotulo("Recursos a mais, que só funcionam se você ligar. Nada é baixado antes disso.", 12.5, MUTED()), container(cartao).padding(16).style(caixa(PANEL_2(), LINE(), 10.0))]
+            .spacing(12)
+            .padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 });
+        rolagem(coluna).height(Length::Fill).into()
     }
 
     /// Segurança da conta, como a aba Conta do Perfil no app atual: e-mail, formas de entrar, dois fatores e trocar de conta

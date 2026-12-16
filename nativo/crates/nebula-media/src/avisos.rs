@@ -309,6 +309,34 @@ impl Avisos {
     }
 }
 
+/// Os toques do comando de voz, como `SONS_COMANDO_VOZ`: começo e fim da gravação; feito sobe, recusa desce grave, pergunta são dois
+/// toques iguais
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToqueDoComando {
+    Comeco,
+    Fim,
+    Feito,
+    Recusa,
+    Pergunta,
+}
+
+impl Avisos {
+    pub fn tocar_comando(&self, toque: ToqueDoComando) {
+        let notas: &[Nota] = match toque {
+            ToqueDoComando::Comeco => &[(880.0, 0.0, 0.12, 0.1, Seno)],
+            ToqueDoComando::Fim => &[(660.0, 0.0, 0.12, 0.1, Seno)],
+            ToqueDoComando::Feito => &[(660.0, 0.0, 0.09, 0.1, Seno), (990.0, 0.08, 0.16, 0.1, Seno)],
+            ToqueDoComando::Recusa => &[(330.0, 0.0, 0.13, 0.18, Triangulo), (220.0, 0.12, 0.24, 0.18, Triangulo)],
+            ToqueDoComando::Pergunta => &[(740.0, 0.0, 0.1, 0.1, Seno), (740.0, 0.14, 0.1, 0.1, Seno)],
+        };
+        let saida = self.ajustes.lock().unwrap().saida.clone();
+        let amostras = sintetizar(notas, 1.0, TAXA_DOS_AVISOS);
+        std::thread::spawn(move || {
+            let _ = tocar_amostras(saida.as_deref(), &amostras, TAXA_DOS_AVISOS);
+        });
+    }
+}
+
 const TAXA_DOS_AVISOS: u32 = 48_000;
 
 /// Um índice sorteado sem repetir o anterior

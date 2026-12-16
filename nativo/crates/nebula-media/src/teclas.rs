@@ -8,6 +8,11 @@ pub(crate) fn apertada(tecla: i32) -> bool {
     (unsafe { GetAsyncKeyState(tecla) } as u16 & 0x8000) != 0
 }
 
+/// Todas juntas apertadas agora, como a combinação do comando de voz. Sem nenhuma: não
+pub fn todas_apertadas(teclas: &[i32]) -> bool {
+    !teclas.is_empty() && teclas.iter().all(|t| apertada(*t))
+}
+
 /// A primeira tecla apertada agora, para escolher a do apertar para falar. Os botões principais do mouse e as teclas Ctrl, Shift e
 /// Alt ficam de fora: elas fazem parte do uso normal
 pub fn tecla_apertada_agora() -> Option<i32> {

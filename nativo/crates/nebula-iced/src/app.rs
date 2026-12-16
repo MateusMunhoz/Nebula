@@ -26,6 +26,8 @@ use tokio::sync::mpsc;
 mod admin;
 mod apoio;
 mod celular;
+mod comando;
+pub use comando::{ComandoDeVoz, MsgComando};
 pub use admin::Pergunta as PerguntaDoAdmin;
 pub use celular::{Celular, ModoDoCelular, Passo as PassoDoCelular, Tom as TomDoCelular};
 mod atividade;
@@ -624,6 +626,8 @@ pub enum Mensagem {
     RecorteZoom(f32),
     RecorteUsar,
     RecorteCancelar,
+    /// Recursos extras › Comando de voz, a tecla e o que foi ouvido
+    Comando(MsgComando),
     /// Um pedido ou uma foto de outra pessoa, pela sala
     SinalDeFoto(String, serde_json::Value),
     /// A miniatura da tela: um pedido para mim (want) ou a imagem que pedi
@@ -987,6 +991,8 @@ pub enum Aba {
     Desempenho,
     Testes,
     Atalhos,
+    /// Recursos extras: o comando de voz
+    Extras,
     Ajuda,
 }
 
@@ -1335,6 +1341,7 @@ pub struct App {
     pub recorte: Option<crate::recorte::Recorte>,
     pub ajustar_foto: bool,
     pub ajustar_fundo: bool,
+    pub comando: ComandoDeVoz,
     pub miniaturas: crate::miniaturas::Miniaturas,
     pub menu_da_conta: bool,
     pub editando_nome: bool,
@@ -1910,6 +1917,7 @@ impl App {
             recorte: None,
             ajustar_foto,
             ajustar_fundo,
+            comando: ComandoDeVoz::default(),
             miniaturas: Default::default(),
             menu_da_conta: false,
             editando_nome: false,
@@ -1967,6 +1975,7 @@ impl App {
             roteiro: opcoes.roteiro,
         };
         app.guardar_imagens_do_meu_historico();
+        app.abrir_comando_de_voz();
         (app, window::oldest().and_then(|id| Task::done(Mensagem::Aberta(id))))
     }
 
@@ -2199,7 +2208,8 @@ impl App {
     }
 
     /// Os atalhos só ficam presos numa sala, como `roomKeysOn`; fora dela a tecla volta para os outros programas
-    pub fn registrar_atalhos(&self) {
+    pub fn registrar_atalhos(&mut self) {
+        self.sincronizar_comando();
         let Some(bandeja) = &self.bandeja else { return };
         let lista = if self.sala.is_some() {
             crate::atalhos::Acao::TODAS
@@ -2208,6 +2218,8 @@ impl App {
                 .filter(|a| match a {
                     crate::atalhos::Acao::Ajustar => !self.flutuantes.is_empty() || self.chat_jogo.is_some(),
                     crate::atalhos::Acao::EsconderChat => self.chat_jogo.is_some(),
+                    // O do comando de voz não é registrado: o app olha se as teclas estão apertadas (sincronizar_comando)
+                    crate::atalhos::Acao::ComandoDeVoz => false,
                     _ => true,
                 })
                 .filter_map(|a| self.prefs.atalhos.get(a.chave()).and_then(|t| crate::atalhos::Combinacao::ler(t)).map(|c| (a.id(), c.modificadores, c.tecla)))
@@ -5127,6 +5139,7 @@ impl App {
                 }
             }
             Mensagem::RecorteCancelar => self.recorte = None,
+            Mensagem::Comando(m) => return self.tratar_comando(m),
             // O recorte vira a foto (ou o fundo) pelo mesmo caminho de antes, e a original fica guardada para o Ajustar
             Mensagem::RecorteUsar => {
                 if let Some(r) = self.recorte.take() {

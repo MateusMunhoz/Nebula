@@ -36,8 +36,8 @@ use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
 pub use tela::{FonteTela, Miniatura, QUALIDADES, Qualidade, fontes_de_camera, fontes_de_tela, miniatura_da_fonte};
-pub use som::{AjustesDeVoz, MAX_RUIDOS, Ruido, dispositivos_de_voz, tocar_lado};
-pub use teclas::{nome_da_tecla, tecla_apertada_agora};
+pub use som::{AjustesDeVoz, GravacaoDeComando, MAX_COMANDO_S, MAX_RUIDOS, Ruido, dispositivos_de_voz, gravar_comando, tocar_lado, wav_16k};
+pub use teclas::{nome_da_tecla, tecla_apertada_agora, todas_apertadas};
 pub use voz::{FonteVoz, PessoaVoz};
 use som::{Som, TAXA};
 use tela::Tela;

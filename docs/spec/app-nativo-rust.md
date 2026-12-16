@@ -545,8 +545,8 @@ envolvido.
 1. **Distribuição (fase K):** a atualização assinada (o app confere com a chave pública do `boot.js`; assinar é só com um humano),
    "Procurar atualização" na bandeja e no Início, o instalador com o registro de `telap2p://`, o `.exe` assinado e o Linux.
 2. **Aparência:** o vidro (Transparente e Líquido, decisão 3 de `nativo-paridade.md`).
-3. **Extras (fase J):** o comando de voz (whisper). No Desempenho, o que entra e sai pela rede, os quadros, o codificador em uso e a
-   tabela por processo, e a aba Transmissão das Estatísticas.
+3. **Extras (fase J):** no Desempenho, o que entra e sai pela rede, os quadros, o codificador em uso e a tabela por processo, e a
+   aba Transmissão das Estatísticas. No comando de voz, os pedidos livres (modelo de linguagem local ou na nuvem).
 4. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
 
 Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não recolhe), os canais compactos ao arrastar (mover alguém
@@ -722,7 +722,7 @@ Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não
   - Saiu o Ctrl+Shift+M fixo, que só funcionava com o microfone aberto.
   - As ações da fase G também: ajustar/travar as janelas por cima do jogo (`edit`, só com uma delas aberta), escrever no chat
     por cima do jogo (`compose`), esconder ou mostrar esse chat (`hideChat`, só com ele aberto) e salvar clipe (`clip`).
-  - Falta o comando de voz (fase J).
+  - E a tecla do comando de voz (`voiceCmd`), que não é registrada: o app olha se ela está apertada (veja Comando de voz).
 - **Tempo da call** ao lado de cada canal com gente, como `tempoDoCanal`: desde quem está no canal há mais tempo, pela idade que a sala
   manda (`voiceIdade` na lista, `idade` no `voice-state`, até 7 dias). "12:34" ou "1:02:03". Aparece também para quem está fora
   da voz; sala que não manda a idade fica sem o contador.
@@ -826,6 +826,29 @@ e a call entre dois PCs continua sendo manual. Ouvir a qualidade também: a aba 
 `examples/testes_real.rs` roda tudo com a janela de verdade contra servidores locais, e `nebula-media/tests/eco_real.rs` prova o eco e que
 "só pelo TURN" fecha os outros caminhos. O TURN em si não foi testado até agora: o servidor local não tem, então esse item só roda
 contra o servidor de verdade.
+
+## Comando de voz
+Configurações › Avançado › **Recursos extras**, como `renderer/comando-voz.js` (docs/spec/comando-de-voz.md), em `comando_voz.rs`
+(regras e busca no YouTube), `whisper.rs` (download e transcrição) e `app/comando.rs` (tecla, gravação e ações):
+- **Ligar:** desligado por padrão; nada é baixado antes. Ligar baixa o mesmo whisper.cpp (b5130) e o mesmo modelo do app atual, para
+  a mesma pasta `comando-voz` dos dados, com barra de progresso e Cancelar. Cada arquivo confere com o SHA-256 fixo no código (o zip,
+  os 13 arquivos que ficam dele e o modelo); não bateu, nada é instalado. Antes de rodar, confere de novo uma vez por sessão. Leve
+  (60 MB) ou Preciso (190 MB); trocar o modelo com o recurso ligado baixa o outro. "Apagar o download" desliga e apaga a pasta.
+- **A tecla:** segurar (Ctrl+Shift+V sugerida, trocável em Atalhos, onde só aparece com o recurso ligado). Só numa sala, com tudo
+  baixado. Não é `RegisterHotKey`: uma linha de execução olha as teclas a cada 25 ms (sem gancho no teclado) e avisa só quando aperta
+  ou solta. Enquanto ela está apertada (e 200 ms depois), a voz manda silêncio: a call não ouve o comando.
+- **Gravar e entender:** apertou, abre o microfone escolhido à parte do da call (a porta de sensibilidade cortaria palavras baixas),
+  com o selo "Ouvindo…" e um toque. Soltou, grava mais 150 ms, converte para 16 kHz (volume baixo sobe até 10×) e passa o WAV ao
+  `whisper-cli` pelo stdin, com prioridade abaixo do normal e no máximo 20 s; "Entendendo…" até a resposta. O som nunca vai para o
+  disco nem para a sala. A dica ao Whisper leva os nomes da sala.
+- **As regras:** as mesmas do app atual, com os mesmos casos de teste: assistir, parar (alguém ou todos), janela flutuante num canto
+  e tirar dela, entrar e sair da voz, microfone, canal (subsala, Voz geral ou onde alguém está), música (tocar pelo nome, pausar,
+  continuar, parar), volume da voz e da live de alguém, todas as vozes, destaque, tela cheia, clipe e a minha transmissão (parar pede
+  "sim" em até 15 s; só para o canal ou aberta). Nome parecido com dois: pergunta em vez de chutar.
+- **Confirmação:** o aviso na tela sempre; Sons (os mesmos toques gerados), Voz (a voz do Windows, em português se tiver; o texto vai
+  em base64, nomes da sala não viram comando) ou Nenhuma.
+- **Diferente do app atual:** sem os pedidos livres (Ollama/LM Studio ou Claude); o selo fica só na janela do app (não no chat por cima
+  do jogo); sem o anel de 0,6 s antes de apertar (o microfone abre ao apertar).
 
 ## Desempenho
 Configurações › Avançado › **Desempenho**, como Estatísticas › Desempenho do app atual (`renderer/estatisticas.js`, com as medidas de

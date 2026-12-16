@@ -3603,6 +3603,7 @@ dependencies = [
  "nebula-core",
  "nebula-media",
  "qrcode 0.14.1",
+ "regex",
  "resvg",
  "rfd",
  "serde_json",

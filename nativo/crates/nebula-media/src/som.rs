@@ -60,11 +60,14 @@ pub struct AjustesDeVoz {
     pub volume_das_vozes: f32,
     /// A tecla do apertar para falar. Sem ela, é detecção de voz
     pub tecla_de_falar: Option<i32>,
+    /// As teclas do comando de voz (todas apertadas juntas). Enquanto ela está apertada, a call não ouve o microfone. Vazia: sem
+    /// comando de voz
+    pub tecla_do_comando: Vec<i32>,
 }
 
 impl Default for AjustesDeVoz {
     fn default() -> Self {
-        AjustesDeVoz { microfone: None, saida: None, ruido: Ruido::Ia, eco: true, sensibilidade_automatica: true, limite_db: -50.0, volume_das_vozes: 1.0, tecla_de_falar: None }
+        AjustesDeVoz { microfone: None, saida: None, ruido: Ruido::Ia, eco: true, sensibilidade_automatica: true, limite_db: -50.0, volume_das_vozes: 1.0, tecla_de_falar: None, tecla_do_comando: Vec::new() }
     }
 }
 
@@ -466,6 +469,95 @@ pub fn tocar_lado(saida: Option<&str>, direita: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Depois de soltar a tecla do comando, ainda 200 ms fora da call (o app grava 150 ms a mais)
+const COMANDO_DEPOIS_QUADROS: u32 = 20;
+/// Até 15 s de comando, como o app atual
+pub const MAX_COMANDO_S: usize = 15;
+
+/// O microfone do comando de voz, aberto à parte do da call, como no app atual (a porta de sensibilidade da call cortaria as
+/// palavras baixas). Grava enquanto a tecla está apertada; o som fica só na memória e nunca vai para a sala nem para o disco
+pub struct GravacaoDeComando {
+    parar: Arc<AtomicBool>,
+    recebe: Receiver<Vec<f32>>,
+}
+
+/// Começa a gravar o comando no microfone escolhido (None: o padrão do Windows)
+pub fn gravar_comando(microfone: Option<String>) -> Result<GravacaoDeComando, String> {
+    let parar = Arc::new(AtomicBool::new(false));
+    let (envia, recebe) = channel();
+    let erro: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+    segurar(
+        move || {
+            let host = cpal::default_host();
+            let lista = host.input_devices().map_err(|e| e.to_string())?;
+            let entrada = dispositivo(lista, microfone.as_deref(), host.default_input_device()).ok_or("Nenhum microfone encontrado.")?;
+            let config = entrada.default_input_config().map_err(|e| e.to_string())?;
+            let formato = config.sample_format();
+            let config = config.config();
+            let fluxo = match formato {
+                SampleFormat::F32 => fluxo_de_entrada::<f32>(&entrada, config, envia, erro),
+                SampleFormat::I16 => fluxo_de_entrada::<i16>(&entrada, config, envia, erro),
+                SampleFormat::U16 => fluxo_de_entrada::<u16>(&entrada, config, envia, erro),
+                outro => return Err(format!("Formato de som não suportado: {outro}")),
+            };
+            fluxo.map_err(|e| e.to_string())
+        },
+        parar.clone(),
+        Arc::default(),
+    )?;
+    Ok(GravacaoDeComando { parar, recebe })
+}
+
+impl GravacaoDeComando {
+    /// Para de gravar e devolve o som em 16 kHz mono, o que o Whisper quer
+    pub fn terminar(self) -> Vec<i16> {
+        self.parar.store(true, Ordering::Relaxed);
+        let mut amostras = Vec::new();
+        for pedaco in self.recebe.try_iter() {
+            amostras.extend(pedaco);
+        }
+        amostras.truncate(TAXA as usize * MAX_COMANDO_S);
+        comando_em_16k(&amostras)
+    }
+}
+
+impl Drop for GravacaoDeComando {
+    fn drop(&mut self) {
+        self.parar.store(true, Ordering::Relaxed);
+    }
+}
+
+/// 48 kHz para 16 kHz (média de 3 em 3, que já tira o agudo que não cabe) e o volume ajustado: microfone baixo sobe até 10 vezes,
+/// para o pico ficar perto de 0,9
+fn comando_em_16k(amostras: &[f32]) -> Vec<i16> {
+    let em_16k: Vec<f32> = amostras.chunks(3).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect();
+    let pico = em_16k.iter().fold(0f32, |m, a| m.max(a.abs()));
+    let ganho = if pico > 1e-4 { (0.9 / pico).min(10.0) } else { 1.0 };
+    em_16k.iter().map(|a| ((a * ganho).clamp(-1.0, 1.0) * 32767.0) as i16).collect()
+}
+
+/// O WAV do comando (16 kHz, mono, 16 bits), como o app atual manda ao Whisper
+pub fn wav_16k(pcm: &[i16]) -> Vec<u8> {
+    let dados = (pcm.len() * 2) as u32;
+    let mut wav = Vec::with_capacity(44 + pcm.len() * 2);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + dados).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&16_000u32.to_le_bytes());
+    wav.extend_from_slice(&32_000u32.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&dados.to_le_bytes());
+    for a in pcm {
+        wav.extend_from_slice(&a.to_le_bytes());
+    }
+    wav
+}
+
 /// Abre e segura um fluxo numa thread só dele: o `Stream` não pode mudar de thread
 fn segurar(abrir: impl FnOnce() -> Result<Stream, String> + Send + 'static, parar: Arc<AtomicBool>, sobra: Arc<Mutex<Mistura>>) -> Result<(), String> {
     let (pronto, resposta) = sync_channel(1);
@@ -808,6 +900,8 @@ impl Tarefa {
         let mut falando = false;
         let mut falando_no_mudo = false;
         let mut desde_o_medidor = 0;
+        // Quadros que ainda ficam fora da call depois de soltar a tecla do comando: o fim da última palavra
+        let mut fora_pelo_comando = 0u32;
 
         while !self.parar.load(Ordering::Relaxed) {
             let Ok(pedaco) = self.recebe.recv_timeout(Duration::from_millis(100)) else { continue };
@@ -830,9 +924,18 @@ impl Tarefa {
                 };
                 let segurando = ajustes.tecla_de_falar.map(teclas::apertada);
                 processador.quadro(&mut quadro, &mut reversa, segurando);
+                // O comando de voz: enquanto a tecla está apertada (e um instante depois), os outros não ouvem
+                if teclas::todas_apertadas(&ajustes.tecla_do_comando) {
+                    fora_pelo_comando = COMANDO_DEPOIS_QUADROS;
+                }
+                let no_comando = fora_pelo_comando > 0;
+                if no_comando {
+                    fora_pelo_comando -= 1;
+                    quadro.fill(0);
+                }
 
                 let mudo = self.mudo.load(Ordering::Relaxed);
-                let fala = processador.aberta() && segurando.unwrap_or(true) && !mudo;
+                let fala = processador.aberta() && segurando.unwrap_or(true) && !mudo && !no_comando;
                 if fala != falando {
                     falando = fala;
                     (self.avisar)(EventoMidia::EuFalando(fala));
@@ -890,6 +993,26 @@ mod testes {
             s1 = s;
         }
         (s1 * s1 + s2 * s2 - k * s1 * s2).max(0.0).sqrt() * 2.0 / pcm.len() as f32
+    }
+
+    #[test]
+    fn o_comando_vai_em_16_khz_com_volume_ajustado_num_wav() {
+        // 48 kHz baixo (pico 0,2): vira um terço das amostras, com o pico perto de 0,9
+        let baixo: Vec<f32> = (0..4800).map(|i| (i as f32 / 10.0).sin() * 0.2).collect();
+        let pcm = comando_em_16k(&baixo);
+        assert_eq!(pcm.len(), 1600);
+        let pico = pcm.iter().map(|a| a.unsigned_abs()).max().unwrap();
+        assert!((28_000..=29_600).contains(&pico), "{pico}");
+        // Silêncio continua silêncio, e o ganho nunca passa de 10 vezes
+        assert!(comando_em_16k(&[0.0; 300]).iter().all(|a| *a == 0));
+        let quase: Vec<f32> = vec![0.001; 300];
+        assert!(comando_em_16k(&quase).iter().all(|a| (327..=328).contains(a)));
+        let wav = wav_16k(&[1, -1, 300]);
+        assert_eq!((&wav[0..4], &wav[8..16], &wav[36..40]), (&b"RIFF"[..], &b"WAVEfmt "[..], &b"data"[..]));
+        assert_eq!(wav.len(), 44 + 6);
+        assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), 16_000);
+        assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()), 6);
+        assert_eq!(i16::from_le_bytes([wav[48], wav[49]]), 300);
     }
 
     #[test]
