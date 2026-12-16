@@ -260,6 +260,7 @@ fn mandar_imagem(mut imagem: I420Buffer, qualidade: Qualidade, origem: Option<&N
     let imagem = if (l, a) == (largura, altura) { imagem } else { imagem.scale(l as i32, a as i32) };
     // Sem carimbo de tempo: o libwebrtc usa o relógio dele
     origem.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, imagem));
+    crate::estatisticas::CAPTURADOS.fetch_add(1, Ordering::Relaxed);
 }
 
 /// O canto de cima à esquerda de uma tela, em pixels físicos, pela primeira imagem dela (o NVENC acha a tela por um ponto)
@@ -519,6 +520,21 @@ impl Tela {
                 (self.avisar)(EventoMidia::Codificacao { nvenc: false, motivo });
             }
         }
+    }
+
+    /// O vídeo que sai para cada pessoa conectada (sem a câmera no canto) e se sai pelo NVENC
+    pub(crate) async fn estatisticas(&self) -> (Vec<crate::VideoSaindo>, bool) {
+        let Some(ativa) = &self.ativa else { return (Vec::new(), false) };
+        let mut saindo = Vec::new();
+        for (id, espectador) in &ativa.espectadores {
+            if espectador.pc.connection_state() != PeerConnectionState::Connected {
+                continue;
+            }
+            let Ok(stats) = espectador.pc.get_stats().await else { continue };
+            let mid_da_camera = espectador.camera.as_ref().and_then(RtpTransceiver::mid);
+            saindo.extend(crate::estatisticas::saindo(id, &stats, mid_da_camera.as_deref()));
+        }
+        (saindo, ativa.nvenc)
     }
 
     pub(crate) fn nvenc_pronto(&mut self) {

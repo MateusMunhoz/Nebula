@@ -7,4 +7,4 @@ pub mod metadados;
 pub mod protocolo;
 
 pub use cliente::{AvisoLider, Comando, Conexao, Config, Evento, conectar};
-pub use protocolo::{ArquivoChat, IceServidor, ItemDaFila, LinhaChat, Membro, Musica, Sala, Subsala};
+pub use protocolo::{ArquivoChat, IceServidor, InfoDaTela, ItemDaFila, LinhaChat, Membro, Musica, Sala, Subsala};

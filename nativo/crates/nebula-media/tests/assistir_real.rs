@@ -106,6 +106,21 @@ fn assiste_uma_transmissao_do_chromium() {
     println!("câmera no canto: {quadros_da_camera} quadros de {}x{}, meio {r} {g} {b}", camera.largura, camera.altura);
     assert!(camera_ligou && g > 150 && r < 80 && b < 80, "câmera: avisou {camera_ligou}, cor {r} {g} {b}");
 
+    // O Desempenho: o que chega da tela, sem a câmera no canto (que é menor)
+    midia.medir_transmissao();
+    let fim = Instant::now() + Duration::from_secs(5);
+    let estatisticas = loop {
+        match eventos_midia.recv_timeout(fim.saturating_duration_since(Instant::now())).expect("as estatísticas não vieram") {
+            EventoMidia::Sinal { para, dados } => conexao.enviar(Comando::Sinal { para, dados }),
+            EventoMidia::Estatisticas(e) => break e,
+            _ => {}
+        }
+    };
+    println!("{estatisticas:?}");
+    let chegando = &estatisticas.chegando;
+    assert!(chegando.len() == 1 && chegando[0].de == transmissor && chegando[0].bytes > 100_000 && chegando[0].largura == 1920, "{chegando:?}");
+    assert!(!chegando[0].codec.is_empty() && chegando[0].pacotes > 0, "{chegando:?}");
+
     midia.parar(&transmissor);
     let fim = Instant::now() + Duration::from_secs(5);
     while Instant::now() < fim {

@@ -408,6 +408,11 @@ pub enum Mensagem {
     /// "Codificar uma vez só" na janela de transmitir
     AlternarUmaVez,
     NvencSondado(Result<String, String>),
+    /// A cada segundo numa sala, transmitindo ou assistindo: pedir os números do vídeo à mídia
+    MedirTransmissao,
+    Estatisticas(nebula_media::Estatisticas),
+    /// Desempenho (false) ou Transmissão (true), as abas das Estatísticas
+    AbaDasEstatisticas(bool),
     /// Como a minha tela ficou codificada (uma vez só no NVENC, ou uma por pessoa, com o motivo se o NVENC não abriu)
     Codificacao(bool, Option<String>),
     /// Minimiza a miniatura Você, ou traz de volta
@@ -1360,6 +1365,10 @@ pub struct App {
     pub configuracoes: Option<Aba>,
     /// Mede o processador e a placa de vídeo enquanto estou numa sala
     pub desempenho: crate::desempenho::Desempenho,
+    /// As taxas do vídeo que sai e chega, e a última leitura (para a aba Transmissão)
+    pub taxas: crate::desempenho::Taxas,
+    /// A aba Transmissão aberta no Desempenho
+    pub aba_da_transmissao: bool,
     pub resultados: Vec<(Teste, EstadoDoTeste)>,
     execucao: Option<Execucao>,
     player_de_teste: Option<Player>,
@@ -1653,6 +1662,9 @@ impl App {
             EventoMidia::Codificacao { nvenc, motivo } => {
                 let _ = s.send(Mensagem::Codificacao(nvenc, motivo));
             }
+            EventoMidia::Estatisticas(e) => {
+                let _ = s.send(Mensagem::Estatisticas(e));
+            }
             EventoMidia::MinhaCameraNoCanto { ligada, motivo } => {
                 let _ = s.send(Mensagem::MinhaCameraNoCanto(ligada, motivo));
             }
@@ -1931,6 +1943,8 @@ impl App {
             arrastando_divisoria: false,
             configuracoes: None,
             desempenho: crate::desempenho::Desempenho::default(),
+            taxas: crate::desempenho::Taxas::default(),
+            aba_da_transmissao: false,
             resultados: TESTES.iter().map(|t| (*t, EstadoDoTeste::Parado)).collect(),
             execucao: None,
             player_de_teste: None,
@@ -4270,6 +4284,7 @@ impl App {
                     self.sala = None;
                     self.fundos.limpar();
                     self.desempenho.desligar();
+                    self.taxas = crate::desempenho::Taxas::default();
                     self.atividade.limpar_sala();
                     self.fechar_chat_jogo();
                     self.chegadas.clear();
@@ -4760,6 +4775,12 @@ impl App {
                 }
             }
             Mensagem::NvencSondado(r) => self.nvenc = Some(r),
+            Mensagem::MedirTransmissao => self.midia.medir_transmissao(),
+            Mensagem::Estatisticas(e) => {
+                let rede = self.taxas.medir(Instant::now(), e, self.transmitindo);
+                self.desempenho.anotar(rede);
+            }
+            Mensagem::AbaDasEstatisticas(transmissao) => self.aba_da_transmissao = transmissao,
             Mensagem::Codificacao(nvenc, motivo) => {
                 self.codificando_no_nvenc = nvenc;
                 if let Some(motivo) = motivo {
@@ -6789,6 +6810,10 @@ impl App {
         // O Desempenho aberto se atualiza com as medidas, de segundo em segundo
         if self.configuracoes == Some(Aba::Desempenho) && self.desempenho.ligado() {
             lista.push(iced::time::every(Duration::from_secs(1)).map(|_| Mensagem::Nada));
+        }
+        // O vídeo que sai e chega, para o Desempenho: numa sala, transmitindo ou assistindo
+        if self.desempenho.ligado() && (self.transmitindo || !self.videos.is_empty()) {
+            lista.push(iced::time::every(Duration::from_secs(1)).map(|_| Mensagem::MedirTransmissao));
         }
         if !self.videos.is_empty() || self.video_escondido {
             lista.push(iced::time::every(Duration::from_secs(1)).map(|_| Mensagem::OlharJanela));

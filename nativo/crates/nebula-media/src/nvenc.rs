@@ -191,6 +191,7 @@ pub(crate) fn capturar(fonte: &FonteTela, qualidade: Qualidade, cursor: bool, or
             frame_metadata: None,
         };
         origem.capture_encoded_frame(&frame);
+        crate::estatisticas::CAPTURADOS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // O clipe: o mesmo quadro, sem recodificar. Sem quadro-chave pedido, o NVENC só manda um quando alguém entra
         {
             let (largura, altura) = (frame.resolution.width, frame.resolution.height);

@@ -3289,27 +3289,167 @@ impl App {
     /// O desempenho, como Estatísticas › Desempenho do app atual: um cartão por medida, com o agora, a média dos últimos 30 s
     /// e o gráfico de 10 minutos
     fn corpo_do_desempenho(&self) -> Element<'_, Mensagem> {
-        use crate::desempenho::{GUARDA, Grafico, MEDIA, Medida, porcento};
+        let abas = segmentos(vec![("Desempenho", !self.aba_da_transmissao, Mensagem::AbaDasEstatisticas(false)), ("Transmissão", self.aba_da_transmissao, Mensagem::AbaDasEstatisticas(true))]);
+        let corpo = if self.aba_da_transmissao { self.estatisticas_da_transmissao() } else { self.estatisticas_de_desempenho() };
+        column![abas, corpo].spacing(12).height(Length::Fill).into()
+    }
+
+    /// A aba Transmissão, como `renderStreamStats`: um cartão por pessoa transmitindo (eu primeiro), com a configuração dela e o
+    /// que chega aqui
+    fn estatisticas_da_transmissao(&self) -> Element<'_, Mensagem> {
+        use crate::desempenho::{fps, mbps, qualidade_em_texto};
+        let linha = |k: &'static str, v: String| -> Element<'_, Mensagem> { row![rotulo(k, 12.5, MUTED()).width(170), rotulo(v, 12.5, TEXTO())].spacing(10).into() };
+        let cartao = |nome: String, onde: String, linhas: Vec<Element<'static, Mensagem>>, nota: Option<&'static str>| -> Element<'static, Mensagem> {
+            let mut c = column![row![rotulo(nome, 14.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(onde, 12.0, MUTED())].spacing(10).align_y(Alignment::Center)].spacing(6);
+            for l in linhas {
+                c = c.push(l);
+            }
+            if let Some(n) = nota {
+                c = c.push(rotulo(n, 12.0, MUTED()));
+            }
+            container(c).padding(12).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 10.0)).into()
+        };
+        let ultima = self.taxas.ultima.as_ref().map(|(_, e)| e);
+        let mut cartoes = column![].spacing(10);
+        let eu = self.sala.as_ref().map(|s| s.eu.clone()).unwrap_or_default();
+        if self.transmitindo {
+            let vendo = self.espectadores.len();
+            let onde = match vendo {
+                0 => "Ninguém assistindo agora".to_owned(),
+                1 => "1 pessoa assistindo".to_owned(),
+                n => format!("{n} pessoas assistindo"),
+            };
+            let placa = ultima.and_then(|e| e.saindo.iter().map(|s| s.placa).reduce(|a, b| if a == b { a } else { None }).flatten());
+            let hw = match placa {
+                Some(true) => ", placa de vídeo",
+                Some(false) => ", processador",
+                None => "",
+            };
+            let codificacao = if self.codificando_no_nvenc { "Uma vez só para todos, NVENC direto, placa de vídeo".to_owned() } else { format!("Uma por pessoa{hw}") };
+            let com_som = self.sala.as_ref().and_then(|s| s.membros.iter().find(|m| m.id == eu)).is_none_or(|m| m.som_da_tela);
+            let r = self.taxas.rede;
+            let linhas = vec![
+                linha("Qualidade escolhida", qualidade_em_texto(nebula_media::QUALIDADES.get(self.qualidade).map_or("", |q| q.nome))),
+                linha("Codificação", codificacao),
+                linha("Som do PC", if com_som { "Junto com a tela" } else { "Sem som" }.to_owned()),
+                linha("Capturando", r.capturados.map_or("–".to_owned(), fps)),
+                linha("Enviando", if vendo > 0 { format!("{}, {}", fps(r.enviados.unwrap_or(0.0)), mbps(r.enviando)) } else { "–".to_owned() }),
+            ];
+            cartoes = cartoes.push(cartao(format!("{} (você)", self.prefs.nome), onde, linhas, None));
+        }
+        let outros: Vec<&nebula_core::Membro> = self.sala.as_ref().map(|s| s.membros.iter().filter(|m| m.transmitindo && m.id != eu).collect()).unwrap_or_default();
+        for m in &outros {
+            let assistindo = self.videos.iter().any(|v| v.id == m.id);
+            let onde = if !assistindo {
+                "Você não está assistindo"
+            } else if self.em_flutuante(&m.id) {
+                "Na janela flutuante"
+            } else if self.so_esta && self.destaque.as_ref().is_some_and(|d| *d != m.id) {
+                "Em pausa para você"
+            } else {
+                "Você está assistindo"
+            };
+            let info = &m.info_da_tela;
+            let mut linhas = Vec::new();
+            if !info.qualidade.is_empty() {
+                let hw = match info.placa {
+                    Some(true) => ", placa de vídeo",
+                    Some(false) => ", processador",
+                    None => "",
+                };
+                linhas.push(linha("Qualidade escolhida", qualidade_em_texto(&info.qualidade)));
+                let motor = if info.motor.is_empty() { "H.264" } else { info.motor.as_str() };
+                linhas.push(linha("Codificação", if info.uma_vez { format!("Uma vez só para todos, {motor}{hw}") } else { format!("Uma por pessoa{hw}") }));
+                linhas.push(linha("Som do PC", if m.som_da_tela { "Junto com a tela" } else { "Sem som" }.to_owned()));
+            }
+            if let Some(c) = ultima.and_then(|e| e.chegando.iter().find(|c| c.de == m.id)).filter(|_| assistindo) {
+                linhas.push(linha("Chegando aqui", format!("{}×{}, {}", c.largura, c.altura, fps(c.fps))));
+                linhas.push(linha("Taxa", mbps(self.taxas.de.get(&m.id).copied().unwrap_or(0.0))));
+                let pela = match c.placa {
+                    Some(true) => ", decodificando pela placa de vídeo",
+                    Some(false) => ", decodificando pelo processador",
+                    None => "",
+                };
+                linhas.push(linha("Codec", if c.codec.is_empty() { "–".to_owned() } else { format!("{}{pela}", c.codec) }));
+                if c.pacotes + c.perdidos > 0 {
+                    linhas.push(linha("Pacotes perdidos", format!("{:.1}%", 100.0 * c.perdidos as f64 / (c.pacotes + c.perdidos) as f64).replace('.', ",")));
+                }
+            }
+            let nota = info.qualidade.is_empty().then_some("A configuração não chegou: quem transmite ou o host está numa versão antiga do app.");
+            cartoes = cartoes.push(cartao(m.nome.clone(), onde.to_owned(), linhas, nota));
+        }
+        if !self.transmitindo && outros.is_empty() {
+            cartoes = cartoes.push(rotulo("Ninguém está transmitindo agora.", 12.5, MUTED()));
+        }
+        rolagem(cartoes.padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 })).height(Length::Fill).into()
+    }
+
+    fn estatisticas_de_desempenho(&self) -> Element<'_, Mensagem> {
+        use crate::desempenho::{GUARDA, Grafico, MEDIA, Medida, em_uso, fps, mbps, porcento};
         let h = self.desempenho.historico.lock().unwrap();
+        let da_placa = |m: Medida| matches!(m, Medida::Gpu | Medida::Codifica | Medida::Decodifica);
+        let so_transmitindo = |m: Medida| matches!(m, Medida::Capturados | Medida::Enviados);
+        let sem_teto = |m: Medida| matches!(m, Medida::Capturados | Medida::Enviados | Medida::Enviando | Medida::Recebendo);
+        let formato = |m: Medida, v: f64| match m {
+            Medida::Capturados | Medida::Enviados => fps(v),
+            Medida::Enviando | Medida::Recebendo => mbps(v),
+            _ => porcento(v),
+        };
         let cartao = |nome: &'static str, m: Medida, pc: Option<Medida>| -> Element<'_, Mensagem> {
-            let agora = h.ultima(m).map_or("–".to_owned(), porcento);
+            let agora = h.ultima(m).map_or("–".to_owned(), |v| formato(m, v));
             let media = match h.janela(m, MEDIA) {
-                Some(j) => format!("Média 30 s: {} · mín. {} · pico {}", porcento(j.media), porcento(j.minimo), porcento(j.pico)),
-                None if !h.amostras.is_empty() && !h.tem_gpu && m != Medida::Cpu => "O Windows não informou".to_owned(),
+                Some(j) => format!("Média 30 s: {} · mín. {} · pico {}", formato(m, j.media), formato(m, j.minimo), formato(m, j.pico)),
+                None if so_transmitindo(m) => if self.transmitindo { "Ninguém assistindo agora" } else { "Só enquanto você transmite" }.to_owned(),
+                None if !h.amostras.is_empty() && !h.tem_gpu && da_placa(m) => "O Windows não informou".to_owned(),
                 None => String::new(),
             };
             let mut coluna = column![rotulo(nome, 12.0, MUTED()), text(agora).size(22).color(TEXTO()).font(peso(CORPO, SEMI)), rotulo(media, 11.5, TEXTO_2())].spacing(2);
             if let Some(j) = pc.and_then(|pc| h.janela(pc, MEDIA)) {
                 coluna = coluna.push(rotulo(format!("PC inteiro, média 30 s: {}", porcento(j.media)), 11.5, MUTED()));
             }
-            let grafico = canvas(Grafico { serie: h.serie(m), maximo: 100.0 }).width(Length::Fill).height(44);
+            let serie = h.serie(m);
+            // Quadros e Mbps não têm teto: o gráfico vai até o maior valor dos 10 minutos
+            let maximo = if sem_teto(m) { serie.iter().flatten().copied().fold(1.0, f64::max) * 1.1 } else { 100.0 };
+            let grafico = canvas(Grafico { serie, maximo }).width(Length::Fill).height(44);
             container(column![coluna, grafico].spacing(8)).padding(12).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 10.0)).into()
         };
         let cartoes = column![
             row![cartao("Processador", Medida::Cpu, Some(Medida::CpuPc)), cartao("Placa de vídeo", Medida::Gpu, Some(Medida::GpuPc))].spacing(10),
             row![cartao("Codificação de vídeo", Medida::Codifica, Some(Medida::CodificaPc)), cartao("Decodificação de vídeo", Medida::Decodifica, Some(Medida::DecodificaPc))].spacing(10),
+            row![cartao("Quadros capturados", Medida::Capturados, None), cartao("Quadros enviados", Medida::Enviados, None)].spacing(10),
+            row![cartao("Enviando", Medida::Enviando, None), cartao("Recebendo", Medida::Recebendo, None)].spacing(10),
         ]
         .spacing(10);
+        let codec = container(column![rotulo("Em uso agora", 12.0, MUTED()), rotulo(em_uso(self.taxas.ultima.as_ref().map(|(_, e)| e)), 12.5, TEXTO())].spacing(4))
+            .padding(12)
+            .width(Length::Fill)
+            .style(caixa(PANEL_2(), LINE(), 10.0));
+        // A tabela por processo: o que cada parte do app usa agora
+        let coluna_de_numero = |t: String, cor_: Color| container(rotulo(t, 12.0, cor_)).width(84).align_x(Alignment::End);
+        let mut tabela = column![row![
+            rotulo("Processo", 12.0, MUTED()).width(Length::Fill),
+            coluna_de_numero("Processador".into(), MUTED()),
+            coluna_de_numero("Placa".into(), MUTED()),
+            coluna_de_numero("Codificação".into(), MUTED()),
+            coluna_de_numero("Decodificação".into(), MUTED()),
+            coluna_de_numero("Memória".into(), MUTED()),
+        ]
+        .spacing(6)]
+        .spacing(6);
+        for p in &h.processos {
+            tabela = tabela.push(
+                row![
+                    rotulo(p.nome.clone(), 12.5, TEXTO()).width(Length::Fill),
+                    coluna_de_numero(porcento(p.cpu), TEXTO_2()),
+                    coluna_de_numero(porcento(p.gpu), TEXTO_2()),
+                    coluna_de_numero(porcento(p.codifica), TEXTO_2()),
+                    coluna_de_numero(porcento(p.decodifica), TEXTO_2()),
+                    coluna_de_numero(format!("{:.0} MB", p.memoria_mb), TEXTO_2()),
+                ]
+                .spacing(6),
+            );
+        }
+        let tabela: Element<'_, Mensagem> = if h.processos.is_empty() { column![].into() } else { container(tabela).padding(12).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 10.0)).into() };
         let segundos = h.amostras.len();
         let nota = if !self.desempenho.ligado() && segundos == 0 {
             "As medidas começam quando você entra numa sala.".to_owned()
@@ -3319,7 +3459,7 @@ impl App {
             format!("Médias dos últimos 30 s. Processador em % do PC inteiro ({} núcleos). O gráfico mostra até {} minutos.", h.nucleos, GUARDA / 60)
         };
         let explica = rotulo("O app inclui o que ele abre (como a página do YouTube). O PC inteiro inclui o jogo e os outros programas.", 12.0, MUTED());
-        rolagem(column![cartoes, rotulo(nota, 12.0, TEXTO_2()), explica].spacing(12).padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 })).height(Length::Fill).into()
+        rolagem(column![cartoes, codec, tabela, rotulo(nota, 12.0, TEXTO_2()), explica].spacing(12).padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 })).height(Length::Fill).into()
     }
 
     /// O começo do Diagnóstico das Configurações

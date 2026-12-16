@@ -227,7 +227,10 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
 - **Temas especiais:** `cargo test -p nebula-iced --test cliques -- tema_especial` escolhe o Cloud, o Du'Sol, o Di'Luna, o Renascença, o Top Gun, o E.V.A e o Arasaka pela aba Tema,
   troca as cores, entra numa sala com cada um e volta ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
 - **Desempenho:** `cargo test -p nebula-iced --lib desempenho` confere a leitura dos contadores da placa de vídeo, a árvore de processos, as
-  médias e mede o processador deste PC de verdade. `cargo test -p nebula-iced --test cliques -- desempenho` abre a aba.
+  médias, as taxas da transmissão, o texto do codificador em uso e mede o processador deste PC de verdade (com a tabela por processo).
+  `cargo test -p nebula-media --lib estatisticas` confere a leitura do libwebrtc (sem a câmera no canto); `assistir_real` e
+  `transmitir_real` conferem os números de uma transmissão de verdade. `cargo test -p nebula-iced --test cliques -- desempenho` abre as
+  duas abas.
 - **Fundo do perfil e recorte:** `cargo test -p nebula-iced --lib fundos recorte` confere o WebP, a troca em pedaços entre dois apps, o
   que é recusado e a geometria do recorte. `cargo test -p nebula-iced --test cliques -- fundo recorte` passa pela aba e pelo cartão.
 - **Comando de voz:** `cargo test -p nebula-iced --lib comando_voz whisper` confere as regras (os casos do app atual), a busca no

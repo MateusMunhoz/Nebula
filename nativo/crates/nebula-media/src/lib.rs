@@ -10,6 +10,8 @@ pub mod avisos;
 pub mod clipe;
 pub mod codificador;
 pub mod direto;
+pub mod estatisticas;
+pub use estatisticas::{Estatisticas, VideoChegando, VideoSaindo};
 mod porta;
 mod som;
 pub mod som_do_pc;
@@ -84,6 +86,8 @@ pub enum EventoMidia {
     AnunciarVoz { sessao: String, canal: String, mudo: bool, surdo: bool },
     /// O volume de quem fala, de 0 a 1, algumas vezes por segundo
     NivelDeVoz { de: String, nivel: f32 },
+    /// Resposta de `medir_transmissao`: os totais do vídeo que sai e que chega
+    Estatisticas(Estatisticas),
     /// Resposta de `medir_rede`: se a voz passa pelo TURN e o tempo de ida e volta
     RedeDaVoz { de: String, turn: bool, atraso_ms: f64 },
     /// A cada 2 s na voz, de cada pessoa: o atraso total (o buffer de recepção mais metade da ida e volta, em ms), as partes,
@@ -126,6 +130,8 @@ pub(crate) enum Pedido {
     Sinal { de: String, dados: Value },
     EntrarNaVoz { fonte: FonteVoz, canal: String, ice: Vec<IceServidor> },
     MedirRede,
+    /// Os números do vídeo que sai e que chega, para o Desempenho
+    MedirTransmissao,
     /// A cada 2 s na voz: mede o atraso de cada pessoa e refaz a conexão que ficou para trás
     MedirAtraso,
     /// Refazer a conexão de voz com essa pessoa agora (Testes, e o teste com o app atual)
@@ -379,6 +385,11 @@ impl Midia {
         let _ = self.pedidos.send(Pedido::MedirRede);
     }
 
+    /// Pede os números do vídeo que sai e que chega. A resposta vem em `EventoMidia::Estatisticas`
+    pub fn medir_transmissao(&self) {
+        let _ = self.pedidos.send(Pedido::MedirTransmissao);
+    }
+
     /// Refaz a conexão de voz com essa pessoa, como quando a voz dela fica atrasada (no máximo uma vez por minuto)
     pub fn refazer_voz(&self, id: &str) {
         let _ = self.pedidos.send(Pedido::RefazerVoz(id.to_owned()));
@@ -550,6 +561,8 @@ struct Link {
     tarefas: Arc<Mutex<Vec<AbortHandle>>>,
     id: String,
     som: Arc<Som>,
+    /// O id de cada faixa de vídeo e o stream dela: a câmera no canto fica de fora das estatísticas
+    faixas: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl Link {
@@ -609,6 +622,18 @@ async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::Unbo
             Pedido::EntrarNaVoz { fonte, canal, ice } => voz.entrar(fonte, canal, ice),
             Pedido::SairDaVoz => voz.sair(),
             Pedido::MedirRede => voz.medir_rede().await,
+            Pedido::MedirTransmissao => {
+                let (saindo, nvenc) = tela.estatisticas().await;
+                let mut chegando = Vec::new();
+                for (id, link) in &links {
+                    let Ok(stats) = link.pc.get_stats().await else { continue };
+                    let camera = ajustes.cameras.lock().unwrap().get(id).cloned();
+                    let faixas_da_camera: Vec<String> = link.faixas.lock().unwrap().iter().filter(|(_, s)| camera.as_ref() == Some(*s)).map(|(f, _)| f.clone()).collect();
+                    chegando.extend(estatisticas::chegando(id, &stats, &faixas_da_camera));
+                }
+                let capturados = estatisticas::CAPTURADOS.load(Ordering::Relaxed);
+                avisar(EventoMidia::Estatisticas(Estatisticas { saindo, chegando, capturados, nvenc }));
+            }
             Pedido::MedirAtraso => voz.medir_atraso().await,
             Pedido::RefazerVoz(id) => voz.refazer(&id).await,
             Pedido::SoTurn(ligado) => voz.so_turn(ligado),
@@ -712,12 +737,19 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
         _ => {}
     })));
 
-    let (de, av, lista, rt, ajustes, s) = (id.to_owned(), avisar.clone(), tarefas.clone(), Handle::current(), ajustes.clone(), som.clone());
+    let faixas: Arc<Mutex<HashMap<String, String>>> = Arc::default();
+    let (de, av, lista, rt, ajustes, s, fx) = (id.to_owned(), avisar.clone(), tarefas.clone(), Handle::current(), ajustes.clone(), som.clone(), faixas.clone());
     pc.on_track(Some(Box::new(move |evento| {
         // O stream da faixa: o da câmera no canto tem o id que quem transmite avisou (camId)
         let stream = evento.streams.first().map(|s| s.id()).unwrap_or_default();
         let faixa = match evento.track {
-            MediaStreamTrack::Video(faixa) => faixa,
+            MediaStreamTrack::Video(faixa) => {
+                let mut f = fx.lock().unwrap();
+                if f.len() < 8 {
+                    f.insert(faixa.id(), stream.clone());
+                }
+                faixa
+            }
             // O som da tela passa pela mistura: cada tela tem o seu volume, e todas começam em zero, como no app atual
             MediaStreamTrack::Audio(faixa) => {
                 let (de, av, s, aj) = (de.clone(), av.clone(), s.clone(), ajustes.clone());
@@ -776,7 +808,7 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
         lista.lock().unwrap().push(tarefa.abort_handle());
     })));
 
-    Ok(Link { pc, tem_oferta: false, pendentes: Vec::new(), tarefas, id: id.to_owned(), som: som.clone() })
+    Ok(Link { pc, tem_oferta: false, pendentes: Vec::new(), tarefas, id: id.to_owned(), som: som.clone(), faixas })
 }
 
 pub(crate) fn ler_sdp(dados: &Value, tipo: SdpType) -> Result<Option<SessionDescription>, String> {

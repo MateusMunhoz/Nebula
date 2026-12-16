@@ -115,6 +115,22 @@ fn o_chromium_assiste_a_tela_do_nativo() {
     assert!(pacotes_de_som >= 100, "o som do PC devia chegar ao Chromium: {pacotes_de_som} pacotes");
     println!("{} em {:.1} s", quadros.1, inicio.elapsed().as_secs_f32());
 
+    // O Desempenho: o vídeo que sai para o Chromium, sem a câmera no canto, e os quadros capturados
+    midia.medir_transmissao();
+    let fim = Instant::now() + Duration::from_secs(5);
+    let estatisticas = loop {
+        match eventos_midia.recv_timeout(fim.saturating_duration_since(Instant::now())).expect("as estatísticas não vieram") {
+            EventoMidia::Sinal { para, dados } => conexao.enviar(Comando::Sinal { para, dados }),
+            EventoMidia::Estatisticas(e) => break e,
+            _ => {}
+        }
+    };
+    println!("{estatisticas:?}");
+    let saindo = &estatisticas.saindo;
+    assert!(saindo.len() == 1 && saindo[0].bytes > 100_000 && saindo[0].quadros > 60 && saindo[0].largura >= 1280, "{saindo:?}");
+    assert_eq!(saindo[0].codec, "H.264");
+    assert!(estatisticas.capturados > 60 && estatisticas.nvenc == uma_vez, "{estatisticas:?}");
+
     // Me ver: os quadros que eu capturo chegam para mim, do tamanho da área, sem passar pela rede
     midia.area_do_video("eu", 640, 360);
     midia.me_ver(Some("eu"));

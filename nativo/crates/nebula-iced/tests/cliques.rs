@@ -627,11 +627,48 @@ fn o_desempenho_mede_na_sala_e_mostra_as_medias() {
         h.nucleos = 8;
         h.tem_gpu = true;
         for i in 0..5 {
-            h.guardar(Amostra { cpu: 2.0 + f64::from(i), cpu_pc: 40.0, gpu: Some(12.0), gpu_pc: Some(60.0), codifica: Some(0.0), codifica_pc: Some(0.0), decodifica: Some(3.0), decodifica_pc: Some(3.0) });
+            h.guardar(Amostra {
+                cpu: 2.0 + f64::from(i),
+                cpu_pc: 40.0,
+                gpu: Some(12.0),
+                gpu_pc: Some(60.0),
+                codifica: Some(0.0),
+                codifica_pc: Some(0.0),
+                decodifica: Some(3.0),
+                decodifica_pc: Some(3.0),
+                enviando: Some(0.0),
+                recebendo: Some(2.5),
+                ..Amostra::default()
+            });
         }
+        h.processos = vec![nebula_iced::desempenho::Processo { nome: "Principal (tela, voz e rede)".into(), cpu: 3.4, gpu: 12.0, memoria_mb: 150.0, ..Default::default() }];
     }
     assert!(ve(&app, "Coletando há 5 s.") && ve(&app, "Média 30 s: 4,0% · mín. 2,0% · pico 6,0%") && ve(&app, "PC inteiro, média 30 s: 40%"));
     assert!(ve(&app, "Placa de vídeo") && ve(&app, "12%") && ve(&app, "PC inteiro, média 30 s: 60%"));
+    // A rede e os quadros: sem transmitir, os quadros ficam vazios; a tabela por processo e o codificador em uso
+    assert!(ve(&app, "Recebendo") && ve(&app, "2,5 Mbps") && ve(&app, "Só enquanto você transmite"));
+    assert!(ve(&app, "Principal (tela, voz e rede)") && ve(&app, "150 MB") && ve(&app, "3,4%"));
+    assert!(ve(&app, "Sem vídeo agora. Transmita ou assista uma tela para ver qual codificador está em uso."));
+    // Assistindo o Mateus: o que chega aparece no "Em uso agora" e na aba Transmissão
+    app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 2 });
+    let chegando = nebula_media::VideoChegando { de: "2".into(), largura: 1920, altura: 1080, fps: 60.0, codec: "H.264".into(), decodificador: "FFmpeg".into(), placa: Some(false), pacotes: 990, perdidos: 10, bytes: 1 };
+    aplicar(&mut app, vec![Mensagem::Estatisticas(nebula_media::Estatisticas { chegando: vec![chegando], ..Default::default() })]);
+    assert!(ve(&app, "Assistindo: H.264 com FFmpeg (processador), 1920×1080."));
+    aplicar(&mut app, vec![Mensagem::AbaDasEstatisticas(true)]);
+    assert!(ve(&app, "Mateus") && ve(&app, "Você está assistindo") && ve(&app, "1920×1080, 60 fps") && ve(&app, "H.264, decodificando pelo processador") && ve(&app, "1,0%"));
+    assert!(ve(&app, "A configuração não chegou: quem transmite ou o host está numa versão antiga do app."));
+    // Com a configuração de quem transmite (shareInfo)
+    let mut sala = sala_cheia();
+    sala.membros.iter_mut().find(|m| m.id == "2").unwrap().info_da_tela = nebula_core::InfoDaTela { qualidade: "1080p60".into(), uma_vez: true, motor: "NVENC direto".into(), placa: Some(true) };
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala))]);
+    assert!(ve(&app, "1080p a 60 fps") && ve(&app, "Uma vez só para todos, NVENC direto, placa de vídeo") && ve(&app, "Junto com a tela"));
+    // Eu transmitindo para uma pessoa: o meu cartão vem primeiro
+    app.transmitindo = true;
+    app.espectadores = vec!["3".into()];
+    let saindo = nebula_media::VideoSaindo { para: "3".into(), largura: 1920, altura: 1080, fps: 60.0, codec: "H.264".into(), codificador: "OpenH264".into(), placa: Some(false), ..Default::default() };
+    aplicar(&mut app, vec![Mensagem::Estatisticas(nebula_media::Estatisticas { saindo: vec![saindo], ..Default::default() })]);
+    assert!(ve(&app, "1 pessoa assistindo") && ve(&app, "Uma por pessoa, processador") && ve(&app, "60 fps, 0,0 Mbps"));
+    aplicar(&mut app, vec![Mensagem::AbaDasEstatisticas(false)]);
     {
         let mut h = app.desempenho.historico.lock().unwrap();
         for _ in 0..40 {

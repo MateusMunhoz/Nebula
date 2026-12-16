@@ -545,8 +545,7 @@ envolvido.
 1. **Distribuição (fase K):** a atualização assinada (o app confere com a chave pública do `boot.js`; assinar é só com um humano),
    "Procurar atualização" na bandeja e no Início, o instalador com o registro de `telap2p://`, o `.exe` assinado e o Linux.
 2. **Aparência:** o vidro (Transparente e Líquido, decisão 3 de `nativo-paridade.md`).
-3. **Extras (fase J):** no Desempenho, o que entra e sai pela rede, os quadros, o codificador em uso e a tabela por processo, e a
-   aba Transmissão das Estatísticas. No comando de voz, os pedidos livres (modelo de linguagem local ou na nuvem).
+3. **Extras (fase J):** no comando de voz, os pedidos livres (modelo de linguagem local ou na nuvem).
 4. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
 
 Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não recolhe), os canais compactos ao arrastar (mover alguém
@@ -861,8 +860,23 @@ Configurações › Avançado › **Desempenho**, como Estatísticas › Desempe
 - **O painel:** um cartão por medida, com o agora, "Média 30 s: … · mín. … · pico …", "PC inteiro, média 30 s" e o gráfico de 10 minutos
   (a faixa dos últimos 30 s mais clara). Embaixo, "Coletando há N s." ou a nota das médias com os núcleos. Sem os contadores da placa,
   "O Windows não informou".
-- **Diferente do app atual:** não há Enviando e Recebendo, os quadros capturados e enviados, o codificador em uso nem a tabela por
-  processo; nem a aba Transmissão das Estatísticas.
+- **A transmissão:** numa sala, transmitindo ou assistindo, o app pede à mídia uma vez por segundo os totais do libwebrtc
+  (`nebula-media/src/estatisticas.rs`): o vídeo que sai para cada pessoa e o que chega de cada tela, sem a câmera no canto (pelo
+  `mid` do lugar dela e pelos ids das faixas dela), e os quadros entregues ao codificador ou ao NVENC. As taxas saem da diferença
+  entre duas leituras (`Taxas` em `desempenho.rs`) e entram na amostra do segundo: os cartões **Quadros capturados** e **Quadros
+  enviados** (só transmitindo; sem ninguém assistindo, "Ninguém assistindo agora"), **Enviando** e **Recebendo**, em Mbps, com o gráfico
+  até o maior valor dos 10 minutos.
+- **Em uso agora:** o codificador e o decodificador, como `renderCodecInfo` ("Transmitindo: H.264 com OpenH264 (processador),
+  1920×1080 a 60 fps (2 codificações, uma por pessoa)", ou "H.264 com NVENC (placa de vídeo)" no "uma vez só"), com o aviso de quando o
+  processador ou a internet baixam a qualidade.
+- **A tabela por processo:** cada processo do app (o principal, a página do YouTube, o NVENC, o Whisper…), com processador, placa,
+  codificação, decodificação e a memória da placa ("GPU Process Memory"), os que mais usam primeiro.
+- **A aba Transmissão:** um cartão por pessoa transmitindo, eu primeiro, como `renderStreamStats`: a qualidade escolhida, a codificação
+  e o som do PC (do `shareInfo`, conferido em `nebula-core`: qualidade "1080p60", motor até 24 letras); para mim, o que capturo e
+  envio; para quem eu assisto, onde está (assistindo, janela flutuante, em pausa), o tamanho e os quadros que chegam, a taxa, o codec
+  e os pacotes perdidos. Sem a configuração (versão antiga), avisa.
+- **Diferente do app atual:** no "uma vez só" do app atual (canal de dados, WebCodecs), os números vêm de contadores próprios; aqui o
+  NVENC passa pelo libwebrtc como vídeo pronto, e os números são os dele.
 
 ## Mensagens diretas e ligações
 `nebula-conta/src/mensagens.rs` segue o formato de `main/mensagens-cripto.js`, byte a byte: X25519, HKDF-SHA256 e AES-256-GCM, com as

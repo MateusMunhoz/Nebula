@@ -42,6 +42,28 @@ pub struct Membro {
     pub na_voz_desde: Option<i64>,
     /// O app dela conhece o Modo Líder (`lider` na lista, do `hello`): sem isso, não ouve a Líder de fora dela
     pub conhece_lider: bool,
+    /// O que a transmissão dela conta de si (`shareInfo`), para a aba Transmissão das Estatísticas
+    pub info_da_tela: InfoDaTela,
+}
+
+/// A qualidade escolhida e como a tela é codificada (`shareInfo`). Vem de outro PC: só fica o que tem o formato esperado
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InfoDaTela {
+    /// "1080p60"; vazio se não veio (versão antiga do app)
+    pub qualidade: String,
+    /// Uma codificação só para todos (`mode: 'once'`), e não uma por pessoa
+    pub uma_vez: bool,
+    /// O que codifica ("NVENC direto", "WebRTC"…), até 24 letras
+    pub motor: String,
+    /// Pela placa de vídeo (true) ou pelo processador (false), quando quem transmite diz
+    pub placa: Option<bool>,
+}
+
+fn ler_info_da_tela(v: &Value) -> InfoDaTela {
+    let numero = |s: &str| !s.is_empty() && s.len() <= 4 && s.bytes().all(|c| c.is_ascii_digit());
+    let qualidade = v["quality"].as_str().filter(|q| q.split_once('p').is_some_and(|(a, b)| numero(a) && numero(b))).unwrap_or_default().to_owned();
+    let motor = v["engine"].as_str().filter(|m| m.len() <= 24 && m.chars().all(|c| c.is_ascii_alphanumeric() || " .-_".contains(c))).unwrap_or_default().to_owned();
+    InfoDaTela { qualidade, uma_vez: v["mode"] == "once", motor, placa: v["hw"].as_bool() }
 }
 
 fn agora_ms() -> i64 {
@@ -382,6 +404,7 @@ fn ler_membro(v: &Value) -> Option<Membro> {
         fonte_do_nome: ler_fonte(&v["nameFont"]),
         na_voz_desde: if sessao_vazia { None } else { desde_da_idade(&v["voiceIdade"]) },
         conhece_lider: v["lider"].as_bool() == Some(true),
+        info_da_tela: ler_info_da_tela(&v["shareInfo"]),
     })
 }
 
@@ -604,7 +627,7 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
         "error" => Some(Err(limpar(v["message"].as_str().unwrap_or("A sala recusou a entrada."), 200, false))),
         "welcome" => {
             let eu = ler_id(&v["id"])?;
-            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, tela_aberta: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new(), conta: None, fonte_do_nome: String::new(), na_voz_desde: None, conhece_lider: true }];
+            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, tela_aberta: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new(), conta: None, fonte_do_nome: String::new(), na_voz_desde: None, conhece_lider: true, info_da_tela: InfoDaTela::default() }];
             let outros = v["members"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             membros.extend(outros.iter().filter_map(ler_membro).filter(|m| m.id != eu).take(MAX_MEMBROS - 1));
             let conversa = v["chat"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -688,11 +711,13 @@ impl Sala {
                 let transmitindo = v["sharing"].as_bool().unwrap_or(false);
                 let som = v["info"]["audio"].as_bool().unwrap_or(true);
                 let aberta = v["info"]["open"].as_bool().unwrap_or(true);
+                let info = ler_info_da_tela(&v["info"]);
                 self.membro(v)
                     .map(|m| {
                         m.transmitindo = transmitindo;
                         m.som_da_tela = som;
                         m.tela_aberta = aberta;
+                        m.info_da_tela = info;
                     })
                     .is_some()
             }
@@ -882,6 +907,13 @@ mod testes {
         assert!(!s.membros[1].na_voz);
         assert!(s.aplicar(&json!({ "type": "share-state", "id": "1", "sharing": true })));
         assert!(s.membros[1].transmitindo);
+        assert_eq!(s.membros[1].info_da_tela, InfoDaTela::default(), "versão antiga: sem a configuração");
+        let info = json!({ "quality": "1080p60", "mode": "once", "engine": "NVENC direto", "hw": true });
+        assert!(s.aplicar(&json!({ "type": "share-state", "id": "1", "sharing": true, "info": info })));
+        assert_eq!(s.membros[1].info_da_tela, InfoDaTela { qualidade: "1080p60".into(), uma_vez: true, motor: "NVENC direto".into(), placa: Some(true) });
+        // Vem de outro PC: o que não tem o formato fica de fora
+        let ruim = json!({ "quality": "<b>9999999p1</b>", "mode": "per", "engine": "x".repeat(200), "hw": "sim" });
+        assert_eq!(ler_info_da_tela(&ruim), InfoDaTela::default());
         assert!(!s.aplicar(&json!({ "type": "host", "id": "99" })));
         assert!(s.aplicar(&json!({ "type": "host", "id": "2" })));
         assert_eq!(s.host.as_deref(), Some("2"));
