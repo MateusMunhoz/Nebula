@@ -10,6 +10,34 @@ use serde_json::{Value, json};
 
 const ARQUIVO: &str = "voz.json";
 const MAX_PESSOAS: usize = 500;
+/// Contas com a barra de conversas guardada, e conversas na barra de cada uma
+const MAX_CONTAS: usize = 20;
+const MAX_NA_BARRA: usize = 100;
+
+/// A barra de conversas de uma conta, como `dmBar` e `dmUnread` do app atual
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BarraSalva {
+    /// Na ordem da barra: o amigo, se a janela estava aberta e se estava travada
+    pub conversas: Vec<(String, bool, bool)>,
+    pub nao_lidas: HashMap<String, u32>,
+}
+
+/// Id de conta da RazzeAPI: 32 letras hexadecimais
+pub fn id_de_conta(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn ler_barra(v: &Value) -> BarraSalva {
+    let mut conversas: Vec<(String, bool, bool)> = Vec::new();
+    for c in v["bar"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+        let Some(id) = c["id"].as_str().filter(|id| id_de_conta(id)) else { continue };
+        if conversas.len() < MAX_NA_BARRA && !conversas.iter().any(|(de, _, _)| de == id) {
+            conversas.push((id.to_owned(), c["open"] == true, c["pinned"] == true));
+        }
+    }
+    let nao_lidas = v["unread"].as_object().map_or_else(HashMap::new, |o| o.iter().filter(|(id, _)| id_de_conta(id)).take(MAX_NA_BARRA).filter_map(|(id, n)| Some((id.clone(), n.as_u64()?.min(9999) as u32))).filter(|(_, n)| *n > 0).collect());
+    BarraSalva { conversas, nao_lidas }
+}
 
 /// A pasta do app. Os testes apontam `NEBULA_PASTA` para uma temporária, e nunca usam a real
 pub fn pasta_do_app() -> PathBuf {
@@ -66,11 +94,15 @@ pub struct Preferencias {
     pub uma_vez: bool,
     /// A capa, o título e o canal embaixo do link do YouTube no chat, como `chat.previaYoutube` do app atual
     pub previa_youtube: bool,
+    /// Mensagens privadas: o histórico neste PC sai depois de 30 dias (senão fica para sempre), como `mensagens.retencao`
+    pub mensagens_30_dias: bool,
+    /// A barra de conversas de cada conta
+    pub barras: HashMap<String, BarraSalva>,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, barras: HashMap::new() }
     }
 }
 
@@ -145,8 +177,10 @@ impl Preferencias {
         let voz_no_clipe = v["clipVoice"].as_bool().unwrap_or(v["clipVoice"].as_str() == Some("1"));
         // O app atual guarda o texto do número; vazio é o automático
         let fracao_da_voz = v["voiceSplit"].as_f64().or_else(|| v["voiceSplit"].as_str().and_then(|t| t.parse().ok())).map(|f| f as f32).filter(|f| (0.15..=0.85).contains(f));
+        let mensagens_30_dias = v["mensagensRetencao"].as_str() == Some("30");
+        let barras = v["barras"].as_object().map_or_else(HashMap::new, |o| o.iter().filter(|(conta, _)| id_de_conta(conta)).take(MAX_CONTAS).map(|(conta, b)| (conta.clone(), ler_barra(b))).collect());
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, barras }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -186,6 +220,11 @@ impl Preferencias {
             "umaVez": self.uma_vez,
             "previaYoutube": self.previa_youtube,
             "vozRuido": self.ruidos,
+            "mensagensRetencao": if self.mensagens_30_dias { "30" } else { "sempre" },
+            "barras": self.barras.iter().map(|(conta, b)| (conta.clone(), json!({
+                "bar": b.conversas.iter().map(|(id, aberta, travada)| json!({ "id": id, "open": aberta, "pinned": travada })).collect::<Vec<_>>(),
+                "unread": b.nao_lidas,
+            }))).collect::<serde_json::Map<String, Value>>(),
         });
         let _ = std::fs::create_dir_all(pasta);
         let _ = std::fs::write(pasta.join(ARQUIVO), texto.to_string());
@@ -260,6 +299,31 @@ mod testes {
         assert_eq!(lido.voz, AjustesDeVoz::default());
         assert!(lido.volumes.is_empty());
         let _ = std::fs::remove_dir_all(p);
+    }
+}
+
+#[cfg(test)]
+mod testes_da_barra {
+    use super::*;
+
+    #[test]
+    fn a_barra_de_cada_conta_e_o_prazo_voltam_ao_abrir() {
+        let pasta = std::env::temp_dir().join(format!("nebula-barra-{}", std::process::id()));
+        let (ana, beto, caio) = ("a".repeat(32), "b".repeat(32), "c".repeat(32));
+        let mut antes = Preferencias { mensagens_30_dias: true, ..Preferencias::default() };
+        antes.barras.insert(ana.clone(), BarraSalva { conversas: vec![(beto.clone(), true, true), (caio.clone(), false, false)], nao_lidas: HashMap::from([(caio.clone(), 3)]) });
+        antes.salvar(&pasta);
+        let depois = Preferencias::ler(&pasta);
+        assert!(depois.mensagens_30_dias);
+        assert_eq!(depois.barras, antes.barras);
+        // Mexido à mão: id que não é de conta, repetido ou número estranho fica de fora
+        std::fs::write(pasta.join(ARQUIVO), format!(r#"{{"barras":{{"{ana}":{{"bar":[{{"id":"{beto}","open":1}},{{"id":"{beto}"}},{{"id":"../x"}}],"unread":{{"{caio}":-2,"x":4,"{beto}":99999}}}},"nada":{{}}}}}}"#)).unwrap();
+        let mexido = Preferencias::ler(&pasta);
+        assert!(!mexido.mensagens_30_dias, "sem o prazo, para sempre");
+        assert_eq!(mexido.barras.len(), 1);
+        assert_eq!(mexido.barras[&ana].conversas, [(beto.clone(), false, false)]);
+        assert_eq!(mexido.barras[&ana].nao_lidas, HashMap::from([(beto, 9999)]));
+        let _ = std::fs::remove_dir_all(pasta);
     }
 }
 

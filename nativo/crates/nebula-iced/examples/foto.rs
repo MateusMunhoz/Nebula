@@ -75,6 +75,16 @@ fn main() {
         // A fila: tirar com Desfazer e arrastar pelo puxador
         ("fila-desfazer", vec![Mensagem::AlternarFila, Mensagem::FilaTirar(12), Mensagem::Sala(Evento::Mudou(sala_com_musica(2)))]),
         ("fila-arrastando", vec![Mensagem::PegarNaFila(11), Mensagem::SobreNaFila(Some((1, true)))]),
+        // A barra de conversas: as fotos, arrastar, a conversa aberta com o trilho e o campo de duas linhas, e o "+N"
+        ("conversas-barra", { let mut m = vec![Mensagem::SoltouNaFila, Mensagem::AlternarFila, Mensagem::Conta(EventoConta::Mudou(conta_com_amigos(30)))]; m.extend(mensagens_de(0..4)); m }),
+        ("conversas-arrastando", vec![Mensagem::PegarChip(amigo(3)), Mensagem::SobreChip(Some((0, false)))]),
+        ("conversas-aberta", vec![Mensagem::SobreChip(None), Mensagem::SoltouChip, Mensagem::AbrirConversa(amigo(0)), Mensagem::TravarConversa, Mensagem::EditarConversa(iced::widget::text_editor::Action::Edit(iced::widget::text_editor::Edit::Paste(std::sync::Arc::new("primeira linha\nsegunda linha, com Shift+Enter".to_owned()))))]),
+        ("conversas-mais", { let mut m = vec![Mensagem::SairDaTelaCheia]; m.extend(mensagens_de(4..30)); m.push(Mensagem::AlternarMaisConversas); m }),
+        ("conversas-busca", vec![Mensagem::FecharPaineis, Mensagem::AlternarAmigos, Mensagem::BuscarAmigo("amigo 1".into())]),
+        ("conversas-lista", vec![Mensagem::BuscarAmigo(String::new())]),
+        ("conversas-trilho", vec![Mensagem::FecharPaineis, Mensagem::AbrirConversa(amigo(5))]),
+        // De novo, com o alfinete aceso: a foto pega a janela redesenhada
+        ("conversas-trilho-2", vec![Mensagem::TravarConversa]),
     ];
     let mut telas = telas.into_iter();
     let mut foto: Option<&str> = None;
@@ -215,6 +225,31 @@ fn sala_com_perfis() -> nebula_core::Sala {
     s.membros[2].fonte_do_nome = "segoeScript".into();
     s.silencio = vec![nebula_core::protocolo::Silencio { ids: vec!["3".into()], por: "Mateus".into(), surdo: false }];
     s
+}
+
+/// O id do amigo de exemplo número `i`
+fn amigo(i: usize) -> String {
+    format!("{:032x}", 0xa000 + i)
+}
+
+/// A conta com `n` amigos: Beto e Naitsi online, os outros não
+fn conta_com_amigos(n: usize) -> EstadoDaConta {
+    let mut conta = conta_de_exemplo();
+    conta.amigos = (0..n)
+        .map(|i| nebula_conta::Amigo { id: amigo(i), nome: match i { 0 => "Beto".into(), 1 => "Naitsi".into(), 2 => "Mateus".into(), 3 => "Andrick".into(), _ => format!("Amigo {i}") }, identificador: format!("amigo#{i:04}"), online: i < 2, sala: String::new(), chave: None })
+        .collect();
+    conta
+}
+
+/// Uma mensagem de cada amigo da faixa, a mais nova por último
+fn mensagens_de(faixa: std::ops::Range<usize>) -> Vec<Mensagem> {
+    let agora = chrono::Local::now().timestamp_millis();
+    faixa
+        .map(|i| {
+            let texto = ["bora jogar hoje?", "entra na call", "manda o link", "kkkk"][i % 4].to_owned();
+            Mensagem::Conta(EventoConta::Mensagem { amigo: amigo(i), mensagem: nebula_conta::mensagens::MensagemDireta { id: format!("m{i}"), seq: i as u64, de: amigo(i), texto, quando: agora - (30 - i as i64) * 60_000, trancada: false, sem_criptografia: false, chave_mudou: false } })
+        })
+        .collect()
 }
 
 fn conta_de_exemplo() -> EstadoDaConta {

@@ -240,6 +240,13 @@ pub struct Historico {
     pub apos: u64,
     /// Já leu do servidor alguma vez neste PC. A primeira leitura é histórico, não mensagem nova
     pub ja_leu: bool,
+    /// Por quantos dias o histórico fica neste PC: 0 é para sempre, 30 apaga o que tiver mais de 30 dias, como `retentionDays`
+    pub prazo_dias: u32,
+}
+
+/// Agora, em milissegundos desde 1970
+pub fn agora_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
 impl Historico {
@@ -255,7 +262,30 @@ impl Historico {
             }
         }
         let leitura: Option<u64> = std::fs::read_to_string(pasta.join("leitura.txt")).ok().and_then(|t| t.trim().parse().ok());
-        Historico { pasta: pasta.to_owned(), conversas, apos: leitura.unwrap_or(0), ja_leu: leitura.is_some() }
+        Historico { pasta: pasta.to_owned(), conversas, apos: leitura.unwrap_or(0), ja_leu: leitura.is_some(), prazo_dias: 0 }
+    }
+
+    /// Desde quando a mensagem ainda fica, com prazo
+    fn corte(&self, agora: i64) -> Option<i64> {
+        (self.prazo_dias > 0).then(|| agora - i64::from(self.prazo_dias) * 86_400_000)
+    }
+
+    /// Muda o prazo (0 ou 30 dias) e tira o que passou dele, gravando as conversas que mudaram. `true` se tirou alguma
+    pub fn usar_prazo(&mut self, dias: u32, agora: i64) -> bool {
+        self.prazo_dias = if dias == 30 { 30 } else { 0 };
+        let Some(corte) = self.corte(agora) else { return false };
+        let mut mudaram = Vec::new();
+        for (amigo, conversa) in &mut self.conversas {
+            let antes = conversa.len();
+            conversa.retain(|m| m.quando >= corte);
+            if conversa.len() != antes {
+                mudaram.push(amigo.clone());
+            }
+        }
+        for amigo in &mudaram {
+            self.salvar(amigo);
+        }
+        !mudaram.is_empty()
     }
 
     pub fn conversas(&self) -> impl Iterator<Item = (&String, &VecDeque<MensagemDireta>)> {
@@ -268,6 +298,10 @@ impl Historico {
 
     /// Guarda a mensagem. `false` se ela já estava aqui
     pub fn guardar(&mut self, amigo: &str, mensagem: MensagemDireta) -> bool {
+        // O que já passou do prazo não entra
+        if self.corte(agora_ms()).is_some_and(|corte| mensagem.quando < corte) {
+            return false;
+        }
         let conversa = self.conversas.entry(amigo.to_owned()).or_default();
         if conversa.iter().any(|m| m.id == mensagem.id) {
             return false;
@@ -455,6 +489,26 @@ mod testes {
         let lido = Historico::abrir(&pasta);
         assert_eq!(lido.conversa(BETO), [m]);
         assert_eq!(lido.apos, 5);
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn o_prazo_de_30_dias_tira_o_que_passou_e_grava() {
+        let pasta = std::env::temp_dir().join(format!("nebula-prazo-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let agora = agora_ms();
+        let dia = 86_400_000;
+        let m = |id: &str, quando: i64| MensagemDireta { id: id.into(), seq: 0, de: BETO.into(), texto: id.into(), quando, trancada: false, sem_criptografia: false, chave_mudou: false };
+        let mut h = Historico::abrir(&pasta);
+        assert!(h.guardar(BETO, m("velha", agora - 40 * dia)), "para sempre, a velha fica");
+        assert!(h.guardar(BETO, m("nova", agora - 2 * dia)));
+        h.salvar(BETO);
+        assert!(!h.usar_prazo(0, agora), "para sempre não tira nada");
+        assert!(h.usar_prazo(30, agora));
+        assert_eq!(h.conversa(BETO).iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["nova"]);
+        assert_eq!(Historico::abrir(&pasta).conversa(BETO).len(), 1, "e o arquivo foi gravado sem ela");
+        assert!(!h.guardar(BETO, m("outra-velha", agora - 31 * dia)), "com prazo, a que passou não entra");
+        assert!(!h.usar_prazo(30, agora), "já estava podado");
         let _ = std::fs::remove_dir_all(pasta);
     }
 

@@ -9,6 +9,7 @@ use nebula_conta::{Amigo, EstadoDaConta, EventoConta, Usuario};
 use nebula_core::{Evento, ItemDaFila, Musica};
 use nebula_iced::app::{Aba, App, EstadoArquivo, Etapa, Fonte, Mensagem, ModoDoYoutube, Opcoes, Tela, Video, link_seguro};
 use nebula_iced::exemplo::sala_cheia;
+use nebula_iced::tema::espacado;
 use nebula_iced::testes::{EventoTeste, Situacao, Teste, relatorio};
 use nebula_media::{FonteTela, Ruido};
 
@@ -382,11 +383,11 @@ fn mensagens_diretas_na_janela() {
     assert!(matches!(&clicar(&app, "Entrar")[..], [Mensagem::EntrarPeloConvite(c)] if c.codigo == "ABC234"));
 
     // Enviar: não sai vazio, e se não sair o texto volta para o campo
-    assert_eq!(app.texto_da_conversa, "");
+    assert_eq!(app.texto_da_conversa(), "");
     aplicar(&mut app, vec![Mensagem::CampoConversa("volta".into()), Mensagem::EnviarConversa]);
-    assert_eq!(app.texto_da_conversa, "");
+    assert_eq!(app.texto_da_conversa(), "");
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::NaoEnviou { amigo: beto.clone(), texto: "volta".into(), motivo: "Beto precisa atualizar o Nebula.".into() })]);
-    assert_eq!(app.texto_da_conversa, "volta");
+    assert_eq!(app.texto_da_conversa(), "volta");
     assert!(ve(&app, "Beto precisa atualizar o Nebula."));
 
     // Clicar fora minimiza: a conversa continua na barra
@@ -1611,4 +1612,93 @@ fn a_musica_fica_no_palco_ao_lado_das_transmissoes() {
     aplicar(&mut app, vec![Mensagem::MinimizarTelas]);
     app.videos.clear();
     assert!(app.lugares().is_empty() && app.lugar_da_musica().is_some_and(|(_, y, _, _)| y == 82.0));
+}
+
+#[test]
+fn a_barra_de_conversas_completa() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let eu = "a".repeat(32);
+    let ids: Vec<String> = (0..12).map(|i| format!("{:032x}", 0xb0 + i)).collect();
+    let (beto, claudio) = (ids[0].clone(), ids[1].clone());
+    let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigos: Vec<Amigo> = ids.iter().enumerate().map(|(i, id)| Amigo { id: id.clone(), nome: match i { 0 => "Beto".into(), 1 => "Cláudio".into(), _ => format!("Amigo {i}") }, identificador: format!("a#{i}"), online: i == 0, sala: String::new(), chave: None }).collect();
+    let conta = EstadoDaConta { usuario: Some(usuario), amigos, ..EstadoDaConta::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta.clone()))]);
+    // Sem conversa nenhuma, a dica no lugar
+    assert!(ve(&app, "Clique no envelope para abrir uma conversa privada"));
+    let agora = chrono::Local::now().timestamp_millis();
+    let de = |id: &String, n: u64, texto: &str| Mensagem::Conta(EventoConta::Mensagem { amigo: id.clone(), mensagem: MensagemDireta { id: n.to_string(), seq: n, de: id.clone(), texto: texto.into(), quando: agora + n as i64, trancada: false, sem_criptografia: false, chave_mudou: false } });
+    aplicar(&mut app, vec![de(&beto, 1, "oi"), de(&claudio, 2, "bora jogar?")]);
+    assert_eq!(app.chips, [beto.clone(), claudio.clone()]);
+    assert_eq!(app.prefs.barras[&eu].nao_lidas.len(), 2, "a barra e as não lidas ficam guardadas por conta");
+
+    // Arrastar o Cláudio para antes do Beto; apertar e soltar no mesmo lugar abre
+    aplicar(&mut app, vec![Mensagem::PegarChip(claudio.clone()), Mensagem::SobreChip(Some((0, false))), Mensagem::SoltouChip]);
+    assert_eq!(app.chips, [claudio.clone(), beto.clone()]);
+    assert!(app.conversa.is_none() && app.arrasto_chip.is_none());
+    aplicar(&mut app, vec![Mensagem::PegarChip(beto.clone()), Mensagem::SobreChip(Some((1, true))), Mensagem::SoltouChip]);
+    assert_eq!(app.conversa.as_ref(), Some(&beto), "foi um clique");
+    // Soltar fora das conversas não faz nada
+    aplicar(&mut app, vec![Mensagem::PegarChip(claudio.clone()), Mensagem::SobreChip(None), Mensagem::SoltouChip]);
+    assert_eq!(app.chips, [claudio.clone(), beto.clone()]);
+
+    // Travada, clicar fora não minimiza (e o resto do app continua clicável); Esc minimiza mesmo assim
+    aplicar(&mut app, vec![Mensagem::TravarConversa, Mensagem::FecharPaineis]);
+    assert_eq!(app.conversa.as_ref(), Some(&beto));
+    assert!(!app.tem_painel(), "a travada não cobre o app");
+    assert!(app.prefs.barras[&eu].conversas.contains(&(beto.clone(), true, true)));
+    // Alt+← com ela aberta: anda para a esquerda
+    aplicar(&mut app, vec![Mensagem::MoverVoce(-1, 0)]);
+    assert_eq!(app.chips, [beto.clone(), claudio.clone()]);
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.conversa.is_none());
+
+    // Shift+Enter: o texto vai com as linhas, sem espaço nas pontas
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone()), Mensagem::CampoConversa("  linha 1\nlinha 2  ".into())]);
+    assert_eq!(app.texto_da_conversa(), "  linha 1\nlinha 2  ");
+    aplicar(&mut app, vec![Mensagem::EnviarConversa]);
+    assert_eq!(app.texto_da_conversa(), "");
+    // O "+" do trilho minimiza e abre o envelope, mesmo travada
+    aplicar(&mut app, vec![Mensagem::OutraConversa]);
+    assert!(app.conversa.is_none() && app.amigos_aberto);
+
+    // A busca acha sem acento; sem ninguém, avisa
+    aplicar(&mut app, vec![Mensagem::BuscarAmigo("claudio".into())]);
+    assert!(ve(&app, "Cláudio") && !ve(&app, &espacado("HOJE")), "buscando, sem os grupos");
+    aplicar(&mut app, vec![Mensagem::BuscarAmigo("zzz".into())]);
+    assert!(ve(&app, "Ninguém com “zzz”."));
+    aplicar(&mut app, vec![Mensagem::BuscarAmigo(String::new())]);
+    assert!(ve(&app, &espacado("HOJE")) && ve(&app, &espacado("AMIGOS")), "os grupos pela data da última mensagem");
+    aplicar(&mut app, vec![Mensagem::FecharPaineis]);
+
+    // Numa janela estreita, o que não cabe vai para o "+N"; abrir uma de lá traz para a barra
+    for (i, id) in ids.iter().enumerate().skip(2) {
+        aplicar(&mut app, vec![de(id, 10 + i as u64, "oi")]);
+    }
+    let tamanho = app.tamanho;
+    app.tamanho = iced::Size::new(400.0, 700.0);
+    let cabem = app.chips_que_cabem();
+    assert!(cabem < 12, "{cabem}");
+    assert!(ve(&app, &format!("+{}", 12 - cabem)));
+    aplicar(&mut app, vec![Mensagem::AlternarMaisConversas]);
+    assert!(app.mais_conversas && ve(&app, "Amigo 11"));
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(ids[11].clone())]);
+    assert_eq!(app.chips.iter().position(|c| *c == ids[11]), Some(cabem - 1));
+    assert!(!app.mais_conversas);
+    app.tamanho = tamanho;
+
+    // A barra volta como estava ao entrar de novo na conta
+    let antes = (app.chips.clone(), app.conversa.clone(), app.travadas.clone());
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta::default()))]);
+    assert!(app.chips.is_empty());
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta))]);
+    assert_eq!((app.chips.clone(), app.conversa.clone(), app.travadas.clone()), antes);
+
+    // O prazo do histórico, nas Configurações › Privacidade
+    aplicar(&mut app, vec![Mensagem::FecharPaineis, Mensagem::AbrirConfiguracoes(Aba::Privacidade)]);
+    assert!(ve(&app, "Tudo fica neste PC, protegido, até você apagar (até 10 mil mensagens por conversa)."));
+    let m = clicar(&app, "Apagar depois de 30 dias");
+    assert!(matches!(m[..], [Mensagem::PrazoDasMensagens(true)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.prefs.mensagens_30_dias && ve(&app, "Mensagens guardadas com mais de 30 dias saem deste PC sozinhas."));
 }

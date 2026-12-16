@@ -277,6 +277,8 @@ pub mod icones {
     pub const ANEXO: &str = "M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48";
     pub const TELEFONE: &str = "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z";
     pub const CADEADO: &str = "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4";
+    /// O alfinete de travar a conversa aberta, como `ICON.pin`
+    pub const ALFINETE: &str = "M12 17v5M9 3h6l-1 6 4 4H6l4-4z";
     pub const LAPIS: &str = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4";
     pub const MAIS_OPCOES: &str = "M5 12h.01M12 12h.01M19 12h.01";
     pub const ESTRELA_PERFIL: &str = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0";

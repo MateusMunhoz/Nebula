@@ -1,6 +1,6 @@
 //! O que aparece na janela: Início, entrada, sala e os painéis, com as medidas do app atual.
 
-use iced::widget::{Space, canvas, column, container, hover, image, mouse_area, opaque, pin, qr_code, rich_text, row, span, stack, svg, text, text_editor, tooltip};
+use iced::widget::{Space, canvas, column, container, hover, image, mouse_area, opaque, pin, qr_code, rich_text, row, scrollable, span, stack, svg, text, text_editor, tooltip};
 use chrono::{Local, TimeZone};
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Rectangle, mouse, window};
 
@@ -9,7 +9,7 @@ use nebula_core::ArquivoChat;
 use nebula_core::chat::{self, Trecho};
 
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
-use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, CONTROLES_DA_MUSICA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_MUSICA, ENVELOPE_NA_BARRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::tema::icones::*;
 use crate::tema::*;
 use crate::testes::Situacao;
@@ -44,6 +44,55 @@ fn previa(m: &MensagemDireta) -> String {
         Some(_) => "Convite para a sala".to_owned(),
         None => m.texto.lines().next().unwrap_or("").chars().take(44).collect(),
     }
+}
+
+/// Sem acentos e em minúsculas, para a busca achar "joao" em "João", como `semAcento`
+pub fn sem_acento(texto: &str) -> String {
+    texto
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
+}
+
+/// O grupo de uma conversa na lista pela data da última mensagem, como `dmGrupo`: sem mensagem, Amigos
+pub fn grupo_da_conversa(quando: Option<i64>, hoje: chrono::NaiveDate) -> &'static str {
+    let Some(dia) = quando.and_then(|q| Local.timestamp_millis_opt(q).single()).map(|q| q.date_naive()) else { return "Amigos" };
+    match (hoje - dia).num_days() {
+        ..=0 => "Hoje",
+        1 => "Ontem",
+        2..=6 => "Esta semana",
+        _ => "Antes",
+    }
+}
+
+/// A hora ao lado da conversa, no jeito do grupo, como `dmHora`: 22:14 (hoje e ontem), seg (esta semana), 10 out (antes; de
+/// outro ano, 10 out 2025)
+pub fn hora_da_conversa(quando: i64, grupo: &str, hoje: chrono::NaiveDate) -> String {
+    use chrono::Datelike;
+    let Some(q) = Local.timestamp_millis_opt(quando).single() else { return String::new() };
+    match grupo {
+        "Hoje" | "Ontem" => q.format("%H:%M").to_string(),
+        "Esta semana" => ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"][q.weekday().num_days_from_monday() as usize].to_owned(),
+        _ => {
+            let mes = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"][q.month0() as usize];
+            if q.year() == hoje.year() { format!("{} {mes}", q.day()) } else { format!("{} {mes} {}", q.day(), q.year()) }
+        }
+    }
+}
+
+/// A bolinha de online no canto da foto
+fn bolinha<'a>(online: bool) -> Element<'a, Mensagem> {
+    container(Space::new()).width(9).height(9).style(caixa(if online { OK() } else { LINE_STRONG() }, BG(), 5.0)).into()
 }
 
 fn dia_legivel(dia: chrono::NaiveDate) -> String {
@@ -192,6 +241,12 @@ impl App {
         if let Some(id) = &self.conversa {
             let altura = (self.tamanho.height - 80.0).min(540.0);
             camadas = camadas.push(pin(opaque(self.janela_da_conversa(id, altura))).x(10.0).y(self.tamanho.height - altura - 40.0));
+            camadas = camadas.push(pin(opaque(self.trilho(id, altura))).x(10.0 + 380.0 + 6.0).y(self.tamanho.height - altura - 40.0));
+        }
+        if self.mais_conversas && self.conversa.is_none() {
+            let x = 10.0 + ENVELOPE_NA_BARRA + 6.0 + self.chips_que_cabem() as f32 * CHIP_NA_BARRA + 6.0;
+            let altura = (self.chips.len().saturating_sub(self.chips_que_cabem()) as f32 * 36.0 + 12.0).min(320.0);
+            camadas = camadas.push(pin(opaque(self.lista_do_mais())).x(x.min(self.tamanho.width - 230.0)).y(self.tamanho.height - 32.0 - 6.0 - altura));
         }
         if let Some(id) = &self.ligando_para {
             let nome = self.nome_do_amigo(id);
@@ -382,17 +437,118 @@ impl App {
         .into()
     }
 
+    /// A barra de conversas, embaixo: o envelope e uma foto por conversa, como `renderDmBar`. Com uma conversa aberta, as
+    /// outras ficam no trilho ao lado dela; sem nenhuma, a última conversa (ou a dica) no lugar
     fn barra_de_conversas(&self) -> Element<'_, Mensagem> {
         let total = self.nao_lidas.values().sum();
-        let mut linha = row![Space::new().width(10), container(container(com_selo(botao_icone(ENVELOPE, TEXTO_2(), 26.0, 16.0, false, Mensagem::AlternarAmigos), total, 15.0)).id(alvos::ENVELOPE)).height(32).center_y(32)].spacing(6).align_y(Alignment::Center);
-        for id in &self.chips {
-            let online = self.conta.amigos.iter().any(|a| a.id == *id && a.online);
-            let dentro = row![avatar(cor_da_pessoa(id, false), 20.0, false, false, false), rotulo(self.nome_do_amigo(id), 12.0, if online { TEXTO() } else { MUTED() }).wrapping(text::Wrapping::None)].spacing(6).align_y(Alignment::Center);
-            let chip = botao(container(dentro).padding(Padding::from([0, 8])).height(26).center_y(26), Some(PANEL_2()), PANEL_3(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirConversa(id.clone())));
-            let n = self.nao_lidas.get(id).copied().unwrap_or(0);
-            linha = linha.push(row![com_selo(chip, n, 0.0), botao_icone(J_FECHAR, MUTED(), 20.0, 11.0, false, Mensagem::FecharConversa(id.clone()))].spacing(1).align_y(Alignment::Center));
+        let envelope = container(container(com_selo(botao_icone(ENVELOPE, TEXTO_2(), 26.0, 16.0, false, Mensagem::AlternarAmigos), total, 15.0)).id(alvos::ENVELOPE)).width(ENVELOPE_NA_BARRA).height(32).center_y(32);
+        let mut linha = row![Space::new().width(10), envelope].spacing(6).align_y(Alignment::Center);
+        if self.conversa.is_none() {
+            if self.chips.is_empty() {
+                linha = linha.push(self.dica_da_barra());
+            }
+            let cabem = self.chips_que_cabem();
+            let mut fotos = row![].align_y(Alignment::Center);
+            for (i, id) in self.chips.iter().take(cabem).enumerate() {
+                fotos = fotos.push(self.chip_da_conversa(i, id));
+            }
+            linha = linha.push(fotos);
+            // As que não cabem vão para o "+N", que lista e traz de volta
+            let escondidas = &self.chips[cabem.min(self.chips.len())..];
+            if !escondidas.is_empty() {
+                let nao_lidas: u32 = escondidas.iter().filter_map(|id| self.nao_lidas.get(id)).sum();
+                let texto = format!("+{}", escondidas.len());
+                let mais = botao(container(rotulo(texto, 12.0, if nao_lidas > 0 { ACCENT() } else { TEXTO_2() }).font(peso(CORPO, SEMI))).width(MAIS_NA_BARRA).height(26).center_x(MAIS_NA_BARRA).center_y(26), Some(PANEL_2()), PANEL_3(), if nao_lidas > 0 { ACCENT() } else { LINE() }, 13.0, Some(Mensagem::AlternarMaisConversas));
+                let dica_ = format!("Mais {} {}{}", escondidas.len(), if escondidas.len() == 1 { "conversa" } else { "conversas" }, match nao_lidas {
+                    0 => String::new(),
+                    1 => " (1 não lida)".to_owned(),
+                    n => format!(" ({n} não lidas)"),
+                });
+                linha = linha.push(dica(mais, dica_));
+            }
         }
         container(linha).width(Length::Fill).height(32).style(fundo(BG())).into()
+    }
+
+    /// Uma conversa na barra: a foto, com a bolinha de online e as não lidas no canto. Apertar e soltar abre; arrastar para
+    /// outra muda a ordem, e uma linha de destaque mostra de que lado ela cai
+    fn chip_da_conversa<'a>(&'a self, i: usize, id: &'a str) -> Element<'a, Mensagem> {
+        let online = self.conta.amigos.iter().any(|a| a.id == id && a.online);
+        let n = self.nao_lidas.get(id).copied().unwrap_or(0);
+        let arrastando = self.arrasto_chip.as_deref() == Some(id);
+        let foto = stack![avatar(cor_da_pessoa(id, false), 26.0, false, false, false), pin(bolinha(online)).x(18.0).y(18.0)];
+        let foto = container(com_selo(foto, n, 16.0)).padding(1).style(caixa(Color::TRANSPARENT, if arrastando { ACCENT() } else { Color::TRANSPARENT }, 15.0));
+        let lado = |aceso: bool| container(Space::new()).width(2).height(24).style(fundo(if aceso { ACCENT() } else { Color::TRANSPARENT }));
+        let marca = |direita: bool| self.arrasto_chip.is_some() && !arrastando && self.sobre_chip == Some((i, direita));
+        let dentro = container(row![lado(marca(false)), foto, lado(marca(true))].spacing(1).align_y(Alignment::Center)).width(CHIP_NA_BARRA).center_x(CHIP_NA_BARRA);
+        let mut area = mouse_area(dentro).interaction(mouse::Interaction::Pointer).on_press(Mensagem::PegarChip(id.to_owned()));
+        // Só arrastando o mouse em cima conta
+        if self.arrasto_chip.is_some() {
+            area = area.on_move(move |p| Mensagem::SobreChip(Some((i, p.x > CHIP_NA_BARRA / 2.0)))).on_exit(Mensagem::SobreChip(None));
+        }
+        let nome = self.nome_do_amigo(id);
+        let sobre = format!("{nome}{}{}", if online { " · online" } else { "" }, match n {
+            0 => String::new(),
+            1 => " · 1 não lida".to_owned(),
+            n => format!(" · {n} não lidas"),
+        });
+        dica(area, sobre)
+    }
+
+    /// A barra sem conversas: a última ("Beto · bora jogar?"), que abre com um clique; sem nenhuma, a dica, como `renderDmBarHint`
+    fn dica_da_barra(&self) -> Element<'_, Mensagem> {
+        let eu = self.conta.usuario.as_ref().map_or("", |u| u.id.as_str());
+        let ultima = self.conversas.iter().filter_map(|(id, lista)| lista.last().map(|m| (id, m))).max_by_key(|(_, m)| m.quando);
+        let Some((id, m)) = ultima else {
+            return mouse_area(rotulo("Clique no envelope para abrir uma conversa privada", 12.0, MUTED())).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AlternarAmigos).into();
+        };
+        let minha = m.de == eu;
+        let online = self.conta.amigos.iter().any(|a| a.id == *id && a.online);
+        let mut linha = row![rotulo(self.nome_do_amigo(id), 12.0, if minha { MUTED() } else { TEXTO() }).font(peso(CORPO, SEMI))].spacing(4).align_y(Alignment::Center);
+        if online {
+            linha = linha.push(bolinha(true));
+        }
+        linha = linha.push(rotulo(format!(" · {}{}", if minha { "você: " } else { "" }, previa(m)), 12.0, MUTED()).wrapping(text::Wrapping::None));
+        let n = self.nao_lidas.get(id).copied().unwrap_or(0);
+        if n > 0 {
+            linha = linha.push(numero_de_novas(n));
+        }
+        dica(mouse_area(container(linha).clip(true)).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirConversa(id.clone())), format!("Abrir a conversa com {}", self.nome_do_amigo(id)))
+    }
+
+    /// Com uma conversa aberta: o trilho em pé, colado nela, com todas as conversas da barra (a aberta marcada) e o "+" que
+    /// abre o envelope, como `renderDmTrilho`
+    fn trilho(&self, aberta: &str, altura: f32) -> Element<'_, Mensagem> {
+        let mut lista = column![].spacing(6).align_x(Alignment::Center).width(Length::Fill);
+        for id in &self.chips {
+            let online = self.conta.amigos.iter().any(|a| a.id == *id && a.online);
+            let n = self.nao_lidas.get(id).copied().unwrap_or(0);
+            let ativa = id == aberta;
+            let foto = stack![avatar(cor_da_pessoa(id, false), 30.0, false, false, false), pin(bolinha(online)).x(22.0).y(22.0)];
+            let foto = container(com_selo(foto, n, 18.0)).padding(2).style(caixa(Color::TRANSPARENT, if ativa { ACCENT() } else { Color::TRANSPARENT }, 18.0));
+            // Na aberta, o clique só volta ao campo de escrever
+            let b = botao(foto, None, PANEL_3(), Color::TRANSPARENT, 18.0, Some(Mensagem::AbrirConversa(id.clone())));
+            lista = lista.push(dica(b, self.nome_do_amigo(id)));
+        }
+        let mais = botao_com_dica(MAIS, TEXTO(), 34.0, 16.0, "Abrir outra conversa", false, Mensagem::OutraConversa);
+        // Com muitas, a barra de rolar fica ao lado das fotos, sem cobrir as não lidas
+        let lista = rolagem(lista).height(Length::Fill).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(3).scroller_width(3).spacing(2)));
+        container(column![lista, mais].spacing(8).align_x(Alignment::Center)).padding(Padding::from([8, 4])).width(52).height(altura).style(elevado()).into()
+    }
+
+    /// A lista do "+N": as conversas que não cabem na barra; clicar traz de volta e abre
+    fn lista_do_mais(&self) -> Element<'_, Mensagem> {
+        let mut lista = column![].spacing(2);
+        for id in self.chips.iter().skip(self.chips_que_cabem()) {
+            let online = self.conta.amigos.iter().any(|a| a.id == *id && a.online);
+            let n = self.nao_lidas.get(id).copied().unwrap_or(0);
+            let mut linha = row![bolinha(online), rotulo(self.nome_do_amigo(id), 13.0, TEXTO()).wrapping(text::Wrapping::None).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+            if n > 0 {
+                linha = linha.push(numero_de_novas(n));
+            }
+            lista = lista.push(botao(container(linha).padding(Padding::from([0, 10])).height(34).center_y(34).width(Length::Fill), None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirConversa(id.clone()))));
+        }
+        container(rolagem(lista).height(Length::Shrink)).padding(6).width(220).max_height(320).style(elevado()).into()
     }
 
     /// Uma pergunta curta no meio da janela. Clicar fora desiste
@@ -444,7 +600,17 @@ impl App {
         let nome = self.nome_do_amigo(id);
         let online = self.conta.amigos.iter().any(|a| a.id == id && a.online);
         let situacao = row![icone(CADEADO, MUTED(), 11.0), rotulo(if online { "online · pelo servidor" } else { "offline · pelo servidor" }, 11.0, MUTED())].spacing(4).align_y(Alignment::Center);
-        let cabeca = row![avatar(cor_da_pessoa(id, false), 30.0, false, false, false), column![rotulo(nome.clone(), 14.0, TEXTO()).font(peso(CORPO, SEMI)), situacao].width(Length::Fill), botao_icone(TELEFONE, TEXTO(), 30.0, 15.0, false, Mensagem::Ligar(id.to_owned())), botao_icone(J_FECHAR, TEXTO(), 30.0, 14.0, false, Mensagem::MinimizarConversa)].spacing(8).align_y(Alignment::Center);
+        let travada = self.travadas.contains(id);
+        let cabeca = row![
+            avatar(cor_da_pessoa(id, false), 30.0, false, false, false),
+            column![rotulo(nome.clone(), 14.0, TEXTO()).font(peso(CORPO, SEMI)), situacao].width(Length::Fill),
+            botao_com_dica(TELEFONE, TEXTO(), 30.0, 15.0, "Ligar (cria uma sala só para vocês e entra na voz)", false, Mensagem::Ligar(id.to_owned())),
+            botao_com_dica(ALFINETE, if travada { ACCENT() } else { TEXTO() }, 30.0, 15.0, if travada { "Destravar: clicar fora volta a minimizar" } else { "Travar aberta: clicar fora não minimiza" }, false, Mensagem::TravarConversa),
+            botao_com_dica(MINIMIZAR, TEXTO(), 30.0, 14.0, "Minimizar", false, Mensagem::MinimizarConversa),
+            botao_com_dica(J_FECHAR, TEXTO(), 30.0, 14.0, "Fechar a conversa (o histórico fica salvo neste PC)", false, Mensagem::FecharConversa(id.to_owned())),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
 
         let eu = self.conta.usuario.as_ref().map_or("", |u| u.id.as_str());
         let lista = self.conversas.get(id).map_or(&[][..], Vec::as_slice);
@@ -475,9 +641,33 @@ impl App {
             }
             linhas = linhas.push(self.corpo_da_mensagem(m, minha, &nome));
         }
-        let pode = !self.texto_da_conversa.trim().is_empty();
-        let envio = pode.then_some(Mensagem::EnviarConversa);
-        let campo_ = row![campo("Mensagem", &self.texto_da_conversa, CHAT, false, Mensagem::CampoConversa, envio), botao_icone(ENVIAR, if pode { ACCENT() } else { MUTED() }, 36.0, 16.0, false, Mensagem::EnviarConversa)].spacing(6).align_y(Alignment::Center);
+        let pode = !self.texto_da_conversa().trim().is_empty();
+        // Enter manda, Shift+Enter pula linha, e o campo cresce até 120 px
+        let entrada = text_editor(&self.conversa_texto)
+            .id(CAMPO_DA_CONVERSA)
+            .placeholder("Mensagem")
+            .on_action(Mensagem::EditarConversa)
+            .size(13)
+            .font(CHAT)
+            .padding(9)
+            .height(Length::Shrink)
+            .max_height(120.0)
+            .key_binding(|tecla| {
+                use iced::keyboard::{Key, key::Named};
+                use iced::widget::text_editor::Binding;
+                match tecla.key {
+                    Key::Named(Named::Enter) if !tecla.modifiers.shift() => Some(Binding::Custom(Mensagem::EnviarConversa)),
+                    _ => Binding::from_key_press(tecla),
+                }
+            })
+            .style(|_, status| iced::widget::text_editor::Style {
+                background: Background::Color(CAMPO()),
+                border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: 6.0.into() },
+                placeholder: MUTED(),
+                value: TEXTO(),
+                selection: Color { a: 0.35, ..ACCENT() },
+            });
+        let campo_ = row![entrada, botao_icone(ENVIAR, if pode { ACCENT() } else { MUTED() }, 36.0, 16.0, false, Mensagem::EnviarConversa)].spacing(6).align_y(Alignment::End);
         let mut coluna = column![cabeca, container(rolagem(linhas).anchor_bottom()).height(Length::Fill).width(Length::Fill)].spacing(10).padding(12);
         if !self.erro_da_conversa.is_empty() {
             coluna = coluna.push(rotulo(self.erro_da_conversa.as_str(), 12.0, DANGER()));
@@ -2043,6 +2233,17 @@ impl App {
                     ]
                     .spacing(12)
                     .align_y(Alignment::Center),
+                    // Por quanto tempo o histórico das mensagens privadas fica neste PC, como `dmRetencao`
+                    text("Mensagens privadas").size(15).color(TEXTO()).font(peso(TITULO, SEMI)),
+                    rotulo("Vale só para este PC. O servidor guarda o texto por 30 dias de qualquer jeito, para chegar a quem está offline.", 12.0, MUTED()),
+                    row![
+                        rotulo("Histórico neste PC", 14.0, TEXTO()).width(Length::Fill),
+                        botao_texto("Guardar para sempre", if self.prefs.mensagens_30_dias { Tipo::Normal } else { Tipo::Primario }, 32.0, 12.5, None, Some(Mensagem::PrazoDasMensagens(false))).width(170),
+                        botao_texto("Apagar depois de 30 dias", if self.prefs.mensagens_30_dias { Tipo::Primario } else { Tipo::Normal }, 32.0, 12.5, None, Some(Mensagem::PrazoDasMensagens(true))).width(190),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                    rotulo(if self.prefs.mensagens_30_dias { "Mensagens guardadas com mais de 30 dias saem deste PC sozinhas." } else { "Tudo fica neste PC, protegido, até você apagar (até 10 mil mensagens por conversa)." }, 12.0, MUTED()),
                 ]
                 .spacing(14)
                 .padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 }),
@@ -2838,34 +3039,52 @@ impl App {
         let ponto = |online: bool| container(Space::new()).width(8).height(8).style(caixa(if online { OK() } else { LINE_STRONG() }, Color::TRANSPARENT, 4.0));
         let acao_pequena = |desenho: &str, c: Color, dica: &'static str, m: Mensagem| botao_com_dica(desenho, c, 30.0, 15.0, dica, false, m);
         let mut lista = column![].spacing(2);
-        if !self.conta.recebidos.is_empty() {
+        // Buscando, só os amigos com o nome, sem os pedidos nem os grupos
+        let busca = sem_acento(self.busca_de_amigos.trim());
+        if busca.is_empty() && !self.conta.recebidos.is_empty() {
             lista = lista.push(sobre(format!("PEDIDOS RECEBIDOS · {}", self.conta.recebidos.len())));
             for p in &self.conta.recebidos {
                 lista = lista.push(row![ponto(false), rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)).width(Length::Fill), acao_pequena(CONFIRMAR, OK(), "Aceitar", Mensagem::AceitarPedido(p.id.clone()))].spacing(10).align_y(Alignment::Center).height(44));
             }
         }
-        if !self.conta.enviados.is_empty() {
+        if busca.is_empty() && !self.conta.enviados.is_empty() {
             lista = lista.push(sobre(format!("PEDIDOS ENVIADOS · {}", self.conta.enviados.len())));
             for p in &self.conta.enviados {
                 lista = lista.push(row![ponto(false), rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)).width(Length::Fill), acao_pequena(J_FECHAR, MUTED(), "Cancelar o pedido", Mensagem::CancelarPedido(p.id.clone()))].spacing(10).align_y(Alignment::Center).height(44));
             }
         }
-        lista = lista.push(sobre(format!("AMIGOS · {}", self.conta.amigos.len())));
         if self.conta.amigos.is_empty() {
+            lista = lista.push(sobre("AMIGOS · 0".to_owned()));
             lista = lista.push(rotulo("Adicione alguém pelo identificador.", 12.0, MUTED()));
         }
-        // Quem conversou por último vem primeiro
+        // Quem conversou por último vem primeiro, depois pelo nome, como `fillDmList`
         let ultima = |id: &str| self.conversas.get(id).and_then(|c| c.last());
-        let mut amigos: Vec<_> = self.conta.amigos.iter().collect();
-        amigos.sort_by_key(|a| std::cmp::Reverse(ultima(&a.id).map_or(0, |m| m.quando)));
+        let mut amigos: Vec<_> = self.conta.amigos.iter().filter(|a| busca.is_empty() || sem_acento(&a.nome).contains(&busca)).collect();
+        amigos.sort_by(|a, b| ultima(&b.id).map_or(0, |m| m.quando).cmp(&ultima(&a.id).map_or(0, |m| m.quando)).then_with(|| sem_acento(&a.nome).cmp(&sem_acento(&b.nome))));
+        if !busca.is_empty() && amigos.is_empty() {
+            lista = lista.push(rotulo(format!("Ninguém com “{}”.", self.busca_de_amigos.trim()), 12.0, MUTED()));
+        }
+        let hoje = Local::now().date_naive();
+        let eu = self.conta.usuario.as_ref().map_or("", |u| u.id.as_str());
+        let mut grupo_de_antes = "";
         // O que o passo a passo acende aqui: a conversa do convite e o Convidar do primeiro amigo online
         let do_convite = self.convite_do_passo().map(|(id, _)| id);
         let mut convidar_aceso = false;
         for a in amigos {
             let situacao = if !a.sala.is_empty() { a.sala.clone() } else if a.online { "Online".to_owned() } else { String::new() };
             let n = self.nao_lidas.get(&a.id).copied().unwrap_or(0);
-            let abaixo = ultima(&a.id).map_or(situacao, previa);
+            let ult = ultima(&a.id);
+            // O título do grupo (Hoje, Ontem, Esta semana, Antes, Amigos) antes da primeira conversa dele
+            let grupo = grupo_da_conversa(ult.map(|m| m.quando), hoje);
+            if busca.is_empty() && grupo != grupo_de_antes {
+                lista = lista.push(sobre(grupo.to_uppercase()));
+                grupo_de_antes = grupo;
+            }
+            let abaixo = ult.map_or(situacao, |m| format!("{}{}", if m.de == eu { "você: " } else { "" }, previa(m)));
             let mut dados = row![ponto(a.online), column![rotulo(a.nome.clone(), 14.0, TEXTO()), rotulo(abaixo, 12.0, if n > 0 { TEXTO() } else { MUTED() }).wrapping(text::Wrapping::None)].width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(44);
+            if let Some(m) = ult {
+                dados = dados.push(text(hora_da_conversa(m.quando, grupo, hoje)).size(11).color(MUTED()).font(MONO));
+            }
             if n > 0 {
                 dados = dados.push(container(text(n.to_string()).size(10).color(TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([1, 5])).style(caixa(ACCENT(), ACCENT(), 8.0)));
             }
@@ -2901,7 +3120,8 @@ impl App {
         if !self.conta_erro.is_empty() {
             coluna = coluna.push(rotulo(self.conta_erro.as_str(), 13.0, DANGER()));
         }
-        container(coluna.push(rolagem(lista).height(Length::Fill))).width(400).height(480).style(elevado()).into()
+        let buscar = campo("Buscar nos amigos", &self.busca_de_amigos, CORPO, false, Mensagem::BuscarAmigo, None);
+        container(coluna.push(buscar).push(rolagem(lista).height(Length::Fill))).width(400).height(480).style(elevado()).into()
     }
 }
 
@@ -2926,4 +3146,25 @@ fn divisoria_de_novas<'a>(n: u32) -> Element<'a, Mensagem> {
 /// O selo "Ao vivo", como `.tile-chip.live`: uma bolinha e o texto, no destaque
 fn selo_ao_vivo<'a>() -> iced::widget::Container<'a, Mensagem> {
     container(row![container(Space::new()).width(5).height(5).style(caixa(TINTA(), TINTA(), 3.0)), text("Ao vivo").size(12).color(TINTA()).font(peso(CORPO, BOLD))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([4, 8])).style(caixa(ACCENT(), ACCENT(), 4.0))
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn grupos_e_horas_da_lista_de_conversas() {
+        let hoje = chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+        let em = |a: i32, m: u32, d: u32, h: u32| Local.with_ymd_and_hms(a, m, d, h, 7, 0).single().unwrap().timestamp_millis();
+        assert_eq!(grupo_da_conversa(None, hoje), "Amigos");
+        assert_eq!(grupo_da_conversa(Some(em(2026, 12, 15, 9)), hoje), "Hoje");
+        assert_eq!(grupo_da_conversa(Some(em(2026, 12, 14, 23)), hoje), "Ontem");
+        assert_eq!(grupo_da_conversa(Some(em(2026, 12, 10, 8)), hoje), "Esta semana");
+        assert_eq!(grupo_da_conversa(Some(em(2026, 12, 8, 8)), hoje), "Antes");
+        assert_eq!(hora_da_conversa(em(2026, 12, 14, 22), "Ontem", hoje), "22:07");
+        assert_eq!(hora_da_conversa(em(2026, 12, 10, 8), "Esta semana", hoje), "qui");
+        assert_eq!(hora_da_conversa(em(2026, 10, 10, 8), "Antes", hoje), "10 out");
+        assert_eq!(hora_da_conversa(em(2025, 10, 10, 8), "Antes", hoje), "10 out 2025");
+        assert_eq!(sem_acento("Cláudio ÇÃO"), "claudio cao");
+    }
 }

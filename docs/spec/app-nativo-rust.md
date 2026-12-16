@@ -540,7 +540,7 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
 2. Assistir: janela flutuante, clipes e parar o vídeo com o app minimizado.
 3. Subsalas: modo Líder, arrastar pessoas e o mapa animado.
 4. Sala: abrir sala no PC, salas abertas, escolha de rede e Encerrar para todos.
-5. Conta e perfil: foto, atividade, 2FA, e-mail e Google na aba Conta; nas mensagens, a conexão direta, arquivos e a ordem dos chips.
+5. Conta e perfil: foto, atividade, 2FA, e-mail e Google na aba Conta; nas mensagens, a conexão direta e os arquivos.
 6. Configurações, temas, modo gamer, chat por cima do jogo, clipes, comando de voz e diagnóstico.
 7. Janela e sistema: bandeja, notificações, atualização, primeira entrada, Linux e o `.exe` assinado.
 
@@ -783,17 +783,22 @@ pularia o que chegou antes. A primeira leitura neste PC é histórico e não con
 amigos veem "A chave de segurança mudou", e o que chegou para a outra chave aparece como "Não dá para abrir aqui". É o mesmo caso de
 dois PCs no app atual.
 
-O envelope abre os amigos, com quem conversou por último em cima. A conversa vira um chip na barra de baixo, com as não lidas, e abre
-numa janela que clicar fora minimiza. O convite vira um cartão com Entrar, e nada entra sozinho. Com passe, entra direto; sem ele, abre
-Entrar numa sala preenchido. **Ligar** cria uma sala escondida com senha gerada, entra na voz e manda a chamada pela mensagem.
-Atender entra com a senha que veio nela e vai para a voz. Já numa sala, pergunta antes de sair. Chamada de mais de 2 minutos não toca.
-Mensagem sem criptografia nunca vira cartão nem chamada, porque quem escreveu pode ser o próprio servidor.
+O envelope abre os amigos, agrupados pela última mensagem (Hoje, Ontem, Esta semana, Antes; quem nunca conversou fica em Amigos), com
+a hora ao lado e uma busca que ignora acentos. Cada conversa vira uma foto na barra de baixo, com a bolinha de online e as não lidas.
+Arrastar muda a ordem, e o que não cabe vai para o "+N". Sem conversa na barra, a última aparece no lugar e abre com um clique. A
+conversa abre numa janela com o trilho das outras ao lado. Clicar fora ou Esc minimiza, e o alfinete a deixa aberta. Alt+← e Alt+→ andam
+com ela na barra. Enter manda e Shift+Enter pula linha. A barra, a ordem, as travadas e as não lidas ficam nas preferências, por conta.
+Mensagem nova toca o som do chat se a conversa não está aberta, e a chamada toca o de menção. Em Configurações › Privacidade, o
+histórico deste PC pode apagar sozinho o que passou de 30 dias.
+
+O convite vira um cartão com Entrar, e nada entra sozinho. Com passe, entra direto; sem ele, abre Entrar numa sala preenchido.
+**Ligar** cria uma sala escondida com senha gerada, entra na voz e manda a chamada pela mensagem. Atender entra com a senha que veio
+nela e vai para a voz. Já numa sala, pergunta antes de sair. Chamada de mais de 2 minutos não toca. Mensagem sem criptografia nunca vira cartão nem chamada, porque quem escreveu pode ser o próprio servidor.
 
 `examples/mensagens_real.rs` passa por tudo isso com a janela de verdade, contra servidores locais e contas de teste.
 
-Falta a conexão direta entre os PCs: hoje tudo vai pelo servidor, e por isso não há arquivos nem imagens. Também faltam Shift+Enter, o
-som e a notificação de mensagem, o som da chamada, os chips salvos entre aberturas, o +N, arrastar, a busca, e o prazo do histórico. A
-janela desenha as últimas 300 mensagens. Convite da Radmin ou da Razze aparece só como texto, porque o nativo só tem o modo Internet.
+Falta a conexão direta entre os PCs: hoje tudo vai pelo servidor, e por isso não há arquivos nem imagens. A janela desenha as últimas
+300 mensagens. Convite da Radmin ou da Razze aparece só como texto, porque o nativo só tem o modo Internet.
 
 ## Conta e amigos
 `nebula-conta` fala com a RazzeAPI pelas mesmas rotas do app atual: login, 2FA, Google pelo navegador do sistema, amigos,

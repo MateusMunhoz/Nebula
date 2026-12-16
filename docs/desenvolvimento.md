@@ -220,7 +220,8 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
   nos dois apps. Abre janelas e leva uns 5 minutos por rodada.
 - **Ver as telas:** `cargo run -p nebula-iced --example foto -- PASTA 5` abre a janela, passa pelas telas com dados de exemplo e salva
   o que o renderizador real desenhou, na escala do PC. O número é o tempo em cada tela, em tiques de 300 ms: com 1, a foto pode sair
-  antes de a tela terminar de desenhar.
+  antes de a tela terminar de desenhar. A foto pega o último quadro guardado: se a tela mudou depois dele, textos podem faltar (o
+  campo de escrever é o primeiro a sumir). A janela de verdade mostra tudo; repita a tela com uma mudança visível para conferir.
 - **Cliques:** `cargo test -p nebula-iced` clica nos botões principais com eventos de mouse, sem abrir janela.
 - **Testes:** `cargo test -p nebula-core` entra numa sala de verdade pelo `signaling.js` (precisa do Node e do `npm ci`).
   `cargo test -p nebula-core -- --ignored` confere, em 25 s, que ele continua na sala depois do ping do servidor.

@@ -240,6 +240,7 @@ enum Pedido {
     Frase(String),
     TrocarIdentificador(String),
     TrocarSenha { atual: String, nova: String, dois_fatores: String },
+    Prazo(u32),
 }
 
 /// Soltar a `Conta` encerra a thread
@@ -378,6 +379,12 @@ impl Conta {
     /// Manda uma mensagem direta, cifrada para o amigo
     pub fn enviar(&self, para: &str, texto: &str) {
         self.pedir(Pedido::Enviar { para: para.to_owned(), texto: texto.to_owned() });
+    }
+
+    /// Por quanto tempo o histórico fica neste PC: 0 é para sempre, 30 apaga o que tiver mais de 30 dias. Com o prazo, as
+    /// conversas voltam podadas em `EventoConta::Conversas`
+    pub fn prazo(&self, dias: u32) {
+        self.pedir(Pedido::Prazo(dias));
     }
 }
 
@@ -528,11 +535,13 @@ struct Servico {
     desafio: String,
     ticket: String,
     sala: Option<MinhaSala>,
+    /// O prazo do histórico (0 ou 30 dias), para valer também na conta que abrir depois
+    prazo_dias: u32,
 }
 
 impl Servico {
     fn new(api: Api, cofre: Cofre, pasta: PathBuf, avisar: Box<dyn Fn(EventoConta) + Send>) -> Servico {
-        Servico { api, cofre, pasta, cifradas: None, avisar, estado: EstadoDaConta::default(), desafio: String::new(), ticket: String::new(), sala: None }
+        Servico { api, cofre, pasta, cifradas: None, avisar, estado: EstadoDaConta::default(), desafio: String::new(), ticket: String::new(), sala: None, prazo_dias: 0 }
     }
 
     fn rodar(mut self, pedidos: &Receiver<Pedido>) {
@@ -699,6 +708,14 @@ impl Servico {
             Pedido::Atualizar => {
                 self.atualizar();
                 self.ler_mensagens();
+            }
+            Pedido::Prazo(dias) => {
+                self.prazo_dias = dias;
+                if let Some(c) = self.cifradas.as_mut()
+                    && c.historico.usar_prazo(dias, mensagens::agora_ms())
+                {
+                    (self.avisar)(EventoConta::Conversas(c.todas()));
+                }
             }
             Pedido::Enviar { para, texto } => {
                 if let Err(motivo) = self.enviar(&para, &texto) {
@@ -885,7 +902,9 @@ impl Servico {
         if std::fs::create_dir_all(&pasta).is_err() {
             return;
         }
-        let cifradas = Cifradas { eu: id.to_owned(), chaveiro: Chaveiro::abrir(&pasta), historico: Historico::abrir(&pasta), publicada: false, servidor_antigo: false };
+        let mut historico = Historico::abrir(&pasta);
+        historico.usar_prazo(self.prazo_dias, mensagens::agora_ms());
+        let cifradas = Cifradas { eu: id.to_owned(), chaveiro: Chaveiro::abrir(&pasta), historico, publicada: false, servidor_antigo: false };
         (self.avisar)(EventoConta::Conversas(cifradas.todas()));
         self.cifradas = Some(cifradas);
     }

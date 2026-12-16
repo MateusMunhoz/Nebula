@@ -24,7 +24,7 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use crate::player::{Player, Situacao, id_do_link};
-use crate::preferencias::{Preferencias, pasta_do_app};
+use crate::preferencias::{BarraSalva, Preferencias, id_de_conta, pasta_do_app};
 use crate::superficie::Superficie;
 use crate::tema::{CORPO, cor_da_pessoa};
 
@@ -40,6 +40,12 @@ pub const MUSICA_NO_PALCO: &str = "musica";
 pub const CONTROLES_DA_MUSICA: f32 = 46.0;
 /// O espaço da pílula "Abrir as telas" acima do player, quando as telas estão minimizadas e a música está no palco
 pub const PILULA_DAS_TELAS: f32 = 56.0;
+/// O campo de escrever da conversa aberta, para o foco ir para ele ao abrir
+pub const CAMPO_DA_CONVERSA: &str = "campo-da-conversa";
+/// As larguras na barra de conversas: o envelope, cada conversa e o "+N", como `DM_W_CHIP` e `DM_W_MORE`
+pub const ENVELOPE_NA_BARRA: f32 = 32.0;
+pub const CHIP_NA_BARRA: f32 = 34.0;
+pub const MAIS_NA_BARRA: f32 = 44.0;
 /// Quanto tempo o "Tirou … · Desfazer" fica na fila
 const DESFAZER_MS: u64 = 5000;
 /// Sem resposta do player nesse tempo, a página é carregada de novo (o WebView2 pode perder o primeiro pedido)
@@ -658,7 +664,24 @@ pub enum Mensagem {
     AbrirConversa(String),
     FecharConversa(String),
     MinimizarConversa,
+    /// O campo da conversa: Enter manda, Shift+Enter pula linha
+    EditarConversa(text_editor::Action),
     CampoConversa(String),
+    /// O alfinete da conversa aberta: travada, clicar fora não minimiza
+    TravarConversa,
+    /// Arrastar uma conversa da barra: pegou, está sobre outra (e na metade da direita dela; None: saiu), soltou
+    PegarChip(String),
+    SobreChip(Option<(usize, bool)>),
+    SoltouChip,
+    /// Alt+←/→ com a conversa aberta: ela anda um lugar na barra
+    MoverConversa(i32),
+    /// O "+N", com as conversas que não cabem na barra
+    AlternarMaisConversas,
+    /// O "+" do trilho: minimiza a conversa e abre o envelope
+    OutraConversa,
+    BuscarAmigo(String),
+    /// Configurações › Privacidade: o histórico sai depois de 30 dias
+    PrazoDasMensagens(bool),
     EnviarConversa,
     ConvidarAmigo(String),
     EntrarPeloConvite(Convite),
@@ -1165,7 +1188,19 @@ pub struct App {
     pub chips: Vec<String>,
     /// A conversa com a janela aberta. Só uma por vez
     pub conversa: Option<String>,
-    pub texto_da_conversa: String,
+    /// O que estou escrevendo na conversa aberta
+    pub conversa_texto: text_editor::Content,
+    /// As conversas travadas: aberta, clicar fora não minimiza
+    pub travadas: HashSet<String>,
+    /// A conversa da barra sendo arrastada, e onde ela cairia (a conversa embaixo do mouse e se é a metade da direita)
+    pub arrasto_chip: Option<String>,
+    pub sobre_chip: Option<(usize, bool)>,
+    /// A lista do "+N" aberta
+    pub mais_conversas: bool,
+    /// O que procuro na lista dos amigos
+    pub busca_de_amigos: String,
+    /// De que conta é a barra carregada
+    barra_de: String,
     pub erro_da_conversa: String,
     /// Perguntando se quer ligar para este amigo
     pub ligando_para: Option<String>,
@@ -1436,6 +1471,9 @@ impl App {
         // Os testes sem pasta própria não mexem nas preferências de quem usa o PC
         let lembrar = !opcoes.sem_som || std::env::var_os("NEBULA_PASTA").is_some();
         let prefs = if lembrar { Preferencias::ler(&pasta_do_app()) } else { Preferencias::default() };
+        if let Some(Some(c)) = &conta_servico {
+            c.prazo(if prefs.mensagens_30_dias { 30 } else { 0 });
+        }
         crate::tema::usar_paleta(crate::tema::paleta_do_tema(&prefs.tema_de_cores));
         let fotos = crate::fotos::Fotos::abrir(if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("fotos"));
         // Nos testes, sem pasta própria, não aparece a primeira entrada
@@ -1670,7 +1708,13 @@ impl App {
             nao_lidas: HashMap::new(),
             chips: Vec::new(),
             conversa: None,
-            texto_da_conversa: String::new(),
+            conversa_texto: text_editor::Content::new(),
+            travadas: HashSet::new(),
+            arrasto_chip: None,
+            sobre_chip: None,
+            mais_conversas: false,
+            busca_de_amigos: String::new(),
+            barra_de: String::new(),
             erro_da_conversa: String::new(),
             ligando_para: None,
             chamada: None,
@@ -1699,7 +1743,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.is_some() || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some()
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some()
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -3128,6 +3172,10 @@ impl App {
                         self.com_a_conta(|c| c.prever_link(&token));
                     }
                 }
+                if let Some(u) = novo.usuario.as_ref().filter(|u| u.id != self.barra_de) {
+                    let conta = u.id.clone();
+                    self.carregar_barra(&conta);
+                }
                 if let Some(u) = &novo.usuario {
                     self.conta_etapa = Etapa::Login;
                     self.conta_erro.clear();
@@ -3144,6 +3192,10 @@ impl App {
                     self.nao_lidas.clear();
                     self.chips.clear();
                     self.conversa = None;
+                    self.travadas.clear();
+                    self.barra_de.clear();
+                    self.arrasto_chip = None;
+                    self.mais_conversas = false;
                     self.chamada = None;
                 }
                 self.conta = novo;
@@ -3158,8 +3210,8 @@ impl App {
                     return self.avisar(motivo);
                 }
                 self.erro_da_conversa = motivo;
-                if self.texto_da_conversa.is_empty() {
-                    self.texto_da_conversa = texto;
+                if self.texto_da_conversa().is_empty() {
+                    self.conversa_texto = text_editor::Content::with_text(&texto);
                 }
             }
             EventoConta::LinkDeAmigo { mensagem, codigo, ate } => {
@@ -3347,11 +3399,19 @@ impl App {
     fn receber_mensagem(&mut self, amigo: String, mensagem: MensagemDireta) {
         let minha = self.conta.usuario.as_ref().is_some_and(|u| u.id == mensagem.de);
         if !minha {
-            if self.conversa.as_deref() != Some(amigo.as_str()) {
+            let nova = self.conversa.as_deref() != Some(amigo.as_str());
+            if nova {
                 *self.nao_lidas.entry(amigo.clone()).or_default() += 1;
                 if !self.chips.contains(&amigo) {
                     self.chips.push(amigo.clone());
                 }
+            }
+            let chamada_de_agora = Local::now().timestamp_millis() - mensagem.quando < CHAMADA_TOCA_MS && !mensagem.sem_criptografia && mensagens::ler_convite(&mensagem.texto).is_some_and(|c| c.chave.is_some());
+            // A chamada toca o som de menção, como `avisarChamada`; a mensagem com a conversa fechada, o do chat
+            if chamada_de_agora {
+                self.tocar(EventoDeSom::Mencao);
+            } else if nova {
+                self.tocar(EventoDeSom::Chat);
             }
             // Chamada de agora toca. A que ficou esperando o app abrir só aparece na conversa
             let recente = Local::now().timestamp_millis() - mensagem.quando < CHAMADA_TOCA_MS;
@@ -3363,6 +3423,58 @@ impl App {
             }
         }
         self.conversas.entry(amigo).or_default().push(mensagem);
+        self.salvar_barra();
+    }
+
+    /// O texto do campo da conversa, sem a quebra de linha que o editor põe no fim
+    pub fn texto_da_conversa(&self) -> String {
+        self.conversa_texto.text().trim_end_matches('\n').to_owned()
+    }
+
+    /// Guarda a barra de conversas desta conta, como `dmSaveBar`
+    fn salvar_barra(&mut self) {
+        let Some(conta) = self.conta.usuario.as_ref().map(|u| u.id.clone()).filter(|id| id_de_conta(id)) else { return };
+        let conversas = self.chips.iter().map(|id| (id.clone(), self.conversa.as_deref() == Some(id.as_str()), self.travadas.contains(id))).collect();
+        let nao_lidas = self.nao_lidas.iter().filter(|(_, n)| **n > 0).map(|(id, n)| (id.clone(), *n)).collect();
+        let barra = BarraSalva { conversas, nao_lidas };
+        if self.prefs.barras.get(&conta) != Some(&barra) {
+            self.prefs.barras.insert(conta, barra);
+            self.salvar_voz();
+        }
+    }
+
+    /// Volta a barra que esta conta deixou neste PC, como `dmStart`: uma janela aberta só
+    fn carregar_barra(&mut self, conta: &str) {
+        self.barra_de = conta.to_owned();
+        let barra = self.prefs.barras.get(conta).cloned().unwrap_or_default();
+        self.chips = barra.conversas.iter().map(|(id, _, _)| id.clone()).collect();
+        self.travadas = barra.conversas.iter().filter(|(_, _, travada)| *travada).map(|(id, _, _)| id.clone()).collect();
+        self.conversa = barra.conversas.iter().find(|(_, aberta, _)| *aberta).map(|(id, _, _)| id.clone());
+        self.nao_lidas = barra.nao_lidas;
+    }
+
+    /// A largura da barra de conversas: embaixo do palco na sala, a janela toda fora dela
+    pub fn largura_da_barra(&self) -> f32 {
+        if self.tela == Tela::Sala && !self.no_inicio { self.largura_do_palco() } else { self.tamanho.width }
+    }
+
+    /// Quantas conversas cabem na barra; as outras vão para o "+N", como `dmVisibleCount`
+    pub fn chips_que_cabem(&self) -> usize {
+        let livre = self.largura_da_barra() - 10.0 - ENVELOPE_NA_BARRA - 6.0 - 10.0;
+        let n = self.chips.len();
+        if n as f32 * CHIP_NA_BARRA <= livre {
+            return n;
+        }
+        (((livre - MAIS_NA_BARRA - 6.0) / CHIP_NA_BARRA).floor().max(1.0) as usize).min(n)
+    }
+
+    /// Abrir uma conversa que está no "+N": ela entra no lugar da última que aparece, como `dmBringIntoView`
+    fn trazer_para_a_barra(&mut self, id: &str) {
+        let cabem = self.chips_que_cabem();
+        if let Some(i) = self.chips.iter().position(|c| c == id).filter(|i| *i >= cabem) {
+            let chip = self.chips.remove(i);
+            self.chips.insert(cabem.saturating_sub(1), chip);
+        }
     }
 
     /// Entra na sala do convite ou da chamada. Já numa sala, pergunta antes de sair
@@ -3875,6 +3987,11 @@ impl App {
                 if self.passo_a_passo.take().is_some() || self.lista_do_passo_a_passo.take().is_some() {
                     return Task::none();
                 }
+                // Esc minimiza a conversa aberta, mesmo travada
+                if self.conversa.take().is_some() {
+                    self.salvar_barra();
+                    return Task::none();
+                }
                 // Esc também desiste de entrar numa sala
                 if self.tela == Tela::Conectando {
                     return self.tratar(Mensagem::CancelarEntrada);
@@ -4019,7 +4136,12 @@ impl App {
                 self.amigos_aberto = false;
                 self.menu_aberto = false;
                 self.escolhendo_tela = false;
-                self.conversa = None;
+                // A conversa travada fica aberta
+                if self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) {
+                    self.conversa = None;
+                    self.salvar_barra();
+                }
+                self.mais_conversas = false;
                 self.ligando_para = None;
                 self.trocar_de_sala = None;
                 self.novidades_abertas = false;
@@ -4588,6 +4710,8 @@ impl App {
                 self.voce_grande = !self.voce_grande;
                 self.atualizar_janelas();
             }
+            // Com a conversa aberta, Alt+←/→ é dela
+            Mensagem::MoverVoce(dx, 0) if self.conversa.is_some() => return self.tratar(Mensagem::MoverConversa(i32::from(dx))),
             Mensagem::MoverVoce(dx, dy) => {
                 if !self.minha_camera_no_canto || self.voce_minimizada || self.voce_grande {
                     return Task::none();
@@ -5449,31 +5573,104 @@ impl App {
             }
             Mensagem::AbrirConversa(id) => {
                 self.menu_do_amigo = None;
+                self.mais_conversas = false;
                 if self.conversa.as_deref() != Some(id.as_str()) {
-                    self.texto_da_conversa.clear();
+                    self.conversa_texto = text_editor::Content::new();
                 }
                 self.erro_da_conversa.clear();
                 self.nao_lidas.remove(&id);
                 if !self.chips.contains(&id) {
                     self.chips.push(id.clone());
                 }
+                self.trazer_para_a_barra(&id);
                 self.amigos_aberto = false;
                 self.conversa = Some(id);
+                self.salvar_barra();
+                return iced::widget::operation::focus(CAMPO_DA_CONVERSA);
             }
             Mensagem::FecharConversa(id) => {
                 self.chips.retain(|c| *c != id);
+                self.travadas.remove(&id);
+                self.nao_lidas.remove(&id);
                 if self.conversa.as_deref() == Some(id.as_str()) {
                     self.conversa = None;
                 }
+                self.salvar_barra();
             }
-            Mensagem::MinimizarConversa => self.conversa = None,
-            Mensagem::CampoConversa(t) => self.texto_da_conversa = t.chars().take(mensagens::MAX_TEXTO).collect(),
+            Mensagem::MinimizarConversa => {
+                self.conversa = None;
+                self.salvar_barra();
+            }
+            Mensagem::TravarConversa => {
+                if let Some(id) = self.conversa.clone()
+                    && !self.travadas.remove(&id)
+                {
+                    self.travadas.insert(id);
+                }
+                self.salvar_barra();
+            }
+            Mensagem::EditarConversa(acao) => {
+                // Até 2000 letras, como o maxLength do campo
+                let colando = matches!(&acao, text_editor::Action::Edit(text_editor::Edit::Paste(_) | text_editor::Edit::Insert(_)));
+                if !(colando && self.texto_da_conversa().chars().count() >= mensagens::MAX_TEXTO) {
+                    self.conversa_texto.perform(acao);
+                }
+            }
+            Mensagem::CampoConversa(t) => self.conversa_texto = text_editor::Content::with_text(&t.chars().take(mensagens::MAX_TEXTO).collect::<String>()),
             Mensagem::EnviarConversa => {
-                let texto = std::mem::take(&mut self.texto_da_conversa);
-                if let Some(amigo) = self.conversa.clone().filter(|_| !texto.trim().is_empty()) {
+                let texto: String = self.texto_da_conversa().trim().chars().take(mensagens::MAX_TEXTO).collect();
+                self.conversa_texto = text_editor::Content::new();
+                if let Some(amigo) = self.conversa.clone().filter(|_| !texto.is_empty()) {
                     self.erro_da_conversa.clear();
                     self.com_a_conta(|c| c.enviar(&amigo, &texto));
                 }
+            }
+            Mensagem::PegarChip(id) => {
+                self.arrasto_chip = Some(id);
+                self.sobre_chip = None;
+            }
+            Mensagem::SobreChip(onde) => {
+                if self.arrasto_chip.is_some() {
+                    self.sobre_chip = onde;
+                }
+            }
+            // Soltou: em cima de outra conversa, a pegada vai para antes ou depois dela; em cima dela mesma, foi um clique e ela abre
+            Mensagem::SoltouChip => {
+                let (Some(id), sobre) = (self.arrasto_chip.take(), self.sobre_chip.take()) else { return Task::none() };
+                let Some(de) = self.chips.iter().position(|c| *c == id) else { return Task::none() };
+                let Some((alvo, direita)) = sobre else { return Task::none() };
+                match para_onde_na_fila(de, alvo, direita) {
+                    Some(para) => {
+                        let chip = self.chips.remove(de);
+                        self.chips.insert(para.min(self.chips.len()), chip);
+                        self.salvar_barra();
+                    }
+                    None if alvo == de => return self.tratar(Mensagem::AbrirConversa(id)),
+                    None => {}
+                }
+            }
+            Mensagem::MoverConversa(passo) => {
+                let Some(id) = self.conversa.clone() else { return Task::none() };
+                let Some(i) = self.chips.iter().position(|c| *c == id) else { return Task::none() };
+                let para = i as i64 + i64::from(passo);
+                if para >= 0 && (para as usize) < self.chips_que_cabem() {
+                    let chip = self.chips.remove(i);
+                    self.chips.insert(para as usize, chip);
+                    self.salvar_barra();
+                }
+            }
+            Mensagem::AlternarMaisConversas => self.mais_conversas = !self.mais_conversas,
+            Mensagem::OutraConversa => {
+                self.conversa = None;
+                self.salvar_barra();
+                self.amigos_aberto = true;
+                self.com_a_conta(Conta::listar_links);
+            }
+            Mensagem::BuscarAmigo(texto) => self.busca_de_amigos = texto.chars().take(60).collect(),
+            Mensagem::PrazoDasMensagens(trinta) => {
+                self.prefs.mensagens_30_dias = trinta;
+                self.salvar_voz();
+                self.com_a_conta(|c| c.prazo(if trinta { 30 } else { 0 }));
             }
             Mensagem::ConvidarAmigo(id) => {
                 self.menu_do_amigo = None;
@@ -5508,6 +5705,10 @@ impl App {
                 if self.logado() {
                     self.amigos_aberto = !self.amigos_aberto;
                     if self.amigos_aberto {
+                        // O painel sobe no lugar da conversa, mesmo travada
+                        if self.conversa.take().is_some() {
+                            self.salvar_barra();
+                        }
                         self.com_a_conta(Conta::listar_links);
                     }
                 } else {
@@ -5880,6 +6081,9 @@ impl App {
         if self.arrasto_fila.is_some() {
             lista.push(iced::event::listen_with(soltar_na_fila));
         }
+        if self.arrasto_chip.is_some() {
+            lista.push(iced::event::listen_with(soltar_chip));
+        }
         // 30 quadros por segundo bastam para os enfeites, e só enquanto há algo mexendo
         // A abertura anima por 2,6 s (e com "reduzir movimento" ainda precisa do relógio para sair)
         if self.abertura.is_some() && self.abertura().is_some() {
@@ -5917,6 +6121,11 @@ fn arrasto_da_voce(evento: iced::Event, _: iced::event::Status, _: window::Id) -
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => Some(Mensagem::SoltarVoce),
         _ => None,
     }
+}
+
+/// Soltou o botão em qualquer lugar: termina o arraste de uma conversa da barra
+fn soltar_chip(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
+    matches!(evento, iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))).then_some(Mensagem::SoltouChip)
 }
 
 /// Soltou o botão em qualquer lugar: termina o arraste de um item da fila
