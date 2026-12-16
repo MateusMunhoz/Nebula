@@ -284,7 +284,7 @@ async function onEncoderError(err) {
 // ---- Envio: o mesmo quadro para todos ----
 function broadcastChunk({ key, timestamp, data }) {
   if (ownPreview.link) feedPreview(key, timestamp, data);
-  clipFeed(once, key, timestamp, data, requestKey); // últimos segundos da sua transmissão (renderer/clipes.js)
+  if (CLIP_OWN_NVENC) clipFeed(once, key, timestamp, data, requestKey); // a sua tela não tem clipe (renderer/clipes.js)
   const seq = once.seq = (once.seq + 1) >>> 0;
   const total = Math.max(1, Math.ceil(data.length / PART_SIZE));
   const msgs = [];

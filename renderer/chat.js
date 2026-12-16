@@ -196,11 +196,21 @@ function appendMessage(m, live) {
   aparaChat();
 }
 // A lista do chat guarda as últimas CHAT_MAX_LINHAS na tela (a conversa da sala já guarda só 100): numa sala aberta o
-// dia inteiro, as mais antigas (com as imagens e as prévias) saem, e a memória não cresce sem fim
+// dia inteiro, as mais antigas saem, e o arquivo recebido nelas (que ficava inteiro na memória, até 200 MB cada) é
+// solto junto. Os que você mandou continuam guardados para quem ainda for baixar
 const CHAT_MAX_LINHAS = 300;
 function aparaChat() {
   const l = $('chatList');
-  while (l.childElementCount > CHAT_MAX_LINHAS) l.firstElementChild.remove();
+  while (l.childElementCount > CHAT_MAX_LINHAS) {
+    const velha = l.firstElementChild;
+    for (const x of velha.querySelectorAll('img[src^="blob:"], a[href^="blob:"]')) {
+      const url = x.src || x.href;
+      const i = chat.urls.indexOf(url);
+      if (i >= 0) { chat.urls.splice(i, 1); URL.revokeObjectURL(url); }
+    }
+    for (const [id, parts] of chat.cards) if (velha.contains(parts.card)) chat.cards.delete(id);
+    velha.remove();
+  }
 }
 
 // Link do YouTube na mensagem: embaixo dela, a capa, o título e o canal (o processo principal busca: main/youtube-previa.js).

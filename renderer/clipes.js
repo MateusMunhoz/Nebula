@@ -8,13 +8,15 @@
 // - Voz da call (opção em Voz e atalhos, desligada por padrão e no modo gamer): um buffer só, de todas as transmissões
 //   (`clipVoice`, a mistura de mixer.clipTrack em voz.js). Ao salvar, ela e o som da transmissão viram uma faixa só.
 // Duração: 15 s, 30 s, 1 min ou 2 min (Voz e atalhos). Atalho (Ctrl+Shift+C), tesoura em cada transmissão e item no
-// ícone da bandeja. Buffers ficam no próprio link (o de quem você assiste) ou em `once` (a sua transmissão).
+// ícone da bandeja. Buffers ficam no próprio link de quem você assiste: a sua própria tela não tem clipe.
 // Script clássico: divide o escopo global com os outros (ordem no index.html). Usa de: util, estado, encode-once,
 // clipe-mp4.
 
 const CLIP_DURATIONS = [15, 30, 60, 120];
 const CLIP_KEY_EVERY = 8; // s: quem transmite pelo NVENC só manda quadro-chave quando pedem
-const CLIP_OWN_NVENC = true; // o NVENC não pausa sem ninguém assistindo: dá para clipar a própria tela sozinho (encode-once.js)
+// Clipe só de quem você assiste: a sua própria tela não guarda os últimos segundos (era um buffer a mais, de até
+// 400 MB, e o NVENC seguia codificando sem ninguém assistindo). Com false, o NVENC volta a pausar sem ninguém (encode-once.js)
+const CLIP_OWN_NVENC = false;
 const CLIP_REC_KEY_MS = 2000; // quadro-chave do codificador do clipe (modo "uma por pessoa"): o clipe começa no máximo 2 s antes
 const CLIP_MAX_BYTES = 400 * 1024 * 1024;
 const clipState = { saving: false, timer: 0 };
@@ -274,11 +276,7 @@ function clipTargets() {
     const live = (kind) => link.tracks.find((t) => t.kind === kind && t.readyState === 'live') || null;
     out.push({ target: link, video: link.once ? null : live('video'), audio: live('audio') });
   }
-  if (state.sharing && state.stream) {
-    const live = (list) => list.find((t) => t.readyState === 'live') || null;
-    out.push({ target: once, video: once.active ? null : live(state.stream.getVideoTracks()), audio: live(state.stream.getAudioTracks()) });
-  }
-  return out;
+  return out; // a sua transmissão não entra (CLIP_OWN_NVENC)
 }
 let clipKnown = new Set();
 function syncClips() {
@@ -319,7 +317,7 @@ function setClipSeconds(s) {
 // De onde sai o clipe de uma pessoa: a sua transmissão (once; vale mesmo sem a sua tela aberta) ou o link de quem
 // você assiste
 function clipSource(id) {
-  const target = id && id === state.myId ? (state.sharing ? once : null) : state.in.get(id);
+  const target = id && id !== state.myId ? state.in.get(id) : null; // a sua própria tela não tem clipe
   if (!target || target.self || !target.clip) return null;
   const dims = target === once && once.active ? { width: once.width, height: once.height }
     : target.once ? { width: target.once.width || 1280, height: target.once.height || 720 }
@@ -331,7 +329,7 @@ function clipReady(id) { return (clipSource(id)?.buffer.duration() || 0) >= 1; }
 // Quem o atalho salva: a transmissão em destaque; sem destaque, a única com clipe; senão a principal
 function clipTargetId() {
   if (state.focus && clipReady(state.focus)) return state.focus;
-  const ready = [...new Set([...state.in.keys(), state.myId])].filter((id) => id && clipReady(id));
+  const ready = [...state.in.keys()].filter((id) => id && clipReady(id));
   if (ready.length === 1) return ready[0];
   if (state.main && ready.includes(state.main)) return state.main;
   return ready.find((id) => id !== state.myId) || ready[0] || null;
