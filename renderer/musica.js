@@ -17,7 +17,15 @@ const musica = {
   legenda: load('musicaLegenda', '0') === '1', // legendas do YouTube: desligadas até você ligar (vale para todas as músicas)
   wantOpen: null, // canal em que você acabou de pôr uma música: abre a tela quando a sala confirmar
   duracoes: new Map(), // videoId -> segundos, das músicas que este PC já tocou (o palco vazio mostra o total)
+  historico: new Map(), // canal -> [{ videoId, title }]: as que já tocaram desde que você entrou (o "anterior")
+  voltando: null, // { ch, videoId }: você voltou para a anterior; essa troca não entra no histórico
+  // Modo rádio: a música acabou (sem fila, a sala tira ela) com você ouvindo. Você continua na escuta do canal: a
+  // próxima que alguém puser abre sozinha, como você deixou (grande ou minimizada). Sai fechando a música (X, Sair da
+  // música), saindo da sala, ou depois de RADIO_MS sem música no canal
+  radio: new Map(), // canal -> { ate, minimizado }
+  fimSozinho: false, // a tela está fechando porque a música saiu da sala (não foi você): o rádio fica
 };
+const RADIO_MS = 15 * 60 * 1000;
 const musicKey = (ch) => `musica:${ch}`;
 const myVoiceChannel = () => (voice.session ? voice.channel : '');
 const canControlMusic = (e) => !!e && (e.by === state.myId || myVoiceChannel() === e.ch);
@@ -57,14 +65,39 @@ function setMusicas(list, serverNow, quiet = false) {
   for (const [ch, e] of next) {
     const old = before.get(ch);
     const daFila = !!old?.fila.some((f) => f.videoId === e.videoId && f.by === e.by); // a próxima da fila começou: não é "trocou"
+    // A que tocava antes vai para o histórico do canal (o "anterior"), menos quando foi você que voltou para ela
+    if (old && old.videoId !== e.videoId) {
+      if (musica.voltando?.ch === ch && musica.voltando.videoId === e.videoId) musica.voltando = null;
+      else {
+        const h = musica.historico.get(ch) || [];
+        h.push({ videoId: old.videoId, title: old.title || '' });
+        musica.historico.set(ch, h.slice(-20));
+      }
+    }
     // Alguém pôs (ou trocou) a música do seu canal: avisa, para você poder ouvir junto
     if (!quiet && !daFila && e.by !== state.myId && ch === myVoiceChannel() && (!old || old.videoId !== e.videoId) && !state.in.has(musicKey(ch))) {
       toast(`${nameOf(e.by)} ${old ? 'trocou' : 'pôs'} uma música em ${channelName(ch)}. Clique em Ouvir no painel de voz para ouvir junto.`);
     }
     state.in.get(musicKey(ch))?.music.sync(e);
     if (musica.wantOpen === ch && e.by === state.myId) { musica.wantOpen = null; listenMusic(ch); }
+    // Modo rádio: chegou música nova no canal em que você estava ouvindo
+    const radio = musica.radio.get(ch);
+    if (radio && !old && !state.in.has(musicKey(ch))) {
+      musica.radio.delete(ch);
+      if (Date.now() < radio.ate) {
+        listenMusic(ch);
+        if (radio.minimizado) setMinimizado(true); // estava no player do canto: volta para lá
+      }
+    }
   }
-  for (const ch of before.keys()) if (!next.has(ch) && state.in.has(musicKey(ch))) stopWatching(musicKey(ch), false);
+  for (const ch of before.keys()) {
+    if (next.has(ch) || !state.in.has(musicKey(ch))) continue;
+    musica.radio.set(ch, { ate: Date.now() + RADIO_MS, minimizado: !!state.minimizado });
+    musica.fimSozinho = true;
+    try { stopWatching(musicKey(ch), false); } finally { musica.fimSozinho = false; }
+  }
+  for (const [ch, r] of musica.radio) if (Date.now() >= r.ate) musica.radio.delete(ch);
+  for (const ch of before.keys()) if (!next.has(ch)) musica.historico.delete(ch); // a música parou: o histórico do canal recomeça
   renderVoice();
   renderNavMusic(); // tocando ou pausada: o botão e o menu da barrinha acompanham
   if (typeof ytEscRender === 'function') ytEscRender(); // o escolhedor do YouTube aberto diz se alguém pôs música (youtube-escolher.js)
@@ -79,6 +112,9 @@ function musicSeed() {
 function clearMusicas() {
   for (const ch of state.musicas.keys()) if (state.in.has(musicKey(ch))) stopWatching(musicKey(ch), false);
   state.musicas = new Map();
+  musica.historico.clear();
+  musica.radio.clear(); // saiu da sala: o modo rádio acaba
+  musica.voltando = null;
   musica.wantOpen = null;
   closeMusicPop();
   if (typeof fecharFila === 'function') fecharFila(false);
@@ -96,6 +132,65 @@ const musicaFim = (videoId) => (state.filaOn ? ['pular', { videoId }] : ['stop']
 function aSeguir(e) {
   if (!state.filaOn || !e?.fila.length) return '';
   return `A seguir: ${musicTitle(e.fila[0])}${e.fila.length > 1 ? ` (+${e.fila.length - 1})` : ''}`;
+}
+
+// ---------- Tocar ou pausar, anterior e próxima ----------
+// Os mesmos três em todo lugar: a tela da música, o cartão do palco, o player do canto, o menu da pílula do canal e o
+// botão direito. Valem para todos; só quem está no canal (ou quem pôs) controla
+const MUSICA_VOLTA_S = 3; // passou disso, o "anterior" volta ao começo da mesma (como nos players)
+function musicaTocarPausar(ch, pos = null) {
+  const e = state.musicas.get(ch);
+  if (!e || !canControlMusic(e)) return;
+  musicCtl(e, e.playing ? 'pause' : 'play', { pos: e.playing && pos != null ? pos : musicPos(e) });
+}
+function musicaTemProxima(e) { return !!e && state.filaOn && e.fila.length > 0; }
+function musicaProxima(ch) {
+  const e = state.musicas.get(ch);
+  if (canControlMusic(e) && musicaTemProxima(e)) musicCtl(e, 'pular', { videoId: e.videoId });
+}
+// Anterior: no começo da música, a que tocou antes (a de agora vai para a frente da fila, e o Próxima volta para ela);
+// depois de 3 s, ou sem histórico, volta ao começo da mesma
+function musicaAnterior(ch, pos = null) {
+  const e = state.musicas.get(ch);
+  if (!canControlMusic(e)) return;
+  const h = musica.historico.get(ch) || [];
+  if ((pos ?? musicPos(e)) > MUSICA_VOLTA_S || !h.length) return musicCtl(e, 'seek', { pos: 0 });
+  const antes = h.pop();
+  musica.voltando = { ch, videoId: antes.videoId };
+  if (state.filaOn) musicCtl(e, 'fila-por', { videoId: e.videoId, title: e.title || '', pos: 0 });
+  musicCtl(e, 'trocar', { videoId: antes.videoId, title: antes.title });
+}
+// Dicas dos três botões (o "por quê" quando não dá para controlar)
+function musicaDicas(e) {
+  const why = canControlMusic(e) ? '' : ` (só quem está em ${channelName(e.ch)} controla)`;
+  const h = musica.historico.get(e.ch) || [];
+  return {
+    tocar: (e.playing ? 'Pausar para todos' : 'Tocar para todos') + why,
+    anterior: (h.length ? `Anterior: ${musicTitle(h[h.length - 1])} (no começo da música; depois, volta ao começo)` : 'Voltar ao começo da música') + why,
+    proxima: musicaTemProxima(e) ? `Próxima: ${musicTitle(e.fila[0])} (para todos)${why}` : state.filaOn ? 'A fila está vazia' : 'Esta sala não tem fila',
+  };
+}
+// Os três botões juntos (cartão do palco, player do canto e menu da pílula). pos: o ponto que o player diz, se tem
+function musicaTransporte(ch, classe = '', pos = null) {
+  const e = state.musicas.get(ch);
+  const box = document.createElement('div');
+  box.className = `musica-transporte ${classe}`.trim();
+  if (!e) return box;
+  const can = canControlMusic(e), dica = musicaDicas(e);
+  const b = (icone, rotulo, acao, desligado, extra = '') => {
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = `btn icon ${extra}`.trim();
+    setIcon(x, icone, rotulo);
+    x.disabled = desligado;
+    x.onclick = (ev) => { ev.stopPropagation(); acao(); };
+    return x;
+  };
+  box.append(
+    b('anterior', dica.anterior, () => musicaAnterior(ch, typeof pos === 'function' ? pos() : pos), !can),
+    b(e.playing ? 'pause' : 'play', dica.tocar, () => musicaTocarPausar(ch, typeof pos === 'function' ? pos() : pos), !can, 'musica-tocar'),
+    b('proxima', dica.proxima, () => musicaProxima(ch), !can || !musicaTemProxima(e)));
+  return box;
 }
 
 // ---------- A tela de música no palco ----------
@@ -172,8 +267,13 @@ function createMusicTile(ch, entry) {
     save('musicaLegenda', musica.legenda ? '1' : '0');
     for (const link of state.in.values()) link.music?.captions();
   };
-  bar.append(barSpace, mute, vol, cc, pipBtn, focusBtn, minBtn, fs, close);
+  bar.append(barSpace, mute, vol, cc, focusBtn, minBtn);
   label.append(note, labelText, where, bar);
+  // No canto de cima, como nas transmissões: janela flutuante, tela cheia e o X de parar de ouvir
+  const topo = document.createElement('div');
+  topo.className = 'tile-topo';
+  close.classList.add('tile-x');
+  topo.append(pipBtn, fs, close);
   // O player (visível, como pede o YouTube) e, embaixo dele, os controles que valem para todos
   const body = document.createElement('div');
   body.className = 'tile-body music-body';
@@ -196,7 +296,10 @@ function createMusicTile(ch, entry) {
   controls.className = 'music-controls';
   const playBtn = document.createElement('button');
   playBtn.type = 'button';
-  playBtn.className = 'btn icon';
+  playBtn.className = 'btn icon music-play';
+  const prevBtn = document.createElement('button');
+  prevBtn.type = 'button';
+  prevBtn.className = 'btn icon';
   const time = document.createElement('span');
   time.className = 'music-time';
   const seek = document.createElement('input');
@@ -227,7 +330,7 @@ function createMusicTile(ch, entry) {
   filaBtn.setAttribute('aria-haspopup', 'dialog');
   const filaNum = document.createElement('span');
   filaNum.className = 'music-fila-num';
-  controls.append(playBtn, nextBtn, time, seek, liveChip, filaBtn, swap, stopAll);
+  controls.append(prevBtn, playBtn, nextBtn, time, seek, liveChip, filaBtn, swap, stopAll);
   const pipNote = document.createElement('div'); // à vista enquanto o player está na janela flutuante
   pipNote.className = 'tile-pip-note';
   pipNote.hidden = true;
@@ -250,8 +353,47 @@ function createMusicTile(ch, entry) {
   voltar.className = 'music-mini-voltar';
   setIcon(voltar, 'expand', 'Voltar para as telas');
   voltar.onclick = () => setMinimizado(false, key);
-  body.append(ambient, iframe, overlay, pipNote, voltar);
-  el.append(label, body, controls);
+  // Pausada: o play grande no meio (clicar no vídeo toca ou pausa, para todos)
+  const pausa = document.createElement('div');
+  pausa.className = 'music-pausa';
+  pausa.innerHTML = ICON.play;
+  pausa.hidden = true;
+  // O player do canto (minimizado): anterior, tocar ou pausar e próxima no pé, com o mouse em cima; e o X de parar de ouvir
+  const miniCtl = document.createElement('div');
+  miniCtl.className = 'music-mini-ctl';
+  const miniFechar = document.createElement('button');
+  miniFechar.type = 'button';
+  miniFechar.className = 'music-mini-fechar';
+  setIcon(miniFechar, 'close', 'Parar de ouvir (a música continua para os outros)');
+  miniFechar.onclick = () => stopWatching(key, false);
+  body.append(ambient, iframe, overlay, pausa, pipNote, voltar, miniFechar, miniCtl);
+  el.append(label, body, controls, topo);
+  // Clicar no vídeo toca ou pausa (para todos); dois cliques, tela cheia. Espera um pouco para não pausar no
+  // primeiro clique do duplo
+  let cliqueTimer = 0;
+  body.addEventListener('click', (ev) => {
+    if (el.classList.contains('small') || $('tiles').classList.contains('minimizado') || palco.justDragged) return;
+    if (ev.target.closest('button, input, .tile-pip-note')) return;
+    clearTimeout(cliqueTimer);
+    cliqueTimer = setTimeout(() => musicaTocarPausar(ch, mu.ready ? playerTime() : null), 230);
+  });
+  body.addEventListener('dblclick', (ev) => {
+    if (el.classList.contains('small') || $('tiles').classList.contains('minimizado') || ev.target.closest('button, input')) return;
+    clearTimeout(cliqueTimer);
+    toggleFullscreen(el);
+  });
+  // Roda do mouse em cima: o volume da música (só seu), como nas transmissões
+  el.addEventListener('wheel', (ev) => {
+    ev.preventDefault();
+    const passos = wheelSteps(`musica|${ch}`, ev);
+    if (!passos) return;
+    vol.value = String(Math.max(0, Math.min(100, Number(vol.value) + passos * WHEEL_STEP)));
+    vol.dispatchEvent(new Event('input'));
+    vol.dispatchEvent(new Event('change'));
+    volBubble(document, `Música: ${vol.value}%`, ev.clientX, ev.clientY);
+  }, { passive: false });
+  // Botão direito: o menu da música (volume, anterior, tocar, próxima, legendas, flutuante, minimizar, link, parar)
+  el.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); abrirMenuMusica(key, ev.clientX, ev.clientY); });
   // Na coluna ao lado (Destaque, com 2 ou mais telas), clicar (ou Enter) na música põe ela em destaque, como nas telas
   el.addEventListener('click', (ev) => { if (el.classList.contains('small') && !palco.justDragged && !bar.contains(ev.target)) setMain(key); });
   el.addEventListener('keydown', (ev) => {
@@ -348,6 +490,7 @@ function createMusicTile(ch, entry) {
       if (mu.ready) return;
       mu.ready = true;
       overlay.hidden = true;
+      render();
       post('addEventListener', ['onApiChange']); // o aviso de módulo carregado (legendas) só vem para quem pede
       applyVolume();
       applyCaptions();
@@ -440,15 +583,12 @@ function createMusicTile(ch, entry) {
   };
 
   // ---------- Controles que valem para todos ----------
-  playBtn.onclick = () => {
-    const e = mu.entry;
-    if (!canControlMusic(e)) return;
-    musicCtl(e, e.playing ? 'pause' : 'play', { pos: e.playing ? (mu.ready ? playerTime() : musicPos(e)) : musicPos(e) });
-  };
+  playBtn.onclick = () => musicaTocarPausar(ch, mu.ready ? playerTime() : null);
+  prevBtn.onclick = () => musicaAnterior(ch, mu.ready && !mu.live ? playerTime() : null);
   seek.oninput = () => { mu.seeking = true; time.textContent = `${clock(Number(seek.value))} / ${clock(mu.duration)}`; };
   seek.onchange = () => { mu.seeking = false; if (canControlMusic(mu.entry)) musicCtl(mu.entry, 'seek', { pos: Number(seek.value) }); };
   swap.onclick = () => escolherMusica(ch, swap, 'trocar'); // o YouTube dentro do app (youtube-escolher.js)
-  nextBtn.onclick = () => { const e = mu.entry; if (canControlMusic(e) && e.fila.length) musicCtl(e, 'pular', { videoId: e.videoId }); };
+  nextBtn.onclick = () => musicaProxima(ch);
   filaBtn.onclick = () => toggleFila(ch, filaBtn);
   stopAll.onclick = async () => {
     const n = state.filaOn ? mu.entry.fila.length : 0;
@@ -466,13 +606,17 @@ function createMusicTile(ch, entry) {
     where.title = `Música de ${channelName(ch)}, posta por ${e.by === state.myId ? 'você' : nameOf(e.by)}`;
     const can = canControlMusic(e);
     const why = can ? '' : ` (só quem está em ${channelName(ch)} controla)`;
-    setIcon(playBtn, e.playing ? 'pause' : 'play', (e.playing ? 'Pausar para todos' : 'Tocar para todos') + why);
-    for (const b of [playBtn, seek, swap, stopAll]) b.disabled = !can;
+    const dica = musicaDicas(e);
+    setIcon(playBtn, e.playing ? 'pause' : 'play', dica.tocar);
+    setIcon(prevBtn, 'anterior', dica.anterior);
+    for (const b of [playBtn, prevBtn, seek, swap, stopAll]) b.disabled = !can;
+    pausa.hidden = e.playing || !!mu.error || !mu.ready;
+    miniCtl.replaceChildren(...musicaTransporte(ch, '', () => (mu.ready && !mu.live ? playerTime() : null)).children);
     // Fila: só com servidor que sabe; Próxima desligada sem fila (a dica diz qual vem)
     const fila = state.filaOn ? e.fila : [];
     nextBtn.hidden = filaBtn.hidden = !state.filaOn;
     nextBtn.disabled = !can || !fila.length;
-    setIcon(nextBtn, 'proxima', !fila.length ? 'A fila está vazia' : `Próxima: ${musicTitle(fila[0])} (para todos)${why}`);
+    setIcon(nextBtn, 'proxima', dica.proxima);
     setIcon(filaBtn, 'fila', fila.length ? `Fila (${fila.length})` : 'Fila');
     filaNum.textContent = fila.length ? String(fila.length) : '';
     filaBtn.append(filaNum);
@@ -521,12 +665,85 @@ function createMusicTile(ch, entry) {
     ambientTick();
   }, 500);
 
-  const tile = { el, video, vol, overlay, pipNote, fs, focusBtn, pipBtn, syncMute, name: musicTitle(entry), paused: false, mutedBefore: false, userMuted: false, music: mu, applyVolume };
+  const tile = { el, video, vol, cc, overlay, pipNote, fs, focusBtn, pipBtn, syncMute, name: musicTitle(entry), paused: false, mutedBefore: false, userMuted: false, music: mu, applyVolume };
   render();
   syncCaptions();
   loadVideo(entry.videoId, musicPos(entry));
   return tile;
 }
+// ---------- Botão direito na tela da música ----------
+// O mesmo menu das transmissões (#telaMenu, assistir.js): o volume (só seu), anterior · tocar · próxima (para todos)
+// e o que é só do seu quadro
+function abrirMenuMusica(key, x, y) {
+  const link = state.in.get(key), ch = key.slice('musica:'.length), e = state.musicas.get(ch);
+  if (!link?.music || !e) return;
+  const t = link.tile, menu = $('telaMenu');
+  menu.textContent = '';
+  const titulo = document.createElement('strong');
+  titulo.className = 'tela-menu-titulo';
+  titulo.textContent = t.name || musicTitle(e);
+  menu.append(titulo);
+  const linha = document.createElement('div');
+  linha.className = 'tela-menu-volume';
+  const alto = document.createElement('button');
+  alto.type = 'button';
+  alto.className = 'vp-mudo';
+  const range = document.createElement('input');
+  range.type = 'range';
+  range.min = '0'; range.max = '100'; range.step = '5';
+  range.setAttribute('aria-label', 'Volume da música (só para você)');
+  const out = document.createElement('output');
+  const pinta = () => {
+    const mudo = t.video.muted || Number(range.value) === 0;
+    setIcon(alto, mudo ? 'muted' : 'volume', mudo ? 'Ativar o som da música' : 'Silenciar a música (só para você)');
+    alto.setAttribute('aria-pressed', String(mudo));
+    linha.classList.toggle('mudo', mudo);
+    out.textContent = mudo ? 'Mudo' : `${range.value}%`;
+    range.style.setProperty('--fill', `${range.value}%`);
+  };
+  range.value = t.vol.value;
+  range.oninput = () => { t.vol.value = range.value; t.vol.dispatchEvent(new Event('input')); pinta(); };
+  range.onchange = () => t.vol.dispatchEvent(new Event('change'));
+  alto.onclick = () => { t.el.querySelector('.tile-mute').click(); pinta(); };
+  pinta();
+  linha.append(alto, range, out);
+  const transporte = musicaTransporte(ch, 'tela-menu-transporte');
+  transporte.addEventListener('click', () => fecharMenuTela());
+  menu.append(linha, transporte);
+  const item = (icone, rotulo, acao, classe = '') => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'menu-item ' + classe;
+    b.setAttribute('role', 'menuitem');
+    b.innerHTML = ICON[icone] || '';
+    const s = document.createElement('span');
+    s.className = 'menu-item-texto';
+    s.textContent = rotulo;
+    b.append(s);
+    b.onclick = () => { fecharMenuTela(); acao(); };
+    menu.append(b);
+  };
+  if (state.filaOn) item('fila', e.fila.length ? `Fila (${e.fila.length})` : 'Fila', () => abrirFila(ch, t.el.querySelector('.music-fila-btn')));
+  item('link', 'Copiar o link do vídeo', async () => {
+    try { await copiar(`https://www.youtube.com/watch?v=${e.videoId}`); toast('Link do vídeo copiado.'); } catch { toast('Não foi possível copiar.', 'error'); }
+  });
+  item('captions', musica.legenda ? 'Desligar as legendas' : 'Ligar as legendas', () => t.cc?.click());
+  item('pip', state.pips.has(key) ? 'Trazer de volta da janela flutuante' : 'Janela flutuante (por cima do jogo)', () => togglePip(key));
+  item('minimizar', 'Minimizar (continua tocando no canto)', () => setMinimizado(true));
+  item(document.fullscreenElement === t.el ? 'shrink' : 'expand', document.fullscreenElement === t.el ? 'Sair da tela cheia' : 'Tela cheia', () => toggleFullscreen(t.el));
+  const sep = document.createElement('span');
+  sep.className = 'menu-sep';
+  menu.append(sep);
+  item('close', 'Parar de ouvir', () => stopWatching(key, false), 'tela-menu-sair');
+  const b0 = document.body.getBoundingClientRect();
+  menu.hidden = false;
+  const w = menu.offsetWidth, h = menu.offsetHeight;
+  menu.style.setProperty('--x', `${Math.max(8, Math.min(innerWidth - w - 8, x - b0.left))}px`);
+  menu.style.setProperty('--y', `${Math.max(8, Math.min(innerHeight - b0.top - h - 8, y - b0.top))}px`);
+  menu.dataset.tela = key;
+  menu.querySelector('.vp-mudo')?.focus();
+}
+
 // A voz mudou (você entrou, saiu ou trocou de canal): quem controla cada música pode ter mudado
 function renderMusicTiles() { for (const link of state.in.values()) link.music?.render(); if (typeof ytEscRender === 'function') ytEscRender(); }
 // As mensagens dos players chegam todas aqui: cada uma vai para o quadro do iframe que mandou
@@ -631,7 +848,6 @@ function renderNavMusic() {
 function buildNavMusic() {
   const m = listenedMusic(), menu = $('navMusicMenu');
   if (!m?.e) return;
-  const can = canControlMusic(m.e);
   const head = document.createElement('div');
   head.className = 'rail-music-head';
   const title = document.createElement('strong');
@@ -654,7 +870,6 @@ function buildNavMusic() {
     b.onclick = onclick;
     return b;
   };
-  const why = can ? '' : `Só quem está em ${channelName(m.ch)} controla`;
   // Volume só seu: o mesmo controle da tela da música (mexe nele, e ele faz o resto: player, mudo, salvar)
   const volRow = document.createElement('label');
   volRow.className = 'rail-music-vol';
@@ -669,12 +884,14 @@ function buildNavMusic() {
   vol.onchange = () => m.link.tile.vol.dispatchEvent(new Event('change'));
   volRow.insertAdjacentHTML('afterbegin', ICON.volume);
   volRow.append(vol, out);
-  menu.replaceChildren(head, volRow,
-    item(m.e.playing ? 'pause' : 'play', m.e.playing ? 'Pausar' : 'Continuar', why || (m.e.playing ? 'Pausar para todos' : 'Continuar para todos'),
-      () => { const e = state.musicas.get(m.ch); if (e && canControlMusic(e)) musicCtl(e, e.playing ? 'pause' : 'play', { pos: musicPos(e) }); }, !can),
+  // Anterior · tocar ou pausar · próxima (para todos), embaixo do volume
+  const transporte = musicaTransporte(m.ch, 'rail-music-transporte');
+  menu.replaceChildren(head, volRow, transporte,
     // A fila pelo menu: o caminho quando a tela da música está pequena (sem os controles)
     ...(state.filaOn ? [item('fila', m.e.fila.length ? `Fila (${m.e.fila.length})` : 'Fila', 'Ver e mexer no que toca depois',
-      () => { const anchor = navMusicFrom?.anchor; closeNavMusic(); abrirFila(m.ch, anchor); })] : []),
+      () => { const anchor = navMusicFrom?.anchor; closeNavMusic(); abrirFila(m.ch, anchor); }),
+    item('music', 'Pôr outra música na fila', 'Escolher no YouTube (ou colar o link): entra depois das que já estão na fila',
+      () => { const anchor = navMusicFrom?.anchor; closeNavMusic(); escolherMusica(m.ch, anchor, 'fila'); })] : []),
     item('leave', 'Sair da música', 'Para de ouvir (a música continua para os outros)', () => { closeNavMusic(); stopWatching(m.key, false); }));
 }
 // Embaixo da pílula (ou em cima, sem espaço), alinhado à direita dela; "fixed" conta a partir do body, como o musicPop
@@ -730,7 +947,10 @@ function submitMusicPop() {
   if (!musicPopFor) return;
   const videoId = parseYouTube($('musicUrl').value);
   if (!videoId) { $('musicPopError').textContent = 'Não reconheci esse link. Cole o endereço de um vídeo do YouTube.'; return; }
-  const { ch, mode } = musicPopFor;
+  const { ch } = musicPopFor;
+  // Já tem música no canal (alguém pôs enquanto o balão estava aberto): a nova vai para a fila, em vez de dar erro
+  const mode = musicPopFor.mode === 'por' && state.filaOn && state.musicas.has(ch) ? 'fila' : musicPopFor.mode;
+  if (mode === 'fila') musicPopFor.mode = 'fila';
   if (mode === 'trocar') {
     const e = state.musicas.get(ch);
     if (e) musicCtl(e, 'trocar', { videoId });

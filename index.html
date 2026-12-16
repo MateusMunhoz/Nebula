@@ -194,6 +194,12 @@
             <!-- Silenciar para a sala: quem está numa versão que não respeita (renderer/navegacao.js: setRoomMenuOpen) -->
             <p id="roomSilencioAntigos" class="warn" hidden></p>
           </div>
+          <!-- Convidar: o convite vai direto nas mensagens do amigo, ele toca em Entrar (renderer/navegacao.js: renderRoomConvidar) -->
+          <div id="roomConvidar" class="room-convidar" hidden>
+            <p class="room-convidar-titulo">Convidar amigos</p>
+            <p class="room-convidar-dica">O convite chega nas mensagens; a pessoa toca em Entrar, sem código nem senha.</p>
+            <ul id="roomConvidarLista" class="room-convidar-lista"></ul>
+          </div>
           <div class="room-menu-itens">
             <button id="openStatsRoom" type="button" class="room-menu-item"></button>
             <button id="roomMenuLeave" type="button" class="room-menu-item danger"></button>
@@ -761,9 +767,8 @@
             </div>
             <!-- Botão direito numa tela assistida (renderer/assistir.js: abrirMenuTela) -->
             <div id="telaMenu" class="menu-pop tela-menu" role="menu" aria-label="Tela" hidden></div>
-            <!-- Topo da sala: esconder ou mostrar o painel da direita e o "Mais" (o que antes ficava na barrinha) -->
+            <!-- Topo da sala: esconder ou mostrar o painel da direita e o "Mais" (o que antes ficava na barrinha). O Convidar fica no menu da sala -->
             <div id="salaTopo" class="sala-topo" role="group" aria-label="Sala">
-              <button id="salaConvidar" type="button" class="btn sala-topo-btn sala-convidar" hidden></button>
               <button id="salaPainel" type="button" class="btn sala-topo-btn"></button>
               <span class="cb-pop-wrap">
                 <button id="salaMais" type="button" class="btn sala-topo-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="salaMaisMenu"></button>

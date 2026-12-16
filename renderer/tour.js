@@ -244,10 +244,10 @@ const ROTEIROS = {
         depois: () => { setFriendsAddOpen(false); setDmPanel(false); },
       },
       {
-        alvo: () => $('salaConvidar'),
+        alvo: () => $('roomMenuBtn'),
         titulo: 'Chamar a galera',
-        texto: () => 'Convidar, no canto de cima das telas, copia o código da sala para você mandar por onde quiser, junto com a senha. '
-          + (tourLogado() ? 'Os seus amigos também veem a sala na lista do Início.' : 'Com uma conta (Perfil › Conta), seus amigos veem a sala na lista e entram com um clique.'),
+        texto: () => 'Para convidar, abra o nome da sala, aqui em cima: Copiar copia o código para mandar por onde quiser, junto com a senha. '
+          + (tourLogado() ? 'Embaixo, Convidar manda o convite direto nas mensagens do amigo, e ele entra com um clique. Os seus amigos também veem a sala na lista do Início.' : 'Com uma conta (Perfil › Conta), você convida os amigos dali mesmo e eles entram com um clique.'),
         aoClicarAlvo: true,
         botao: 'Pular',
       },

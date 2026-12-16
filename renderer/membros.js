@@ -48,7 +48,6 @@ async function renderRoomAddress() {
   $('dockAddr').title = state.cloud
     ? `Copiar o código da sala para convidar alguém: ${state.roomAddr}`
     : `Copiar o endereço da sala para convidar alguém: ${state.roomAddr}`;
-  if (typeof renderSalaTopo === 'function' && $('salaConvidar').innerHTML) renderSalaTopo(); // o Convidar do topo da sala
   renderPalcoGente(); // o Convidar do palco vazio depende do endereço, que só fica pronto agora
 }
 
@@ -291,7 +290,7 @@ function renderPalcoGente() {
   const aoVivo = grade ? chamada.filter((p) => p.sharing && !p.eu).map((p) => p.id) : [];
   pedirMiniaturas(aoVivo); // sem ninguém ao vivo à vista: para de pedir e solta as imagens
   const previa = musica ? palcoPrevias.get(musica.videoId) : null;
-  const key = JSON.stringify([musica && [musica.videoId, musica.title, musica.by, musica.playing, musica.pos, musica.at, musica.dur, ch, previa?.canal], gente]);
+  const key = JSON.stringify([musica && [musica.videoId, musica.title, musica.by, musica.playing, musica.pos, musica.at, musica.dur, musica.fila?.length, ch, previa?.canal], gente]);
   if (key === palcoGenteKey) return;
   palcoGenteKey = key;
   clearInterval(palcoTempoTimer);
@@ -334,15 +333,21 @@ function ajustarPalcoGrade() {
 }
 
 // A música do seu canal, que você ainda não está ouvindo: a capa, o canal e quem pôs, o título, o canal do YouTube,
-// as barrinhas, o ponto em que está e quem está no canal. Clicar ouve junto (a tela dela abre no palco, musica.js)
+// as barrinhas, o ponto em que está, anterior · tocar · próxima (para todos) e quem está no canal. A capa e "Abrir o
+// clipe" ouvem junto (a tela dela abre no palco, musica.js)
 function palcoMusica(e, noCanal) {
-  const el = document.createElement('button');
-  el.type = 'button';
+  const el = document.createElement('div');
   el.className = 'pg-musica';
-  el.title = 'Ouvir junto';
-  el.onclick = () => listenMusic(e.ch);
-  const capa = document.createElement('span');
+  const capa = document.createElement('button');
+  capa.type = 'button';
   capa.className = 'pg-capa';
+  capa.title = 'Ouvir junto e ver o clipe';
+  capa.setAttribute('aria-label', `Ouvir junto: ${musicTitle(e)}`);
+  capa.onclick = () => listenMusic(e.ch);
+  const capaPlay = document.createElement('span');
+  capaPlay.className = 'pg-capa-play';
+  capaPlay.innerHTML = ICON.headphones || ICON.play;
+  capa.append(capaPlay);
   const info = document.createElement('span');
   info.className = 'pg-musica-info';
   const rot = document.createElement('span');
@@ -393,7 +398,25 @@ function palcoMusica(e, noCanal) {
   quem.className = 'pg-musica-quem';
   for (const p of noCanal) quem.append(avatar(p.nome, p.eu ? '' : p.id));
   quem.append(Object.assign(document.createElement('span'), { textContent: `${noCanal.length} no canal` }));
-  info.append(rot, titulo, art, viz, barra, tempo, quem);
+  // Controles: os mesmos da tela da música e do player do canto; Abrir o clipe ouve junto
+  const ctl = document.createElement('span');
+  ctl.className = 'pg-musica-ctl';
+  const abrir = document.createElement('button');
+  abrir.type = 'button';
+  abrir.className = 'btn small primary pg-musica-abrir';
+  abrir.textContent = 'Abrir clipe';
+  abrir.title = 'Ouvir junto, no mesmo ponto, com o vídeo no palco';
+  abrir.onclick = () => listenMusic(e.ch);
+  // Pôr na fila: o mesmo YouTube dentro do app (ou colar o link), direto na fila do canal
+  const fila = document.createElement('button');
+  fila.type = 'button';
+  fila.className = 'btn small pg-musica-fila';
+  fila.textContent = 'Pôr na fila';
+  fila.title = `Escolher outra música para tocar depois desta (para todos)${e.fila?.length ? `. Na fila: ${e.fila.length}` : ''}`;
+  fila.hidden = !state.filaOn || !canControlMusic(e);
+  fila.onclick = () => escolherMusica(e.ch, fila, 'fila');
+  ctl.append(musicaTransporte(e.ch, 'pg-transporte'), fila, abrir);
+  info.append(rot, titulo, art, viz, barra, tempo, ctl, quem);
   el.append(capa, info);
   return el;
 }

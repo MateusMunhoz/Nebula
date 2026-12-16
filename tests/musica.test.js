@@ -376,3 +376,18 @@ test('fila: os dois servidores anunciam', async t => {
   const r = await a.wait(m => m.type === 'musicas' && m.list[0]?.fila.length === 1);
   assert.deepEqual(r.list[0].fila, [{ id: 1, videoId: VID2, title: 'Depois', by: a.welcome.id }]);
 });
+
+test('anterior (app): a de agora vai para a frente da fila e a anterior toca; Próxima volta para a de agora', () => {
+  const s = salaComFila();
+  s.msg('3', { action: 'fila-por', videoId: VIDS[0], title: 'depois' });
+  s.msg('1', { action: 'pular', videoId: VID }); // tocou VID, agora VIDS[0]
+  assert.equal(s.m().videoId, VIDS[0]);
+  // O app manda os dois, nesta ordem (musica.js: musicaAnterior)
+  s.msg('1', { action: 'fila-por', videoId: VIDS[0], title: 'depois', pos: 0 });
+  s.msg('1', { action: 'trocar', videoId: VID, title: 'antes' });
+  assert.equal(s.m().videoId, VID);
+  assert.equal(s.m().title, 'antes');
+  assert.deepEqual(s.fila(), [VIDS[0]]);
+  s.msg('1', { action: 'pular', videoId: VID });
+  assert.equal(s.m().videoId, VIDS[0]);
+});

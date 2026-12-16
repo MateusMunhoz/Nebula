@@ -160,7 +160,7 @@ function syncWorkspace() {
   $('workspaceContext').textContent = inRoom ? 'Na sala' : 'Início';
   $('dockHome').hidden = !inRoom; // no menu, o Voltar para a sala fica no lugar do Início (renderHomeCall)
   $('dockAddr').hidden = !inCall || !state.roomAddr;
-  if (typeof renderSalaTopo === 'function' && $('salaConvidar').innerHTML) renderSalaTopo();
+  if (typeof renderSalaTopo === 'function' && $('salaPainel').innerHTML) renderSalaTopo();
   $('leaveBtn').hidden = !inCall;
   $('navVoice').setAttribute('aria-pressed', String(workspaceViews.voice || pessoas)); // a lista de todos é parte de Pessoas
   $('navChat').setAttribute('aria-pressed', String(workspaceViews.chat));
@@ -224,8 +224,55 @@ function setRoomMenuOpen(open) {
     const antigos = state.muteRoomOn ? [...state.members.values()].filter((m) => !m.muteRoom).length : 0;
     $('roomSilencioAntigos').hidden = !antigos;
     $('roomSilencioAntigos').textContent = antigos === 1 ? '1 pessoa numa versão que não respeita o silenciar para a sala.' : `${antigos} pessoas numa versão que não respeita o silenciar para a sala.`;
+    renderRoomConvidar();
     menu.querySelector('button, input')?.focus();
   }
+}
+// Convidar, no menu da sala (o código e o Copiar ficam em cima): o convite vai direto nas mensagens do amigo, com o
+// passe da sala, e ele toca em Entrar (salas-amigos.js: convidarPorMensagem). Online primeiro; quem já está nesta sala
+// não aparece. Sem conta (ou sem amigos), a seção some e fica só o código
+const roomConvidados = { sala: '', enviados: new Set() };
+function renderRoomConvidar() {
+  const box = $('roomConvidar'), lista = $('roomConvidarLista');
+  const logado = typeof razzeUser !== 'undefined' && !!razzeUser && typeof friendsData === 'object' && typeof convidarPorMensagem === 'function';
+  const sala = state.cloud ? `${state.cloud.url}#${state.cloud.code}` : state.roomAddr || '';
+  if (roomConvidados.sala !== sala) { roomConvidados.sala = sala; roomConvidados.enviados.clear(); } // outra sala: os convites recomeçam
+  const aqui = (f) => typeof textoSalaDoAmigo === 'function' && textoSalaDoAmigo(f).startsWith('Na sua sala');
+  const amigos = logado ? friendsData.friends.filter((f) => !aqui(f)) : [];
+  amigos.sort((x, y) => Number(!!y.online) - Number(!!x.online) || String(x.displayName).localeCompare(String(y.displayName), 'pt-BR'));
+  box.hidden = !amigos.length || !conviteDaSala(true);
+  if (box.hidden) { lista.replaceChildren(); return; }
+  lista.replaceChildren(...amigos.map((f) => {
+    const li = document.createElement('li');
+    li.className = 'room-convidar-amigo' + (f.online ? ' on' : '');
+    const nome = document.createElement('span');
+    nome.className = 'room-convidar-nome';
+    nome.textContent = f.displayName;
+    const estado = document.createElement('span');
+    estado.className = 'room-convidar-estado';
+    estado.textContent = f.online ? 'Online' : 'Offline';
+    const info = document.createElement('span');
+    info.className = 'room-convidar-info';
+    info.append(nome, estado);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn small room-convidar-btn';
+    const enviado = roomConvidados.enviados.has(f.id);
+    b.textContent = enviado ? 'Enviado' : 'Convidar';
+    b.disabled = enviado;
+    b.title = enviado ? `Convite enviado para ${f.displayName}` : `Mandar o convite para ${f.displayName} nas mensagens${f.online ? '' : ' (vê quando abrir o app)'}`;
+    b.onclick = async () => {
+      b.disabled = true;
+      b.textContent = 'Enviando…';
+      let ok = true;
+      await convidarPorMensagem(f, (texto) => { ok = !/^Não foi possível|^Entre numa sala/.test(texto); toast(texto, ok ? undefined : 'error'); });
+      if (ok) roomConvidados.enviados.add(f.id);
+      b.textContent = ok ? 'Enviado' : 'Convidar';
+      b.disabled = ok;
+    };
+    li.append(avatar(f.displayName, ''), info, b);
+    return li;
+  }));
 }
 function setupRoomHead() {
   $('roomMenuBtn').onclick = () => setRoomMenuOpen($('roomMenu').hidden);
@@ -597,15 +644,9 @@ function renderSalaTopo() {
   setIcon($('salaPainel'), aberto ? 'panelClose' : 'panelOpen', aberto ? 'Ocultar o painel da sala' : 'Mostrar o painel da sala');
   cbRotulo($('salaPainel'), aberto ? 'Ocultar painel' : 'Mostrar painel');
   $('salaPainel').setAttribute('aria-pressed', String(aberto));
-  // Convidar: o do antigo botão da barrinha (copia o código ou o endereço), à vista no topo
-  $('salaConvidar').hidden = $('dockAddr').hidden;
-  $('salaConvidar').title = $('dockAddr').title;
 }
 function setupSalaTopo() {
   $('salaPainel').onclick = () => { setPainelSala({ recolhido: !painelSala.recolhido }); renderSalaTopo(); };
-  setIcon($('salaConvidar'), 'link', 'Convidar');
-  cbRotulo($('salaConvidar'), 'Convidar');
-  $('salaConvidar').onclick = () => $('dockAddr').click();
   setIcon($('salaMais'), 'more', 'Mais opções');
   cbRotulo($('salaMais'), 'Mais');
   ligarMenu($('salaMais'), $('salaMaisMenu'), itensDoMais);
@@ -622,16 +663,31 @@ function setupSalaTopo() {
     ro.observe($('tiles'));
   }
 }
-// Só a tela que fica embaixo do topo da sala abre espaço na faixa de cima (as outras ficam como estão)
+// A linha de cima de cada tela grande: os botões dela (flutuante, tela cheia, X) ficam na faixa do nome, à direita.
+// A tela que fica embaixo do topo da sala (Ocultar painel · Mais) põe os botões à esquerda dele, e o topo desce para
+// a mesma linha: uma fileira só, sem um botão em cima do outro. O resto da faixa (nome, volume, minimizar) para antes
 function marcarTelasSobTopo() {
-  const topo = $('salaTopo').getBoundingClientRect();
-  for (const el of $('tiles').querySelectorAll('.tile')) {
+  const topo = $('salaTopo'), area = topo.closest('.stage-area');
+  if (!area) return;
+  const a = area.getBoundingClientRect(), topoW = topo.offsetWidth;
+  const minimizado = $('tiles').classList.contains('minimizado');
+  let linha = null;
+  for (const el of $('tiles').querySelectorAll(':scope > .tile')) {
     const r = el.getBoundingClientRect();
-    const sob = !el.hidden && !el.classList.contains('small') && topo.width > 0
-      && r.right > topo.left && r.left < topo.right && r.top < topo.bottom + 8 && r.bottom > topo.top;
+    const grande = !minimizado && !el.hidden && !el.classList.contains('small') && r.width > 0;
+    if (!grande) { el.classList.remove('sob-topo'); el.style.removeProperty('--topo-direita'); el.style.removeProperty('--reserva-topo'); continue; }
+    const sob = topoW > 0 && document.fullscreenElement !== el && a.right - r.right < 48 && r.top - a.top < 72;
     el.classList.toggle('sob-topo', sob);
+    if (sob && (!linha || r.top < linha.top)) linha = r;
+    const tt = el.querySelector(':scope > .tile-topo');
+    const direita = sob ? Math.max(8, Math.round(r.right - (a.right - 12 - topoW)) + 6) : 8;
+    el.style.setProperty('--topo-direita', `${direita}px`);
+    el.style.setProperty('--reserva-topo', `${direita + (tt ? tt.offsetWidth + 10 : 0) + 6}px`);
   }
+  if (linha) topo.style.setProperty('--sala-topo-cima', `${Math.max(4, Math.round(linha.top - a.top) + 4)}px`);
+  else topo.style.removeProperty('--sala-topo-cima');
 }
+document.addEventListener('fullscreenchange', () => requestAnimationFrame(marcarTelasSobTopo));
 
 // Barrinha sem espaço (janela baixa, fonte larga): marca para o CSS apertar
 function fitNav() {
