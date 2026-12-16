@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{Local, TimeZone};
-use iced::widget::{image, qr_code, svg, text_editor};
+use iced::widget::{image, qr_code, text_editor};
 use iced::{Color, Point, Size, Subscription, Task, Theme, window};
 use nebula_conta::mensagens::{self, Convite, MensagemDireta};
 use nebula_conta::{API_PADRAO, Conta, EstadoDaConta, EventoConta, MinhaSala, Confirmacao, Seguranca};
@@ -715,6 +715,8 @@ pub enum Mensagem {
     AlternarChatMudo,
     AlternarSonsDaSala,
     EscolherTemaDeCores(String),
+    /// Um tema especial (Aparência › Tema), pelo id; vazio é o Padrão
+    EscolherTema(String),
     FecharTestes,
     /// Sem teste: roda todos
     RodarTestes(Option<Teste>),
@@ -904,6 +906,8 @@ pub struct Procura {
 pub enum Aba {
     Voz,
     Sons,
+    /// Os temas especiais, que mudam o desenho do app inteiro
+    Tema,
     Cores,
     Conta,
     Privacidade,
@@ -1123,7 +1127,6 @@ pub struct App {
     pub qr: Option<qr_code::Data>,
     pub ceu: image::Handle,
     pub estrelas: image::Handle,
-    pub logo: svg::Handle,
     id: Option<window::Id>,
     hwnd: u64,
     pub(crate) sala: Option<Sala>,
@@ -1577,6 +1580,7 @@ impl App {
             c.prazo(if prefs.mensagens_30_dias { 30 } else { 0 });
         }
         crate::tema::usar_paleta(crate::tema::paleta_do_tema(&prefs.tema_de_cores));
+        crate::tema::usar_desenho(crate::tema::desenho_do_tema(&prefs.tema));
         let fotos = crate::fotos::Fotos::abrir(if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("fotos"));
         // Nos testes, sem pasta própria, não aparece a primeira entrada
         let primeira_entrada = lembrar && prefs.nome.is_empty();
@@ -1757,7 +1761,6 @@ impl App {
             qr: None,
             ceu: crate::tema::ceu(),
             estrelas: image::Handle::from_bytes(include_bytes!("../recursos/estrelas.png").as_slice()),
-            logo: svg::Handle::from_memory(include_bytes!("../recursos/logo.svg").as_slice()),
             id: None,
             hwnd: 0,
             sala: None,
@@ -2511,6 +2514,14 @@ impl App {
     fn notificar(&self, titulo: &str, texto: &str) {
         if let Some(b) = self.bandeja.as_ref().filter(|_| !self.em_foco) {
             b.notificar(titulo, texto);
+        }
+    }
+
+    /// O ícone da janela do desenho de agora, como `applyAppIcon`
+    pub(crate) fn trocar_icone(&self) -> Task<Mensagem> {
+        match (self.id, crate::tema::icone_da_janela()) {
+            (Some(id), Some(icone)) => window::set_icon(id, icone),
+            _ => Task::none(),
         }
     }
 
@@ -3742,7 +3753,8 @@ impl App {
             Mensagem::Aberta(id) => {
                 self.id = Some(id);
                 // Os jogos novos da Steam, depois que o app abriu
-                return Task::batch([window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero), esperar(5000, Mensagem::ProcurarNovosDaSteam)]);
+                let icone = if crate::tema::desenho() == crate::tema::Desenho::Estelar { Task::none() } else { self.trocar_icone() };
+                return Task::batch([window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero), esperar(5000, Mensagem::ProcurarNovosDaSteam), icone]);
             }
             Mensagem::Tamanho(tamanho) => {
                 self.tamanho = tamanho;
@@ -4715,6 +4727,23 @@ impl App {
                 crate::tema::usar_paleta(crate::tema::paleta_do_tema(&id));
                 self.prefs.tema_de_cores = id;
                 self.salvar_voz();
+            }
+            // Como `chooseSkin`: o tema traz as cores dele (dá para trocar depois na aba Cores sem perder o desenho), e voltar ao
+            // Padrão devolve as cores de antes
+            Mensagem::EscolherTema(id) => {
+                let id = if crate::tema::tema_especial(&id).is_some() { id } else { String::new() };
+                if id == self.prefs.tema {
+                    return Task::none();
+                }
+                if self.prefs.tema.is_empty() {
+                    self.prefs.tema_de_cores_antes = Some(self.prefs.tema_de_cores.clone()).filter(|c| crate::tema::TEMAS_DE_CORES.iter().any(|t| t.id == c));
+                }
+                self.prefs.tema_de_cores = if id.is_empty() { self.prefs.tema_de_cores_antes.take().unwrap_or_else(|| "grafiteaco".to_owned()) } else { id.clone() };
+                self.prefs.tema = id;
+                crate::tema::usar_paleta(crate::tema::paleta_do_tema(&self.prefs.tema_de_cores));
+                crate::tema::usar_desenho(crate::tema::desenho_do_tema(&self.prefs.tema));
+                self.salvar_voz();
+                return self.trocar_icone();
             }
             Mensagem::Dispositivos(microfones, saidas) => {
                 self.microfones = microfones;

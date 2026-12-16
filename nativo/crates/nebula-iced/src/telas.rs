@@ -18,6 +18,7 @@ use crate::testes::Situacao;
 
 mod admin;
 mod celular;
+mod temas;
 
 fn tamanho_legivel(bytes: u64) -> String {
     match bytes {
@@ -109,7 +110,7 @@ pub fn hora_da_conversa(quando: i64, grupo: &str, hoje: chrono::NaiveDate) -> St
 
 /// A bolinha de online no canto da foto
 fn bolinha<'a>(online: bool) -> Element<'a, Mensagem> {
-    container(Space::new()).width(9).height(9).style(caixa(if online { OK() } else { LINE_STRONG() }, BG(), 5.0)).into()
+    container(Space::new()).width(9).height(9).style(redonda(if online { OK() } else { LINE_STRONG() }, BG(), 5.0)).into()
 }
 
 fn dia_legivel(dia: chrono::NaiveDate) -> String {
@@ -141,7 +142,7 @@ fn etiqueta_de_exemplo<'a>() -> Element<'a, Mensagem> {
 
 /// Uma janela no meio, com o fundo escurecido. Só ela segura o clique: fora dela, o clique chega ao fundo, que fecha
 fn janela_por_cima<'a>(dialogo: Element<'a, Mensagem>) -> Element<'a, Mensagem> {
-    container(opaque(dialogo)).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.35, ..Color::BLACK })).into()
+    container(opaque(moldura(dialogo))).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.35, ..Color::BLACK })).into()
 }
 
 /// Uma opção de marcar, como os botões redondos do feedback e os valores do Pix do app atual
@@ -169,7 +170,7 @@ fn editor_do_feedback<'a>(conteudo: &'a text_editor::Content, dica: &'a str, cam
         .height(78)
         .style(|_, status| iced::widget::text_editor::Style {
             background: Background::Color(CAMPO()),
-            border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: 6.0.into() },
+            border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: canto(6.0).into() },
             placeholder: MUTED(),
             value: TEXTO(),
             selection: Color { a: 0.35, ..ACCENT() },
@@ -201,7 +202,8 @@ impl App {
             Tela::Conectando if self.no_formulario => self.formulario(),
             _ => self.inicio(),
         };
-        let mut camadas = stack![ceu, estrelas, column![self.barra(), corpo]].width(Length::Fill).height(Length::Fill);
+        let mut camadas = if cloud() { stack![self.fundo_do_cloud()] } else { stack![ceu, estrelas] }.width(Length::Fill).height(Length::Fill);
+        camadas = camadas.push(column![self.barra(), corpo]);
         if self.tela != Tela::Sala && (self.logado()) {
             camadas = camadas.push(pin(self.barra_de_conversas()).y(self.tamanho.height - 32.0));
         }
@@ -331,7 +333,12 @@ impl App {
             // Entra subindo 8 px e aparecendo, como `toast-entra`
             let p = self.entrada_do_aviso();
             let (fundo_, borda, letra) = (Color { a: p, ..PANEL_2() }, Color { a: p, ..LINE() }, Color { a: p, ..TEXTO() });
-            let mut dentro = row![rotulo(aviso.as_str(), 13.0, letra).width(Length::Fill)].spacing(10).align_y(Alignment::Center);
+            let mut dentro = row![].spacing(10).align_y(Alignment::Center);
+            // No Cloud, o aviso começa com "雲 //"
+            if cloud() {
+                dentro = dentro.push(rotulo("雲 //", 13.0, Color { a: p, ..ACCENT() }).font(peso(CORPO, BOLD)));
+            }
+            dentro = dentro.push(rotulo(aviso.as_str(), 13.0, letra).width(Length::Fill));
             if let Some((texto, _)) = &self.acao_do_aviso {
                 dentro = dentro.push(botao_texto(*texto, Tipo::Normal, 28.0, 12.5, None, Some(Mensagem::AcaoDoAviso)));
             }
@@ -489,13 +496,26 @@ impl App {
     }
 
     fn barra(&self) -> Element<'_, Mensagem> {
-        let marca = row![
-            Space::new().width(14),
-            svg(self.logo.clone()).width(lado_exato(27.0)).height(lado_exato(27.0)),
-            container(text("ebula").size(14).color(MUTED()).font(SORA)).padding(Padding { top: 11.0, left: 0.0, right: 0.0, bottom: 0.0 }),
-            Space::new().width(11),
-            container(text("// CARTA ESTELAR".chars().map(String::from).collect::<Vec<_>>().join(" ")).size(11).color(Color { a: 0.7, ..MUTED() }).font(MONO)).padding(Padding { top: 12.0, left: 0.0, right: 0.0, bottom: 0.0 }),
-        ]
+        let logo = svg(crate::tema::logo()).width(lado_exato(27.0)).height(lado_exato(27.0));
+        let marca = if cloud() {
+            // O nome em caixa alta e vermelho, e "esconder-se nas nuvens · canal seguro" a 160 px da direita
+            row![
+                Space::new().width(14),
+                logo,
+                container(text(espacado("EBULA")).size(12).color(ACCENT()).font(SORA)).padding(Padding { top: 11.0, left: 2.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(Length::Fill),
+                container(text(espacado("雲隠れ  ·  CANAL SEGURO")).size(11).color(Color { a: 0.6, ..cor(0xE8E2D0) }).font(MONO)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(22),
+            ]
+        } else {
+            row![
+                Space::new().width(14),
+                logo,
+                container(text("ebula").size(14).color(MUTED()).font(SORA)).padding(Padding { top: 11.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(11),
+                container(text("// CARTA ESTELAR".chars().map(String::from).collect::<Vec<_>>().join(" ")).size(11).color(Color { a: 0.7, ..MUTED() }).font(MONO)).padding(Padding { top: 12.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+            ]
+        }
         .height(32);
         let janela = |desenho: &'static str, aperta: Mensagem, em_cima: Color| botao(container(icone(desenho, TEXTO(), 15.0)).width(46).height(32).center_x(46).center_y(32), None, em_cima, Color::TRANSPARENT, 0.0, Some(aperta));
         container(row![
@@ -549,7 +569,7 @@ impl App {
         let n = self.nao_lidas.get(id).copied().unwrap_or(0);
         let arrastando = self.arrasto_chip.as_deref() == Some(id);
         let foto = stack![avatar(cor_da_pessoa(id, false), 26.0, false, false, false), pin(bolinha(online)).x(18.0).y(18.0)];
-        let foto = container(com_selo(foto, n, 16.0)).padding(1).style(caixa(Color::TRANSPARENT, if arrastando { ACCENT() } else { Color::TRANSPARENT }, 15.0));
+        let foto = container(com_selo(foto, n, 16.0)).padding(1).style(redonda(Color::TRANSPARENT, if arrastando { ACCENT() } else { Color::TRANSPARENT }, 15.0));
         let lado = |aceso: bool| container(Space::new()).width(2).height(24).style(fundo(if aceso { ACCENT() } else { Color::TRANSPARENT }));
         let marca = |direita: bool| self.arrasto_chip.is_some() && !arrastando && self.sobre_chip == Some((i, direita));
         let dentro = container(row![lado(marca(false)), foto, lado(marca(true))].spacing(1).align_y(Alignment::Center)).width(CHIP_NA_BARRA).center_x(CHIP_NA_BARRA);
@@ -597,7 +617,7 @@ impl App {
             let n = self.nao_lidas.get(id).copied().unwrap_or(0);
             let ativa = id == aberta;
             let foto = stack![avatar(cor_da_pessoa(id, false), 30.0, false, false, false), pin(bolinha(online)).x(22.0).y(22.0)];
-            let foto = container(com_selo(foto, n, 18.0)).padding(2).style(caixa(Color::TRANSPARENT, if ativa { ACCENT() } else { Color::TRANSPARENT }, 18.0));
+            let foto = container(com_selo(foto, n, 18.0)).padding(2).style(redonda(Color::TRANSPARENT, if ativa { ACCENT() } else { Color::TRANSPARENT }, 18.0));
             // Na aberta, o clique só volta ao campo de escrever
             let b = botao(foto, None, PANEL_3(), Color::TRANSPARENT, 18.0, Some(Mensagem::AbrirConversa(id.clone())));
             lista = lista.push(dica(b, self.nome_do_amigo(id)));
@@ -789,7 +809,7 @@ impl App {
             })
             .style(|_, status| iced::widget::text_editor::Style {
                 background: Background::Color(CAMPO()),
-                border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: 6.0.into() },
+                border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: canto(6.0).into() },
                 placeholder: MUTED(),
                 value: TEXTO(),
                 selection: Color { a: 0.35, ..ACCENT() },
@@ -824,7 +844,7 @@ impl App {
         let nome = self.nome.trim();
 
         // Topo: a conexão à esquerda e a conta à direita
-        let ponto = container(Space::new()).width(8).height(8).style(caixa(OK(), OK(), 4.0));
+        let ponto = container(Space::new()).width(8).height(8).style(redonda(OK(), OK(), 4.0));
         let conexao = container(row![ponto, rotulo("Internet", 13.0, TEXTO_2()).font(peso(CORPO, SEMI))].spacing(8).align_y(Alignment::Center)).padding(Padding::from([0, 12])).height(32).center_y(32).style(caixa(PANEL(), LINE(), 16.0));
         let nome_da_conta = self.conta.usuario.as_ref().map_or_else(|| if nome.is_empty() { "Você".to_owned() } else { nome.to_owned() }, |u| u.nome.clone());
         let conta = botao(
@@ -873,6 +893,7 @@ impl App {
         // Os dois botões grandes
         let grande = |desenho: &'static str, texto: String, primario: bool, aperta: Mensagem| {
             let letra = if primario { TINTA() } else { TEXTO() };
+            let texto = if primario && cloud() { texto.to_uppercase() } else { texto };
             let dentro = container(row![icone(desenho, letra, 22.0), rotulo(texto, 17.0, letra).font(peso(CORPO, SEMI))].spacing(10).align_y(Alignment::Center)).padding(Padding::from([0, 30])).height(56).center_y(56);
             if primario { botao(dentro, Some(ACCENT()), ACCENT(), ACCENT(), 28.0, Some(aperta)) } else { botao(dentro, Some(PANEL_2()), PANEL_3(), LINE_STRONG(), 28.0, Some(aperta)) }
         };
@@ -946,7 +967,7 @@ impl App {
             ]
             .spacing(8)
             .width(Length::Fill);
-            let icone_ = container(icone(ESTRELA_PERFIL, ACCENT(), 20.0)).width(44).height(44).center(44).style(caixa(PANEL_2(), PANEL_2(), 22.0));
+            let icone_ = container(icone(ESTRELA_PERFIL, ACCENT(), 20.0)).width(44).height(44).center(44).style(redonda(PANEL_2(), PANEL_2(), 22.0));
             let acoes_ = column![botao_texto("Criar conta", Tipo::Primario, 42.0, 14.0, None, Some(Mensagem::CriarConta)).width(150), botao_texto("Já tenho conta", Tipo::Normal, 42.0, 14.0, None, Some(Mensagem::AlternarConta)).width(150)].spacing(8);
             coluna = coluna.push(container(row![icone_, meio, acoes_].spacing(16).align_y(Alignment::Center)).padding(Padding::from([20, 22])).width(Length::Fill).style(caixa(PANEL(), LINE(), 20.0)));
         }
@@ -1204,11 +1225,19 @@ impl App {
                 let titulo = text(espacado(&format!("TRANSMITINDO  {}", telas.len()))).size(11).color(MUTED()).font(peso(TITULO, BOLD));
                 container(column![titulo, cartoes].spacing(10)).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).padding(Padding { top: 32.0, left: 32.0, right: 32.0, bottom: 52.0 }).into()
             } else if self.pessoas.len() <= 1 {
-                container(self.convite()).width(Length::Fill).height(Length::Fill).center(Length::Fill).padding(Padding { top: 0.0, left: 0.0, right: 0.0, bottom: 52.0 }).into()
+                if cloud() {
+                    self.palco_vazio_do_cloud(self.convite(), true)
+                } else {
+                    container(self.convite()).width(Length::Fill).height(Length::Fill).center(Length::Fill).padding(Padding { top: 0.0, left: 0.0, right: 0.0, bottom: 52.0 }).into()
+                }
             } else {
                 let cartoes = iced::widget::Row::from_iter(self.pessoas.iter().map(|p| self.cartao_de_gente(p))).spacing(12).wrap();
                 let titulo = text(espacado(&format!("NA SALA  {}", self.pessoas.len()))).size(11).color(MUTED()).font(peso(TITULO, BOLD));
-                container(rolagem(column![titulo, cartoes].spacing(10))).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).padding(Padding { top: 32.0, left: 32.0, right: 32.0, bottom: 52.0 }).into()
+                if cloud() {
+                    self.palco_vazio_do_cloud(column![titulo, cartoes].spacing(10).into(), false)
+                } else {
+                    container(rolagem(column![titulo, cartoes].spacing(10))).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).padding(Padding { top: 32.0, left: 32.0, right: 32.0, bottom: 52.0 }).into()
+                }
             }
         };
         let mut camadas = stack![container(miolo).width(Length::Fill).height(Length::Fill).padding(Padding { top: 0.0, left: 0.0, right: 0.0, bottom: 84.0 })].width(Length::Fill).height(Length::Fill);
@@ -1309,7 +1338,8 @@ impl App {
             };
             let mut linha = row![icone(desenho, letra, 17.0)].spacing(8).align_y(Alignment::Center);
             if !curta {
-                linha = linha.push(rotulo(texto, 14.0, letra).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None));
+                let nome = if cloud() && matches!(jeito, Jeito::Primario | Jeito::AoVivo) { texto.to_uppercase() } else { texto.to_owned() };
+                linha = linha.push(rotulo(nome, 14.0, letra).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None));
             }
             let dentro = container(linha).padding(Padding::from([0, if curta { 13 } else { 18 }])).height(44).center_y(44);
             let botao_ = botao(dentro, Some(fundo_), em_cima, borda, 22.0, Some(aperta));
@@ -1366,7 +1396,7 @@ impl App {
         }
         container(linha).padding(8).style(|_| container::Style {
             background: Some(Background::Color(PANEL())),
-            border: Border { color: LINE(), width: 1.0, radius: 31.0.into() },
+            border: Border { color: LINE(), width: 1.0, radius: canto(31.0).into() },
             shadow: iced::Shadow { color: Color { a: 0.45, ..Color::BLACK }, offset: iced::Vector::new(0.0, 8.0), blur_radius: 24.0 },
             ..container::Style::default()
         })
@@ -1768,10 +1798,15 @@ impl App {
         camadas.into()
     }
 
-    fn aba<'a>(&self, nome: String, ligada: bool, novas: u32, aperta: Mensagem) -> Element<'a, Mensagem> {
-        let marca: Element<'a, Mensagem> = if ligada { estrela(ACCENT(), 9.0) } else { Space::new().width(9).into() };
-        let rotulo = text(espacado(&nome)).size(11).color(if ligada { TEXTO() } else { MUTED() }).font(MONO);
+    /// Uma aba do painel; no Cloud, sem a estrela, em vermelho quando ligada e com o nome em japonês ao lado
+    fn aba<'a>(&self, nome: String, japones: &'static str, ligada: bool, novas: u32, aperta: Mensagem) -> Element<'a, Mensagem> {
+        let vermelha = cloud();
+        let marca: Element<'a, Mensagem> = if vermelha { Space::new().width(0).into() } else if ligada { estrela(ACCENT(), 9.0) } else { Space::new().width(9).into() };
+        let rotulo = text(espacado(&nome)).size(11).color(if ligada && vermelha { ACCENT() } else if ligada { TEXTO() } else { MUTED() }).font(MONO);
         let mut linha = row![marca, rotulo].spacing(6).align_y(Alignment::Center);
+        if vermelha {
+            linha = linha.push(text(japones).size(11).color(MUTED()));
+        }
         // As mensagens novas, como `navUnread`
         if novas > 0 {
             linha = linha.push(numero_de_novas(novas));
@@ -1824,7 +1859,7 @@ impl App {
             Some(img) => image(img.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover).into(),
             None => Space::new().into(),
         };
-        let bolinha = container(cheio(TOCAR, TEXTO(), play * 0.4)).width(play).height(play).center(play).style(caixa(Color { a: 0.7, ..BG() }, Color::TRANSPARENT, play / 2.0));
+        let bolinha = container(cheio(TOCAR, TEXTO(), play * 0.4)).width(play).height(play).center(play).style(redonda(Color { a: 0.7, ..BG() }, Color::TRANSPARENT, play / 2.0));
         let capa = container(stack![fundo_da_capa, container(bolinha).width(Length::Fill).height(Length::Fill).center(Length::Fill)]).width(largura).height(altura).clip(true).style(caixa(CAMPO(), Color::TRANSPARENT, if compacto { 5.0 } else { 0.0 }));
         let capa = mouse_area(capa).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirLink(p.link()));
         // O título em duas linhas no cartão, uma na linha
@@ -1977,7 +2012,7 @@ impl App {
             })
             .style(|_, status| iced::widget::text_editor::Style {
                 background: Background::Color(CAMPO()),
-                border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: 6.0.into() },
+                border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: canto(6.0).into() },
                 placeholder: MUTED(),
                 value: TEXTO(),
                 selection: Color { a: 0.35, ..ACCENT() },
@@ -2290,11 +2325,12 @@ impl App {
         if !self.painel_aberto {
             return Space::new().into();
         }
-        let cabeca = container(botao(row![estrela(ACCENT(), 11.0), rotulo("Sua sala", 15.0, TEXTO()).font(peso(CORPO, BOLD)), icone(SETA, TEXTO(), 15.0)].spacing(7).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 8.0, Some(Mensagem::AlternarMenu))).id(alvos::MENU_DA_SALA);
+        let nome_da_sala = if cloud() { row![letreiro("Sua sala")] } else { row![estrela(ACCENT(), 11.0), rotulo("Sua sala", 15.0, TEXTO()).font(peso(CORPO, BOLD))] };
+        let cabeca = container(botao(nome_da_sala.push(icone(SETA, TEXTO(), 15.0)).spacing(7).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 8.0, Some(Mensagem::AlternarMenu))).id(alvos::MENU_DA_SALA);
         let visao = container(row![botao_icone(LISTA, if self.ver_mapa { MUTED() } else { TEXTO() }, 28.0, 15.0, !self.ver_mapa, Mensagem::VerMapa(false)), botao_icone(MAPA, if self.ver_mapa { TEXTO() } else { MUTED() }, 28.0, 15.0, self.ver_mapa, Mensagem::VerMapa(true)), Space::new().width(5), botao_icone(RECOLHER, MUTED(), 28.0, 15.0, false, Mensagem::AlternarPainel)].spacing(2)).padding(2).style(caixa(Color::TRANSPARENT, LINE(), 8.0));
         let abas = row![
-            self.aba(format!("PESSOAS {}", self.pessoas.len()), self.aba_voz, 0, Mensagem::Aba("voz")),
-            self.aba("CHAT".into(), self.aba_chat, if self.chat_aberto() { 0 } else { self.chat_novas }, Mensagem::Aba("chat")),
+            self.aba(format!("PESSOAS {}", self.pessoas.len()), "音声", self.aba_voz, 0, Mensagem::Aba("voz")),
+            self.aba("CHAT".into(), "会話", self.aba_chat, if self.chat_aberto() { 0 } else { self.chat_novas }, Mensagem::Aba("chat")),
             Space::new().width(Length::Fill),
             visao,
             Space::new().width(6),
@@ -2331,7 +2367,7 @@ impl App {
             (false, true) => corpo = corpo.push(container(self.secao_chat()).height(Length::Fill)),
             _ => corpo = corpo.push(container(self.secao_pessoas_e_voz()).height(Length::Fill)),
         }
-        container(corpo).width(crate::app::LARGURA_DO_PAINEL).height(Length::Fill).style(fundo(PANEL())).into()
+        moldura(container(corpo).width(crate::app::LARGURA_DO_PAINEL).height(Length::Fill).style(fundo(PANEL())))
     }
 
     fn cartao_de_fonte<'a>(&'a self, f: &'a crate::app::Fonte) -> Element<'a, Mensagem> {
@@ -2368,7 +2404,7 @@ impl App {
     fn primeira_entrada_(&self) -> Element<'_, Mensagem> {
         let pode = !self.nome.trim().is_empty();
         let cartao = column![
-            row![svg(self.logo.clone()).width(lado_exato(44.0)).height(lado_exato(44.0)), text("Bem-vindo ao Nebula").size(24).color(TEXTO()).font(peso(TITULO, SEMI))].spacing(14).align_y(Alignment::Center),
+            row![svg(crate::tema::logo()).width(lado_exato(44.0)).height(lado_exato(44.0)), text("Bem-vindo ao Nebula").size(24).color(TEXTO()).font(peso(TITULO, SEMI))].spacing(14).align_y(Alignment::Center),
             rotulo("Sua tela e sua voz, direto no PC dos amigos. Como você quer aparecer na sala?", 14.0, TEXTO_2()),
             rotulado("Seu nome", campo("Como os amigos te chamam", &self.nome, CORPO, false, Mensagem::Nome, pode.then_some(Mensagem::Comecar))),
             botao_texto("Começar", Tipo::Primario, 42.0, 15.0, None, pode.then_some(Mensagem::Comecar)).width(Length::Fill),
@@ -2557,7 +2593,7 @@ impl App {
     fn dialogo_de_configuracoes(&self, aba: Aba) -> Element<'_, Mensagem> {
         let grupos: [(&str, &[(Aba, &str)]); 4] = [
             ("Áudio", &[(Aba::Voz, "Microfone e vozes"), (Aba::Sons, "Sons")]),
-            ("Aparência", &[(Aba::Cores, "Cores")]),
+            ("Aparência", &[(Aba::Tema, "Tema"), (Aba::Cores, "Cores")]),
             ("Conta e privacidade", &[(Aba::Conta, "Perfil e conta"), (Aba::Privacidade, "Privacidade"), (Aba::Backup, "Backup no celular")]),
             ("Avançado", &[(Aba::Atalhos, "Atalhos"), (Aba::Testes, "Testes"), (Aba::Ajuda, "Ajuda")]),
         ];
@@ -2580,6 +2616,7 @@ impl App {
             Aba::Voz => self.corpo_da_voz(),
             Aba::Sons => self.corpo_dos_sons(),
             Aba::Atalhos => self.corpo_dos_atalhos(),
+            Aba::Tema => self.corpo_do_tema(),
             Aba::Cores => self.corpo_das_cores(),
             Aba::Backup => self.corpo_do_backup(),
             // Privacidade, como a do app atual: o que os amigos veem, os jogos da Steam, o chat da sala e as mensagens
@@ -2665,11 +2702,12 @@ impl App {
             .height(Length::Fill)
             .into(),
         };
-        let cabeca = row![text(titulo_da_aba).size(20).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::FecharConfiguracoes)].align_y(Alignment::Center);
+        let nome_da_aba: Element<'_, Mensagem> = if cloud() { letreiro(titulo_da_aba) } else { text(titulo_da_aba).size(20).color(TEXTO()).font(peso(TITULO, SEMI)).into() };
+        let cabeca = row![container(nome_da_aba).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::FecharConfiguracoes)].align_y(Alignment::Center);
         let direita = column![cabeca, linha_fina(), container(corpo).height(Length::Fill)].spacing(14).width(Length::Fill);
         let separador = container(Space::new()).width(1).height(Length::Fill).style(fundo(LINE()));
         let largura = (self.tamanho.width - 80.0).min(900.0);
-        let dialogo = container(row![rolagem(nav), separador, direita].spacing(18)).padding(20).width(largura).height((self.tamanho.height - 60.0).min(700.0)).style(elevado());
+        let dialogo = moldura(container(row![rolagem(nav), separador, direita].spacing(18)).padding(20).width(largura).height((self.tamanho.height - 60.0).min(700.0)).style(elevado()));
         container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK })).into()
     }
 

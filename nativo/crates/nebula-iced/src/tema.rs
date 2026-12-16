@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use iced::widget::{Space, button, canvas, column, container, pick_list, row, scrollable, slider, svg, text, text_input, tooltip};
+use iced::widget::{Space, button, canvas, column, container, pick_list, row, scrollable, slider, stack, svg, text, text_input, tooltip};
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding, Point, Rectangle, Renderer, Shadow, Theme, font, mouse};
 
 use crate::app::Mensagem;
@@ -197,12 +197,162 @@ pub const TEMAS_DE_CORES: [TemaDeCores; 8] = [
     TemaDeCores { id: "contraste", nome: "Alto contraste", cores: CoresDoTema { fundo: 0x000000, painel: 0x0D0D0D, destaque: 0xFFD400, fala: 0x00FF6E, texto: Some(0xFFFFFF), aviso: None, linha: Some(0xFFFFFF) } },
 ];
 
-/// A paleta de um tema pelo id. O padrão, Grafite e aço, é a paleta afinada do visual Estelar
+/// A paleta de um tema pelo id (um tema de cores ou as cores de um tema especial). O padrão, Grafite e aço, é a paleta afinada
+/// do visual Estelar
 pub fn paleta_do_tema(id: &str) -> Paleta {
-    match TEMAS_DE_CORES.iter().find(|t| t.id == id) {
-        Some(t) if t.id != "grafiteaco" => paleta_de(&t.cores),
+    match cores_pelo_id(id) {
+        Some(c) if id != "grafiteaco" => paleta_de(c),
         _ => ESTELAR,
     }
+}
+
+// ---------- Os temas especiais (Aparência › Tema), como `skins`: mudam o desenho do app inteiro, não só as cores ----------
+
+/// O desenho do app, como `data-skin` no app atual: o Estelar (o tema Padrão) ou o de um tema especial
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Desenho {
+    #[default]
+    Estelar,
+    Cloud,
+}
+
+/// Um tema especial: o desenho e as cores que ele traz (dá para trocar as cores depois sem perder o desenho)
+pub struct TemaEspecial {
+    pub id: &'static str,
+    pub nome: &'static str,
+    pub nota: &'static str,
+    pub desenho: Desenho,
+    pub cores: CoresDoTema,
+}
+
+pub const NOTA_DO_PADRAO: &str = "Carta estelar: céu de fundo discreto, a voz como uma constelação e as cores que você escolher.";
+
+/// Vermelho no destaque (você e ao vivo), osso em quem fala e laranja nos avisos, como em renderer/preferencias-modelo.js
+pub const TEMAS_ESPECIAIS: [TemaEspecial; 1] = [TemaEspecial {
+    id: "cloud",
+    nome: "Cloud",
+    nota: "Noite preta com nuvens vermelhas, cantos retos e enfeites em japonês.",
+    desenho: Desenho::Cloud,
+    cores: CoresDoTema { fundo: 0x050304, painel: 0x0E0809, destaque: 0xD1122B, fala: 0xE8E2D0, texto: Some(0xE6DCD8), aviso: Some(0xE0873A), linha: Some(0x3A1218) },
+}];
+
+pub fn tema_especial(id: &str) -> Option<&'static TemaEspecial> {
+    TEMAS_ESPECIAIS.iter().find(|t| t.id == id)
+}
+
+/// As cores de um tema de cores ou de um tema especial, pelo id
+pub fn cores_pelo_id(id: &str) -> Option<&'static CoresDoTema> {
+    TEMAS_DE_CORES.iter().find(|t| t.id == id).map(|t| &t.cores).or_else(|| tema_especial(id).map(|t| &t.cores))
+}
+
+pub fn desenho_do_tema(id: &str) -> Desenho {
+    tema_especial(id).map_or(Desenho::Estelar, |t| t.desenho)
+}
+
+// A tela toda é montada e desenhada na linha do app: cada linha tem o seu desenho (os testes de cliques não se misturam)
+thread_local! {
+    static DESENHO: std::cell::Cell<Desenho> = const { std::cell::Cell::new(Desenho::Estelar) };
+}
+
+pub fn usar_desenho(desenho: Desenho) {
+    DESENHO.with(|d| d.set(desenho));
+}
+
+pub fn desenho() -> Desenho {
+    DESENHO.with(std::cell::Cell::get)
+}
+
+pub fn cloud() -> bool {
+    desenho() == Desenho::Cloud
+}
+
+/// O raio dos cantos: retos no Cloud (2 px em toda caixa, botão, pílula e campo). As fotos das pessoas e as bolinhas continuam
+/// redondas: elas usam `redonda`
+pub fn canto(raio: f32) -> f32 {
+    if cloud() { raio.min(2.0) } else { raio }
+}
+
+/// Uma caixa redonda em qualquer desenho: a foto da pessoa, a bolinha de online, o selo
+pub fn redonda(fundo: Color, borda: Color, raio: f32) -> impl Fn(&Theme) -> container::Style {
+    move |_| container::Style { background: Some(Background::Color(fundo)), border: Border { color: borda, width: 1.0, radius: raio.into() }, ..container::Style::default() }
+}
+
+/// O céu da voz do Cloud, parado atrás da câmera do mapa: preto, com dois anéis em volta do meio e o colchete nos cantos
+fn ceu_do_cloud(quadro: &mut canvas::Frame, bounds: Rectangle) {
+    let (w, h) = (bounds.width, bounds.height);
+    quadro.fill_rectangle(Point::ORIGIN, bounds.size(), cor(0x050304));
+    for raio in [34.5, 70.5] {
+        quadro.stroke(&canvas::Path::circle(Point::new(w / 2.0, h / 2.0), raio), canvas::Stroke::default().with_color(grade_do_ceu()).with_width(1.0));
+    }
+    quadro.fill_rectangle(Point::ORIGIN, iced::Size::new(14.0, 2.0), ACCENT());
+    quadro.fill_rectangle(Point::new(w - 14.0, h - 2.0), iced::Size::new(14.0, 2.0), ACCENT());
+}
+
+/// A cor dos anéis do céu (`--sky-grid`): no Cloud, o vermelho apagado
+fn grade_do_ceu() -> Color {
+    if cloud() { Color { a: 0.35, ..ACCENT() } } else { LINE_STRONG() }
+}
+
+/// O fio vermelho no alto e o colchete embaixo à direita dos painéis do Cloud, como o corte de uma lâmina (`--cl-bracket`).
+/// Nos outros desenhos, o painel como está
+pub fn moldura<'a>(dentro: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mensagem> {
+    let dentro = dentro.into();
+    if !cloud() {
+        return dentro;
+    }
+    let fio = container(Space::new().width(Length::Fill).height(2)).style(fundo(ACCENT()));
+    let colchete = container(container(Space::new().width(14).height(2)).style(fundo(ACCENT()))).width(Length::Fill).height(Length::Fill).align_right(Length::Fill).align_bottom(Length::Fill);
+    let tamanho = dentro.as_widget().size_hint();
+    stack![dentro, fio, colchete].width(tamanho.width).height(tamanho.height).into()
+}
+
+/// O mesmo SVG para cada desenho, criado uma vez: o iced guarda a imagem pronta pelo id dele
+fn guardado(cache: &'static std::thread::LocalKey<std::cell::OnceCell<svg::Handle>>, criar: impl FnOnce() -> svg::Handle) -> svg::Handle {
+    cache.with(|c| c.get_or_init(criar).clone())
+}
+
+/// A logo das três estrelas, nas cores do desenho: no Cloud, osso, vermelho e vinho (`--logo-1/2/3`)
+pub fn logo() -> svg::Handle {
+    thread_local! {
+        static ESTELAR_: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() };
+        static CLOUD_: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() };
+    }
+    let base = include_str!("../recursos/logo.svg");
+    match desenho() {
+        Desenho::Estelar => guardado(&ESTELAR_, || svg::Handle::from_memory(base.as_bytes())),
+        Desenho::Cloud => guardado(&CLOUD_, || svg::Handle::from_memory(base.replace("#FF6B61", "#E8E2D0").replace("#8B93FF", "#D1122B").replace("#22E5FA", "#7A0B1A").into_bytes())),
+    }
+}
+
+/// A nuvem vermelha de contorno claro do Cloud (`--cl-cloud`, 401 x 250)
+pub fn nuvem() -> svg::Handle {
+    thread_local! { static NUVEM: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() }; }
+    guardado(&NUVEM, || svg::Handle::from_memory(include_bytes!("../recursos/cloud.svg").as_slice()))
+}
+
+/// O palco vazio do Cloud (`--cl-stage`, 1000 x 440): a nuvem menor e as letras em japonês
+pub fn palco_do_cloud() -> svg::Handle {
+    thread_local! { static PALCO: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() }; }
+    guardado(&PALCO, || svg::Handle::from_memory(include_bytes!("../recursos/cloud-palco.svg").as_slice()))
+}
+
+/// O ícone da janela, como `applyAppIcon`: no Cloud, a nuvem no quadrado preto (`drawCloudIcon`); no Padrão, o do app
+pub fn icone_da_janela() -> Option<iced::window::Icon> {
+    match desenho() {
+        Desenho::Estelar => iced::window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(),
+        Desenho::Cloud => icone_de_svg(include_bytes!("../recursos/icone-cloud.svg")),
+    }
+}
+
+fn icone_de_svg(desenho: &[u8]) -> Option<iced::window::Icon> {
+    let arvore = resvg::usvg::Tree::from_data(desenho, &resvg::usvg::Options::default()).ok()?;
+    let mut tela = resvg::tiny_skia::Pixmap::new(256, 256)?;
+    resvg::render(&arvore, resvg::tiny_skia::Transform::default(), &mut tela.as_mut());
+    let rgba = tela.pixels().iter().flat_map(|p| {
+        let c = p.demultiply();
+        [c.red(), c.green(), c.blue(), c.alpha()]
+    });
+    iced::window::icon::from_rgba(rgba.collect(), 256, 256).ok()
 }
 
 #[cfg(test)]
@@ -363,6 +513,7 @@ pub fn rotulo<'a>(t: impl text::IntoFragment<'a>, tamanho: f32, c: Color) -> tex
 }
 
 pub fn caixa(fundo: Color, borda: Color, raio: f32) -> impl Fn(&Theme) -> container::Style {
+    let raio = canto(raio);
     move |_| container::Style { background: Some(Background::Color(fundo)), border: Border { color: borda, width: 1.0, radius: raio.into() }, ..container::Style::default() }
 }
 
@@ -373,7 +524,7 @@ pub fn fundo(c: Color) -> impl Fn(&Theme) -> container::Style {
 pub fn elevado() -> impl Fn(&Theme) -> container::Style {
     |_| container::Style {
         background: Some(Background::Color(PANEL_2())),
-        border: Border { color: LINE(), width: 1.0, radius: 10.0.into() },
+        border: Border { color: LINE(), width: 1.0, radius: canto(10.0).into() },
         shadow: Shadow { color: Color { a: 0.45, ..Color::BLACK }, offset: iced::Vector::new(0.0, 8.0), blur_radius: 24.0 },
         ..container::Style::default()
     }
@@ -391,7 +542,7 @@ pub fn botao<'a>(conteudo: impl Into<Element<'a, Mensagem>>, normal: Option<Colo
             _ => normal.map(Background::Color),
         },
         text_color: TEXTO(),
-        border: Border { color: borda, width: if borda.a > 0.0 { 1.0 } else { 0.0 }, radius: raio.into() },
+        border: Border { color: borda, width: if borda.a > 0.0 { 1.0 } else { 0.0 }, radius: canto(raio).into() },
         shadow: Shadow::default(),
         snap: true,
     })
@@ -446,9 +597,18 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
     if let Some(d) = icone_opcional {
         linha = linha.push(icone(d, cor_texto, 18.0));
     }
+    // No Cloud, o botão principal em caixa alta
+    let texto = texto.into_fragment();
+    let texto = if cloud() && tipo == Tipo::Primario { std::borrow::Cow::Owned(texto.to_uppercase()) } else { texto };
     linha = linha.push(rotulo(texto, letra, cor_texto).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None));
     let dentro = container(linha).height(altura).center_y(altura).center_x(Length::Fill).padding(Padding::from([0, 14]));
-    let raio = if matches!(tipo, Tipo::Pilula | Tipo::Contorno) { altura / 2.0 } else { 6.0 };
+    let raio = if cloud() {
+        2.0
+    } else if matches!(tipo, Tipo::Pilula | Tipo::Contorno) {
+        altura / 2.0
+    } else {
+        6.0
+    };
     let (normal, em_cima, borda) = match tipo {
         Tipo::Primario => (Some(if ativo { ACCENT() } else { PANEL_3() }), ACCENT(), ACCENT()),
         Tipo::Normal => (Some(PANEL_2()), PANEL_3(), LINE()),
@@ -479,7 +639,7 @@ pub fn lista<'a>(opcoes: Vec<String>, escolhida: Option<String>, muda: impl Fn(S
             placeholder_color: MUTED(),
             handle_color: MUTED(),
             background: Background::Color(CAMPO()),
-            border: Border { color: if matches!(status, pick_list::Status::Opened { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: 6.0.into() },
+            border: Border { color: if matches!(status, pick_list::Status::Opened { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: canto(6.0).into() },
         })
         .into()
 }
@@ -503,7 +663,7 @@ pub fn chave<'a>(ligada: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
 pub fn campo<'a>(dica: &str, valor: &str, fonte: Font, secreto: bool, muda: impl Fn(String) -> Mensagem + 'a, envia: Option<Mensagem>) -> text_input::TextInput<'a, Mensagem> {
     let mut entrada = text_input(dica, valor).on_input(muda).size(13).font(fonte).padding(11).secure(secreto).style(|_, status| text_input::Style {
         background: Background::Color(CAMPO()),
-        border: Border { color: if matches!(status, text_input::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: 6.0.into() },
+        border: Border { color: if matches!(status, text_input::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: canto(6.0).into() },
         icon: MUTED(),
         placeholder: MUTED(),
         value: TEXTO(),
@@ -522,14 +682,30 @@ pub fn rotulado<'a>(nome: &'a str, entrada: impl Into<Element<'a, Mensagem>>) ->
 
 /// Rolagem com a barra fina do app
 pub fn rolagem<'a>(conteudo: impl Into<Element<'a, Mensagem>>) -> scrollable::Scrollable<'a, Mensagem> {
-    scrollable(conteudo).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4))).style(|tema, status| {
-        let trilho = |em_cima: bool| scrollable::Rail { background: None, border: Border::default(), scroller: scrollable::Scroller { background: Background::Color(if em_cima { MUTED() } else { LINE_STRONG() }), border: Border { radius: 2.0.into(), ..Border::default() } } };
+    // No Cloud, a barra é vermelha e reta
+    let vermelha = cloud();
+    scrollable(conteudo).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4))).style(move |tema, status| {
+        let cor = if vermelha { Color { a: 0.5, ..ACCENT() } } else if em_cima_(status) { MUTED() } else { LINE_STRONG() };
+        let trilho = |_: bool| scrollable::Rail { background: None, border: Border::default(), scroller: scrollable::Scroller { background: Background::Color(cor), border: Border { radius: (if vermelha { 0.0 } else { 2.0 }).into(), ..Border::default() } } };
         let em_cima = !matches!(status, scrollable::Status::Active { .. });
         scrollable::Style { vertical_rail: trilho(em_cima), horizontal_rail: trilho(em_cima), ..scrollable::default(tema, status) }
     })
 }
 
+fn em_cima_(status: scrollable::Status) -> bool {
+    !matches!(status, scrollable::Status::Active { .. })
+}
+
+/// Os letreiros do Cloud: caixa alta, espaçados e na cor de destaque, como os `h2` e `h3` dele
+pub fn letreiro<'a>(texto: &str) -> Element<'a, Mensagem> {
+    text(espacado(&texto.to_uppercase())).size(12.5).color(ACCENT()).font(peso(TITULO, SEMI)).into()
+}
+
 pub fn titulo<'a>(texto: impl text::IntoFragment<'a>) -> Element<'a, Mensagem> {
+    // No Cloud, letreiro em caixa alta, espaçado e vermelho, sem a estrela
+    if cloud() {
+        return letreiro(&texto.into_fragment());
+    }
     row![estrela(ACCENT(), 11.0), text(texto).size(15).color(TEXTO()).font(peso(TITULO, SEMI))].spacing(8).align_y(Alignment::Center).into()
 }
 
@@ -551,7 +727,7 @@ pub fn avatar<'a>(c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> E
 pub fn avatar_com<'a>(foto: Option<iced::widget::image::Handle>, c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> Element<'a, Mensagem> {
     let dentro: Element<'a, Mensagem> = match foto {
         Some(f) => iced::widget::image(f).width(lado).height(lado).content_fit(iced::ContentFit::Cover).border_radius(lado / 2.0).into(),
-        None => container(estrela(c, lado * 0.56)).width(lado).height(lado).center(lado).style(caixa(CAMPO(), LINE(), lado / 2.0)).into(),
+        None => container(estrela(c, lado * 0.56)).width(lado).height(lado).center(lado).style(redonda(CAMPO(), LINE(), lado / 2.0)).into(),
     };
     let volta = if fala { OK() } else if anel { ACCENT() } else { Color::TRANSPARENT };
     let externo = lado + 6.0;
@@ -561,7 +737,7 @@ pub fn avatar_com<'a>(foto: Option<iced::widget::image::Handle>, c: Color, lado:
     if !coroa {
         return base.into();
     }
-    let selo = container(icone(icones::COROA, COROA(), 10.0)).width(15).height(15).center(15).style(caixa(PANEL(), PANEL(), 8.0));
+    let selo = container(icone(icones::COROA, COROA(), 10.0)).width(15).height(15).center(15).style(redonda(PANEL(), PANEL(), 8.0));
     iced::widget::stack![base, iced::widget::pin(selo).x(lado - 8.0).y(lado - 8.0)].width(externo + 4.0).height(externo + 4.0).into()
 }
 
@@ -918,6 +1094,9 @@ impl canvas::Program<Mensagem> for Orbita {
     fn draw(&self, estado: &EstadoDoCeu, renderer: &Renderer, _: &Theme, bounds: Rectangle, cursor: mouse::Cursor) -> Vec<canvas::Geometry> {
         use std::f32::consts::TAU;
         let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        if cloud() {
+            ceu_do_cloud(&mut quadro, bounds);
+        }
         // A câmera do mapa: tudo é desenhado aproximado e deslocado
         quadro.translate(estado.desloca);
         quadro.scale(estado.zoom());
@@ -966,7 +1145,7 @@ impl canvas::Program<Mensagem> for Orbita {
             raios.sort_by(f32::total_cmp);
             raios.dedup_by(|a, b| (*a - *b).abs() < 0.5);
             for raio in &raios {
-                quadro.stroke(&canvas::Path::circle(l.centro, *raio), traco(if quente { Color { a: 0.5, ..ACCENT() } } else { LINE_STRONG() }, 1.0));
+                quadro.stroke(&canvas::Path::circle(l.centro, *raio), traco(if quente { Color { a: 0.5, ..ACCENT() } } else { grade_do_ceu() }, 1.0));
             }
             // O sol: o brilho em volta respira (no mapa, com gente) e cresce com o mouse
             let respira = if self.nomes && !sistema.planetas.is_empty() { 1.0 + 0.08 * (self.t * TAU / 4.0).sin() } else { 1.0 };
@@ -1191,9 +1370,13 @@ impl Orbita {
             // Começa e termina um pouco longe de cada sol, fora da órbita de dentro
             let folga = 9.0 * lugares[i].k.min(lugares[j].k);
             let (pa, pb) = (Point::new(a.x + ux * folga, a.y + uy * folga), Point::new(b.x - ux * folga, b.y - uy * folga));
-            let traco = |c: Color, w: f32| canvas::Stroke::default().with_color(c).with_width(w);
+            // No Cloud, as ligações são tracejadas em osso
+            let ligacao = |a: f32| {
+                let traco = canvas::Stroke::default().with_width(1.0);
+                if cloud() { canvas::Stroke { line_dash: canvas::LineDash { segments: &[3.0, 2.0], offset: 0 }, ..traco.with_color(Color { a: 0.45, ..cor(0xE8E2D0) }) } } else { traco.with_color(Color { a, ..LINE_STRONG() }) }
+            };
             if !self.nomes {
-                quadro.stroke(&canvas::Path::line(pa, pb), traco(Color { a: 0.35, ..LINE_STRONG() }, 1.0));
+                quadro.stroke(&canvas::Path::line(pa, pb), ligacao(0.35));
                 continue;
             }
             let curva = d * 0.14;
@@ -1202,7 +1385,7 @@ impl Orbita {
             quadro.stroke(&canvas::Path::new(|p| {
                 p.move_to(pa);
                 p.quadratic_curve_to(c, pb);
-            }), traco(Color { a: 0.5, ..LINE_STRONG() }, 1.0));
+            }), ligacao(0.5));
             // As luzinhas: uma a cada 12 unidades, andando 12 a cada 3,2 s
             let comprimento = (0..16).map(|n| ponto_em(n as f32 / 16.0).distance(ponto_em((n + 1) as f32 / 16.0))).sum::<f32>();
             let passo = 12.0 * lugares[i].k.min(lugares[j].k);

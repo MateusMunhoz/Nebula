@@ -182,7 +182,7 @@ impl App {
 
     /// A linha de uma pessoa, como `admPessoaLinha`: a inicial, o nome, os selos e, embaixo, as ações
     fn linha_de_pessoa<'a>(&'a self, p: &'a Pessoa, acoes: Vec<Element<'a, Mensagem>>) -> Element<'a, Mensagem> {
-        let inicial = container(text(p.inicial()).size(14).color(TINTA()).font(peso(CORPO, SEMI))).width(34).height(34).center_x(34).center_y(34).style(caixa(ACCENT(), ACCENT(), 17.0));
+        let inicial = container(text(p.inicial()).size(14).color(TINTA()).font(peso(CORPO, SEMI))).width(34).height(34).center_x(34).center_y(34).style(redonda(ACCENT(), ACCENT(), 17.0));
         let texto = column![rotulo(p.nome_visto(), 13.5, TEXTO()).font(peso(CORPO, SEMI)), rotulo(p.detalhe(), 12.0, MUTED())].spacing(2).width(Length::Fill);
         let selos = iced::widget::Row::from_iter(p.selos().into_iter().map(|(t, s)| selo(t, s))).spacing(4);
         let mut coluna = column![row![inicial, texto, selos].spacing(10).align_y(Alignment::Center)].spacing(8);

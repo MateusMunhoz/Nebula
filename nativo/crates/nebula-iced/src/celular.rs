@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 use sha2::Sha256;
 
 use crate::preferencias::{Preferencias, id_de_conta};
-use crate::tema::{CoresDoTema, TEMAS_DE_CORES};
+use crate::tema::{CoresDoTema, TEMAS_DE_CORES, TEMAS_ESPECIAIS, cores_pelo_id, tema_especial};
 
 pub const APP: &str = "tela-p2p-config";
 pub const VERSAO: u64 = 1;
@@ -205,14 +205,16 @@ fn aparencia_do_tema(id: &str) -> Value {
     json!({ "glass": vidro, "level": nivel, "border": borda })
 }
 
-/// Qual tema pronto tem estas cores, como `currentTheme`. Sem `colors`, o app atual usa as do padrão
+/// Qual tema pronto tem estas cores, como `currentTheme`, ou qual tema especial (as cores que ele traz). Sem `colors`, o app
+/// atual usa as do padrão
 fn tema_das_cores(cores: &Value) -> Option<&'static str> {
     let Some(o) = cores.as_object() else { return Some("grafiteaco") };
     let ler = |k: &str| o.get(k).and_then(Value::as_str).map(|s| s.trim().trim_start_matches('#').to_ascii_uppercase()).unwrap_or_default();
-    TEMAS_DE_CORES.iter().find(|t| {
-        let certas = cores_do_tema(&t.cores);
+    let todos = TEMAS_DE_CORES.iter().map(|t| (t.id, &t.cores)).chain(TEMAS_ESPECIAIS.iter().map(|t| (t.id, &t.cores)));
+    todos.into_iter().find(|(_, c)| {
+        let certas = cores_do_tema(c);
         ["main", "secondary", "detail1", "detail2", "text", "live", "speaking", "warn", "line"].iter().all(|k| ler(k) == certas[*k].as_str().unwrap_or_default().trim_start_matches('#'))
-    }).map(|t| t.id)
+    }).map(|(id, _)| id)
 }
 
 fn nome_do_tema(id: &str) -> &'static str {
@@ -240,16 +242,17 @@ pub fn juntar(p: &Preferencias, mensagens: Option<String>) -> Map<String, Value>
     let mut por = |k: &str, v: String| {
         itens.insert(k.to_owned(), Value::String(v));
     };
-    let tema = TEMAS_DE_CORES.iter().find(|t| t.id == p.tema_de_cores).unwrap_or(&TEMAS_DE_CORES[0]);
+    let (id, cores) = cores_pelo_id(&p.tema_de_cores).map_or(("grafiteaco", &TEMAS_DE_CORES[0].cores), |c| (p.tema_de_cores.as_str(), c));
     let preferencias = json!({
-        "colors": cores_do_tema(&tema.cores),
-        "appearance": aparencia_do_tema(tema.id),
+        "colors": cores_do_tema(cores),
+        "appearance": aparencia_do_tema(id),
         "nameFont": p.fonte_do_nome,
         "sounds": crate::preferencias::sons_em_json(&p.sons),
         "mensagens": { "retencao": if p.mensagens_30_dias { "30" } else { "sempre" }, "backup": p.mensagens_no_backup },
         "chat": { "previaYoutube": p.previa_youtube },
     });
     por("appPreferences.v1", preferencias.to_string());
+    por("tema", p.tema.clone());
     if !p.nome.trim().is_empty() {
         por("name", p.nome.trim().to_owned());
     }
@@ -575,8 +578,8 @@ pub fn ler(itens: &Map<String, Value>) -> Lido {
     for (k, v) in itens {
         let limpo = match k.as_str() {
             "appPreferences.v1" => json_de(v).and_then(|o| ler_preferencias(&o, &mut lido)),
-            // Os temas que mudam o desenho do app inteiro ainda não existem aqui; o Padrão vale
-            "tema" => (v.as_str() == Some("")).then_some(Value::Null),
+            // Os temas especiais que este app ainda não tem ficam de fora; o de agora continua
+            "tema" => v.as_str().filter(|t| t.is_empty() || tema_especial(t).is_some()).map(|t| json!(t)),
             "name" => texto_limpo(v, 32).map(|t| json!(t.trim())),
             "vozConfig" => json_de(v).and_then(|o| ler_voz(&o)),
             "volumes" => json_de(v).and_then(|o| ler_volumes(&o)),
@@ -605,12 +608,18 @@ pub fn ler(itens: &Map<String, Value>) -> Lido {
 pub fn resumo(lido: &Lido) -> Vec<String> {
     let i = &lido.itens;
     let mut linhas = Vec::new();
-    if let Some(p) = i.get("appPreferences.v1") {
-        let cores = p["tema"].as_str().map_or_else(|| "cores personalizadas".to_owned(), |t| format!("cores {}", nome_do_tema(t)));
-        linhas.push(format!("Aparência: {cores}"));
-        if p.get("sounds").is_some() {
-            linhas.push("Sons de aviso".to_owned());
-        }
+    let preferencias = i.get("appPreferences.v1");
+    if preferencias.is_some() || i.contains_key("tema") {
+        let tema = i.get("tema").and_then(Value::as_str).and_then(tema_especial).map_or("tema Padrão", |t| t.nome);
+        let cores = match preferencias.and_then(|p| p["tema"].as_str()) {
+            Some(t) if tema_especial(t).is_some() => "cores do tema".to_owned(),
+            Some(t) => format!("cores {}", nome_do_tema(t)),
+            None => "cores personalizadas".to_owned(),
+        };
+        linhas.push(format!("Aparência: {tema}, {cores}"));
+    }
+    if preferencias.is_some_and(|p| p.get("sounds").is_some()) {
+        linhas.push("Sons de aviso".to_owned());
     }
     if let Some(n) = i.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
         linhas.push(format!("Nome: {n}"));
@@ -648,6 +657,13 @@ pub fn mensagens(lido: &Lido) -> Option<(String, Vec<ConversaDoBackup>)> {
 /// Troca as preferências daqui pelas do arquivo. O que o arquivo não traz fica como está
 pub fn aplicar(lido: &Lido, p: &mut Preferencias) {
     let i = &lido.itens;
+    // O tema especial, como `chooseSkin`: guarda as cores de antes para o Padrão devolver
+    if let Some(t) = i.get("tema").and_then(Value::as_str) {
+        if p.tema.is_empty() && !t.is_empty() {
+            p.tema_de_cores_antes = Some(p.tema_de_cores.clone()).filter(|c| TEMAS_DE_CORES.iter().any(|x| x.id == c));
+        }
+        p.tema = t.to_owned();
+    }
     if let Some(a) = i.get("appPreferences.v1") {
         if let Some(t) = a["tema"].as_str() {
             p.tema_de_cores = t.to_owned();
@@ -667,6 +683,9 @@ pub fn aplicar(lido: &Lido, p: &mut Preferencias) {
         if let Some(b) = a["previaYoutube"].as_bool() {
             p.previa_youtube = b;
         }
+    }
+    if p.tema.is_empty() && tema_especial(&p.tema_de_cores).is_some() {
+        p.tema_de_cores = p.tema_de_cores_antes.take().unwrap_or_else(|| "grafiteaco".to_owned());
     }
     if let Some(n) = i.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()) {
         n.clone_into(&mut p.nome);
@@ -875,7 +894,26 @@ mod testes {
         // O atalho que não existia no arquivo sai: todas as ações vão, as sem atalho vazias
         assert_eq!(depois.atalhos.get("clip"), None);
         assert_eq!(depois, p);
-        assert_eq!(resumo(&lido), ["Aparência: cores Meia-noite", "Sons de aviso", "Nome: Cris", "Microfone e voz", "Volume de 3 pessoas", "Opções de transmissão", "Atalhos de teclado", "Volume da Líder, clipes e atividade"]);
+        assert_eq!(resumo(&lido), ["Aparência: tema Padrão, cores Meia-noite", "Sons de aviso", "Nome: Cris", "Microfone e voz", "Volume de 3 pessoas", "Opções de transmissão", "Atalhos de teclado", "Volume da Líder, clipes e atividade"]);
+    }
+
+    #[test]
+    fn o_tema_especial_vai_e_volta() {
+        let p = Preferencias { tema: "cloud".into(), tema_de_cores: "cloud".into(), ..Preferencias::default() };
+        let itens = juntar(&p, None);
+        assert_eq!(itens["tema"], "cloud");
+        let lido = ler(&itens);
+        assert!(lido.fora.is_empty() && !lido.cores_personalizadas, "{:?}", lido.fora);
+        assert_eq!(resumo(&lido)[0], "Aparência: Cloud, cores do tema");
+        // Entrando no tema, as cores de agora ficam guardadas para o Padrão
+        let mut depois = Preferencias { tema_de_cores: "neon".into(), ..Preferencias::default() };
+        aplicar(&lido, &mut depois);
+        assert_eq!((depois.tema.as_str(), depois.tema_de_cores.as_str(), depois.tema_de_cores_antes.as_deref()), ("cloud", "cloud", Some("neon")));
+        // Um arquivo no Padrão com cores que não existem aqui: o desenho volta ao Padrão com as cores de antes
+        let mut itens = juntar(&Preferencias::default(), None);
+        itens.insert("appPreferences.v1".into(), json!(json!({ "colors": { "main": "#123456" } }).to_string()));
+        aplicar(&ler(&itens), &mut depois);
+        assert_eq!((depois.tema.as_str(), depois.tema_de_cores.as_str()), ("", "neon"));
     }
 
     #[test]
@@ -910,7 +948,7 @@ mod testes {
         assert_eq!(p.volume_da_musica, 70);
         // Sons e o resto que o arquivo não traz ficam como estavam
         assert_eq!((p.sons.clone(), p.segundos_do_clipe), (Preferencias::default().sons, 30));
-        assert_eq!(resumo(&lido), ["Aparência: cores Constelação", "Nome: Ana", "Microfone e voz", "Volume de 1 pessoa", "Opções de transmissão"]);
+        assert_eq!(resumo(&lido), ["Aparência: tema Padrão, cores Constelação", "Nome: Ana", "Microfone e voz", "Volume de 1 pessoa", "Opções de transmissão"]);
 
         // Cores que não são de um tema pronto: o tema daqui fica
         let outras = itens(&[("appPreferences.v1", &json!({ "colors": { "main": "#123456" } }).to_string()), ("tema", "arasaka")]);
@@ -919,7 +957,7 @@ mod testes {
         let mut p = Preferencias { tema_de_cores: "neon".into(), ..Preferencias::default() };
         aplicar(&lido, &mut p);
         assert_eq!(p.tema_de_cores, "neon");
-        assert_eq!(resumo(&lido), ["Aparência: cores personalizadas"]);
+        assert_eq!(resumo(&lido), ["Aparência: tema Padrão, cores personalizadas"]);
     }
 
     fn mensagem(id: &str, quando: i64, texto: &str) -> MensagemDireta {

@@ -52,7 +52,7 @@ fn o_arquivo_do_app_atual_abre_aqui() {
     assert_eq!((p.volumes.get("Beto"), p.volumes_de_tela.get("Beto")), (Some(&0.4), Some(&0.6)));
     // O atalho vazio no arquivo tira o daqui
     assert_eq!((p.atalhos.get("mute").map(String::as_str), p.atalhos.get("deafen")), (Some("Ctrl+Shift+M"), None));
-    assert_eq!(cel::resumo(&lido), ["Aparência: cores Neon", "Sons de aviso", "Nome: Ana", "Microfone e voz", "Volume de 1 pessoa", "Opções de transmissão", "Atalhos de teclado"]);
+    assert_eq!(cel::resumo(&lido), ["Aparência: tema Padrão, cores Neon", "Sons de aviso", "Nome: Ana", "Microfone e voz", "Volume de 1 pessoa", "Opções de transmissão", "Atalhos de teclado"]);
 }
 
 #[test]

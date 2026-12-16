@@ -160,7 +160,7 @@ impl App {
                     self.celular.qr = self.celular.url().and_then(|u| qr_code::Data::new(u).ok());
                 }
             }
-            MsgCelular::Aplicar => self.aplicar_do_celular(),
+            MsgCelular::Aplicar => return self.aplicar_do_celular(),
             MsgCelular::Cifrado(vez, r) => {
                 if vez != self.celular.vez || self.celular.modo != ModoDoCelular::Guardar {
                     return Task::none();
@@ -357,18 +357,20 @@ impl App {
         }
     }
 
-    /// Aplicar: troca as configurações deste PC pelas do arquivo, como `applyPhoneConfig`. A voz, as cores, os atalhos e o nome
-    /// valem na hora; as mensagens da mesma conta se juntam às daqui
-    fn aplicar_do_celular(&mut self) {
-        let Some(pronto) = self.celular.pronto.take() else { return };
+    /// Aplicar: troca as configurações deste PC pelas do arquivo, como `applyPhoneConfig`. A voz, o tema, as cores, os atalhos e o
+    /// nome valem na hora; as mensagens da mesma conta se juntam às daqui
+    fn aplicar_do_celular(&mut self) -> Task<Mensagem> {
+        let Some(pronto) = self.celular.pronto.take() else { return Task::none() };
         if self.sala.is_some() {
             self.celular.pronto = Some(pronto);
             self.status_do_celular("Saia da sala para aplicar.", Tom::Aviso);
-            return;
+            return Task::none();
         }
+        let desenho_antes = crate::tema::desenho();
         let trinta_antes = self.prefs.mensagens_30_dias;
         cel::aplicar(&pronto.lido, &mut self.prefs);
         crate::tema::usar_paleta(crate::tema::paleta_do_tema(&self.prefs.tema_de_cores));
+        crate::tema::usar_desenho(crate::tema::desenho_do_tema(&self.prefs.tema));
         if !self.prefs.nome.is_empty() {
             self.nome.clone_from(&self.prefs.nome);
             self.primeira_entrada = false;
@@ -387,5 +389,6 @@ impl App {
         }
         self.cancelar_celular(true);
         self.status_do_celular("Pronto: as configurações do arquivo já valem neste PC.", Tom::Bom);
+        if crate::tema::desenho() == desenho_antes { Task::none() } else { self.trocar_icone() }
     }
 }

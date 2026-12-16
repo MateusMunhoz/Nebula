@@ -224,6 +224,8 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
 - **Backup no celular:** `cargo test -p nebula-iced --lib celular` confere a cifra, a tradução das preferências e as mensagens.
   `cargo test -p nebula-iced --test celular_real` troca arquivos com o modelo do app atual (pelo Node) e faz o papel do celular
   contra o servidor da rede local, em 127.0.0.1.
+- **Temas especiais:** `cargo test -p nebula-iced --test cliques -- tema_especial` escolhe o Cloud pela aba Tema, troca as cores,
+  entra numa sala e volta ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
 - **Queda:** `cargo test -p nebula-core --test voltar_real` corta a conexão num túnel e confere a volta, a senha nova e a troca de host.
 - **Transmitir:** `cargo test -p nebula-media --test transmitir_real` faz o Chromium, numa janela invisível, assistir a tela deste PC.
   `cargo run --release -p nebula-iced --example transmitir_real -- PASTA [QUALIDADE]` faz o mesmo pela janela e mede a CPU. A imagem não sai do PC,

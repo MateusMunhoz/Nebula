@@ -920,7 +920,7 @@ O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › 
 - **O mesmo arquivo nos dois apps:** o `.tp2p` tem o formato do `renderer/celular-modelo.js` (PBKDF2-SHA256 com 600 mil voltas e
   AES-GCM, itens com as chaves do `localStorage`). O nativo traduz as preferências dele para essas chaves e de volta. O que só o
   nativo tem vai no item `nativo` (o app atual deixa de fora e avisa). Do app atual, ficam de fora a foto, o fundo do perfil, os
-  painéis, a qualidade e os temas especiais (Arasaka e outros), que o nativo ainda não tem, com o mesmo aviso. Cores que não são de
+  painéis, a qualidade e os temas especiais que o nativo ainda não tem (todos menos o Cloud), com o mesmo aviso. Cores que não são de
   um tema pronto não mudam o tema daqui, e o resumo diz isso.
 - **Servidor da rede local:** `std::net`, só enquanto o QR está aberto, numa porta qualquer. Uma chave de 43 letras no endereço
   (sem ela, 404), 5 minutos, uma vez só, até 16 MB. A página do celular é a do app atual, com a mesma política de conteúdo. As
@@ -934,6 +934,27 @@ O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › 
 `cargo test -p nebula-iced --lib celular` confere a cifra (o PBKDF2 contra os valores da RFC 7914), a tradução e as mensagens.
 `cargo test -p nebula-iced --test celular_real` abre no nativo um arquivo feito pelo modelo do app atual (no Node) e o contrário, e
 faz o papel do celular contra o servidor, em 127.0.0.1 (sem pedir licença ao firewall).
+
+## Temas especiais
+Configurações › Aparência › **Tema**, como a aba do app atual (`chooseSkin` em `renderer/configuracoes.js`, `styles-cloud.css`):
+`nebula-iced/src/tema.rs` (o desenho, as cores e os enfeites) e `src/telas/temas.rs` (a aba, o fundo e o palco). Por enquanto só o
+**Cloud**; Du'Sol, Di'Luna, Renascença, Top Gun, E.V.A e Arasaka vêm depois.
+
+- **Desenho e cores:** cada tema especial tem um desenho (`Desenho`, o `data-skin` do app atual) e cores com o mesmo id. Ao sair
+  do Padrão, as cores de antes ficam guardadas (`temaDeCoresAntes`); voltar ao Padrão as devolve. Trocar as cores com o Cloud ligado
+  não tira o desenho. Um tema que o nativo ainda não tem vale como o Padrão. O desenho fica num `thread_local`, para os testes de
+  cliques em paralelo não se atrapalharem.
+- **O Cloud:** noite preta com nuvens vermelhas ao fundo e, em janela larga, o 雲 (Yu Mincho) com a linha vermelha. Cantos retos
+  (2 px) em caixas, botões, campos e pílulas; as fotos e as bolinhas continuam redondas (`redonda`). Painel e janelas com a moldura
+  vermelha (a linha em cima e o canto embaixo), títulos em letreiro vermelho espaçado, botões principais em caixa alta. Barra de
+  título com "雲隠れ · CANAL SEGURO", abas com 音声 e 会話, mapa da voz com anéis vermelhos e pontes tracejadas, aviso com "雲 //".
+  Sem ninguém transmitindo, o palco mostra a nuvem com as letras, o convite ou as pessoas embaixo e a linha
+  "CANAL SEGURO // 雲隠れ // AGUARDANDO SINAL". O logo troca de cores e o ícone da janela é o do app atual, rasterizado com o `resvg`.
+- **Artes:** `recursos/cloud.svg`, `cloud-palco.svg` e `icone-cloud.svg` são os desenhos do `styles-cloud.css`, sem mudança.
+- **Backup:** o item `tema` vai e volta como no app atual, e o resumo diz o tema e as cores.
+
+`cargo test -p nebula-iced --test cliques -- tema_especial` escolhe o Cloud pela aba, troca as cores, entra numa sala e volta ao
+Padrão com as cores de antes. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
 
 ## Decisões da Etapa 5
 - O player é uma janela filha do WebView2, pelo `wry`. Por ser outra janela, nada da interface aparece em cima dele: a tela

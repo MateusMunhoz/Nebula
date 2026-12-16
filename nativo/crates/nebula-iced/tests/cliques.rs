@@ -2398,7 +2398,7 @@ fn backup_no_celular_pelas_configuracoes() {
     aplicar(&mut app, vec![Mensagem::Celular(MsgCelular::Senha("segredo1".into())), Mensagem::Celular(MsgCelular::Continuar)]);
     aplicar(&mut app, cel_(MsgCelular::Decifrado(vez, cel::decifrar(&de_outro_pc, "segredo1"))));
     assert_eq!(app.celular.passo, PassoDoCelular::Resumo);
-    for linha in ["O arquivo traz", "•  Aparência: cores Constelação", "•  Nome: Bia", "•  Microfone e voz", "•  Mensagens privadas: 1 conversa", "As mensagens privadas se juntam às deste PC; nada é apagado."] {
+    for linha in ["O arquivo traz", "•  Aparência: tema Padrão, cores Constelação", "•  Nome: Bia", "•  Microfone e voz", "•  Mensagens privadas: 1 conversa", "As mensagens privadas se juntam às deste PC; nada é apagado."] {
         assert!(ve(&app, linha), "{linha}");
     }
     let m = clicar(&app, "Aplicar");
@@ -2435,4 +2435,51 @@ fn backup_no_celular_pelas_configuracoes() {
     aplicar(&mut app, m);
     aplicar(&mut app, vec![Mensagem::FecharConfiguracoes]);
     assert!(!app.celular.ativo());
+}
+
+#[test]
+fn tema_especial_pela_aba_tema() {
+    use nebula_iced::tema::{Desenho, desenho};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1280.0, 800.0);
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores), Mensagem::EscolherTemaDeCores("neon".into())]);
+    // Aparência › Tema: o Padrão marcado e o Cloud com a nota dele
+    let m = clicar(&app, "Tema");
+    assert!(matches!(m[..], [Mensagem::AbrirConfiguracoes(Aba::Tema)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Muda o desenho do app inteiro, não só as cores. Voltar ao Padrão devolve as suas cores."));
+    assert!(ve(&app, "Noite preta com nuvens vermelhas, cantos retos e enfeites em japonês.") && ve(&app, "Padrão"));
+    // O Cloud: o desenho e as cores dele na hora, e a barra de título com o letreiro
+    let m = clicar(&app, "Cloud");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "cloud"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref()), ("cloud", "cloud", Some("neon")));
+    assert_eq!(desenho(), Desenho::Cloud);
+    assert!(ve(&app, &espacado("雲隠れ  ·  CANAL SEGURO")) && ve(&app, &espacado("EBULA")) && ve(&app, &espacado("TEMA")));
+    // Escolher de novo não muda nada
+    aplicar(&mut app, vec![Mensagem::EscolherTema("cloud".into())]);
+    assert_eq!(app.prefs.tema_de_cores_antes.as_deref(), Some("neon"));
+    // Trocar as cores não tira o desenho
+    aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("meianoite".into())]);
+    assert_eq!((desenho(), app.prefs.tema.as_str()), (Desenho::Cloud, "cloud"));
+    // Fora da sala, o Início com o botão principal em caixa alta; na sala, o palco vazio com a linha de sistema
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes]);
+    assert!(ve(&app, "CRIAR SALA"));
+    let mut so = sala_cheia();
+    let eu = so.eu.clone();
+    so.membros.retain(|m| m.id == eu);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(so))]);
+    assert!(ve(&app, &espacado("CANAL SEGURO  //  雲隠れ  //  AGUARDANDO SINAL")) && ve(&app, "ENTRAR NA VOZ") && ve(&app, &espacado("SUA SALA")));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // De volta ao Padrão: as cores de antes do Cloud
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar(&app, "Padrão");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id.is_empty()), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), desenho()), ("", "neon", Desenho::Estelar));
+    assert!(!ve(&app, &espacado("雲隠れ  ·  CANAL SEGURO")) && ve(&app, "Tema"));
+    // Um tema que este app ainda não tem vale como o Padrão
+    aplicar(&mut app, vec![Mensagem::EscolherTema("arasaka".into())]);
+    assert_eq!((app.prefs.tema.as_str(), desenho()), ("", Desenho::Estelar));
+    aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("grafiteaco".into())]);
 }
