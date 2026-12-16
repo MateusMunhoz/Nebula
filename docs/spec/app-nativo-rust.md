@@ -396,8 +396,8 @@ Ctrl+Shift+M liga e desliga o microfone de qualquer lugar.
 `examples/som_real.rs` abre os dispositivos de verdade, e o teste ignorado de `voz_real.rs` leva o microfone real até o `voice.js`
 do Chromium e volta. A qualidade numa call não foi avaliada, e o eco não foi medido: o atraso de 50 ms é uma suposição fixa.
 
-Falta a atenuação das transmissões, o volume de cada toque, trocar os atalhos, o aviso de falar no mudo, lembrar o ruído de cada
-microfone e o volume pela conta Razze. As teclas só valem com o microfone aberto, porque são lidas no ritmo do som.
+A atenuação, os atalhos globais, o ruído lembrado por microfone e o volume pela conta estão na Fase D; o que ainda falta, em
+O que falta para igualar o app atual.
 
 ## Assistir
 Dá para assistir várias telas ao mesmo tempo: uma grande e as outras numa coluna ao lado, cada uma na sua janela filha. Clicar numa
@@ -414,7 +414,8 @@ por isso a barra fica acima dele, e não por cima, e a pílula de Em pausa tem u
 pede o foco de novo. Numa rodada, a tela cheia não estava ligada na hora de conferir, e a causa não foi achada: as 6 rodadas seguintes
 passaram. A roda e os cliques sobre o vídeo só foram testados sem a janela de verdade, e o som da tela não foi ouvido.
 
-Falta a janela flutuante, os clipes, parar o vídeo com o app minimizado e o olho com os nomes de quem assiste.
+A janela flutuante, os clipes e o olho com os nomes de quem assiste estão em Transmitir; o que ainda falta, em O que falta para
+igualar o app atual.
 
 ## Subsalas
 A voz tem a Voz geral e as subsalas, com as mesmas mensagens do app atual: `subsala-create`, `subsala-delete` e `subsala-move`. Clicar na
@@ -429,8 +430,8 @@ nenhum quadro. Numa call, quem ficasse sozinho deixaria de ouvir quem chegasse d
 conexão vazia até o fim do app. `tests/subsalas_real.rs` falha sem ela e passou 3 de 3 com ela, contra o `voice.js` do Chromium. A causa
 exata dentro da biblioteca não foi encontrada: reiniciar a reprodução e recriar o ouvinte não resolveram.
 
-Falta o modo Líder (a subsala aparece com o selo, mas funciona como uma comum), arrastar pessoas, o tempo do canal
-contado pelo servidor e a animação do mapa.
+O modo Líder, arrastar pessoas e o tempo do canal estão na Fase D, e o mapa animado na Fase E; o que ainda falta, em O que falta
+para igualar o app atual.
 
 ## Chat
 As linhas seguem o formato do console, com as mensagens seguidas da mesma pessoa juntas. Links `http` e `https` abrem no navegador, e
@@ -530,19 +531,27 @@ sala no PC, só no modo Internet. Quem está na frente espera até 15 s por ele,
 durante e depois da queda. As Opções de criar têm a senha e os amigos. O menu da sala tem Mudar a senha e os amigos, só para o host. O
 Início abre sem sair da sala.
 
-Falta abrir sala no PC (Rust), salas abertas na rede, a escolha de rede, Encerrar para todos, o cancelar ao entrar e o aviso de Entrando
-com os passos.
+O cancelar ao entrar e o aviso de Entrando estão na Fase B. Falta Encerrar para todos. Abrir sala no PC, salas abertas na rede e a
+escolha de rede ficam de fora: o nativo é só do modo Internet (decisão 2 de `nativo-paridade.md`).
 
 ## O que falta para igualar o app atual
-A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro lado quando ele estiver envolvido.
+Revisto em 16/12/2026, depois dos temas especiais. Cada item vira uma entrega testada, com o app atual do outro lado quando ele estiver
+envolvido.
 
-1. Voz: atenuação, volume de cada toque, trocar os atalhos e o que mais está em O som da voz.
-2. Assistir: janela flutuante, clipes e parar o vídeo com o app minimizado.
-3. Subsalas: modo Líder, arrastar pessoas e o mapa animado.
-4. Sala: abrir sala no PC, salas abertas, escolha de rede e Encerrar para todos.
-5. Conta e perfil: foto, 2FA, e-mail e Google na aba Conta.
-6. Configurações, temas, modo gamer, chat por cima do jogo, clipes, comando de voz e diagnóstico.
-7. Janela e sistema: bandeja, notificações, atualização, primeira entrada, Linux e o `.exe` assinado.
+1. **Distribuição (fase K):** a atualização assinada (o app confere com a chave pública do `boot.js`; assinar é só com um humano),
+   "Procurar atualização" na bandeja e no Início, o instalador com o registro de `telap2p://`, o `.exe` assinado e o Linux.
+2. **Aparência:** cores personalizadas, o céu claro no tema Claro, o modo gamer e o vidro (Transparente e Líquido, decisão 3 de
+   `nativo-paridade.md`).
+3. **Perfil:** o fundo do perfil, a foto inteira com o recorte escolhido, GIF animado, vincular o Google, o código do administrador
+   e o cartão da pessoa pelo palco e pelo céu da voz.
+4. **Voz:** na Líder, o selo LÍDER · AO VIVO, os pedidos na aba, a mão no painel recolhido, o aviso para quem tem app antigo e a
+   roda no volume; o atraso de cada pessoa; os canais compactos ao arrastar; atalhos para o chat por cima do jogo, as janelas
+   flutuantes e o clipe.
+5. **Sala e palco:** Encerrar para todos e parar o vídeo com o app minimizado.
+6. **Céu da voz:** os botões + e − e o "ver tudo".
+7. **Extras (fase J):** o comando de voz (whisper) e o desempenho no Diagnóstico (CPU e GPU).
+8. **Bandeja:** a opção de o X esconder o app na bandeja.
+9. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
 
 ## Fase A: base (`nativo-paridade.md`)
 - **Ícone** da janela e do .exe (`build.rs`, winresource), o mesmo de `assets/icone`.
