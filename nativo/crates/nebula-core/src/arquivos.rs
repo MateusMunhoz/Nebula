@@ -62,7 +62,8 @@ pub struct Arquivos {
 }
 
 /// O tipo pelo nome: só as imagens que o chat mostra importam
-fn tipo_do_arquivo(caminho: &Path) -> String {
+/// O tipo das imagens que aparecem no chat, pela extensão; o resto fica sem tipo
+pub fn tipo_do_arquivo(caminho: &Path) -> String {
     let extensao = caminho.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     match extensao.as_str() {
         "png" => "image/png",

@@ -540,7 +540,7 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
 2. Assistir: janela flutuante, clipes e parar o vídeo com o app minimizado.
 3. Subsalas: modo Líder, arrastar pessoas e o mapa animado.
 4. Sala: abrir sala no PC, salas abertas, escolha de rede e Encerrar para todos.
-5. Conta e perfil: foto, atividade, 2FA, e-mail e Google na aba Conta; nas mensagens, a conexão direta e os arquivos.
+5. Conta e perfil: foto, atividade, 2FA, e-mail e Google na aba Conta.
 6. Configurações, temas, modo gamer, chat por cima do jogo, clipes, comando de voz e diagnóstico.
 7. Janela e sistema: bandeja, notificações, atualização, primeira entrada, Linux e o `.exe` assinado.
 
@@ -797,8 +797,24 @@ nela e vai para a voz. Já numa sala, pergunta antes de sair. Chamada de mais de
 
 `examples/mensagens_real.rs` passa por tudo isso com a janela de verdade, contra servidores locais e contas de teste.
 
-Falta a conexão direta entre os PCs: hoje tudo vai pelo servidor, e por isso não há arquivos nem imagens. A janela desenha as últimas
-300 mensagens. Convite da Radmin ou da Razze aparece só como texto, porque o nativo só tem o modo Internet.
+**A conexão direta** é a do app atual (`renderer/mensagens-direto.js`), e os dois apps se conectam entre si. Ao abrir a conversa ou mandar
+algo, com o amigo online, quem tem a id menor oferece e o outro pede. A oferta e a resposta levam o SDP com todos os candidatos e vão
+cifradas por `/v1/signals`. A conta busca os sinais a cada 3 s, ou a cada 1 s enquanto conecta. A conexão e o canal "dm" ficam em
+`nebula-media/src/direto.rs`; o 'msg', o 'ack' e a volta pelo servidor, em `nebula-iced/src/app/direto.rs`. A conexão desiste em 20 s e
+tenta de novo depois de 1 minuto, ou de 5 s se caiu aberta.
+
+Com ela aberta, o texto vai direto. Se não chega o 'ack' em 5 s, ou se a conexão cai, a mensagem vai pelo servidor no lugar da cópia direta.
+Embaixo do nome aparece "conexão direta", "conectando…" ou "pelo servidor". Arquivos só vão direto: o clipe fica apagado sem a conexão, e
+um aviso diz por quê. Antes de sair, o arquivo perde os metadados, como no chat da sala. Ele fica disponível para o amigo enquanto o app
+estiver aberto. Imagens de até 8 MB chegam sozinhas e ficam guardadas cifradas neste PC, com o mesmo prazo do histórico. O resto tem
+Baixar, que grava as partes de 64 KB direto no disco, mostra o progresso e depois Salvar. Só quem recebeu o arquivo pode pedir. Tudo que
+chega pelo canal é conferido: id, tamanho, nome e cada parte.
+
+`nebula-media/tests/direto_real.rs` conecta duas mídias entre si e com o `mensagens-direto.js` do app atual, num Chromium invisível: texto,
+'ack', arquivo, imagem que baixa sozinha e quem oferece dos dois lados. `examples/direto_real.rs` faz o mesmo com a janela, contra a
+RazzeAPI local e com sinais cifrados: abre a conexão, manda e recebe arquivos e cai para o servidor sem o 'ack'.
+
+A janela desenha as últimas 300 mensagens. Convite da Radmin ou da Razze aparece só como texto, porque o nativo só tem o modo Internet.
 
 ## Conta e amigos
 `nebula-conta` fala com a RazzeAPI pelas mesmas rotas do app atual: login, 2FA, Google pelo navegador do sistema, amigos,

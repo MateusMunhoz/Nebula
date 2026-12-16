@@ -247,7 +247,7 @@ fn mensagens_de(faixa: std::ops::Range<usize>) -> Vec<Mensagem> {
     faixa
         .map(|i| {
             let texto = ["bora jogar hoje?", "entra na call", "manda o link", "kkkk"][i % 4].to_owned();
-            Mensagem::Conta(EventoConta::Mensagem { amigo: amigo(i), mensagem: nebula_conta::mensagens::MensagemDireta { id: format!("m{i}"), seq: i as u64, de: amigo(i), texto, quando: agora - (30 - i as i64) * 60_000, trancada: false, sem_criptografia: false, chave_mudou: false } })
+            Mensagem::Conta(EventoConta::Mensagem { amigo: amigo(i), mensagem: nebula_conta::mensagens::MensagemDireta { id: format!("m{i}"), seq: i as u64, de: amigo(i), texto, quando: agora - (30 - i as i64) * 60_000, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() } })
         })
         .collect()
 }

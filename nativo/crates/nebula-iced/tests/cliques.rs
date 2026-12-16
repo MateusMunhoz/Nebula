@@ -4,10 +4,10 @@
 use iced::{Point, Settings};
 use iced_test::Simulator;
 use iced_test::simulator::click;
-use nebula_conta::mensagens::{MensagemDireta, texto_de_chamada, texto_de_convite};
+use nebula_conta::mensagens::{ArquivoDireto, MensagemDireta, texto_de_chamada, texto_de_convite};
 use nebula_conta::{Amigo, EstadoDaConta, EventoConta, Usuario};
 use nebula_core::{Evento, ItemDaFila, Musica};
-use nebula_iced::app::{Aba, App, EstadoArquivo, Etapa, Fonte, Mensagem, ModoDoYoutube, Opcoes, Tela, Video, link_seguro};
+use nebula_iced::app::{Aba, App, EstadoArquivo, Etapa, EventoDireto, Fonte, Mensagem, ModoDireto, ModoDoYoutube, Opcoes, Tela, Video, link_seguro};
 use nebula_iced::exemplo::sala_cheia;
 use nebula_iced::tema::espacado;
 use nebula_iced::testes::{EventoTeste, Situacao, Teste, relatorio};
@@ -342,7 +342,7 @@ fn mensagens_diretas_na_janela() {
     assert_eq!(app.campo_frase, "oi");
 
     let agora = chrono::Local::now().timestamp_millis();
-    let dele = |n: u64, texto: String, quando: i64| MensagemDireta { id: n.to_string(), seq: n, de: "b".repeat(32), texto, quando, trancada: false, sem_criptografia: false, chave_mudou: false };
+    let dele = |n: u64, texto: String, quando: i64| MensagemDireta { id: n.to_string(), seq: n, de: "b".repeat(32), texto, quando, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() };
     let chegou = |mensagem| Mensagem::Conta(EventoConta::Mensagem { amigo: "b".repeat(32), mensagem });
 
     // Chegou com a conversa fechada: conta como não lida e a conversa vai para a barra
@@ -1294,7 +1294,7 @@ fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
     aplicar(&mut app, vec![Mensagem::Nome("Ana".into()), Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo.clone()], ..EstadoDaConta::default() }))]);
     let convite = texto_de_convite("ws://127.0.0.1:1", "ABC234", Some(&"p".repeat(43)), 3);
     let agora = chrono::Local::now().timestamp_millis();
-    let mensagem = MensagemDireta { id: "1".into(), seq: 1, de: beto.clone(), texto: convite, quando: agora, trancada: false, sem_criptografia: false, chave_mudou: false };
+    let mensagem = MensagemDireta { id: "1".into(), seq: 1, de: beto.clone(), texto: convite, quando: agora, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem })]);
     assert!(app.convite_do_passo().is_some());
 
@@ -1627,7 +1627,7 @@ fn a_barra_de_conversas_completa() {
     // Sem conversa nenhuma, a dica no lugar
     assert!(ve(&app, "Clique no envelope para abrir uma conversa privada"));
     let agora = chrono::Local::now().timestamp_millis();
-    let de = |id: &String, n: u64, texto: &str| Mensagem::Conta(EventoConta::Mensagem { amigo: id.clone(), mensagem: MensagemDireta { id: n.to_string(), seq: n, de: id.clone(), texto: texto.into(), quando: agora + n as i64, trancada: false, sem_criptografia: false, chave_mudou: false } });
+    let de = |id: &String, n: u64, texto: &str| Mensagem::Conta(EventoConta::Mensagem { amigo: id.clone(), mensagem: MensagemDireta { id: n.to_string(), seq: n, de: id.clone(), texto: texto.into(), quando: agora + n as i64, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() } });
     aplicar(&mut app, vec![de(&beto, 1, "oi"), de(&claudio, 2, "bora jogar?")]);
     assert_eq!(app.chips, [beto.clone(), claudio.clone()]);
     assert_eq!(app.prefs.barras[&eu].nao_lidas.len(), 2, "a barra e as não lidas ficam guardadas por conta");
@@ -1701,4 +1701,61 @@ fn a_barra_de_conversas_completa() {
     assert!(matches!(m[..], [Mensagem::PrazoDasMensagens(true)]), "{m:?}");
     aplicar(&mut app, m);
     assert!(app.prefs.mensagens_30_dias && ve(&app, "Mensagens guardadas com mais de 30 dias saem deste PC sozinhas."));
+}
+
+#[test]
+fn a_conexao_direta_na_janela_da_conversa() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // Eu tenho a id maior: o Beto oferece
+    let (eu, beto) = ("f".repeat(32), "b".repeat(32));
+    let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigo = |online: bool| Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0001".into(), online, sala: String::new(), chave: None };
+    let conta = |online: bool| EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo(online)], ..EstadoDaConta::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta(true))), Mensagem::AbrirConversa(beto.clone())]);
+    assert!(ve(&app, "online · pelo servidor") && ve(&app, "A conexão direta não deu: arquivos não vão por enquanto."));
+
+    // A oferta do Beto: conectando, sem o aviso dos arquivos
+    let sessao = "1".repeat(32);
+    let oferta = serde_json::json!({ "t": "oferta", "sdp": "v=0", "s": sessao }).to_string();
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Sinais(vec![(beto.clone(), oferta.clone())]))]);
+    assert_eq!(app.modo_direto(&beto), ModoDireto::Conectando);
+    assert!(ve(&app, "online · conectando…") && !ve(&app, "A conexão direta não deu: arquivos não vão por enquanto."));
+    // Sinal de quem não é amigo, ou de outra sessão, não mexe em nada
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Sinais(vec![("c".repeat(32), oferta)])), Mensagem::Direto(EventoDireto::Aberto { amigo: beto.clone(), sessao: "2".repeat(32) })]);
+    assert!(app.diretas.conexoes.len() == 1 && app.modo_direto(&beto) == ModoDireto::Conectando);
+    aplicar(&mut app, vec![Mensagem::Direto(EventoDireto::Aberto { amigo: beto.clone(), sessao: sessao.clone() })]);
+    assert!(ve(&app, "online · conexão direta"));
+
+    // Os arquivos na conversa: o do Beto com Baixar, o meu enviado
+    let arquivo = ArquivoDireto { id: "2".repeat(32), nome: "relatorio.pdf".into(), tamanho: 300_000, mime: String::new() };
+    let com_arquivo = |id: &str, de: &str, a: &ArquivoDireto| Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem: MensagemDireta { id: id.into(), de: de.into(), quando: chrono::Local::now().timestamp_millis(), direto: true, arquivo: Some(a.clone()), ..Default::default() } });
+    let meu = ArquivoDireto { id: "3".repeat(32), nome: "foto da viagem.zip".into(), tamanho: 3 * 1_048_576, mime: String::new() };
+    aplicar(&mut app, vec![com_arquivo(&"4".repeat(32), &beto, &arquivo), com_arquivo(&"5".repeat(32), &eu, &meu)]);
+    assert!(ve(&app, "relatorio.pdf") && ve(&app, "292 KB") && ve(&app, "Baixar"));
+    assert!(ve(&app, "foto da viagem.zip") && ve(&app, "3.0 MB · enviado"));
+    // Sem o canal de verdade, o pedido não sai
+    aplicar(&mut app, vec![Mensagem::BaixarDireto(beto.clone(), arquivo.clone())]);
+    assert!(ve(&app, "292 KB · o download falhou, tente de novo") && ve(&app, "Baixar"));
+    // Pronto: recebido, com o Salvar
+    app.diretas.arquivos.insert(arquivo.id.clone(), EstadoArquivo::Baixando(150_000));
+    assert!(ve(&app, "146 KB de 292 KB · 50%") && ve(&app, "Cancelar"));
+    app.diretas.arquivos.insert(arquivo.id.clone(), EstadoArquivo::Pronto(std::env::temp_dir().join("x")));
+    assert!(ve(&app, "292 KB · recebido") && ve(&app, "Salvar"));
+
+    // Caiu: pelo servidor, e o aviso volta; o Beto offline, outro aviso; a RazzeAPI sem os sinais, outro
+    aplicar(&mut app, vec![Mensagem::Direto(EventoDireto::Caiu { amigo: beto.clone(), sessao: sessao.clone() })]);
+    assert!(ve(&app, "online · pelo servidor") && ve(&app, "A conexão direta não deu: arquivos não vão por enquanto."));
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta(false)))]);
+    assert!(ve(&app, "offline · pelo servidor") && ve(&app, "Arquivos só vão com vocês dois online."));
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::SemSinais)]);
+    assert!(ve(&app, "O servidor ainda não tem a conexão direta: arquivos não vão."));
+    // Clipe sem a conexão: o aviso no lugar do seletor
+    aplicar(&mut app, vec![Mensagem::AnexarNaConversa]);
+    assert!(ve(&app, "Arquivos só vão pela conexão direta, e ela não está ligada com Beto."));
+
+    // A cópia direta que foi pelo servidor sai da conversa; fechar a conversa fecha a conexão
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Tirou { amigo: beto.clone(), id: "5".repeat(32) })]);
+    assert!(!ve(&app, "foto da viagem.zip"));
+    aplicar(&mut app, vec![Mensagem::FecharConversa(beto.clone())]);
+    assert!(app.diretas.conexoes.is_empty());
 }

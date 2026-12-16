@@ -212,6 +212,8 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
 - **Chat:** `cargo test -p nebula-core --test arquivos_real` troca arquivos numa sala de verdade. `cargo run -p nebula-iced --example chat_real` faz o mesmo pela janela.
 - **Aba Testes:** `cargo run -p nebula-iced --example testes_real -- PASTA` roda a aba com a janela contra servidores locais, respondendo Sim às perguntas. Toca dois tons baixos e abre o microfone.
 - **Conta e mensagens:** `cargo test -p nebula-conta` roda contra uma RazzeAPI local em memória e abre o que o `main/mensagens-cripto.js` cifrou, e vice-versa. `cargo run -p nebula-iced --example mensagens_real -- PASTA` faz o mesmo com a janela: mensagem, convite, ligar e atender.
+  A conexão direta: `cargo test -p nebula-media --test direto_real` conecta duas mídias entre si e com o `mensagens-direto.js` num Chromium
+  invisível. `cargo run -p nebula-iced --example direto_real -- PASTA` faz o mesmo pela janela, com texto, arquivos e a volta pelo servidor.
 - **Queda:** `cargo test -p nebula-core --test voltar_real` corta a conexão num túnel e confere a volta, a senha nova e a troca de host.
 - **Transmitir:** `cargo test -p nebula-media --test transmitir_real` faz o Chromium, numa janela invisível, assistir a tela deste PC.
   `cargo run --release -p nebula-iced --example transmitir_real -- PASTA [QUALIDADE]` faz o mesmo pela janela e mede a CPU. A imagem não sai do PC,

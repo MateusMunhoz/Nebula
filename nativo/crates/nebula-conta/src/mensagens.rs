@@ -198,7 +198,62 @@ impl Chaveiro {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// Um arquivo mandado pela conexão direta, como o `file` de renderer/mensagens-direto.js: só os dados dele, nunca os bytes. Os
+/// bytes vão direto entre os PCs, a pedido
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ArquivoDireto {
+    /// 32 letras hexadecimais
+    pub id: String,
+    pub nome: String,
+    pub tamanho: u64,
+    pub mime: String,
+}
+
+/// O maior arquivo pela conexão direta, como `DIRETO_MAX_ARQUIVO`
+pub const MAX_ARQUIVO: u64 = 200 * 1024 * 1024;
+/// A maior imagem que chega sozinha e fica guardada neste PC, como `DIRETO_AUTO_IMAGEM` e `IMAGE_MAX`
+pub const MAX_IMAGEM: usize = 8 * 1024 * 1024;
+/// As imagens que aparecem na conversa e ficam guardadas, como `CHAT_IMAGE_TYPES`
+pub const TIPOS_DE_IMAGEM: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/// 32 letras hexadecimais minúsculas: as ids da conexão direta
+pub fn id_direto(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Uma id nova da conexão direta (mensagem, arquivo, sessão), como `diretoNovaId`
+pub fn id_nova() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("o sistema sempre tem fonte de aleatoriedade");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+impl ArquivoDireto {
+    /// Lê o `file` que veio do outro PC, como `diretoArquivoValido`: sem letras de controle no nome, até 200 MB
+    pub fn de_json(v: &Value) -> Option<ArquivoDireto> {
+        let id = v["id"].as_str().filter(|i| id_direto(i))?.to_owned();
+        let tamanho = v["size"].as_u64().filter(|t| (1..=MAX_ARQUIVO).contains(t))?;
+        let nome: String = v["name"].as_str()?.chars().filter(|c| !c.is_control()).take(200).collect();
+        let mime: String = v["mime"].as_str()?.chars().take(100).collect();
+        Some(ArquivoDireto { id, nome: if nome.is_empty() { "arquivo".to_owned() } else { nome }, tamanho, mime })
+    }
+
+    pub fn em_json(&self) -> Value {
+        json!({ "id": self.id, "name": self.nome, "size": self.tamanho, "mime": self.mime })
+    }
+
+    /// Imagem que aparece na conversa
+    pub fn imagem(&self) -> bool {
+        TIPOS_DE_IMAGEM.contains(&self.mime.as_str())
+    }
+
+    /// Imagem pequena que chega sozinha e fica guardada
+    pub fn imagem_automatica(&self) -> bool {
+        self.imagem() && self.tamanho <= MAX_IMAGEM as u64
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MensagemDireta {
     pub id: String,
     pub seq: u64,
@@ -211,11 +266,21 @@ pub struct MensagemDireta {
     pub sem_criptografia: bool,
     /// A chave do amigo mudou nesta mensagem
     pub chave_mudou: bool,
+    /// Foi pela conexão direta, sem passar pelo servidor
+    pub direto: bool,
+    pub arquivo: Option<ArquivoDireto>,
 }
 
 impl MensagemDireta {
     fn em_json(&self) -> Value {
-        json!({ "id": self.id, "seq": self.seq, "de": self.de, "texto": self.texto, "quando": self.quando, "trancada": self.trancada, "semCriptografia": self.sem_criptografia, "chaveMudou": self.chave_mudou })
+        let mut v = json!({ "id": self.id, "seq": self.seq, "de": self.de, "texto": self.texto, "quando": self.quando, "trancada": self.trancada, "semCriptografia": self.sem_criptografia, "chaveMudou": self.chave_mudou });
+        if self.direto {
+            v["direto"] = json!(true);
+        }
+        if let Some(a) = &self.arquivo {
+            v["arquivo"] = a.em_json();
+        }
+        v
     }
 
     fn de_json(v: &Value) -> Option<MensagemDireta> {
@@ -228,6 +293,8 @@ impl MensagemDireta {
             trancada: v["trancada"].as_bool().unwrap_or(false),
             sem_criptografia: v["semCriptografia"].as_bool().unwrap_or(false),
             chave_mudou: v["chaveMudou"].as_bool().unwrap_or(false),
+            direto: v["direto"].as_bool().unwrap_or(false),
+            arquivo: v.get("arquivo").and_then(ArquivoDireto::de_json),
         })
     }
 }
@@ -285,7 +352,51 @@ impl Historico {
         for amigo in &mudaram {
             self.salvar(amigo);
         }
+        // As imagens guardadas seguem o mesmo prazo, pela data em que chegaram
+        let limite = std::time::UNIX_EPOCH + std::time::Duration::from_millis(corte.max(0) as u64);
+        for entrada in std::fs::read_dir(self.pasta.join("anexos")).into_iter().flatten().flatten() {
+            if entrada.metadata().and_then(|m| m.modified()).is_ok_and(|quando| quando < limite) {
+                let _ = std::fs::remove_file(entrada.path());
+            }
+        }
         !mudaram.is_empty()
+    }
+
+    /// Tira uma mensagem (a cópia direta que deu lugar à do servidor). `true` se ela estava aqui
+    pub fn tirar(&mut self, amigo: &str, id: &str) -> bool {
+        let Some(conversa) = self.conversas.get_mut(amigo) else { return false };
+        let antes = conversa.len();
+        conversa.retain(|m| m.id != id);
+        antes != conversa.len()
+    }
+
+    /// Guarda uma imagem que chegou (ou que eu mandei) pela conexão direta, protegida como as conversas, como `saveImage`
+    pub fn guardar_imagem(&self, id: &str, mime: &str, bytes: &[u8]) -> bool {
+        if !id_direto(id) || !TIPOS_DE_IMAGEM.contains(&mime) || bytes.is_empty() || bytes.len() > MAX_IMAGEM {
+            return false;
+        }
+        let dados = json!({ "mime": mime, "data": STANDARD.encode(bytes) }).to_string();
+        let pasta = self.pasta.join("anexos");
+        let Some(fechado) = cofre::fechar_texto(&dados) else { return false };
+        std::fs::create_dir_all(&pasta).is_ok() && cofre::gravar_inteiro(&pasta.join(id), &fechado)
+    }
+
+    /// A imagem guardada, se ainda está no prazo, como `loadImage`
+    pub fn ler_imagem(&self, id: &str) -> Option<(String, Vec<u8>)> {
+        if !id_direto(id) {
+            return None;
+        }
+        let arquivo = self.pasta.join("anexos").join(id);
+        if let Some(corte) = self.corte(agora_ms()) {
+            let quando = std::fs::metadata(&arquivo).and_then(|m| m.modified()).ok()?;
+            if quando < std::time::UNIX_EPOCH + std::time::Duration::from_millis(corte.max(0) as u64) {
+                return None;
+            }
+        }
+        let v: Value = serde_json::from_str(&cofre::abrir_texto(std::fs::read_to_string(arquivo).ok()?.trim())?).ok()?;
+        let mime = v["mime"].as_str().filter(|m| TIPOS_DE_IMAGEM.contains(m))?.to_owned();
+        let bytes = STANDARD.decode(v["data"].as_str()?).ok().filter(|b| !b.is_empty() && b.len() <= MAX_IMAGEM)?;
+        Some((mime, bytes))
     }
 
     pub fn conversas(&self) -> impl Iterator<Item = (&String, &VecDeque<MensagemDireta>)> {
@@ -476,7 +587,7 @@ mod testes {
     fn historico_volta_igual_sem_repetir_e_nao_fica_legivel() {
         let pasta = std::env::temp_dir().join(format!("nebula-historico-{}", std::process::id()));
         std::fs::create_dir_all(&pasta).unwrap();
-        let m = MensagemDireta { id: "1".into(), seq: 5, de: BETO.into(), texto: "texto secreto".into(), quando: 9, trancada: false, sem_criptografia: false, chave_mudou: true };
+        let m = MensagemDireta { id: "1".into(), seq: 5, de: BETO.into(), texto: "texto secreto".into(), quando: 9, trancada: false, sem_criptografia: false, chave_mudou: true, ..Default::default() };
         let mut h = Historico::abrir(&pasta);
         assert!(h.guardar(BETO, m.clone()));
         assert!(!h.guardar(BETO, m.clone()), "a mesma mensagem não entra duas vezes");
@@ -498,7 +609,7 @@ mod testes {
         std::fs::create_dir_all(&pasta).unwrap();
         let agora = agora_ms();
         let dia = 86_400_000;
-        let m = |id: &str, quando: i64| MensagemDireta { id: id.into(), seq: 0, de: BETO.into(), texto: id.into(), quando, trancada: false, sem_criptografia: false, chave_mudou: false };
+        let m = |id: &str, quando: i64| MensagemDireta { id: id.into(), seq: 0, de: BETO.into(), texto: id.into(), quando, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() };
         let mut h = Historico::abrir(&pasta);
         assert!(h.guardar(BETO, m("velha", agora - 40 * dia)), "para sempre, a velha fica");
         assert!(h.guardar(BETO, m("nova", agora - 2 * dia)));
@@ -509,6 +620,37 @@ mod testes {
         assert_eq!(Historico::abrir(&pasta).conversa(BETO).len(), 1, "e o arquivo foi gravado sem ela");
         assert!(!h.guardar(BETO, m("outra-velha", agora - 31 * dia)), "com prazo, a que passou não entra");
         assert!(!h.usar_prazo(30, agora), "já estava podado");
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn o_arquivo_da_conexao_direta_e_conferido_e_volta_do_disco() {
+        let id = "ab".repeat(16);
+        let a = ArquivoDireto::de_json(&json!({ "id": id, "name": "foto\u{7}.png", "size": 1200, "mime": "image/png" })).unwrap();
+        assert_eq!((a.nome.as_str(), a.imagem_automatica()), ("foto.png", true));
+        assert!(ArquivoDireto::de_json(&json!({ "id": "AB".repeat(16), "name": "x", "size": 1, "mime": "" })).is_none(), "id em maiúsculas");
+        assert!(ArquivoDireto::de_json(&json!({ "id": id, "name": "x", "size": MAX_ARQUIVO + 1, "mime": "" })).is_none());
+        assert!(ArquivoDireto::de_json(&json!({ "id": id, "name": "x", "size": 0, "mime": "" })).is_none());
+        assert_eq!(ArquivoDireto::de_json(&json!({ "id": id, "name": "", "size": 9, "mime": "" })).unwrap().nome, "arquivo");
+        let grande = ArquivoDireto { tamanho: MAX_IMAGEM as u64 + 1, ..a.clone() };
+        assert!(grande.imagem() && !grande.imagem_automatica(), "imagem grande vem com Baixar");
+
+        let pasta = std::env::temp_dir().join(format!("nebula-direto-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let mut h = Historico::abrir(&pasta);
+        let m = MensagemDireta { id: "cd".repeat(16), de: BETO.into(), quando: agora_ms(), direto: true, arquivo: Some(a.clone()), ..Default::default() };
+        assert!(h.guardar(BETO, m.clone()));
+        h.salvar(BETO);
+        assert_eq!(Historico::abrir(&pasta).conversa(BETO), [m.clone()], "o arquivo e o direto voltam do disco");
+        assert!(h.tirar(BETO, &m.id) && !h.tirar(BETO, &m.id));
+
+        // A imagem fica protegida no disco e volta igual; o que não é imagem pequena não entra
+        assert!(h.guardar_imagem(&a.id, "image/png", b"png de mentira"));
+        assert!(!std::fs::read(pasta.join("anexos").join(&a.id)).unwrap().windows(4).any(|j| j == b"png "), "cifrada");
+        assert_eq!(h.ler_imagem(&a.id), Some(("image/png".to_owned(), b"png de mentira".to_vec())));
+        assert!(!h.guardar_imagem(&a.id, "application/pdf", b"x"));
+        assert!(!h.guardar_imagem("../fora", "image/png", b"x"));
+        assert!(!h.guardar_imagem(&a.id, "image/png", &vec![0; MAX_IMAGEM + 1]));
         let _ = std::fs::remove_dir_all(pasta);
     }
 

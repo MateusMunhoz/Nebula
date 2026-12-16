@@ -145,6 +145,32 @@ fn motivo_do_fechamento(razao: &str) -> String {
     .to_owned()
 }
 
+/// Os servidores STUN que o servidor do modo Internet indica, como `testInternetServer`: a conexão direta das mensagens usa
+/// eles fora de uma sala. Sem resposta, ou com uma resposta que não é de um servidor do modo Internet, nenhum
+pub async fn stun_do_servidor(url: &str, limite: Duration) -> Vec<String> {
+    let pedir = async {
+        let ajustes = WebSocketConfig::default().max_message_size(Some(64 * 1024)).max_frame_size(Some(64 * 1024));
+        let (mut ws, _) = connect_async_with_config(url, Some(ajustes), false).await.ok()?;
+        ws.send(Message::text(r#"{"type":"info"}"#)).await.ok()?;
+        while let Some(Ok(msg)) = ws.next().await {
+            let Message::Text(texto) = msg else { continue };
+            let _ = ws.close(None).await;
+            return Some(stun_da_info(&serde_json::from_str(texto.as_str()).ok()?));
+        }
+        None
+    };
+    timeout(limite, pedir).await.ok().flatten().unwrap_or_default()
+}
+
+/// A lista de STUN da resposta `info`: só endereços stun: ou stuns: sem espaço, até 5
+fn stun_da_info(v: &Value) -> Vec<String> {
+    if v["type"] != "info" || v["app"] != "tela-p2p-internet" {
+        return Vec::new();
+    }
+    let valido = |u: &&str| (u.starts_with("stun:") || u.starts_with("stuns:")) && u.len() <= 206 && !u.chars().any(char::is_whitespace) && u.split_once(':').is_some_and(|(_, r)| !r.is_empty());
+    v["stun"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(Value::as_str).filter(valido).take(5).map(str::to_owned).collect()
+}
+
 /// Abre a conexão e faz a entrada
 async fn abrir(url: &str, hello: String, nome: &str, limite: Duration) -> Result<(Socket, Sala), String> {
     const SEM_SERVIDOR: &str = "Não foi possível falar com a sala. Confira o endereço e a sua internet.";
@@ -421,5 +447,17 @@ async fn conversar(ws: Socket, sala: &mut Sala, config: &Config, volta: &mut Vol
                 }
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn so_o_stun_de_um_servidor_do_modo_internet() {
+        let v = serde_json::json!({ "type": "info", "app": "tela-p2p-internet", "stun": ["stun:vps.exemplo.com:3478", "turn:x", "stun:com espaço", "stuns:", 7, "stuns:a:5349", "stun:b", "stun:c", "stun:d", "stun:e"] });
+        assert_eq!(stun_da_info(&v), ["stun:vps.exemplo.com:3478", "stuns:a:5349", "stun:b", "stun:c", "stun:d"]);
+        assert!(stun_da_info(&serde_json::json!({ "type": "info", "app": "outro", "stun": ["stun:a"] })).is_empty());
     }
 }

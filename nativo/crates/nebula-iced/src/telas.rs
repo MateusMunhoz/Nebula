@@ -4,12 +4,12 @@ use iced::widget::{Space, canvas, column, container, hover, image, mouse_area, o
 use chrono::{Local, TimeZone};
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Rectangle, mouse, window};
 
-use nebula_conta::mensagens::{self, MensagemDireta};
+use nebula_conta::mensagens::{self, ArquivoDireto, MensagemDireta};
 use nebula_core::ArquivoChat;
 use nebula_core::chat::{self, Trecho};
 
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
-use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_MUSICA, ENVELOPE_NA_BARRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_MUSICA, ENVELOPE_NA_BARRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::tema::icones::*;
 use crate::tema::*;
 use crate::testes::Situacao;
@@ -38,6 +38,9 @@ fn com_selo<'a>(dentro: impl Into<Element<'a, Mensagem>>, n: u32, x: f32) -> Ele
 fn previa(m: &MensagemDireta) -> String {
     if m.trancada {
         return "Não dá para abrir aqui".to_owned();
+    }
+    if let Some(a) = m.arquivo.as_ref().filter(|_| m.texto.trim().is_empty()) {
+        return if a.imagem() { "Imagem".to_owned() } else { format!("Arquivo: {}", a.nome) };
     }
     match mensagens::ler_convite(&m.texto).filter(|_| !m.sem_criptografia) {
         Some(c) if c.chave.is_some() => "Chamada".to_owned(),
@@ -209,7 +212,8 @@ impl App {
         if let Some(p) = &self.youtube {
             camadas = camadas.push(pin(opaque(self.quadro_do_youtube(p))).x(24.0).y(44.0));
         }
-        if self.imagem_aberta.is_some() {
+        let imagem_da_conversa = self.imagem_aberta.as_ref().is_some_and(|id| !self.imagens.contains_key(id) && self.diretas.imagens.contains_key(id));
+        if self.imagem_aberta.is_some() && !imagem_da_conversa {
             camadas = camadas.push(opaque(self.imagem_grande()));
         }
         if self.fila_aberta {
@@ -242,6 +246,9 @@ impl App {
             let altura = (self.tamanho.height - 80.0).min(540.0);
             camadas = camadas.push(pin(opaque(self.janela_da_conversa(id, altura))).x(10.0).y(self.tamanho.height - altura - 40.0));
             camadas = camadas.push(pin(opaque(self.trilho(id, altura))).x(10.0 + 380.0 + 6.0).y(self.tamanho.height - altura - 40.0));
+        }
+        if imagem_da_conversa {
+            camadas = camadas.push(opaque(self.imagem_grande()));
         }
         if self.mais_conversas && self.conversa.is_none() {
             let x = 10.0 + ENVELOPE_NA_BARRA + 6.0 + self.chips_que_cabem() as f32 * CHIP_NA_BARRA + 6.0;
@@ -558,7 +565,54 @@ impl App {
         pin(opaque(cartao)).x((self.tamanho.width - 400.0) / 2.0).y((self.tamanho.height - 170.0) / 2.0).into()
     }
 
-    fn corpo_da_mensagem<'a>(&self, m: &'a MensagemDireta, minha: bool, nome: &str) -> Element<'a, Mensagem> {
+    /// O arquivo da conexão direta na conversa, como `diretoCartaoEstado`: imagem pronta aparece só como imagem
+    fn cartao_direto<'a>(&'a self, a: &'a ArquivoDireto, minha: bool, de: &str, nome: &str) -> Element<'a, Mensagem> {
+        if let Some(f) = self.diretas.imagens.get(&a.id) {
+            let imagem = image(f.quadro(self.segundos()).clone()).width(Length::Shrink).height(Length::Shrink).content_fit(ContentFit::ScaleDown);
+            return dica(mouse_area(container(imagem).max_width(260).max_height(180)).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirImagem(a.id.clone())), "Clique para ampliar".to_owned());
+        }
+        let tamanho = tamanho_legivel(a.tamanho);
+        let baixar = || Some(botao_texto("Baixar", Tipo::Primario, 30.0, 12.0, None, Some(Mensagem::BaixarDireto(de.to_owned(), a.clone()))).width(84).into());
+        let cancelar = || Some(botao_texto("Cancelar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::CancelarDireto(a.id.clone()))).width(84).into());
+        let mut progresso = None;
+        let mut desenho = ARQUIVO;
+        let (detalhe, botao): (String, Option<Element<'a, Mensagem>>) = match self.diretas.arquivos.get(&a.id) {
+            _ if minha && self.diretas.meus.contains(&a.id) => (format!("{tamanho} · disponível enquanto o app estiver aberto"), None),
+            _ if minha => (format!("{tamanho} · enviado"), None),
+            Some(EstadoArquivo::Baixando(0)) => {
+                progresso = Some(0);
+                (format!("Pedindo a {nome}…"), cancelar())
+            }
+            Some(EstadoArquivo::Baixando(bytes)) => {
+                let pc = (bytes * 100 / a.tamanho.max(1)).min(100);
+                progresso = Some(pc as u16);
+                (format!("{} de {tamanho} · {pc}%", tamanho_legivel(*bytes)), cancelar())
+            }
+            Some(EstadoArquivo::Pronto(_)) => {
+                desenho = CONFIRMAR;
+                (format!("{tamanho} · recebido"), Some(botao_texto("Salvar", Tipo::Primario, 30.0, 12.0, None, Some(Mensagem::SalvarArquivo(a.id.clone(), a.nome.clone()))).width(84).into()))
+            }
+            Some(EstadoArquivo::Falhou(motivo)) => (format!("{tamanho} · {motivo}"), baixar()),
+            None => (tamanho, baixar()),
+        };
+        let mut linha = row![icone(desenho, MUTED(), 20.0), column![rotulo(a.nome.as_str(), 13.0, TEXTO()).wrapping(text::Wrapping::None), rotulo(detalhe, 11.0, MUTED())].spacing(2).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+        if let Some(botao) = botao {
+            linha = linha.push(botao);
+        }
+        let mut cartao = column![linha].spacing(6);
+        if let Some(pc) = progresso {
+            let cheio = container(Space::new()).width(Length::FillPortion(pc.max(1))).height(3).style(fundo(ACCENT()));
+            let vazio = container(Space::new()).width(Length::FillPortion(100 - pc.min(99))).height(3);
+            cartao = cartao.push(container(row![cheio, vazio]).width(Length::Fill).style(caixa(LINE(), LINE(), 2.0)));
+        }
+        container(cartao).padding(Padding::from([6, 8])).max_width(320).clip(true).style(caixa(PANEL_2(), LINE(), 6.0)).into()
+    }
+
+    fn corpo_da_mensagem<'a>(&'a self, m: &'a MensagemDireta, minha: bool, nome: &str) -> Element<'a, Mensagem> {
+        if let Some(a) = &m.arquivo {
+            let cartao = self.cartao_direto(a, minha, &m.de, nome);
+            return if m.texto.trim().is_empty() { cartao } else { column![rotulo(m.texto.as_str(), 13.0, TEXTO()).font(CHAT), cartao].spacing(4).into() };
+        }
         if m.trancada {
             return rotulo("Não dá para abrir aqui: foi cifrada para outro PC da sua conta.", 12.0, MUTED()).into();
         }
@@ -599,7 +653,15 @@ impl App {
     fn janela_da_conversa(&self, id: &str, altura: f32) -> Element<'_, Mensagem> {
         let nome = self.nome_do_amigo(id);
         let online = self.conta.amigos.iter().any(|a| a.id == id && a.online);
-        let situacao = row![icone(CADEADO, MUTED(), 11.0), rotulo(if online { "online · pelo servidor" } else { "offline · pelo servidor" }, 11.0, MUTED())].spacing(4).align_y(Alignment::Center);
+        // Embaixo do nome: online/offline, o cadeado e por onde vão as mensagens, como `renderDiretoJanela`
+        let modo = self.modo_direto(id);
+        let por = match modo {
+            ModoDireto::Direto => "conexão direta",
+            ModoDireto::Conectando => "conectando…",
+            ModoDireto::Servidor => "pelo servidor",
+        };
+        let explica = if modo == ModoDireto::Direto { format!("Conexão direta com {nome}: texto e arquivos vão direto, sem passar pelo servidor.") } else { "Pelo servidor, que guarda por 30 dias.".to_owned() };
+        let situacao = dica(row![icone(CADEADO, MUTED(), 11.0), rotulo(format!("{} · {por}", if online { "online" } else { "offline" }), 11.0, MUTED())].spacing(4).align_y(Alignment::Center), format!("Criptografada de ponta a ponta. {explica}"));
         let travada = self.travadas.contains(id);
         let cabeca = row![
             avatar(cor_da_pessoa(id, false), 30.0, false, false, false),
@@ -667,10 +729,26 @@ impl App {
                 value: TEXTO(),
                 selection: Color { a: 0.35, ..ACCENT() },
             });
-        let campo_ = row![entrada, botao_icone(ENVIAR, if pode { ACCENT() } else { MUTED() }, 36.0, 16.0, false, Mensagem::EnviarConversa)].spacing(6).align_y(Alignment::End);
+        // O clipe só com a conexão direta: arquivos não passam pelo servidor
+        let clipe: Element<'_, Mensagem> = if modo == ModoDireto::Direto {
+            botao_com_dica(ANEXO, TEXTO(), 36.0, 16.0, "Anexar imagem ou arquivo", false, Mensagem::AnexarNaConversa)
+        } else {
+            dica(container(icone(ANEXO, Color { a: 0.35, ..MUTED() }, 16.0)).width(36).height(36).center(36), "Arquivos só pela conexão direta".to_owned())
+        };
+        let campo_ = row![clipe, entrada, botao_icone(ENVIAR, if pode { ACCENT() } else { MUTED() }, 36.0, 16.0, false, Mensagem::EnviarConversa)].spacing(6).align_y(Alignment::End);
         let mut coluna = column![cabeca, container(rolagem(linhas).anchor_bottom()).height(Length::Fill).width(Length::Fill)].spacing(10).padding(12);
         if !self.erro_da_conversa.is_empty() {
             coluna = coluna.push(rotulo(self.erro_da_conversa.as_str(), 12.0, DANGER()));
+        }
+        // O aviso embaixo só quando muda algo para quem usa: arquivos que não vão agora
+        let aviso_do_modo = match modo {
+            ModoDireto::Direto | ModoDireto::Conectando => None,
+            ModoDireto::Servidor if self.diretas.sem_sinais => Some("O servidor ainda não tem a conexão direta: arquivos não vão."),
+            ModoDireto::Servidor if online => Some("A conexão direta não deu: arquivos não vão por enquanto."),
+            ModoDireto::Servidor => Some("Arquivos só vão com vocês dois online."),
+        };
+        if let Some(aviso) = aviso_do_modo.filter(|_| self.logado()) {
+            coluna = coluna.push(row![icone(ANEXO, MUTED(), 12.0), rotulo(aviso, 11.5, MUTED())].spacing(6).align_y(Alignment::Center));
         }
         container(coluna.push(campo_)).width(380).height(altura).style(elevado()).into()
     }
@@ -1829,7 +1907,7 @@ impl App {
     fn imagem_grande(&self) -> Element<'_, Mensagem> {
         let Some(id) = &self.imagem_aberta else { return Space::new().into() };
         let Some(imagem) = self.imagem_do_chat(id) else { return Space::new().into() };
-        let nome = self.chat.iter().filter_map(|l| l.arquivo.as_ref()).find(|a| &a.id == id).map(|a| a.nome.clone()).unwrap_or_default();
+        let nome = self.chat.iter().filter_map(|l| l.arquivo.as_ref()).find(|a| &a.id == id).map(|a| a.nome.clone()).or_else(|| self.nome_do_arquivo_direto(id)).unwrap_or_default();
         let barra = row![Space::new().width(Length::Fill), botao_texto("Salvar", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::SalvarArquivo(id.clone(), nome))).width(90), botao_icone(J_FECHAR, TEXTO(), 34.0, 16.0, false, Mensagem::FecharImagem)].spacing(8).align_y(Alignment::Center);
         let foto = container(image(imagem).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::ScaleDown)).width(Length::Fill).height(Length::Fill).center(Length::Fill);
         container(column![barra, foto].spacing(10)).padding(20).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.85, ..Color::BLACK })).into()

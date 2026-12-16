@@ -22,6 +22,13 @@ pub const API_PADRAO: &str = "https://srv2015370.hstgr.cloud";
 const INTERVALO: Duration = Duration::from_secs(20);
 /// De quanto em quanto tempo olha se chegou mensagem, como `DM_POLL_MS`
 const INTERVALO_DAS_MENSAGENS: Duration = Duration::from_secs(4);
+/// De quanto em quanto tempo olha se chegou sinal da conexão direta, e o mesmo com uma conexão sendo feita, como
+/// `DIRETO_SINAIS_MS` e `DIRETO_SINAIS_RAPIDO_MS`
+const INTERVALO_DOS_SINAIS: Duration = Duration::from_secs(3);
+const INTERVALO_DOS_SINAIS_RAPIDO: Duration = Duration::from_secs(1);
+/// O sinal em texto (JSON), antes de cifrar, e por quanto tempo ele vale, como `SIGNAL_MAX` e `SIGNAL_FRESH_MS`
+pub const MAX_SINAL: usize = 12000;
+const SINAL_VALE_MS: i64 = 90_000;
 /// Páginas de 200 por leitura: quem ficou muito tempo fora termina na leitura seguinte
 const PAGINAS_POR_LEITURA: usize = 50;
 const MAX_LISTA: usize = 500;
@@ -208,6 +215,16 @@ pub enum EventoConta {
     Mensagem { amigo: String, mensagem: MensagemDireta },
     /// Não saiu: o texto volta para o campo
     NaoEnviou { amigo: String, texto: String, motivo: String },
+    /// Sinais da conexão direta que chegaram, já abertos e conferidos: (de quem, texto)
+    Sinais(Vec<(String, String)>),
+    /// O servidor ainda não tem a conexão direta (responde 404)
+    SemSinais,
+    /// O sinal não saiu (o amigo sem chave, com a chave trocada, sem rede)
+    SinalNaoFoi { amigo: String, motivo: String },
+    /// A mensagem saiu da conversa: a cópia direta deu lugar à do servidor
+    Tirou { amigo: String, id: String },
+    /// Uma imagem guardada neste PC, pedida por `ler_imagem`. Sem ela (passou do prazo, apagada): `None`
+    Imagem { id: String, imagem: Option<(String, Vec<u8>)> },
 }
 
 enum Pedido {
@@ -241,6 +258,12 @@ enum Pedido {
     TrocarIdentificador(String),
     TrocarSenha { atual: String, nova: String, dois_fatores: String },
     Prazo(u32),
+    Sinal { para: String, texto: String },
+    SinaisRapidos(bool),
+    GuardarDireta { amigo: String, mensagem: MensagemDireta },
+    PeloServidor { amigo: String, id: String, texto: String },
+    GuardarImagem { id: String, mime: String, bytes: Vec<u8> },
+    LerImagem(String),
 }
 
 /// Soltar a `Conta` encerra a thread
@@ -381,6 +404,36 @@ impl Conta {
         self.pedir(Pedido::Enviar { para: para.to_owned(), texto: texto.to_owned() });
     }
 
+    /// Manda um sinal da conexão direta (oferta, resposta, pedido), cifrado para o amigo, por `POST /v1/signals`
+    pub fn sinal(&self, para: &str, texto: &str) {
+        self.pedir(Pedido::Sinal { para: para.to_owned(), texto: texto.to_owned() });
+    }
+
+    /// Busca os sinais a cada 1 s (uma conexão sendo feita) em vez de a cada 3 s
+    pub fn sinais_rapidos(&self, rapidos: bool) {
+        self.pedir(Pedido::SinaisRapidos(rapidos));
+    }
+
+    /// Guarda uma mensagem que foi (ou chegou) pela conexão direta. Volta em `EventoConta::Mensagem`, como as do servidor
+    pub fn guardar_direta(&self, amigo: &str, mensagem: MensagemDireta) {
+        self.pedir(Pedido::GuardarDireta { amigo: amigo.to_owned(), mensagem });
+    }
+
+    /// A mensagem direta `id` ficou sem confirmação: vai pelo servidor, e a cópia direta sai (`EventoConta::Tirou`)
+    pub fn pelo_servidor(&self, amigo: &str, id: &str, texto: &str) {
+        self.pedir(Pedido::PeloServidor { amigo: amigo.to_owned(), id: id.to_owned(), texto: texto.to_owned() });
+    }
+
+    /// Guarda neste PC, protegida, uma imagem da conexão direta
+    pub fn guardar_imagem(&self, id: &str, mime: &str, bytes: Vec<u8>) {
+        self.pedir(Pedido::GuardarImagem { id: id.to_owned(), mime: mime.to_owned(), bytes });
+    }
+
+    /// Pede uma imagem guardada: volta em `EventoConta::Imagem`
+    pub fn ler_imagem(&self, id: &str) {
+        self.pedir(Pedido::LerImagem(id.to_owned()));
+    }
+
     /// Por quanto tempo o histórico fica neste PC: 0 é para sempre, 30 apaga o que tiver mais de 30 dias. Com o prazo, as
     /// conversas voltam podadas em `EventoConta::Conversas`
     pub fn prazo(&self, dias: u32) {
@@ -502,7 +555,7 @@ struct Cifradas {
 impl Cifradas {
     /// Só fixa a chave de quem mandou depois de abrir: antes disso o cabeçalho não está autenticado
     fn abrir(&mut self, crua: &Crua) -> MensagemDireta {
-        let mut mensagem = MensagemDireta { id: crua.id.clone(), seq: crua.seq, de: crua.de.clone(), texto: String::new(), quando: crua.quando, trancada: false, sem_criptografia: false, chave_mudou: false };
+        let mut mensagem = MensagemDireta { id: crua.id.clone(), seq: crua.seq, de: crua.de.clone(), quando: crua.quando, ..MensagemDireta::default() };
         match mensagens::abrir(&self.chaveiro.par, &self.eu, &crua.de, &crua.para, &crua.carga, Tipo::Mensagem) {
             Aberta::NaoCifrada => {
                 mensagem.sem_criptografia = true;
@@ -537,11 +590,15 @@ struct Servico {
     sala: Option<MinhaSala>,
     /// O prazo do histórico (0 ou 30 dias), para valer também na conta que abrir depois
     prazo_dias: u32,
+    /// O servidor respondeu que não tem a conexão direta: para de buscar sinais
+    sem_sinais: bool,
+    /// Uma conexão direta sendo feita: busca os sinais a cada 1 s
+    sinais_rapidos: bool,
 }
 
 impl Servico {
     fn new(api: Api, cofre: Cofre, pasta: PathBuf, avisar: Box<dyn Fn(EventoConta) + Send>) -> Servico {
-        Servico { api, cofre, pasta, cifradas: None, avisar, estado: EstadoDaConta::default(), desafio: String::new(), ticket: String::new(), sala: None, prazo_dias: 0 }
+        Servico { api, cofre, pasta, cifradas: None, avisar, estado: EstadoDaConta::default(), desafio: String::new(), ticket: String::new(), sala: None, prazo_dias: 0, sem_sinais: false, sinais_rapidos: false }
     }
 
     fn rodar(mut self, pedidos: &Receiver<Pedido>) {
@@ -553,12 +610,19 @@ impl Servico {
                 Err(_) => {} // sem rede agora: a sessão continua guardada e o próximo batimento tenta de novo
             }
         }
-        let (mut batimento, mut leitura) = (Instant::now(), Instant::now());
+        let (mut batimento, mut leitura, mut sinais) = (Instant::now(), Instant::now(), Instant::now());
         loop {
-            match pedidos.recv_timeout(INTERVALO_DAS_MENSAGENS.saturating_sub(leitura.elapsed())) {
+            let a_cada = if self.sinais_rapidos { INTERVALO_DOS_SINAIS_RAPIDO } else { INTERVALO_DOS_SINAIS };
+            let espera = INTERVALO_DAS_MENSAGENS.saturating_sub(leitura.elapsed()).min(a_cada.saturating_sub(sinais.elapsed()));
+            match pedidos.recv_timeout(espera) {
                 Ok(pedido) => self.tratar(pedido),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
+            }
+            let a_cada = if self.sinais_rapidos { INTERVALO_DOS_SINAIS_RAPIDO } else { INTERVALO_DOS_SINAIS };
+            if sinais.elapsed() >= a_cada {
+                self.buscar_sinais();
+                sinais = Instant::now();
             }
             if leitura.elapsed() >= INTERVALO_DAS_MENSAGENS {
                 if batimento.elapsed() >= INTERVALO {
@@ -722,6 +786,40 @@ impl Servico {
                     (self.avisar)(EventoConta::NaoEnviou { amigo: para, texto, motivo });
                 }
             }
+            Pedido::Sinal { para, texto } => {
+                if let Err(motivo) = self.enviar_sinal(&para, &texto) {
+                    (self.avisar)(EventoConta::SinalNaoFoi { amigo: para, motivo });
+                }
+            }
+            Pedido::SinaisRapidos(rapidos) => self.sinais_rapidos = rapidos,
+            Pedido::GuardarDireta { amigo, mensagem } => {
+                if let Some(c) = self.cifradas.as_mut().filter(|_| id_valido(&amigo))
+                    && c.historico.guardar(&amigo, mensagem.clone())
+                {
+                    c.historico.salvar(&amigo);
+                    (self.avisar)(EventoConta::Mensagem { amigo, mensagem });
+                }
+            }
+            Pedido::PeloServidor { amigo, id, texto } => match self.enviar(&amigo, &texto) {
+                Ok(()) => {
+                    if let Some(c) = self.cifradas.as_mut()
+                        && c.historico.tirar(&amigo, &id)
+                    {
+                        c.historico.salvar(&amigo);
+                        (self.avisar)(EventoConta::Tirou { amigo, id });
+                    }
+                }
+                Err(motivo) => (self.avisar)(EventoConta::Erro(format!("Uma mensagem pode não ter chegado: {motivo}"))),
+            },
+            Pedido::GuardarImagem { id, mime, bytes } => {
+                if let Some(c) = &self.cifradas {
+                    c.historico.guardar_imagem(&id, &mime, &bytes);
+                }
+            }
+            Pedido::LerImagem(id) => {
+                let imagem = self.cifradas.as_ref().and_then(|c| c.historico.ler_imagem(&id));
+                (self.avisar)(EventoConta::Imagem { id, imagem });
+            }
             Pedido::Checar => (self.avisar)(EventoConta::Checagem(self.checar())),
             Pedido::Criar { email, nome, identificador, senha } => {
                 let resposta = self.api.post("/v1/auth/register", Some(&json!({ "email": email, "displayName": nome, "handleName": identificador, "password": senha })));
@@ -843,12 +941,83 @@ impl Servico {
         let chave_mudou = c.chaveiro.fixar(para, chave);
         let resposta = self.api.post("/v1/messages", Some(&json!({ "to": para, "text": carga }))).map_err(|e| e.mensagem)?;
         let enviada = ler_crua(&resposta["message"]).ok_or("O servidor respondeu sem a mensagem.")?;
-        let mensagem = MensagemDireta { id: enviada.id, seq: enviada.seq, de: c.eu.clone(), texto: texto.to_owned(), quando: enviada.quando, trancada: false, sem_criptografia: false, chave_mudou };
+        let mensagem = MensagemDireta { id: enviada.id, seq: enviada.seq, de: c.eu.clone(), texto: texto.to_owned(), quando: enviada.quando, chave_mudou, ..MensagemDireta::default() };
         if c.historico.guardar(para, mensagem.clone()) {
             c.historico.salvar(para);
             (self.avisar)(EventoConta::Mensagem { amigo: para.to_owned(), mensagem });
         }
         Ok(())
+    }
+
+    /// Cifra e manda um sinal, como `sendSignal`: só para a chave que já está fixada (a chave trocada espera uma mensagem)
+    fn enviar_sinal(&mut self, para: &str, texto: &str) -> Result<(), String> {
+        if !id_valido(para) || texto.is_empty() || texto.len() > MAX_SINAL {
+            return Err("Sinal inválido.".to_owned());
+        }
+        self.publicar_chave().map_err(|e| e.mensagem)?;
+        let chave = self.estado.amigos.iter().find(|a| a.id == para).and_then(|a| a.chave.clone()).ok_or("Esse amigo ainda não tem a conexão direta.")?;
+        let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".to_owned()) };
+        match c.chaveiro.fixada(para) {
+            Some(fixada) if fixada != chave => return Err("A chave desse amigo mudou: a conexão direta espera uma mensagem dele.".to_owned()),
+            Some(_) => {}
+            None => {
+                c.chaveiro.fixar(para, &chave);
+            }
+        }
+        let dele = mensagens::ler_publica(&chave).ok_or("A chave desse amigo é inválida.")?;
+        let carga = mensagens::selar(&c.chaveiro.par, &dele, &c.eu, para, texto, Tipo::Sinal).ok_or("A chave desse amigo é inválida.")?;
+        match self.api.post("/v1/signals", Some(&json!({ "to": para, "text": carga }))) {
+            Ok(_) => Ok(()),
+            Err(e) if e.status == 404 => {
+                self.sem_sinais = true;
+                (self.avisar)(EventoConta::SemSinais);
+                Err(e.mensagem)
+            }
+            Err(e) => Err(e.mensagem),
+        }
+    }
+
+    /// Busca os sinais que chegaram, como `signals`: cada um vem uma vez só. Os velhos, os que não abrem e os de outra chave
+    /// ficam de fora
+    fn buscar_sinais(&mut self) {
+        if self.sem_sinais || !self.api.tem_token() || self.publicar_chave().is_err() {
+            return;
+        }
+        let resposta = match self.api.get("/v1/signals") {
+            Ok(v) => v,
+            Err(e) => {
+                if e.status == 404 {
+                    self.sem_sinais = true;
+                    (self.avisar)(EventoConta::SemSinais);
+                }
+                return;
+            }
+        };
+        let Some(c) = self.cifradas.as_mut() else { return };
+        let agora = mensagens::agora_ms();
+        let mut sinais = Vec::new();
+        for v in resposta["signals"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().take(MAX_LISTA) {
+            let (Some(de), Some(carga)) = (v["from"].as_str(), v["text"].as_str()) else { continue };
+            if !id_valido(de) || de == c.eu || (agora - v["createdAt"].as_i64().unwrap_or(0)).abs() > SINAL_VALE_MS {
+                continue;
+            }
+            let Aberta::Texto { texto, remetente } = mensagens::abrir(&c.chaveiro.par, &c.eu, de, &c.eu, carga, Tipo::Sinal) else { continue };
+            if texto.len() > MAX_SINAL {
+                continue;
+            }
+            let chave = mensagens::publica_em_base64(&remetente);
+            match c.chaveiro.fixada(de) {
+                Some(fixada) if fixada != chave => continue,
+                Some(_) => {}
+                None => {
+                    c.chaveiro.fixar(de, &chave);
+                }
+            }
+            sinais.push((de.to_owned(), texto));
+        }
+        if !sinais.is_empty() {
+            (self.avisar)(EventoConta::Sinais(sinais));
+        }
     }
 
     /// Busca o que chegou. A primeira leitura nesta conta traz o histórico que o servidor guarda, sem contar como mensagem nova
@@ -976,6 +1145,7 @@ impl Servico {
         self.api.usar_token(String::new());
         self.cofre.apagar();
         self.cifradas = None;
+        self.sem_sinais = false;
         self.estado = EstadoDaConta::default();
         (self.avisar)(EventoConta::Mudou(self.estado.clone()));
     }

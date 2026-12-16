@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 pub mod avisos;
 pub mod clipe;
 pub mod codificador;
+pub mod direto;
 mod porta;
 mod som;
 pub mod som_do_pc;
@@ -99,6 +100,20 @@ pub enum EventoMidia {
     ErroDeTela(String),
     /// A transmissão continua, mas sem o som do PC (o capturador não abriu)
     TelaSemSom(String),
+    /// Conexão direta das mensagens: mandar este sinal (JSON) ao amigo, cifrado pela conta
+    DiretoSinal { para: String, texto: String },
+    /// O canal com o amigo abriu: texto e arquivos já vão direto
+    DiretoAberto { amigo: String, sessao: String },
+    /// A conexão direta caiu ou não deu
+    DiretoCaiu { amigo: String, sessao: String },
+    /// Um texto do canal para o app ('msg', 'ack'). Vem de outro PC: confira tudo
+    DiretoMensagem { amigo: String, texto: String },
+    /// Baixando o arquivo `id`: quanto já chegou
+    DiretoProgresso { amigo: String, id: String, bytes: u64 },
+    /// O arquivo `id` chegou inteiro no destino pedido
+    DiretoBaixou { amigo: String, id: String },
+    /// O arquivo `id` não veio, e o pedaço que chegou saiu do disco
+    DiretoNaoBaixou { amigo: String, id: String, motivo: String },
 }
 
 pub(crate) enum Pedido {
@@ -139,6 +154,13 @@ pub(crate) enum Pedido {
     TelaAcabou(String),
     EstadoDaTela { id: String, estado: PeerConnectionState },
     ReligarTela { id: String },
+    /// `voltou`: o pedido voltou com o STUN do servidor, e só vale se ainda é o que esperava por ele
+    DiretoOferecer { amigo: String, sessao: String, ice: Vec<IceServidor>, servidor: String, voltou: bool },
+    DiretoResponder { amigo: String, sessao: String, sdp: String, ice: Vec<IceServidor>, servidor: String, voltou: bool },
+    DiretoResposta { amigo: String, sessao: String, sdp: String },
+    DiretoFechar { amigo: String },
+    /// A conexão direta caiu ou não deu (a sessão diz se ainda é a atual)
+    DiretoQueda { amigo: String, sessao: String },
 }
 /// Um clipe tirado do buffer: os quadros (começando num quadro-chave), o tamanho, o som da transmissão e, com a opção ligada, a
 /// voz da call, em AAC como foram gravados
@@ -180,6 +202,7 @@ pub struct Midia {
     avisos: Arc<avisos::Avisos>,
     ajustes: Arc<Ajustes>,
     som: Arc<Som>,
+    direto: Arc<direto::Compartilhado>,
 }
 
 /// O que a tela pede dos quadros
@@ -244,11 +267,64 @@ impl Midia {
         let s = som.clone();
         let avisos: Arc<avisos::Avisos> = Arc::default();
         let a = avisos.clone();
+        let direto: Arc<direto::Compartilhado> = Arc::default();
+        let d = direto.clone();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().expect("o runtime sempre inicia");
-            rt.block_on(rodar(recebidos, interno, avisar, da_thread, s, a));
+            rt.block_on(rodar(recebidos, interno, avisar, da_thread, s, a, d));
         });
-        Midia { pedidos, avisos, ajustes, som }
+        Midia { pedidos, avisos, ajustes, som, direto }
+    }
+
+    /// Conexão direta das mensagens: oferece a conexão ao amigo (quem tem a id menor). `ice` vazio usa o STUN do `servidor` do
+    /// modo Internet. A oferta sai em `EventoMidia::DiretoSinal`
+    pub fn direto_oferecer(&self, amigo: &str, sessao: &str, ice: Vec<IceServidor>, servidor: &str) {
+        let _ = self.pedidos.send(Pedido::DiretoOferecer { amigo: amigo.to_owned(), sessao: sessao.to_owned(), ice, servidor: servidor.to_owned(), voltou: false });
+    }
+
+    /// Responde à oferta do amigo. A resposta sai em `EventoMidia::DiretoSinal`
+    pub fn direto_responder(&self, amigo: &str, sessao: &str, sdp: &str, ice: Vec<IceServidor>, servidor: &str) {
+        let _ = self.pedidos.send(Pedido::DiretoResponder { amigo: amigo.to_owned(), sessao: sessao.to_owned(), sdp: sdp.to_owned(), ice, servidor: servidor.to_owned(), voltou: false });
+    }
+
+    /// A resposta do amigo à minha oferta
+    pub fn direto_resposta(&self, amigo: &str, sessao: &str, sdp: &str) {
+        let _ = self.pedidos.send(Pedido::DiretoResposta { amigo: amigo.to_owned(), sessao: sessao.to_owned(), sdp: sdp.to_owned() });
+    }
+
+    /// Fecha a conexão direta com o amigo
+    pub fn direto_fechar(&self, amigo: &str) {
+        let _ = self.pedidos.send(Pedido::DiretoFechar { amigo: amigo.to_owned() });
+    }
+
+    /// Manda um texto (JSON) pelo canal aberto. `false` sem canal aberto
+    pub fn direto_enviar(&self, amigo: &str, texto: &str) -> bool {
+        self.direto.enviar(amigo, texto)
+    }
+
+    /// O canal com o amigo está aberto
+    pub fn direto_aberto(&self, amigo: &str) -> bool {
+        self.direto.aberto(amigo)
+    }
+
+    /// O arquivo `id` que mandei pode ser pedido por `para`, enquanto o app estiver aberto
+    pub fn direto_disponivel(&self, id: &str, para: &str, caminho: std::path::PathBuf) {
+        self.direto.disponivel(id, para, caminho);
+    }
+
+    /// Pede o arquivo `id` ao amigo e grava em `destino`. `false` sem canal aberto
+    pub fn direto_baixar(&self, amigo: &str, id: &str, tamanho: u64, destino: std::path::PathBuf) -> bool {
+        self.direto.baixar(amigo, id, tamanho, destino)
+    }
+
+    /// Para de baixar o arquivo `id`
+    pub fn direto_cancelar(&self, amigo: &str, id: &str) {
+        self.direto.cancelar(amigo, id);
+    }
+
+    /// Saiu da conta: nenhum arquivo que mandei pode mais ser pedido
+    pub fn direto_esquecer_arquivos(&self) {
+        self.direto.esquecer();
     }
 
     /// O tamanho em pixels da área do vídeo de uma pessoa. Mandar quadros maiores que isso para a janela só gasta CPU
@@ -485,16 +561,22 @@ impl Link {
 
 pub(crate) type Avisar = Arc<dyn Fn(EventoMidia) + Send + Sync>;
 
-async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::UnboundedSender<Pedido>, avisar: Avisar, ajustes: Arc<Ajustes>, som: Arc<Som>, avisos: Arc<avisos::Avisos>) {
+async fn rodar(mut pedidos: mpsc::UnboundedReceiver<Pedido>, interno: mpsc::UnboundedSender<Pedido>, avisar: Avisar, ajustes: Arc<Ajustes>, som: Arc<Som>, avisos: Arc<avisos::Avisos>, compartilhado: Arc<direto::Compartilhado>) {
     let fabrica = PeerConnectionFactory::default();
     // Destruir a última conexão desliga o áudio do libwebrtc, e ele não volta nas seguintes: a faixa chega, mas nenhum quadro.
     // Uma conexão vazia, viva até o fim, evita isso. Sem ela, quem sai da call e volta deixa de ouvir (tests/subsalas_real.rs)
     let _sempre_viva = fabrica.create_peer_connection(RtcConfiguration::default());
     let mut links: HashMap<String, Link> = HashMap::new();
     let mut voz = Voz::new(fabrica.clone(), avisar.clone(), interno.clone(), som.clone(), avisos);
+    let mut direto = direto::Direto::new(fabrica.clone(), avisar.clone(), interno.clone(), compartilhado);
     let mut tela = Tela::new(fabrica.clone(), avisar.clone(), interno, ajustes.clone());
     while let Some(pedido) = pedidos.recv().await {
         match pedido {
+            Pedido::DiretoOferecer { amigo, sessao, ice, servidor, voltou } => direto.oferecer(amigo, sessao, ice, servidor, voltou),
+            Pedido::DiretoResponder { amigo, sessao, sdp, ice, servidor, voltou } => direto.responder(amigo, sessao, sdp, ice, servidor, voltou),
+            Pedido::DiretoResposta { amigo, sessao, sdp } => direto.resposta(&amigo, &sessao, &sdp),
+            Pedido::DiretoFechar { amigo } => direto.fechar(&amigo),
+            Pedido::DiretoQueda { amigo, sessao } => direto.caiu(&amigo, &sessao),
             Pedido::Assistir { id, ice } => {
                 if links.contains_key(&id) {
                     continue;

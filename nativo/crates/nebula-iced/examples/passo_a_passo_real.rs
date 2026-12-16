@@ -129,7 +129,7 @@ fn main() {
                 let usuario = Usuario { id: eu, nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
                 let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None };
                 let agora = chrono::Local::now().timestamp_millis() - 60_000;
-                let dele = |n: u64, texto: String| Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem: MensagemDireta { id: n.to_string(), seq: n, de: beto.clone(), texto, quando: agora + n as i64 * 1000, trancada: false, sem_criptografia: false, chave_mudou: false } });
+                let dele = |n: u64, texto: String| Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem: MensagemDireta { id: n.to_string(), seq: n, de: beto.clone(), texto, quando: agora + n as i64 * 1000, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() } });
                 let mut mensagens = vec![Mensagem::SairDoPassoAPasso, Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() }))];
                 mensagens.extend((1..=25).map(|n| dele(n, format!("mensagem {n} da conversa, para ela rolar"))));
                 mensagens.push(dele(26, texto_de_convite(&url, "ABC234", Some(&"p".repeat(43)), 3)));

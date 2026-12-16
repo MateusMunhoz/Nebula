@@ -23,6 +23,10 @@ use nebula_media::{EventoMidia, FonteTela, FonteVoz, Midia, PessoaVoz, QUALIDADE
 use serde_json::json;
 use tokio::sync::mpsc;
 
+mod direto;
+pub use direto::{EventoDireto, Modo as ModoDireto};
+use direto::Diretas;
+
 use crate::player::{Player, Situacao, id_do_link};
 use crate::preferencias::{BarraSalva, Preferencias, id_de_conta, pasta_do_app};
 use crate::superficie::Superficie;
@@ -414,6 +418,23 @@ pub enum Mensagem {
     SalvarArquivo(String, String),
     Arquivo(EventoArquivo),
     ImagemPronta(String, crate::figura::Figura),
+    /// A conexão direta das mensagens privadas (avisos da mídia)
+    Direto(EventoDireto),
+    /// Tentando conectar há 20 s sem abrir: desiste (amigo, sessão)
+    DiretoDesistir(String, String),
+    /// A mensagem que foi direto ficou sem confirmação: vai pelo servidor (amigo, id)
+    DiretoSemAck(String, String),
+    /// O clipe da conversa: escolher arquivos; eles escolhidos (amigo, arquivos); eles sem os metadados
+    AnexarNaConversa,
+    AnexosDaConversa(String, Vec<std::path::PathBuf>),
+    AnexosDaConversaProntos(String, Vec<Result<std::path::PathBuf, String>>),
+    /// Os arquivos da conversa: baixar (de quem, qual), cancelar (id)
+    BaixarDireto(String, nebula_conta::mensagens::ArquivoDireto),
+    CancelarDireto(String),
+    /// A imagem da conversa aberta (id, os bytes para guardar neste PC, a imagem)
+    ImagemDireta(String, Option<(String, Vec<u8>)>, Option<crate::figura::Figura>),
+    /// A imagem guardada neste PC, de volta na pasta da conversa (id, onde, a imagem)
+    ImagemGuardada(String, std::path::PathBuf, crate::figura::Figura),
     AbrirImagem(String),
     FecharImagem,
     EnviarChat,
@@ -1183,6 +1204,8 @@ pub struct App {
     pub trocando_identificador: bool,
     pub trocando_senha: bool,
     pub conversas: HashMap<String, Vec<MensagemDireta>>,
+    /// A conexão direta com cada amigo e os arquivos das conversas
+    pub diretas: Diretas,
     pub nao_lidas: HashMap<String, u32>,
     /// As conversas abertas na barra de baixo
     pub chips: Vec<String>,
@@ -1453,6 +1476,13 @@ impl App {
             EventoMidia::CameraNoCanto { de, ligada } => {
                 let _ = s.send(Mensagem::CameraNoCanto(de, ligada));
             }
+            EventoMidia::DiretoSinal { para, texto } => drop(s.send(Mensagem::Direto(EventoDireto::Sinal { para, texto }))),
+            EventoMidia::DiretoAberto { amigo, sessao } => drop(s.send(Mensagem::Direto(EventoDireto::Aberto { amigo, sessao }))),
+            EventoMidia::DiretoCaiu { amigo, sessao } => drop(s.send(Mensagem::Direto(EventoDireto::Caiu { amigo, sessao }))),
+            EventoMidia::DiretoMensagem { amigo, texto } => drop(s.send(Mensagem::Direto(EventoDireto::Mensagem { amigo, texto }))),
+            EventoMidia::DiretoProgresso { id, bytes, .. } => drop(s.send(Mensagem::Direto(EventoDireto::Progresso { id, bytes }))),
+            EventoMidia::DiretoBaixou { id, .. } => drop(s.send(Mensagem::Direto(EventoDireto::Baixou { id }))),
+            EventoMidia::DiretoNaoBaixou { id, motivo, .. } => drop(s.send(Mensagem::Direto(EventoDireto::NaoBaixou { id, motivo }))),
         }));
 
         let s = saida.clone();
@@ -1490,6 +1520,7 @@ impl App {
         // Os recebidos ficam até a pessoa salvar. Nos testes, numa pasta só deles
         let recebidos = if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("recebidos");
         let enviados = recebidos.with_file_name("enviados");
+        let pasta_direta = recebidos.with_file_name("direto");
         let s = saida.clone();
         let arquivos = Arquivos::new(recebidos, PelaSala(partes.conexao.clone()), move |e| {
             let _ = s.send(Mensagem::Arquivo(e));
@@ -1705,6 +1736,7 @@ impl App {
             trocando_identificador: false,
             trocando_senha: false,
             conversas: HashMap::new(),
+            diretas: Diretas::nova(pasta_direta),
             nao_lidas: HashMap::new(),
             chips: Vec::new(),
             conversa: None,
@@ -3174,6 +3206,7 @@ impl App {
                 }
                 if let Some(u) = novo.usuario.as_ref().filter(|u| u.id != self.barra_de) {
                     let conta = u.id.clone();
+                    self.parar_diretos();
                     self.carregar_barra(&conta);
                 }
                 if let Some(u) = &novo.usuario {
@@ -3197,14 +3230,35 @@ impl App {
                     self.arrasto_chip = None;
                     self.mais_conversas = false;
                     self.chamada = None;
+                    self.parar_diretos();
                 }
                 self.conta = novo;
+                self.so_amigos_diretos();
                 if self.sala.is_some() {
                     self.anunciar_conta();
                 }
             }
-            EventoConta::Conversas(lista) => self.conversas = lista.into_iter().collect(),
-            EventoConta::Mensagem { amigo, mensagem } => self.receber_mensagem(amigo, mensagem),
+            EventoConta::Conversas(lista) => {
+                self.conversas = lista.into_iter().collect();
+                self.pedir_imagens_diretas();
+            }
+            EventoConta::Mensagem { amigo, mensagem } => {
+                self.receber_mensagem(amigo, mensagem);
+                self.pedir_imagens_diretas();
+            }
+            EventoConta::Sinais(sinais) => return self.sinais_diretos(sinais),
+            EventoConta::SemSinais => self.diretas.sem_sinais = true,
+            EventoConta::SinalNaoFoi { amigo, .. } => {
+                if self.modo_direto(&amigo) == ModoDireto::Conectando {
+                    self.direto_falhou(&amigo, false);
+                }
+            }
+            EventoConta::Tirou { amigo, id } => {
+                if let Some(lista) = self.conversas.get_mut(&amigo) {
+                    lista.retain(|m| m.id != id);
+                }
+            }
+            EventoConta::Imagem { id, imagem } => return self.imagem_do_disco(id, imagem),
             EventoConta::NaoEnviou { amigo, texto, motivo } => {
                 if self.conversa.as_deref() != Some(amigo.as_str()) {
                     return self.avisar(motivo);
@@ -4229,7 +4283,7 @@ impl App {
                 self.estados.remove(&id);
             }
             Mensagem::SalvarArquivo(id, nome) => {
-                let Some(EstadoArquivo::Pronto(origem)) = self.estados.get(&id).cloned() else { return Task::none() };
+                let Some(EstadoArquivo::Pronto(origem)) = self.estados.get(&id).or_else(|| self.diretas.arquivos.get(&id)).cloned() else { return Task::none() };
                 return em_thread(
                     move || {
                         let destino = rfd::FileDialog::new().set_file_name(&nome).save_file()?;
@@ -4260,6 +4314,16 @@ impl App {
             Mensagem::ImagemPronta(id, imagem) => {
                 self.imagens.insert(id, imagem);
             }
+            Mensagem::Direto(evento) => return self.evento_direto(evento),
+            Mensagem::DiretoDesistir(amigo, sessao) => self.direto_desistir(&amigo, &sessao),
+            Mensagem::DiretoSemAck(amigo, id) => self.direto_sem_ack(&amigo, &id),
+            Mensagem::AnexarNaConversa => return self.anexar_na_conversa(),
+            Mensagem::AnexosDaConversa(amigo, caminhos) => return self.preparar_anexos_diretos(amigo, caminhos),
+            Mensagem::AnexosDaConversaProntos(amigo, prontos) => return self.mandar_anexos_diretos(amigo, prontos),
+            Mensagem::BaixarDireto(amigo, arquivo) => return self.baixar_direto(&amigo, &arquivo),
+            Mensagem::CancelarDireto(id) => self.cancelar_direto(&id),
+            Mensagem::ImagemDireta(id, guardar, figura) => self.imagem_direta(id, guardar, figura),
+            Mensagem::ImagemGuardada(id, caminho, figura) => self.imagem_guardada(id, caminho, figura),
             Mensagem::AbrirImagem(id) => self.imagem_aberta = Some(id),
             Mensagem::FecharImagem => self.imagem_aberta = None,
             Mensagem::Convidar => {
@@ -5584,11 +5648,13 @@ impl App {
                 }
                 self.trazer_para_a_barra(&id);
                 self.amigos_aberto = false;
+                let conectar = self.garantir_direto(&id);
                 self.conversa = Some(id);
                 self.salvar_barra();
-                return iced::widget::operation::focus(CAMPO_DA_CONVERSA);
+                return Task::batch([iced::widget::operation::focus(CAMPO_DA_CONVERSA), conectar]);
             }
             Mensagem::FecharConversa(id) => {
+                self.fechar_direto(&id);
                 self.chips.retain(|c| *c != id);
                 self.travadas.remove(&id);
                 self.nao_lidas.remove(&id);
@@ -5622,7 +5688,12 @@ impl App {
                 self.conversa_texto = text_editor::Content::new();
                 if let Some(amigo) = self.conversa.clone().filter(|_| !texto.is_empty()) {
                     self.erro_da_conversa.clear();
+                    // Com a conexão direta aberta, vai direto; sem, pelo servidor, e tenta abrir para as próximas
+                    if let Some(confirmar) = self.enviar_direto(&amigo, &texto) {
+                        return confirmar;
+                    }
                     self.com_a_conta(|c| c.enviar(&amigo, &texto));
+                    return self.garantir_direto(&amigo);
                 }
             }
             Mensagem::PegarChip(id) => {
@@ -5811,7 +5882,7 @@ impl App {
 
     /// O quadro de agora de uma imagem do chat (sem animação, o primeiro)
     pub fn imagem_do_chat(&self, id: &str) -> Option<image::Handle> {
-        self.imagens.get(id).map(|f| f.quadro(self.segundos()).clone())
+        self.imagens.get(id).or_else(|| self.diretas.imagens.get(id)).map(|f| f.quadro(self.segundos()).clone())
     }
 
     /// De 0 a 1: quanto o aviso já entrou. Sem animação, entra inteiro
