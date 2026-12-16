@@ -255,7 +255,9 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
 - **Atualização:** `cargo test -p nebula-iced --lib atualizacao` confere a escolha da versão, a assinatura (inclusive uma feita pelo
   Node, como a do `publicar.cjs`) e o download por um GitHub de mentira; `cargo test -p nebula-iced --test cliques -- versao_nova`
   passa pelo cartão do Início. `tests/publicar-nativo.test.js` (no `npm test`) confere a versão e o manifesto do `publicar.cjs`.
-  Instalar, atualizar de verdade e desinstalar são teste manual.
+  `cargo test -p nebula-iced --lib -- --ignored github_de_verdade` procura, confere e baixa a versão publicada no GitHub de verdade
+  (a lista sem login fica 60 s em cache: logo depois de publicar, pode ainda não aparecer). Instalar por cima de uma versão
+  antiga pelo botão do app e desinstalar pelo Windows são teste manual.
 - **Testes:** `cargo test -p nebula-core` entra numa sala de verdade pelo `signaling.js` (precisa do Node e do `npm ci`).
   `cargo test -p nebula-core -- --ignored` confere, em 25 s, que ele continua na sala depois do ping do servidor.
   `cargo test -p nebula-media` assiste, em 1080p, uma transmissão do Chromium feita numa janela invisível do Electron e

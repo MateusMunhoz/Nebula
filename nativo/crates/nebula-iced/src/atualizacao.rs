@@ -370,6 +370,19 @@ mod testes {
         let _ = std::fs::remove_dir_all(&pasta);
     }
 
+    /// O GitHub de verdade (precisa de internet; `cargo test -p nebula-iced --lib -- --ignored github_de_verdade`): um app 0.0.1 acha
+    /// a pré-release publicada, confere a assinatura com a chave do boot.js e baixa o instalador pelo redirecionamento do GitHub
+    #[test]
+    #[ignore]
+    fn acha_e_baixa_a_versao_do_github_de_verdade() {
+        let n = procurar_em(API, GITHUB, Versao(0, 0, 1), &chave_publica().unwrap()).unwrap().unwrap();
+        assert!(n.versao >= Versao(0, 1, 0) && n.url.starts_with(GITHUB), "{n:?}");
+        let pasta = std::env::temp_dir().join(format!("nebula-atualizacao-real-{}", std::process::id()));
+        let caminho = baixar(&n, &pasta, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+        assert_eq!(std::fs::metadata(&caminho).unwrap().len(), n.tamanho);
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
+
     #[test]
     fn sem_a_lista_o_erro_e_claro() {
         let (o, base) = ouvinte();
