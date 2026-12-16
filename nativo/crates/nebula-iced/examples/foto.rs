@@ -236,7 +236,7 @@ fn amigo(i: usize) -> String {
 fn conta_com_amigos(n: usize) -> EstadoDaConta {
     let mut conta = conta_de_exemplo();
     conta.amigos = (0..n)
-        .map(|i| nebula_conta::Amigo { id: amigo(i), nome: match i { 0 => "Beto".into(), 1 => "Naitsi".into(), 2 => "Mateus".into(), 3 => "Andrick".into(), _ => format!("Amigo {i}") }, identificador: format!("amigo#{i:04}"), online: i < 2, sala: String::new(), chave: None })
+        .map(|i| nebula_conta::Amigo { id: amigo(i), nome: match i { 0 => "Beto".into(), 1 => "Naitsi".into(), 2 => "Mateus".into(), 3 => "Andrick".into(), _ => format!("Amigo {i}") }, identificador: format!("amigo#{i:04}"), online: i < 2, sala: String::new(), chave: None, atividade: None })
         .collect();
     conta
 }

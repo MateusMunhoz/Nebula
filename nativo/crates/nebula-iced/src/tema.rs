@@ -260,6 +260,10 @@ pub mod icones {
     pub const DESLIGAR: &str = "M3 11a15 15 0 0 1 18 0l-2 3-3-1v-2a10 10 0 0 0-8 0v2l-3 1z";
     pub const CONTROLES: &str = "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6";
     pub const ONDA: &str = "M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4";
+    /// Atividade, como `ICON.game`, `ICON.spotify` e `ICON.code` do app atual: jogando, ouvindo e codando
+    pub const JOGO: &str = "M7 7h10a5 5 0 0 1 0 10H7A5 5 0 0 1 7 7zM7 11v3M5.5 12.5h3M16 12h.01M18 14h.01";
+    pub const SPOTIFY: &str = "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20zM7 9.5c3.3-1 7-.7 10 1M7.6 12.6c2.7-.8 5.6-.5 8 .9M8.2 15.5c2.1-.6 4.3-.4 6 .7";
+    pub const CODIGO: &str = "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16";
     pub const MUSICA: &str = "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
     pub const MAIS: &str = "M12 5v14M5 12h14";
     pub const LINK: &str = "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7";

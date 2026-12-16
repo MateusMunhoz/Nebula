@@ -23,7 +23,10 @@ use nebula_media::{EventoMidia, FonteTela, FonteVoz, Midia, PessoaVoz, QUALIDADE
 use serde_json::json;
 use tokio::sync::mpsc;
 
+mod atividade;
 mod direto;
+pub use atividade::Caixa as CaixaDeAtividade;
+use atividade::Atividades;
 pub use direto::{EventoDireto, Modo as ModoDireto};
 use direto::Diretas;
 
@@ -528,6 +531,22 @@ pub enum Mensagem {
     SinalDeFoto(String, serde_json::Value),
     /// A miniatura da tela: um pedido para mim (want) ou a imagem que pedi
     SinalDeMiniatura(String, serde_json::Value),
+    /// Atividade (Privacidade): ler agora (`true`: também sem conta e fora da sala, para a prévia), o que a leitura achou e a
+    /// música que o midia.exe avisou que mudou
+    LerAtividade(bool),
+    AtividadeLida(crate::atividade::Leitura),
+    MusicaMudou(Option<crate::atividade::Musica>),
+    SinalDeAtividade(String, serde_json::Value),
+    AlternarAtividade(CaixaDeAtividade),
+    /// Os jogos da Steam: procurar (`true`: de novo, sem a lista guardada), a lista, e as escolhas
+    ProcurarJogosDaSteam(bool),
+    JogosDaSteam(Vec<crate::atividade::JogoDaSteam>),
+    MarcarNovoDaSteam(String, bool),
+    MarcarTodosOsNovos,
+    /// Os novos: mostrar os marcados (`true`) ou nenhum
+    DecidirNovosDaSteam(bool),
+    MarcarJogoDaSteam(String, bool),
+    MarcarSeusDaSteam(bool),
     /// A cada 8 s, com os cartões das telas à vista: pede a miniatura a quem transmite
     PedirMiniaturas,
     /// Desiste de entrar na sala que está abrindo
@@ -1206,6 +1225,7 @@ pub struct App {
     pub conversas: HashMap<String, Vec<MensagemDireta>>,
     /// A conexão direta com cada amigo e os arquivos das conversas
     pub diretas: Diretas,
+    pub atividade: Atividades,
     pub nao_lidas: HashMap<String, u32>,
     /// As conversas abertas na barra de baixo
     pub chips: Vec<String>,
@@ -1397,6 +1417,7 @@ impl App {
     pub fn nova(opcoes: Opcoes) -> (App, Task<Mensagem>) {
         let (saida, entrada) = mpsc::unbounded_channel();
         let _ = ENTRADA.set(Mutex::new(Some(entrada)));
+        let saida_da_musica = saida.clone();
         let partes = Compartilhado::default();
         let (p, s) = (partes.clone(), saida.clone());
         let midia = Arc::new(Midia::iniciar(move |evento| match evento {
@@ -1737,6 +1758,7 @@ impl App {
             trocando_senha: false,
             conversas: HashMap::new(),
             diretas: Diretas::nova(pasta_direta),
+            atividade: Atividades::nova(move |m| drop(saida_da_musica.send(Mensagem::MusicaMudou(m)))),
             nao_lidas: HashMap::new(),
             chips: Vec::new(),
             conversa: None,
@@ -2141,6 +2163,7 @@ impl App {
             // As fotos de perfil são da janela; o resto é da voz e das telas
             Evento::Sinal { de, dados } if dados["side"] == "foto" => drop(s.send(Mensagem::SinalDeFoto(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "mini" => drop(s.send(Mensagem::SinalDeMiniatura(de, dados))),
+            Evento::Sinal { de, dados } if dados["side"] == "atv" => drop(s.send(Mensagem::SinalDeAtividade(de, dados))),
             Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
             outro => {
                 let _ = s.send(Mensagem::Sala(outro));
@@ -2314,6 +2337,7 @@ impl App {
             self.registrar_atalhos();
         }
         self.pedir_fotos();
+        self.pedir_atividades();
         self.conferir_meu_silencio(silencio_antes);
         self.anunciar_conta();
         self.aplicar_volumes();
@@ -3232,10 +3256,16 @@ impl App {
                     self.chamada = None;
                     self.parar_diretos();
                 }
+                // Entrou numa conta (ou trocou): a atividade vai já, sem esperar a próxima leitura
+                let entrou_na_conta = novo.usuario.as_ref().is_some_and(|u| self.conta.usuario.as_ref().is_none_or(|antes| antes.id != u.id));
                 self.conta = novo;
                 self.so_amigos_diretos();
                 if self.sala.is_some() {
                     self.anunciar_conta();
+                }
+                if entrou_na_conta {
+                    self.esquecer_envio_da_atividade();
+                    return self.ler_atividade(false);
                 }
             }
             EventoConta::Conversas(lista) => {
@@ -3825,6 +3855,8 @@ impl App {
                     self.tela = Tela::Sala;
                     self.mostrar_sala(sala);
                     self.notar_eventos_do_ceu();
+                    // A atividade: a primeira leitura já, para quem está na sala ver
+                    let ler = self.ler_atividade(false);
                     // A sala nasce aceitando os amigos: quem desligou nas opções manda desligar logo em seguida
                     if (!self.amigos_ao_criar || self.sala_escondida) && self.amigos_membros == Some(true) {
                         self.partes.enviar(Comando::Sala(protocolo::amigos_membros(false)));
@@ -3837,8 +3869,9 @@ impl App {
                         self.com_a_conta(|c| c.enviar(&amigo, &texto));
                     }
                     if let Some(amigo) = self.convidar_ao_entrar.take() {
-                        return Task::done(Mensagem::ConvidarAmigo(amigo));
+                        return Task::batch([ler, Task::done(Mensagem::ConvidarAmigo(amigo))]);
                     }
+                    return ler;
                 }
                 Evento::Mudou(sala) => {
                     self.mostrar_sala(sala);
@@ -3898,6 +3931,7 @@ impl App {
                     self.ouvindo = false;
                     self.acompanhar_a_musica();
                     self.sala = None;
+                    self.atividade.limpar_sala();
                     self.fechar_chat_jogo();
                     self.chegadas.clear();
                     self.ceu_antes = None;
@@ -4510,6 +4544,11 @@ impl App {
                 }
                 self.configuracoes = Some(aba);
                 self.testes_abertos = aba == Aba::Testes;
+                // Privacidade: a prévia da atividade e os jogos da Steam
+                if aba == Aba::Privacidade {
+                    let ler = self.ler_atividade(true);
+                    return if self.prefs.atividade_jogo { Task::batch([ler, self.procurar_jogos_da_steam(false)]) } else { ler };
+                }
                 if aba != Aba::Voz || self.ajustes_de_voz {
                     return Task::none();
                 }
@@ -4958,6 +4997,18 @@ impl App {
                     self.salvar_voz();
                 }
             }
+            Mensagem::LerAtividade(forcar) => return self.ler_atividade(forcar),
+            Mensagem::AtividadeLida(leitura) => return self.atividade_lida(leitura),
+            Mensagem::MusicaMudou(m) => return self.musica_mudou(m),
+            Mensagem::SinalDeAtividade(de, dados) => self.sinal_de_atividade(de, &dados),
+            Mensagem::AlternarAtividade(caixa) => return self.alternar_atividade(caixa),
+            Mensagem::ProcurarJogosDaSteam(recarregar) => return self.procurar_jogos_da_steam(recarregar),
+            Mensagem::JogosDaSteam(lista) => self.jogos_da_steam(lista),
+            Mensagem::MarcarNovoDaSteam(id, marcado) => self.marcar_novo_da_steam(id, marcado),
+            Mensagem::MarcarTodosOsNovos => self.marcar_todos_os_novos(),
+            Mensagem::DecidirNovosDaSteam(mostrar) => return self.decidir_novos_da_steam(mostrar),
+            Mensagem::MarcarJogoDaSteam(id, mostrar) => return self.marcar_jogo_da_steam(id, mostrar),
+            Mensagem::MarcarSeusDaSteam(mostrar) => return self.marcar_seus_da_steam(mostrar),
             Mensagem::AlternarPreviaYoutube => {
                 self.prefs.previa_youtube = !self.prefs.previa_youtube;
                 self.salvar_voz();
@@ -6129,6 +6180,9 @@ impl App {
         }
         if self.youtube.is_some() {
             lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::OlharYoutube));
+        }
+        if self.le_atividade() {
+            lista.push(iced::time::every(crate::atividade::LER_CADA).map(|_| Mensagem::LerAtividade(false)));
         }
         if self.roteiro.is_some() {
             lista.push(iced::time::every(Duration::from_millis(300)).map(|_| Mensagem::Roteiro));

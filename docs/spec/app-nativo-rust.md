@@ -540,7 +540,7 @@ A ordem é por uso. Cada item vira uma entrega testada, com o app atual do outro
 2. Assistir: janela flutuante, clipes e parar o vídeo com o app minimizado.
 3. Subsalas: modo Líder, arrastar pessoas e o mapa animado.
 4. Sala: abrir sala no PC, salas abertas, escolha de rede e Encerrar para todos.
-5. Conta e perfil: foto, atividade, 2FA, e-mail e Google na aba Conta.
+5. Conta e perfil: foto, 2FA, e-mail e Google na aba Conta; da atividade, o histórico e o aviso de jogo novo da Steam.
 6. Configurações, temas, modo gamer, chat por cima do jogo, clipes, comando de voz e diagnóstico.
 7. Janela e sistema: bandeja, notificações, atualização, primeira entrada, Linux e o `.exe` assinado.
 
@@ -827,6 +827,30 @@ a senha. `tests/api_real.rs` passa por tudo isso numa RazzeAPI local com e-mail 
 
 A sala só é anunciada aos amigos com o passe da sala, e a senha nunca vai para a RazzeAPI. Quando um painel abre, o vídeo e o
 player saem da frente, porque são outras janelas; a música continua tocando.
+
+## Atividade
+A mesma do app atual (`main/atividade.js` e a parte de `renderer/conta.js`): o jogo aberto, a música e o que estou fazendo, cada um com
+a sua caixinha em Configurações › Privacidade. O jogo e a música vêm ligados; o que estou fazendo, desligado. A leitura fica em
+`nebula-iced/src/atividade.rs` e roda numa thread a cada 30 s, com a conta ou numa sala:
+- **Jogo:** pela lista de executáveis do app atual (a mesma, gerada dela), lendo os processos direto do Windows. Os da Steam aparecem só se
+  a pessoa marcar, pelo `RunningAppID` do registro, com a capa da biblioteca do próprio PC (quadrada, até 192x192 e 20 KB).
+- **Música:** pelo mesmo `bin/midia.exe`, que fica aberto só com a música ligada e avisa na hora quando a faixa muda. Sem ele, pelo
+  título da janela do Spotify. A pausada aparece por até 3 minutos.
+- **O que estou fazendo:** o programa da frente e o tempo parado, direto do Windows, como o `foco.exe`. Só os programas da lista; nunca o
+  título da janela.
+
+Para os amigos vai só o nome do jogo e a faixa que toca (`PUT /v1/me/activity`), quando muda ou a cada minuto. Eles veem "Jogando X" no
+painel e o jogo no Início. Na sala, a atividade passa de PC para PC como no app atual (`{ side: 'atv' }`), com a imagem e a capa. Cada um
+pergunta uma vez a quem chegou, e o que chega é conferido do mesmo jeito: texto curto, imagem só JPEG ou PNG pequena, tempo das
+últimas 48 h. Ela aparece embaixo do nome, na voz e em Fora da voz. A Privacidade mostra a prévia e a lista da Steam: os novos esperam a
+escolha, os escolhidos mudam na hora.
+
+Ainda não: os últimos jogos e músicas no perfil (`atvh`), o aviso e a bolinha de jogo novo da Steam, o ícone do .exe quando o jogo não
+está na Steam e a imagem do jogo no fundo do cartão Transmitindo.
+
+`examples/atividade_real.rs` passa por tudo com a janela, contra a RazzeAPI e a sala locais. O "jogo" é o ping do Windows copiado
+como `hades.exe`. O app acha o jogo, o amigo vê pela RazzeAPI e pela sala, a música do amigo aparece, o jogo fecha e a sala fica
+sabendo. Também confere que desligar a música fecha o `midia.exe`.
 
 `examples/conta_real.rs` testa a janela de verdade com uma RazzeAPI e um servidor de salas locais, e contas de teste. Nos
 testes, `NEBULA_RAZZE_API` e `NEBULA_PASTA` apontam para fora da conta real. O login com Google não tem teste de ponta a

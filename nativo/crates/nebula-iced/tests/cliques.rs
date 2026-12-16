@@ -5,7 +5,9 @@ use iced::{Point, Settings};
 use iced_test::Simulator;
 use iced_test::simulator::click;
 use nebula_conta::mensagens::{ArquivoDireto, MensagemDireta, texto_de_chamada, texto_de_convite};
-use nebula_conta::{Amigo, EstadoDaConta, EventoConta, Usuario};
+use nebula_conta::{Amigo, AtividadeDoAmigo, EstadoDaConta, EventoConta, Usuario};
+use nebula_iced::app::CaixaDeAtividade;
+use nebula_iced::atividade::{JogoDaSteam, Leitura, Musica as Faixa};
 use nebula_core::{Evento, ItemDaFila, Musica};
 use nebula_iced::app::{Aba, App, EstadoArquivo, Etapa, EventoDireto, Fonte, Mensagem, ModoDireto, ModoDoYoutube, Opcoes, Tela, Video, link_seguro};
 use nebula_iced::exemplo::sala_cheia;
@@ -337,7 +339,7 @@ fn mensagens_diretas_na_janela() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let (eu, beto) = ("a".repeat(32), "b".repeat(32));
     let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), frase: "oi".into(), ..Usuario::default() };
-    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None };
+    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, atividade: None };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() }))]);
     assert_eq!(app.campo_frase, "oi");
 
@@ -524,7 +526,7 @@ fn adicionar_como_amigo_a_partir_da_sala() {
     let m = clicar(&app, "Adicionar como amigo");
     assert!(matches!(m[..], [Mensagem::AdicionarDaSala]), "{m:?}");
     // Já amigos: aparece Amigos, sem o botão
-    app.conta.amigos.push(Amigo { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into(), identificador: "mateus#0420".into(), online: true, sala: String::new(), chave: None });
+    app.conta.amigos.push(Amigo { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into(), identificador: "mateus#0420".into(), online: true, sala: String::new(), chave: None, atividade: None });
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     assert!(tela.find("Amigos").is_ok());
     assert!(tela.click("Adicionar como amigo").is_err());
@@ -1290,7 +1292,7 @@ fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let (eu, beto) = ("a".repeat(32), "b".repeat(32));
     let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
-    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None };
+    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, atividade: None };
     aplicar(&mut app, vec![Mensagem::Nome("Ana".into()), Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo.clone()], ..EstadoDaConta::default() }))]);
     let convite = texto_de_convite("ws://127.0.0.1:1", "ABC234", Some(&"p".repeat(43)), 3);
     let agora = chrono::Local::now().timestamp_millis();
@@ -1621,7 +1623,7 @@ fn a_barra_de_conversas_completa() {
     let ids: Vec<String> = (0..12).map(|i| format!("{:032x}", 0xb0 + i)).collect();
     let (beto, claudio) = (ids[0].clone(), ids[1].clone());
     let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
-    let amigos: Vec<Amigo> = ids.iter().enumerate().map(|(i, id)| Amigo { id: id.clone(), nome: match i { 0 => "Beto".into(), 1 => "Cláudio".into(), _ => format!("Amigo {i}") }, identificador: format!("a#{i}"), online: i == 0, sala: String::new(), chave: None }).collect();
+    let amigos: Vec<Amigo> = ids.iter().enumerate().map(|(i, id)| Amigo { id: id.clone(), nome: match i { 0 => "Beto".into(), 1 => "Cláudio".into(), _ => format!("Amigo {i}") }, identificador: format!("a#{i}"), online: i == 0, sala: String::new(), chave: None, atividade: None }).collect();
     let conta = EstadoDaConta { usuario: Some(usuario), amigos, ..EstadoDaConta::default() };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta.clone()))]);
     // Sem conversa nenhuma, a dica no lugar
@@ -1709,7 +1711,7 @@ fn a_conexao_direta_na_janela_da_conversa() {
     // Eu tenho a id maior: o Beto oferece
     let (eu, beto) = ("f".repeat(32), "b".repeat(32));
     let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
-    let amigo = |online: bool| Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0001".into(), online, sala: String::new(), chave: None };
+    let amigo = |online: bool| Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0001".into(), online, sala: String::new(), chave: None, atividade: None };
     let conta = |online: bool| EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo(online)], ..EstadoDaConta::default() };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta(true))), Mensagem::AbrirConversa(beto.clone())]);
     assert!(ve(&app, "online · pelo servidor") && ve(&app, "A conexão direta não deu: arquivos não vão por enquanto."));
@@ -1758,4 +1760,89 @@ fn a_conexao_direta_na_janela_da_conversa() {
     assert!(!ve(&app, "foto da viagem.zip"));
     aplicar(&mut app, vec![Mensagem::FecharConversa(beto.clone())]);
     assert!(app.diretas.conexoes.is_empty());
+}
+
+#[test]
+fn a_atividade_na_privacidade_na_sala_e_nos_amigos() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let musica = Faixa { artista: "Artista".into(), faixa: "Faixa".into(), spotify: true, ..Faixa::default() };
+    let leitura = Leitura { jogo: "Hades".into(), musica: Some(musica.clone()), tarefa: "Codando no VS Code".into(), tarefa_desde: 1, ..Leitura::default() };
+
+    // Privacidade: as três caixinhas e a prévia do que os amigos veem
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Privacidade)]);
+    assert!(ve(&app, "O que os amigos veem") && ve(&app, "Jogo que estou jogando") && ve(&app, "Música que estou ouvindo") && ve(&app, "Jogos da Steam"));
+    aplicar(&mut app, vec![Mensagem::AtividadeLida(leitura.clone())]);
+    assert!(ve(&app, "Aparece agora: Jogando Hades · Ouvindo Artista — Faixa"), "a tarefa está desligada e o jogo tem prioridade");
+    // Pausada não aparece para os amigos; sem jogo, a tarefa ligada aparece
+    aplicar(&mut app, vec![Mensagem::AlternarAtividade(CaixaDeAtividade::Tarefa), Mensagem::AtividadeLida(Leitura { jogo: String::new(), musica: Some(Faixa { pausada: true, ..musica.clone() }), ..leitura.clone() })]);
+    assert!(app.prefs.atividade_tarefa && ve(&app, "Aparece agora: Codando no VS Code"));
+    // Desligar a música tira ela, mesmo que a leitura traga
+    aplicar(&mut app, vec![Mensagem::AlternarAtividade(CaixaDeAtividade::Musica), Mensagem::AtividadeLida(Leitura { jogo: String::new(), ..leitura.clone() })]);
+    assert!(!app.prefs.atividade_musica && ve(&app, "Aparece agora: Codando no VS Code") && app.atividade.minha.as_ref().is_some_and(|a| a.musica.is_none()));
+    // Tudo desligado: nada vai
+    aplicar(&mut app, vec![Mensagem::AlternarAtividade(CaixaDeAtividade::Tarefa), Mensagem::AlternarAtividade(CaixaDeAtividade::Jogo)]);
+    assert!(ve(&app, "Nada aparece no seu perfil.") && app.atividade.minha.is_none());
+    aplicar(&mut app, vec![Mensagem::AlternarAtividade(CaixaDeAtividade::Jogo), Mensagem::AlternarAtividade(CaixaDeAtividade::Musica)]);
+
+    // Os jogos da Steam: os novos esperam a escolha
+    let jogo = |id: &str, nome: &str| JogoDaSteam { id: id.into(), nome: nome.into(), pasta: Default::default(), imagem: String::new() };
+    aplicar(&mut app, vec![Mensagem::JogosDaSteam(vec![jogo("570", "Dota 2"), jogo("620", "Portal 2")])]);
+    assert!(ve(&app, "Novos encontrados: escolha quais mostrar") && ve(&app, "2 jogos novos para escolher."));
+    let m = clicar(&app, "Portal 2");
+    assert!(matches!(&m[..], [Mensagem::MarcarNovoDaSteam(id, true)] if id == "620"), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Mostrar os marcados");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.atividade_steam, std::collections::HashMap::from([("620".to_owned(), true), ("570".to_owned(), false)]));
+    assert!(ve(&app, "Seus jogos") && !ve(&app, "Novos encontrados: escolha quais mostrar"));
+    // Os escolhidos mudam na hora
+    let m = clicar(&app, "Desmarcar todos");
+    aplicar(&mut app, m);
+    assert!(app.prefs.atividade_steam.values().all(|v| !v));
+    let m = clicar(&app, "Dota 2");
+    assert!(matches!(&m[..], [Mensagem::MarcarJogoDaSteam(id, true)] if id == "570"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.atividade_steam.get("570"), Some(&true));
+    // Jogo novo aparece depois: ele espera a escolha, os outros ficam como estavam
+    aplicar(&mut app, vec![Mensagem::JogosDaSteam(vec![jogo("570", "Dota 2"), jogo("620", "Portal 2"), jogo("1145360", "Hades")])]);
+    assert!(ve(&app, "1 jogo novo para escolher."));
+    let m = clicar(&app, "Não mostrar nenhum");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.atividade_steam.get("1145360"), Some(&false));
+
+    // Os amigos: o jogo no Início e "Jogando" no painel
+    let (eu, beto) = ("a".repeat(32), "b".repeat(32));
+    let usuario = Usuario { id: eu, nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let atividade = AtividadeDoAmigo { jogo: "Valorant".into(), ..AtividadeDoAmigo::default() };
+    let amigo = Amigo { id: beto, nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, atividade: Some(atividade) };
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() }))]);
+    assert!(ve(&app, "Valorant") && !ve(&app, "Jogando Valorant"), "no Início, só o nome do jogo");
+    aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+    assert!(ve(&app, "Jogando Valorant"), "no painel, como a lista de amigos do app atual");
+    aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+
+    // Na sala: a de cada um embaixo do nome; de quem não está na sala, nada
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    aplicar(
+        &mut app,
+        vec![
+            Mensagem::SinalDeAtividade("2".into(), serde_json::json!({ "side": "atv", "jogo": "Valorant" })),
+            Mensagem::SinalDeAtividade("4".into(), serde_json::json!({ "side": "atv", "artista": "Banda", "faixa": "A música", "spotify": true })),
+            Mensagem::SinalDeAtividade("9".into(), serde_json::json!({ "side": "atv", "jogo": "Intruso" })),
+            Mensagem::SinalDeAtividade("3".into(), serde_json::json!({ "side": "atv", "jogo": "Hades\u{7}\nII", "jogoImagem": "data:image/svg+xml;base64,AAAA" })),
+        ],
+    );
+    assert!(ve(&app, "Jogando Valorant") && ve(&app, "Banda") && ve(&app, "Jogando Hades II"));
+    assert!(!ve(&app, "Jogando Intruso") && app.atividade.da_sala.get("3").is_some_and(|a| a.jogo_imagem.is_empty()), "imagem que não é JPEG nem PNG fica de fora");
+    // A minha aparece na minha linha
+    aplicar(&mut app, vec![Mensagem::AtividadeLida(Leitura { jogo: "Portal 2".into(), ..Leitura::default() })]);
+    assert!(ve(&app, "Jogando Portal 2"));
+    // A música que muda chega na hora, sem esperar a leitura, e o jogo fica
+    aplicar(&mut app, vec![Mensagem::MusicaMudou(Some(musica))]);
+    assert!(ve(&app, "Artista") && app.atividade.minha.as_ref().is_some_and(|a| a.jogo == "Portal 2"));
+    // Vazia apaga; saiu da sala, esquece todas
+    aplicar(&mut app, vec![Mensagem::SinalDeAtividade("2".into(), serde_json::json!({ "side": "atv" }))]);
+    assert!(!ve(&app, "Jogando Valorant") && app.atividade.da_sala.len() == 2);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Terminou(String::new()))]);
+    assert!(app.atividade.da_sala.is_empty());
 }

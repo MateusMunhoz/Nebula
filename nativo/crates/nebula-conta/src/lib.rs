@@ -121,7 +121,31 @@ pub struct Amigo {
     pub sala: String,
     /// A chave pública das mensagens. Sem ela, o amigo ainda não pode receber
     pub chave: Option<String>,
+    /// O que está jogando ou ouvindo, como a RazzeAPI manda (`activity`: só os nomes, sem imagem)
+    pub atividade: Option<AtividadeDoAmigo>,
 }
+
+/// A atividade de um amigo pela RazzeAPI: o jogo, ou o artista e a faixa. Vem de outro PC, então é só texto curto
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AtividadeDoAmigo {
+    pub jogo: String,
+    pub artista: String,
+    pub faixa: String,
+}
+
+impl AtividadeDoAmigo {
+    /// "Jogando X" ou "Ouvindo Y", como a lista de amigos do app atual (`hub.js`)
+    pub fn texto(&self) -> String {
+        if !self.jogo.is_empty() {
+            format!("Jogando {}", self.jogo)
+        } else {
+            format!("Ouvindo {}", if self.faixa.is_empty() { &self.artista } else { &self.faixa })
+        }
+    }
+}
+
+/// O limite de cada campo da atividade na RazzeAPI (`ACTIVITY_FIELD_MAX`)
+pub const MAX_ATIVIDADE: usize = 200;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PedidoDeAmizade {
@@ -255,6 +279,7 @@ enum Pedido {
     Esqueci(String),
     Redefinir { login: String, codigo: String, senha: String, dois_fatores: String },
     Frase(String),
+    Atividade { jogo: String, artista: String, faixa: String },
     TrocarIdentificador(String),
     TrocarSenha { atual: String, nova: String, dois_fatores: String },
     Prazo(u32),
@@ -386,6 +411,13 @@ impl Conta {
         self.pedir(Pedido::Frase(frase.trim().to_owned()));
     }
 
+    /// A minha atividade para os amigos (`PUT /v1/me/activity`). Tudo vazio apaga. Não avisa nada: se não foi, vai na próxima
+    pub fn atividade(&self, jogo: &str, artista: &str, faixa: &str) {
+        // Como o servidor: caractere de controle vira espaço, e os espaços seguidos viram um
+        let campo = |t: &str| t.split(|c: char| c.is_control() || c.is_whitespace()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ").chars().take(MAX_ATIVIDADE).collect::<String>();
+        self.pedir(Pedido::Atividade { jogo: campo(jogo), artista: campo(artista), faixa: campo(faixa) });
+    }
+
     pub fn trocar_identificador(&self, nome: &str) {
         self.pedir(Pedido::TrocarIdentificador(nome.trim().to_owned()));
     }
@@ -477,7 +509,14 @@ fn ler_amigo(v: &Value) -> Option<Amigo> {
         online: v["online"].as_bool().unwrap_or(false),
         sala: if host.is_empty() { String::new() } else { format!("Na sala de {host}") },
         chave: v["dmKey"].as_str().filter(|c| mensagens::ler_publica(c).is_some()).map(str::to_owned),
+        atividade: ler_atividade(&v["activity"]),
     })
+}
+
+fn ler_atividade(v: &Value) -> Option<AtividadeDoAmigo> {
+    let limpo = |c: &str| texto(&v[c], 80).split_whitespace().collect::<Vec<_>>().join(" ");
+    let a = AtividadeDoAmigo { jogo: limpo("game"), artista: limpo("artist"), faixa: limpo("title") };
+    (!a.jogo.is_empty() || !a.artista.is_empty()).then_some(a)
 }
 
 /// Uma mensagem como veio do servidor, ainda cifrada. Vem de fora, então tudo é conferido
@@ -853,6 +892,11 @@ impl Servico {
             Pedido::Frase(frase) => {
                 let resposta = self.api.patch("/v1/me", &json!({ "bio": frase }));
                 self.perfil_mudou(resposta, "Frase salva.");
+            }
+            Pedido::Atividade { jogo, artista, faixa } => {
+                if self.api.tem_token() {
+                    let _ = self.api.put("/v1/me/activity", &json!({ "game": jogo, "artist": artista, "title": faixa }));
+                }
             }
             Pedido::TrocarIdentificador(nome) => {
                 let resposta = self.api.patch("/v1/me/handle", &json!({ "name": nome }));

@@ -9,7 +9,8 @@ use nebula_core::ArquivoChat;
 use nebula_core::chat::{self, Trecho};
 
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
-use crate::app::{Aba, App, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_MUSICA, ENVELOPE_NA_BARRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::atividade::Tipo as TipoDeAtividade;
+use crate::app::{Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_MUSICA, ENVELOPE_NA_BARRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::tema::icones::*;
 use crate::tema::*;
 use crate::testes::Situacao;
@@ -851,8 +852,14 @@ impl App {
                 amigos = amigos.push(rotulo(if self.conta.amigos.is_empty() { "Você ainda não tem amigos aqui. Adicione o primeiro." } else { "Ninguém online agora." }, 14.0, MUTED()));
             }
             let rostos = online.iter().take(8).map(|a| {
-                let estado = if a.sala.is_empty() { "Online" } else { "Na sala" };
-                let dentro = column![avatar(cor_da_pessoa(&a.id, false), 48.0, false, false, false), rotulo(a.nome.clone(), 13.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), rotulo(estado, 12.0, if a.sala.is_empty() { MUTED() } else { ACCENT() })].spacing(4).align_x(Alignment::Center);
+                // Embaixo do nome: na sala, o jogo, "Ouvindo música" ou Online, como `primeira-entrada.js`
+                let estado = match &a.atividade {
+                    _ if !a.sala.is_empty() => "Na sala".to_owned(),
+                    Some(atv) if !atv.jogo.is_empty() => atv.jogo.clone(),
+                    Some(_) => "Ouvindo música".to_owned(),
+                    None => "Online".to_owned(),
+                };
+                let dentro = column![avatar(cor_da_pessoa(&a.id, false), 48.0, false, false, false), rotulo(a.nome.clone(), 13.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), rotulo(estado, 12.0, if a.sala.is_empty() { MUTED() } else { ACCENT() }).wrapping(text::Wrapping::None)].spacing(4).align_x(Alignment::Center);
                 let aberto = self.menu_do_amigo.as_ref().is_some_and(|(id, _)| *id == a.id);
                 crate::onde::ao_apertar(botao(container(dentro).width(92).padding(Padding { top: 10.0, left: 4.0, right: 4.0, bottom: 8.0 }).clip(true), aberto.then(PANEL_2), PANEL_2(), Color::TRANSPARENT, 14.0, Some(Mensagem::MenuDoAmigo(a.id.clone()))), Mensagem::Apertou)
             });
@@ -1940,8 +1947,38 @@ impl App {
         botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, (!aqui).then(|| Mensagem::IrParaCanal(canal.to_owned()))).width(Length::Fill).into()
     }
 
+    /// O jogo, a música ou o que está fazendo, embaixo do nome de quem está na sala, como `membros.js`: uma linha só, com a
+    /// faixa na dica
+    fn linha_da_atividade(&self, id: &str) -> Option<Element<'_, Mensagem>> {
+        let (tipo, texto, dica_) = self.atividade_de(id)?.linha();
+        let desenho = match tipo {
+            TipoDeAtividade::Musica => SPOTIFY,
+            TipoDeAtividade::Jogo => JOGO,
+            TipoDeAtividade::Codigo => CODIGO,
+            TipoDeAtividade::Tela => MONITOR,
+        };
+        let linha = row![icone(desenho, if tipo == TipoDeAtividade::Musica { OK() } else { MUTED() }, 12.0), rotulo(texto, 11.5, MUTED()).wrapping(text::Wrapping::None)].spacing(4).align_y(Alignment::Center);
+        Some(if dica_.is_empty() { container(linha).clip(true).into() } else { dica(container(linha).clip(true), dica_) })
+    }
+
+    /// O nome, o detalhe (quando tem) e a atividade embaixo (quando tem), e quantas linhas deu
+    fn nome_com_atividade(&self, p: &Pessoa, fonte: iced::Font, extra: Option<String>) -> (Element<'_, Mensagem>, usize) {
+        let mut coluna = column![rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, fonte))].spacing(1);
+        let mut linhas = 1;
+        if let Some(e) = extra.filter(|e| !e.is_empty()) {
+            coluna = coluna.push(rotulo(e, 12.0, MUTED()));
+            linhas += 1;
+        }
+        if let Some(a) = self.linha_da_atividade(&p.id) {
+            coluna = coluna.push(a);
+            linhas += 1;
+        }
+        (coluna.into(), linhas)
+    }
+
     fn pessoa_na_voz(&self, p: &Pessoa) -> Element<'_, Mensagem> {
-        let mut linha = row![Space::new().width(6), avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando, false, p.host), rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, CORPO))].spacing(8).align_y(Alignment::Center).height(34);
+        let (nome, linhas) = self.nome_com_atividade(p, CORPO, None);
+        let mut linha = row![Space::new().width(6), avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando, false, p.host), nome].spacing(8).align_y(Alignment::Center).height(if linhas > 1 { 44 } else { 34 });
         if p.falando && !p.mudo {
             linha = linha.push(barrinhas(self.segundos(), self.pode_animar()));
         }
@@ -2160,7 +2197,8 @@ impl App {
         }
         let mut lista = column![container(rotulo("Fora da voz", 12.0, MUTED())).padding(Padding { top: 8.0, left: 0.0, right: 0.0, bottom: 2.0 })].spacing(2).padding(Padding::from([0, 14]));
         for p in fora {
-            lista = lista.push(row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, false, false, p.host), column![rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)), rotulo(p.detalhe.clone(), 12.0, MUTED())].width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(40));
+            let (nome, linhas) = self.nome_com_atividade(p, CORPO, Some(p.detalhe.clone()));
+            lista = lista.push(row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, false, false, p.host), container(nome).width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(if linhas > 2 { 54 } else { 40 }));
         }
         column![container(self.secao_voz()).height(Length::Fill), linha_fina(), container(rolagem(lista)).max_height(160)].into()
     }
@@ -2301,9 +2339,10 @@ impl App {
             Aba::Sons => self.corpo_dos_sons(),
             Aba::Atalhos => self.corpo_dos_atalhos(),
             Aba::Cores => self.corpo_das_cores(),
-            // Privacidade, como a do app atual; por enquanto só o chat da sala (a atividade e as mensagens vêm depois)
+            // Privacidade, como a do app atual: o que os amigos veem, os jogos da Steam, o chat da sala e as mensagens
             Aba::Privacidade => rolagem(
                 column![
+                    self.corpo_da_atividade(),
                     text("Chat da sala").size(15).color(TEXTO()).font(peso(TITULO, SEMI)),
                     row![
                         column![rotulo("Prévia dos vídeos do YouTube", 14.0, TEXTO()), rotulo("A capa, o título e o canal embaixo do link. Para isso, o app pede ao YouTube só o vídeo do link.", 12.0, MUTED())].spacing(2).width(Length::Fill),
@@ -2392,6 +2431,91 @@ impl App {
     }
 
     /// Um som por evento, com o volume dele, como Configurações › Sons do app atual
+    /// O que os amigos veem e os jogos da Steam, como `settingsPanel-activity` do app atual
+    fn corpo_da_atividade(&self) -> Element<'_, Mensagem> {
+        let linha = |titulo: &'static str, dica_: Option<&'static str>, ligada: bool, caixa: CaixaDeAtividade| -> Element<'_, Mensagem> {
+            let mut textos = column![rotulo(titulo, 14.0, TEXTO())].spacing(2).width(Length::Fill);
+            if let Some(d) = dica_ {
+                textos = textos.push(rotulo(d, 12.0, MUTED()));
+            }
+            row![textos, chave(ligada, Mensagem::AlternarAtividade(caixa))].spacing(12).align_y(Alignment::Center).into()
+        };
+        let p = &self.prefs;
+        let a = &self.atividade;
+        let mut coluna = column![
+            text("O que os amigos veem").size(15).color(TEXTO()).font(peso(TITULO, SEMI)),
+            rotulo("O que aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta).", 12.0, MUTED()),
+            linha("Jogo que estou jogando", None, p.atividade_jogo, CaixaDeAtividade::Jogo),
+            linha("Música que estou ouvindo", Some("Spotify e outros players"), p.atividade_musica, CaixaDeAtividade::Musica),
+            linha("O que estou fazendo no PC", Some("Codando, desenhando, editando vídeo… pelo programa da frente; nunca o arquivo nem o projeto"), p.atividade_tarefa, CaixaDeAtividade::Tarefa),
+        ]
+        .spacing(14);
+        if !a.previa.is_empty() {
+            coluna = coluna.push(rotulo(a.previa.clone(), 12.5, TEXTO_2()));
+        }
+        coluna = coluna.push(rotulo("Ligado por padrão. Vai só o nome do jogo e a imagem dele, e a faixa com a capa: nenhum outro programa é lido, nem o que toca no navegador. Vale no Windows.", 12.0, MUTED()));
+        // Os jogos da Steam: os novos esperam a escolha, os escolhidos mudam na hora
+        coluna = coluna.push(row![text("Jogos da Steam").size(15).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Procurar de novo", Tipo::Normal, 30.0, 12.5, None, (!a.procurando).then_some(Mensagem::ProcurarJogosDaSteam(true))).width(140)].align_y(Alignment::Center));
+        coluna = coluna.push(rotulo("Só aparece o jogo que você marcar, quando aberto pela Steam, com a imagem da sua biblioteca. Os jogos mais conhecidos (Valorant, LoL, Minecraft…) aparecem sem precisar marcar.", 12.0, MUTED()));
+        let (novos, seus) = self.jogos_novos_e_seus();
+        let situacao = if a.procurando {
+            "Procurando os jogos da Steam…".to_owned()
+        } else if a.steam_lida && a.steam.is_empty() {
+            "Nenhum jogo da Steam encontrado neste PC.".to_owned()
+        } else if novos.len() == 1 {
+            "1 jogo novo para escolher.".to_owned()
+        } else if !novos.is_empty() {
+            format!("{} jogos novos para escolher.", novos.len())
+        } else {
+            String::new()
+        };
+        if !situacao.is_empty() {
+            coluna = coluna.push(rotulo(situacao, 12.5, TEXTO_2()));
+        }
+        let jogo = |j: &crate::atividade::JogoDaSteam, marcado: bool, aperta: Mensagem| -> Element<'_, Mensagem> {
+            let marca = container(if marcado { icone(CONFIRMAR, TINTA(), 12.0) } else { Space::new().into() }).width(18).height(18).center_x(18).center_y(18).style(caixa(if marcado { ACCENT() } else { PANEL_2() }, if marcado { ACCENT() } else { LINE() }, 4.0));
+            let figura: Element<'_, Mensagem> = match self.atividade.imagem(&j.imagem) {
+                Some(h) => image(h).width(28).height(28).into(),
+                None => container(icone(JOGO, MUTED(), 16.0)).width(28).height(28).center_x(28).center_y(28).style(caixa(PANEL_2(), LINE(), 4.0)).into(),
+            };
+            botao(row![marca, figura, rotulo(j.nome.clone(), 13.5, TEXTO()).wrapping(text::Wrapping::None)].spacing(10).align_y(Alignment::Center).padding(Padding::from([3, 6])), None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(aperta)).width(Length::Fill).into()
+        };
+        if !novos.is_empty() {
+            let mut caixa_ = column![rotulo("Novos encontrados: escolha quais mostrar", 13.0, TEXTO()).font(peso(CORPO, SEMI))].spacing(2);
+            for j in &novos {
+                let marcado = a.novos_marcados.contains(&j.id);
+                caixa_ = caixa_.push(jogo(j, marcado, Mensagem::MarcarNovoDaSteam(j.id.clone(), !marcado)));
+            }
+            caixa_ = caixa_.push(
+                row![
+                    botao_texto("Marcar todos", Tipo::Normal, 30.0, 12.5, None, Some(Mensagem::MarcarTodosOsNovos)).width(120),
+                    botao_texto("Mostrar os marcados", Tipo::Primario, 30.0, 12.5, None, Some(Mensagem::DecidirNovosDaSteam(true))).width(170),
+                    botao_texto("Não mostrar nenhum", Tipo::Normal, 30.0, 12.5, None, Some(Mensagem::DecidirNovosDaSteam(false))).width(160),
+                ]
+                .spacing(8)
+                .padding(Padding { top: 6.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+            );
+            coluna = coluna.push(container(caixa_).padding(10).style(caixa(Color::TRANSPARENT, LINE(), 8.0)));
+        }
+        if !seus.is_empty() {
+            let mut caixa_ = column![rotulo("Seus jogos", 13.0, TEXTO()).font(peso(CORPO, SEMI))].spacing(2);
+            for j in &seus {
+                let marcado = p.atividade_steam.get(&j.id).copied().unwrap_or(false);
+                caixa_ = caixa_.push(jogo(j, marcado, Mensagem::MarcarJogoDaSteam(j.id.clone(), !marcado)));
+            }
+            caixa_ = caixa_.push(
+                row![
+                    botao_texto("Marcar todos", Tipo::Normal, 30.0, 12.5, None, Some(Mensagem::MarcarSeusDaSteam(true))).width(120),
+                    botao_texto("Desmarcar todos", Tipo::Normal, 30.0, 12.5, None, Some(Mensagem::MarcarSeusDaSteam(false))).width(140),
+                ]
+                .spacing(8)
+                .padding(Padding { top: 6.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+            );
+            coluna = coluna.push(container(caixa_).padding(10).style(caixa(Color::TRANSPARENT, LINE(), 8.0)));
+        }
+        coluna.push(linha_fina()).into()
+    }
+
     fn corpo_dos_sons(&self) -> Element<'_, Mensagem> {
         use nebula_media::avisos::{EVENTOS, SONS};
         let sons = &self.prefs.sons;
@@ -3149,7 +3273,13 @@ impl App {
         let do_convite = self.convite_do_passo().map(|(id, _)| id);
         let mut convidar_aceso = false;
         for a in amigos {
-            let situacao = if !a.sala.is_empty() { a.sala.clone() } else if a.online { "Online".to_owned() } else { String::new() };
+            // Na sala, o que está jogando ou ouvindo (a atividade da RazzeAPI), ou só Online, como `hub.js`
+            let situacao = match &a.atividade {
+                _ if !a.sala.is_empty() => a.sala.clone(),
+                Some(atv) if a.online => atv.texto(),
+                _ if a.online => "Online".to_owned(),
+                _ => String::new(),
+            };
             let n = self.nao_lidas.get(&a.id).copied().unwrap_or(0);
             let ult = ultima(&a.id);
             // O título do grupo (Hoje, Ontem, Esta semana, Antes, Amigos) antes da primeira conversa dele

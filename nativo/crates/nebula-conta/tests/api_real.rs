@@ -109,6 +109,24 @@ fn login_sessao_amigos_e_salas() {
     beto.aceitar(&estado.recebidos[0].id);
     let estado = esperar(&beto_eventos, |e| e.amigos.len() == 1);
     assert_eq!(estado.amigos[0].nome, "Ana");
+    assert_eq!(estado.amigos[0].atividade, None);
+
+    // A atividade: o que a Ana manda aparece para o Beto na lista de amigos; tudo vazio apaga
+    ana.atividade("Hades", "", "");
+    std::thread::sleep(Duration::from_millis(500));
+    beto.atualizar();
+    let estado = esperar(&beto_eventos, |e| e.amigos[0].atividade.is_some());
+    assert_eq!(estado.amigos[0].atividade.as_ref().unwrap().texto(), "Jogando Hades");
+    ana.atividade("", "Artista\nde teste", "A faixa");
+    std::thread::sleep(Duration::from_millis(500));
+    beto.atualizar();
+    let estado = esperar(&beto_eventos, |e| e.amigos[0].atividade.as_ref().is_some_and(|a| a.jogo.is_empty()));
+    let a = estado.amigos[0].atividade.clone().unwrap();
+    assert_eq!((a.artista.as_str(), a.texto().as_str()), ("Artista de teste", "Ouvindo A faixa"));
+    ana.atividade("", "", "");
+    std::thread::sleep(Duration::from_millis(500));
+    beto.atualizar();
+    esperar(&beto_eventos, |e| e.amigos[0].atividade.is_none());
 
     // Presença e sala: o que a Ana anuncia aparece para o Beto, com o passe, sem senha nenhuma
     ana.minha_sala(Some(MinhaSala { servidor: "ws://1.2.3.4:8765".into(), codigo: "ABC234".into(), passe: Some("p".repeat(43)), host: "Ana".into(), pessoas: 2, na_voz: true }));

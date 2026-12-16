@@ -1,0 +1,395 @@
+//! A atividade no app, como a parte de renderer/conta.js do app atual:
+//! - lê a cada 30 s o que está ligado em Configurações › Privacidade (`crate::atividade::Leitor`, numa thread);
+//! - mostra a prévia (o que os amigos veem);
+//! - avisa quem está na sala quando muda (`side: 'atv'`); a música que muda chega na hora, pelo midia.exe;
+//! - manda à RazzeAPI quando muda ou a cada minuto (só o jogo e a faixa que toca).
+//!
+//! Na sala, cada um pergunta uma vez a quem chegou (`{ side: 'atv', want: true }`) e guarda a de cada pessoa, só na memória e
+//! só desta sala. Os jogos da Steam só aparecem se a pessoa marcar: os novos esperam a escolha na Privacidade.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use iced::Task;
+use iced::widget::image::Handle;
+use nebula_core::Comando;
+use serde_json::{Value, json};
+
+use super::{App, Mensagem, agora_ms, em_thread};
+use crate::atividade::{Atividade, JogoDaSteam, Leitor, Leitura, Musica, Opcoes, RENOVAR};
+
+/// As caixinhas de Privacidade › O que os amigos veem
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caixa {
+    Jogo,
+    Musica,
+    Tarefa,
+}
+
+/// No máximo tantas imagens decodificadas guardadas (as da sala e as da Steam)
+const MAX_IMAGENS: usize = 600;
+
+pub struct Atividades {
+    leitor: Arc<Mutex<Leitor>>,
+    lendo: bool,
+    /// A minha, como os outros veem (None: nada)
+    pub minha: Option<Atividade>,
+    /// A de cada pessoa da sala
+    pub da_sala: HashMap<String, Atividade>,
+    pedidas: HashSet<String>,
+    jogo: String,
+    jogo_imagem: String,
+    jogo_desde: i64,
+    tarefa: String,
+    tarefa_desde: i64,
+    /// O que foi por último à RazzeAPI, e quando
+    ultimo: Option<(String, String, String)>,
+    enviado_em: Option<Instant>,
+    /// "Aparece agora: …", embaixo das caixinhas
+    pub previa: String,
+    /// Os jogos instalados na Steam, depois de procurar
+    pub steam: Vec<JogoDaSteam>,
+    pub procurando: bool,
+    pub steam_lida: bool,
+    /// Os novos marcados para mostrar, antes de decidir
+    pub novos_marcados: HashSet<String>,
+    imagens: HashMap<u64, Handle>,
+}
+
+fn chave_da_imagem(url: &str) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    url.hash(&mut h);
+    h.finish()
+}
+
+/// A imagem de uma data: URL já conferida (JPEG ou PNG pequeno)
+fn decodificar(url: &str) -> Option<Handle> {
+    let corpo = url.split_once(";base64,")?.1;
+    Some(Handle::from_bytes(STANDARD.decode(corpo).ok()?))
+}
+
+/// `{ side: 'atv', ... }` com a minha, ou só `{ side: 'atv' }` (nada para mostrar)
+fn sinal(minha: Option<&Atividade>) -> Value {
+    let mut v = minha.map_or_else(|| json!({}), Atividade::em_json);
+    v["side"] = json!("atv");
+    v
+}
+
+impl Atividades {
+    /// `ao_mudar_musica`: o midia.exe avisou que a faixa mudou
+    pub fn nova(ao_mudar_musica: impl Fn(Option<Musica>) + Send + Sync + 'static) -> Atividades {
+        Atividades {
+            leitor: Arc::new(Mutex::new(Leitor::novo(ao_mudar_musica))),
+            lendo: false,
+            minha: None,
+            da_sala: HashMap::new(),
+            pedidas: HashSet::new(),
+            jogo: String::new(),
+            jogo_imagem: String::new(),
+            jogo_desde: 0,
+            tarefa: String::new(),
+            tarefa_desde: 0,
+            ultimo: None,
+            enviado_em: None,
+            previa: String::new(),
+            steam: Vec::new(),
+            procurando: false,
+            steam_lida: false,
+            novos_marcados: HashSet::new(),
+            imagens: HashMap::new(),
+        }
+    }
+
+    /// A imagem do jogo ou a capa, já decodificada
+    pub fn imagem(&self, url: &str) -> Option<Handle> {
+        if url.is_empty() { None } else { self.imagens.get(&chave_da_imagem(url)).cloned() }
+    }
+
+    fn guardar_imagens<'a>(&mut self, urls: impl IntoIterator<Item = &'a str>) {
+        for url in urls.into_iter().filter(|u| !u.is_empty()) {
+            if self.imagens.len() >= MAX_IMAGENS {
+                self.imagens.clear();
+            }
+            let chave = chave_da_imagem(url);
+            if !self.imagens.contains_key(&chave)
+                && let Some(h) = decodificar(url)
+            {
+                self.imagens.insert(chave, h);
+            }
+        }
+    }
+
+    fn guardar_imagens_de(&mut self, a: &Atividade) {
+        let capa = a.musica.as_ref().map_or("", |m| m.capa.as_str()).to_owned();
+        self.guardar_imagens([a.jogo_imagem.as_str(), capa.as_str()]);
+    }
+
+    /// Saiu da sala: esquece a dos outros
+    pub fn limpar_sala(&mut self) {
+        self.da_sala.clear();
+        self.pedidas.clear();
+    }
+}
+
+impl App {
+    fn opcoes_da_atividade(&self) -> Opcoes {
+        let p = &self.prefs;
+        Opcoes {
+            jogos: p.atividade_jogo,
+            musica: p.atividade_musica,
+            tarefa: p.atividade_tarefa,
+            steam: p.atividade_steam.iter().filter(|(_, v)| **v).map(|(id, _)| id.clone()).collect(),
+        }
+    }
+
+    /// Alguma caixinha ligada, com a conta ou numa sala: lê a cada 30 s
+    pub(super) fn le_atividade(&self) -> bool {
+        let p = &self.prefs;
+        (p.atividade_jogo || p.atividade_musica || p.atividade_tarefa) && (self.conta.usuario.is_some() || self.sala.is_some())
+    }
+
+    /// Lê o que está ligado, como `atvTick`. Sem conta e fora da sala não lê (só a prévia, quando `forcar`)
+    pub(super) fn ler_atividade(&mut self, forcar: bool) -> Task<Mensagem> {
+        if !forcar && self.conta.usuario.is_none() && self.sala.is_none() {
+            return Task::none();
+        }
+        let o = self.opcoes_da_atividade();
+        if !o.jogos && !o.musica && !o.tarefa {
+            // Tudo desligado: vale já, sem esperar uma leitura que esteja no meio; o midia.exe fecha, e vai o vazio
+            self.parar_a_musica();
+            let lendo = self.atividade.lendo;
+            let t = self.atividade_lida(Leitura::default());
+            self.atividade.lendo = lendo;
+            return t;
+        }
+        if self.atividade.lendo {
+            return Task::none();
+        }
+        self.atividade.lendo = true;
+        let leitor = self.atividade.leitor.clone();
+        em_thread(move || leitor.lock().unwrap().ler(&o), Mensagem::AtividadeLida)
+    }
+
+    /// Fecha o midia.exe; com uma leitura no meio, logo depois dela
+    fn parar_a_musica(&self) {
+        match self.atividade.leitor.try_lock() {
+            Ok(mut l) => l.parar(),
+            Err(_) => {
+                let leitor = self.atividade.leitor.clone();
+                std::thread::spawn(move || leitor.lock().unwrap().parar());
+            }
+        }
+    }
+
+    /// A leitura voltou: mostra a prévia, passa para a sala quando muda e manda ao servidor quando muda ou a cada minuto
+    pub(super) fn atividade_lida(&mut self, r: Leitura) -> Task<Mensagem> {
+        let (jogos, musica, tarefa) = (self.prefs.atividade_jogo, self.prefs.atividade_musica, self.prefs.atividade_tarefa);
+        let a = &mut self.atividade;
+        a.lendo = false;
+        let jogo = if jogos { r.jogo } else { String::new() };
+        if jogo != a.jogo {
+            a.jogo_desde = if jogo.is_empty() { 0 } else { agora_ms() }; // desde quando joga: "há 40 min" no perfil
+        }
+        a.jogo_imagem = if jogo.is_empty() { String::new() } else { r.jogo_imagem };
+        a.jogo = jogo;
+        a.tarefa = if tarefa && a.jogo.is_empty() { r.tarefa } else { String::new() };
+        a.tarefa_desde = if a.tarefa.is_empty() { 0 } else { r.tarefa_desde };
+        let bruta = Atividade { jogo: a.jogo.clone(), jogo_imagem: a.jogo_imagem.clone(), jogo_desde: a.jogo_desde, tarefa: a.tarefa.clone(), tarefa_desde: a.tarefa_desde, musica: if musica { r.musica } else { None } };
+        // Como os outros vão ver: conferida do mesmo jeito
+        let nova = Atividade::da_sala(&bruta.em_json(), agora_ms());
+        let texto = nova.as_ref().map(Atividade::texto).unwrap_or_default();
+        a.previa = if !jogos && !musica && !tarefa {
+            "Nada aparece no seu perfil.".to_owned()
+        } else if !texto.is_empty() {
+            format!("Aparece agora: {texto}")
+        } else {
+            "Agora não há nada para mostrar (jogo não reconhecido, música pausada ou nenhum editor em uso).".to_owned()
+        };
+        let tocando = nova.as_ref().and_then(Atividade::tocando).cloned();
+        self.mudar_minha_atividade(nova);
+        if self.conta.usuario.is_none() {
+            return Task::none();
+        }
+        let a = &mut self.atividade;
+        let jogo = a.jogo.clone();
+        let carga = (jogo, tocando.as_ref().map(|m| m.artista.clone()).unwrap_or_default(), tocando.map(|m| m.faixa).unwrap_or_default());
+        let mesma = a.ultimo.as_ref() == Some(&carga);
+        let vazia = carga.0.is_empty() && carga.1.is_empty() && carga.2.is_empty();
+        // A mesma vai de novo só a cada minuto; vazia e já avisada, não renova
+        if mesma && (vazia || a.enviado_em.is_some_and(|e| e.elapsed() < RENOVAR)) {
+            return Task::none();
+        }
+        a.ultimo = Some(carga.clone());
+        a.enviado_em = Some(Instant::now());
+        self.com_a_conta(|c| c.atividade(&carga.0, &carga.1, &carga.2));
+        Task::none()
+    }
+
+    /// A minha mudou: quem está na sala fica sabendo
+    fn mudar_minha_atividade(&mut self, nova: Option<Atividade>) {
+        if nova == self.atividade.minha {
+            return;
+        }
+        if let Some(n) = &nova {
+            self.atividade.guardar_imagens_de(n);
+        }
+        self.atividade.minha = nova;
+        let Some(sala) = &self.sala else { return };
+        let dados = sinal(self.atividade.minha.as_ref());
+        let outros: Vec<String> = sala.membros.iter().filter(|m| m.id != sala.eu).map(|m| m.id.clone()).collect();
+        for id in outros {
+            self.partes.enviar(Comando::Sinal { para: id, dados: dados.clone() });
+        }
+    }
+
+    /// A música mudou agora (o midia.exe avisou): a sala vê na hora; os amigos da conta, na próxima leitura
+    pub(super) fn musica_mudou(&mut self, m: Option<Musica>) -> Task<Mensagem> {
+        if !self.prefs.atividade_musica {
+            return Task::none();
+        }
+        let a = &self.atividade;
+        let bruta = Atividade { jogo: a.jogo.clone(), jogo_imagem: a.jogo_imagem.clone(), jogo_desde: a.jogo_desde, tarefa: a.tarefa.clone(), tarefa_desde: a.tarefa_desde, musica: m };
+        self.mudar_minha_atividade(Atividade::da_sala(&bruta.em_json(), agora_ms()));
+        Task::none()
+    }
+
+    /// Pela sala: alguém pergunta a minha, ou avisa a dele. Só de quem está na sala
+    pub(super) fn sinal_de_atividade(&mut self, de: String, dados: &Value) {
+        let Some(sala) = &self.sala else { return };
+        if de == sala.eu || !sala.membros.iter().any(|m| m.id == de) {
+            return;
+        }
+        if dados["want"] == true {
+            self.partes.enviar(Comando::Sinal { para: de, dados: sinal(self.atividade.minha.as_ref()) });
+            return;
+        }
+        let nova = Atividade::da_sala(dados, agora_ms());
+        if nova.as_ref() == self.atividade.da_sala.get(&de) {
+            return;
+        }
+        match nova {
+            Some(n) => {
+                self.atividade.guardar_imagens_de(&n);
+                self.atividade.da_sala.insert(de, n);
+            }
+            None => {
+                self.atividade.da_sala.remove(&de);
+            }
+        }
+    }
+
+    /// Pergunta uma vez a cada um que chegou; esquece quem saiu
+    pub(super) fn pedir_atividades(&mut self) {
+        let Some(sala) = &self.sala else { return };
+        let presentes: HashSet<&str> = sala.membros.iter().map(|m| m.id.as_str()).collect();
+        self.atividade.da_sala.retain(|id, _| presentes.contains(id.as_str()));
+        self.atividade.pedidas.retain(|id| presentes.contains(id.as_str()));
+        let novos: Vec<String> = sala.membros.iter().filter(|m| m.id != sala.eu && !self.atividade.pedidas.contains(&m.id)).map(|m| m.id.clone()).collect();
+        for id in novos {
+            self.atividade.pedidas.insert(id.clone());
+            self.partes.enviar(Comando::Sinal { para: id, dados: json!({ "side": "atv", "want": true }) });
+        }
+    }
+
+    /// A atividade de alguém da sala (a minha pelo meu número)
+    pub fn atividade_de(&self, id: &str) -> Option<&Atividade> {
+        if self.sala.as_ref().is_some_and(|s| s.eu == id) { self.atividade.minha.as_ref() } else { self.atividade.da_sala.get(id) }
+    }
+
+    pub(super) fn alternar_atividade(&mut self, caixa: Caixa) -> Task<Mensagem> {
+        let p = &mut self.prefs;
+        match caixa {
+            Caixa::Jogo => p.atividade_jogo = !p.atividade_jogo,
+            Caixa::Musica => p.atividade_musica = !p.atividade_musica,
+            Caixa::Tarefa => p.atividade_tarefa = !p.atividade_tarefa,
+        }
+        self.salvar_voz();
+        if caixa == Caixa::Musica && !self.prefs.atividade_musica {
+            self.parar_a_musica();
+        }
+        let ler = self.ler_atividade(true);
+        if caixa == Caixa::Jogo && self.prefs.atividade_jogo && !self.atividade.steam_lida { Task::batch([ler, self.procurar_jogos_da_steam(false)]) } else { ler }
+    }
+
+    // ---------- Os jogos da Steam (Privacidade) ----------
+
+    pub(super) fn procurar_jogos_da_steam(&mut self, recarregar: bool) -> Task<Mensagem> {
+        if self.atividade.procurando {
+            return Task::none();
+        }
+        self.atividade.procurando = true;
+        let leitor = self.atividade.leitor.clone();
+        em_thread(move || leitor.lock().unwrap().jogos_da_steam(recarregar), Mensagem::JogosDaSteam)
+    }
+
+    pub(super) fn jogos_da_steam(&mut self, lista: Vec<JogoDaSteam>) {
+        let a = &mut self.atividade;
+        a.procurando = false;
+        a.steam_lida = true;
+        let urls: Vec<String> = lista.iter().map(|j| j.imagem.clone()).collect();
+        a.steam = lista;
+        a.guardar_imagens(urls.iter().map(String::as_str));
+        let escolhidos = &self.prefs.atividade_steam;
+        let novos: HashSet<&str> = self.atividade.steam.iter().filter(|j| !escolhidos.contains_key(&j.id)).map(|j| j.id.as_str()).collect();
+        let marcados: HashSet<String> = self.atividade.novos_marcados.iter().filter(|id| novos.contains(id.as_str())).cloned().collect();
+        self.atividade.novos_marcados = marcados;
+    }
+
+    /// Os novos (ainda sem escolha) e os já escolhidos
+    pub fn jogos_novos_e_seus(&self) -> (Vec<&JogoDaSteam>, Vec<&JogoDaSteam>) {
+        self.atividade.steam.iter().partition(|j| !self.prefs.atividade_steam.contains_key(&j.id))
+    }
+
+    pub(super) fn marcar_novo_da_steam(&mut self, id: String, marcado: bool) {
+        if marcado {
+            self.atividade.novos_marcados.insert(id);
+        } else {
+            self.atividade.novos_marcados.remove(&id);
+        }
+    }
+
+    pub(super) fn marcar_todos_os_novos(&mut self) {
+        let novos: Vec<String> = self.jogos_novos_e_seus().0.iter().map(|j| j.id.clone()).collect();
+        self.atividade.novos_marcados.extend(novos);
+    }
+
+    /// Os novos viram escolhidos: os marcados aparecem, os outros não
+    pub(super) fn decidir_novos_da_steam(&mut self, mostrar_marcados: bool) -> Task<Mensagem> {
+        let novos: Vec<String> = self.jogos_novos_e_seus().0.iter().map(|j| j.id.clone()).collect();
+        for id in novos {
+            let mostrar = mostrar_marcados && self.atividade.novos_marcados.contains(&id);
+            self.prefs.atividade_steam.insert(id, mostrar);
+        }
+        self.atividade.novos_marcados.clear();
+        self.salvar_voz();
+        self.ler_atividade(true)
+    }
+
+    /// Um dos já escolhidos muda na hora
+    pub(super) fn marcar_jogo_da_steam(&mut self, id: String, mostrar: bool) -> Task<Mensagem> {
+        if !self.atividade.steam.iter().any(|j| j.id == id) {
+            return Task::none();
+        }
+        self.prefs.atividade_steam.insert(id, mostrar);
+        self.salvar_voz();
+        self.ler_atividade(true)
+    }
+
+    pub(super) fn marcar_seus_da_steam(&mut self, mostrar: bool) -> Task<Mensagem> {
+        for v in self.prefs.atividade_steam.values_mut() {
+            *v = mostrar;
+        }
+        self.salvar_voz();
+        self.ler_atividade(true)
+    }
+
+    /// Trocou de conta ou saiu: a próxima leitura manda de novo
+    pub(super) fn esquecer_envio_da_atividade(&mut self) {
+        self.atividade.ultimo = None;
+        self.atividade.enviado_em = None;
+    }
+}
