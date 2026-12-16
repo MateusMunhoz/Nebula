@@ -196,7 +196,7 @@ impl canvas::Program<Mensagem> for FaixasDoConves {
 }
 
 /// O pedaço de um polígono convexo dentro de um retângulo (Sutherland-Hodgman)
-fn recortar(poligono: &[Point], r: Rectangle) -> Vec<Point> {
+pub(crate) fn recortar(poligono: &[Point], r: Rectangle) -> Vec<Point> {
     // Cada lado do retângulo: o quanto um ponto está do lado de dentro (positivo) e onde a aresta cruza
     let lados: [&dyn Fn(Point) -> f32; 4] = [&|p| p.x - r.x, &|p| r.x + r.width - p.x, &|p| p.y - r.y, &|p| r.y + r.height - p.y];
     let mut pontos = poligono.to_vec();

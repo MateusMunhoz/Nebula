@@ -920,7 +920,7 @@ O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › 
 - **O mesmo arquivo nos dois apps:** o `.tp2p` tem o formato do `renderer/celular-modelo.js` (PBKDF2-SHA256 com 600 mil voltas e
   AES-GCM, itens com as chaves do `localStorage`). O nativo traduz as preferências dele para essas chaves e de volta. O que só o
   nativo tem vai no item `nativo` (o app atual deixa de fora e avisa). Do app atual, ficam de fora a foto, o fundo do perfil, os
-  painéis, a qualidade e os temas especiais que o nativo ainda não tem (todos menos o Du'Sol, o Di'Luna, o Renascença, o Top Gun e o Cloud), com o mesmo aviso. Cores que não são de
+  painéis, a qualidade e os temas especiais que o nativo ainda não tem (hoje só o Arasaka), com o mesmo aviso. Cores que não são de
   um tema pronto não mudam o tema daqui, e o resumo diz isso.
 - **Servidor da rede local:** `std::net`, só enquanto o QR está aberto, numa porta qualquer. Uma chave de 43 letras no endereço
   (sem ela, 404), 5 minutos, uma vez só, até 16 MB. A página do celular é a do app atual, com a mesma política de conteúdo. As
@@ -936,12 +936,12 @@ O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › 
 faz o papel do celular contra o servidor, em 127.0.0.1 (sem pedir licença ao firewall).
 
 ## Temas especiais
-Configurações › Aparência › **Tema**, como a aba do app atual (`chooseSkin` em `renderer/configuracoes.js`, `styles-dusol.css`,
-`styles-diluna.css`, `styles-renascenca.css`, `styles-topgun.css`, `styles-cloud.css`): `nebula-iced/src/tema.rs` (o desenho,
+Configurações › Aparência › **Tema**, como a aba do app atual (`chooseSkin` em `renderer/configuracoes.js`, `styles-eva.css`,
+`styles-dusol.css`, `styles-diluna.css`, `styles-renascenca.css`, `styles-topgun.css`, `styles-cloud.css`): `nebula-iced/src/tema.rs` (o desenho,
 as cores, os enfeites e o radar), `src/astro.rs` (o que muda entre o Du'Sol e o Di'Luna), `src/renascenca.rs` (as pinturas, as
-fontes e as folhas de ouro), `src/topgun.rs` (os blueprints, as asas, o HUD, as chamadas de rádio e as faixas do convés) e
-`src/telas/temas.rs` (a aba, o fundo e o palco). Por enquanto, o **Du'Sol**, o **Di'Luna**, o **Renascença**, o **Top Gun** e o
-**Cloud**; E.V.A e Arasaka vêm depois.
+fontes e as folhas de ouro), `src/topgun.rs` (os blueprints, as asas, o HUD, as chamadas de rádio e as faixas do convés), `src/eva.rs` (as fontes, os
+desenhos, a colmeia, os chanfros e o letreiro do lado) e `src/telas/temas.rs` (a aba, o fundo e o palco). Por enquanto, o
+**E.V.A**, o **Du'Sol**, o **Di'Luna**, o **Renascença**, o **Top Gun** e o **Cloud**; o Arasaka vem depois.
 
 - **Desenho e cores:** cada tema especial tem um desenho (`Desenho`, o `data-skin` do app atual) e cores com o mesmo id. Ao sair
   do Padrão, as cores de antes ficam guardadas (`temaDeCoresAntes`); voltar ao Padrão as devolve. Trocar as cores com o Cloud ligado
@@ -991,19 +991,34 @@ fontes e as folhas de ouro), `src/topgun.rs` (os blueprints, as asas, o HUD, as 
   nos cantos do cartão. A hora do chat vem em Zulu ("Z"). Os sons do tema são as chamadas de rádio do catálogo: ao entrar no Top
   Gun, os sons de antes ficam guardados (`temaSonsAntes`) e voltam, com o volume geral de agora, ao sair para um tema sem sons.
   O ícone da janela são as asas no quadrado preto (`recursos/icone-topgun.svg`, o desenho de `drawTopGunIcon`).
+- **O E.V.A:** o cockpit do EVA-01. Fundo roxo quase preto com a luz roxa de cima e a colmeia de hexágonos; em janela grande
+  (acima de 900 × 560), o letreiro em pé na esquerda ("01", a faixa de perigo, 汎用人型決戦兵器, "EVANGELION", o trilho, 初号機,
+  "TEST TYPE · UNIT-01" e a assinatura; os de baixo somem em janela baixa). Cantos de 2 a 3 px; painel e janelas com o roxo
+  em cima, a linha laranja e as marcas nos cantos. Letreiros na Share Tech Mono, título do Início e marca na Shippori Mincho;
+  botões principais em caixa alta na Chakra Petch, com as quinas cortadas (`Chanfro`); o de sair ganha a faixa de perigo embaixo.
+  Barra de título com a cabeça do EVA, "NEBULA // EVANGELION 初号機" e, larga, "ENTRY PLUG 挿入 · LCL 注水 · シンクロ率 41.3%";
+  abas com 音声 e 通信回線, aviso com "MAGI //" e a barra laranja. O chat é um terminal: linhas laranja no preto, hora entre
+  colchetes, NOME > texto em âmbar e "MAGI>" no campo. Sem transmissão, o palco mostra a placa do UNIT-01 (o emblema com
+  "NE RV" e as marcas, em janela larga) em cima do convite ou das pessoas, e a linha
+  "EVANGELION UNIT-01 // 起動待機 STANDBY // シンクロ率 0.0% // パターン待ち". O ícone da janela é a cabeça do EVA no roxo,
+  como o `drawEvaIcon`. Fica de fora: o corpo do texto continua na fonte do app (a do iced é escolhida ao abrir), o roxo do
+  painel é uma camada por cima (não o fundo) e as conversas privadas e o cartão do perfil não mudam.
 - **Artes:** `recursos/cloud.svg`, `cloud-palco.svg` e `icone-cloud.svg` são os desenhos do `styles-cloud.css`, sem mudança;
   `dusol-sol.webp` e `diluna-lua.webp` são os de `assets/temas/`. As pinturas do Renascença (`recursos/renascenca/*.webp`)
   já vêm com o verniz, porque o iced não tem filtro de imagem: `python nativo/crates/nebula-iced/recursos/renascenca/gerar.py`
   aplica nelas o `filter` do CSS (sépia, saturação, brilho e contraste, numa matriz de cor só). A Cinzel e a EB Garamond vão
-  junto, convertidas de `assets/fontes/*.woff2` para TTF, com as licenças. Os blueprints do Top Gun vão como estão (verde sobre
+  junto, convertidas de `assets/fontes/*.woff2` para TTF, com as licenças; do E.V.A, a Chakra Petch (400 e 700) e a Shippori
+  Mincho B1 (`recursos/eva/`, marcada como peso 900 para o negrito extra das outras fontes não cair nela). A cabeça
+  (`recursos/eva/cabeca.svg`) e o emblema (`emblema.svg`) são os desenhos do `styles-eva.css`. Os blueprints do Top Gun vão como estão (verde sobre
   transparente; a opacidade é a do CSS). O iced lê a imagem do astro fora da linha da tela e redesenha
   quando ela fica pronta: numa foto de teste, o astro só aparece na segunda.
 - **Backup:** o item `tema` vai e volta como no app atual, e o resumo diz o tema e as cores.
 
 `cargo test -p nebula-iced --test cliques -- tema_especial` escolhe o Cloud pela aba, troca as cores, entra numa sala, passa ao
-Du'Sol, ao Di'Luna, ao Renascença e ao Top Gun (os sons de rádio entram e os de antes voltam), entra de novo com cada um e volta
-ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib renascenca topgun` confere a pintura e o blueprint de cada
-abertura, as chamadas de rádio de cada evento e o recorte das faixas do convés. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
+Du'Sol, ao Di'Luna, ao Renascença, ao Top Gun (os sons de rádio entram e os de antes voltam) e ao E.V.A, entra de novo com cada
+um e volta ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib renascenca topgun` confere a pintura e o blueprint de cada
+abertura, as chamadas de rádio de cada evento e o recorte das faixas do convés; `cargo test -p nebula-iced --lib eva`, os
+desenhos do E.V.A e o letreiro do lado em janela baixa. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
 
 ## Decisões da Etapa 5
 - O player é uma janela filha do WebView2, pelo `wry`. Por ser outra janela, nada da interface aparece em cima dele: a tela

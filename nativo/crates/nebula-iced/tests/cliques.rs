@@ -34,6 +34,19 @@ fn clicar_em(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
     tela.into_messages().collect()
 }
 
+/// Um cartão da aba Tema: os de baixo só aparecem rolando a lista
+fn clicar_no_tema(app: &App, nome: &str) -> Vec<Mensagem> {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    if tela.click(nome).is_ok() {
+        return tela.into_messages().collect();
+    }
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(Point::new(app.tamanho.width / 2.0 + 150.0, app.tamanho.height / 2.0));
+    let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -30.0 } })]);
+    tela.click(nome).unwrap_or_else(|e| panic!("não achou {nome} nem rolando: {e:?}"));
+    tela.into_messages().collect()
+}
+
 fn aplicar(app: &mut App, mensagens: Vec<Mensagem>) {
     for m in mensagens {
         let _ = app.update(m);
@@ -2451,7 +2464,7 @@ fn tema_especial_pela_aba_tema() {
     assert!(ve(&app, "Muda o desenho do app inteiro, não só as cores. Voltar ao Padrão devolve as suas cores."));
     assert!(ve(&app, "Noite preta com nuvens vermelhas, cantos retos e enfeites em japonês.") && ve(&app, "Padrão"));
     // O Cloud: o desenho e as cores dele na hora, e a barra de título com o letreiro
-    let m = clicar(&app, "Cloud");
+    let m = clicar_no_tema(&app, "Cloud");
     assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "cloud"), "{m:?}");
     aplicar(&mut app, m);
     assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref()), ("cloud", "cloud", Some("neon")));
@@ -2474,7 +2487,7 @@ fn tema_especial_pela_aba_tema() {
     aplicar(&mut app, vec![Mensagem::Sair]);
     // Do Cloud direto para o Du'Sol: as cores de antes continuam as de antes do Cloud
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
-    let m = clicar(&app, "Du'Sol");
+    let m = clicar_no_tema(&app, "Du'Sol");
     assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "dusol"), "{m:?}");
     aplicar(&mut app, m);
     assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("dusol", "dusol", Some("neon"), Desenho::DuSol));
@@ -2485,7 +2498,7 @@ fn tema_especial_pela_aba_tema() {
     aplicar(&mut app, vec![Mensagem::Sair]);
     // O Di'Luna, irmão do Du'Sol: a Lua na barra de título e no palco
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
-    let m = clicar(&app, "Di'Luna");
+    let m = clicar_no_tema(&app, "Di'Luna");
     assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "diluna"), "{m:?}");
     aplicar(&mut app, m);
     assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("diluna", "diluna", Some("neon"), Desenho::DiLuna));
@@ -2495,7 +2508,7 @@ fn tema_especial_pela_aba_tema() {
     aplicar(&mut app, vec![Mensagem::Sair]);
     // O Renascença: a primeira pintura da lista (sem lembrança de outra), o nome na barra e a obra assinada no palco vazio
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
-    let m = clicar(&app, "Renascença");
+    let m = clicar_no_tema(&app, "Renascença");
     assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "renascenca"), "{m:?}");
     aplicar(&mut app, m);
     assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("renascenca", "renascenca", Some("neon"), Desenho::Renascenca));
@@ -2507,7 +2520,7 @@ fn tema_especial_pela_aba_tema() {
     // O Top Gun: o primeiro blueprint da lista com a placa dele, as chamadas de rádio no lugar dos sons (os de antes guardados), as
     // letras do MFD na barra e o HUD no palco vazio, com o botão de entrar na voz nas faixas do convés
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
-    let m = clicar(&app, "Top Gun");
+    let m = clicar_no_tema(&app, "Top Gun");
     assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "topgun"), "{m:?}");
     let sons_de_antes = app.prefs.sons.clone();
     aplicar(&mut app, m);
@@ -2516,7 +2529,7 @@ fn tema_especial_pela_aba_tema() {
     assert_eq!((app.prefs.sons.escolhidos[&EventoDeSom::Entrei].as_str(), app.prefs.sons.escolhidos[&EventoDeSom::Chat].as_str()), ("radioCheck", "radioSquelch"));
     assert_eq!(app.prefs.sons_antes.as_ref(), Some(&sons_de_antes));
     assert!(ve(&app, " // TOP GUN") && ve(&app, &espacado("UHF 243.000 GRD  ·  TCN 74X  ·  HDG 270  ·  ALT 25000  ·  MASTER ARM ON")));
-    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so))]);
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so.clone()))]);
     assert!(ve(&app, &espacado("NAVY FIGHTER WEAPONS SCHOOL  //  TOWER: CLEARED FOR TAKEOFF  //  AGUARDANDO SINAL")) && ve(&app, "ENTRAR NA VOZ"));
     let m = clicar(&app, "ENTRAR NA VOZ");
     assert!(matches!(m[..], [Mensagem::AlternarVoz]), "{m:?}");
@@ -2524,9 +2537,30 @@ fn tema_especial_pela_aba_tema() {
     aplicar(&mut app, vec![Mensagem::IrParaInicio]);
     assert!(ve(&app, "F-16 FIGHTING FALCON\nDESENHO: CRISTIAN IBARRA SANTILLAN (CC0)") && ve(&app, "TID     HSD     RDR     FCS     DATA"));
     aplicar(&mut app, vec![Mensagem::Sair]);
+    // O E.V.A: as leituras do plug na barra, a cabeça e o letreiro na marca do Início, o botão principal de quina cortada, a placa
+    // do EVA-01 no palco vazio e o chat num terminal. Vindo do Top Gun, os sons de antes voltam
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar_no_tema(&app, "E.V.A by Asock");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "eva"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("eva", "eva", Some("neon"), Desenho::Eva));
+    assert_eq!((&app.prefs.sons, app.prefs.sons_antes.as_ref()), (&sons_de_antes, None));
+    assert!(ve(&app, &espacado("  //  EVANGELION 初号機")) && ve(&app, &espacado("ENTRY PLUG 挿入  ·  LCL 注水  ·  シンクロ率 41.3%")));
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes]);
+    assert!(ve(&app, &espacado("// 汎用人型決戦兵器")));
+    let m = clicar(&app, &espacado("CRIAR SALA"));
+    assert!(matches!(m[..], [Mensagem::Criar]), "{m:?}");
+    // De volta à sala (o Início ficou aberto no fim do Top Gun)
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(so)), Mensagem::VoltarParaSala]);
+    assert!(ve(&app, "UNIT-01") && ve(&app, "EVANGELION-01 TEST TYPE") && ve(&app, &espacado("EVANGELION UNIT-01  //  起動待機 STANDBY  //  シンクロ率 0.0%  //  パターン待ち")));
+    let m = clicar(&app, &espacado("ENTRAR NA VOZ"));
+    assert!(matches!(m[..], [Mensagem::AlternarVoz]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    assert!(ve(&app, "MAGI>") && ve(&app, "通信回線"));
+    aplicar(&mut app, vec![Mensagem::Sair]);
     // De volta ao Padrão: as cores de antes do Cloud
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
-    let m = clicar(&app, "Padrão");
+    let m = clicar_no_tema(&app, "Padrão");
     assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id.is_empty()), "{m:?}");
     aplicar(&mut app, m);
     assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), desenho()), ("", "neon", Desenho::Estelar));

@@ -8,6 +8,7 @@ use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding,
 
 use crate::app::Mensagem;
 use crate::astro::{Astro, Paradas, astro, fraca};
+use crate::eva::{CHAKRA_FORTE, Chanfro, MINCHO, ROXO, TERMINAL, marcas};
 use crate::renascenca::{CINZEL_FORTE, FOLHA_DE_OURO, OURO, OURO_DO_LETREIRO};
 use crate::topgun::{BRANCO, MFD_FORTE, VERDE, VERDE_CLARO, verde_fraco};
 
@@ -216,6 +217,7 @@ pub fn paleta_do_tema(id: &str) -> Paleta {
 pub enum Desenho {
     #[default]
     Estelar,
+    Eva,
     DuSol,
     DiLuna,
     Renascenca,
@@ -235,7 +237,16 @@ pub struct TemaEspecial {
 pub const NOTA_DO_PADRAO: &str = "Carta estelar: céu de fundo discreto, a voz como uma constelação e as cores que você escolher.";
 
 /// Na ordem e com as cores de `skins` (renderer/preferencias-modelo.js)
-pub const TEMAS_ESPECIAIS: [TemaEspecial; 5] = [
+pub const TEMAS_ESPECIAIS: [TemaEspecial; 6] = [
+    // Dentro do Entry Plug do EVA-01: o laranja do HUD no destaque (você e ao vivo), o verde de sincronia em quem fala e o amarelo de
+    // alerta, nos painéis roxos da armadura
+    TemaEspecial {
+        id: "eva",
+        nome: "E.V.A by Asock",
+        nota: "Evangelion: o cockpit do EVA-01. Roxo e laranja, HUD de sincronia, letreiros em japonês e o chat num terminal.",
+        desenho: Desenho::Eva,
+        cores: CoresDoTema { fundo: 0x07040C, painel: 0x170C29, destaque: 0xFF8A1F, fala: 0xA3F43C, texto: Some(0xEFE6FF), aviso: Some(0xFFD23F), linha: Some(0x3F2468) },
+    },
     // O Sol: laranja no destaque, amarelo em quem fala e vermelho-fogo nos avisos
     TemaEspecial {
         id: "dusol",
@@ -317,6 +328,8 @@ pub fn canto(raio: f32) -> f32 {
         Desenho::Renascenca if raio < 16.0 => raio * 0.5,
         // No Top Gun, `--radius` 2 e `--radius-lg` 3
         Desenho::TopGun if raio < 16.0 => raio.min(if raio > 8.0 { 3.0 } else { 2.0 }),
+        // No E.V.A também, e em tudo (`border-radius: 2px !important`), até nas pílulas
+        Desenho::Eva => raio.min(if raio > 8.0 { 3.0 } else { 2.0 }),
         _ => raio,
     }
 }
@@ -418,13 +431,21 @@ pub fn moldura<'a>(dentro: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mens
             let colchete = container(container(Space::new().width(14).height(2)).style(fundo(ACCENT()))).width(Length::Fill).height(Length::Fill).align_right(Length::Fill).align_bottom(Length::Fill);
             stack![dentro, fio, colchete].width(tamanho.width).height(tamanho.height).into()
         }
+        // O roxo da armadura caindo do alto (por cima, mais fraco que no app atual, para não apagar as letras), o friso laranja em cima
+        // (`inset 0 2px 0`) e as marcas de mira de cima à esquerda e de baixo à direita (`--eva-marks`)
+        Desenho::Eva => {
+            let roxo = iced::gradient::Linear::new(iced::Degrees(180.0)).add_stop(0.0, Color { a: 0.14, ..cor(ROXO) }).add_stop(1.0, Color { a: 0.0, ..cor(ROXO) });
+            let roxo = container(Space::new().width(Length::Fill).height(140)).style(move |_| container::Style { background: Some(Background::Gradient(iced::Gradient::Linear(roxo))), ..container::Style::default() });
+            let friso = container(Space::new().width(Length::Fill).height(2)).style(fundo(ACCENT()));
+            iced::widget::Stack::with_children([dentro, roxo.into(), friso.into()].into_iter().chain(marcas(12.0, 2.0, ACCENT()))).width(tamanho.width).height(tamanho.height).into()
+        }
         // Cada painel é um MFD: os colchetes verdes nos quatro cantos (`--tg-corners`)
         Desenho::TopGun => iced::widget::Stack::with_children(std::iter::once(dentro).chain(colchetes(12.0, 1.5, 0.0, cor(VERDE)))).width(tamanho.width).height(tamanho.height).into(),
     }
 }
 
 /// O mesmo SVG para cada desenho, criado uma vez: o iced guarda a imagem pronta pelo id dele
-fn guardado(cache: &'static std::thread::LocalKey<std::cell::OnceCell<svg::Handle>>, criar: impl FnOnce() -> svg::Handle) -> svg::Handle {
+pub(crate) fn guardado(cache: &'static std::thread::LocalKey<std::cell::OnceCell<svg::Handle>>, criar: impl FnOnce() -> svg::Handle) -> svg::Handle {
     cache.with(|c| c.get_or_init(criar).clone())
 }
 
@@ -438,7 +459,7 @@ pub fn logo() -> svg::Handle {
     }
     let base = include_str!("../recursos/logo.svg");
     match desenho() {
-        Desenho::Estelar | Desenho::DuSol | Desenho::DiLuna => guardado(&ESTELAR_, || svg::Handle::from_memory(base.as_bytes())),
+        Desenho::Estelar | Desenho::Eva | Desenho::DuSol | Desenho::DiLuna => guardado(&ESTELAR_, || svg::Handle::from_memory(base.as_bytes())),
         // No Renascença, em ouro, como letras douradas
         Desenho::Renascenca => guardado(&RENASCENCA_, || svg::Handle::from_memory(base.replace("#FF6B61", "#F3DE9A").replace("#8B93FF", "#C9A24A").replace("#22E5FA", "#E8C873").into_bytes())),
         Desenho::Cloud => guardado(&CLOUD_, || svg::Handle::from_memory(base.replace("#FF6B61", "#E8E2D0").replace("#8B93FF", "#D1122B").replace("#22E5FA", "#7A0B1A").into_bytes())),
@@ -460,11 +481,12 @@ pub fn palco_do_cloud() -> svg::Handle {
 }
 
 /// O ícone da janela, como `applyAppIcon`: no Cloud, a nuvem no quadrado preto (`drawCloudIcon`); no Top Gun, as asas de piloto
-/// (`drawTopGunIcon`); no Padrão, o do app
+/// (`drawTopGunIcon`); no E.V.A, a cabeça do EVA-01 (`drawEvaIcon`); no Padrão, o do app
 pub fn icone_da_janela() -> Option<iced::window::Icon> {
     match desenho() {
         Desenho::Estelar | Desenho::DuSol | Desenho::DiLuna | Desenho::Renascenca => iced::window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(),
         Desenho::TopGun => icone_de_svg(include_bytes!("../recursos/icone-topgun.svg")),
+        Desenho::Eva => icone_de_svg(crate::eva::icone().as_bytes()),
         Desenho::Cloud => icone_de_svg(include_bytes!("../recursos/icone-cloud.svg")),
     }
 }
@@ -790,8 +812,15 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
     };
     // No Top Gun, o botão principal com as letras do MFD: fonte fixa, em caixa alta
     let (texto, letra, fonte_) = if tipo == Tipo::Primario && desenho() == Desenho::TopGun { (std::borrow::Cow::Owned(texto.to_uppercase()), letra * 0.92, MFD_FORTE) } else { (texto, letra, fonte_) };
+    // No E.V.A, o principal em caixa alta, espaçado, na letra forte do painel e na quina cortada
+    let eva_ = tipo == Tipo::Primario && desenho() == Desenho::Eva;
+    let (texto, letra, fonte_) = if eva_ { (std::borrow::Cow::Owned(espacado(&texto.to_uppercase())), letra * 0.92, CHAKRA_FORTE) } else { (texto, letra, fonte_) };
     linha = linha.push(rotulo(texto, letra, cor_texto).font(fonte_).wrapping(text::Wrapping::None));
     let dentro = container(linha).height(altura).center_y(altura).center_x(Length::Fill).padding(Padding::from([0, 14]));
+    if eva_ {
+        let (base, em_cima) = if ativo { (ACCENT(), clareado(ACCENT())) } else { (PANEL_3(), PANEL_3()) };
+        return botao(stack![canvas(Chanfro { cor: base, em_cima, corte: 9.0 }).width(Length::Fill).height(altura), dentro], None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, aperta);
+    }
     let raio = if cloud() {
         2.0
     } else if matches!(tipo, Tipo::Pilula | Tipo::Contorno) {
@@ -807,6 +836,11 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
         Tipo::Alerta => (Some(Color { a: 0.08, ..AVISO() }), Color { a: 0.16, ..AVISO() }, Color { a: 0.5, ..AVISO() }),
     };
     botao(dentro, normal, em_cima, borda, raio, aperta)
+}
+
+/// A cor um pouco mais clara, com o mouse em cima
+pub fn clareado(c: Color) -> Color {
+    Color { r: (c.r * 1.1).min(1.0), g: (c.g * 1.1).min(1.0), b: (c.b * 1.1).min(1.0), a: c.a }
 }
 
 /// O controle deslizante do app
@@ -878,7 +912,7 @@ pub fn rolagem<'a>(conteudo: impl Into<Element<'a, Mensagem>>) -> scrollable::Sc
         Desenho::DuSol | Desenho::DiLuna => astro().map(|a| (fraca(a.rolagem), 2.0)),
         Desenho::Renascenca => Some((Color { a: 0.4, ..cor(OURO) }, 2.0)),
         Desenho::TopGun => Some((verde_fraco(), 0.0)),
-        Desenho::Cloud => Some((Color { a: 0.5, ..ACCENT() }, 0.0)),
+        Desenho::Eva | Desenho::Cloud => Some((Color { a: 0.5, ..ACCENT() }, 0.0)),
     };
     scrollable(conteudo).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4))).style(move |tema, status| {
         let (cor, raio) = propria.unwrap_or(if em_cima_(status) { (MUTED(), 2.0) } else { (LINE_STRONG(), 2.0) });
@@ -898,6 +932,10 @@ fn em_cima_(status: scrollable::Status) -> bool {
 pub fn letreiro<'a>(texto: &str) -> Element<'a, Mensagem> {
     if desenho() == Desenho::Renascenca {
         return text(texto.to_owned()).size(15).color(cor(OURO_DO_LETREIRO)).font(CINZEL_FORTE).into();
+    }
+    // No E.V.A, em mincho grosso, como os letreiros pretos e brancos do anime
+    if desenho() == Desenho::Eva {
+        return text(texto.to_owned()).size(16).color(TEXTO()).font(MINCHO).into();
     }
     // No Top Gun, as letras do MFD: fonte fixa, em caixa alta e no fósforo
     if desenho() == Desenho::TopGun {
@@ -929,6 +967,10 @@ pub fn versalete<'a>(texto: &str, tamanho: f32, c: Color, letra: Font) -> Elemen
 }
 
 pub fn titulo<'a>(texto: impl text::IntoFragment<'a>) -> Element<'a, Mensagem> {
+    // No E.V.A, em fonte de terminal, caixa alta, espaçado e laranja (`h3`)
+    if desenho() == Desenho::Eva {
+        return text(espacado(&texto.into_fragment().to_uppercase())).size(12).color(ACCENT()).font(TERMINAL).into();
+    }
     // Nos temas especiais, letreiro em caixa alta e espaçado, sem a estrela
     if desenho() != Desenho::Estelar {
         return letreiro(&texto.into_fragment());
@@ -1322,7 +1364,7 @@ impl canvas::Program<Mensagem> for Orbita {
         use std::f32::consts::TAU;
         let mut quadro = canvas::Frame::new(renderer, bounds.size());
         match desenho() {
-            Desenho::Estelar => {}
+            Desenho::Estelar | Desenho::Eva => {}
             Desenho::DuSol | Desenho::DiLuna => {
                 if let Some(a) = astro() {
                     ceu_do_astro(&mut quadro, bounds, a);

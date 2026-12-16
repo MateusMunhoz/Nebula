@@ -1,11 +1,13 @@
 //! Aparência › Tema, como a seção `skin` do app atual: um cartão com a prévia de cada tema. E o desenho dos temas especiais que não
 //! cabe nos pedaços de tela comuns: nos temas de astro (o Du'Sol e o Di'Luna, `crate::astro`), o astro do fundo e o nome em pé no
 //! Início; no Renascença (`crate::renascenca`), a pintura com o verniz, o cartão com as folhas de ouro e a assinatura da obra; no
-//! Top Gun (`crate::topgun`), o blueprint do fundo, a placa de dados, o MFD do Início e o HUD do palco; no Cloud
+//! Top Gun (`crate::topgun`), o blueprint do fundo, a placa de dados, o MFD do Início e o HUD do palco; no E.V.A (`crate::eva`), a
+//! colmeia e o brilho do fundo, o letreiro da lateral, o cartão de quinas cortadas e a placa do EVA-01 no palco; no Cloud
 //! (styles-cloud.css), o fundo com as nuvens e o kanji em pé; em todos, o palco vazio com o desenho do tema embaixo.
 
 use super::*;
 use crate::astro::{Astro, Paradas, astro, astro_de};
+use crate::eva::{CHAKRA_FORTE, Colmeia, FUNDO, LetreiroDoLado, MINCHO, Quinas, ROXO, ROXO_CLARO, TERMINAL, cabeca, emblema, luz, luz_da_previa};
 use crate::renascenca::{Canto, GARAMOND_ITALICO, OBRAS, OURO_DO_LETREIRO, folha, obra, verniz};
 use crate::tema::{NOTA_DO_PADRAO, TEMAS_ESPECIAIS, colchetes, desenho_do_tema, nuvem, palco_do_cloud};
 use crate::topgun::{AMBAR_DO_PAINEL, BLUEPRINTS, Linhas, MFD_FORTE, VERDE, VERDE_CLARO, VERMELHO, asas, foto, hud, verde_fraco, vinheta};
@@ -147,6 +149,10 @@ pub(super) fn secao_do_palco<'a>(texto: String) -> Element<'a, Mensagem> {
     if desenho() == Desenho::TopGun {
         return text(texto).size(11).color(cor(VERDE)).font(MFD_FORTE).into();
     }
+    // No E.V.A, em fonte de terminal e laranja
+    if desenho() == Desenho::Eva {
+        return text(espacado(&texto.to_uppercase())).size(11).color(ACCENT()).font(TERMINAL).into();
+    }
     let rotulo_ = move |c: Color| text(letras.clone()).size(11).color(c).font(peso(TITULO, BOLD));
     match astro() {
         Some(a) => com_contorno(rotulo_, cor(a.letreiro)),
@@ -179,6 +185,14 @@ fn previa<'a>(id: &str, l: f32) -> Element<'a, Mensagem> {
             let asas_ = container(svg(asas()).width(64).height(36)).width(Length::Fill).align_right(Length::Fill).padding(Padding { top: 14.0, left: 0.0, right: 22.0, bottom: 0.0 });
             container(stack![fundo_, desenho, canvas(Linhas { forca: 0.3 }).width(Length::Fill).height(Length::Fill), asas_]).width(Length::Fill).height(Length::Fill).style(fundo(cor(0x010402))).into()
         }
+        // O plug em miniatura: a colmeia, o brilho laranja de baixo, a cabeça do EVA-01 à esquerda e "初号機" com o fio laranja
+        ("eva", _) => {
+            let base = container(Space::new().width(Length::Fill).height(Length::Fill)).style(fundo(cor(FUNDO)));
+            let cabeca_ = container(svg(cabeca()).width(60).height(60)).padding(14);
+            let nome = column![text("初号機").size(34).line_height(1.0).color(cor(0xEFE6FF)).font(MINCHO), container(Space::new().width(102).height(3)).style(fundo(cor(0xFF8A1F)))].spacing(8);
+            let nome = container(nome).width(Length::Fill).align_right(Length::Fill).padding(Padding { top: 18.0, left: 0.0, right: 14.0, bottom: 0.0 });
+            stack![base, svg(luz_da_previa()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill), canvas(Colmeia { largura: 20.0, altura: 36.0, forca: 0.35 }).width(Length::Fill).height(Length::Fill), cabeca_, nome].into()
+        }
         ("cloud", _) => {
             let fio = container(Space::new().width(Length::Fill).height(2)).style(fundo(cor(0xD1122B)));
             let desenho = container(svg(nuvem()).width(Length::Fill).height(ALTURA_DA_PREVIA * 0.78)).width(Length::Fill).height(Length::Fill).center_y(Length::Fill);
@@ -191,6 +205,7 @@ fn previa<'a>(id: &str, l: f32) -> Element<'a, Mensagem> {
         ("cloud", _) => cor(0x3A1218),
         ("renascenca", _) => Color { a: 0.5, ..cor(OURO) },
         ("topgun", _) => cor(0x14532A),
+        ("eva", _) => cor(0x3F2468),
         _ => LINE(),
     };
     container(dentro).width(Length::Fill).height(ALTURA_DA_PREVIA).padding(1).clip(true).style(caixa(Color::TRANSPARENT, borda, 6.0)).into()
@@ -243,6 +258,20 @@ pub(super) fn cartao_mfd(conteudo: Element<'_, Mensagem>) -> Element<'_, Mensage
     iced::widget::Stack::with_children(std::iter::once(cartao.into()).chain(enfeites).chain(colchetes(12.0, 1.5, 0.0, cor(VERDE)))).width(Length::Fill).into()
 }
 
+/// O conteúdo do Início no E.V.A (`.home-card`): o roxo da armadura caindo do alto, o friso laranja em cima e as quinas de cima à
+/// esquerda e de baixo à direita cortadas (pintadas na cor do fundo; o corte leva junto as marcas de mira e a sombra)
+pub(super) fn cartao_eva(conteudo: Element<'_, Mensagem>) -> Element<'_, Mensagem> {
+    let cartao = container(conteudo).width(Length::Fill).padding(30).style(|_| container::Style {
+        background: Some(Background::Color(PANEL())),
+        border: Border { color: LINE(), width: 1.0, radius: 0.0.into() },
+        ..container::Style::default()
+    });
+    let roxo = iced::gradient::Linear::new(iced::Degrees(180.0)).add_stop(0.0, Color { a: 0.14, ..cor(ROXO) }).add_stop(1.0, Color { a: 0.0, ..cor(ROXO) });
+    let roxo = container(Space::new().width(Length::Fill).height(140)).style(move |_| container::Style { background: Some(Background::Gradient(iced::Gradient::Linear(roxo))), ..container::Style::default() });
+    let friso = container(container(Space::new().width(Length::Fill).height(2)).style(fundo(ACCENT()))).padding(Padding { top: 0.0, left: 12.0, right: 0.0, bottom: 0.0 });
+    stack![cartao, roxo, friso, canvas(Quinas { corte: 12.0, cor: BG() }).width(Length::Fill).height(Length::Fill)].width(Length::Fill).into()
+}
+
 /// A placa de dados do blueprint do fundo (`.home-screen::after`): o caça e de onde veio o desenho, com a borda vermelha à esquerda
 fn placa<'a>() -> Element<'a, Mensagem> {
     let texto = text(foto().placa.to_uppercase()).size(11).line_height(1.55).color(cor(VERDE)).font(MONO).wrapping(text::Wrapping::None);
@@ -281,6 +310,57 @@ impl App {
             camadas = camadas.push(container(assinatura()).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(Padding { top: 0.0, left: 26.0, right: 0.0, bottom: 60.0 }));
         }
         camadas.into()
+    }
+
+    /// O fundo do E.V.A, o interior do plug: a colmeia roxa e o brilho do LCL subindo de baixo, dentro e fora da sala. Em janela
+    /// grande, o letreiro em pé na lateral
+    pub(super) fn fundo_da_eva(&self) -> Element<'_, Mensagem> {
+        let mut camadas = stack![
+            container(Space::new().width(Length::Fill).height(Length::Fill)).style(fundo(BG())),
+            svg(luz()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill),
+            canvas(Colmeia { largura: 28.0, altura: 50.0, forca: 0.22 }).width(Length::Fill).height(Length::Fill),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill);
+        if self.letreiro_do_lado() {
+            let a = self.tamanho.height;
+            let letreiro = LetreiroDoLado { janela: a, destaque: ACCENT(), fala: OK(), aviso: AVISO(), texto: TEXTO(), apagado: MUTED() };
+            camadas = camadas.push(pin(canvas(letreiro).width(44).height(a - 40.0 - 16.0)).x(0.0).y(40.0));
+        }
+        camadas.into()
+    }
+
+    /// O letreiro da lateral do E.V.A só aparece com espaço (some até 900 px de largura ou 560 px de altura)
+    pub(super) fn letreiro_do_lado(&self) -> bool {
+        desenho() == Desenho::Eva && self.tamanho.width > 900.0 && self.tamanho.height > 560.0
+    }
+
+    /// A placa do EVA-01 no meio do palco vazio (`.eva-plate`): o emblema com as marcas de canto e "NE" "RV" à esquerda (some em
+    /// janela estreita), "UNIT-01" grande, a faixa "EVANGELION-01 TEST TYPE" e a linha do projeto. As letras crescem com a janela
+    fn placa_do_eva<'a>(&self) -> Element<'a, Mensagem> {
+        let vw = self.tamanho.width / 100.0;
+        let (grande, media, pequena) = ((8.0 * vw).clamp(56.0, 104.0), (2.0 * vw).clamp(15.0, 24.0), (1.6 * vw).clamp(13.0, 20.0));
+        // A coluna tem a largura do maior (pelas larguras da Chakra Petch forte)
+        let largura = (3.86 * grande).max(13.7 * media + 20.0);
+        let unidade = text("UNIT-01").size(grande).line_height(0.9).color(ACCENT()).font(CHAKRA_FORTE).wrapping(text::Wrapping::None);
+        let faixa = container(text("EVANGELION-01 TEST TYPE").size(media).line_height(1.1).color(Color::BLACK).font(CHAKRA_FORTE).wrapping(text::Wrapping::None))
+            .width(Length::Fill)
+            .center_x(Length::Fill)
+            .padding(Padding { top: 4.0, left: 10.0, right: 10.0, bottom: 3.0 })
+            .style(fundo(ACCENT()));
+        let pe = |t: &'static str| text(t).size(pequena).line_height(1.0).color(cor(ROXO_CLARO)).font(CHAKRA_FORTE).wrapping(text::Wrapping::None);
+        let letras = column![unidade, faixa, row![pe("-PROJECT EVA-"), Space::new().width(Length::Fill), pe("TOKYO-3")].width(Length::Fill)].spacing(6).width(largura);
+        if self.tamanho.width <= 760.0 {
+            return letras.into();
+        }
+        let letreiro = |t: &'static str| text(t).size(30).line_height(1.0).color(TEXTO()).font(MINCHO);
+        let marca = [
+            container(svg(emblema()).width(Length::Fill).height(Length::Fill)).padding(Padding { top: 6.0, left: 8.0, right: 4.0, bottom: 6.0 }).into(),
+            pin(letreiro("NE")).x(16.0).y(42.0).into(),
+            pin(letreiro("RV")).x(44.0).y(84.0).into(),
+        ];
+        let marca = iced::widget::Stack::with_children(marca.into_iter().chain(colchetes(14.0, 3.0, 0.0, cor(ROXO_CLARO)))).width(150).height(150);
+        row![marca, letras].spacing(22).align_y(Alignment::Center).into()
     }
 
     /// O fundo do Top Gun: preto. Fora da sala, o blueprint desta vez em verde, inteiro e meio apagado, a 5% da altura e 4% da
@@ -378,6 +458,19 @@ impl App {
     /// A marca do alto do Início, que só aparece nos temas especiais (`.home-top .brand-mark`): no Cloud, a logo nas cores dele e
     /// "ebula"; nos temas de astro, o símbolo, "Nebula" e "// NOME", com o contorno escuro para ler em cima do astro do fundo
     pub(super) fn marca_do_inicio(&self) -> Option<Element<'_, Mensagem>> {
+        // No E.V.A, a cabeça do EVA-01, "Nebula" e "// 汎用人型決戦兵器" em mincho, em laranja
+        if desenho() == Desenho::Eva {
+            return Some(
+                row![
+                    svg(cabeca()).width(34).height(34),
+                    text("Nebula").size(20).color(TEXTO()).font(CHAKRA_FORTE),
+                    text(espacado("// 汎用人型決戦兵器")).size(12).color(ACCENT()).font(MINCHO),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        }
         // No Top Gun, as asas de piloto, "NEBULA" com as letras do MFD e "// TOP GUN" no âmbar
         if desenho() == Desenho::TopGun {
             return Some(
@@ -441,6 +534,16 @@ impl App {
             let embaixo = container(assinatura()).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(Padding { top: 0.0, left: 26.0, right: 22.0, bottom: 22.0 });
             let camadas = std::iter::once(veu.into()).chain(folhas_nos_cantos(64.0, 4.0)).chain([miolo.into(), embaixo.into()]);
             return container(iced::widget::Stack::with_children(camadas).width(Length::Fill).height(Length::Fill)).padding(12).into();
+        }
+        // No E.V.A, a placa do EVA-01 e embaixo dela o que o palco mostra, os dois no meio, a tela escurecida com a borda e a linha de
+        // estado do plug embaixo
+        if desenho() == Desenho::Eva {
+            let pecas = column![self.placa_do_eva(), conteudo].spacing(22).align_x(if no_meio { Alignment::Center } else { Alignment::Start });
+            let miolo = container(rolagem(container(pecas).width(Length::Fill).align_x(if no_meio { Alignment::Center } else { Alignment::Start }))).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).padding(Padding { top: 24.0, left: 32.0, right: 32.0, bottom: 40.0 });
+            let tela = container(Space::new().width(Length::Fill).height(Length::Fill)).style(|_| container::Style { background: Some(Background::Color(Color { a: 0.35, ..Color::BLACK })), border: Border { color: LINE(), width: 1.0, radius: 2.0.into() }, ..container::Style::default() });
+            let letras = espacado("EVANGELION UNIT-01  //  起動待機 STANDBY  //  シンクロ率 0.0%  //  パターン待ち");
+            let linha = container(text(letras).size(11).color(Color { a: 0.85, ..ACCENT() }).font(TERMINAL).wrapping(text::Wrapping::None)).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).clip(true).padding(Padding { top: 0.0, left: 18.0, right: 18.0, bottom: 14.0 });
+            return stack![tela, miolo, linha].width(Length::Fill).height(Length::Fill).into();
         }
         let miolo = container(conteudo).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(Padding { top: 32.0, left: 32.0, right: 32.0, bottom: 58.0 });
         let miolo = if no_meio { miolo.center_x(Length::Fill) } else { miolo };
