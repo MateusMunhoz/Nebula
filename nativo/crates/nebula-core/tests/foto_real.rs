@@ -44,7 +44,7 @@ fn a_foto_e_o_silencio_passam_pela_sala() {
     let (envia, da_ana) = channel();
     let ana = conectar(Config { url: url.clone(), nome: "Ana".into(), senha: "senha-boa".into(), sala: None, criar: true, passe: None }, move |e| drop(envia.send(e)));
     let sala: Sala = esperar(&da_ana, "a sala", |e| if let Evento::Entrou(s) = e { Some(s) } else { None });
-    ana.enviar(Comando::Foto(hash.clone()));
+    ana.enviar(Comando::Foto { hash: hash.clone(), inteira: "c".repeat(64) });
 
     let (envia, do_beto) = channel();
     let beto = conectar(Config { url, nome: "Beto".into(), senha: "senha-boa".into(), sala: Some(sala.codigo.clone()), criar: false, passe: None }, move |e| drop(envia.send(e)));
@@ -56,7 +56,7 @@ fn a_foto_e_o_silencio_passam_pela_sala() {
 
     // Trocar de foto avisa os outros
     let nova = "b".repeat(64);
-    ana.enviar(Comando::Foto(nova.clone()));
+    ana.enviar(Comando::Foto { hash: nova.clone(), inteira: String::new() });
     esperar(&do_beto, "a foto nova", |e| if let Evento::Mudou(s) = e { s.membros.iter().any(|m| m.nome == "Ana" && m.avatar == nova).then_some(()) } else { None });
 
     // O pedido e a foto passam direto entre os dois
@@ -66,7 +66,7 @@ fn a_foto_e_o_silencio_passam_pela_sala() {
     assert_eq!(pedido["want"], nova);
 
     // Hash malformado não passa
-    ana.enviar(Comando::Foto("../../x".into()));
+    ana.enviar(Comando::Foto { hash: "../../x".into(), inteira: String::new() });
     esperar(&do_beto, "a foto apagada", |e| if let Evento::Mudou(s) = e { s.membros.iter().any(|m| m.nome == "Ana" && m.avatar.is_empty()).then_some(()) } else { None });
 
     // Silenciar para a sala: o servidor conhece, aceita o pedido do nativo e manda a lista a todos

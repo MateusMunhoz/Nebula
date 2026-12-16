@@ -2760,6 +2760,20 @@ fn o_fundo_do_perfil_chega_pelo_cartao() {
     assert!(ve(&app, "Trocar fundo") && app.fundo_de("", true).is_some());
     aplicar(&mut app, vec![Mensagem::TirarFundo]);
     assert!(ve(&app, "Escolher fundo") && app.fundo_de("", true).is_none());
+    // GIF animado: o relógio anda só com ele à vista (no modo gamer, `animando` já para tudo)
+    let mut gif = Vec::new();
+    {
+        let mut e = image_crate::codecs::gif::GifEncoder::new(&mut gif);
+        for cor in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+            e.encode_frame(image_crate::Frame::from_parts(image_crate::RgbaImage::from_pixel(40, 40, image_crate::Rgba(cor)), 0, 0, image_crate::Delay::from_numer_denom_ms(150, 1))).unwrap();
+        }
+    }
+    assert!(!app.perfil_animado_a_vista());
+    aplicar(&mut app, vec![Mensagem::FundoPronto(Ok(MeuFundo { hash: hash_de(&gif), mime: "image/gif", bytes: gif }))]);
+    assert!(app.perfil_animado_a_vista());
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes]);
+    assert!(!app.perfil_animado_a_vista(), "fora da vista, parado");
+    aplicar(&mut app, vec![Mensagem::TirarFundo, Mensagem::AbrirConfiguracoes(Aba::Conta)]);
 
     // O do Mateus: chega depois de abrir o cartão dele, só dele e só de quem está na sala
     let pasta = std::env::temp_dir().join(format!("nebula-fundo-cliques-{}", std::process::id()));

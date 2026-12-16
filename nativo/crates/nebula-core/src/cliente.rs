@@ -91,8 +91,8 @@ pub enum Comando {
     Tela { transmitindo: bool, info: Value },
     /// Corta a conexão como se a internet tivesse piscado: a aba Testes confere a volta
     Derrubar,
-    /// A minha foto de perfil, pelo hash. Vazio: sem foto
-    Foto(String),
+    /// A minha foto de perfil, pelo hash, e a foto inteira (a do perfil grande do app atual). Vazio: sem foto
+    Foto { hash: String, inteira: String },
     Sair,
 }
 
@@ -216,7 +216,10 @@ fn lembrar(volta: &mut Volta, comando: &Comando) {
             volta.mudo = *mudo;
             volta.surdo = *surdo;
         }
-        Comando::Foto(hash) => volta.avatar.clone_from(hash),
+        Comando::Foto { hash, inteira } => {
+            volta.avatar.clone_from(hash);
+            volta.avatar_inteira.clone_from(inteira);
+        }
         Comando::Tela { transmitindo, info } => {
             volta.transmitindo = *transmitindo;
             volta.info_da_tela = info.clone();
@@ -411,7 +414,7 @@ async fn conversar(ws: Socket, sala: &mut Sala, config: &Config, volta: &mut Vol
                 }
                 let texto = match comando {
                     Some(Comando::Derrubar) => return caiu(""),
-                    Some(Comando::Foto(hash)) => protocolo::avatar(&hash),
+                    Some(Comando::Foto { hash, inteira }) => protocolo::avatar(&hash, &inteira),
                     Some(Comando::Chat(texto)) => {
                         if texto.trim().is_empty() {
                             continue;

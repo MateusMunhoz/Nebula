@@ -105,9 +105,9 @@ pub fn ler_hash(v: &Value) -> String {
     v.as_str().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).unwrap_or("").to_owned()
 }
 
-/// Troquei de foto. Sem a foto inteira: quem abre o perfil vê a pequena
-pub fn avatar(hash: &str) -> String {
-    json!({ "type": "avatar", "hash": hash, "full": "" }).to_string()
+/// Troquei de foto. `inteira`: a foto maior, que o app atual mostra no perfil; vazia, quem abre o perfil vê a pequena
+pub fn avatar(hash: &str, inteira: &str) -> String {
+    json!({ "type": "avatar", "hash": hash, "full": inteira }).to_string()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -499,6 +499,7 @@ pub struct Volta {
     /// A senha nova, quando o host mudou depois que entrei
     pub senha: Option<String>,
     pub avatar: String,
+    pub avatar_inteira: String,
 }
 
 /// O pedido de entrada de quem caiu: o mesmo número e o mesmo PC, e o resto volta como estava
@@ -513,6 +514,9 @@ pub fn hello_de_volta(nome: &str, senha: &str, sala: Option<&str>, passe: Option
     msg["sharing"] = json!(volta.transmitindo);
     if !volta.avatar.is_empty() {
         msg["avatar"] = json!(volta.avatar);
+        if !volta.avatar_inteira.is_empty() {
+            msg["avatarFull"] = json!(volta.avatar_inteira);
+        }
     }
     if volta.transmitindo {
         msg["shareInfo"] = volta.info_da_tela.clone();
@@ -807,11 +811,14 @@ mod testes {
 
     #[test]
     fn a_volta_leva_o_que_eu_estava_fazendo() {
-        let volta = Volta { avatar: String::new(), eu: "7".into(), sessao_voz: "abc".into(), canal_voz: "2".into(), mudo: true, surdo: false, transmitindo: true, info_da_tela: json!({ "audio": false }), senha: None };
+        let volta = Volta { avatar: "a".repeat(64), avatar_inteira: "b".repeat(64), eu: "7".into(), sessao_voz: "abc".into(), canal_voz: "2".into(), mudo: true, surdo: false, transmitindo: true, info_da_tela: json!({ "audio": false }), senha: None };
         let v: Value = serde_json::from_str(&hello_de_volta("Eu", "s", Some("ABC"), None, "c", &volta)).unwrap();
         assert_eq!((v["resume"].as_str(), v["room"].as_str(), v["voiceSession"].as_str(), v["voiceChannel"].as_str()), (Some("7"), Some("ABC"), Some("abc"), Some("2")));
         assert_eq!((v["muted"].as_bool(), v["sharing"].as_bool(), v["shareInfo"]["audio"].as_bool()), (Some(true), Some(true), Some(false)));
         assert!(v.get("create").is_none(), "voltar nunca cria outra sala");
+        assert_eq!((v["avatar"].as_str().map(str::len), v["avatarFull"].as_str().map(str::len)), (Some(64), Some(64)), "a foto e a inteira voltam junto");
+        let a: Value = serde_json::from_str(&avatar(&volta.avatar, &volta.avatar_inteira)).unwrap();
+        assert_eq!((a["type"].as_str(), a["full"] == volta.avatar_inteira), (Some("avatar"), true));
     }
 
     #[test]

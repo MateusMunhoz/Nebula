@@ -545,12 +545,13 @@ envolvido.
 1. **Distribuição (fase K):** a atualização assinada (o app confere com a chave pública do `boot.js`; assinar é só com um humano),
    "Procurar atualização" na bandeja e no Início, o instalador com o registro de `telap2p://`, o `.exe` assinado e o Linux.
 2. **Aparência:** o vidro (Transparente e Líquido, decisão 3 de `nativo-paridade.md`).
-3. **Perfil:** a foto inteira (`avatarFull`, que o app atual mostra no perfil grande) e GIF animado (foto e fundo). Na conta, mover
-   o Google que já é de outra conta.
-4. **Voz:** na Líder, a mão no painel recolhido; os canais compactos ao arrastar.
-5. **Extras (fase J):** o comando de voz (whisper). No Desempenho, o que entra e sai pela rede, os quadros, o codificador em uso e a
+3. **Perfil:** na conta, mover o Google que já é de outra conta.
+4. **Extras (fase J):** o comando de voz (whisper). No Desempenho, o que entra e sai pela rede, os quadros, o codificador em uso e a
    tabela por processo, e a aba Transmissão das Estatísticas.
-6. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
+5. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
+
+Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não recolhe), os canais compactos ao arrastar (mover alguém
+é pela lista Canal do cartão) e o Encerrar para todos (só existe na sala local do app atual; o nativo usa o modo Internet).
 
 ## Fase A: base (`nativo-paridade.md`)
 - **Ícone** da janela e do .exe (`build.rs`, winresource), o mesmo de `assets/icone`.
@@ -642,7 +643,13 @@ envolvido.
     em base64, com até 64 KB (GIF 128 KB), o hash certo e até 512 px de lado.
   - Ficam as 50 mais recentes em `fotos/<hash>.img`, e a mesma foto não é pedida de novo antes de 20 s.
   - A foto aparece na lista da voz, no palco, nos cartões, no cartão de volume e no menu da conta.
-  - Falta: a foto inteira (`avatarFull`), GIF animado, e a foto dos amigos fora da sala (Início e mensagens), que vem da API da conta.
+  - Foto em GIF animado anima no cartão aberto e na prévia do perfil, com os quadros reduzidos a 128 px (até 8 MB, 16 fotos na
+    memória). No resto (lista da voz, palco, menu), fica o primeiro quadro: animar ali redesenharia a janela inteira o tempo todo,
+    e o app atual anima em todo lugar.
+  - A foto inteira (`avatarFull`), que o app atual mostra no perfil grande: o recorte em até 1024 px, em JPEG de até 170 KB
+    (`fotos/inteira.img`). Vai no `avatar` (`full`) e no hello de volta; quem pede recebe com `full: true`. GIF vale como as duas.
+    O nativo não tem perfil grande, então só manda a sua; não pede a dos outros.
+  - Fora da sala (Início e mensagens), os amigos aparecem com a inicial na cor da pessoa, como no app atual: a RazzeAPI não guarda fotos.
 - **Editor de recorte** da foto e do fundo, como `renderer/recorte.js` (`recorte.rs`). Imagem escolhida (que não é GIF) abre o
   quadrado de 360 px: arrastar, roda do mouse, setas (Shift anda mais), + e −, e o Zoom de 1 a 4. A foto mostra a bolinha; o fundo, a
   faixa tracejada que mais aparece no cartão. Usar manda o quadrado pelo mesmo caminho de antes (foto de 128 px, fundo de 520 px).
@@ -654,7 +661,9 @@ envolvido.
   - Sem servidor: ao abrir o cartão de alguém, o app pede o hash do fundo dela pelo `signal` (`side: 'fundo', want: 'hash'`), no
     máximo a cada 3 s. Se não tem esse fundo, pede o arquivo, que vem em pedaços de 200 mil caracteres de base64. Só entra o que eu
     pedi, de quem eu pedi, de alguém da sala, em até 30 s, com o hash certo, GIF ou WebP de verdade e até 1024 px. Ficam 30 na memória.
-  - Aparece atrás do nome no cartão da pessoa, escurecido para o nome ler. O GIF fica parado no primeiro quadro.
+  - Aparece atrás do nome no cartão da pessoa, escurecido para o nome ler. O GIF anima no cartão aberto e na prévia, como o app atual
+    (quadros de até 400 px e 32 MB; só os 4 fundos mais recentes guardam a animação). Com "reduzir movimento", no modo gamer ou com a
+    janela fora de foco, fica o primeiro quadro.
   - Os dois apps trocam fundos entre si.
 - **Silenciar e ensurdecer para a sala** (`mute-room`), no cartão de quem está na voz, em laranja, só quando o servidor tem o recurso.
   - O hello avisa `muteRoom: true`.

@@ -605,7 +605,8 @@ pub enum Mensagem {
     RecusarConviteDeAmigo,
     LiberarParaSala,
     FotoEscolhida(Option<std::path::PathBuf>),
-    FotoPronta(Result<crate::fotos::MinhaFoto, String>),
+    /// A foto pequena e a inteira (GIF não tem: ele mesmo vale como inteira)
+    FotoPronta(Result<(crate::fotos::MinhaFoto, Option<crate::fotos::MinhaFoto>), String>),
     TirarFoto,
     /// O fundo do perfil: escolher, pronto (já recortado), tirar, e o sinal { side: 'fundo' } de alguém da sala
     EscolherFundo,
@@ -2067,7 +2068,40 @@ impl App {
     /// A foto de alguém da sala, se já está neste PC
     /// O fundo do perfil de alguém da sala (o meu, se for eu), se já chegou
     pub fn fundo_de(&self, id: &str, eu: bool) -> Option<iced::widget::image::Handle> {
+        self.figura_do_fundo(id, eu).map(|f| f.quadro(self.segundos()).clone())
+    }
+
+    fn figura_do_fundo(&self, id: &str, eu: bool) -> Option<&crate::figura::Figura> {
         if eu { self.fundos.meu() } else { self.fundos.de(id) }
+    }
+
+    fn figura_da_foto(&self, id: &str) -> Option<&crate::figura::Figura> {
+        let sala = self.sala.as_ref()?;
+        if id == sala.eu {
+            return self.fotos.minha_figura();
+        }
+        self.fotos.figura(&sala.membros.iter().find(|m| m.id == id)?.avatar)
+    }
+
+    /// A foto no cartão aberto: o GIF anima aqui (no resto, o primeiro quadro)
+    pub fn foto_no_cartao(&self, id: &str) -> Option<iced::widget::image::Handle> {
+        self.figura_da_foto(id).map(|f| f.quadro(self.segundos()).clone()).or_else(|| self.foto_de(id))
+    }
+
+    /// A minha foto na aba do perfil, animada se for GIF
+    pub fn minha_foto_animada(&self) -> Option<iced::widget::image::Handle> {
+        self.fotos.minha_figura().map(|f| f.quadro(self.segundos()).clone()).or_else(|| self.fotos.minha_imagem())
+    }
+
+    /// Um GIF de perfil (foto ou fundo) no cartão aberto ou na aba do perfil, com a janela em foco: o relógio anda para os quadros
+    pub fn perfil_animado_a_vista(&self) -> bool {
+        use crate::figura::Figura;
+        if !self.em_foco {
+            return false;
+        }
+        let no_cartao = self.pessoa_do_volume().is_some_and(|p| self.figura_do_fundo(&p.id, p.eu).is_some_and(Figura::animada) || self.figura_da_foto(&p.id).is_some_and(Figura::animada));
+        let na_aba = self.configuracoes == Some(Aba::Conta) && (self.fundos.meu().is_some_and(Figura::animada) || self.fotos.minha_figura().is_some_and(Figura::animada));
+        no_cartao || na_aba
     }
 
     pub fn foto_de(&self, id: &str) -> Option<iced::widget::image::Handle> {
@@ -4130,7 +4164,7 @@ impl App {
                     self.tocar(EventoDeSom::Entrei);
                     self.conta_anunciada = None;
                     if let Some(f) = &self.fotos.minha {
-                        self.partes.enviar(Comando::Foto(f.hash.clone()));
+                        self.partes.enviar(Comando::Foto { hash: f.hash.clone(), inteira: self.fotos.hash_da_inteira() });
                     }
                     if !self.prefs.fonte_do_nome.is_empty() {
                         self.partes.enviar(Comando::Sala(protocolo::fonte_do_nome(&self.prefs.fonte_do_nome)));
@@ -5026,21 +5060,23 @@ impl App {
                     if e_gif_no_disco(&caminho) {
                         crate::recorte::apagar(&pasta_dos_dados(self.lembrar), crate::recorte::Para::Foto);
                         self.ajustar_foto = false;
-                        return em_thread(move || crate::fotos::preparar(&caminho), Mensagem::FotoPronta);
+                        return em_thread(move || crate::fotos::preparar(&caminho).map(|f| (f, None)), Mensagem::FotoPronta);
                     }
                     return em_thread(move || crate::recorte::Recorte::abrir(&caminho, crate::recorte::Para::Foto), Mensagem::RecorteAberto);
                 }
             }
-            Mensagem::FotoPronta(Ok(foto)) => {
-                self.partes.enviar(Comando::Foto(foto.hash.clone()));
-                self.fotos.usar_minha(Some(foto));
+            Mensagem::FotoPronta(Ok((foto, inteira))) => {
+                self.fotos.usar_minha(Some(foto), inteira);
+                if let Some(f) = &self.fotos.minha {
+                    self.partes.enviar(Comando::Foto { hash: f.hash.clone(), inteira: self.fotos.hash_da_inteira() });
+                }
             }
             Mensagem::FotoPronta(Err(motivo)) => return self.avisar(motivo),
             Mensagem::TirarFoto => {
                 crate::recorte::apagar(&pasta_dos_dados(self.lembrar), crate::recorte::Para::Foto);
                 self.ajustar_foto = false;
-                self.fotos.usar_minha(None);
-                self.partes.enviar(Comando::Foto(String::new()));
+                self.fotos.usar_minha(None, None);
+                self.partes.enviar(Comando::Foto { hash: String::new(), inteira: String::new() });
             }
             Mensagem::EscolherFundo => return em_thread(|| rfd::FileDialog::new().add_filter("Imagem ou GIF", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file(), Mensagem::FundoEscolhido),
             Mensagem::FundoEscolhido(caminho) => {
@@ -5095,7 +5131,9 @@ impl App {
                             em_thread(
                                 move || {
                                     r.guardar(&pasta);
-                                    crate::fotos::do_quadrado(&r.recortar())
+                                    // A inteira é o recorte em até 1024 px, como o app atual faz com a saída do editor
+                                    let quadrado = r.recortar();
+                                    crate::fotos::do_quadrado(&quadrado).map(|f| (f, crate::fotos::inteira_de(&quadrado)))
                                 },
                                 Mensagem::FotoPronta,
                             )
@@ -6463,6 +6501,7 @@ impl App {
         self.pode_animar() && (self.aviso.is_some() && self.aviso_desde.elapsed() < ENTRADA_DO_AVISO || self.pessoas.iter().any(|p| p.na_voz && p.falando)
             // Um GIF à vista
             || self.gif_a_vista()
+            || self.perfil_animado_a_vista()
             // Um evento do céu andando (no mapa)
             || self.ver_mapa && self.ceu_eventos.iter().any(|(e, i, _)| i.elapsed().as_secs_f32() < e.duracao())
             // No mapa, as ondas de quem transmite e as notinhas da música

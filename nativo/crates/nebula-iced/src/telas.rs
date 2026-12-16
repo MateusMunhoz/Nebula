@@ -3001,7 +3001,7 @@ impl App {
             }
             Aba::Conta => rolagem(column![
                 row![
-                    avatar_com(self.fotos.minha_imagem(), ACCENT(), 72.0, false, false, false),
+                    avatar_com(self.minha_foto_animada(), ACCENT(), 72.0, false, false, false),
                     column![
                         rotulo("Foto de perfil", 14.0, TEXTO()).font(peso(CORPO, SEMI)),
                         rotulo("Fica neste PC. Na sala, vai direto para quem está nela.", 12.0, MUTED()),
@@ -3020,7 +3020,7 @@ impl App {
                 // O fundo do perfil: a prévia é a faixa do cartão, na cor da pessoa quando não tem
                 {
                     let previa: Element<'_, Mensagem> = match self.fundos.meu() {
-                        Some(f) => container(image(f).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover)).width(240).height(72).clip(true).style(caixa(CAMPO(), LINE(), 8.0)).into(),
+                        Some(f) => container(image(f.quadro(self.segundos()).clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover)).width(240).height(72).clip(true).style(caixa(CAMPO(), LINE(), 8.0)).into(),
                         None => container(Space::new()).width(240).height(72).style(caixa(Color { a: 0.35, ..ACCENT() }, LINE(), 8.0)).into(),
                     };
                     row![
@@ -3636,7 +3636,7 @@ impl App {
         // O fundo do perfil atrás do nome, como a caixinha do app atual; escurecido, para o nome ler em cima
         let imagem_de_fundo = self.fundo_de(&p.id, p.eu);
         let (cor_do_nome, cor_de_baixo) = if imagem_de_fundo.is_some() { (Color::WHITE, Color { a: 0.8, ..Color::WHITE }) } else { (TEXTO(), MUTED()) };
-        let cabeca = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 44.0, p.falando, false, false), column![rotulo(p.nome.clone(), 15.0, cor_do_nome).font(self.fonte_de(&p.id, peso(CORPO, SEMI))), rotulo("Só para você", 12.0, cor_de_baixo)].spacing(2).width(Length::Fill), botao_icone(J_FECHAR, cor_do_nome, 32.0, 15.0, false, Mensagem::FecharVolume)].spacing(10).align_y(Alignment::Center);
+        let cabeca = row![avatar_com(self.foto_no_cartao(&p.id), cor_da_pessoa(&p.id, p.eu), 44.0, p.falando, false, false), column![rotulo(p.nome.clone(), 15.0, cor_do_nome).font(self.fonte_de(&p.id, peso(CORPO, SEMI))), rotulo("Só para você", 12.0, cor_de_baixo)].spacing(2).width(Length::Fill), botao_icone(J_FECHAR, cor_do_nome, 32.0, 15.0, false, Mensagem::FecharVolume)].spacing(10).align_y(Alignment::Center);
         let com_fundo = imagem_de_fundo.is_some();
         let cabeca: Element<'_, Mensagem> = match imagem_de_fundo {
             Some(imagem_de_fundo) => stack![

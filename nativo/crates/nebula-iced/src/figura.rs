@@ -40,6 +40,12 @@ impl Figura {
         self.quadros.len() > 1
     }
 
+    /// Fica só o primeiro quadro, parado (para não guardar os quadros de muitas animações)
+    pub fn parar(&mut self) {
+        self.quadros.truncate(1);
+        self.fins.clear();
+    }
+
     pub fn duracao(&self) -> Duration {
         self.fins.last().copied().unwrap_or_default()
     }
@@ -85,9 +91,26 @@ pub fn abrir(caminho: &Path) -> Option<Figura> {
     Some(Figura::parada(para_a_tela(reduzida(imagem, LADO_NA_TELA))))
 }
 
+/// Uma imagem que veio em bytes (a foto ou o fundo do perfil), com os quadros reduzidos a `lado` e no máximo `teto` bytes de
+/// quadros (passou, fica o primeiro, parado). None: não é imagem ou passa dos limites
+pub fn de_bytes(bytes: &[u8], lado: u32, teto: usize) -> Option<Figura> {
+    let formato = image_crate::guess_format(bytes).ok()?;
+    if let Some(animada) = animacao_de(std::io::Cursor::new(bytes.to_vec()), formato, lado, teto) {
+        return Some(animada);
+    }
+    let mut leitor = ImageReader::with_format(std::io::Cursor::new(bytes), formato);
+    leitor.limits(limites());
+    let imagem = leitor.decode().ok()?;
+    Some(Figura::parada(para_a_tela(reduzida(imagem, lado))))
+}
+
 /// Os quadros de um GIF, WebP ou PNG animado. None: não é animado ou deu errado, e abre como imagem parada
 fn animacao(caminho: &Path, formato: ImageFormat) -> Option<Figura> {
     let arquivo = std::io::BufReader::new(std::fs::File::open(caminho).ok()?);
+    animacao_de(arquivo, formato, LADO_DA_ANIMACAO, MEMORIA_DA_ANIMACAO)
+}
+
+fn animacao_de<R: std::io::BufRead + std::io::Seek + 'static>(arquivo: R, formato: ImageFormat, lado: u32, teto: usize) -> Option<Figura> {
     let quadros: Frames<'static> = match formato {
         ImageFormat::Gif => {
             let mut d = GifDecoder::new(arquivo).ok()?;
@@ -121,9 +144,9 @@ fn animacao(caminho: &Path, formato: ImageFormat) -> Option<Figura> {
         if dura <= QUADRO_RAPIDO_DEMAIS {
             dura = QUADRO_PADRAO;
         }
-        let imagem = reduzida(DynamicImage::ImageRgba8(quadro.into_buffer()), LADO_DA_ANIMACAO);
+        let imagem = reduzida(DynamicImage::ImageRgba8(quadro.into_buffer()), lado);
         memoria += imagem.width() as usize * imagem.height() as usize * 4;
-        if memoria > MEMORIA_DA_ANIMACAO || figura.quadros.len() >= QUADROS_NO_MAXIMO {
+        if memoria > teto || figura.quadros.len() >= QUADROS_NO_MAXIMO {
             // Grande demais para guardar todos: fica o primeiro, parado
             figura.quadros.truncate(1);
             break;
@@ -151,6 +174,25 @@ mod testes {
         let p = std::env::temp_dir().join(format!("nebula-figura-{nome}-{}", std::process::id()));
         std::fs::create_dir_all(&p).unwrap();
         p
+    }
+
+    #[test]
+    fn a_foto_e_o_fundo_em_gif_animam_dos_bytes() {
+        let mut gif = Vec::new();
+        {
+            let mut e = GifEncoder::new(&mut gif);
+            for cor in [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]] {
+                e.encode_frame(Frame::from_parts(RgbaImage::from_pixel(300, 200, image_crate::Rgba(cor)), 0, 0, Delay::from_numer_denom_ms(100, 1))).unwrap();
+            }
+        }
+        let mut f = de_bytes(&gif, 128, 8 * 1024 * 1024).unwrap();
+        assert!(f.animada() && f.quadros.len() == 3);
+        assert_eq!(f.duracao(), Duration::from_millis(300));
+        // Passou do teto: fica parada
+        assert!(!de_bytes(&gif, 128, 10).unwrap().animada());
+        f.parar();
+        assert!(!f.animada() && f.quadros.len() == 1);
+        assert!(de_bytes(b"isso nao e imagem", 128, 1024).is_none());
     }
 
     #[test]

@@ -5,10 +5,10 @@
 //! (`{ want: 'hash' }` → `{ hash }`); se ainda não tem esse fundo, pede o arquivo (`{ want: <hash> }`), que vem em pedaços
 //! (`{ hash, part, of, mime, data }`) para caber nas mensagens da sala. Confere tudo (só o que pediu, tamanhos, base64, SHA-256,
 //! que é imagem) e guarda só na memória. O meu fica no PC. Imagem vira WebP (o quadrado do meio, sem metadados); GIF vai como é.
-//! Aqui o GIF aparece parado, no primeiro quadro.
+//! O GIF só anima no cartão aberto e na prévia do perfil; com "reduzir movimento" ou no modo gamer, fica o primeiro quadro.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use iced::widget::image::Handle;
+use crate::figura::Figura;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -28,6 +28,11 @@ const LADO_GIF: u32 = 1024;
 const ALVO: usize = 300 * 1024;
 /// Fundos dos outros na memória
 const GUARDADOS: usize = 30;
+/// Só os mais recentes guardam os quadros da animação; os outros ficam no primeiro
+const ANIMADOS: usize = 4;
+/// Para desenhar: o cartão tem 340 px, e os quadros de um GIF somam até 32 MB
+const LADO_NA_TELA: u32 = 400;
+const TETO_DA_ANIMACAO: usize = 32 * 1024 * 1024;
 const ESPERA_DO_HASH: Duration = Duration::from_secs(3);
 const ESPERA_DO_ENVIO: Duration = Duration::from_secs(10);
 const PRAZO_DA_CHEGADA: Duration = Duration::from_secs(30);
@@ -56,9 +61,9 @@ pub struct Resposta {
 
 pub struct Fundos {
     arquivo: PathBuf,
-    meu: Option<(MeuFundo, Option<Handle>)>,
+    meu: Option<(MeuFundo, Option<Figura>)>,
     /// Os dos outros, na ordem em que chegaram
-    imagens: Vec<(String, Handle)>,
+    imagens: Vec<(String, Figura)>,
     /// id → hash do fundo dela ('' sem fundo), como ela respondeu
     de: HashMap<String, String>,
     pedi_hash: HashMap<String, Instant>,
@@ -90,19 +95,14 @@ fn base64_puro(texto: &str) -> bool {
     texto.len() - corpo.len() <= 2 && corpo.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
 }
 
-/// Para desenhar: o primeiro quadro, com até 520 px de lado (o cartão é bem menor). None se não abre ou passa de 1024 px
-fn imagem(bytes: &[u8]) -> Option<Handle> {
+/// Para desenhar: os quadros (um só, se parada), com até 400 px de lado. None se não abre ou passa de 1024 px
+fn figura(bytes: &[u8]) -> Option<Figura> {
     let leitor = image_crate::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
     let (l, a) = leitor.into_dimensions().ok()?;
     if l > LADO_GIF || a > LADO_GIF {
         return None;
     }
-    let mut img = image_crate::load_from_memory(bytes).ok()?;
-    if img.width().max(img.height()) > LADO {
-        img = img.resize(LADO, LADO, image_crate::imageops::FilterType::Triangle);
-    }
-    let rgba = img.to_rgba8();
-    Some(Handle::from_rgba(rgba.width(), rgba.height(), rgba.into_raw()))
+    crate::figura::de_bytes(bytes, LADO_NA_TELA, TETO_DA_ANIMACAO)
 }
 
 /// O meu fundo a partir de qualquer imagem: GIF pequeno vai como é; o resto vira o quadrado do meio, 520 x 520, em WebP
@@ -152,8 +152,8 @@ impl Fundos {
     pub fn abrir(arquivo: PathBuf) -> Fundos {
         let meu = std::fs::read(&arquivo).ok().filter(|b| !b.is_empty() && b.len() <= MAX).and_then(|bytes| {
             let mime = mime_de(&bytes)?;
-            let handle = imagem(&bytes);
-            Some((MeuFundo { hash: hash_de(&bytes), mime, bytes }, handle))
+            let quadros = figura(&bytes);
+            Some((MeuFundo { hash: hash_de(&bytes), mime, bytes }, quadros))
         });
         Fundos { arquivo, meu, imagens: Vec::new(), de: HashMap::new(), pedi_hash: HashMap::new(), chegando: HashMap::new(), servidos: HashMap::new() }
     }
@@ -162,8 +162,8 @@ impl Fundos {
         self.meu.is_some()
     }
 
-    pub fn meu(&self) -> Option<Handle> {
-        self.meu.as_ref().and_then(|m| m.1.clone())
+    pub fn meu(&self) -> Option<&Figura> {
+        self.meu.as_ref().and_then(|m| m.1.as_ref())
     }
 
     pub fn usar_meu(&mut self, fundo: Option<MeuFundo>) {
@@ -179,8 +179,8 @@ impl Fundos {
             }
         }
         self.meu = fundo.map(|f| {
-            let handle = imagem(&f.bytes);
-            (f, handle)
+            let quadros = figura(&f.bytes);
+            (f, quadros)
         });
     }
 
@@ -189,12 +189,12 @@ impl Fundos {
     }
 
     /// O fundo de alguém, se já chegou
-    pub fn de(&self, id: &str) -> Option<Handle> {
+    pub fn de(&self, id: &str) -> Option<&Figura> {
         let hash = self.de.get(id).filter(|h| !h.is_empty())?;
         if self.meu.as_ref().is_some_and(|m| &m.0.hash == hash) {
             return self.meu();
         }
-        self.imagens.iter().find(|(h, _)| h == hash).map(|(_, i)| i.clone())
+        self.imagens.iter().find(|(h, _)| h == hash).map(|(_, f)| f)
     }
 
     /// Abriu o cartão de alguém: pergunta qual é o fundo dela (pode ter trocado), não mais que a cada 3 s
@@ -291,11 +291,15 @@ impl Fundos {
         if bytes.len() > MAX || hash_de(&bytes) != hash || mime_de(&bytes) != Some(c.mime) {
             return r;
         }
-        let Some(handle) = imagem(&bytes) else { return r };
+        let Some(quadros) = figura(&bytes) else { return r };
         if self.imagens.len() >= GUARDADOS {
             self.imagens.remove(0);
         }
-        self.imagens.push((hash.to_owned(), handle));
+        self.imagens.push((hash.to_owned(), quadros));
+        let antigos = self.imagens.len().saturating_sub(ANIMADOS);
+        for (_, f) in self.imagens.iter_mut().take(antigos) {
+            f.parar();
+        }
         r.mudou = true;
         r
     }
@@ -351,6 +355,16 @@ mod testes {
         let mut fundos = Fundos::abrir(p.join("fundo.img"));
         fundos.usar_meu(Some(f.clone()));
         assert!(Fundos::abrir(p.join("fundo.img")).tem_meu());
+        // O GIF animado guarda os quadros
+        let mut animado = Vec::new();
+        {
+            let mut e = image_crate::codecs::gif::GifEncoder::new(&mut animado);
+            for cor in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+                e.encode_frame(image_crate::Frame::from_parts(image_crate::RgbaImage::from_pixel(30, 30, image_crate::Rgba(cor)), 0, 0, image_crate::Delay::from_numer_denom_ms(200, 1))).unwrap();
+            }
+        }
+        fundos.usar_meu(Some(MeuFundo { hash: hash_de(&animado), mime: "image/gif", bytes: animado }));
+        assert!(fundos.meu().is_some_and(Figura::animada));
         fundos.usar_meu(None);
         assert!(!Fundos::abrir(p.join("fundo.img")).tem_meu());
         let _ = std::fs::remove_dir_all(p);
