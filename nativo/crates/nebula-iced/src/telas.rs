@@ -9,7 +9,7 @@ use nebula_core::ArquivoChat;
 use nebula_core::chat::{self, Trecho};
 
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
-use crate::atividade::Tipo as TipoDeAtividade;
+use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha, quando};
 use crate::app::{Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_MUSICA, ENVELOPE_NA_BARRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::tema::icones::*;
 use crate::tema::*;
@@ -33,6 +33,15 @@ fn com_selo<'a>(dentro: impl Into<Element<'a, Mensagem>>, n: u32, x: f32) -> Ele
     }
     let selo = container(text(if n > 99 { "99+".to_owned() } else { n.to_string() }).size(9).color(TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([1, 4])).style(caixa(ACCENT(), ACCENT(), 7.0));
     stack![dentro.into(), pin(selo).x(x).y(0.0)].into()
+}
+
+/// A imagem do jogo ou a capa: a foto cobre o espaço; o ícone do .exe fica no tamanho dele, no meio, em vez de esticado e borrado
+fn arte<'a>(img: image::Handle, icone_do_exe: bool, largura: Length, altura: Length) -> Element<'a, Mensagem> {
+    if icone_do_exe {
+        container(image(img).width(32).height(32).content_fit(ContentFit::Contain)).width(largura).height(altura).center_x(largura).center_y(altura).into()
+    } else {
+        image(img).width(largura).height(altura).content_fit(ContentFit::Cover).into()
+    }
 }
 
 /// Uma linha sobre a última mensagem da conversa
@@ -275,7 +284,11 @@ impl App {
             if let Some((texto, _)) = &self.acao_do_aviso {
                 dentro = dentro.push(botao_texto(*texto, Tipo::Normal, 28.0, 12.5, None, Some(Mensagem::AcaoDoAviso)));
             }
-            camadas = camadas.push(pin(container(dentro).padding(Padding::from([13, 14])).width(420).style(caixa(fundo_, borda, 10.0))).x(if self.tela == Tela::Sala { 16.0 } else { 40.0 }).y(y + 8.0 * (1.0 - p)));
+            // O segundo, discreto ("Agora não")
+            if let Some((texto, _)) = &self.outra_acao_do_aviso {
+                dentro = dentro.push(link(texto, 12.5, MUTED(), Mensagem::OutraAcaoDoAviso));
+            }
+            camadas = camadas.push(pin(container(dentro).padding(Padding::from([13, 14])).width(if self.outra_acao_do_aviso.is_some() { 540 } else { 420 }).style(caixa(fundo_, borda, 10.0))).x(if self.tela == Tela::Sala { 16.0 } else { 40.0 }).y(y + 8.0 * (1.0 - p)));
         }
         // A abertura por cima de tudo; saindo, já não segura os cliques
         if let Some((t, saindo)) = self.abertura() {
@@ -771,6 +784,7 @@ impl App {
             22.0,
             Some(Mensagem::AlternarMenuDaConta),
         );
+        let conta = com_selo(conta, self.jogos_novos_da_steam(), 26.0);
         let topo = row![conexao, Space::new().width(Length::Fill), conta].align_y(Alignment::Center).height(56);
 
         let mut coluna = column![].spacing(28).align_x(Alignment::Center).width(Length::Fill);
@@ -906,7 +920,7 @@ impl App {
         let separador = || container(linha_fina()).padding(Padding::from([4, 6]));
         let mut coluna = column![
             item(ESTRELA_PERFIL, "Seu perfil", None, TEXTO(), Mensagem::AlternarConta),
-            item(AJUSTES, "Configurações", None, TEXTO(), Mensagem::AbrirConfiguracoes(Aba::Voz)),
+            com_selo(item(AJUSTES, "Configurações", self.dica_dos_jogos_novos(), TEXTO(), self.abrir_configuracoes()), self.jogos_novos_da_steam(), 26.0),
             separador(),
             item(NOVIDADE, "Novidades", None, TEXTO(), Mensagem::AbrirNovidades),
             separador(),
@@ -988,10 +1002,11 @@ impl App {
 
     fn cartao_de_tela(&self, p: &Pessoa) -> Element<'_, Mensagem> {
         let raio = iced::border::Radius::new(0.0).top(8.0);
-        // A miniatura da tela, quando chegou; senão, o monitor
-        let dentro: Element<'_, Mensagem> = match self.miniaturas.imagem(&p.id) {
-            Some(img) => image(img).width(Length::Fill).height(145).content_fit(ContentFit::Cover).into(),
-            None => icone(MONITOR, MUTED(), 30.0).into(),
+        // A miniatura da tela, quando chegou; senão, a imagem do jogo; senão, o monitor
+        let dentro: Element<'_, Mensagem> = match (self.miniaturas.imagem(&p.id), self.imagem_do_jogo(&p.id)) {
+            (Some(img), _) => image(img).width(Length::Fill).height(145).content_fit(ContentFit::Cover).into(),
+            (None, Some((img, icone_))) => arte(img, icone_, Length::Fill, Length::Fixed(145.0)),
+            (None, None) => icone(MONITOR, MUTED(), 30.0),
         };
         let midia = container(dentro).width(Length::Fill).height(145).clip(true).center_x(Length::Fill).center_y(145).style(move |_| container::Style { background: Some(Background::Color(CAMPO())), border: Border { radius: raio, ..Border::default() }, ..container::Style::default() });
         let assistir = container(container(rotulo("Assistir", 13.0, Color::WHITE).font(peso(CORPO, BOLD))).width(100).height(34).center_x(100).center_y(34).style(caixa(ACCENT(), ACCENT(), 18.0))).width(Length::Fill).height(145).center_x(Length::Fill).center_y(145).style(fundo(Color { a: 0.55, ..cor(0x05080E) }));
@@ -1014,12 +1029,13 @@ impl App {
             let ao_vivo = p.transmitindo && !p.eu;
             // Já assisto essa tela (com as telas minimizadas, a grade volta ao palco)
             let vendo = ao_vivo && self.videos.iter().any(|v| v.id == p.id);
-            // Quem transmite: a tela no lugar da foto, como o app atual. A miniatura chega a cada 15 s; sem ela (e na minha), o
-            // monitor. A imagem do jogo, que o app atual põe aqui, vem com a Atividade (fase I)
+            // Quem transmite: a tela no lugar da foto, como o app atual. A miniatura chega a cada 15 s; sem ela (e na minha), a
+            // imagem do jogo que está jogando, senão o monitor
             let midia: Element<'_, Mensagem> = if p.transmitindo {
-                match self.miniaturas.imagem(&p.id).filter(|_| ao_vivo) {
-                    Some(img) => image(img).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover).into(),
-                    None => container(icone(MONITOR, MUTED(), (largura * 0.12).clamp(24.0, 44.0))).width(Length::Fill).height(Length::Fill).center(Length::Fill).into(),
+                match (self.miniaturas.imagem(&p.id).filter(|_| ao_vivo), self.imagem_do_jogo(&p.id)) {
+                    (Some(img), _) => image(img).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover).into(),
+                    (None, Some((img, icone_))) => arte(img, icone_, Length::Fill, Length::Fill),
+                    (None, None) => container(icone(MONITOR, MUTED(), (largura * 0.12).clamp(24.0, 44.0))).width(Length::Fill).height(Length::Fill).center(Length::Fill).into(),
                 }
             } else {
                 container(avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), foto, p.falando, false, p.host)).width(Length::Fill).height(Length::Fill).center(Length::Fill).into()
@@ -1187,7 +1203,7 @@ impl App {
             linha = linha.push(container(b(LINK, "Convidar", Mensagem::Convidar, false)).id(alvos::CONVIDAR));
         }
         linha = linha.push(b(RECOLHER, if self.painel_aberto { "Ocultar painel" } else { "Mostrar painel" }, Mensagem::AlternarPainel, false));
-        linha = linha.push(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto));
+        linha = linha.push(com_selo(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto), self.jogos_novos_da_steam(), 24.0));
         linha.into()
     }
 
@@ -1313,7 +1329,7 @@ impl App {
             item(INICIO, "Ir para o Início", Some("Sem sair da sala"), TEXTO(), Mensagem::IrParaInicio),
             separador(),
             item(ESTRELA_PERFIL, "Seu perfil", None, TEXTO(), Mensagem::AlternarConta),
-            item(AJUSTES, "Configurações", None, TEXTO(), Mensagem::AbrirConfiguracoes(Aba::Voz)),
+            com_selo(item(AJUSTES, "Configurações", self.dica_dos_jogos_novos(), TEXTO(), self.abrir_configuracoes()), self.jogos_novos_da_steam(), 26.0),
             item(NOVIDADE, "Novidades", None, TEXTO(), Mensagem::AbrirNovidades),
             separador(),
             item(SAIR, "Sair da sala", None, AVISO(), Mensagem::Sair),
@@ -2042,10 +2058,16 @@ impl App {
                     Some(img) => stack![image(img).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover), container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.25, ..Color::BLACK }))].into(),
                     None => container(avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 40.0, false, false, false)).width(Length::Fill).height(Length::Fill).center(Length::Fill).into(),
                 };
+                // O nome, e embaixo o jogo que está jogando, como o `voz-tela-rot` do app atual
+                let jogo = self.atividade_de(&p.id).map(|a| a.jogo.clone()).filter(|j| !j.is_empty());
+                let mut rotulos = column![text(p.nome.clone()).size(11.5).color(Color::WHITE).font(peso(CORPO, BOLD)).wrapping(text::Wrapping::None)];
+                if let Some(j) = jogo.clone() {
+                    rotulos = rotulos.push(text(j).size(10.5).color(Color { a: 0.8, ..Color::WHITE }).wrapping(text::Wrapping::None));
+                }
                 let dentro = stack![
                     fundo_,
                     container(selo).padding(6),
-                    container(text(p.nome.clone()).size(11.5).color(Color::WHITE).font(peso(CORPO, BOLD))).padding(Padding { top: 75.0, left: 8.0, right: 0.0, bottom: 0.0 }),
+                    container(container(rotulos).clip(true)).padding(Padding { top: if jogo.is_some() { 62.0 } else { 75.0 }, left: 8.0, right: 8.0, bottom: 0.0 }),
                 ];
                 mouse_area(container(dentro).width(172).height(97).clip(true).style(caixa(cor(0x534558), cor(0x534558), 10.0))).interaction(mouse::Interaction::Pointer).on_press(Mensagem::Assistir(p.id.clone())).into()
             })).spacing(8));
@@ -2329,7 +2351,12 @@ impl App {
             nav = nav.push(container(text(espacado(&grupo.to_uppercase())).size(10).color(MUTED()).font(peso(CORPO, font_extra()))).padding(Padding { top: 12.0, left: 10.0, right: 0.0, bottom: 4.0 }));
             for (essa, nome) in abas {
                 let ativa = *essa == aba;
-                let dentro = container(rotulo(*nome, 13.0, if ativa { TEXTO() } else { TEXTO_2() }).font(peso(CORPO, if ativa { SEMI } else { iced::font::Weight::Normal }))).padding(Padding::from([8, 10])).width(Length::Fill);
+                let mut linha = row![rotulo(*nome, 13.0, if ativa { TEXTO() } else { TEXTO_2() }).font(peso(CORPO, if ativa { SEMI } else { iced::font::Weight::Normal })).width(Length::Fill)].align_y(Alignment::Center);
+                let novos = self.jogos_novos_da_steam();
+                if *essa == Aba::Privacidade && novos > 0 {
+                    linha = linha.push(dica(container(text(novos.to_string()).size(10).color(TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([1, 6])).style(caixa(ACCENT(), ACCENT(), 8.0)), self.dica_dos_jogos_novos().unwrap_or_default().to_owned()));
+                }
+                let dentro = container(linha).padding(Padding::from([8, 10])).width(Length::Fill);
                 nav = nav.push(botao(dentro, ativa.then_some(PANEL_3()), PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirConfiguracoes(*essa))));
             }
         }
@@ -2448,6 +2475,7 @@ impl App {
             linha("Jogo que estou jogando", None, p.atividade_jogo, CaixaDeAtividade::Jogo),
             linha("Música que estou ouvindo", Some("Spotify e outros players"), p.atividade_musica, CaixaDeAtividade::Musica),
             linha("O que estou fazendo no PC", Some("Codando, desenhando, editando vídeo… pelo programa da frente; nunca o arquivo nem o projeto"), p.atividade_tarefa, CaixaDeAtividade::Tarefa),
+            linha("Últimos 3 jogos e 3 músicas no perfil", Some("Desligar apaga o que está guardado."), p.atividade_historico, CaixaDeAtividade::Historico),
         ]
         .spacing(14);
         if !a.previa.is_empty() {
@@ -2843,7 +2871,17 @@ impl App {
         ]
         .spacing(12)
         .align_y(Alignment::Center);
-        let mut coluna = column![cabeca, voz].spacing(14).padding(16);
+        let mut coluna = column![cabeca].spacing(14).padding(16);
+        let (atividade, linhas) = self.atividade_no_cartao(&p.id);
+        let historico = self.historico_no_cartao(&p.id);
+        let com_historico = historico.is_some();
+        if let Some(a) = atividade {
+            coluna = coluna.push(a);
+        }
+        if let Some(h) = historico {
+            coluna = coluna.push(h);
+        }
+        coluna = coluna.push(voz);
         // Mudar alguém de canal: no app atual é arrastando. Aqui é por esta lista
         if self.pode_mover && p.na_voz {
             let nomes: Vec<String> = self.canais().into_iter().map(|c| c.1).collect();
@@ -2886,10 +2924,135 @@ impl App {
         }
         let fundo_escuro = mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.35, ..Color::BLACK }))).on_press(Mensagem::FecharVolume);
         // Ao lado de onde clicou, como a miniatura do app atual; a altura é estimada pelo que o cartão mostra
-        let altura = if self.silencio_na_sala() { 470.0 } else { 380.0 };
+        let altura = if self.silencio_na_sala() { 470.0 } else { 380.0 } + if linhas > 0 { 24.0 + 54.0 * linhas as f32 } else { 0.0 } + if com_historico { 196.0 } else { 0.0 };
         let lugar = crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho);
         let cartao = container(opaque(container(coluna).width(340).style(elevado()))).padding(Padding { top: lugar.y, left: lugar.x, right: 0.0, bottom: 0.0 });
         stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].into()
+    }
+
+    /// Quantos jogos novos da Steam esperam escolha (a bolinha), e a dica dela
+    fn jogos_novos_da_steam(&self) -> u32 {
+        self.atividade.steam_pendentes.len() as u32
+    }
+
+    fn dica_dos_jogos_novos(&self) -> Option<&'static str> {
+        match self.jogos_novos_da_steam() {
+            0 => None,
+            1 => Some("1 jogo novo da Steam para escolher"),
+            _ => Some("Jogos novos da Steam para escolher"),
+        }
+    }
+
+    /// Com jogos novos da Steam esperando, as Configurações abrem na Privacidade
+    fn abrir_configuracoes(&self) -> Mensagem {
+        Mensagem::AbrirConfiguracoes(if self.jogos_novos_da_steam() > 0 { Aba::Privacidade } else { Aba::Voz })
+    }
+
+    /// A imagem do jogo de alguém (e se é o ícone do .exe, que não se estica)
+    fn imagem_do_jogo(&self, id: &str) -> Option<(image::Handle, bool)> {
+        let a = self.atividade_de(id)?;
+        Some((self.atividade.imagem(&a.jogo_imagem)?, a.jogo_imagem.starts_with("data:image/png")))
+    }
+
+    /// O que a pessoa está ouvindo, jogando ou fazendo, como `sky-page-atv`: uma linha de cada, com a imagem, o nome e o tipo à
+    /// direita. A música abre a busca dela no Spotify. Também quantas linhas deu
+    fn atividade_no_cartao(&self, id: &str) -> (Option<Element<'_, Mensagem>>, usize) {
+        let Some(a) = self.atividade_de(id) else { return (None, 0) };
+        let agora = crate::atividade::agora_ms();
+        let linha = |imagem: &str, desenho: &'static str, titulo: String, sub: Element<'static, Mensagem>, tipo: Element<'static, Mensagem>| -> Element<'_, Mensagem> {
+            let figura: Element<'_, Mensagem> = match self.atividade.imagem(imagem) {
+                Some(img) => arte(img, imagem.starts_with("data:image/png"), Length::Fixed(40.0), Length::Fixed(40.0)),
+                None => container(icone(desenho, MUTED(), 18.0)).width(40).height(40).center(40).into(),
+            };
+            let figura = container(figura).width(40).height(40).clip(true).style(caixa(PANEL_3(), LINE(), 6.0));
+            let textos = column![rotulo(titulo, 13.5, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), sub].spacing(2).width(Length::Fill);
+            row![figura, container(textos).clip(true).width(Length::Fill), tipo].spacing(10).align_y(Alignment::Center).height(46).into()
+        };
+        let tipo = |desenho: &'static str, texto: &'static str| -> Element<'static, Mensagem> { row![icone(desenho, MUTED(), 12.0), rotulo(texto, 11.0, MUTED())].spacing(4).align_y(Alignment::Center).into() };
+        let tempo = |desde: i64| -> Element<'static, Mensagem> {
+            if desde == 0 { Space::new().into() } else { row![icone(RELOGIO, MUTED(), 11.0), rotulo(ha(desde, agora), 11.5, MUTED())].spacing(4).align_y(Alignment::Center).into() }
+        };
+        let mut coluna = column![].spacing(8);
+        let mut linhas = 0;
+        if let Some(m) = &a.musica {
+            let titulo = if m.faixa.is_empty() { m.artista.clone() } else { m.faixa.clone() };
+            let sub_texto = [if m.faixa.is_empty() { "" } else { m.artista.as_str() }, m.album.as_str()].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+            let sub: Element<'static, Mensagem> = rotulo(sub_texto, 12.0, MUTED()).wrapping(text::Wrapping::None).into();
+            let marca: Element<'static, Mensagem> = if m.pausada {
+                tipo(MUSICA, "Pausada")
+            } else {
+                row![barrinhas(self.segundos(), self.pode_animar()), rotulo("Ouvindo agora", 11.0, MUTED())].spacing(4).align_y(Alignment::Center).into()
+            };
+            let nome = if m.faixa.is_empty() { m.artista.clone() } else { format!("{} — {}", m.faixa, m.artista) };
+            let sobre = [nome, m.album.clone()].iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
+            let aperta = Mensagem::AbrirLink(busca_no_spotify(&m.faixa, &m.artista));
+            let corpo = botao(container(linha(&m.capa, MUSICA, titulo, sub, marca)).padding(Padding::from([0, 6])), None, PANEL_3(), Color::TRANSPARENT, 8.0, Some(aperta));
+            coluna = coluna.push(dica(corpo, format!("{sobre}\nAbrir no Spotify")));
+            linhas += 1;
+        }
+        if !a.jogo.is_empty() {
+            coluna = coluna.push(dica(container(linha(&a.jogo_imagem, JOGO, a.jogo.clone(), tempo(a.jogo_desde), tipo(JOGO, "Jogando"))).padding(Padding::from([0, 6])), a.jogo.clone()));
+            linhas += 1;
+        }
+        if !a.tarefa.is_empty() {
+            let desenho = if a.tarefa.starts_with("Codando") || a.tarefa.starts_with("Criando") { CODIGO } else { MONITOR };
+            coluna = coluna.push(container(linha("", desenho, a.tarefa.clone(), tempo(a.tarefa_desde), tipo(desenho, "Fazendo agora"))).padding(Padding::from([0, 6])));
+            linhas += 1;
+        }
+        (Some(container(coluna).padding(6).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 10.0)).into()), linhas)
+    }
+
+    /// Os últimos jogos e músicas, como `sky-page-hist`: um mosaico do mais novo ao mais velho, o primeiro grande e os outros
+    /// quatro fechando a grade, menos o que já aparece agora
+    fn historico_no_cartao(&self, id: &str) -> Option<Element<'_, Mensagem>> {
+        let itens = self.historico_de(id)?.mosaico(self.atividade_de(id));
+        if itens.is_empty() {
+            return None;
+        }
+        let agora = crate::atividade::agora_ms();
+        const LARGURA: f32 = 308.0;
+        const VAO: f32 = 6.0;
+        let pequeno = (LARGURA - 3.0 * VAO) / 4.0;
+        let grande = 2.0 * pequeno + VAO;
+        let bloco = |x: &Lembranca, primeiro: bool| -> Element<'_, Mensagem> {
+            let lado = if primeiro { grande } else { pequeno };
+            let quando_ = quando(x.em, agora);
+            let figura: Element<'_, Mensagem> = match self.atividade.imagem(&x.imagem) {
+                Some(img) => arte(img, x.imagem.starts_with("data:image/png"), Length::Fill, Length::Fill),
+                None => container(icone(if x.jogo { JOGO } else { MUSICA }, MUTED(), if primeiro { 34.0 } else { 20.0 })).width(Length::Fill).height(Length::Fill).center(Length::Fill).into(),
+            };
+            // Embaixo, o nome; no grande, o "quando" fica no selo de cima e embaixo só o artista
+            let pe = [x.artista.clone(), if primeiro { String::new() } else { quando_.clone() }].iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
+            let mut textos = column![rotulo(x.nome.clone(), if primeiro { 13.0 } else { 11.0 }, Color::WHITE).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)].spacing(1);
+            if !pe.is_empty() {
+                textos = textos.push(rotulo(pe, if primeiro { 11.5 } else { 10.0 }, Color { a: 0.78, ..Color::WHITE }).wrapping(text::Wrapping::None));
+            }
+            let veu = container(container(textos).clip(true).padding(Padding::from([4, 6])).width(Length::Fill).style(fundo(Color { a: 0.62, ..Color::BLACK }))).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill);
+            let mut camadas = stack![figura, veu].width(lado).height(lado);
+            if primeiro {
+                let selo = container(row![icone(if x.jogo { JOGO } else { MUSICA }, Color::WHITE, 12.0), rotulo(quando_.clone(), 11.0, Color::WHITE)].spacing(4).align_y(Alignment::Center)).padding(Padding::from([3, 7])).style(caixa(Color { a: 0.6, ..Color::BLACK }, Color::TRANSPARENT, 10.0));
+                camadas = camadas.push(container(selo).padding(6));
+            }
+            let caixa_ = container(camadas).width(lado).height(lado).clip(true).style(caixa(PANEL_3(), LINE(), 8.0));
+            if x.jogo {
+                dica(caixa_, format!("{} · {quando_}", x.nome))
+            } else {
+                // Como a música de agora: clicar abre a busca dela no Spotify
+                let (faixa, artista) = if x.artista.is_empty() { ("", x.nome.as_str()) } else { (x.nome.as_str(), x.artista.as_str()) };
+                let nome = if faixa.is_empty() { artista.to_owned() } else { format!("{faixa} — {artista}") };
+                let area = mouse_area(caixa_).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirLink(busca_no_spotify(faixa, artista)));
+                dica(area, format!("{nome} · {quando_}\nAbrir no Spotify"))
+            }
+        };
+        let mut grade = row![bloco(&itens[0], true)].spacing(VAO);
+        if itens.len() > 1 {
+            let mut direita = column![].spacing(VAO);
+            for par in itens[1..].chunks(2) {
+                direita = direita.push(row(par.iter().map(|x| bloco(x, false))).spacing(VAO));
+            }
+            grade = grade.push(direita);
+        }
+        Some(column![rotulo("Atividade", 13.0, TEXTO()).font(peso(CORPO, SEMI)), grade].spacing(8).into())
     }
 
     /// "Ignorar o som destes apps", como `#excludeApps`: cada app é um chip que acende marcado. Trocando a fonte com a

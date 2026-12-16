@@ -5,12 +5,16 @@
 //! - manda à RazzeAPI quando muda ou a cada minuto (só o jogo e a faixa que toca).
 //!
 //! Na sala, cada um pergunta uma vez a quem chegou (`{ side: 'atv', want: true }`) e guarda a de cada pessoa, só na memória e
-//! só desta sala. Os jogos da Steam só aparecem se a pessoa marcar: os novos esperam a escolha na Privacidade.
+//! só desta sala. Os jogos da Steam só aparecem se a pessoa marcar: os novos esperam a escolha na Privacidade, e um aviso
+//! (uma vez por jogo, fora da sala) e a bolinha nas Configurações levam até ela.
+//!
+//! Os últimos 3 jogos e 3 músicas ficam neste PC (nas preferências) e vão só para quem abre o meu cartão
+//! (`{ side: 'atvh', want: true }` -> `{ side: 'atvh', jogos, musicas }`), como a frase no app atual.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -19,8 +23,8 @@ use iced::widget::image::Handle;
 use nebula_core::Comando;
 use serde_json::{Value, json};
 
-use super::{App, Mensagem, agora_ms, em_thread};
-use crate::atividade::{Atividade, JogoDaSteam, Leitor, Leitura, Musica, Opcoes, RENOVAR};
+use super::{Aba, App, Mensagem, agora_ms, em_thread};
+use crate::atividade::{Atividade, Historico, JogoDaSteam, Leitor, Leitura, Musica, Opcoes, RENOVAR, STEAM_MAX, id_steam};
 
 /// As caixinhas de Privacidade › O que os amigos veem
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +32,12 @@ pub enum Caixa {
     Jogo,
     Musica,
     Tarefa,
+    /// Os últimos jogos e músicas no perfil
+    Historico,
 }
+
+/// Pedido ou resposta do histórico repetido antes disso não vai de novo (as imagens pesam)
+const HISTORICO_DE_NOVO: Duration = Duration::from_secs(3);
 
 /// No máximo tantas imagens decodificadas guardadas (as da sala e as da Steam)
 const MAX_IMAGENS: usize = 600;
@@ -58,6 +67,13 @@ pub struct Atividades {
     /// Os novos marcados para mostrar, antes de decidir
     pub novos_marcados: HashSet<String>,
     imagens: HashMap<u64, Handle>,
+    /// Os últimos jogos e músicas de quem está na sala (só de quem eu perguntei, ao abrir o cartão)
+    pub historicos: HashMap<String, Historico>,
+    historicos_pedidos: HashMap<String, Instant>,
+    historicos_respondidos: HashMap<String, Instant>,
+    /// Os jogos novos da Steam que esperam escolha e ainda não foram vistos: a bolinha nas Configurações
+    pub steam_pendentes: Vec<String>,
+    procurando_novos: bool,
 }
 
 fn chave_da_imagem(url: &str) -> u64 {
@@ -101,6 +117,11 @@ impl Atividades {
             steam_lida: false,
             novos_marcados: HashSet::new(),
             imagens: HashMap::new(),
+            historicos: HashMap::new(),
+            historicos_pedidos: HashMap::new(),
+            historicos_respondidos: HashMap::new(),
+            steam_pendentes: Vec::new(),
+            procurando_novos: false,
         }
     }
 
@@ -128,10 +149,18 @@ impl Atividades {
         self.guardar_imagens([a.jogo_imagem.as_str(), capa.as_str()]);
     }
 
+    fn guardar_imagens_do_historico(&mut self, h: &Historico) {
+        let urls: Vec<String> = h.jogos.iter().map(|j| j.imagem.clone()).chain(h.musicas.iter().map(|m| m.capa.clone())).collect();
+        self.guardar_imagens(urls.iter().map(String::as_str));
+    }
+
     /// Saiu da sala: esquece a dos outros
     pub fn limpar_sala(&mut self) {
         self.da_sala.clear();
         self.pedidas.clear();
+        self.historicos.clear();
+        self.historicos_pedidos.clear();
+        self.historicos_respondidos.clear();
     }
 }
 
@@ -191,11 +220,22 @@ impl App {
         let a = &mut self.atividade;
         a.lendo = false;
         let jogo = if jogos { r.jogo } else { String::new() };
+        let jogo_antes = (jogo != a.jogo).then(|| (a.jogo.clone(), a.jogo_imagem.clone()));
         if jogo != a.jogo {
             a.jogo_desde = if jogo.is_empty() { 0 } else { agora_ms() }; // desde quando joga: "há 40 min" no perfil
         }
         a.jogo_imagem = if jogo.is_empty() { String::new() } else { r.jogo_imagem };
         a.jogo = jogo;
+        // Últimos jogos: entra ao abrir, e a hora é acertada ao fechar (se o app fechar no meio, fica a hora em que abriu)
+        if let Some((antes, imagem_antes)) = jogo_antes {
+            let (agora, imagem) = (self.atividade.jogo.clone(), self.atividade.jogo_imagem.clone());
+            for (nome, imagem) in [(antes, imagem_antes), (agora, imagem)] {
+                if !nome.is_empty() {
+                    self.guardar_jogo(&nome, &imagem);
+                }
+            }
+        }
+        let a = &mut self.atividade;
         a.tarefa = if tarefa && a.jogo.is_empty() { r.tarefa } else { String::new() };
         a.tarefa_desde = if a.tarefa.is_empty() { 0 } else { r.tarefa_desde };
         let bruta = Atividade { jogo: a.jogo.clone(), jogo_imagem: a.jogo_imagem.clone(), jogo_desde: a.jogo_desde, tarefa: a.tarefa.clone(), tarefa_desde: a.tarefa_desde, musica: if musica { r.musica } else { None } };
@@ -238,6 +278,10 @@ impl App {
             self.atividade.guardar_imagens_de(n);
         }
         self.atividade.minha = nova;
+        // Começou a tocar: entra nas últimas músicas
+        if let Some(m) = self.atividade.minha.as_ref().and_then(Atividade::tocando).cloned() {
+            self.guardar_musica(&m);
+        }
         let Some(sala) = &self.sala else { return };
         let dados = sinal(self.atividade.minha.as_ref());
         let outros: Vec<String> = sala.membros.iter().filter(|m| m.id != sala.eu).map(|m| m.id.clone()).collect();
@@ -288,6 +332,9 @@ impl App {
         let presentes: HashSet<&str> = sala.membros.iter().map(|m| m.id.as_str()).collect();
         self.atividade.da_sala.retain(|id, _| presentes.contains(id.as_str()));
         self.atividade.pedidas.retain(|id| presentes.contains(id.as_str()));
+        self.atividade.historicos.retain(|id, _| presentes.contains(id.as_str()));
+        self.atividade.historicos_pedidos.retain(|id, _| presentes.contains(id.as_str()));
+        self.atividade.historicos_respondidos.retain(|id, _| presentes.contains(id.as_str()));
         let novos: Vec<String> = sala.membros.iter().filter(|m| m.id != sala.eu && !self.atividade.pedidas.contains(&m.id)).map(|m| m.id.clone()).collect();
         for id in novos {
             self.atividade.pedidas.insert(id.clone());
@@ -306,6 +353,15 @@ impl App {
             Caixa::Jogo => p.atividade_jogo = !p.atividade_jogo,
             Caixa::Musica => p.atividade_musica = !p.atividade_musica,
             Caixa::Tarefa => p.atividade_tarefa = !p.atividade_tarefa,
+            Caixa::Historico => {
+                // Desligar apaga o que estava guardado neste PC
+                p.atividade_historico = !p.atividade_historico;
+                if !p.atividade_historico {
+                    p.atividade_hist = Historico::default();
+                }
+                self.salvar_voz();
+                return Task::none();
+            }
         }
         self.salvar_voz();
         if caixa == Caixa::Musica && !self.prefs.atividade_musica {
@@ -331,12 +387,16 @@ impl App {
         a.procurando = false;
         a.steam_lida = true;
         let urls: Vec<String> = lista.iter().map(|j| j.imagem.clone()).collect();
+        self.capas_no_historico(&lista);
+        let a = &mut self.atividade;
         a.steam = lista;
         a.guardar_imagens(urls.iter().map(String::as_str));
         let escolhidos = &self.prefs.atividade_steam;
         let novos: HashSet<&str> = self.atividade.steam.iter().filter(|j| !escolhidos.contains_key(&j.id)).map(|j| j.id.as_str()).collect();
         let marcados: HashSet<String> = self.atividade.novos_marcados.iter().filter(|id| novos.contains(id.as_str())).cloned().collect();
+        let vistos: Vec<String> = novos.iter().map(|id| (*id).to_owned()).collect();
         self.atividade.novos_marcados = marcados;
+        self.steam_vistos(vistos); // estão na tela: a bolinha some
     }
 
     /// Os novos (ainda sem escolha) e os já escolhidos
@@ -385,6 +445,159 @@ impl App {
         }
         self.salvar_voz();
         self.ler_atividade(true)
+    }
+
+    // ---------- Jogos novos da Steam: o aviso e a bolinha ----------
+
+    /// Com o jogo ligado, procura jogos novos na Steam (logo depois de abrir e a cada 10 min), como `atvProcurarNovos`
+    pub(super) fn procurar_novos_da_steam(&mut self) -> Task<Mensagem> {
+        if !self.prefs.atividade_jogo || self.atividade.procurando_novos {
+            return Task::none();
+        }
+        self.atividade.procurando_novos = true;
+        let leitor = self.atividade.leitor.clone();
+        em_thread(move || leitor.lock().unwrap().jogos_da_steam(false), Mensagem::NovosDaSteam)
+    }
+
+    /// A bolinha conta os que esperam escolha; o aviso sai uma vez por jogo, e só fora da sala, para não interromper a conversa
+    pub(super) fn novos_da_steam(&mut self, lista: Vec<JogoDaSteam>) -> Task<Mensagem> {
+        self.atividade.procurando_novos = false;
+        if !self.prefs.atividade_jogo {
+            return Task::none();
+        }
+        self.capas_no_historico(&lista);
+        let p = &self.prefs;
+        let sem_escolha: Vec<&JogoDaSteam> = lista.iter().filter(|j| !p.atividade_steam.contains_key(&j.id)).collect();
+        self.atividade.steam_pendentes = sem_escolha.iter().filter(|j| !p.steam_vistos.contains(&j.id)).map(|j| j.id.clone()).collect();
+        let novos: Vec<(String, String)> = sem_escolha.iter().filter(|j| !p.steam_avisados.contains(&j.id) && !p.steam_vistos.contains(&j.id)).map(|j| (j.id.clone(), j.nome.clone())).collect();
+        if self.configuracoes == Some(Aba::Privacidade) {
+            self.jogos_da_steam(lista); // já está na tela
+            return Task::none();
+        }
+        if novos.is_empty() {
+            return Task::none();
+        }
+        let ids: Vec<String> = novos.iter().map(|(id, _)| id.clone()).collect();
+        self.prefs.steam_avisados.extend(ids.iter().cloned());
+        let excesso = self.prefs.steam_avisados.len().saturating_sub(STEAM_MAX);
+        self.prefs.steam_avisados.drain(..excesso);
+        self.salvar_voz();
+        if self.sala.is_some() {
+            return Task::none(); // na sala: só a bolinha
+        }
+        let n: Vec<&str> = novos.iter().map(|(_, nome)| nome.as_str()).collect();
+        let texto = match n.len() {
+            1 => format!("Achamos {} na sua Steam. Quer mostrar no seu perfil quando jogar?", n[0]),
+            2 => format!("Achamos {} e {} na sua Steam. Escolha quais mostrar no seu perfil.", n[0], n[1]),
+            _ => format!("Achamos {}, {} e mais {} na sua Steam. Escolha quais mostrar no seu perfil.", n[0], n[1], n.len() - 2),
+        };
+        self.avisar_com_botoes(texto, ("Escolher", Mensagem::AbrirConfiguracoes(Aba::Privacidade)), ("Agora não", Mensagem::SteamVistos(ids)))
+    }
+
+    /// Viu (abriu a Privacidade) ou disse Agora não: sai da bolinha
+    pub(super) fn steam_vistos(&mut self, ids: Vec<String>) {
+        let novos: Vec<String> = ids.into_iter().filter(|id| id_steam(id) && !self.prefs.steam_vistos.contains(id)).collect();
+        if novos.is_empty() {
+            return;
+        }
+        self.prefs.steam_vistos.extend(novos);
+        let excesso = self.prefs.steam_vistos.len().saturating_sub(STEAM_MAX);
+        self.prefs.steam_vistos.drain(..excesso);
+        let vistos = &self.prefs.steam_vistos;
+        self.atividade.steam_pendentes.retain(|id| !vistos.contains(id));
+        self.salvar_voz();
+    }
+
+    // ---------- Os últimos jogos e músicas (o cartão da pessoa) ----------
+
+    fn guardar_jogo(&mut self, nome: &str, imagem: &str) {
+        if !self.prefs.atividade_historico {
+            return;
+        }
+        self.prefs.atividade_hist = self.prefs.atividade_hist.com_jogo(nome, imagem, agora_ms());
+        self.atividade.guardar_imagens([imagem]);
+        self.salvar_voz();
+    }
+
+    fn guardar_musica(&mut self, m: &Musica) {
+        if !self.prefs.atividade_historico {
+            return;
+        }
+        self.prefs.atividade_hist = self.prefs.atividade_hist.com_musica(m, agora_ms());
+        self.atividade.guardar_imagens([m.capa.as_str()]);
+        self.salvar_voz();
+    }
+
+    /// Jogos do histórico com o ícone do .exe (PNG) ganham a capa da biblioteca da Steam, se o jogo está lá, como `atvhCapasDaSteam`
+    fn capas_no_historico(&mut self, steam: &[JogoDaSteam]) {
+        let mut capas = Vec::new();
+        for j in self.prefs.atividade_hist.jogos.iter_mut().filter(|j| !j.imagem.starts_with("data:image/jpeg")) {
+            if let Some(capa) = steam.iter().find(|s| s.nome.to_lowercase() == j.nome.to_lowercase() && s.imagem.starts_with("data:image/jpeg")).map(|s| s.imagem.clone()) {
+                j.imagem.clone_from(&capa);
+                capas.push(capa);
+            }
+        }
+        if !capas.is_empty() {
+            self.atividade.guardar_imagens(capas.iter().map(String::as_str));
+            self.salvar_voz();
+        }
+    }
+
+    /// O que os outros veem do meu: só o que as caixinhas deixam
+    fn meu_historico(&self) -> Historico {
+        let p = &self.prefs;
+        if !p.atividade_historico {
+            return Historico::default();
+        }
+        Historico { jogos: if p.atividade_jogo { p.atividade_hist.jogos.clone() } else { Vec::new() }, musicas: if p.atividade_musica { p.atividade_hist.musicas.clone() } else { Vec::new() } }
+    }
+
+    /// O histórico de alguém da sala (o meu pelo meu número); None: ainda não chegou
+    pub fn historico_de(&self, id: &str) -> Option<Historico> {
+        if self.sala.as_ref().is_none_or(|s| s.eu == id) { Some(self.meu_historico()) } else { self.atividade.historicos.get(id).cloned() }
+    }
+
+    /// Abriu o cartão de alguém: pergunta pelo histórico dele
+    pub(super) fn pedir_historico(&mut self, id: &str) {
+        let Some(sala) = &self.sala else { return };
+        if id == sala.eu || !sala.membros.iter().any(|m| m.id == id) {
+            return;
+        }
+        if self.atividade.historicos_pedidos.get(id).is_some_and(|t| t.elapsed() < HISTORICO_DE_NOVO) {
+            return;
+        }
+        self.atividade.historicos_pedidos.insert(id.to_owned(), Instant::now());
+        self.partes.enviar(Comando::Sinal { para: id.to_owned(), dados: json!({ "side": "atvh", "want": true }) });
+    }
+
+    /// Pela sala: alguém abriu o meu cartão, ou respondeu com o dele. Só de quem está na sala, e só a resposta de quem perguntei
+    pub(super) fn sinal_de_historico(&mut self, de: String, dados: &Value) {
+        let Some(sala) = &self.sala else { return };
+        if de == sala.eu || !sala.membros.iter().any(|m| m.id == de) {
+            return;
+        }
+        if dados["want"] == true {
+            if self.atividade.historicos_respondidos.get(&de).is_some_and(|t| t.elapsed() < HISTORICO_DE_NOVO) {
+                return; // pedido repetido: não manda as imagens de novo
+            }
+            self.atividade.historicos_respondidos.insert(de.clone(), Instant::now());
+            let mut v = self.meu_historico().em_json();
+            v["side"] = json!("atvh");
+            self.partes.enviar(Comando::Sinal { para: de, dados: v });
+            return;
+        }
+        if !self.atividade.historicos_pedidos.contains_key(&de) {
+            return;
+        }
+        let h = Historico::de(dados, agora_ms());
+        self.atividade.guardar_imagens_do_historico(&h);
+        self.atividade.historicos.insert(de, h);
+    }
+
+    /// A imagem do meu histórico, decodificada ao abrir o app
+    pub(super) fn guardar_imagens_do_meu_historico(&mut self) {
+        let h = self.prefs.atividade_hist.clone();
+        self.atividade.guardar_imagens_do_historico(&h);
     }
 
     /// Trocou de conta ou saiu: a próxima leitura manda de novo

@@ -1697,6 +1697,7 @@ fn a_barra_de_conversas_completa() {
     assert_eq!((app.chips.clone(), app.conversa.clone(), app.travadas.clone()), antes);
 
     // O prazo do histórico, nas Configurações › Privacidade
+    app.tamanho.height = 1100.0; // a Privacidade inteira cabe, sem rolar
     aplicar(&mut app, vec![Mensagem::FecharPaineis, Mensagem::AbrirConfiguracoes(Aba::Privacidade)]);
     assert!(ve(&app, "Tudo fica neste PC, protegido, até você apagar (até 10 mil mensagens por conversa)."));
     let m = clicar(&app, "Apagar depois de 30 dias");
@@ -1765,6 +1766,7 @@ fn a_conexao_direta_na_janela_da_conversa() {
 #[test]
 fn a_atividade_na_privacidade_na_sala_e_nos_amigos() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho.height = 1100.0; // a Privacidade inteira cabe, sem rolar
     let musica = Faixa { artista: "Artista".into(), faixa: "Faixa".into(), spotify: true, ..Faixa::default() };
     let leitura = Leitura { jogo: "Hades".into(), musica: Some(musica.clone()), tarefa: "Codando no VS Code".into(), tarefa_desde: 1, ..Leitura::default() };
 
@@ -1845,4 +1847,75 @@ fn a_atividade_na_privacidade_na_sala_e_nos_amigos() {
     assert!(!ve(&app, "Jogando Valorant") && app.atividade.da_sala.len() == 2);
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Terminou(String::new()))]);
     assert!(app.atividade.da_sala.is_empty());
+}
+
+#[test]
+fn o_historico_no_cartao_e_os_jogos_novos_da_steam() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let agora = nebula_iced::atividade::agora_ms();
+    let faixa = Faixa { artista: "Banda".into(), faixa: "Faixa".into(), ..Faixa::default() };
+
+    // O jogo que abre e fecha e a música que começa a tocar entram no meu histórico; pausada não entra de novo
+    aplicar(&mut app, vec![Mensagem::AtividadeLida(Leitura { jogo: "Hades".into(), ..Leitura::default() }), Mensagem::AtividadeLida(Leitura::default())]);
+    aplicar(&mut app, vec![Mensagem::MusicaMudou(Some(faixa.clone())), Mensagem::MusicaMudou(Some(Faixa { pausada: true, ..faixa.clone() }))]);
+    let h = &app.prefs.atividade_hist;
+    assert_eq!(h.jogos.iter().map(|j| j.nome.as_str()).collect::<Vec<_>>(), ["Hades"]);
+    assert_eq!(h.musicas.iter().map(|m| (m.artista.as_str(), m.faixa.as_str())).collect::<Vec<_>>(), [("Banda", "Faixa")]);
+
+    // O meu cartão: a música de agora (pausada) e, no mosaico, só o que não está aparecendo agora
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AbrirVolume("1".into())]);
+    assert!(ve(&app, "Pausada") && ve(&app, "Faixa") && ve(&app, "Atividade") && ve(&app, "Hades"));
+    let m = clicar(&app, "Faixa");
+    assert!(matches!(&m[..], [Mensagem::AbrirLink(url)] if url == "https://open.spotify.com/search/Faixa%20Banda"), "a música abre no Spotify: {m:?}");
+
+    // O cartão de outra pessoa: pergunta ao abrir, e só vale a resposta de quem perguntei, de quem está na sala
+    let dele = serde_json::json!({ "side": "atvh", "jogos": [{ "nome": "Celeste", "em": agora - 2 * 86_400_000 }], "musicas": [{ "artista": "Outra Banda", "faixa": "Outra", "em": agora }] });
+    aplicar(&mut app, vec![Mensagem::SinalDeHistorico("2".into(), dele.clone())]);
+    assert!(app.atividade.historicos.is_empty(), "não perguntei");
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::AbrirVolume("2".into()), Mensagem::SinalDeHistorico("2".into(), dele.clone()), Mensagem::SinalDeHistorico("9".into(), dele)]);
+    assert_eq!(app.atividade.historicos.keys().collect::<Vec<_>>(), ["2"]);
+    assert!(ve(&app, "Celeste") && ve(&app, "Outra") && ve(&app, "Outra Banda"));
+    let m = clicar(&app, "Outra");
+    assert!(matches!(&m[..], [Mensagem::AbrirLink(url)] if url.ends_with("/Outra%20Outra%20Banda")), "{m:?}");
+    // Quem transmite (o Mateus): o jogo dele embaixo do nome, no cartão do painel
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::SinalDeAtividade("2".into(), serde_json::json!({ "side": "atv", "jogo": "Portal" }))]);
+    assert!(ve(&app, "Portal") && ve(&app, "Jogando Portal"));
+    // Desligar o histórico apaga o meu; saiu da sala, esquece o dos outros
+    aplicar(&mut app, vec![Mensagem::AlternarAtividade(CaixaDeAtividade::Historico)]);
+    assert!(!app.prefs.atividade_historico && app.prefs.atividade_hist.vazio());
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::AbrirVolume("1".into())]);
+    assert!(!ve(&app, "Hades"));
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::Sala(Evento::Terminou(String::new()))]);
+    assert!(app.atividade.historicos.is_empty());
+
+    // Jogos novos da Steam: fora da sala, o aviso uma vez por jogo, e a bolinha até ver
+    let jogo = |id: &str, nome: &str| JogoDaSteam { id: id.into(), nome: nome.into(), pasta: Default::default(), imagem: String::new() };
+    let lista = vec![jogo("620", "Portal 2"), jogo("570", "Dota 2"), jogo("400", "Portal")];
+    aplicar(&mut app, vec![Mensagem::NovosDaSteam(lista.clone())]);
+    assert!(ve(&app, "Achamos Portal 2, Dota 2 e mais 1 na sua Steam. Escolha quais mostrar no seu perfil."));
+    assert_eq!((app.atividade.steam_pendentes.len(), app.prefs.steam_avisados.len()), (3, 3));
+    let m = clicar(&app, "Agora não");
+    aplicar(&mut app, m);
+    assert!(app.atividade.steam_pendentes.is_empty() && !ve(&app, "Agora não"));
+    // Procurar de novo não avisa os mesmos; o novo ganha o aviso, e Escolher leva à Privacidade, onde ele é visto
+    let mut com_hades = lista.clone();
+    com_hades.push(jogo("1145360", "Hades"));
+    aplicar(&mut app, vec![Mensagem::NovosDaSteam(com_hades.clone())]);
+    assert!(ve(&app, "Achamos Hades na sua Steam. Quer mostrar no seu perfil quando jogar?") && app.atividade.steam_pendentes == ["1145360"]);
+    aplicar(&mut app, vec![Mensagem::AlternarMenuDaConta]);
+    assert!(ve(&app, "1 jogo novo da Steam para escolher"), "o item Configurações diz o que a bolinha conta");
+    aplicar(&mut app, vec![Mensagem::AlternarMenuDaConta]);
+    let m = clicar(&app, "Escolher");
+    assert!(matches!(&m[..], [Mensagem::AcaoDoAviso]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.configuracoes, Some(Aba::Privacidade));
+    aplicar(&mut app, vec![Mensagem::JogosDaSteam(com_hades.clone())]);
+    assert!(app.atividade.steam_pendentes.is_empty() && app.prefs.steam_vistos.contains(&"1145360".to_owned()));
+    // Na sala: só a bolinha, sem aviso; o Mais leva direto à Privacidade
+    com_hades.push(jogo("999", "Novo"));
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::NovosDaSteam(com_hades)]);
+    assert!(!ve(&app, "Achamos Novo na sua Steam. Quer mostrar no seu perfil quando jogar?") && app.atividade.steam_pendentes == ["999"]);
+    aplicar(&mut app, vec![Mensagem::AlternarMais]);
+    let m = clicar(&app, "Configurações");
+    assert!(matches!(&m[..], [Mensagem::AbrirConfiguracoes(Aba::Privacidade)]), "{m:?}");
 }

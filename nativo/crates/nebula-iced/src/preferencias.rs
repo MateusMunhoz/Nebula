@@ -105,11 +105,18 @@ pub struct Preferencias {
     pub atividade_tarefa: bool,
     /// Os jogos da Steam já escolhidos, como `atividadeSteam`: mostrar (true) ou não (false). Jogo que não está aqui é novo
     pub atividade_steam: HashMap<String, bool>,
+    /// Os últimos 3 jogos e 3 músicas no perfil, como `atividadeHistorico` (ligado por padrão) e `atividadeHist`
+    pub atividade_historico: bool,
+    pub atividade_hist: crate::atividade::Historico,
+    /// Os jogos novos da Steam já avisados e os já vistos na Privacidade, como `steamAvisados` e `steamVistos`: avisa uma
+    /// vez por jogo
+    pub steam_avisados: Vec<String>,
+    pub steam_vistos: Vec<String>,
 }
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new() }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
     }
 }
 
@@ -187,8 +194,14 @@ impl Preferencias {
         let mensagens_30_dias = v["mensagensRetencao"].as_str() == Some("30");
         let barras = v["barras"].as_object().map_or_else(HashMap::new, |o| o.iter().filter(|(conta, _)| id_de_conta(conta)).take(MAX_CONTAS).map(|(conta, b)| (conta.clone(), ler_barra(b))).collect());
         let atividade_steam = v["atividadeSteam"].as_object().map_or_else(HashMap::new, |o| o.iter().filter(|(id, _)| crate::atividade::id_steam(id)).filter_map(|(id, x)| Some((id.clone(), x.as_bool()?))).take(crate::atividade::STEAM_MAX).collect());
+        let ids_da_steam = |x: &Value| x.as_array().map_or_else(Vec::new, |a| {
+            let ids: Vec<String> = a.iter().filter_map(Value::as_str).filter(|id| crate::atividade::id_steam(id)).map(str::to_owned).collect();
+            ids[ids.len().saturating_sub(crate::atividade::STEAM_MAX)..].to_vec()
+        });
+        let atividade_historico = v["atividadeHistorico"].as_bool().unwrap_or(true);
+        let atividade_hist = if atividade_historico { crate::atividade::Historico::de(&v["atividadeHist"], crate::atividade::agora_ms()) } else { crate::atividade::Historico::default() };
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -239,6 +252,11 @@ impl Preferencias {
         texto["atividadeMusica"] = json!(self.atividade_musica);
         texto["atividadeTarefa"] = json!(self.atividade_tarefa);
         texto["atividadeSteam"] = json!(self.atividade_steam);
+        texto["atividadeHistorico"] = json!(self.atividade_historico);
+        texto["atividadeHist"] = if self.atividade_historico { self.atividade_hist.em_json() } else { json!({}) };
+        let ultimos = |ids: &[String]| ids[ids.len().saturating_sub(crate::atividade::STEAM_MAX)..].to_vec();
+        texto["steamAvisados"] = json!(ultimos(&self.steam_avisados));
+        texto["steamVistos"] = json!(ultimos(&self.steam_vistos));
         let _ = std::fs::create_dir_all(pasta);
         let _ = std::fs::write(pasta.join(ARQUIVO), texto.to_string());
     }
@@ -354,6 +372,17 @@ mod testes_da_barra {
         let mexido = Preferencias::ler(&pasta);
         assert_eq!(mexido.atividade_steam, HashMap::from([("620".to_owned(), true)]));
         assert!(mexido.atividade_jogo, "valor estranho volta ao padrão");
+        // O histórico e os jogos avisados também voltam; desligado, nada do histórico fica no arquivo
+        let agora = crate::atividade::agora_ms();
+        let hist = crate::atividade::Historico::default().com_jogo("Hades", "", agora);
+        let com = Preferencias { atividade_hist: hist.clone(), steam_avisados: vec!["620".into(), "x".into()], steam_vistos: vec!["570".into()], ..Preferencias::default() };
+        com.salvar(&pasta);
+        let lido = Preferencias::ler(&pasta);
+        assert!(lido.atividade_historico);
+        assert_eq!((lido.atividade_hist, lido.steam_avisados, lido.steam_vistos), (hist.clone(), vec!["620".to_owned()], vec!["570".to_owned()]));
+        Preferencias { atividade_historico: false, atividade_hist: hist, ..Preferencias::default() }.salvar(&pasta);
+        assert!(!std::fs::read_to_string(pasta.join(ARQUIVO)).unwrap().contains("Hades"));
+        assert!(Preferencias::ler(&pasta).atividade_hist.vazio());
         let _ = std::fs::remove_dir_all(pasta);
     }
 }

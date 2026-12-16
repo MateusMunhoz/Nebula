@@ -547,6 +547,14 @@ pub enum Mensagem {
     DecidirNovosDaSteam(bool),
     MarcarJogoDaSteam(String, bool),
     MarcarSeusDaSteam(bool),
+    /// Os jogos novos da Steam: procurar (logo depois de abrir e a cada 10 min), a lista, e os vistos (Agora não)
+    ProcurarNovosDaSteam,
+    NovosDaSteam(Vec<crate::atividade::JogoDaSteam>),
+    SteamVistos(Vec<String>),
+    /// O histórico (os últimos jogos e músicas) de outra pessoa, ou o pedido do meu, pela sala
+    SinalDeHistorico(String, serde_json::Value),
+    /// O segundo botão do aviso ("Agora não")
+    OutraAcaoDoAviso,
     /// A cada 8 s, com os cartões das telas à vista: pede a miniatura a quem transmite
     PedirMiniaturas,
     /// Desiste de entrar na sala que está abrindo
@@ -1128,6 +1136,7 @@ pub struct App {
     ultimo_clipe: Option<std::path::PathBuf>,
     /// O botão do aviso (como "Mostrar na pasta"), que some com ele
     pub acao_do_aviso: Option<(&'static str, Mensagem)>,
+    pub outra_acao_do_aviso: Option<(&'static str, Mensagem)>,
     /// Onde o player está dentro da janela flutuante da música (None: ainda não pôs)
     lugar_da_musica_flutuante: Option<(i32, i32, i32, i32)>,
     /// Lugar, tamanho e transparência de cada vaga, e o grupo (`janela-flutuante.json`); lido na primeira janela
@@ -1548,7 +1557,7 @@ impl App {
         });
 
         let fracao_da_voz = prefs.fracao_da_voz.unwrap_or(FRACAO_AUTOMATICA);
-        let app = App {
+        let mut app = App {
             lembrar,
             tela: Tela::Inicio,
             no_formulario: false,
@@ -1606,6 +1615,7 @@ impl App {
             salvando_clipe: false,
             ultimo_clipe: None,
             acao_do_aviso: None,
+            outra_acao_do_aviso: None,
             voce_grande: false,
             arrastando_voce: None,
             cameras_escondidas: HashSet::new(),
@@ -1787,6 +1797,7 @@ impl App {
             sem_som: opcoes.sem_som,
             roteiro: opcoes.roteiro,
         };
+        app.guardar_imagens_do_meu_historico();
         (app, window::oldest().and_then(|id| Task::done(Mensagem::Aberta(id))))
     }
 
@@ -2147,10 +2158,19 @@ impl App {
 
     fn avisar(&mut self, texto: impl Into<String>) -> Task<Mensagem> {
         self.acao_do_aviso = None;
+        self.outra_acao_do_aviso = None;
         self.aviso = Some(texto.into());
         self.aviso_desde = Instant::now();
         self.aviso_n += 1;
         esperar(AVISO_MS, Mensagem::LimparAviso(self.aviso_n))
+    }
+
+    /// O aviso com dois botões, como o `toast` com ações do app atual: fica 15 s
+    fn avisar_com_botoes(&mut self, texto: impl Into<String>, acao: (&'static str, Mensagem), outra: (&'static str, Mensagem)) -> Task<Mensagem> {
+        let _ = self.avisar(texto);
+        self.acao_do_aviso = Some(acao);
+        self.outra_acao_do_aviso = Some(outra);
+        esperar(15_000, Mensagem::LimparAviso(self.aviso_n))
     }
 
     fn conectar(&mut self, config: Config) {
@@ -2164,6 +2184,7 @@ impl App {
             Evento::Sinal { de, dados } if dados["side"] == "foto" => drop(s.send(Mensagem::SinalDeFoto(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "mini" => drop(s.send(Mensagem::SinalDeMiniatura(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "atv" => drop(s.send(Mensagem::SinalDeAtividade(de, dados))),
+            Evento::Sinal { de, dados } if dados["side"] == "atvh" => drop(s.send(Mensagem::SinalDeHistorico(de, dados))),
             Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
             outro => {
                 let _ = s.send(Mensagem::Sala(outro));
@@ -3663,7 +3684,8 @@ impl App {
             | Mensagem::AlvoMedido(_)) => return self.tratar_passo_a_passo(m),
             Mensagem::Aberta(id) => {
                 self.id = Some(id);
-                return Task::batch([window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero)]);
+                // Os jogos novos da Steam, depois que o app abriu
+                return Task::batch([window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero), esperar(5000, Mensagem::ProcurarNovosDaSteam)]);
             }
             Mensagem::Tamanho(tamanho) => {
                 self.tamanho = tamanho;
@@ -4761,6 +4783,7 @@ impl App {
             Mensagem::Apertou(p) => self.apertou_em = Some(p),
             Mensagem::AbrirVolume(id) => {
                 self.cartao_em = self.apertou_em.take();
+                self.pedir_historico(&id); // e pelos últimos jogos e músicas
                 self.volume_de = Some(id);
             }
             Mensagem::AbrirSol(canal) => {
@@ -5009,6 +5032,13 @@ impl App {
             Mensagem::DecidirNovosDaSteam(mostrar) => return self.decidir_novos_da_steam(mostrar),
             Mensagem::MarcarJogoDaSteam(id, mostrar) => return self.marcar_jogo_da_steam(id, mostrar),
             Mensagem::MarcarSeusDaSteam(mostrar) => return self.marcar_seus_da_steam(mostrar),
+            Mensagem::ProcurarNovosDaSteam => return self.procurar_novos_da_steam(),
+            Mensagem::NovosDaSteam(lista) => return self.novos_da_steam(lista),
+            Mensagem::SteamVistos(ids) => {
+                self.aviso = None;
+                self.steam_vistos(ids);
+            }
+            Mensagem::SinalDeHistorico(de, dados) => self.sinal_de_historico(de, &dados),
             Mensagem::AlternarPreviaYoutube => {
                 self.prefs.previa_youtube = !self.prefs.previa_youtube;
                 self.salvar_voz();
@@ -5018,7 +5048,15 @@ impl App {
                 self.midia.voz_no_clipe(self.prefs.voz_no_clipe);
                 self.salvar_voz();
             }
+            Mensagem::OutraAcaoDoAviso => {
+                self.acao_do_aviso = None;
+                if let Some((_, m)) = self.outra_acao_do_aviso.take() {
+                    self.aviso = None;
+                    return self.tratar(m);
+                }
+            }
             Mensagem::AcaoDoAviso => {
+                self.outra_acao_do_aviso = None;
                 if let Some((_, m)) = self.acao_do_aviso.take() {
                     self.aviso = None;
                     return self.tratar(m);
@@ -6183,6 +6221,9 @@ impl App {
         }
         if self.le_atividade() {
             lista.push(iced::time::every(crate::atividade::LER_CADA).map(|_| Mensagem::LerAtividade(false)));
+        }
+        if self.prefs.atividade_jogo {
+            lista.push(iced::time::every(crate::atividade::STEAM_NOVOS_CADA).map(|_| Mensagem::ProcurarNovosDaSteam));
         }
         if self.roteiro.is_some() {
             lista.push(iced::time::every(Duration::from_millis(300)).map(|_| Mensagem::Roteiro));

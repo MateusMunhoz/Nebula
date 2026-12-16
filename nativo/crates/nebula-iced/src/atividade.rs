@@ -8,8 +8,9 @@
 //!   título da janela do Spotify; só quando está tocando (pausada, por até 3 min);
 //! - o que estou fazendo vem do programa da frente, só os da lista, e nunca do título da janela.
 //!
-//! Nada é gravado. Para os amigos vai só o nome do jogo e a faixa (`PUT /v1/me/activity`); para quem está na sala, pela
-//! sala, também a imagem do jogo e a capa (`{ side: 'atv', ... }`).
+//! Para os amigos vai só o nome do jogo e a faixa (`PUT /v1/me/activity`); para quem está na sala, pela sala, também a
+//! imagem do jogo e a capa (`{ side: 'atv', ... }`). Só o histórico (os últimos 3 jogos e 3 músicas) fica guardado neste PC,
+//! se a pessoa deixar, e vai só para quem abre o perfil (`{ side: 'atvh', ... }`).
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
@@ -512,6 +513,165 @@ pub fn agora_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
+/// Quantos jogos e músicas o histórico guarda, e de até quantos dias, como `ATVH_MAX` e `ATVH_DIAS`
+pub const HISTORICO_MAX: usize = 3;
+const HISTORICO_DIAS: i64 = 30;
+/// De quanto em quanto tempo procura jogos novos na Steam, como `STEAM_NOVOS_CADA_MS`
+pub const STEAM_NOVOS_CADA: Duration = Duration::from_secs(10 * 60);
+/// O ícone do .exe: PNG de até tantos bytes, como `ICONE_MAX`; sem ícone, tenta de novo depois de 1 min
+const ICONE_MAX: usize = 20000;
+const ICONE_DE_NOVO: Duration = Duration::from_secs(60);
+
+/// Um jogo do histórico: o nome, a imagem e quando
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JogoVisto {
+    pub nome: String,
+    pub imagem: String,
+    pub em: i64,
+}
+
+/// Uma música do histórico
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MusicaOuvida {
+    pub artista: String,
+    pub faixa: String,
+    pub capa: String,
+    pub em: i64,
+}
+
+/// Os últimos 3 jogos e as últimas 3 músicas, como `atividadeHist` do app atual (uns 30 KB com as imagens, e não cresce)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Historico {
+    pub jogos: Vec<JogoVisto>,
+    pub musicas: Vec<MusicaOuvida>,
+}
+
+/// Um bloco do mosaico do perfil: o nome (jogo ou faixa), o artista (só música), a imagem e quando
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lembranca {
+    pub jogo: bool,
+    pub nome: String,
+    pub artista: String,
+    pub imagem: String,
+    pub em: i64,
+}
+
+impl Historico {
+    /// Vem de outro PC (ou do disco), conferido como `limparHist`: no máximo 3 de cada, texto curto, imagem pequena e a hora
+    /// dos últimos 30 dias
+    pub fn de(v: &Value, agora_ms: i64) -> Historico {
+        let quando = |x: &Value| x.as_i64().filter(|n| *n >= agora_ms - HISTORICO_DIAS * 86_400_000 && *n <= agora_ms + 5 * 60_000).map_or(0, |n| n.min(agora_ms));
+        let lista = |x: &Value| x.as_array().map(|a| a.iter().take(HISTORICO_MAX).cloned().collect::<Vec<_>>()).unwrap_or_default();
+        let jogos = lista(&v["jogos"])
+            .iter()
+            .filter_map(|j| {
+                let (nome, em) = (limpar_texto(&j["nome"]), quando(&j["em"]));
+                (!nome.is_empty() && em > 0).then(|| JogoVisto { nome, imagem: limpar_imagem(&j["imagem"]), em })
+            })
+            .collect();
+        let musicas = lista(&v["musicas"])
+            .iter()
+            .filter_map(|m| {
+                let (artista, em) = (limpar_texto(&m["artista"]), quando(&m["em"]));
+                (!artista.is_empty() && em > 0).then(|| MusicaOuvida { artista, faixa: limpar_texto(&m["faixa"]), capa: limpar_imagem(&m["capa"]), em })
+            })
+            .collect();
+        Historico { jogos, musicas }
+    }
+
+    /// Com os nomes do app atual, para o disco e para a sala
+    pub fn em_json(&self) -> Value {
+        json!({
+            "jogos": self.jogos.iter().map(|j| json!({ "nome": j.nome, "imagem": j.imagem, "em": j.em })).collect::<Vec<_>>(),
+            "musicas": self.musicas.iter().map(|m| json!({ "artista": m.artista, "faixa": m.faixa, "capa": m.capa, "em": m.em })).collect::<Vec<_>>(),
+        })
+    }
+
+    pub fn vazio(&self) -> bool {
+        self.jogos.is_empty() && self.musicas.is_empty()
+    }
+
+    /// Abriu (ou fechou) um jogo: vai para o começo, sem repetir
+    pub fn com_jogo(&self, nome: &str, imagem: &str, agora_ms: i64) -> Historico {
+        let mut h = self.clone();
+        h.jogos.retain(|j| j.nome != nome);
+        h.jogos.insert(0, JogoVisto { nome: nome.to_owned(), imagem: imagem.to_owned(), em: agora_ms });
+        Historico::de(&h.em_json(), agora_ms)
+    }
+
+    /// Começou a tocar: vai para o começo, sem repetir
+    pub fn com_musica(&self, m: &Musica, agora_ms: i64) -> Historico {
+        let mut h = self.clone();
+        h.musicas.retain(|x| !(x.artista == m.artista && x.faixa == m.faixa));
+        h.musicas.insert(0, MusicaOuvida { artista: m.artista.clone(), faixa: m.faixa.clone(), capa: m.capa.clone(), em: agora_ms });
+        Historico::de(&h.em_json(), agora_ms)
+    }
+
+    /// O mosaico do perfil, como `sky-page-hist`: do mais novo ao mais velho, até 5, menos o que já aparece agora
+    pub fn mosaico(&self, agora: Option<&Atividade>) -> Vec<Lembranca> {
+        let jogo_agora = agora.map_or("", |a| a.jogo.as_str());
+        let musica_agora = agora.and_then(|a| a.musica.as_ref());
+        let jogos = self.jogos.iter().filter(|j| j.nome != jogo_agora).map(|j| Lembranca { jogo: true, nome: j.nome.clone(), artista: String::new(), imagem: j.imagem.clone(), em: j.em });
+        let musicas = self.musicas.iter().filter(|m| !musica_agora.is_some_and(|a| a.artista == m.artista && a.faixa == m.faixa)).map(|m| Lembranca {
+            jogo: false,
+            nome: if m.faixa.is_empty() { m.artista.clone() } else { m.faixa.clone() },
+            artista: if m.faixa.is_empty() { String::new() } else { m.artista.clone() },
+            imagem: m.capa.clone(),
+            em: m.em,
+        });
+        let mut itens: Vec<Lembranca> = jogos.chain(musicas).collect();
+        itens.sort_by_key(|x| std::cmp::Reverse(x.em));
+        itens.truncate(5);
+        itens
+    }
+}
+
+/// "agora há pouco", "há 40 min", "há 1 h 20 min" ('' sem tempo), como `atvHa`
+pub fn ha(desde: i64, agora_ms: i64) -> String {
+    if desde == 0 {
+        return String::new();
+    }
+    let min = (agora_ms - desde).max(0) / 60_000;
+    match min {
+        0 => "agora há pouco".to_owned(),
+        1..=59 => format!("há {min} min"),
+        _ if min % 60 == 0 => format!("há {} h", min / 60),
+        _ => format!("há {} h {} min", min / 60, min % 60),
+    }
+}
+
+/// "hoje", "ontem", "há 3 dias", "há 2 semanas", pelo dia daqui, como `atvQuando`
+pub fn quando(em: i64, agora_ms: i64) -> String {
+    use chrono::{Local, TimeZone};
+    let dia = |ms: i64| Local.timestamp_millis_opt(ms).single().map(|t| t.date_naive());
+    let dias = match (dia(agora_ms), dia(em)) {
+        (Some(a), Some(b)) => (a - b).num_days(),
+        _ => 0,
+    };
+    match dias {
+        ..=0 => "hoje".to_owned(),
+        1 => "ontem".to_owned(),
+        2..=6 => format!("há {dias} dias"),
+        7..=13 => "há 1 semana".to_owned(),
+        _ => format!("há {} semanas", dias / 7),
+    }
+}
+
+/// A música no Spotify, pelo navegador, como o clique no perfil do app atual (`open.spotify.com/search/…`)
+pub fn busca_no_spotify(faixa: &str, artista: &str) -> String {
+    let busca = [faixa, artista].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join(" ");
+    let mut url = "https://open.spotify.com/search/".to_owned();
+    // Como o `encodeURIComponent`
+    for b in busca.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+            url.push(b as char);
+        } else {
+            url.push_str(&format!("%{b:02X}"));
+        }
+    }
+    url
+}
+
 /// Onde está um ajudante do app atual: na variável, ao lado do app ou no `bin/` do projeto (rodando pelo cargo), como o
 /// `audiocap.exe`
 fn ajudante(nome: &str, variavel: &str) -> Option<PathBuf> {
@@ -816,12 +976,14 @@ pub struct Leitor {
     midia: Midia,
     steam: Steam,
     tarefa: EstadoTarefa,
+    /// O ícone de cada jogo (nome -> data: URL, quando procurou)
+    icones: HashMap<String, (String, Instant)>,
 }
 
 impl Leitor {
     /// `ao_mudar_musica`: a música mudou agora (o midia.exe avisa na hora), para a sala ver sem esperar a próxima leitura
     pub fn novo(ao_mudar_musica: impl Fn(Option<Musica>) + Send + Sync + 'static) -> Leitor {
-        Leitor { midia: Midia { processo: None, estado: Arc::default(), quedas: 0, ao_mudar: Arc::new(ao_mudar_musica) }, steam: Steam::default(), tarefa: EstadoTarefa::default() }
+        Leitor { midia: Midia { processo: None, estado: Arc::default(), quedas: 0, ao_mudar: Arc::new(ao_mudar_musica) }, steam: Steam::default(), tarefa: EstadoTarefa::default(), icones: HashMap::new() }
     }
 
     /// Só lê o que foi pedido, como `lerAtividade`
@@ -855,6 +1017,12 @@ impl Leitor {
                 Some(j) if !j.imagem.is_empty() => j.imagem.clone(),
                 _ => self.steam.capa(&r.jogo),
             };
+            // Sem capa, o ícone do próprio .exe
+            if r.jogo_imagem.is_empty() {
+                let exe = if da_steam.is_none() { jogo_aberto(&nomes).map(|(e, _)| e) } else { None };
+                let pasta = da_steam.as_ref().map(|j| j.pasta.clone());
+                r.jogo_imagem = self.icone_do_jogo(&r.jogo, exe, pasta.as_deref(), &lista);
+            }
         }
         match windows {
             Some(m) => r.musica = m,
@@ -869,6 +1037,37 @@ impl Leitor {
             r.tarefa_desde = 0;
         }
         r
+    }
+
+    /// O ícone do .exe do jogo aberto, como `iconeDoJogo`: pelo executável da lista ou, na Steam, o maior processo de dentro
+    /// da pasta do jogo. Um por jogo; sem ícone, tenta de novo depois de 1 min
+    fn icone_do_jogo(&mut self, nome: &str, exe: Option<&str>, pasta: Option<&Path>, lista: &[(u32, String)]) -> String {
+        if let Some((url, em)) = self.icones.get(nome)
+            && (!url.is_empty() || em.elapsed() < ICONE_DE_NOVO)
+        {
+            return url.clone();
+        }
+        let todos;
+        let lista = if lista.is_empty() {
+            todos = processos();
+            &todos
+        } else {
+            lista
+        };
+        let caminho = match (exe, pasta) {
+            (Some(exe), _) => lista.iter().find(|(_, n)| n == exe).and_then(|(pid, _)| caminho_e_memoria(*pid)).map(|(c, _)| c),
+            (None, Some(pasta)) if !pasta.as_os_str().is_empty() => {
+                let raiz = format!("{}\\", pasta.to_string_lossy().trim_end_matches(['\\', '/'])).to_lowercase();
+                lista.iter().filter_map(|(pid, _)| caminho_e_memoria(*pid)).filter(|(c, _)| c.to_lowercase().starts_with(&raiz)).max_by_key(|(_, m)| *m).map(|(c, _)| c)
+            }
+            _ => None,
+        };
+        let url = caminho.map(|c| icone_do_exe(&c)).unwrap_or_default();
+        if self.icones.len() > 50 {
+            self.icones.clear();
+        }
+        self.icones.insert(nome.to_owned(), (url.clone(), Instant::now()));
+        url
     }
 
     /// Os jogos instalados na Steam, para escolher quais mostrar
@@ -957,6 +1156,105 @@ fn titulos_de(_: &[u32]) -> Vec<String> {
     Vec::new()
 }
 
+/// O caminho do .exe de um processo e a memória que ele usa
+#[cfg(windows)]
+fn caminho_e_memoria(pid: u32) -> Option<(String, usize)> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    // SAFETY: só leituras do Windows, com os tamanhos certos; o processo aberto é fechado
+    unsafe {
+        let processo = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if processo.is_null() {
+            return None;
+        }
+        let mut w = [0u16; 1024];
+        let mut tamanho = w.len() as u32;
+        let caminho = (QueryFullProcessImageNameW(processo, PROCESS_NAME_WIN32, w.as_mut_ptr(), &mut tamanho) != 0).then(|| texto_de(&w[..tamanho as usize]));
+        let mut m: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+        m.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        let memoria = if K32GetProcessMemoryInfo(processo, &mut m, m.cb) != 0 { m.WorkingSetSize } else { 0 };
+        CloseHandle(processo);
+        caminho.map(|c| (c, memoria))
+    }
+}
+
+#[cfg(not(windows))]
+fn caminho_e_memoria(_: u32) -> Option<(String, usize)> {
+    None
+}
+
+/// O ícone grande (48x48) de um .exe em PNG, com o fundo transparente, como o `app.getFileIcon` do app atual ('' sem ícone)
+#[cfg(windows)]
+fn icone_do_exe(caminho: &str) -> String {
+    use windows_sys::Win32::Graphics::Gdi::{BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDIBits, GetObjectW, HBITMAP, HDC};
+    use windows_sys::Win32::UI::Shell::SHDefExtractIconW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
+    // As linhas de um bitmap em BGRA de 32 bits, de cima para baixo
+    unsafe fn pixels(dc: HDC, bitmap: HBITMAP, largura: i32, altura: i32) -> Option<Vec<u8>> {
+        let mut info: BITMAPINFO = unsafe { std::mem::zeroed() };
+        info.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: largura, biHeight: -altura, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..unsafe { std::mem::zeroed() } };
+        let mut px = vec![0u8; (largura * altura * 4) as usize];
+        // SAFETY: o espaço tem o tamanho que o cabeçalho pede
+        (unsafe { GetDIBits(dc, bitmap, 0, altura as u32, px.as_mut_ptr().cast(), &mut info, DIB_RGB_COLORS) } == altura).then_some(px)
+    }
+    let largo: Vec<u16> = caminho.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut icone: HICON = std::ptr::null_mut();
+    // SAFETY: o caminho termina em zero; o ícone, os bitmaps e o DC criados aqui são liberados no fim
+    unsafe {
+        if SHDefExtractIconW(largo.as_ptr(), 0, 0, &mut icone, std::ptr::null_mut(), 48) != 0 || icone.is_null() {
+            return String::new();
+        }
+        let mut info: ICONINFO = std::mem::zeroed();
+        let mut rgba = None;
+        if GetIconInfo(icone, &mut info) != 0 && !info.hbmColor.is_null() {
+            let mut b: BITMAP = std::mem::zeroed();
+            if GetObjectW(info.hbmColor, std::mem::size_of::<BITMAP>() as i32, (&mut b as *mut BITMAP).cast()) != 0 && (1..=256).contains(&b.bmWidth) && (1..=256).contains(&b.bmHeight) {
+                let (largura, altura) = (b.bmWidth, b.bmHeight);
+                let dc = CreateCompatibleDC(std::ptr::null_mut());
+                if let Some(mut px) = pixels(dc, info.hbmColor, largura, altura) {
+                    // Ícone antigo, sem transparência própria: a máscara diz o que é fundo (branco) e o que é desenho (preto)
+                    if px.chunks_exact(4).all(|p| p[3] == 0) {
+                        let mascara = if info.hbmMask.is_null() { None } else { pixels(dc, info.hbmMask, largura, altura) };
+                        for (i, p) in px.chunks_exact_mut(4).enumerate() {
+                            p[3] = if mascara.as_ref().is_some_and(|m| m[i * 4] != 0) { 0 } else { 255 };
+                        }
+                    }
+                    for p in px.chunks_exact_mut(4) {
+                        p.swap(0, 2); // BGRA -> RGBA
+                    }
+                    rgba = Some((largura as u32, altura as u32, px));
+                }
+                DeleteDC(dc);
+            }
+        }
+        if !info.hbmColor.is_null() {
+            DeleteObject(info.hbmColor);
+        }
+        if !info.hbmMask.is_null() {
+            DeleteObject(info.hbmMask);
+        }
+        DestroyIcon(icone);
+        rgba.map(|(l, a, px)| png_em_url(l, a, px)).unwrap_or_default()
+    }
+}
+
+#[cfg(not(windows))]
+fn icone_do_exe(_: &str) -> String {
+    String::new()
+}
+
+/// RGBA -> data: URL de um PNG pequeno ('' se passar do tamanho)
+fn png_em_url(largura: u32, altura: u32, rgba: Vec<u8>) -> String {
+    let Some(img) = image_crate::RgbaImage::from_raw(largura, altura, rgba) else { return String::new() };
+    let mut png = std::io::Cursor::new(Vec::new());
+    if img.write_to(&mut png, image_crate::ImageFormat::Png).is_err() {
+        return String::new();
+    }
+    let bytes = png.into_inner();
+    if bytes.is_empty() || bytes.len() > ICONE_MAX { String::new() } else { format!("data:image/png;base64,{}", STANDARD.encode(bytes)) }
+}
+
 /// A pasta da Steam e o número do jogo aberto ('' se nenhum), do registro (`HKCU\Software\Valve\Steam`)
 #[cfg(windows)]
 fn registro_steam() -> (String, String) {
@@ -987,35 +1285,21 @@ fn registro_steam() -> (String, String) {
 /// título da janela
 #[cfg(windows)]
 pub fn foco() -> Option<Foco> {
-    use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::SystemInformation::GetTickCount;
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     let mut ultimo = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     // SAFETY: a estrutura vai com o tamanho certo
     let ocioso_ms = if unsafe { GetLastInputInfo(&mut ultimo) } != 0 { u64::from(unsafe { GetTickCount() }.wrapping_sub(ultimo.dwTime)) } else { u64::MAX };
-    let mut exe = String::new();
-    // SAFETY: só leituras do Windows; o processo aberto é fechado
+    let mut pid = 0u32;
+    // SAFETY: só leituras do Windows
     unsafe {
         let janela = GetForegroundWindow();
-        let mut pid = 0u32;
         if !janela.is_null() {
             GetWindowThreadProcessId(janela, &mut pid);
         }
-        if pid != 0 {
-            let processo = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if !processo.is_null() {
-                let mut w = [0u16; 1024];
-                let mut tamanho = w.len() as u32;
-                if QueryFullProcessImageNameW(processo, PROCESS_NAME_WIN32, w.as_mut_ptr(), &mut tamanho) != 0 {
-                    let caminho = texto_de(&w[..tamanho as usize]);
-                    exe = caminho.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
-                }
-                CloseHandle(processo);
-            }
-        }
     }
+    let exe = if pid == 0 { None } else { caminho_e_memoria(pid) }.map(|(c, _)| c.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase()).unwrap_or_default();
     Some(Foco { exe, ocioso_ms, claude_aberto: false })
 }
 
@@ -1148,5 +1432,87 @@ mod testes {
         assert_eq!(tarefa_agora(&mut EstadoTarefa::default(), Some(&terminal), t1).0, "Codando com Claude");
         assert_eq!(tarefa_agora(&mut EstadoTarefa::default(), Some(&Foco { claude_aberto: false, ..terminal }), t1).0, "Codando no terminal");
         assert_eq!(tarefa_agora(&mut EstadoTarefa::default(), None, t1), (String::new(), 0));
+    }
+
+    #[test]
+    fn o_historico_guarda_tres_e_confere_o_que_chega() {
+        let agora = 1_800_000_000_000i64;
+        let dia = 86_400_000;
+        let chegou = json!({
+            "jogos": [
+                { "nome": "Hades\u{7}\nII", "imagem": JPEG, "em": agora - 1000 },
+                { "nome": "Velho", "imagem": "", "em": agora - 31 * dia },
+                { "nome": "Futuro", "em": agora + 10 * 60_000 },
+                { "nome": "Quarto", "em": agora - 2000 },
+            ],
+            "musicas": [
+                { "artista": "A", "faixa": "F", "capa": "data:image/svg+xml;base64,PHN2Zz4=", "em": agora - 3000 },
+                { "artista": "", "faixa": "Sem artista", "em": agora },
+                { "artista": "B", "faixa": "", "capa": JPEG, "em": agora + 60_000 },
+            ],
+        });
+        let h = Historico::de(&chegou, agora);
+        // Só os 3 primeiros contam (o quarto nem é olhado), e só os de até 30 dias, sem futuro distante
+        assert_eq!(h.jogos, vec![JogoVisto { nome: "Hades II".into(), imagem: JPEG.into(), em: agora - 1000 }]);
+        assert_eq!(h.musicas.len(), 2);
+        assert_eq!((h.musicas[0].capa.as_str(), h.musicas[1].em), ("", agora), "svg fora; relógio adiantado vira agora");
+        assert_eq!(Historico::de(&h.em_json(), agora), h, "vai e volta igual");
+        assert!(Historico::de(&json!("lixo"), agora).vazio());
+        // Entra no começo, sem repetir, e fica nos 3 últimos
+        let mut g = Historico::default();
+        for (i, nome) in ["A", "B", "C", "A", "D"].iter().enumerate() {
+            g = g.com_jogo(nome, "", agora + i as i64);
+        }
+        assert_eq!(g.jogos.iter().map(|j| j.nome.as_str()).collect::<Vec<_>>(), ["D", "A", "C"]);
+        let m = Musica { artista: "Banda".into(), faixa: "Faixa".into(), capa: JPEG.into(), ..Musica::default() };
+        let g = g.com_musica(&m, agora + 10).com_musica(&Musica { faixa: "Outra".into(), ..m.clone() }, agora + 11).com_musica(&m, agora + 12);
+        assert_eq!(g.musicas.iter().map(|m| (m.faixa.as_str(), m.em)).collect::<Vec<_>>(), [("Faixa", agora + 12), ("Outra", agora + 11)]);
+        // O mosaico: do mais novo ao mais velho, sem o que aparece agora, até 5
+        let agora_toca = Atividade { jogo: "A".into(), musica: Some(m.clone()), ..Atividade::default() };
+        let mosaico = g.mosaico(Some(&agora_toca));
+        assert_eq!(mosaico.iter().map(|x| (x.jogo, x.nome.as_str(), x.artista.as_str())).collect::<Vec<_>>(), [(false, "Outra", "Banda"), (true, "D", ""), (true, "C", "")]);
+        assert_eq!(g.mosaico(None).len(), 5);
+    }
+
+    #[test]
+    fn ha_quanto_tempo_e_quando() {
+        let agora = 1_800_000_000_000i64;
+        assert_eq!(ha(0, agora), "");
+        assert_eq!(ha(agora - 30_000, agora), "agora há pouco");
+        assert_eq!(ha(agora + 30_000, agora), "agora há pouco");
+        assert_eq!(ha(agora - 40 * 60_000, agora), "há 40 min");
+        assert_eq!(ha(agora - 80 * 60_000, agora), "há 1 h 20 min");
+        assert_eq!(ha(agora - 120 * 60_000, agora), "há 2 h");
+        // Pelo dia daqui: meio-dia de hoje menos N dias (a hora de verão não muda o dia)
+        let meio_dia = chrono::Local::now().date_naive().and_hms_opt(12, 0, 0).unwrap().and_local_timezone(chrono::Local).earliest().unwrap().timestamp_millis();
+        let dia = 86_400_000;
+        let casos = [(0, "hoje"), (1, "ontem"), (3, "há 3 dias"), (8, "há 1 semana"), (20, "há 2 semanas")];
+        for (dias, esperado) in casos {
+            assert_eq!(quando(meio_dia - dias * dia, meio_dia), esperado, "{dias} dias");
+        }
+        assert_eq!(quando(meio_dia + dia, meio_dia), "hoje");
+    }
+
+    #[test]
+    fn a_musica_no_spotify() {
+        assert_eq!(busca_no_spotify("Faixa Ç", "A&B"), "https://open.spotify.com/search/Faixa%20%C3%87%20A%26B");
+        assert_eq!(busca_no_spotify("", "Banda (ao vivo)"), "https://open.spotify.com/search/Banda%20(ao%20vivo)");
+        assert!(crate::app::link_seguro(&busca_no_spotify("a b\nc", "d")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn o_icone_do_exe() {
+        let url = icone_do_exe("C:\\Windows\\explorer.exe");
+        assert!(url.starts_with("data:image/png;base64,iVBORw0KGgo"), "o ícone do Explorer: {}", &url[..url.len().min(40)]);
+        assert_eq!(limpar_imagem(&json!(url)), url, "passa na conferência de quem recebe");
+        let png = STANDARD.decode(url.split_once(",").unwrap().1).unwrap();
+        let img = image_crate::load_from_memory(&png).unwrap().to_rgba8();
+        assert_eq!(img.dimensions(), (48, 48));
+        assert!(img.pixels().any(|p| p[3] == 0) && img.pixels().any(|p| p[3] == 255), "tem fundo transparente e desenho");
+        assert_eq!(icone_do_exe("C:\\nao-existe\\jogo.exe"), "");
+        // O processo deste teste: o caminho dele
+        let (caminho, memoria) = caminho_e_memoria(std::process::id()).unwrap();
+        assert!(caminho.to_lowercase().ends_with(".exe") && memoria > 0, "{caminho} {memoria}");
     }
 }
