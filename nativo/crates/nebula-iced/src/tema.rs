@@ -58,6 +58,8 @@ pub struct Paleta {
     pub vivo: Color,
     /// O texto em cima do ao vivo
     pub tinta_vivo: Color,
+    /// Onde se lê bastante (diálogos, avisos), como `--panel-strong`: no vidro, nunca abaixo de 78% de opaco
+    pub forte: Color,
 }
 
 /// O visual Estelar com as cores Grafite e aço, as do app atual por padrão
@@ -83,6 +85,7 @@ pub const ESTELAR: Paleta = Paleta {
     sol: cor(0xE8B27A),
     vivo: cor(0x7FA3C7),
     tinta_vivo: Color::WHITE,
+    forte: cor(0x212429),
 };
 
 static PALETA: std::sync::RwLock<Paleta> = std::sync::RwLock::new(ESTELAR);
@@ -109,7 +112,7 @@ macro_rules! cores_da_paleta {
 cores_da_paleta! {
     BG => bg, PANEL => panel, PE => pe, CAMPO => campo, PANEL_2 => panel_2, PANEL_3 => panel_3, LINE => line, LINE_STRONG => line_strong,
     TEXTO => texto, TEXTO_2 => texto_2, MUTED => muted, ACCENT => accent, TINTA => tinta, OK => ok, DANGER => danger, AMBAR => ambar,
-    AVISO => aviso, COROA => coroa, SOL => sol, VIVO => vivo, TINTA_VIVO => tinta_vivo,
+    AVISO => aviso, COROA => coroa, SOL => sol, VIVO => vivo, TINTA_VIVO => tinta_vivo, FORTE => forte,
 }
 
 /// As cores que a pessoa escolhe em Aparência › Cores, como `colors` em renderer/preferencias-modelo.js
@@ -189,7 +192,139 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
         sol: ESTELAR.sol,
         vivo: cor(c.ao_vivo.unwrap_or(c.destaque)),
         tinta_vivo: cor(tinta_de(c.ao_vivo.unwrap_or(c.destaque))),
+        forte: cor(misturar(c.painel, sobre_painel, 0.07)),
     }
+}
+
+/// O material das superfícies (Aparência › Material das janelas), como `appearance.glass`
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Material {
+    #[default]
+    Opaco,
+    Transparente,
+    Liquido,
+}
+
+impl Material {
+    pub fn chave(self) -> &'static str {
+        match self {
+            Material::Opaco => "opaque",
+            Material::Transparente => "clear",
+            Material::Liquido => "liquid",
+        }
+    }
+
+    pub fn de(chave: &str) -> Option<Material> {
+        [Material::Opaco, Material::Transparente, Material::Liquido].into_iter().find(|m| m.chave() == chave)
+    }
+
+    /// A transparência com que cada material começa, como `glassLevel`
+    pub fn nivel_inicial(self) -> u8 {
+        if self == Material::Liquido { 55 } else { 70 }
+    }
+}
+
+/// As bordas (Aparência › Bordas), como `appearance.border`: cor cheia, translúcidas ou com brilho de vidro
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Bordas {
+    #[default]
+    Normal,
+    Transparente,
+    Liquido,
+}
+
+impl Bordas {
+    pub fn chave(self) -> &'static str {
+        match self {
+            Bordas::Normal => "solid",
+            Bordas::Transparente => "clear",
+            Bordas::Liquido => "liquid",
+        }
+    }
+
+    pub fn de(chave: &str) -> Option<Bordas> {
+        [Bordas::Normal, Bordas::Transparente, Bordas::Liquido].into_iter().find(|b| b.chave() == chave)
+    }
+}
+
+/// O material, a transparência (0 quase opaco, 100 quase invisível) e as bordas
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Aparencia {
+    pub material: Material,
+    pub nivel: u8,
+    pub bordas: Bordas,
+}
+
+impl Default for Aparencia {
+    fn default() -> Aparencia {
+        Aparencia { material: Material::Opaco, nivel: 70, bordas: Bordas::Normal }
+    }
+}
+
+/// O material e as bordas que vêm com um tema de cores pronto, como `appearance` de `themes`
+pub fn aparencia_do_tema(id: &str) -> Option<Aparencia> {
+    TEMAS_DE_CORES.iter().any(|t| t.id == id).then(|| match id {
+        "meianoite" => Aparencia { material: Material::Liquido, nivel: 55, bordas: Bordas::Liquido },
+        "neon" => Aparencia { material: Material::Transparente, nivel: 70, bordas: Bordas::Transparente },
+        "grafite" => Aparencia { material: Material::Liquido, nivel: 45, bordas: Bordas::Normal },
+        _ => Aparencia::default(),
+    })
+}
+
+/// O fundo atrás do vidro, como `html[data-glass]` (styles.css): manchas do destaque, de quem fala e do aviso sobre o fundo
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FundoDeVidro {
+    pub base: Color,
+    pub destaque: Color,
+    pub ok: Color,
+    pub aviso: Color,
+}
+
+static VIDRO: std::sync::RwLock<Option<FundoDeVidro>> = std::sync::RwLock::new(None);
+
+/// O fundo do vidro, com um material transparente escolhido
+pub fn vidro() -> Option<FundoDeVidro> {
+    *VIDRO.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A paleta com o material e as bordas, com as contas de `glass` e `borders` (renderer/preferencias-modelo.js), e o fundo do vidro
+pub fn com_aparencia(p: Paleta, a: &Aparencia) -> (Paleta, Option<FundoDeVidro>) {
+    let alfa = |c: Color, a: f32| Color { a: a.clamp(0.0, 1.0), ..c };
+    let clarear = |c: Color, t: f32| Color { r: c.r + (1.0 - c.r) * t, g: c.g + (1.0 - c.g) * t, b: c.b + (1.0 - c.b) * t, a: c.a };
+    let mut q = p;
+    let mut fundo = None;
+    if a.material != Material::Opaco {
+        let liquido = a.material == Material::Liquido;
+        let painel = 0.92 - f32::from(a.nivel.min(100)) / 100.0 * if liquido { 0.7 } else { 0.8 };
+        q.bg = alfa(p.bg, painel * 0.55);
+        q.panel = alfa(p.panel, painel);
+        q.pe = alfa(p.pe, painel + 0.04);
+        q.panel_2 = alfa(p.panel_2, painel + 0.08);
+        q.panel_3 = alfa(p.panel_3, painel + 0.14);
+        q.campo = alfa(p.campo, painel + 0.1);
+        q.forte = alfa(p.panel, (painel + 0.2).max(0.78));
+        fundo = Some(FundoDeVidro { base: p.bg, destaque: p.accent, ok: p.ok, aviso: p.aviso });
+    }
+    match a.bordas {
+        Bordas::Normal => {}
+        Bordas::Transparente => {
+            q.line = alfa(p.line, 0.45 * 0.8);
+            q.line_strong = alfa(p.line_strong, 0.6 * 0.8);
+        }
+        Bordas::Liquido => {
+            q.line = alfa(clarear(p.line, 0.35), 0.45);
+            q.line_strong = alfa(clarear(p.line_strong, 0.35), 0.6);
+        }
+    }
+    (q, fundo)
+}
+
+/// Usa as cores com o material e as bordas. No modo gamer o material fica opaco (as bordas continuam), como `glassMode`
+pub fn usar_cores(paleta: Paleta, a: &Aparencia, gamer: bool) {
+    let a = if gamer { Aparencia { material: Material::Opaco, ..*a } } else { *a };
+    let (p, fundo) = com_aparencia(paleta, &a);
+    usar_paleta(p);
+    *VIDRO.write().unwrap_or_else(std::sync::PoisonError::into_inner) = fundo;
 }
 
 /// Um tema de cores pronto (Aparência › Temas), como `themes`
@@ -659,6 +794,29 @@ mod testes_da_paleta {
     }
 
     #[test]
+    fn o_vidro_deixa_os_paineis_transparentes_como_o_app_atual() {
+        let perto = |a: f32, b: f32| (a - b).abs() < 0.001;
+        // Opaco e bordas normais: nada muda
+        assert_eq!(com_aparencia(ESTELAR, &Aparencia::default()), (ESTELAR, None));
+        // Transparente a 70%: painel com 0,92 - 0,7 × 0,8 = 0,36; fundo com 0,36 × 0,55; os diálogos nunca abaixo de 78%
+        let (p, fundo) = com_aparencia(ESTELAR, &Aparencia { material: Material::Transparente, nivel: 70, bordas: Bordas::Normal });
+        assert!(perto(p.panel.a, 0.36) && perto(p.bg.a, 0.198) && perto(p.panel_2.a, 0.44) && perto(p.forte.a, 0.78), "{p:?}");
+        assert_eq!(fundo, Some(FundoDeVidro { base: ESTELAR.bg, destaque: ESTELAR.accent, ok: ESTELAR.ok, aviso: ESTELAR.aviso }));
+        assert_eq!((p.texto, p.line), (ESTELAR.texto, ESTELAR.line), "o texto e as bordas normais ficam");
+        // Líquido a 55%: 0,92 - 0,55 × 0,7; bordas de vidro: mais claras e translúcidas
+        let (p, _) = com_aparencia(ESTELAR, &Aparencia { material: Material::Liquido, nivel: 55, bordas: Bordas::Liquido });
+        assert!(perto(p.panel.a, 0.535) && perto(p.line.a, 0.45) && p.line.r > ESTELAR.line.r, "{p:?}");
+        // Bordas transparentes valem até no Opaco
+        let (p, fundo) = com_aparencia(ESTELAR, &Aparencia { bordas: Bordas::Transparente, ..Aparencia::default() });
+        assert!(perto(p.line.a, 0.36) && p.panel.a == 1.0 && fundo.is_none());
+        // Os temas prontos trazem o material deles
+        assert_eq!(aparencia_do_tema("meianoite"), Some(Aparencia { material: Material::Liquido, nivel: 55, bordas: Bordas::Liquido }));
+        assert_eq!(aparencia_do_tema("claro"), Some(Aparencia::default()));
+        assert_eq!(aparencia_do_tema("cloud"), None);
+        assert_eq!((Material::de("clear"), Bordas::de("liquid"), Material::de("x")), (Some(Material::Transparente), Some(Bordas::Liquido), None));
+    }
+
+    #[test]
     fn o_ceu_do_fundo_segue_o_fundo_e_o_texto() {
         use iced::widget::image::Handle;
         let pixels = |h: Handle| match h {
@@ -666,9 +824,13 @@ mod testes_da_paleta {
             _ => Vec::new(),
         };
         // O canto fica fora da faixa e das manchas: é o fundo
-        assert_eq!(pixels(ceu(ESTELAR.bg, ESTELAR.texto))[..4], [11, 13, 16, 255]);
+        assert_eq!(pixels(ceu(ESTELAR.bg, ESTELAR.texto, None))[..4], [11, 13, 16, 255]);
         let claro = paleta_do_tema("claro");
-        assert_eq!(pixels(ceu(claro.bg, claro.texto))[..4], [0xEE, 0xF2, 0xF8, 255]);
+        assert_eq!(pixels(ceu(claro.bg, claro.texto, None))[..4], [0xEE, 0xF2, 0xF8, 255]);
+        // Com vidro, o canto de cima pega a mancha do destaque (azulado no Grafite e aço)
+        let (vidro_, fundo) = com_aparencia(ESTELAR, &Aparencia { material: Material::Transparente, ..Aparencia::default() });
+        let canto = pixels(ceu(vidro_.bg, vidro_.texto, fundo));
+        assert!(canto[2] > 40 && canto[2] > canto[0] && canto[3] == 255, "{:?}", &canto[..4]);
         // Com texto claro, as estrelas como são; com texto escuro, na cor dele
         assert!(matches!(estrelas(ESTELAR.texto), Handle::Bytes(..)));
         let escuras = pixels(estrelas(claro.texto));
@@ -820,7 +982,7 @@ pub fn fundo(c: Color) -> impl Fn(&Theme) -> container::Style {
 
 pub fn elevado() -> impl Fn(&Theme) -> container::Style {
     |_| container::Style {
-        background: Some(Background::Color(PANEL_2())),
+        background: Some(Background::Color(FORTE())),
         border: Border { color: LINE(), width: 1.0, radius: canto(10.0).into() },
         shadow: Shadow { color: Color { a: 0.45, ..Color::BLACK }, offset: iced::Vector::new(0.0, 8.0), blur_radius: 24.0 },
         ..container::Style::default()
@@ -2127,9 +2289,15 @@ impl Orbita {
 
 /// O fundo do tema (`body::before` sobre o `--bg`), sem as estrelas, como bytes RGBA de 593 x 359: o fundo e a faixa da Via Láctea
 /// nas cores do tema (no Claro, o céu fica claro com a faixa escura)
-pub fn ceu(fundo: Color, texto: Color) -> iced::widget::image::Handle {
+pub fn ceu(fundo: Color, texto: Color, vidro: Option<FundoDeVidro>) -> iced::widget::image::Handle {
     let canais = |c: Color| [c.r * 255.0, c.g * 255.0, c.b * 255.0].map(f32::round);
     let (base, faixa_) = (canais(fundo), canais(texto));
+    // Com vidro, o `--bg` é transparente: por baixo, as manchas de `html[data-glass]`, da última para a primeira
+    let manchas = vidro.map(|v| {
+        [(v.destaque, 0.20, 0.22, 0.92, 0.50, 0.45), (v.aviso, 0.30, 0.78, 1.0, 0.60, 0.55), (v.ok, 0.36, 0.92, 0.08, 0.45, 0.55), (v.destaque, 0.42, 0.10, 0.12, 0.55, 0.50)]
+            .map(|(c, forca, cx, cy, rx, ry)| (canais(c), forca, cx, cy, rx, ry))
+    });
+    let base_do_vidro = vidro.map(|v| canais(v.base));
     const L: usize = 593;
     const A: usize = 359;
     let mistura = |p: &mut [f32; 3], c: [f32; 3], a: f32| {
@@ -2146,6 +2314,14 @@ pub fn ceu(fundo: Color, texto: Color) -> iced::widget::image::Handle {
         let t = 0.5 + ((x - 0.5) * 1186.0 * angulo.sin() - (y - 0.5) * 718.0 * angulo.cos()) / comprimento;
         let faixa = [(0.30, 0.0), (0.44, 0.03), (0.50, 0.05), (0.56, 0.03), (0.70, 0.0)].windows(2).find_map(|p: &[(f32, f32)]| (p[0].0..=p[1].0).contains(&t).then(|| p[0].1 + (p[1].1 - p[0].1) * (t - p[0].0) / (p[1].0 - p[0].0))).unwrap_or(0.0);
         let mut p = base;
+        if let (Some(manchas), Some(b)) = (manchas, base_do_vidro) {
+            p = b;
+            for (c, forca, cx, cy, rx, ry) in manchas {
+                let d = (((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2)).sqrt();
+                mistura(&mut p, c, forca * (1.0 - d / 0.72).max(0.0));
+            }
+            mistura(&mut p, base, fundo.a);
+        }
         mistura(&mut p, faixa_, faixa);
         mistura(&mut p, [255.0, 107.0, 97.0], nebulosa(x, y, 0.56, 0.50, 0.24, 0.18, 0.04));
         mistura(&mut p, [34.0, 229.0, 250.0], nebulosa(x, y, 0.82, 0.18, 0.34, 0.26, 0.07));

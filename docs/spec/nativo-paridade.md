@@ -26,6 +26,7 @@ Tamanhos: **P** são dias, **M** de 1 a 3 semanas, **G** mais de 3 semanas.
    - **Alternativa:** desenhar o vídeo dentro do iced (textura wgpu). É mais simples de compor, mas custa CPU e GPU, e é preciso medir antes.
 2. **Abrir sala no próprio PC.** O app atual tirou Radmin, LAN e Razze da tela. **Proposta:** o nativo só no modo Internet, sem servidor de salas em Rust. Assim ele nunca assume como host, e "Encerrar para todos" fica só para o host da VPS.
 3. **Vidro e desfoque** (Transparente e Líquido). O iced não desfoca o fundo. **Proposta:** usar o Mica/Acrylic do Windows na janela inteira, ou deixar esses dois materiais de fora.
+   **Feito (16/12/2026):** como o app atual hoje (que deixou o material da janela em `none`): painéis transparentes sobre o fundo do próprio app, com as manchas do tema, sem o desfoque. Veja `app-nativo-rust.md`, Vidro.
 4. **Linux.** Não existe WebView2 lá, então a música e o YouTube embutido precisam de outro caminho (WebKitGTK pelo wry). **Proposta:** Linux por último.
 5. **Congelar o app atual.** Cada recurso novo no Electron aumenta o que falta migrar. **Proposta:** só correções no Electron a partir da fase B.
 

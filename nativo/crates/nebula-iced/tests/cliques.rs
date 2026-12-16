@@ -2705,11 +2705,38 @@ fn backup_no_celular_pelas_configuracoes() {
     assert!(!app.celular.ativo());
 }
 
+/// O vidro, dentro do teste dos temas: os dois mexem na paleta, que é uma só no processo
+fn o_vidro_pela_aparencia(app: &mut App) {
+    use nebula_iced::tema::{Aparencia, Bordas, Material, PANEL, vidro};
+    aplicar(app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores)]);
+    // Opaco por padrão, sem a transparência
+    assert!(ve(app, "Material das janelas") && ve(app, "O mais leve para jogar e transmitir.") && !ve(app, "Transparência"));
+    // Transparente: começa em 70%, os painéis ficam transparentes e o céu ganha as manchas do tema
+    aplicar(app, vec![Mensagem::EscolherMaterial(Material::Transparente)]);
+    assert_eq!(app.prefs.aparencia, Aparencia { material: Material::Transparente, nivel: 70, bordas: Bordas::Normal });
+    assert!(ve(app, "Transparência") && ve(app, "70%") && ve(app, "Painéis transparentes, com as cores do tema ao fundo."));
+    assert!(PANEL().a < 0.5 && vidro().is_some());
+    aplicar(app, vec![Mensagem::NivelDoVidro(20), Mensagem::SalvarNivelDoVidro, Mensagem::EscolherBordas(Bordas::Liquido)]);
+    assert!(ve(app, "20%") && app.prefs.aparencia.bordas == Bordas::Liquido && PANEL().a > 0.7);
+    // Um tema pronto traz o material dele (Meia-noite: Líquido a 55%, bordas de vidro)
+    aplicar(app, vec![Mensagem::EscolherTemaDeCores("meianoite".into())]);
+    assert_eq!(app.prefs.aparencia, Aparencia { material: Material::Liquido, nivel: 55, bordas: Bordas::Liquido });
+    // No modo gamer o material fica opaco, e volta ao sair dele
+    aplicar(app, vec![Mensagem::AlternarModoGamer]);
+    assert!(vidro().is_none() && PANEL().a == 1.0 && ve(app, "No modo gamer, o material fica Opaco."));
+    aplicar(app, vec![Mensagem::AlternarModoGamer]);
+    assert!(vidro().is_some());
+    // O padrão volta ao opaco
+    aplicar(app, vec![Mensagem::EscolherTemaDeCores("grafiteaco".into())]);
+    assert!(app.prefs.aparencia == Aparencia::default() && vidro().is_none() && PANEL().a == 1.0);
+}
+
 #[test]
 fn tema_especial_pela_aba_tema() {
     use nebula_iced::tema::{Desenho, desenho};
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     app.tamanho = iced::Size::new(1280.0, 800.0);
+    o_vidro_pela_aparencia(&mut app);
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores), Mensagem::EscolherTemaDeCores("neon".into())]);
     // Aparência › Cores: o X esconder na bandeja, desligado por padrão
     assert!(ve(&app, "Esconder na bandeja ao clicar no X") && !app.prefs.fechar_na_bandeja);

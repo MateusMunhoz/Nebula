@@ -539,14 +539,15 @@ o nativo é só do modo Internet (decisão 2 de `nativo-paridade.md`). Por isso 
 aparece para quem abriu a sala no próprio PC (`isOwner`); no modo Internet, quem cria sai como os outros.
 
 ## O que falta para igualar o app atual
-Revisto em 16/12/2026, depois dos temas especiais. Cada item vira uma entrega testada, com o app atual do outro lado quando ele estiver
-envolvido.
+Revisto em 16/12/2026, depois do comando de voz, do Desempenho completo e do vidro. Cada item vira uma entrega testada, com o app atual
+do outro lado quando ele estiver envolvido.
 
 1. **Distribuição (fase K):** a atualização assinada (o app confere com a chave pública do `boot.js`; assinar é só com um humano),
-   "Procurar atualização" na bandeja e no Início, o instalador com o registro de `telap2p://`, o `.exe` assinado e o Linux.
-2. **Aparência:** o vidro (Transparente e Líquido, decisão 3 de `nativo-paridade.md`).
-3. **Extras (fase J):** no comando de voz, os pedidos livres (modelo de linguagem local ou na nuvem).
-4. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
+   "Procurar atualização" na bandeja e no Início, o instalador com o registro de `telap2p://`, o `.exe` assinado e o Linux. Precisa
+   antes de uma decisão: o formato da atualização do nativo (um `.exe` inteiro, e não o pacote do Electron) e o que muda em
+   `publicar.js`, que só um humano roda.
+2. **Extras (fase J):** no comando de voz, os pedidos livres (modelo de linguagem local ou na nuvem).
+3. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
 
 Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não recolhe), os canais compactos ao arrastar (mover alguém
 é pela lista Canal do cartão) e o Encerrar para todos (só existe na sala local do app atual; o nativo usa o modo Internet).
@@ -1051,6 +1052,21 @@ O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › 
 `cargo test -p nebula-iced --lib celular` confere a cifra (o PBKDF2 contra os valores da RFC 7914), a tradução e as mensagens.
 `cargo test -p nebula-iced --test celular_real` abre no nativo um arquivo feito pelo modelo do app atual (no Node) e o contrário, e
 faz o papel do celular contra o servidor, em 127.0.0.1 (sem pedir licença ao firewall).
+
+## Vidro (Aparência › Material das janelas)
+Como a Aparência do app atual (`glass` e `borders` em renderer/preferencias-modelo.js, `html[data-glass]` em styles.css), em `tema.rs`:
+- **Material:** Opaco, Transparente (começa em 70%) ou Líquido (55%), com a Transparência de 0 a 100. As mesmas contas: o painel com
+  0,92 − nível × 0,8 (Líquido: × 0,7) de opaco, o fundo com 55% disso, os painéis de dentro um pouco mais opacos, e o que se lê bastante
+  (diálogos, avisos: `forte`, o `--panel-strong`) nunca abaixo de 78%.
+- **O fundo:** com vidro, o céu do Estelar é desenhado sobre as manchas do destaque, de quem fala e do aviso, nas mesmas posições do
+  `html[data-glass]`. Nos temas especiais, os painéis ficam transparentes sobre o desenho do tema.
+- **Bordas:** Normal, Transparente (a cor das linhas translúcida) ou Líquido (mais claras), em qualquer material.
+- Os temas de cores prontos trazem o material deles (Meia-noite: Líquido a 55% com bordas de vidro; Neon: Transparente; Grafite:
+  Líquido a 45%), como `applyTheme`. No modo gamer o material fica Opaco; as bordas continuam.
+- Fica salvo em `aparencia` (`glass`, `level`, `border`).
+- **Diferente do app atual:** o iced não desfoca o que está atrás (`backdrop-filter`), nem desenha o brilho de dentro dos painéis e a
+  lente do Líquido; os cantos não arredondam mais. O fundo atrás é o do próprio app (o app atual também não usa mais o material do
+  Windows: `setWindowMaterial` fica em `none`).
 
 ## Temas especiais
 Configurações › Aparência › **Tema**, como a aba do app atual (`chooseSkin` em `renderer/configuracoes.js`, `styles-arasaka.css`, `styles-eva.css`,

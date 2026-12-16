@@ -438,6 +438,12 @@ pub enum Mensagem {
     AlternarPreviaYoutube,
     /// Configurações › Cores: o X esconde na bandeja
     AlternarFecharNaBandeja,
+    /// Aparência › Material das janelas: Opaco, Transparente ou Líquido
+    EscolherMaterial(crate::tema::Material),
+    /// A transparência do vidro mudando (0 a 100), e o soltar, que salva
+    NivelDoVidro(u8),
+    SalvarNivelDoVidro,
+    EscolherBordas(crate::tema::Bordas),
     /// Mais › Modo gamer
     AlternarModoGamer,
     /// "normal", "above" ou "high"
@@ -1211,7 +1217,7 @@ pub struct App {
     pub ceu: image::Handle,
     pub estrelas: image::Handle,
     /// O fundo e o texto com que o céu e as estrelas foram feitos
-    cor_do_ceu: (Color, Color),
+    cor_do_ceu: (Color, Color, Option<crate::tema::FundoDeVidro>),
     id: Option<window::Id>,
     hwnd: u64,
     pub(crate) sala: Option<Sala>,
@@ -1885,9 +1891,9 @@ impl App {
             campo_nome: String::new(),
             amigo_novo: String::new(),
             qr: None,
-            ceu: crate::tema::ceu(crate::tema::BG(), crate::tema::TEXTO()),
+            ceu: crate::tema::ceu(crate::tema::BG(), crate::tema::TEXTO(), crate::tema::vidro()),
             estrelas: crate::tema::estrelas(crate::tema::TEXTO()),
-            cor_do_ceu: (crate::tema::BG(), crate::tema::TEXTO()),
+            cor_do_ceu: (crate::tema::BG(), crate::tema::TEXTO(), crate::tema::vidro()),
             id: None,
             hwnd: 0,
             sala: None,
@@ -2712,12 +2718,18 @@ impl App {
 
     /// O fundo e as estrelas nas cores de agora (depois de trocar a paleta)
     pub(crate) fn refazer_ceu(&mut self) {
-        let (fundo, texto) = (crate::tema::BG(), crate::tema::TEXTO());
-        if self.cor_do_ceu != (fundo, texto) {
-            self.cor_do_ceu = (fundo, texto);
-            self.ceu = crate::tema::ceu(fundo, texto);
+        let (fundo, texto, vidro) = (crate::tema::BG(), crate::tema::TEXTO(), crate::tema::vidro());
+        if self.cor_do_ceu != (fundo, texto, vidro) {
+            self.cor_do_ceu = (fundo, texto, vidro);
+            self.ceu = crate::tema::ceu(fundo, texto, vidro);
             self.estrelas = crate::tema::estrelas(texto);
         }
+    }
+
+    /// As cores das preferências com o material e as bordas (no modo gamer, opaco), e o céu delas
+    pub(crate) fn aplicar_cores(&mut self) {
+        crate::tema::usar_cores(crate::tema::paleta_das_cores(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref()), &self.prefs.aparencia, self.prefs.modo_gamer);
+        self.refazer_ceu();
     }
 
     fn salvar_voz(&self) {
@@ -4980,10 +4992,13 @@ impl App {
                 self.salvar_voz();
             }
             Mensagem::EscolherTemaDeCores(id) => {
-                crate::tema::usar_paleta(crate::tema::paleta_do_tema(&id));
+                // Como `applyTheme`: o tema pronto traz o material e as bordas dele
+                if let Some(a) = crate::tema::aparencia_do_tema(&id) {
+                    self.prefs.aparencia = a;
+                }
                 self.prefs.tema_de_cores = id;
                 self.cores_digitadas.clear();
-                self.refazer_ceu();
+                self.aplicar_cores();
                 self.salvar_voz();
                 // O ícone do Arasaka vai na cor de destaque
                 if crate::tema::arasaka() {
@@ -5573,10 +5588,7 @@ impl App {
                 }
                 self.prefs.cores_proprias = Some(c);
                 crate::tema::PERSONALIZADO.clone_into(&mut self.prefs.tema_de_cores);
-                crate::tema::usar_paleta(crate::tema::paleta_das_cores(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref()));
-                if matches!(campo, "main" | "text") {
-                    self.refazer_ceu();
-                }
+                self.aplicar_cores();
                 self.salvar_voz();
                 if crate::tema::arasaka() {
                     return self.trocar_icone();
@@ -5596,6 +5608,7 @@ impl App {
                 }
                 self.midia.voz_no_clipe(self.prefs.voz_no_clipe && !self.prefs.modo_gamer);
                 self.aplicar_prioridade();
+                self.aplicar_cores();
                 self.salvar_voz();
                 return self.avisar(if self.prefs.modo_gamer {
                     "Modo gamer ligado: sem animações e sem céu, e o app em prioridade normal. Voz e transmissões continuam."
@@ -5605,6 +5618,23 @@ impl App {
             }
             Mensagem::AlternarFecharNaBandeja => {
                 self.prefs.fechar_na_bandeja = !self.prefs.fechar_na_bandeja;
+                self.salvar_voz();
+            }
+            // Como `setupAppearance`: trocar o material volta a transparência à inicial dele
+            Mensagem::EscolherMaterial(material) => {
+                self.prefs.aparencia.material = material;
+                self.prefs.aparencia.nivel = material.nivel_inicial();
+                self.aplicar_cores();
+                self.salvar_voz();
+            }
+            Mensagem::NivelDoVidro(nivel) => {
+                self.prefs.aparencia.nivel = nivel.min(100);
+                self.aplicar_cores();
+            }
+            Mensagem::SalvarNivelDoVidro => self.salvar_voz(),
+            Mensagem::EscolherBordas(bordas) => {
+                self.prefs.aparencia.bordas = bordas;
+                self.aplicar_cores();
                 self.salvar_voz();
             }
             Mensagem::AlternarPreviaYoutube => {
@@ -6992,7 +7022,7 @@ pub fn pasta_de_clipes(lembrar: bool) -> std::path::PathBuf {
 /// Usa o tema das preferências: as cores, o desenho e, no Renascença, a pintura desta abertura do app (a seguinte à da última
 /// vez). Devolve se escolheu a pintura agora, para lembrar dela
 pub(crate) fn usar_tema(prefs: &mut Preferencias) -> bool {
-    crate::tema::usar_paleta(crate::tema::paleta_das_cores(&prefs.tema_de_cores, prefs.cores_proprias.as_ref()));
+    crate::tema::usar_cores(crate::tema::paleta_das_cores(&prefs.tema_de_cores, prefs.cores_proprias.as_ref()), &prefs.aparencia, prefs.modo_gamer);
     crate::tema::usar_desenho(crate::tema::desenho_do_tema(&prefs.tema));
     if crate::tema::desenho() == crate::tema::Desenho::Renascenca
         && let Some(id) = crate::renascenca::escolher_obra(&prefs.obra_renascenca)

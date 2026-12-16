@@ -118,6 +118,8 @@ pub struct Preferencias {
     pub prioridade: String,
     /// Recursos extras › Comando de voz, como `comandoVoz`, `comandoVozModelo` e `comandoVozConfirmar`
     pub comando_voz: crate::comando_voz::Preferencia,
+    /// O material das superfícies, a transparência e as bordas (Aparência), como `appearance.glass`, `level` e `border`
+    pub aparencia: crate::tema::Aparencia,
     /// A barra de conversas de cada conta
     pub barras: HashMap<String, BarraSalva>,
     /// O que os amigos veem (Privacidade), como `atividadeJogo`, `atividadeMusica` e `atividadeTarefa`: o jogo e a música
@@ -138,7 +140,7 @@ pub struct Preferencias {
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), tema: String::new(), tema_de_cores_antes: None, cores_proprias: None, obra_renascenca: String::new(), foto_topgun: String::new(), sons_antes: None, fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, mensagens_no_backup: false, fechar_na_bandeja: false, modo_gamer: false, prioridade: "above".to_owned(), comando_voz: crate::comando_voz::Preferencia::default(), barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), tema: String::new(), tema_de_cores_antes: None, cores_proprias: None, obra_renascenca: String::new(), foto_topgun: String::new(), sons_antes: None, fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, mensagens_no_backup: false, fechar_na_bandeja: false, modo_gamer: false, prioridade: "above".to_owned(), comando_voz: crate::comando_voz::Preferencia::default(), aparencia: crate::tema::Aparencia::default(), barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
     }
 }
 
@@ -234,6 +236,12 @@ impl Preferencias {
             modelo: v["comandoVozModelo"].as_str().and_then(crate::whisper::Modelo::de).unwrap_or(padrao_do_comando.modelo),
             confirmar: v["comandoVozConfirmar"].as_str().and_then(crate::comando_voz::Confirmacao::de).unwrap_or(padrao_do_comando.confirmar),
         };
+        let material = v["aparencia"]["glass"].as_str().and_then(crate::tema::Material::de).unwrap_or_default();
+        let aparencia = crate::tema::Aparencia {
+            material,
+            nivel: v["aparencia"]["level"].as_u64().filter(|n| *n <= 100).map_or(material.nivel_inicial(), |n| n as u8),
+            bordas: v["aparencia"]["border"].as_str().and_then(crate::tema::Bordas::de).unwrap_or_default(),
+        };
         let barras = v["barras"].as_object().map_or_else(HashMap::new, |o| o.iter().filter(|(conta, _)| id_de_conta(conta)).take(MAX_CONTAS).map(|(conta, b)| (conta.clone(), ler_barra(b))).collect());
         let atividade_steam = v["atividadeSteam"].as_object().map_or_else(HashMap::new, |o| o.iter().filter(|(id, _)| crate::atividade::id_steam(id)).filter_map(|(id, x)| Some((id.clone(), x.as_bool()?))).take(crate::atividade::STEAM_MAX).collect());
         let ids_da_steam = |x: &Value| x.as_array().map_or_else(Vec::new, |a| {
@@ -243,7 +251,7 @@ impl Preferencias {
         let atividade_historico = v["atividadeHistorico"].as_bool().unwrap_or(true);
         let atividade_hist = if atividade_historico { crate::atividade::Historico::de(&v["atividadeHist"], crate::atividade::agora_ms()) } else { crate::atividade::Historico::default() };
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, tema, tema_de_cores_antes, cores_proprias, obra_renascenca, foto_topgun, sons_antes, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, fechar_na_bandeja, modo_gamer, prioridade, comando_voz, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, tema, tema_de_cores_antes, cores_proprias, obra_renascenca, foto_topgun, sons_antes, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, fechar_na_bandeja, modo_gamer, prioridade, comando_voz, aparencia, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -294,6 +302,7 @@ impl Preferencias {
         texto["fecharNaBandeja"] = json!(self.fechar_na_bandeja);
         texto["modoGamer"] = json!(self.modo_gamer);
         texto["comandoVoz"] = json!(self.comando_voz.ligado);
+        texto["aparencia"] = json!({ "glass": self.aparencia.material.chave(), "level": self.aparencia.nivel, "border": self.aparencia.bordas.chave() });
         texto["comandoVozModelo"] = json!(self.comando_voz.modelo.chave());
         texto["comandoVozConfirmar"] = json!(self.comando_voz.confirmar.chave());
         texto["priority"] = json!(self.prioridade);
@@ -485,11 +494,13 @@ mod testes_dos_atalhos {
         antes.modo_gamer = true;
         antes.comando_voz = crate::comando_voz::Preferencia { ligado: true, modelo: crate::whisper::Modelo::Preciso, confirmar: crate::comando_voz::Confirmacao::Voz };
         antes.prioridade = "high".into();
+        antes.aparencia = crate::tema::Aparencia { material: crate::tema::Material::Liquido, nivel: 33, bordas: crate::tema::Bordas::Transparente };
         antes.cores_proprias = Some(crate::tema::CoresDoTema { ao_vivo: Some(0xFF0000), ..crate::tema::TEMAS_DE_CORES[4].cores });
         antes.tema_de_cores = crate::tema::PERSONALIZADO.into();
         antes.salvar(&pasta);
         let depois = Preferencias::ler(&pasta);
         assert_eq!((depois.tema_de_cores.as_str(), depois.cores_proprias), (crate::tema::PERSONALIZADO, antes.cores_proprias));
+        assert_eq!(depois.aparencia, antes.aparencia);
         assert_eq!((depois.fracao_da_voz, depois.voz_no_clipe, depois.fechar_na_bandeja, depois.modo_gamer), (Some(0.4), true, true, true));
         assert_eq!(depois.comando_voz, antes.comando_voz);
         assert_eq!((depois.prioridade.as_str(), Preferencias::default().prioridade.as_str()), ("high", "above"));

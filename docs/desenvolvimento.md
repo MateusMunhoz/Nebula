@@ -226,6 +226,8 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
   contra o servidor da rede local, em 127.0.0.1.
 - **Temas especiais:** `cargo test -p nebula-iced --test cliques -- tema_especial` escolhe o Cloud, o Du'Sol, o Di'Luna, o Renascença, o Top Gun, o E.V.A e o Arasaka pela aba Tema,
   troca as cores, entra numa sala com cada um e volta ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
+  Antes, passa pelo vidro (Material, Transparência, Bordas, o tema pronto que traz o material e o modo gamer). `cargo test -p nebula-iced
+  --lib tema::` confere as contas do vidro e as manchas do céu.
 - **Desempenho:** `cargo test -p nebula-iced --lib desempenho` confere a leitura dos contadores da placa de vídeo, a árvore de processos, as
   médias, as taxas da transmissão, o texto do codificador em uso e mede o processador deste PC de verdade (com a tabela por processo).
   `cargo test -p nebula-media --lib estatisticas` confere a leitura do libwebrtc (sem a câmera no canto); `assistir_real` e

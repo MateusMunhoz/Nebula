@@ -3214,7 +3214,7 @@ impl App {
 
     /// Os temas de cores prontos, como Aparência › Cores do app atual
     fn corpo_das_cores(&self) -> Element<'_, Mensagem> {
-        use crate::tema::{TEMAS_DE_CORES, cor};
+        use crate::tema::{Bordas, Material, TEMAS_DE_CORES, cor};
         let cartoes = TEMAS_DE_CORES.iter().map(|t| {
             let escolhido = self.prefs.tema_de_cores == t.id;
             let ponto = |hex: u32| container(Space::new()).width(18).height(18).style(caixa(cor(hex), Color { a: 0.3, ..Color::WHITE }, 9.0));
@@ -3269,8 +3269,53 @@ impl App {
             campo_de_cor("warn", "Avisos", "Erros e alertas", agora.aviso, AMBAR()),
             campo_de_cor("line", "Bordas", "Linhas dos painéis e campos", agora.linha, LINE()),
         ];
+        // O material das janelas e as bordas, como a Aparência do app atual (sem o desfoque, que o iced não faz)
+        let a = self.prefs.aparencia;
+        let explica_material = match a.material {
+            Material::Opaco => "O mais leve para jogar e transmitir.",
+            Material::Transparente => "Painéis transparentes, com as cores do tema ao fundo.",
+            Material::Liquido => "Vidro mais encorpado, com as cores do tema ao fundo.",
+        };
+        let mut material = column![
+            rotulo("Material das janelas", 14.0, TEXTO()),
+            segmentos(vec![
+                ("Opaco", a.material == Material::Opaco, Mensagem::EscolherMaterial(Material::Opaco)),
+                ("Transparente", a.material == Material::Transparente, Mensagem::EscolherMaterial(Material::Transparente)),
+                ("Líquido", a.material == Material::Liquido, Mensagem::EscolherMaterial(Material::Liquido)),
+            ]),
+            rotulo(explica_material, 12.0, MUTED()),
+        ]
+        .spacing(8);
+        if a.material != Material::Opaco {
+            material = material.push(
+                row![
+                    rotulo("Transparência", 13.0, TEXTO()).width(110),
+                    deslizante(0.0..=100.0, f32::from(a.nivel), |v| Mensagem::NivelDoVidro(v.round().clamp(0.0, 100.0) as u8), Mensagem::SalvarNivelDoVidro).width(220),
+                    rotulo(format!("{}%", a.nivel), 12.5, TEXTO_2()),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            );
+            if self.prefs.modo_gamer {
+                material = material.push(rotulo("No modo gamer, o material fica Opaco.", 12.0, AVISO()));
+            }
+        }
+        material = material.push(
+            row![
+                rotulo("Bordas", 13.0, TEXTO()).width(110),
+                segmentos(vec![
+                    ("Normal", a.bordas == Bordas::Normal, Mensagem::EscolherBordas(Bordas::Normal)),
+                    ("Transparente", a.bordas == Bordas::Transparente, Mensagem::EscolherBordas(Bordas::Transparente)),
+                    ("Líquido", a.bordas == Bordas::Liquido, Mensagem::EscolherBordas(Bordas::Liquido)),
+                ]),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+        );
         let tudo = column![
             bandeja,
+            linha_fina(),
+            material,
             linha_fina(),
             rotulo("As cores mudam na hora e ficam salvas neste PC.", 13.0, TEXTO_2()),
             iced::widget::Row::from_iter(cartoes).spacing(10).wrap(),
