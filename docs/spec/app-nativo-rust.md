@@ -377,9 +377,13 @@ A tesoura: cada transmissão tem na barra o botão de clipe daquela tela (`Salva
 menu Mais escolhem a tela e passam pelo mesmo caminho. Provado no `assistir_real` com `CLIPE=1`: a tesoura da tela fora do destaque
 salva o clipe dela, com som.
 
-**Nota sobre o exemplo `assistir_real` (dez/2026):** neste PC, a cor lida na tela no meio do vídeo do palco vem preta até no
-commit em que o exemplo nasceu e passava; a da janela flutuante (uma janela própria) vem certa. O vídeo do palco é uma janela filha
-e a superfície da GPU do iced pode ficar por cima dela; é preciso olhar a janela de verdade para saber se o vídeo aparece no palco.
+**O vídeo do palco preto (0.1.1, corrigido):** o wgpu escolhe o Vulkan primeiro, e com o Vulkan na placa ligada à tela (a NVIDIA,
+num notebook com AMD integrada) a imagem do iced fica por cima das janelas filhas do vídeo: toda transmissão no palco, a minha
+(Me ver) e a dos outros, aparecia preta, embora os quadros chegassem. Com o DirectX 12 na mesma placa, ou com a placa integrada, o
+vídeo aparece. Por isso `rodar` liga `WGPU_BACKEND=dx12` (um valor já definido vale, para testar outro); sem DirectX 12, o iced
+desenha pelo processador. Pôr a janela do vídeo em camada própria (`WS_EX_LAYERED`) não resolveu. O `assistir_real` lê as cores
+na tela e o `transmitir_real` fotografa o Me ver e mede o brilho: os dois passam com o DirectX 12 e falham com
+`WGPU_BACKEND=vulkan`. Antes, esta nota dizia que a cor preta era do teste.
 
 ## O som da voz
 A crate do libwebrtc não tem volume por faixa, e o microfone dela não deixa mexer no som no meio do caminho. Por isso a voz saiu

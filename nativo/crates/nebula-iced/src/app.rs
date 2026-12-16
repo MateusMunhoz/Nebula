@@ -7050,6 +7050,13 @@ pub(crate) fn usar_tema(prefs: &mut Preferencias) -> bool {
 }
 
 pub fn rodar(opcoes: Opcoes) -> iced::Result {
+    // A janela é desenhada pelo DirectX 12, e não pelo Vulkan, que o wgpu escolheria primeiro: com o Vulkan na placa ligada à
+    // tela, a imagem do app fica por cima das janelas filhas do vídeo (`superficie.rs`), e toda transmissão no palco aparecia
+    // preta. Sem DirectX 12, o iced desenha pelo processador. Um WGPU_BACKEND já definido vale (para testar outro)
+    if std::env::var_os("WGPU_BACKEND").is_none() {
+        // Segurança: no Windows, mudar o ambiente é sempre seguro, mesmo com outras threads rodando
+        unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
+    }
     let opcoes = Mutex::new(Some(opcoes));
     iced::application(move || App::nova(opcoes.lock().unwrap().take().unwrap_or_default()), App::update, App::view)
         .title(TITULO)

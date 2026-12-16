@@ -135,7 +135,9 @@ fn o_chromium_assiste_a_tela_do_nativo() {
     midia.area_do_video("eu", 640, 360);
     midia.me_ver(Some("eu"));
     let fim = Instant::now();
-    let (mut meus, mut tamanho) = (0u32, (0u32, 0u32));
+    // O brilho médio do quadro (o maior canal de cada ponto): a tela deste PC nunca é toda preta
+    let brilho = |rgba: &[u8]| rgba.chunks_exact(4).map(|p| u64::from(p[0].max(p[1]).max(p[2]))).sum::<u64>() / (rgba.len() as u64 / 4).max(1);
+    let (mut meus, mut tamanho, mut mais_claro) = (0u32, (0u32, 0u32), 0u64);
     while meus < 10 && fim.elapsed() < Duration::from_secs(10) {
         while let Ok(evento) = eventos_midia.try_recv() {
             match evento {
@@ -144,6 +146,7 @@ fn o_chromium_assiste_a_tela_do_nativo() {
                     meus += 1;
                     tamanho = (quadro.largura, quadro.altura);
                     assert_eq!(quadro.rgba.len(), (quadro.largura * quadro.altura * 4) as usize);
+                    mais_claro = mais_claro.max(brilho(&quadro.rgba));
                 }
                 _ => {}
             }
@@ -155,7 +158,9 @@ fn o_chromium_assiste_a_tela_do_nativo() {
     let (foto, _) = midia.foto_da_minha_tela().expect("a foto da miniatura");
     assert!(foto.largura <= 320 && foto.altura <= 180 && foto.largura > 0 && foto.rgba.len() == (foto.largura * foto.altura * 4) as usize, "{}x{}", foto.largura, foto.altura);
     assert!(meus >= 10 && tamanho.0 <= 640 && tamanho.1 <= 360 && tamanho.0 > 0, "Me ver: {meus} quadros, {tamanho:?}");
-    println!("me ver: {meus} quadros em {:?}, {}x{}", fim.elapsed(), tamanho.0, tamanho.1);
+    println!("me ver: {meus} quadros em {:?}, {}x{}, brilho {mais_claro}; miniatura: brilho {}", fim.elapsed(), tamanho.0, tamanho.1, brilho(&foto.rgba));
+    assert!(mais_claro > 4, "Me ver saiu preto (brilho {mais_claro})");
+    assert!(brilho(&foto.rgba) > 4, "a miniatura saiu preta (brilho {})", brilho(&foto.rgba));
 
     // Só para o meu canal, sem ninguém nele: quem assistia recebe a recusa "fechada" e o anúncio diz open: false
     midia.quem_pode_assistir(Some(Vec::new()));

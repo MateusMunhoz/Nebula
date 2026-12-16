@@ -25,6 +25,62 @@ fn cpu_do_processo() -> Duration {
     Duration::from_nanos((cem_ns(sistema) + cem_ns(usuario)) * 100)
 }
 
+/// O que a pessoa vê no vídeo do palco (a janela filha do app), lido da tela: salva em PNG e devolve o brilho médio (o maior
+/// canal de cada ponto), ou nada se o vídeo não está na tela
+fn foto_do_video(app: u64, arquivo: &str) -> Option<u64> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowRect, IsWindowVisible};
+    let classe: Vec<u16> = "NebulaIced\0".encode_utf16().collect();
+    // Segurança: as janelas são do app, vivas enquanto ele roda, e cada objeto do GDI é devolvido no fim
+    unsafe {
+        // O vídeo é a janela filha visível maior (as outras superfícies, como a da câmera, ficam escondidas)
+        let mut filha = std::ptr::null_mut();
+        let mut r: RECT = std::mem::zeroed();
+        let mut maior = 0;
+        loop {
+            filha = FindWindowExW(app as usize as _, filha, classe.as_ptr(), std::ptr::null());
+            if filha.is_null() {
+                break;
+            }
+            let mut f: RECT = std::mem::zeroed();
+            GetWindowRect(filha, &mut f);
+            let visivel = IsWindowVisible(filha) != 0;
+            let area = (f.right - f.left) * (f.bottom - f.top);
+            if visivel && area > maior {
+                (maior, r) = (area, f);
+            }
+        }
+        if maior == 0 {
+            return None;
+        }
+        let (l, a) = (r.right - r.left, r.bottom - r.top);
+        if l < 8 || a < 8 {
+            return None;
+        }
+        let tela = GetDC(std::ptr::null_mut());
+        let memoria = CreateCompatibleDC(tela);
+        let imagem = CreateCompatibleBitmap(tela, l, a);
+        let antes = SelectObject(memoria, imagem);
+        BitBlt(memoria, 0, 0, l, a, tela, r.left, r.top, SRCCOPY);
+        SelectObject(memoria, antes);
+        let mut info: BITMAPINFO = std::mem::zeroed();
+        info.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: l, biHeight: -a, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
+        let mut bgra = vec![0u8; (l * a * 4) as usize];
+        GetDIBits(memoria, imagem, 0, a as u32, bgra.as_mut_ptr().cast(), &mut info, DIB_RGB_COLORS);
+        DeleteObject(imagem);
+        DeleteDC(memoria);
+        ReleaseDC(std::ptr::null_mut(), tela);
+        let mut rgba = Vec::with_capacity(bgra.len());
+        for p in bgra.chunks_exact(4) {
+            rgba.extend_from_slice(&[p[2], p[1], p[0], 255]);
+        }
+        let brilho = rgba.chunks_exact(4).map(|p| u64::from(p[0].max(p[1]).max(p[2]))).sum::<u64>() / (l * a) as u64;
+        let _ = image_crate::save_buffer(arquivo, &rgba, l as u32, a as u32, image_crate::ColorType::Rgba8);
+        Some(brilho)
+    }
+}
+
 fn main() {
     let fotos = std::env::args().nth(1).expect("diga a pasta das fotos");
     let nome = std::env::args().nth(2).unwrap_or_else(|| "1080p30".to_owned());
@@ -63,11 +119,13 @@ fn main() {
         while linhas.recv_timeout(Duration::from_secs(30)).expect("o espectador não abriu") != "pronto" {}
     }
 
+    let foto_me_ver = format!("{fotos}/me-ver.png");
     let foto = move |nome: &str| Mensagem::Fotografar(format!("{fotos}/{nome}.png"));
     let inicio = Instant::now();
     let mut passo = 0;
     let mut quadros = (0u32, 0u32, String::new());
     let mut marca = (Instant::now(), Duration::ZERO, 0u32);
+    let mut me_ver = Instant::now();
 
     let roteiro = Box::new(move |a: &App| {
         for linha in linhas.try_iter() {
@@ -112,6 +170,23 @@ fn main() {
                 let segundos = marca.0.elapsed().as_secs_f64();
                 let cpu = (cpu_do_processo() - marca.1).as_secs_f64() / segundos * 100.0;
                 println!("{} para {quantos}{}: {:.0} fps no Chromium, CPU do app {cpu:.0}% de um núcleo, {}", QUALIDADES[qualidade].nome, if a.codificando_no_nvenc { " (NVENC)" } else { "" }, f64::from(quadros.0 - marca.2) / segundos, quadros.2);
+                // Me ver: a minha tela no palco, como quem assiste vê
+                me_ver = Instant::now();
+                avancar(30, vec![Mensagem::MeVer, Mensagem::PedirFoco])
+            }
+            30 if me_ver.elapsed() > Duration::from_secs(3) && a.videos.iter().any(|v| v.tem_quadro) => {
+                // Com outro programa na frente do vídeo, a foto mostraria esse programa: pede o foco e tenta de novo
+                if a.cor_do_video(&a.videos[0].id).is_none() && me_ver.elapsed() < Duration::from_secs(15) {
+                    return vec![Mensagem::PedirFoco];
+                }
+                let brilho = foto_do_video(a.hwnd_do_app(), &foto_me_ver);
+                let video = &a.videos[0];
+                println!("me ver: {} ({}), brilho na tela {brilho:?}, cor no meio {:?}", video.nome, video.estado, a.cor_do_video(&video.id));
+                assert!(brilho.is_some_and(|b| b > 4), "Me ver ficou preto na tela: brilho {brilho:?}");
+                me_ver = Instant::now();
+                avancar(31, vec![Mensagem::MeVer])
+            }
+            31 if a.videos.is_empty() => {
                 // No NVENC, o clipe: 15 s da minha tela, sem recodificar
                 if a.codificando_no_nvenc {
                     return avancar(20, vec![Mensagem::SegundosDoClipe(15), Mensagem::SalvarClipe]);
@@ -142,7 +217,7 @@ fn main() {
                 vec![Mensagem::Fechar]
             }
             n => {
-                assert!(inicio.elapsed() < Duration::from_secs(80), "parou no passo {n}: {:?} {} espectadores {:?}", a.aviso, quadros.2, a.espectadores);
+                assert!(inicio.elapsed() < Duration::from_secs(95), "parou no passo {n}: {:?} {} espectadores {:?}", a.aviso, quadros.2, a.espectadores);
                 vec![]
             }
         }
