@@ -96,6 +96,8 @@ pub struct Preferencias {
     pub previa_youtube: bool,
     /// Mensagens privadas: o histórico neste PC sai depois de 30 dias (senão fica para sempre), como `mensagens.retencao`
     pub mensagens_30_dias: bool,
+    /// Backup no celular: levar o texto das mensagens privadas no arquivo, como `mensagens.backup`. Desligado por padrão
+    pub mensagens_no_backup: bool,
     /// A barra de conversas de cada conta
     pub barras: HashMap<String, BarraSalva>,
     /// O que os amigos veem (Privacidade), como `atividadeJogo`, `atividadeMusica` e `atividadeTarefa`: o jogo e a música
@@ -116,7 +118,7 @@ pub struct Preferencias {
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, mensagens_no_backup: false, barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
     }
 }
 
@@ -192,6 +194,7 @@ impl Preferencias {
         // O app atual guarda o texto do número; vazio é o automático
         let fracao_da_voz = v["voiceSplit"].as_f64().or_else(|| v["voiceSplit"].as_str().and_then(|t| t.parse().ok())).map(|f| f as f32).filter(|f| (0.15..=0.85).contains(f));
         let mensagens_30_dias = v["mensagensRetencao"].as_str() == Some("30");
+        let mensagens_no_backup = v["mensagensBackup"].as_bool().unwrap_or(false);
         let barras = v["barras"].as_object().map_or_else(HashMap::new, |o| o.iter().filter(|(conta, _)| id_de_conta(conta)).take(MAX_CONTAS).map(|(conta, b)| (conta.clone(), ler_barra(b))).collect());
         let atividade_steam = v["atividadeSteam"].as_object().map_or_else(HashMap::new, |o| o.iter().filter(|(id, _)| crate::atividade::id_steam(id)).filter_map(|(id, x)| Some((id.clone(), x.as_bool()?))).take(crate::atividade::STEAM_MAX).collect());
         let ids_da_steam = |x: &Value| x.as_array().map_or_else(Vec::new, |a| {
@@ -201,7 +204,7 @@ impl Preferencias {
         let atividade_historico = v["atividadeHistorico"].as_bool().unwrap_or(true);
         let atividade_hist = if atividade_historico { crate::atividade::Historico::de(&v["atividadeHist"], crate::atividade::agora_ms()) } else { crate::atividade::Historico::default() };
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -248,6 +251,7 @@ impl Preferencias {
             }))).collect::<serde_json::Map<String, Value>>(),
         });
         // Fora do json! de cima, que já está no limite do macro
+        texto["mensagensBackup"] = json!(self.mensagens_no_backup);
         texto["atividadeJogo"] = json!(self.atividade_jogo);
         texto["atividadeMusica"] = json!(self.atividade_musica);
         texto["atividadeTarefa"] = json!(self.atividade_tarefa);
@@ -264,7 +268,7 @@ impl Preferencias {
 
 /// Os sons como `sounds` do app atual: o id do som por evento, `levels`, `volume`, `chatMuted` e `salaGente`. Som desconhecido
 /// volta ao padrão; vazio desliga o evento
-fn ler_sons(v: &Value) -> AjustesDeSom {
+pub(crate) fn ler_sons(v: &Value) -> AjustesDeSom {
     let mut sons = AjustesDeSom::default();
     for e in EVENTOS {
         if let Some(id) = v[e.id()].as_str().filter(|id| id.is_empty() || som(id).is_some()) {
@@ -282,7 +286,7 @@ fn ler_sons(v: &Value) -> AjustesDeSom {
     sons
 }
 
-fn sons_em_json(sons: &AjustesDeSom) -> Value {
+pub(crate) fn sons_em_json(sons: &AjustesDeSom) -> Value {
     let mut v = json!({ "volume": sons.geral, "chatMuted": sons.chat_mudo, "salaGente": sons.sala_gente, "levels": {} });
     for e in EVENTOS {
         v[e.id()] = json!(sons.escolhidos.get(&e).cloned().unwrap_or_default());

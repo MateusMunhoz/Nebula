@@ -321,6 +321,7 @@ enum Pedido {
     TrocarIdentificador(String),
     TrocarSenha { atual: String, nova: String, dois_fatores: String },
     Prazo(u32),
+    Importar { conta: String, conversas: Vec<(String, Vec<MensagemDireta>)> },
     Sinal { para: String, texto: String },
     SinaisRapidos(bool),
     GuardarDireta { amigo: String, mensagem: MensagemDireta },
@@ -521,6 +522,12 @@ impl Conta {
     /// conversas voltam podadas em `EventoConta::Conversas`
     pub fn prazo(&self, dias: u32) {
         self.pedir(Pedido::Prazo(dias));
+    }
+
+    /// Backup no celular: junta as conversas do arquivo às deste PC, pela id, sem apagar nada, como `importAll`. Só vale para a
+    /// conta aberta. As conversas voltam em `EventoConta::Conversas`
+    pub fn importar(&self, conta: &str, conversas: Vec<(String, Vec<MensagemDireta>)>) {
+        self.pedir(Pedido::Importar { conta: conta.to_owned(), conversas });
     }
 }
 
@@ -870,6 +877,21 @@ impl Servico {
                     && c.historico.usar_prazo(dias, mensagens::agora_ms())
                 {
                     (self.avisar)(EventoConta::Conversas(c.todas()));
+                }
+            }
+            Pedido::Importar { conta, conversas } => {
+                if let Some(c) = self.cifradas.as_mut().filter(|c| c.eu == conta) {
+                    let mut entraram = 0;
+                    for (amigo, lista) in conversas.into_iter().take(2000).filter(|(amigo, _)| id_valido(amigo)) {
+                        let novas = c.historico.juntar(&amigo, lista);
+                        if novas > 0 {
+                            c.historico.salvar(&amigo);
+                            entraram += novas;
+                        }
+                    }
+                    if entraram > 0 {
+                        (self.avisar)(EventoConta::Conversas(c.todas()));
+                    }
                 }
             }
             Pedido::Enviar { para, texto } => {

@@ -912,6 +912,29 @@ RazzeAPI): Configurações › Perfil e conta › Segurança da conta › Admini
 
 `cargo test -p nebula-iced --test admin_real` faz cada ação contra uma RazzeAPI local com contas de teste.
 
+## Backup no celular
+O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › Conta e privacidade › **Backup no celular**:
+`nebula-iced/src/celular.rs` (o arquivo, a cifra e a conferência), `src/celular/servidor.rs` (a página do celular e as redes do PC),
+`src/app/celular.rs` (os passos) e `src/telas/celular.rs` (a aba).
+
+- **O mesmo arquivo nos dois apps:** o `.tp2p` tem o formato do `renderer/celular-modelo.js` (PBKDF2-SHA256 com 600 mil voltas e
+  AES-GCM, itens com as chaves do `localStorage`). O nativo traduz as preferências dele para essas chaves e de volta. O que só o
+  nativo tem vai no item `nativo` (o app atual deixa de fora e avisa). Do app atual, ficam de fora a foto, o fundo do perfil, os
+  painéis, a qualidade e os temas especiais (Arasaka e outros), que o nativo ainda não tem, com o mesmo aviso. Cores que não são de
+  um tema pronto não mudam o tema daqui, e o resumo diz isso.
+- **Servidor da rede local:** `std::net`, só enquanto o QR está aberto, numa porta qualquer. Uma chave de 43 letras no endereço
+  (sem ela, 404), 5 minutos, uma vez só, até 16 MB. A página do celular é a do app atual, com a mesma política de conteúdo. As
+  redes vêm do `GetAdaptersAddresses`, sem a Radmin (26.x) e sem os túneis Razze, com o Wi-Fi primeiro.
+- **Mensagens privadas:** com **Levar as mensagens privadas no backup** ligado e a conta aberta, o texto das conversas vai junto
+  (as mais novas, se passar de 8 MB). Ao trazer, se a conta for a mesma, `Conta::importar` junta pela id, sem apagar nada.
+- **Trazer e aplicar só fora de uma sala**, como no app atual. Aplicar vale na hora, sem recarregar: as cores, a voz, os atalhos e o
+  nome. Cinco senhas erradas descartam o arquivo. Fechar as Configurações fecha o servidor.
+- A cifra e a decifra rodam fora da tela, para a janela não travar nas 600 mil voltas.
+
+`cargo test -p nebula-iced --lib celular` confere a cifra (o PBKDF2 contra os valores da RFC 7914), a tradução e as mensagens.
+`cargo test -p nebula-iced --test celular_real` abre no nativo um arquivo feito pelo modelo do app atual (no Node) e o contrário, e
+faz o papel do celular contra o servidor, em 127.0.0.1 (sem pedir licença ao firewall).
+
 ## Decisões da Etapa 5
 - O player é uma janela filha do WebView2, pelo `wry`. Por ser outra janela, nada da interface aparece em cima dele: a tela
   reserva o retângulo do player e deixa controles e avisos fora dele. Por isso o palco mostra uma coisa de cada vez.

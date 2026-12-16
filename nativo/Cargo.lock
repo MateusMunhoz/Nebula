@@ -3590,9 +3590,12 @@ dependencies = [
 name = "nebula-iced"
 version = "0.0.1"
 dependencies = [
+ "aes-gcm",
  "arboard",
  "base64 0.23.1",
  "chrono",
+ "getrandom 0.4.3",
+ "hmac",
  "iced",
  "iced_test",
  "image",

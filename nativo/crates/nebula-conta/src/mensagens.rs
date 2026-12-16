@@ -5,7 +5,7 @@
 //! Formato: `e2e1:` e, em base64url, [versão 1][pública de quem manda 32][pública de quem recebe 32][sal 16][iv 12][cifrado][tag 16].
 //! O cabeçalho vai como dado autenticado. Quem mandou também abre a própria mensagem, pelo mesmo segredo.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
@@ -424,6 +424,32 @@ impl Historico {
         true
     }
 
+    /// Junta mensagens de um backup à conversa, pela id, sem apagar nada, como `importAll`: em ordem de data, até o limite por
+    /// conversa (ficam as mais novas) e só o que está no prazo. Devolve quantas entraram
+    pub fn juntar(&mut self, amigo: &str, mensagens: Vec<MensagemDireta>) -> usize {
+        let corte = self.corte(agora_ms());
+        let conversa = self.conversas.entry(amigo.to_owned()).or_default();
+        let mut ids: HashSet<String> = conversa.iter().map(|m| m.id.clone()).collect();
+        let mut entraram = 0;
+        for m in mensagens.into_iter().take(GUARDADAS) {
+            if corte.is_some_and(|c| m.quando < c) || !ids.insert(m.id.clone()) {
+                continue;
+            }
+            conversa.push_back(m);
+            entraram += 1;
+        }
+        if entraram > 0 {
+            conversa.make_contiguous().sort_by(|a, b| a.quando.cmp(&b.quando).then(a.seq.cmp(&b.seq)));
+            while conversa.len() > GUARDADAS {
+                conversa.pop_front();
+            }
+        }
+        if conversa.is_empty() {
+            self.conversas.remove(amigo);
+        }
+        entraram
+    }
+
     pub fn li_ate(&mut self, seq: u64) {
         if seq > self.apos || !self.ja_leu {
             self.apos = self.apos.max(seq);
@@ -600,6 +626,25 @@ mod testes {
         let lido = Historico::abrir(&pasta);
         assert_eq!(lido.conversa(BETO), [m]);
         assert_eq!(lido.apos, 5);
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn o_backup_se_junta_sem_apagar_nem_repetir() {
+        let pasta = std::env::temp_dir().join(format!("nebula-historico-backup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        std::fs::create_dir_all(&pasta).unwrap();
+        let m = |id: &str, quando: i64| MensagemDireta { id: id.into(), seq: 1, de: BETO.into(), texto: id.into(), quando, ..Default::default() };
+        let mut h = Historico::abrir(&pasta);
+        assert!(h.guardar(BETO, m("b", 20)));
+        // A que já está não entra de novo; as outras entram na ordem da data
+        assert_eq!(h.juntar(BETO, vec![m("c", 30), m("b", 20), m("a", 10)]), 2);
+        assert_eq!(h.conversa(BETO).iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert_eq!(h.juntar(BETO, vec![m("a", 10)]), 0);
+        // Com o prazo de 30 dias, o que passou dele fica de fora; conversa sem nada não aparece
+        h.prazo_dias = 30;
+        assert_eq!(h.juntar(ANA, vec![m("velha", 10)]), 0);
+        assert!(h.conversas().all(|(amigo, _)| amigo != ANA));
         let _ = std::fs::remove_dir_all(pasta);
     }
 

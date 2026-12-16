@@ -17,6 +17,7 @@ use crate::tema::*;
 use crate::testes::Situacao;
 
 mod admin;
+mod celular;
 
 fn tamanho_legivel(bytes: u64) -> String {
     match bytes {
@@ -2557,7 +2558,7 @@ impl App {
         let grupos: [(&str, &[(Aba, &str)]); 4] = [
             ("Áudio", &[(Aba::Voz, "Microfone e vozes"), (Aba::Sons, "Sons")]),
             ("Aparência", &[(Aba::Cores, "Cores")]),
-            ("Conta e privacidade", &[(Aba::Conta, "Perfil e conta"), (Aba::Privacidade, "Privacidade")]),
+            ("Conta e privacidade", &[(Aba::Conta, "Perfil e conta"), (Aba::Privacidade, "Privacidade"), (Aba::Backup, "Backup no celular")]),
             ("Avançado", &[(Aba::Atalhos, "Atalhos"), (Aba::Testes, "Testes"), (Aba::Ajuda, "Ajuda")]),
         ];
         let mut nav = column![].spacing(2).width(200);
@@ -2580,6 +2581,7 @@ impl App {
             Aba::Sons => self.corpo_dos_sons(),
             Aba::Atalhos => self.corpo_dos_atalhos(),
             Aba::Cores => self.corpo_das_cores(),
+            Aba::Backup => self.corpo_do_backup(),
             // Privacidade, como a do app atual: o que os amigos veem, os jogos da Steam, o chat da sala e as mensagens
             Aba::Privacidade => rolagem(
                 column![

@@ -2285,3 +2285,154 @@ fn administracao_pelo_perfil() {
     assert!(!app.admin_aberto && app.admin.dados.is_none());
     let _ = caio;
 }
+
+/// O "celular" do teste: baixa o arquivo pelo endereço do QR, como o navegador faria
+fn baixar_do_pc(url: &str) -> Vec<u8> {
+    use std::io::{Read, Write};
+    let resto = url.strip_prefix("http://").unwrap();
+    let (host, caminho) = resto.split_once('/').unwrap();
+    let mut conexao = std::net::TcpStream::connect(host).unwrap();
+    conexao.write_all(format!("GET /{caminho}/arquivo HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()).unwrap();
+    let mut tudo = Vec::new();
+    conexao.read_to_end(&mut tudo).unwrap();
+    let fim = tudo.windows(4).position(|j| j == b"\r\n\r\n").unwrap();
+    assert!(tudo.starts_with(b"HTTP/1.1 200"));
+    tudo[fim + 4..].to_vec()
+}
+
+#[test]
+fn backup_no_celular_pelas_configuracoes() {
+    use nebula_iced::app::{ModoDoCelular, PassoDoCelular};
+    use nebula_iced::celular::{self as cel, ErroDoArquivo, MsgCelular, servidor};
+    use nebula_iced::preferencias::Preferencias;
+    let cel_ = |m: MsgCelular| vec![Mensagem::Celular(m)];
+
+    // Numa sala, trazer não começa: aplicar troca a voz, os atalhos e o nome de uma vez
+    let (mut na_sala, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut na_sala, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AbrirConfiguracoes(Aba::Backup)]);
+    let m = clicar(&na_sala, "Trazer do celular");
+    aplicar(&mut na_sala, m);
+    assert!(!na_sala.celular.ativo() && ve(&na_sala, "Saia da sala para trazer as configurações."));
+
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1280.0, 900.0);
+    app.celular.so_neste_pc = true;
+    let (eu, ana) = ("e".repeat(32), "a".repeat(32));
+    let usuario = Usuario { id: eu.clone(), nome: "Cris".into(), identificador: "cris#0001".into(), ..Usuario::default() };
+    let amiga = Amigo { id: ana.clone(), nome: "Ana".into(), identificador: "ana#0002".into(), online: false, sala: String::new(), chave: None, atividade: None };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amiga], ..EstadoDaConta::default() }))]);
+    let mensagem = |id: &str, quando: i64, texto: &str| MensagemDireta { id: id.into(), seq: 1, de: ana.clone(), texto: texto.into(), quando, ..MensagemDireta::default() };
+    app.conversas.insert(ana.clone(), vec![mensagem("m1", 1000, "oi")]);
+
+    // Configurações › Conta e privacidade › Backup no celular
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+    let m = clicar(&app, "Backup no celular");
+    assert!(matches!(m[..], [Mensagem::AbrirConfiguracoes(Aba::Backup)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Levar as mensagens privadas no backup") && ve(&app, "Guardar no celular") && ve(&app, "Trazer do celular"));
+    // Sem a chave das mensagens, só as preferências vão
+    assert!(!app.itens_do_backup().0.contains_key("mensagens"));
+    aplicar(&mut app, cel_(MsgCelular::AlternarMensagens));
+    assert!(app.prefs.mensagens_no_backup);
+    let (itens, aviso) = app.itens_do_backup();
+    assert!(aviso.is_empty() && cel::resumo(&cel::ler(&itens)).contains(&"Mensagens privadas: 1 conversa".to_owned()));
+
+    // Guardar: a senha, duas vezes, com pelo menos 6 letras
+    let m = clicar(&app, "Guardar no celular");
+    assert!(matches!(m[..], [Mensagem::Celular(MsgCelular::Guardar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Escolha uma senha para o arquivo") && ve(&app, "Repita a senha") && !ve(&app, "Guardar no celular"));
+    aplicar(&mut app, cel_(MsgCelular::Senha("curta".into())));
+    let m = clicar(&app, "Continuar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Use pelo menos 6 caracteres."));
+    aplicar(&mut app, vec![Mensagem::Celular(MsgCelular::Senha("segredo1".into())), Mensagem::Celular(MsgCelular::Senha2("segredo2".into()))]);
+    let m = clicar(&app, "Continuar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "As duas senhas não são iguais."));
+    aplicar(&mut app, cel_(MsgCelular::Senha2("segredo1".into())));
+    let m = clicar(&app, "Continuar");
+    aplicar(&mut app, m);
+    assert!(app.celular.trabalhando && ve(&app, "Cifrando…"));
+    // A cifra roda fora da tela; aqui, o que ela devolveria
+    let arquivo = cel::cifrar(&itens, "segredo1", "0.0.1").unwrap();
+    let vez = app.celular.vez();
+    aplicar(&mut app, cel_(MsgCelular::Cifrado(vez, Ok((arquivo.clone(), String::new())))));
+    assert_eq!(app.celular.passo, PassoDoCelular::Qr);
+    let url = app.celular.url().unwrap().to_owned();
+    assert!(app.celular.qr.is_some() && ve(&app, "Sem câmera? Digite no navegador do celular:") && ve(&app, &url));
+    assert!(ve(&app, "Leia com a câmera do celular e toque em Baixar arquivo. O código vale por 5 minutos e serve uma vez."));
+    assert!(app.celular.senha.is_empty(), "a senha não fica guardada");
+    // O celular abre a página e baixa o arquivo pelo endereço do QR
+    assert_eq!(baixar_do_pc(&url), arquivo.as_bytes());
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Aberto)));
+    assert!(ve(&app, "Celular conectado. Toque em Baixar arquivo."));
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Entregue)));
+    assert!(!app.celular.ativo() && ve(&app, "Arquivo entregue ao celular. Guarde ele: é ele (com a senha) que traz suas configurações de volta.") && ve(&app, "Guardar no celular"));
+    // O aviso de rede de um QR que já fechou não aparece
+    aplicar(&mut app, cel_(MsgCelular::SemAcesso(vez)));
+    assert!(!ve(&app, "O celular precisa estar no mesmo Wi-Fi deste PC. Se mesmo assim a página não abrir, confira se o Windows deixa o Nebula receber conexões na rede privada."));
+
+    // Trazer: o QR para o celular mandar o arquivo de outro PC
+    let m = clicar(&app, "Trazer do celular");
+    aplicar(&mut app, m);
+    assert!(app.celular.modo == ModoDoCelular::Trazer && ve(&app, "Leia com a câmera do celular e escolha o arquivo .tp2p que você guardou. O código vale por 5 minutos."));
+    let vez = app.celular.vez();
+    aplicar(&mut app, cel_(MsgCelular::SemAcesso(vez)));
+    assert!(ve(&app, "O celular precisa estar no mesmo Wi-Fi deste PC. Se mesmo assim a página não abrir, confira se o Windows deixa o Nebula receber conexões na rede privada."));
+    let outro = Preferencias { tema_de_cores: "constelacao".into(), nome: "Bia".into(), mensagens_no_backup: true, ..Preferencias::default() };
+    let conversa = cel::ConversaDoBackup { amigo: ana.clone(), nome: "Ana".into(), mensagens: vec![mensagem("m2", 2000, "voltei")] };
+    let (item, _, _) = cel::mensagens_do_backup(&eu, &[conversa], cel::MENSAGENS_MAX);
+    let de_outro_pc = cel::cifrar(&cel::juntar(&outro, Some(item)), "segredo1", "0.0.1").unwrap();
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Recebido(de_outro_pc.clone()))));
+    assert!(ve(&app, "Senha do arquivo") && ve(&app, "A mesma senha que você escolheu ao guardar.") && !ve(&app, "Repita a senha"));
+    let m = clicar(&app, "Abrir");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Digite a senha."));
+    // Senha errada: tenta de novo
+    aplicar(&mut app, vec![Mensagem::Celular(MsgCelular::Senha("errada".into())), Mensagem::Celular(MsgCelular::Continuar)]);
+    assert!(ve(&app, "Abrindo…"));
+    aplicar(&mut app, cel_(MsgCelular::Decifrado(vez, Err(ErroDoArquivo::Senha))));
+    assert!(ve(&app, "Senha errada (ou o arquivo foi alterado). Tente de novo."));
+    // A certa: o resumo, e as mensagens são desta conta
+    aplicar(&mut app, vec![Mensagem::Celular(MsgCelular::Senha("segredo1".into())), Mensagem::Celular(MsgCelular::Continuar)]);
+    aplicar(&mut app, cel_(MsgCelular::Decifrado(vez, cel::decifrar(&de_outro_pc, "segredo1"))));
+    assert_eq!(app.celular.passo, PassoDoCelular::Resumo);
+    for linha in ["O arquivo traz", "•  Aparência: cores Constelação", "•  Nome: Bia", "•  Microfone e voz", "•  Mensagens privadas: 1 conversa", "As mensagens privadas se juntam às deste PC; nada é apagado."] {
+        assert!(ve(&app, linha), "{linha}");
+    }
+    let m = clicar(&app, "Aplicar");
+    assert!(matches!(m[..], [Mensagem::Celular(MsgCelular::Aplicar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema_de_cores.as_str(), app.prefs.nome.as_str(), app.nome.as_str()), ("constelacao", "Bia", "Bia"));
+    assert!(!app.celular.ativo() && ve(&app, "Pronto: as configurações do arquivo já valem neste PC."));
+
+    // Cinco senhas erradas descartam o arquivo
+    let m = clicar(&app, "Trazer do celular");
+    aplicar(&mut app, m);
+    let vez = app.celular.vez();
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Recebido(de_outro_pc.clone()))));
+    for _ in 0..5 {
+        aplicar(&mut app, vec![Mensagem::Celular(MsgCelular::Senha("errada".into())), Mensagem::Celular(MsgCelular::Continuar), Mensagem::Celular(MsgCelular::Decifrado(vez, Err(ErroDoArquivo::Senha)))]);
+    }
+    assert!(!app.celular.ativo() && ve(&app, "Senha errada 5 vezes: o arquivo foi descartado. Envie de novo pelo celular."));
+    // O código expira
+    let m = clicar(&app, "Trazer do celular");
+    aplicar(&mut app, m);
+    let vez = app.celular.vez();
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Expirou)));
+    assert!(!app.celular.ativo() && ve(&app, "O código expirou. Gere outro."));
+    // Cancelar e fechar as Configurações fecham o servidor; o que chega depois de um fluxo cancelado não vale
+    let m = clicar(&app, "Trazer do celular");
+    aplicar(&mut app, m);
+    let vez = app.celular.vez();
+    let m = clicar(&app, "Cancelar");
+    aplicar(&mut app, m);
+    assert!(!app.celular.ativo() && ve(&app, "Trazer do celular"));
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Recebido(de_outro_pc))));
+    assert_eq!(app.celular.passo, PassoDoCelular::Nenhum);
+    let m = clicar(&app, "Trazer do celular");
+    aplicar(&mut app, m);
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes]);
+    assert!(!app.celular.ativo());
+}

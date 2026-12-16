@@ -25,7 +25,9 @@ use tokio::sync::mpsc;
 
 mod admin;
 mod apoio;
+mod celular;
 pub use admin::Pergunta as PerguntaDoAdmin;
+pub use celular::{Celular, ModoDoCelular, Passo as PassoDoCelular, Tom as TomDoCelular};
 mod atividade;
 mod direto;
 pub use atividade::Caixa as CaixaDeAtividade;
@@ -278,6 +280,8 @@ pub enum Mensagem {
     AbrirFeedback,
     /// O painel de administração
     Admin(crate::admin::MsgAdmin),
+    /// Configurações › Backup no celular
+    Celular(crate::celular::MsgCelular),
     FecharFeedback,
     TipoDoFeedback(crate::apoio::TipoFeedback),
     EscolhaDoFeedback(crate::apoio::CampoFeedback, &'static str),
@@ -903,6 +907,8 @@ pub enum Aba {
     Cores,
     Conta,
     Privacidade,
+    /// Backup no celular
+    Backup,
     Testes,
     Atalhos,
     Ajuda,
@@ -996,6 +1002,8 @@ pub struct App {
     pub feedback_aberto: bool,
     pub admin: admin::Admin,
     pub admin_aberto: bool,
+    /// Configurações › Backup no celular: o passo, o QR e o servidor da rede local
+    pub celular: celular::Celular,
     /// O convite de `telap2p://sala` com que o app abriu: entra assim que a janela estiver pronta
     convite_ao_abrir: Option<Convite>,
     pub pessoas: Vec<Pessoa>,
@@ -1615,6 +1623,7 @@ impl App {
             feedback_aberto: false,
             admin: admin::Admin::default(),
             admin_aberto: false,
+            celular: celular::Celular::default(),
             convite_ao_abrir,
             pessoas: Vec::new(),
             chat: Vec::new(),
@@ -2492,6 +2501,10 @@ impl App {
         self.salvar_voz();
         self.testes_abertos = false;
         self.configuracoes = None;
+        // Fechar as Configurações fecha o servidor da rede local do backup, como `cancelPhone`
+        if self.celular.ativo() {
+            self.cancelar_celular(false);
+        }
     }
 
     /// Notificação do Windows, só com o app fora de foco, como `notifyMention`
@@ -3776,6 +3789,7 @@ impl App {
             Mensagem::AbrirFeedback => self.abrir_feedback(),
             Mensagem::FecharFeedback => self.feedback_aberto = false,
             Mensagem::Admin(m) => return self.mensagem_do_admin(m),
+            Mensagem::Celular(m) => return self.mensagem_do_celular(m),
             Mensagem::TipoDoFeedback(tipo) => self.trocar_tipo_do_feedback(tipo),
             Mensagem::EscolhaDoFeedback(campo, valor) => self.feedback.escolher(campo, valor),
             Mensagem::NotaDoFeedback(nota) => self.feedback.dar_nota(nota),
