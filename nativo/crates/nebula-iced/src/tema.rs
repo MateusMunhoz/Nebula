@@ -967,6 +967,23 @@ pub fn estrela<'a>(c: Color, lado: f32) -> Element<'a, Mensagem> {
     svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).into()
 }
 
+/// A largura de um texto numa linha só, medida pelo mesmo motor que desenha (com a fonte do tema)
+pub fn largura_do_texto(texto: &str, tamanho: f32, fonte: Font) -> f32 {
+    use iced::advanced::text::{self as t, Paragraph as _};
+    let medida = t::Text {
+        content: texto,
+        bounds: iced::Size::INFINITE,
+        size: iced::Pixels(tamanho),
+        line_height: t::LineHeight::default(),
+        font: fonte,
+        align_x: t::Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: t::Shaping::default(),
+        wrapping: t::Wrapping::None,
+    };
+    iced::advanced::graphics::text::Paragraph::with_text(medida).min_bounds().width
+}
+
 pub fn rotulo<'a>(t: impl text::IntoFragment<'a>, tamanho: f32, c: Color) -> text::Text<'a> {
     text(t).size(tamanho).color(c).font(CORPO)
 }

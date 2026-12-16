@@ -1572,8 +1572,91 @@ impl App {
             Perigo,
             Destaque,
         }
-        // Janela estreita ou modo gamer: só os ícones, com o nome na dica
-        let curta = self.largura_do_palco() < 760.0 || self.prefs.modo_gamer;
+        // O nome de cada botão, como fica escrito: no Top Gun, no E.V.A e no Arasaka com letras e caixa próprias
+        let estilo = |texto: &'static str, jeito: Jeito, aperta: &Mensagem| {
+            // No Top Gun, entrar e sair da voz com as letras do MFD, dentro das faixas amarelas e pretas do convés
+            let conves = crate::tema::desenho() == Desenho::TopGun && matches!(jeito, Jeito::Primario | Jeito::SairDaVoz) && matches!(aperta, Mensagem::AlternarVoz);
+            // No E.V.A, o principal e o ao vivo na quina cortada, em caixa alta e espaçados; o de perigo com a faixa de alerta embaixo
+            let chanfrado = crate::tema::desenho() == Desenho::Eva && matches!(jeito, Jeito::Primario | Jeito::AoVivo);
+            // No Arasaka, o principal e o ao vivo nas listras de monitor; os dois e o de sair em caixa alta, espaçados
+            let listrado = arasaka() && matches!(jeito, Jeito::Primario | Jeito::AoVivo);
+            let espacado_ = chanfrado || listrado || (arasaka() && jeito == Jeito::Perigo);
+            let nome = if espacado_ { espacado(&texto.to_uppercase()) } else if (cloud() && matches!(jeito, Jeito::Primario | Jeito::AoVivo)) || conves { texto.to_uppercase() } else { texto.to_owned() };
+            let fonte_ = if conves { MFD_FORTE } else if chanfrado { CHAKRA_FORTE } else if espacado_ { crate::arasaka::LETRA_DO_BOTAO } else { peso(CORPO, SEMI) };
+            (nome, if conves || espacado_ { 13.0 } else { 14.0 }, fonte_, conves, chanfrado, listrado)
+        };
+        // Os botões, na ordem. Com o nome, cada um ocupa o nome, o ícone e as margens; os que já são só ícone, 44
+        enum Item<'a> {
+            Botao(&'static str, &'static str, Jeito, Box<Mensagem>),
+            Pronto(Element<'a, Mensagem>, f32),
+        }
+        let botao_ = |desenho, texto, jeito, aperta| Item::Botao(desenho, texto, jeito, Box::new(aperta));
+        let mut itens: Vec<Item<'_>> = Vec::new();
+        if self.na_voz {
+            let silenciado = self.mudo && self.silencio_de(&self.eu_na_sala()).is_some();
+            itens.push(botao_(if silenciado { CADEADO } else if self.mudo { MIC_OFF } else { MIC }, if silenciado { "Silenciado" } else if self.mudo { "Mudo" } else { "Microfone" }, if self.mudo { Jeito::Desligado } else { Jeito::Normal }, Mensagem::Mudo));
+            itens.push(botao_(if self.surdo { FONE_OFF } else { FONE }, if self.surdo { "Sem som" } else { "Fone" }, if self.surdo { Jeito::Desligado } else { Jeito::Normal }, Mensagem::Surdo));
+            itens.push(botao_(DESLIGAR, "Sair da voz", Jeito::SairDaVoz, Mensagem::AlternarVoz));
+        } else {
+            itens.push(botao_(MIC, "Entrar na voz", Jeito::Primario, Mensagem::AlternarVoz));
+        }
+        if self.transmitindo {
+            itens.push(botao_(MONITOR, "Parar de transmitir", Jeito::AoVivo, Mensagem::PararDeTransmitir));
+            itens.push(botao_(TROCAR, "Trocar", Jeito::Normal, Mensagem::AbrirTransmitir));
+            // A câmera no canto da tela, como #camBtn: liga e desliga sem parar a transmissão
+            if !self.transmitindo_camera {
+                let acesa = self.minha_camera_no_canto;
+                itens.push(Item::Pronto(dica(botao(container(icone(CAMERA, if acesa { ACCENT() } else { TEXTO() }, 17.0)).width(44).height(44).center(44), Some(if acesa { Color { a: 0.14, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), LINE(), 22.0, Some(Mensagem::AlternarCameraNoCanto)), if acesa { "Desligar a câmera no canto".to_owned() } else { "Câmera no canto da tela".to_owned() }), 44.0));
+            }
+            let vendo_a_minha = self.videos.iter().any(|v| v.id == self.eu_na_sala());
+            itens.push(Item::Pronto(dica(botao(container(icone(TELA_CHEIA, if vendo_a_minha { ACCENT() } else { TEXTO() }, 17.0)).width(44).height(44).center(44), Some(if vendo_a_minha { Color { a: 0.14, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), LINE(), 22.0, Some(Mensagem::MeVer)), if vendo_a_minha { "Fechar a minha tela".to_owned() } else { "Me ver: a sua transmissão no palco".to_owned() }), 44.0));
+            // Quem pode assistir: globo, a sala toda; cadeado, só o meu canal. Na Líder, sempre a sala toda
+            let aberta = self.transmissao_aberta || self.na_lider();
+            let dica_de_quem = if self.na_lider() {
+                "Na subsala Líder, a transmissão é sempre para a sala toda".to_owned()
+            } else if aberta {
+                "Quem pode assistir: a sala toda. Clique para só o seu canal".to_owned()
+            } else {
+                format!("Quem pode assistir: só {}. Clique para a sala toda", self.nome_do_canal(&self.canal_de_quem(&self.eu_na_sala())))
+            };
+            itens.push(Item::Pronto(dica(botao(container(icone(if aberta { GLOBO } else { CADEADO }, if aberta { TEXTO() } else { AMBAR() }, 18.0)).width(44).height(44).center(44), Some(PANEL_2()), PANEL_3(), LINE(), 22.0, (!self.na_lider()).then_some(Mensagem::AlternarQuemAssiste)), dica_de_quem), 44.0));
+            // O olho com quantos assistem; o mouse em cima mostra os nomes
+            if !self.espectadores.is_empty() {
+                let nomes: Vec<String> = self.espectadores.iter().map(|id| self.pessoas.iter().find(|p| &p.id == id).map_or("Alguém".to_owned(), |p| p.nome.clone())).collect();
+                let quantos = self.espectadores.len().to_string();
+                let largura = 10.0 + 16.0 + 5.0 + largura_do_texto(&quantos, 13.0, peso(CORPO, SEMI)) + 10.0;
+                let olho = container(row![icone(OLHO, ACCENT(), 16.0), rotulo(quantos, 13.0, TEXTO()).font(peso(CORPO, SEMI))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([0, 10])).height(44).center_y(44);
+                itens.push(Item::Pronto(dica(olho, format!("Assistindo: {}", nomes.join(", "))), largura));
+            }
+        } else {
+            itens.push(botao_(MONITOR, "Transmitir minha tela", Jeito::Normal, Mensagem::AbrirTransmitir));
+        }
+        // A câmera com um clique: transmite só ela, sem o som do PC; acesa, para
+        if !self.transmitindo || self.transmitindo_camera {
+            let acesa = self.transmitindo_camera;
+            // Só o ícone (o nome aparece com o mouse em cima): a barra já é larga
+            itens.push(Item::Pronto(dica(botao(container(icone(CAMERA, if acesa { ACCENT() } else { TEXTO() }, 18.0)).width(44).height(44).center(44), Some(if acesa { Color { a: 0.14, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), LINE(), 22.0, Some(Mensagem::TransmitirCamera)), if acesa { "Desligar a câmera (para de transmitir)".to_owned() } else { "Ligar a câmera".to_owned() }), 44.0));
+        }
+        itens.push(botao_(ALTO_FALANTE, "Volume", if self.volume_aberto { Jeito::Destaque } else { Jeito::Normal }, Mensagem::AlternarVolumeDaSala));
+        match self.destaque.clone().filter(|_| !self.videos.is_empty()) {
+            Some(id) => itens.push(botao_(J_FECHAR, "Fechar tela", Jeito::Destaque, Mensagem::PararDeAssistir(id))),
+            None => itens.push(botao_(SAIR, "Sair", Jeito::Perigo, Mensagem::Sair)),
+        }
+        // Os nomes só aparecem se a barra inteira cabe no palco (com uma folga dos lados); senão, e no modo gamer, só os ícones,
+        // com o nome na dica
+        let com_nomes = itens
+            .iter()
+            .map(|item| match item {
+                Item::Botao(_, texto, jeito, aperta) => {
+                    let (nome, tamanho, fonte_, conves, _, _) = estilo(texto, *jeito, aperta);
+                    18.0 + 17.0 + 8.0 + largura_do_texto(&nome, tamanho, fonte_) + 18.0 + if conves { 6.0 } else { 0.0 }
+                }
+                Item::Pronto(_, largura) => *largura,
+            })
+            .sum::<f32>()
+            + 8.0 * itens.len().saturating_sub(1) as f32
+            + 2.0 * 9.0;
+        let curta = self.prefs.modo_gamer || com_nomes > self.largura_do_palco() - 24.0;
         let b = |desenho: &'static str, texto: &'static str, jeito: Jeito, aperta: Mensagem| -> Element<'_, Mensagem> {
             let (fundo_, em_cima, borda, letra) = match jeito {
                 Jeito::Normal => (PANEL_2(), PANEL_3(), LINE(), TEXTO()),
@@ -1584,21 +1667,13 @@ impl App {
                 Jeito::Perigo => (cor(0xE26B6B), cor(0xF08F8F), cor(0xE26B6B), cor(0x1A0B0B)),
                 Jeito::Destaque => (PANEL_2(), PANEL_3(), ACCENT(), ACCENT()),
             };
-            // No Top Gun, entrar e sair da voz com as letras do MFD, dentro das faixas amarelas e pretas do convés
-            let conves = crate::tema::desenho() == Desenho::TopGun && matches!(jeito, Jeito::Primario | Jeito::SairDaVoz) && matches!(aperta, Mensagem::AlternarVoz);
+            let (nome, tamanho, fonte_, conves, chanfrado, listrado) = estilo(texto, jeito, &aperta);
             let letra = if conves && jeito == Jeito::SairDaVoz { cor(AMARELO_DO_CONVES) } else { letra };
-            // No E.V.A, o principal e o ao vivo na quina cortada, em caixa alta e espaçados; o de perigo com a faixa de alerta embaixo
             let eva_ = crate::tema::desenho() == Desenho::Eva;
-            let chanfrado = eva_ && matches!(jeito, Jeito::Primario | Jeito::AoVivo);
-            // No Arasaka, o principal e o ao vivo nas listras de monitor; os dois e o de sair em caixa alta, espaçados
-            let listrado = arasaka() && matches!(jeito, Jeito::Primario | Jeito::AoVivo);
-            let espacado_ = chanfrado || listrado || (arasaka() && jeito == Jeito::Perigo);
             let faz_dentro = |letra: Color| {
                 let mut linha = row![icone(desenho, letra, 17.0)].spacing(8).align_y(Alignment::Center);
                 if !curta {
-                    let nome = if espacado_ { espacado(&texto.to_uppercase()) } else if (cloud() && matches!(jeito, Jeito::Primario | Jeito::AoVivo)) || conves { texto.to_uppercase() } else { texto.to_owned() };
-                    let fonte_ = if conves { MFD_FORTE } else if chanfrado { CHAKRA_FORTE } else if espacado_ { crate::arasaka::LETRA_DO_BOTAO } else { peso(CORPO, SEMI) };
-                    linha = linha.push(rotulo(nome, if conves || espacado_ { 13.0 } else { 14.0 }, letra).font(fonte_).wrapping(text::Wrapping::None));
+                    linha = linha.push(rotulo(nome.clone(), tamanho, letra).font(fonte_).wrapping(text::Wrapping::None));
                 }
                 container(linha).padding(Padding::from([0, if curta { 13 } else { 18 }])).height(if conves { 38 } else { 44 }).center_y(if conves { 38 } else { 44 })
             };
@@ -1624,53 +1699,12 @@ impl App {
             if curta { tooltip(botao_, container(rotulo(texto, 12.0, TEXTO())).padding(Padding::from([4, 8])).style(caixa(PANEL_3(), LINE(), 6.0)), tooltip::Position::Top).gap(6).into() } else { botao_.into() }
         };
         let mut linha = row![].spacing(8).align_y(Alignment::Center);
-        if self.na_voz {
-            let silenciado = self.mudo && self.silencio_de(&self.eu_na_sala()).is_some();
-            linha = linha.push(b(if silenciado { CADEADO } else if self.mudo { MIC_OFF } else { MIC }, if silenciado { "Silenciado" } else if self.mudo { "Mudo" } else { "Microfone" }, if self.mudo { Jeito::Desligado } else { Jeito::Normal }, Mensagem::Mudo));
-            linha = linha.push(b(if self.surdo { FONE_OFF } else { FONE }, if self.surdo { "Sem som" } else { "Fone" }, if self.surdo { Jeito::Desligado } else { Jeito::Normal }, Mensagem::Surdo));
-            linha = linha.push(b(DESLIGAR, "Sair da voz", Jeito::SairDaVoz, Mensagem::AlternarVoz));
-        } else {
-            linha = linha.push(container(b(MIC, "Entrar na voz", Jeito::Primario, Mensagem::AlternarVoz)).id(alvos::ENTRAR_NA_VOZ));
-        }
-        if self.transmitindo {
-            linha = linha.push(b(MONITOR, "Parar de transmitir", Jeito::AoVivo, Mensagem::PararDeTransmitir));
-            linha = linha.push(b(TROCAR, "Trocar", Jeito::Normal, Mensagem::AbrirTransmitir));
-            // A câmera no canto da tela, como #camBtn: liga e desliga sem parar a transmissão
-            if !self.transmitindo_camera {
-                let acesa = self.minha_camera_no_canto;
-                linha = linha.push(dica(botao(container(icone(CAMERA, if acesa { ACCENT() } else { TEXTO() }, 17.0)).width(44).height(44).center(44), Some(if acesa { Color { a: 0.14, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), LINE(), 22.0, Some(Mensagem::AlternarCameraNoCanto)), if acesa { "Desligar a câmera no canto".to_owned() } else { "Câmera no canto da tela".to_owned() }));
-            }
-            let vendo_a_minha = self.videos.iter().any(|v| v.id == self.eu_na_sala());
-            linha = linha.push(dica(botao(container(icone(TELA_CHEIA, if vendo_a_minha { ACCENT() } else { TEXTO() }, 17.0)).width(44).height(44).center(44), Some(if vendo_a_minha { Color { a: 0.14, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), LINE(), 22.0, Some(Mensagem::MeVer)), if vendo_a_minha { "Fechar a minha tela".to_owned() } else { "Me ver: a sua transmissão no palco".to_owned() }));
-            // Quem pode assistir: globo, a sala toda; cadeado, só o meu canal. Na Líder, sempre a sala toda
-            let aberta = self.transmissao_aberta || self.na_lider();
-            let dica_de_quem = if self.na_lider() {
-                "Na subsala Líder, a transmissão é sempre para a sala toda".to_owned()
-            } else if aberta {
-                "Quem pode assistir: a sala toda. Clique para só o seu canal".to_owned()
-            } else {
-                format!("Quem pode assistir: só {}. Clique para a sala toda", self.nome_do_canal(&self.canal_de_quem(&self.eu_na_sala())))
-            };
-            linha = linha.push(dica(botao(container(icone(if aberta { GLOBO } else { CADEADO }, if aberta { TEXTO() } else { AMBAR() }, 18.0)).width(44).height(44).center(44), Some(PANEL_2()), PANEL_3(), LINE(), 22.0, (!self.na_lider()).then_some(Mensagem::AlternarQuemAssiste)), dica_de_quem));
-            // O olho com quantos assistem; o mouse em cima mostra os nomes
-            if !self.espectadores.is_empty() {
-                let nomes: Vec<String> = self.espectadores.iter().map(|id| self.pessoas.iter().find(|p| &p.id == id).map_or("Alguém".to_owned(), |p| p.nome.clone())).collect();
-                let olho = container(row![icone(OLHO, ACCENT(), 16.0), rotulo(self.espectadores.len().to_string(), 13.0, TEXTO()).font(peso(CORPO, SEMI))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([0, 10])).height(44).center_y(44);
-                linha = linha.push(dica(olho, format!("Assistindo: {}", nomes.join(", "))));
-            }
-        } else {
-            linha = linha.push(b(MONITOR, "Transmitir minha tela", Jeito::Normal, Mensagem::AbrirTransmitir));
-        }
-        // A câmera com um clique: transmite só ela, sem o som do PC; acesa, para
-        if !self.transmitindo || self.transmitindo_camera {
-            let acesa = self.transmitindo_camera;
-            // Só o ícone (o nome aparece com o mouse em cima): a barra já é larga
-            linha = linha.push(dica(botao(container(icone(CAMERA, if acesa { ACCENT() } else { TEXTO() }, 18.0)).width(44).height(44).center(44), Some(if acesa { Color { a: 0.14, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), LINE(), 22.0, Some(Mensagem::TransmitirCamera)), if acesa { "Desligar a câmera (para de transmitir)".to_owned() } else { "Ligar a câmera".to_owned() }));
-        }
-        linha = linha.push(b(ALTO_FALANTE, "Volume", if self.volume_aberto { Jeito::Destaque } else { Jeito::Normal }, Mensagem::AlternarVolumeDaSala));
-        match self.destaque.clone().filter(|_| !self.videos.is_empty()) {
-            Some(id) => linha = linha.push(b(J_FECHAR, "Fechar tela", Jeito::Destaque, Mensagem::PararDeAssistir(id))),
-            None => linha = linha.push(b(SAIR, "Sair", Jeito::Perigo, Mensagem::Sair)),
+        for item in itens {
+            linha = linha.push(match item {
+                Item::Botao(desenho, texto, jeito, aperta) if texto == "Entrar na voz" => container(b(desenho, texto, jeito, *aperta)).id(alvos::ENTRAR_NA_VOZ).into(),
+                Item::Botao(desenho, texto, jeito, aperta) => b(desenho, texto, jeito, *aperta),
+                Item::Pronto(elemento, _) => elemento,
+            });
         }
         container(linha).padding(8).style(|_| container::Style {
             background: Some(Background::Color(PANEL())),

@@ -121,7 +121,8 @@ fn o_primeiro_clique_vale() {
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c.is_empty()), "{m:?}");
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
 
-    // Na voz: a barra da chamada troca para microfone, fone e sair da voz
+    // Na voz: a barra da chamada troca para microfone, fone e sair da voz (numa janela larga, onde os nomes cabem)
+    app.tamanho = iced::Size::new(1400.0, 718.0);
     aplicar(&mut app, vec![Mensagem::EstadoDeVoz(true, false, false)]);
     let m = clicar(&app, "Microfone");
     assert!(matches!(m[..], [Mensagem::Mudo]), "o clique no microfone não valeu: {m:?}");
@@ -134,6 +135,7 @@ fn o_primeiro_clique_vale() {
     aplicar(&mut app, m);
     assert!(clicar(&app, "Volume das vozes").is_empty(), "o painel Volume abriu");
     aplicar(&mut app, vec![Mensagem::AlternarVolumeDaSala]);
+    app.tamanho = iced::Size::new(1186.0, 718.0);
 
     // Já no canal, clicar nele não faz nada
     assert!(clicar(&app, "Voz geral").is_empty());
@@ -208,10 +210,13 @@ fn o_primeiro_clique_vale() {
     assert!(matches!(m[..], [Mensagem::FecharTransmitir]), "{m:?}");
     aplicar(&mut app, m);
 
-    // Transmitindo: o pé troca para a pílula, com quantos assistem e o parar
+    // Transmitindo: o pé troca para a pílula, com quantos assistem e o parar (na voz e transmitindo, a barra só cabe com os
+    // nomes numa janela bem larga)
     aplicar(&mut app, vec![Mensagem::TelaAnunciada(true), Mensagem::Espectadores(vec!["2".into()])]);
+    app.tamanho = iced::Size::new(1600.0, 718.0);
     let m = clicar(&app, "Parar de transmitir");
     assert!(matches!(m[..], [Mensagem::PararDeTransmitir]), "o clique em parar não valeu: {m:?}");
+    app.tamanho = iced::Size::new(1186.0, 718.0);
     aplicar(&mut app, vec![Mensagem::TelaAnunciada(false)]);
 
     // Várias telas: a grande à esquerda, e as outras numa coluna ao lado
@@ -281,6 +286,8 @@ fn o_primeiro_clique_vale() {
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
 
     // Modo gamer pelo Mais: o topo e a barra só com os ícones, sem o Mapa nem o céu em cima da lista; desligar devolve tudo
+    // (numa janela larga: na voz, os nomes da barra não cabem no tamanho em que o app abre)
+    app.tamanho = iced::Size::new(1400.0, 718.0);
     assert!(ve(&app, "Convidar") && ve(&app, "Transmitir minha tela"));
     aplicar(&mut app, vec![Mensagem::VerMapa(true), Mensagem::AlternarMais]);
     let m = clicar(&app, "Modo gamer");
@@ -294,6 +301,7 @@ fn o_primeiro_clique_vale() {
     assert!(ve(&app, "Ligado: clique para desligar"));
     aplicar(&mut app, vec![Mensagem::AlternarModoGamer]);
     assert!(!app.prefs.modo_gamer && ve(&app, "Convidar") && ve(&app, "Transmitir minha tela"));
+    app.tamanho = iced::Size::new(1186.0, 718.0);
 
     // O Início sem sair da sala, e o que só o host faz
     let m = clicar(&app, "Mais");
@@ -1194,6 +1202,8 @@ fn transmissao_fechada_so_para_o_mesmo_canal() {
     aplicar(&mut app, vec![Mensagem::AlternarOutrosCanais]);
     assert!(!app.prefs.outros_canais_podem);
     app.transmissao_aberta = false;
+    // Numa janela larga, onde os nomes da barra cabem
+    app.tamanho = iced::Size::new(1400.0, 718.0);
     aplicar(&mut app, vec![Mensagem::TelaAnunciada(true)]);
     assert!(ve(&app, "Parar de transmitir"));
     aplicar(&mut app, vec![Mensagem::AlternarQuemAssiste]);
@@ -1222,8 +1232,43 @@ fn minimizar_as_telas_e_me_ver() {
     // Me ver só existe transmitindo
     aplicar(&mut app, vec![Mensagem::MeVer]);
     assert_eq!(app.videos.len(), 1);
+    app.tamanho = iced::Size::new(1400.0, 718.0);
     aplicar(&mut app, vec![Mensagem::TelaAnunciada(true)]);
     assert!(ve(&app, "Parar de transmitir"));
+}
+
+#[test]
+fn os_controles_da_tela_ficam_abaixo_dos_botoes_do_topo() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    // O X da barra da tela, no fim dela à direita: antes ficava atrás do Mais e o clique abria o menu
+    let l = app.lugares()[0].clone();
+    let m = clicar_em(&app, l.x + l.largura - 16.0, l.y - 28.0);
+    assert!(matches!(&m[..], [Mensagem::PararDeAssistir(id)] if id == "2"), "{m:?}");
+    // E o Mais continua no lugar dele, acima
+    let m = clicar(&app, "Mais");
+    assert!(matches!(m[..], [Mensagem::AlternarMais]), "{m:?}");
+}
+
+#[test]
+fn a_barra_da_chamada_fica_so_com_icones_quando_os_nomes_nao_cabem() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // Fora da voz e sem transmitir, os nomes cabem no tamanho em que o app abre
+    assert!(ve(&app, "Entrar na voz") && ve(&app, "Transmitir minha tela") && ve(&app, "Volume"));
+    // Transmitindo, a barra tem mais botões: no mesmo tamanho, só os ícones
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true)]);
+    assert!(app.transmitindo);
+    assert!(!ve(&app, "Parar de transmitir") && !ve(&app, "Volume") && !ve(&app, "Entrar na voz"), "os nomes não cabem e somem");
+    // Numa janela larga, os nomes voltam
+    app.tamanho = iced::Size::new(1400.0, 718.0);
+    assert!(ve(&app, "Parar de transmitir") && ve(&app, "Trocar") && ve(&app, "Volume"));
+    // Fechar o painel também abre espaço
+    app.tamanho = iced::Size::new(1186.0, 718.0);
+    aplicar(&mut app, vec![Mensagem::AlternarPainel]);
+    assert!(!app.painel_aberto && ve(&app, "Parar de transmitir"));
 }
 
 #[test]

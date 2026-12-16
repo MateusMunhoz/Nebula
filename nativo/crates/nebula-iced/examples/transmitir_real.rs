@@ -25,39 +25,25 @@ fn cpu_do_processo() -> Duration {
     Duration::from_nanos((cem_ns(sistema) + cem_ns(usuario)) * 100)
 }
 
-/// O que a pessoa vê no vídeo do palco (a janela filha do app), lido da tela: salva em PNG e devolve o brilho médio (o maior
-/// canal de cada ponto), ou nada se o vídeo não está na tela
-fn foto_do_video(app: u64, arquivo: &str) -> Option<u64> {
+/// A janela inteira do app como a pessoa vê (com o vídeo, que é outra janela), lida da tela e salva em PNG
+fn foto_da_janela(app: u64, arquivo: &str) {
     use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    let mut r: RECT = unsafe { std::mem::zeroed() };
+    // Segurança: a janela é do app, viva enquanto ele roda
+    unsafe { GetWindowRect(app as usize as _, &mut r) };
+    let _ = foto_da_tela(r, arquivo);
+}
+
+/// Um pedaço da tela em PNG; devolve o brilho médio (o maior canal de cada ponto)
+fn foto_da_tela(r: windows_sys::Win32::Foundation::RECT, arquivo: &str) -> Option<u64> {
     use windows_sys::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowRect, IsWindowVisible};
-    let classe: Vec<u16> = "NebulaIced\0".encode_utf16().collect();
-    // Segurança: as janelas são do app, vivas enquanto ele roda, e cada objeto do GDI é devolvido no fim
+    let (l, a) = (r.right - r.left, r.bottom - r.top);
+    if l < 8 || a < 8 {
+        return None;
+    }
+    // Segurança: cada objeto do GDI é devolvido no fim
     unsafe {
-        // O vídeo é a janela filha visível maior (as outras superfícies, como a da câmera, ficam escondidas)
-        let mut filha = std::ptr::null_mut();
-        let mut r: RECT = std::mem::zeroed();
-        let mut maior = 0;
-        loop {
-            filha = FindWindowExW(app as usize as _, filha, classe.as_ptr(), std::ptr::null());
-            if filha.is_null() {
-                break;
-            }
-            let mut f: RECT = std::mem::zeroed();
-            GetWindowRect(filha, &mut f);
-            let visivel = IsWindowVisible(filha) != 0;
-            let area = (f.right - f.left) * (f.bottom - f.top);
-            if visivel && area > maior {
-                (maior, r) = (area, f);
-            }
-        }
-        if maior == 0 {
-            return None;
-        }
-        let (l, a) = (r.right - r.left, r.bottom - r.top);
-        if l < 8 || a < 8 {
-            return None;
-        }
         let tela = GetDC(std::ptr::null_mut());
         let memoria = CreateCompatibleDC(tela);
         let imagem = CreateCompatibleBitmap(tela, l, a);
@@ -79,6 +65,38 @@ fn foto_do_video(app: u64, arquivo: &str) -> Option<u64> {
         let _ = image_crate::save_buffer(arquivo, &rgba, l as u32, a as u32, image_crate::ColorType::Rgba8);
         Some(brilho)
     }
+}
+
+/// O que a pessoa vê no vídeo do palco (a janela filha do app), lido da tela: salva em PNG e devolve o brilho médio, ou nada se
+/// o vídeo não está na tela
+fn foto_do_video(app: u64, arquivo: &str) -> Option<u64> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowRect, IsWindowVisible};
+    let classe: Vec<u16> = "NebulaIced\0".encode_utf16().collect();
+    // O vídeo é a janela filha visível maior (as outras superfícies, como a da câmera, ficam escondidas)
+    let mut r: RECT = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    // Segurança: as janelas são do app, vivas enquanto ele roda
+    unsafe {
+        let mut filha = std::ptr::null_mut();
+        let mut maior = 0;
+        loop {
+            filha = FindWindowExW(app as usize as _, filha, classe.as_ptr(), std::ptr::null());
+            if filha.is_null() {
+                break;
+            }
+            let mut f: RECT = std::mem::zeroed();
+            GetWindowRect(filha, &mut f);
+            let visivel = IsWindowVisible(filha) != 0;
+            let area = (f.right - f.left) * (f.bottom - f.top);
+            if visivel && area > maior {
+                (maior, r) = (area, f);
+            }
+        }
+        if maior == 0 {
+            return None;
+        }
+    }
+    foto_da_tela(r, arquivo)
 }
 
 fn main() {
@@ -120,6 +138,7 @@ fn main() {
     }
 
     let foto_me_ver = format!("{fotos}/me-ver.png");
+    let foto_da_janela_toda = format!("{fotos}/me-ver-janela.png");
     let foto = move |nome: &str| Mensagem::Fotografar(format!("{fotos}/{nome}.png"));
     let inicio = Instant::now();
     let mut passo = 0;
@@ -182,6 +201,7 @@ fn main() {
                 let brilho = foto_do_video(a.hwnd_do_app(), &foto_me_ver);
                 let video = &a.videos[0];
                 println!("me ver: {} ({}), brilho na tela {brilho:?}, cor no meio {:?}", video.nome, video.estado, a.cor_do_video(&video.id));
+                foto_da_janela(a.hwnd_do_app(), &foto_da_janela_toda);
                 assert!(brilho.is_some_and(|b| b > 4), "Me ver ficou preto na tela: brilho {brilho:?}");
                 me_ver = Instant::now();
                 avancar(31, vec![Mensagem::MeVer])

@@ -596,10 +596,12 @@ Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não
 
 ## Fase B: o redesenho
 - **Sala sem a barrinha da direita.** No alto do palco ficam Convidar, Ocultar painel e Mais (Ir para o Início, Seu perfil, Configurações,
-  Novidades e Sair da sala).
+  Novidades e Sair da sala). A barra da tela grande (nome, olho, volume, tesoura, janelinha, minimizar, tela cheia e X) fica logo
+  abaixo deles, como o `.tile-topo` do app atual (a 62 px): até a 0.1.2 ela ficava na mesma altura, atrás deles, e não dava para clicar.
 - **Barra da chamada no pé:** fora da voz, Entrar na voz; na voz, Microfone ou Mudo, Fone ou Sem som e Sair da voz. Depois vêm
-  Transmitir minha tela (ou Parar de transmitir e Trocar), Volume e Sair (ou Fechar tela, assistindo). Com o palco estreito, ficam só os
-  ícones, com o nome na dica. O vídeo é outra janela, e por isso a barra fica abaixo das telas, e não por cima: as telas reservam o pé.
+  Transmitir minha tela (ou Parar de transmitir e Trocar), Volume e Sair (ou Fechar tela, assistindo). Quando a barra com os nomes não
+  cabe no palco (a largura de cada nome é medida com a fonte do tema, `tema::largura_do_texto`), ficam só os ícones, com o nome na
+  dica; no modo gamer, sempre. O vídeo é outra janela, e por isso a barra fica abaixo das telas, e não por cima: as telas reservam o pé.
   Os controles que somem com o mouse parado esperam a decisão sobre os controles por cima do vídeo.
 - **Painel Volume:** o volume das vozes, o som de cada tela, o volume de cada pessoa e o medidor do microfone, que só anda com ele aberto.
 - **Aviso de falar no mudo,** com Ligar microfone e o X que esconde até desligar o microfone de novo. A mídia avisa quando a porta do

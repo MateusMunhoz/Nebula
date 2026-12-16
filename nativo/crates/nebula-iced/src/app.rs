@@ -96,6 +96,10 @@ const IMAGEM_AUTOMATICA: u64 = 8 * 1024 * 1024;
 const ESPERA_DA_SUBSALA: Duration = Duration::from_secs(5);
 /// A coluna das telas pequenas
 const COLUNA_DE_VIDEOS: f32 = 240.0;
+/// Onde o vídeo do palco começa, na janela: a barra dele (nome e controles, 36 de altura, 10 acima do vídeo) fica logo abaixo do
+/// Convidar · Ocultar painel · Mais (12 abaixo do título, 38 de altura). Antes ela ficava na mesma altura, atrás deles, como o
+/// `.tile-topo` do app atual, que fica a 62 px; lá os controles vão por cima do vídeo, aqui o vídeo é outra janela
+const TOPO_DOS_VIDEOS: f32 = 134.0;
 const ALTURA_PEQUENA: f32 = 135.0;
 const FAIXA_PEQUENA: f32 = 40.0;
 pub const FAIXA_DE_PAUSA: f32 = 40.0;
@@ -2214,9 +2218,9 @@ impl App {
             telas.push(MUSICA_NO_PALCO);
         }
         let destaque = telas.iter().copied().find(|id| Some(*id) == self.destaque.as_deref()).unwrap_or(primeiro.id.as_str());
-        let (x, y) = (16.0, 82.0);
+        let (x, y) = (16.0, TOPO_DOS_VIDEOS);
         // Embaixo ficam a barra da chamada e a das conversas: nada do app aparece em cima do vídeo
-        let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - 82.0 - ESPACO_DA_BARRA);
+        let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - TOPO_DOS_VIDEOS - ESPACO_DA_BARRA);
         let outros: Vec<&str> = telas.iter().copied().filter(|id| *id != destaque).collect();
         if outros.is_empty() {
             return vec![Lugar { id: destaque.to_owned(), x, y, largura, altura, grande: true }];
