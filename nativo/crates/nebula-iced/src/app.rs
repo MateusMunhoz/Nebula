@@ -118,6 +118,8 @@ pub enum Protecao {
     Codigos(Vec<String>),
     /// O código que foi para o e-mail
     CodigoDoEmail { email: String, confirmar: bool },
+    /// O Google que vinculei já entra em outra conta: mover para esta (com a confirmação) ou só o motivo de não dar
+    GoogleDeOutra(nebula_conta::GoogleDeOutra),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3586,6 +3588,10 @@ impl App {
                 self.limpar_seguranca();
                 self.protecao = imagem_do_qr(&endereco).map(|imagem| Protecao::Qr { segredo, imagem });
             }
+            EventoConta::GoogleDeOutra(info) => {
+                self.limpar_seguranca();
+                self.protecao = Some(Protecao::GoogleDeOutra(info));
+            }
             EventoConta::CodigosDeRecuperacao(codigos) => {
                 self.limpar_seguranca();
                 self.protecao = Some(Protecao::Codigos(codigos));
@@ -5931,10 +5937,15 @@ impl App {
                     },
                     Some(Protecao::Qr { .. }) => Seguranca::LigarDoisFatores(self.seg_codigo.clone()),
                     Some(Protecao::CodigoDoEmail { confirmar, .. }) => Seguranca::CodigoDoEmail { codigo: self.seg_codigo.clone(), confirmar },
+                    Some(Protecao::GoogleDeOutra(info)) if info.bloqueio.is_empty() => Seguranca::MoverGoogle(confirmacao),
+                    Some(Protecao::GoogleDeOutra(_)) => {
+                        self.protecao = None;
+                        return Task::none();
+                    }
                     Some(Protecao::Codigos(_)) | None => return Task::none(),
                 };
                 // Sem esperar a resposta: o que deu errado aparece no aviso e o formulário continua
-                if matches!(pedido, Seguranca::DesligarDoisFatores(_) | Seguranca::DesvincularGoogle(_) | Seguranca::VincularGoogle(_)) {
+                if matches!(pedido, Seguranca::DesligarDoisFatores(_) | Seguranca::DesvincularGoogle(_) | Seguranca::VincularGoogle(_) | Seguranca::MoverGoogle(_)) {
                     self.protecao = None;
                 }
                 self.com_a_conta(|c| c.seguranca(pedido));

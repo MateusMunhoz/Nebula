@@ -581,6 +581,24 @@ fn seguranca_da_conta_e_convite_de_amigo() {
     aplicar(&mut app, m);
     assert!(app.protecao.is_none() && ve(&app, "Segurança da conta"));
 
+    // Vincular um Google que já é de outra conta: o que ela tem, a senha e o Mover (laranja, porque exclui a outra)
+    let outra = nebula_conta::GoogleDeOutra { mensagem: "Esse Google é da conta ana#0001.".into(), identificador: "ana#0001".into(), amigos: 1, mensagens: 4, redes: 0, excluir: true, bloqueio: String::new() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::GoogleDeOutra(outra.clone()))]);
+    assert!(ve(&app, "Mover o Google para esta conta?") && ve(&app, "Sua senha, para confirmar"));
+    assert!(ve(&app, "Esse Google entra na conta ana#0001 (1 amigo, 4 mensagens). Ela só entra por esse Google: ao mover, a conta ana#0001 é excluída. Amizades e mensagens dela não passam para esta conta."));
+    assert!(clicar(&app, "Mover e excluir a outra").is_empty(), "sem a senha, apagado");
+    aplicar(&mut app, vec![Mensagem::SegSenha("senha-123".into())]);
+    let m = clicar(&app, "Mover e excluir a outra");
+    assert!(matches!(m[..], [Mensagem::ConfirmarSeguranca]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.protecao.is_none(), "o pedido vai e o formulário fecha");
+    // Com bloqueio, só o motivo
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::GoogleDeOutra(nebula_conta::GoogleDeOutra { bloqueio: "É uma conta de administrador. Peça a outro administrador.".into(), mensagem: "É uma conta de administrador. Peça a outro administrador.".into(), ..outra }))]);
+    assert!(ve(&app, "Esse Google é de outra conta") && !ve(&app, "Sua senha, para confirmar"));
+    let m = clicar(&app, "Entendi");
+    aplicar(&mut app, m);
+    assert!(app.protecao.is_none());
+
     // Convite de amigo por link: pergunta antes de aceitar
     aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Conta(EventoConta::ConviteDeAmigo { token: "ABCD-EFGH-JK".into(), nome: "Lia".into(), identificador: "lia#0007".into() })]);
     assert!(ve(&app, "Lia quer ser seu amigo"));

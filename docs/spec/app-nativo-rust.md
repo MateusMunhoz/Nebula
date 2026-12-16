@@ -545,10 +545,9 @@ envolvido.
 1. **Distribuição (fase K):** a atualização assinada (o app confere com a chave pública do `boot.js`; assinar é só com um humano),
    "Procurar atualização" na bandeja e no Início, o instalador com o registro de `telap2p://`, o `.exe` assinado e o Linux.
 2. **Aparência:** o vidro (Transparente e Líquido, decisão 3 de `nativo-paridade.md`).
-3. **Perfil:** na conta, mover o Google que já é de outra conta.
-4. **Extras (fase J):** o comando de voz (whisper). No Desempenho, o que entra e sai pela rede, os quadros, o codificador em uso e a
+3. **Extras (fase J):** o comando de voz (whisper). No Desempenho, o que entra e sai pela rede, os quadros, o codificador em uso e a
    tabela por processo, e a aba Transmissão das Estatísticas.
-5. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
+4. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
 
 Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não recolhe), os canais compactos ao arrastar (mover alguém
 é pela lista Canal do cartão) e o Encerrar para todos (só existe na sala local do app atual; o nativo usa o modo Internet).
@@ -901,8 +900,10 @@ Em Esqueci a senha, "Tenho um código do administrador" abre o caminho de quem n
 app atual: o e-mail, o código que o administrador gerou (Administração › Código de senha) e a senha nova (`POST /v1/auth/reset`).
 `nebula-iced/tests/admin_real.rs` gera o código pelo painel e troca a senha com ele.
 Na segurança da conta, **Vincular Google** (ou Trocar Google, com ele já ligado) abre o navegador no Google, como `googleLink`, e manda
-o código para `POST /v1/me/google`; com dois fatores, pede o código do app antes. Se o Google já é de outra conta, aparece o motivo
-do servidor: mover o Google de uma conta para outra (`googleTomado`) ficou de fora. Isso só se prova com um Google de verdade.
+o código para `POST /v1/me/google`; com dois fatores, pede o código do app antes. Se o Google já é de outra conta (`google_taken`),
+aparece o que ela tem (amigos, mensagens, redes) e o Mover, como `googleTomado`: pede a senha (ou o código do app) e manda o ticket
+com `move: true`. Se a outra só entra pelo Google, o botão é laranja, "Mover e excluir a outra". Com bloqueio (conta de
+administrador, redes com gente), só o motivo. O ticket fica na thread da conta. Isso só se prova com um Google de verdade.
 
 A sala só é anunciada aos amigos com o passe da sala, e a senha nunca vai para a RazzeAPI. Quando um painel abre, o vídeo e o
 player saem da frente, porque são outras janelas; a música continua tocando.

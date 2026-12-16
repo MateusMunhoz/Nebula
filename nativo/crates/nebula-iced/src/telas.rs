@@ -3622,6 +3622,35 @@ impl App {
                 c = c.push(rotulado("Código", campo("6 dígitos", &self.seg_codigo, CORPO, false, Mensagem::SegCodigo, pronto.then_some(Mensagem::ConfirmarSeguranca))));
                 c = c.push(botao_texto("Confirmar", Tipo::Primario, 36.0, 13.0, None, pronto.then_some(Mensagem::ConfirmarSeguranca)).width(Length::Fill));
             }
+            // Como `googleTomado`: com bloqueio, só o motivo; senão, o que a outra conta tem e a confirmação
+            Protecao::GoogleDeOutra(info) if !info.bloqueio.is_empty() => {
+                c = c.push(cabeca("Esse Google é de outra conta".to_owned()));
+                c = c.push(rotulo(info.mensagem.clone(), 12.0, TEXTO_2()));
+                c = c.push(botao_texto("Entendi", Tipo::Primario, 36.0, 13.0, None, Some(Mensagem::FecharSeguranca)).width(Length::Fill));
+            }
+            Protecao::GoogleDeOutra(info) => {
+                let plural = |n: u64, um: &str, varios: &str| format!("{n} {}", if n == 1 { um } else { varios });
+                let mut tem = vec![plural(info.amigos, "amigo", "amigos"), plural(info.mensagens, "mensagem", "mensagens")];
+                if info.redes > 0 {
+                    tem.push(plural(info.redes, "rede", "redes"));
+                }
+                let destino = if info.excluir {
+                    format!("Ela só entra por esse Google: ao mover, a conta {} é excluída. Amizades e mensagens dela não passam para esta conta.", info.identificador)
+                } else {
+                    "Ela tem senha: só perde o Google e continua existindo.".to_owned()
+                };
+                c = c.push(cabeca("Mover o Google para esta conta?".to_owned()));
+                c = c.push(rotulo(format!("Esse Google entra na conta {} ({}). {destino}", info.identificador, tem.join(", ")), 12.0, if info.excluir { AVISO() } else { TEXTO_2() }));
+                let tem_senha = self.conta.usuario.as_ref().is_some_and(|u| u.tem_senha);
+                if dois_fatores {
+                    c = c.push(rotulado("Código do app autenticador (ou um de recuperação)", campo("6 dígitos", &self.seg_codigo, CORPO, false, Mensagem::SegCodigo, Some(Mensagem::ConfirmarSeguranca))));
+                } else if tem_senha {
+                    c = c.push(rotulado("Sua senha, para confirmar", campo("", &self.seg_senha, CORPO, true, Mensagem::SegSenha, Some(Mensagem::ConfirmarSeguranca))));
+                }
+                let pronto = if dois_fatores { !self.seg_codigo.trim().is_empty() } else { !tem_senha || !self.seg_senha.is_empty() };
+                let (texto_do_botao, tipo) = if info.excluir { ("Mover e excluir a outra", Tipo::Alerta) } else { ("Mover", Tipo::Primario) };
+                c = c.push(botao_texto(texto_do_botao, tipo, 36.0, 13.0, None, pronto.then_some(Mensagem::ConfirmarSeguranca)).width(Length::Fill));
+            }
         }
         let _ = fechar;
         container(c).padding(14).style(caixa(PANEL_2(), LINE(), 10.0)).into()

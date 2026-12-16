@@ -145,6 +145,38 @@ pub enum Seguranca {
     DesvincularGoogle(Confirmacao),
     /// Liga (ou troca) o Google desta conta pelo navegador, como `googleLink`. Leva o código do app autenticador, se a conta tiver
     VincularGoogle(String),
+    /// O Google era de outra conta: move para esta, como `googleMove` (o ticket fica na thread da conta)
+    MoverGoogle(Confirmacao),
+}
+
+/// O Google que tentei vincular já entra em outra conta (`google_taken`): o que ela tem e se dá para mover
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GoogleDeOutra {
+    pub mensagem: String,
+    pub identificador: String,
+    pub amigos: u64,
+    pub mensagens: u64,
+    pub redes: u64,
+    /// Ela só entra por esse Google: mover exclui a outra conta
+    pub excluir: bool,
+    /// Não dá para mover (conta de administrador, redes com gente): o motivo
+    pub bloqueio: String,
+}
+
+impl GoogleDeOutra {
+    /// Do erro da RazzeAPI, que vem de outro PC: texto limpo e números com teto
+    pub fn ler(e: &Value, mensagem: &str) -> GoogleDeOutra {
+        let n = |c: &str| e[c].as_u64().unwrap_or(0).min(1_000_000);
+        GoogleDeOutra {
+            mensagem: texto(&json!(mensagem), 300),
+            identificador: texto(&e["handle"], 64),
+            amigos: n("amigos"),
+            mensagens: n("mensagens"),
+            redes: n("redes"),
+            excluir: e["excluir"] == true,
+            bloqueio: texto(&e["bloqueio"], 300),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -261,6 +293,8 @@ pub enum EventoConta {
     PedeNome { sugestao: String },
     Erro(String),
     Aviso(String),
+    /// Vincular o Google esbarrou numa outra conta que já entra com ele
+    GoogleDeOutra(GoogleDeOutra),
     /// Resposta de `checar`
     Checagem(Result<Checagem, String>),
     /// A conta foi criada e falta o código que foi para o e-mail
@@ -694,6 +728,8 @@ struct Servico {
     /// As etapas do meio do login ficam só aqui: a tela nunca vê o desafio nem o ticket
     desafio: String,
     ticket: String,
+    /// O ticket para mover o Google de outra conta para esta, como `pendente.ticketMover`
+    ticket_mover: String,
     sala: Option<MinhaSala>,
     /// O prazo do histórico (0 ou 30 dias), para valer também na conta que abrir depois
     prazo_dias: u32,
@@ -705,7 +741,7 @@ struct Servico {
 
 impl Servico {
     fn new(api: Api, cofre: Cofre, pasta: PathBuf, avisar: Box<dyn Fn(EventoConta) + Send>) -> Servico {
-        Servico { api, cofre, pasta, cifradas: None, avisar, estado: EstadoDaConta::default(), desafio: String::new(), ticket: String::new(), sala: None, prazo_dias: 0, sem_sinais: false, sinais_rapidos: false }
+        Servico { api, cofre, pasta, cifradas: None, avisar, estado: EstadoDaConta::default(), desafio: String::new(), ticket: String::new(), ticket_mover: String::new(), sala: None, prazo_dias: 0, sem_sinais: false, sinais_rapidos: false }
     }
 
     fn rodar(mut self, pedidos: &Receiver<Pedido>) {
@@ -767,10 +803,26 @@ impl Servico {
                 }
                 Err(e) => return (self.avisar)(EventoConta::Erro(e)),
             },
+            Seguranca::MoverGoogle(c) => {
+                if self.ticket_mover.is_empty() {
+                    return (self.avisar)(EventoConta::Erro("Vincule o Google de novo.".to_owned()));
+                }
+                self.api.post("/v1/me/google", Some(&c.em(json!({ "ticket": self.ticket_mover, "move": true }))))
+            }
         };
         let v = match resposta {
             Ok(v) => v,
-            Err(e) => return self.erro(&e),
+            // O Google é de outra conta: guarda o ticket para mover e mostra o que a outra conta tem
+            Err(e) if e.codigo == "google_taken" && matches!(pedido, Seguranca::VincularGoogle(_) | Seguranca::MoverGoogle(_)) => {
+                self.ticket_mover = texto(&e.dados["ticket"], 2000);
+                return (self.avisar)(EventoConta::GoogleDeOutra(GoogleDeOutra::ler(&e.dados, &e.mensagem)));
+            }
+            Err(e) => {
+                if e.codigo == "ticket_expired" {
+                    self.ticket_mover.clear();
+                }
+                return self.erro(&e);
+            }
         };
         // A resposta traz o usuário já mudado (e-mail, dois fatores, Google)
         if v["user"].is_object() {
@@ -791,6 +843,10 @@ impl Servico {
             Seguranca::CodigoDoEmail { confirmar, .. } => (self.avisar)(EventoConta::Aviso(if confirmar { "E-mail confirmado." } else { "E-mail trocado." }.to_owned())),
             Seguranca::DesvincularGoogle(_) => (self.avisar)(EventoConta::Aviso("Google desvinculado.".to_owned())),
             Seguranca::VincularGoogle(_) => (self.avisar)(EventoConta::Aviso("Google vinculado à sua conta.".to_owned())),
+            Seguranca::MoverGoogle(_) => {
+                self.ticket_mover.clear();
+                (self.avisar)(EventoConta::Aviso(if v["deleted"] == true { "Google movido; a outra conta foi excluída." } else { "Google movido para esta conta." }.to_owned()));
+            }
             Seguranca::ConfirmarEmail => {}
         }
         self.atualizar();
@@ -1319,6 +1375,7 @@ impl Servico {
 
     fn limpar_sessao(&mut self) {
         self.api.usar_token(String::new());
+        self.ticket_mover.clear();
         self.cofre.apagar();
         self.cifradas = None;
         self.sem_sinais = false;
@@ -1369,6 +1426,14 @@ impl Servico {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn le_o_google_de_outra_conta_com_limites() {
+        let e = json!({ "code": "google_taken", "handle": "ana#0001\u{7}", "amigos": 3, "mensagens": 99_999_999_999u64, "redes": "x", "excluir": true, "bloqueio": null, "ticket": "segredo" });
+        let g = GoogleDeOutra::ler(&e, "Esse Google é da conta ana#0001.");
+        assert_eq!(g, GoogleDeOutra { mensagem: "Esse Google é da conta ana#0001.".into(), identificador: "ana#0001".into(), amigos: 3, mensagens: 1_000_000, redes: 0, excluir: true, bloqueio: String::new() });
+        assert!(!format!("{g:?}").contains("segredo"), "o ticket não sai da thread da conta");
+    }
 
     #[test]
     fn id_so_entra_no_endereco_se_for_valido() {
