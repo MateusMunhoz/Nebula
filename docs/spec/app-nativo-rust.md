@@ -920,7 +920,7 @@ O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › 
 - **O mesmo arquivo nos dois apps:** o `.tp2p` tem o formato do `renderer/celular-modelo.js` (PBKDF2-SHA256 com 600 mil voltas e
   AES-GCM, itens com as chaves do `localStorage`). O nativo traduz as preferências dele para essas chaves e de volta. O que só o
   nativo tem vai no item `nativo` (o app atual deixa de fora e avisa). Do app atual, ficam de fora a foto, o fundo do perfil, os
-  painéis, a qualidade e os temas especiais que o nativo ainda não tem (todos menos o Du'Sol, o Di'Luna e o Cloud), com o mesmo aviso. Cores que não são de
+  painéis, a qualidade e os temas especiais que o nativo ainda não tem (todos menos o Du'Sol, o Di'Luna, o Renascença e o Cloud), com o mesmo aviso. Cores que não são de
   um tema pronto não mudam o tema daqui, e o resumo diz isso.
 - **Servidor da rede local:** `std::net`, só enquanto o QR está aberto, numa porta qualquer. Uma chave de 43 letras no endereço
   (sem ela, 404), 5 minutos, uma vez só, até 16 MB. A página do celular é a do app atual, com a mesma política de conteúdo. As
@@ -937,9 +937,10 @@ faz o papel do celular contra o servidor, em 127.0.0.1 (sem pedir licença ao fi
 
 ## Temas especiais
 Configurações › Aparência › **Tema**, como a aba do app atual (`chooseSkin` em `renderer/configuracoes.js`, `styles-dusol.css`,
-`styles-diluna.css`, `styles-cloud.css`): `nebula-iced/src/tema.rs` (o desenho, as cores e os enfeites), `src/astro.rs` (o que
-muda entre o Du'Sol e o Di'Luna) e `src/telas/temas.rs` (a aba, o fundo e o palco). Por enquanto, o **Du'Sol**, o **Di'Luna** e o
-**Cloud**; Renascença, Top Gun, E.V.A e Arasaka vêm depois.
+`styles-diluna.css`, `styles-renascenca.css`, `styles-cloud.css`): `nebula-iced/src/tema.rs` (o desenho, as cores e os
+enfeites), `src/astro.rs` (o que muda entre o Du'Sol e o Di'Luna), `src/renascenca.rs` (as pinturas, as fontes e as folhas de
+ouro) e `src/telas/temas.rs` (a aba, o fundo e o palco). Por enquanto, o **Du'Sol**, o **Di'Luna**, o **Renascença** e o
+**Cloud**; Top Gun, E.V.A e Arasaka vêm depois.
 
 - **Desenho e cores:** cada tema especial tem um desenho (`Desenho`, o `data-skin` do app atual) e cores com o mesmo id. Ao sair
   do Padrão, as cores de antes ficam guardadas (`temaDeCoresAntes`); voltar ao Padrão as devolve. Trocar as cores com o Cloud ligado
@@ -965,13 +966,25 @@ muda entre o Du'Sol e o Di'Luna) e `src/telas/temas.rs` (a aba, o fundo e o palc
   Windows) em ciano e em versalete (as minúsculas viram maiúsculas menores), o título do Início na Palatino, "Di'Luna" em pé no
   degradê do roxo ao branco, a Lua crescente com a estrela na barra e na marca, "☾ LUA CHEIA · 384.400 KM · MARÉ ALTA" e
   "DI'LUNA ☾ LUA CHEIA // AGUARDANDO SINAL".
+- **O Renascença:** o app como galeria. O fundo é uma das sete pinturas do app atual, cobrindo a janela, com o verniz antigo e a
+  sombra de sala nas bordas; a cada vez que o app abre, a seguinte da lista (`obraRenascenca` nas preferências, como
+  `nextRenaissanceWork`), e ela fica até fechar. O conteúdo do Início vai num cartão de nogueira escura com um fio de ouro e uma
+  gavinha de folhas de ouro em cada canto; o palco vazio mostra a pintura com as mesmas folhas. A obra é assinada no canto de
+  baixo (autor, obra e onde está), em itálico dourado (EB Garamond), no Início largo e no palco vazio. Letreiros, título do Início,
+  barra de título ("ebula · RENASCENÇA") e botão principal em capitulares romanas (Cinzel); o botão principal em folha de ouro,
+  a logo em ouro, cantos com a metade do raio, aviso com a borda de ouro velho e a letra das etiquetas, mapa da voz em sépia com a
+  luz de ouro vindo de cima. O ícone da janela é o do Padrão, como no app atual.
 - **Artes:** `recursos/cloud.svg`, `cloud-palco.svg` e `icone-cloud.svg` são os desenhos do `styles-cloud.css`, sem mudança;
-  `dusol-sol.webp` e `diluna-lua.webp` são os de `assets/temas/`. O iced lê a imagem do astro fora da linha da tela e redesenha
+  `dusol-sol.webp` e `diluna-lua.webp` são os de `assets/temas/`. As pinturas do Renascença (`recursos/renascenca/*.webp`)
+  já vêm com o verniz, porque o iced não tem filtro de imagem: `python nativo/crates/nebula-iced/recursos/renascenca/gerar.py`
+  aplica nelas o `filter` do CSS (sépia, saturação, brilho e contraste, numa matriz de cor só). A Cinzel e a EB Garamond vão
+  junto, convertidas de `assets/fontes/*.woff2` para TTF, com as licenças. O iced lê a imagem do astro fora da linha da tela e redesenha
   quando ela fica pronta: numa foto de teste, o astro só aparece na segunda.
 - **Backup:** o item `tema` vai e volta como no app atual, e o resumo diz o tema e as cores.
 
 `cargo test -p nebula-iced --test cliques -- tema_especial` escolhe o Cloud pela aba, troca as cores, entra numa sala, passa ao
-Du'Sol e ao Di'Luna, entra de novo com cada um e volta ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
+Du'Sol, ao Di'Luna e ao Renascença, entra de novo com cada um e volta ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib
+renascenca` confere a pintura de cada abertura. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
 
 ## Decisões da Etapa 5
 - O player é uma janela filha do WebView2, pelo `wry`. Por ser outra janela, nada da interface aparece em cima dele: a tela

@@ -4,7 +4,7 @@
 //! (TEMAS_ESPECIAIS); aqui fica só o desenho, fixo, como no app atual.
 
 use iced::widget::{image, svg};
-use iced::{Background, Color, Font};
+use iced::{Color, Font};
 
 use crate::tema::{Desenho, TITULO, cor, desenho};
 
@@ -171,7 +171,7 @@ pub fn astro_de(d: Desenho) -> Option<&'static Astro> {
     match d {
         Desenho::DuSol => Some(&DU_SOL),
         Desenho::DiLuna => Some(&DI_LUNA),
-        Desenho::Estelar | Desenho::Cloud => None,
+        Desenho::Estelar | Desenho::Renascenca | Desenho::Cloud => None,
     }
 }
 
@@ -205,16 +205,6 @@ fn paradas_svg(paradas: Paradas) -> String {
 }
 
 impl Astro {
-    /// O degradê de 135° como fundo (o botão principal), um pouco mais claro com `claro` acima de 1
-    pub fn fundo_do_botao(&self, claro: f32) -> Background {
-        let mut linear = iced::gradient::Linear::new(iced::Degrees(135.0));
-        for &(o, c, a) in self.brilho {
-            let c = cor(c);
-            linear = linear.add_stop(o, Color { r: (c.r * claro).min(1.0), g: (c.g * claro).min(1.0), b: (c.b * claro).min(1.0), a });
-        }
-        Background::Gradient(iced::Gradient::Linear(linear))
-    }
-
     /// O degradê de 135° em SVG (`id='f'`), de canto a canto do que ele pinta
     pub fn brilho_svg(&self) -> String {
         format!("<linearGradient id='f' x1='0' y1='0' x2='1' y2='1'>{}</linearGradient>", paradas_svg(self.brilho))

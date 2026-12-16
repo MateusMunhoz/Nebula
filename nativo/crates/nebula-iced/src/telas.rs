@@ -15,6 +15,18 @@ use crate::app::{Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar,
 use crate::tema::icones::*;
 use crate::tema::*;
 use crate::astro::{astro, fraca};
+use crate::renascenca::{CINZEL, CINZEL_FORTE, GARAMOND, OURO, OURO_CLARO, OURO_ESCURO};
+
+/// O título do Início (`.home-title`), na letra do tema: nos temas de astro, a do letreiro (no Du'Sol, em caixa alta); no
+/// Renascença, em capitulares romanas
+fn titulo_do_inicio<'a>(texto: &str) -> iced::widget::Text<'a> {
+    match astro() {
+        Some(a) if a.titulo.1 => text(texto.to_uppercase()).font(a.titulo.0),
+        Some(a) => text(texto.to_owned()).font(a.titulo.0),
+        None if desenho() == Desenho::Renascenca => text(texto.to_owned()).font(CINZEL_FORTE),
+        None => text(texto.to_owned()).font(peso(TITULO, BOLD)),
+    }
+}
 use crate::testes::Situacao;
 
 mod admin;
@@ -206,6 +218,7 @@ impl App {
         let mut camadas = match desenho() {
             Desenho::Estelar => stack![ceu, estrelas],
             Desenho::DuSol | Desenho::DiLuna => stack![self.fundo_do_astro()],
+            Desenho::Renascenca => stack![self.fundo_da_renascenca()],
             Desenho::Cloud => stack![self.fundo_do_cloud()],
         }
         .width(Length::Fill)
@@ -339,7 +352,9 @@ impl App {
             let y = if self.tela == Tela::Sala { self.tamanho.height - 32.0 - 84.0 - 70.0 } else if self.videos.is_empty() { self.tamanho.height - 92.0 } else { 36.0 };
             // Entra subindo 8 px e aparecendo, como `toast-entra`
             let p = self.entrada_do_aviso();
-            let (fundo_, borda, letra) = (Color { a: p, ..PANEL_2() }, Color { a: p, ..LINE() }, Color { a: p, ..TEXTO() });
+            // No Renascença, o aviso com a borda de ouro velho e a letra das etiquetas
+            let renascenca_ = desenho() == Desenho::Renascenca;
+            let (fundo_, borda, letra) = (Color { a: p, ..PANEL_2() }, Color { a: p, ..if renascenca_ { cor(OURO_ESCURO) } else { LINE() } }, Color { a: p, ..TEXTO() });
             let mut dentro = row![].spacing(10).align_y(Alignment::Center);
             // Nos temas especiais, o aviso começa com o símbolo deles: "雲 //" no Cloud, o Sol no Du'Sol, a Lua no Di'Luna
             match (desenho(), astro()) {
@@ -347,7 +362,8 @@ impl App {
                 (Desenho::Cloud, _) => dentro = dentro.push(rotulo("雲 //", 13.0, Color { a: p, ..ACCENT() }).font(peso(CORPO, BOLD))),
                 _ => {}
             }
-            dentro = dentro.push(rotulo(aviso.as_str(), 13.0, letra).width(Length::Fill));
+            let texto_do_aviso = rotulo(aviso.as_str(), if renascenca_ { 15.0 } else { 13.0 }, letra);
+            dentro = dentro.push(if renascenca_ { texto_do_aviso.font(GARAMOND) } else { texto_do_aviso }.width(Length::Fill));
             if let Some((texto, _)) = &self.acao_do_aviso {
                 dentro = dentro.push(botao_texto(*texto, Tipo::Normal, 28.0, 12.5, None, Some(Mensagem::AcaoDoAviso)));
             }
@@ -529,6 +545,12 @@ impl App {
                 Space::new().width(Length::Fill),
                 container(text(espacado("雲隠れ  ·  CANAL SEGURO")).size(11).color(Color { a: 0.6, ..cor(0xE8E2D0) }).font(MONO)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(22),
+            ],
+            // A logo em ouro e o nome em capitulares romanas, com "· RENASCENÇA"
+            (Desenho::Renascenca, _) => row![
+                Space::new().width(14),
+                logo,
+                container(row![text(espacado("ebula")).size(12).color(cor(OURO_CLARO)).font(CINZEL), text(espacado(" · RENASCENÇA")).size(12).color(cor(OURO)).font(CINZEL)]).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
             ],
             _ => row![
                 Space::new().width(14),
@@ -910,17 +932,11 @@ impl App {
         };
         let mut ola = column![].spacing(8).align_x(Alignment::Center);
         if nome.is_empty() || self.editando_nome {
-            // Nos temas de astro, o título na letra do letreiro (no Du'Sol, em caixa alta)
-            let titulo_ = match astro() {
-                Some(a) if a.titulo.1 => text("SUA TELA, DIRETO NO PC DOS AMIGOS.").font(a.titulo.0),
-                Some(a) => text("Sua tela, direto no PC dos amigos.").font(a.titulo.0),
-                None => text("Sua tela, direto no PC dos amigos.").font(peso(TITULO, BOLD)),
-            };
-            ola = ola.push(titulo_.size(34).color(TEXTO()));
+            ola = ola.push(titulo_do_inicio("Sua tela, direto no PC dos amigos.").size(34).color(TEXTO()));
             ola = ola.push(rotulo("Você entra como", 14.0, MUTED()));
             ola = ola.push(container(campo("Seu nome", &self.nome, CORPO, false, Mensagem::Nome, (!nome.is_empty()).then_some(Mensagem::EditarNome)).size(16).padding(11)).width(280));
         } else {
-            ola = ola.push(row![text(format!("{saudacao}, {nome}")).size(36).color(TEXTO()).font(peso(TITULO, BOLD)), botao_com_dica(LAPIS, MUTED(), 32.0, 15.0, "Mudar o nome", false, Mensagem::EditarNome)].spacing(8).align_y(Alignment::Center));
+            ola = ola.push(row![titulo_do_inicio(&format!("{saudacao}, {nome}")).size(36).color(TEXTO()), botao_com_dica(LAPIS, MUTED(), 32.0, 15.0, "Mudar o nome", false, Mensagem::EditarNome)].spacing(8).align_y(Alignment::Center));
             ola = ola.push(rotulo("Abra uma sala com um clique ou entre direto onde seus amigos já estão.", 16.0, MUTED()));
         }
         coluna = coluna.push(ola);
@@ -1014,7 +1030,12 @@ impl App {
             link("Novidades", 13.0, MUTED(), Mensagem::AbrirNovidades),
         ]
         .spacing(16);
-        coluna = coluna.push(rodape);
+        // No Renascença, o conteúdo num cartão de nogueira escura com as folhas de ouro nos cantos (`.home-card`); o pé fica fora
+        if desenho() == Desenho::Renascenca {
+            coluna = column![temas::cartao_com_folhas(coluna.into()), rodape].spacing(28).width(Length::Fill);
+        } else {
+            coluna = coluna.push(rodape);
+        }
 
         // Nos temas de astro, o Início começa depois do astro do fundo
         let (antes, recuo) = self.recuo_do_astro();

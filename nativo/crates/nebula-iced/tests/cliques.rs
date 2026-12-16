@@ -2489,8 +2489,19 @@ fn tema_especial_pela_aba_tema() {
     aplicar(&mut app, m);
     assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("diluna", "diluna", Some("neon"), Desenho::DiLuna));
     assert!(ve(&app, &espacado("☾  LUA CHEIA  ·  384.400 KM  ·  MARÉ ALTA")) && ve(&app, &espacado(" // DI'LUNA")));
-    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so))]);
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so.clone()))]);
     assert!(ve(&app, &espacado("DI'LUNA  ☾  LUA CHEIA  //  AGUARDANDO SINAL")));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // O Renascença: a primeira pintura da lista (sem lembrança de outra), o nome na barra e a obra assinada no palco vazio
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar(&app, "Renascença");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "renascenca"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("renascenca", "renascenca", Some("neon"), Desenho::Renascenca));
+    assert_eq!(app.prefs.obra_renascenca, "atenas");
+    assert!(ve(&app, &espacado(" · RENASCENÇA")));
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so))]);
+    assert!(ve(&app, "Rafael\nA Escola de Atenas, 1509–1511\nAfresco, Palácio Apostólico, Vaticano"));
     aplicar(&mut app, vec![Mensagem::Sair]);
     // De volta ao Padrão: as cores de antes do Cloud
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);

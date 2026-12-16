@@ -21,6 +21,7 @@ pub mod passo_a_passo;
 pub mod player;
 pub mod previa;
 pub mod preferencias;
+pub mod renascenca;
 pub mod superficie;
 pub mod tema;
 pub mod testes;

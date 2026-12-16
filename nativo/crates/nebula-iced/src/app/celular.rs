@@ -369,8 +369,7 @@ impl App {
         let desenho_antes = crate::tema::desenho();
         let trinta_antes = self.prefs.mensagens_30_dias;
         cel::aplicar(&pronto.lido, &mut self.prefs);
-        crate::tema::usar_paleta(crate::tema::paleta_do_tema(&self.prefs.tema_de_cores));
-        crate::tema::usar_desenho(crate::tema::desenho_do_tema(&self.prefs.tema));
+        super::usar_tema(&mut self.prefs);
         if !self.prefs.nome.is_empty() {
             self.nome.clone_from(&self.prefs.nome);
             self.primeira_entrada = false;

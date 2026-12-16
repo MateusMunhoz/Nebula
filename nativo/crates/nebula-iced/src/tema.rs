@@ -7,7 +7,8 @@ use iced::widget::{Space, button, canvas, column, container, pick_list, row, scr
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding, Point, Rectangle, Renderer, Shadow, Theme, font, mouse};
 
 use crate::app::Mensagem;
-use crate::astro::{Astro, astro, fraca};
+use crate::astro::{Astro, Paradas, astro, fraca};
+use crate::renascenca::{CINZEL_FORTE, FOLHA_DE_OURO, OURO, OURO_DO_LETREIRO};
 
 static ESCALA: AtomicU32 = AtomicU32::new(0x3F80_0000); // 1.0
 
@@ -216,6 +217,7 @@ pub enum Desenho {
     Estelar,
     DuSol,
     DiLuna,
+    Renascenca,
     Cloud,
 }
 
@@ -231,7 +233,7 @@ pub struct TemaEspecial {
 pub const NOTA_DO_PADRAO: &str = "Carta estelar: céu de fundo discreto, a voz como uma constelação e as cores que você escolher.";
 
 /// Na ordem e com as cores de `skins` (renderer/preferencias-modelo.js)
-pub const TEMAS_ESPECIAIS: [TemaEspecial; 3] = [
+pub const TEMAS_ESPECIAIS: [TemaEspecial; 4] = [
     // O Sol: laranja no destaque, amarelo em quem fala e vermelho-fogo nos avisos
     TemaEspecial {
         id: "dusol",
@@ -247,6 +249,14 @@ pub const TEMAS_ESPECIAIS: [TemaEspecial; 3] = [
         nota: "A Lua cheia: um pedaço dela gigante à esquerda e a noite com faíscas de luz. Branco, ciano, azul e roxo.",
         desenho: Desenho::DiLuna,
         cores: CoresDoTema { fundo: 0x04050C, painel: 0x0B0E1E, destaque: 0x6FE3FF, fala: 0xA57BFF, texto: Some(0xE8EEFF), aviso: Some(0xFF7AA8), linha: Some(0x23264A) },
+    },
+    // As cores de verniz antigo: ouro no destaque, verdete em quem fala e terra de Siena nos avisos
+    TemaEspecial {
+        id: "renascenca",
+        nome: "Renascença",
+        nota: "Uma galeria da Renascença: uma pintura famosa no fundo (a cada vez que o app abre, outra), folhas douradas nos cantos, a obra assinada no canto e o tom de verniz antigo.",
+        desenho: Desenho::Renascenca,
+        cores: CoresDoTema { fundo: 0x1C140D, painel: 0x2B1F15, destaque: 0xD4AF5A, fala: 0x8DB37A, texto: Some(0xEEE2C6), aviso: Some(0xE0873A), linha: Some(0x5A4426) },
     },
     // Vermelho no destaque (você e ao vivo), osso em quem fala e laranja nos avisos
     TemaEspecial {
@@ -291,7 +301,12 @@ pub fn cloud() -> bool {
 /// O raio dos cantos: retos no Cloud (2 px em toda caixa, botão, pílula e campo). As fotos das pessoas e as bolinhas continuam
 /// redondas: elas usam `redonda`
 pub fn canto(raio: f32) -> f32 {
-    if cloud() { raio.min(2.0) } else { raio }
+    match desenho() {
+        Desenho::Cloud => raio.min(2.0),
+        // No Renascença, `--radius` 4 e `--radius-lg` 6: metade do Padrão (as pílulas continuam redondas)
+        Desenho::Renascenca if raio < 16.0 => raio * 0.5,
+        _ => raio,
+    }
 }
 
 /// Uma caixa redonda em qualquer desenho: a foto da pessoa, a bolinha de online, o selo
@@ -305,6 +320,13 @@ fn ceu_do_astro(quadro: &mut canvas::Frame, bounds: Rectangle, astro: &Astro) {
     quadro.fill_rectangle(Point::ORIGIN, bounds.size(), cor(fundo_));
     let calor = canvas::gradient::Linear::new(Point::ORIGIN, Point::new(bounds.width * 0.7, 0.0)).add_stop(0.0, fraca(luz)).add_stop(1.0, Color { a: 0.0, ..fraca(luz) });
     quadro.fill_rectangle(Point::ORIGIN, bounds.size(), canvas::Fill { style: canvas::Style::Gradient(canvas::Gradient::Linear(calor)), ..canvas::Fill::default() });
+}
+
+/// O céu da voz do Renascença: o mesmo desenho sobre a sépia, com a luz de ouro vindo de cima
+fn ceu_da_renascenca(quadro: &mut canvas::Frame, bounds: Rectangle) {
+    quadro.fill_rectangle(Point::ORIGIN, bounds.size(), cor(0x1A120A));
+    let luz = canvas::gradient::Linear::new(Point::ORIGIN, Point::new(0.0, bounds.height * 0.84)).add_stop(0.0, Color { a: 0.14, ..cor(OURO) }).add_stop(1.0, Color { a: 0.0, ..cor(OURO) });
+    quadro.fill_rectangle(Point::ORIGIN, bounds.size(), canvas::Fill { style: canvas::Style::Gradient(canvas::Gradient::Linear(luz)), ..canvas::Fill::default() });
 }
 
 /// O céu da voz do Cloud, parado atrás da câmera do mapa: preto, com dois anéis em volta do meio e o colchete nos cantos
@@ -324,14 +346,15 @@ fn grade_do_ceu() -> Color {
 }
 
 /// O fio vermelho no alto e o colchete embaixo à direita dos painéis do Cloud, como o corte de uma lâmina (`--cl-bracket`); nos
-/// temas de astro, um fio de luz em cima (quente no Du'Sol, de luar no Di'Luna). No Padrão, o painel como está
+/// temas de astro e no Renascença, um fio de luz em cima (quente no Du'Sol, de luar no Di'Luna, de ouro no Renascença). No Padrão,
+/// o painel como está
 pub fn moldura<'a>(dentro: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mensagem> {
     let dentro = dentro.into();
     let tamanho = dentro.as_widget().size_hint();
     match desenho() {
         Desenho::Estelar => dentro,
-        Desenho::DuSol | Desenho::DiLuna => {
-            let luz = astro().map_or(LINE(), |a| fraca(a.fio));
+        Desenho::DuSol | Desenho::DiLuna | Desenho::Renascenca => {
+            let luz = astro().map_or(Color { a: 0.35, ..cor(OURO_DO_LETREIRO) }, |a| fraca(a.fio));
             let fio = container(container(Space::new().width(Length::Fill).height(1)).style(fundo(luz))).padding(Padding::from([0, 12]));
             stack![dentro, fio].width(tamanho.width).height(tamanho.height).into()
         }
@@ -353,10 +376,13 @@ pub fn logo() -> svg::Handle {
     thread_local! {
         static ESTELAR_: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() };
         static CLOUD_: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() };
+        static RENASCENCA_: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() };
     }
     let base = include_str!("../recursos/logo.svg");
     match desenho() {
         Desenho::Estelar | Desenho::DuSol | Desenho::DiLuna => guardado(&ESTELAR_, || svg::Handle::from_memory(base.as_bytes())),
+        // No Renascença, em ouro, como letras douradas
+        Desenho::Renascenca => guardado(&RENASCENCA_, || svg::Handle::from_memory(base.replace("#FF6B61", "#F3DE9A").replace("#8B93FF", "#C9A24A").replace("#22E5FA", "#E8C873").into_bytes())),
         Desenho::Cloud => guardado(&CLOUD_, || svg::Handle::from_memory(base.replace("#FF6B61", "#E8E2D0").replace("#8B93FF", "#D1122B").replace("#22E5FA", "#7A0B1A").into_bytes())),
     }
 }
@@ -376,7 +402,7 @@ pub fn palco_do_cloud() -> svg::Handle {
 /// O ícone da janela, como `applyAppIcon`: no Cloud, a nuvem no quadrado preto (`drawCloudIcon`); no Padrão, o do app
 pub fn icone_da_janela() -> Option<iced::window::Icon> {
     match desenho() {
-        Desenho::Estelar | Desenho::DuSol | Desenho::DiLuna => iced::window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(),
+        Desenho::Estelar | Desenho::DuSol | Desenho::DiLuna | Desenho::Renascenca => iced::window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(),
         Desenho::Cloud => icone_de_svg(include_bytes!("../recursos/icone-cloud.svg")),
     }
 }
@@ -573,23 +599,58 @@ pub fn linha_fina<'a>() -> Element<'a, Mensagem> {
 
 /// Um botão sem o desenho padrão: o conteúdo manda, e o mouse em cima clareia
 pub fn botao<'a>(conteudo: impl Into<Element<'a, Mensagem>>, normal: Option<Color>, em_cima: Color, borda: Color, raio: f32, aperta: Option<Mensagem>) -> button::Button<'a, Mensagem> {
-    // Nos temas de astro, o botão principal (o de fundo na cor de destaque) vai no degradê do tema, com um aro e o brilho em volta
-    let do_astro = astro().filter(|_| normal == Some(ACCENT()));
-    let (raio, borda) = (canto(raio), do_astro.map_or(borda, |a| fraca(a.aro)));
+    // Nos temas de astro e no Renascença, o botão principal (o de fundo na cor de destaque) vai no degradê do tema, com o aro e a
+    // sombra dele
+    let pintado = if normal == Some(ACCENT()) { botao_pintado() } else { None };
+    let (raio, borda) = (canto(raio), pintado.map_or(borda, |p| p.aro));
     button(conteudo).padding(0).on_press_maybe(aperta).style(move |_, status| {
         let em_cima_ = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
-            background: match (do_astro, em_cima_) {
-                (Some(a), _) => Some(a.fundo_do_botao(if em_cima_ { 1.08 } else { 1.0 })),
+            background: match (pintado, em_cima_) {
+                (Some(p), _) => Some(degrade_de_fundo(p.angulo, p.paradas, if em_cima_ { p.claro } else { 1.0 })),
                 (None, true) => Some(Background::Color(em_cima)),
                 (None, false) => normal.map(Background::Color),
             },
             text_color: TEXTO(),
             border: Border { color: borda, width: if borda.a > 0.0 { 1.0 } else { 0.0 }, radius: raio.into() },
-            shadow: do_astro.map_or(Shadow::default(), |a| Shadow { color: fraca(a.halo), offset: iced::Vector::new(0.0, 4.0), blur_radius: 18.0 }),
+            shadow: pintado.map_or(Shadow::default(), |p| p.sombra),
             snap: true,
         }
     })
+}
+
+/// O botão principal dos temas que pintam ele: o degradê, o aro, a sombra e a luz com o mouse em cima
+#[derive(Clone, Copy)]
+struct BotaoPintado {
+    angulo: f32,
+    paradas: Paradas,
+    aro: Color,
+    sombra: Shadow,
+    claro: f32,
+}
+
+fn botao_pintado() -> Option<BotaoPintado> {
+    if let Some(a) = astro() {
+        return Some(BotaoPintado { angulo: 135.0, paradas: a.brilho, aro: fraca(a.aro), sombra: Shadow { color: fraca(a.halo), offset: iced::Vector::new(0.0, 4.0), blur_radius: 18.0 }, claro: 1.08 });
+    }
+    // A folha de ouro, com o aro de bronze e a sombra de quadro pendurado
+    (desenho() == Desenho::Renascenca).then(|| BotaoPintado {
+        angulo: 160.0,
+        paradas: FOLHA_DE_OURO,
+        aro: cor(0x6B4A14),
+        sombra: Shadow { color: Color::from_rgba8(10, 6, 2, 0.45), offset: iced::Vector::new(0.0, 3.0), blur_radius: 10.0 },
+        claro: 1.07,
+    })
+}
+
+/// Um degradê como fundo (`angulo` como no CSS), com `claro` vezes a luz
+pub fn degrade_de_fundo(angulo: f32, paradas: Paradas, claro: f32) -> Background {
+    let mut linear = iced::gradient::Linear::new(iced::Degrees(angulo));
+    for &(o, c, a) in paradas {
+        let c = cor(c);
+        linear = linear.add_stop(o, Color { r: (c.r * claro).min(1.0), g: (c.g * claro).min(1.0), b: (c.b * claro).min(1.0), a });
+    }
+    Background::Gradient(iced::Gradient::Linear(linear))
 }
 
 pub fn botao_icone<'a>(desenho: &str, c: Color, lado: f32, tamanho: f32, ligado: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
@@ -644,7 +705,10 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
     // No Cloud, o botão principal em caixa alta
     let texto = texto.into_fragment();
     let texto = if cloud() && tipo == Tipo::Primario { std::borrow::Cow::Owned(texto.to_uppercase()) } else { texto };
-    linha = linha.push(rotulo(texto, letra, cor_texto).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None));
+    // No Renascença, o botão principal em capitulares romanas, um pouco menores: a Cinzel é mais larga e o botão às vezes tem
+    // largura fixa
+    let (letra, fonte_) = if tipo == Tipo::Primario && desenho() == Desenho::Renascenca { (letra * 0.9, CINZEL_FORTE) } else { (letra, peso(CORPO, SEMI)) };
+    linha = linha.push(rotulo(texto, letra, cor_texto).font(fonte_).wrapping(text::Wrapping::None));
     let dentro = container(linha).height(altura).center_y(altura).center_x(Length::Fill).padding(Padding::from([0, 14]));
     let raio = if cloud() {
         2.0
@@ -730,6 +794,7 @@ pub fn rolagem<'a>(conteudo: impl Into<Element<'a, Mensagem>>) -> scrollable::Sc
     let propria = match desenho() {
         Desenho::Estelar => None,
         Desenho::DuSol | Desenho::DiLuna => astro().map(|a| (fraca(a.rolagem), 2.0)),
+        Desenho::Renascenca => Some((Color { a: 0.4, ..cor(OURO) }, 2.0)),
         Desenho::Cloud => Some((Color { a: 0.5, ..ACCENT() }, 0.0)),
     };
     scrollable(conteudo).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4))).style(move |tema, status| {
@@ -745,8 +810,12 @@ fn em_cima_(status: scrollable::Status) -> bool {
 }
 
 /// Os letreiros dos temas especiais, como os `h2` e `h3` deles. No Cloud, em caixa alta, espaçados e na cor de destaque; nos temas
-/// de astro, na letra e na cor do tema: em caixa alta no Du'Sol, em versalete no Di'Luna
+/// de astro, na letra e na cor do tema: em caixa alta no Du'Sol, em versalete no Di'Luna. No Renascença, em capitulares romanas
+/// (a Cinzel já desenha as minúsculas como maiúsculas menores) e em ouro
 pub fn letreiro<'a>(texto: &str) -> Element<'a, Mensagem> {
+    if desenho() == Desenho::Renascenca {
+        return text(texto.to_owned()).size(15).color(cor(OURO_DO_LETREIRO)).font(CINZEL_FORTE).into();
+    }
     if let Some(a) = astro() {
         if a.versalete {
             return versalete(texto, 14.0, cor(a.letreiro), a.letra);
@@ -1172,6 +1241,7 @@ impl canvas::Program<Mensagem> for Orbita {
                     ceu_do_astro(&mut quadro, bounds, a);
                 }
             }
+            Desenho::Renascenca => ceu_da_renascenca(&mut quadro, bounds),
             Desenho::Cloud => ceu_do_cloud(&mut quadro, bounds),
         }
         // A câmera do mapa: tudo é desenhado aproximado e deslocado

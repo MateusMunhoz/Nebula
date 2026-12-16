@@ -60,6 +60,8 @@ pub struct Preferencias {
     pub tema: String,
     /// As cores de antes de escolher um tema especial, para voltar a elas no Padrão, como `temaCoresAntes`
     pub tema_de_cores_antes: Option<String>,
+    /// A pintura do Renascença da última vez, como `obraRenascenca`: a próxima abertura mostra a seguinte
+    pub obra_renascenca: String,
     /// O id da fonte do nome, ou vazio para a do app
     pub fonte_do_nome: String,
     /// Os sons de aviso, com os nomes de `sounds` do app atual
@@ -122,7 +124,7 @@ pub struct Preferencias {
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), tema: String::new(), tema_de_cores_antes: None, fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, mensagens_no_backup: false, barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), tema: String::new(), tema_de_cores_antes: None, obra_renascenca: String::new(), fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, mensagens_no_backup: false, barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
     }
 }
 
@@ -165,6 +167,7 @@ impl Preferencias {
         let tema_de_cores = v["temaDeCores"].as_str().filter(|id| crate::tema::cores_pelo_id(id).is_some()).unwrap_or("grafiteaco").to_owned();
         let tema = v["tema"].as_str().filter(|id| crate::tema::tema_especial(id).is_some()).unwrap_or("").to_owned();
         let tema_de_cores_antes = v["temaDeCoresAntes"].as_str().filter(|id| crate::tema::TEMAS_DE_CORES.iter().any(|t| t.id == *id)).map(str::to_owned);
+        let obra_renascenca = v["obraRenascenca"].as_str().filter(|id| crate::renascenca::OBRAS.iter().any(|o| o.id == *id)).unwrap_or("").to_owned();
         let sons = ler_sons(&v["sons"]);
         let fonte_do_nome = crate::fonte_do_nome::limpar(v["nameFont"].as_str().unwrap_or("")).to_owned();
         let nome = v["nome"].as_str().map(|n| n.trim().chars().filter(|c| !c.is_control()).take(32).collect()).unwrap_or_default();
@@ -210,7 +213,7 @@ impl Preferencias {
         let atividade_historico = v["atividadeHistorico"].as_bool().unwrap_or(true);
         let atividade_hist = if atividade_historico { crate::atividade::Historico::de(&v["atividadeHist"], crate::atividade::agora_ms()) } else { crate::atividade::Historico::default() };
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, tema, tema_de_cores_antes, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, tema, tema_de_cores_antes, obra_renascenca, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
     }
 
     pub fn salvar(&self, pasta: &Path) {
@@ -260,6 +263,7 @@ impl Preferencias {
         texto["mensagensBackup"] = json!(self.mensagens_no_backup);
         texto["tema"] = json!(self.tema);
         texto["temaDeCoresAntes"] = json!(self.tema_de_cores_antes);
+        texto["obraRenascenca"] = json!(self.obra_renascenca);
         texto["atividadeJogo"] = json!(self.atividade_jogo);
         texto["atividadeMusica"] = json!(self.atividade_musica);
         texto["atividadeTarefa"] = json!(self.atividade_tarefa);

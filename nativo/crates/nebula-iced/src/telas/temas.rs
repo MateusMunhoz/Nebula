@@ -1,10 +1,11 @@
 //! Aparência › Tema, como a seção `skin` do app atual: um cartão com a prévia de cada tema. E o desenho dos temas especiais que não
 //! cabe nos pedaços de tela comuns: nos temas de astro (o Du'Sol e o Di'Luna, `crate::astro`), o astro do fundo e o nome em pé no
-//! Início; no Cloud (styles-cloud.css), o fundo com as nuvens e o kanji em pé; em todos, o palco vazio com o nome do tema e a linha
-//! de sistema.
+//! Início; no Renascença (`crate::renascenca`), a pintura com o verniz, o cartão com as folhas de ouro e a assinatura da obra; no
+//! Cloud (styles-cloud.css), o fundo com as nuvens e o kanji em pé; em todos, o palco vazio com o desenho do tema embaixo.
 
 use super::*;
 use crate::astro::{Astro, Paradas, astro, astro_de};
+use crate::renascenca::{Canto, GARAMOND_ITALICO, OBRAS, OURO_DO_LETREIRO, folha, obra, verniz};
 use crate::tema::{NOTA_DO_PADRAO, TEMAS_ESPECIAIS, desenho_do_tema, nuvem, palco_do_cloud};
 use iced::widget::column;
 
@@ -136,6 +137,10 @@ fn com_contorno<'a>(texto: impl Fn(Color) -> iced::widget::Text<'a>, c: Color) -
 /// (`.hub-section`): ele passa em cima do astro do fundo
 pub(super) fn secao_do_palco<'a>(texto: String) -> Element<'a, Mensagem> {
     let letras = espacado(&texto);
+    // No Renascença, em capitulares romanas e em ouro
+    if desenho() == Desenho::Renascenca {
+        return com_contorno(move |c: Color| text(letras.clone()).size(12).color(c).font(CINZEL_FORTE), cor(OURO));
+    }
     let rotulo_ = move |c: Color| text(letras.clone()).size(11).color(c).font(peso(TITULO, BOLD));
     match astro() {
         Some(a) => com_contorno(rotulo_, cor(a.letreiro)),
@@ -149,6 +154,16 @@ fn previa<'a>(id: &str, l: f32) -> Element<'a, Mensagem> {
     let dentro: Element<'a, Mensagem> = match (id, astro_) {
         (_, Some(a)) => svg(a.previa(l, ALTURA_DA_PREVIA - 2.0)).width(Length::Fill).height(Length::Fill).into(),
         // A noite com uma nuvem e o fio vermelho no alto
+        // A Escola de Atenas com o verniz e o nome em capitulares de ouro
+        ("renascenca", _) => {
+            let nome = container(com_contorno(|c| text("Renascença").size(22).color(c).font(CINZEL_FORTE), cor(OURO_DO_LETREIRO)))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_right(Length::Fill)
+                .align_bottom(Length::Fill)
+                .padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 8.0 });
+            stack![image(OBRAS[0].imagem()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover), nome].into()
+        }
         ("cloud", _) => {
             let fio = container(Space::new().width(Length::Fill).height(2)).style(fundo(cor(0xD1122B)));
             let desenho = container(svg(nuvem()).width(Length::Fill).height(ALTURA_DA_PREVIA * 0.78)).width(Length::Fill).height(Length::Fill).center_y(Length::Fill);
@@ -159,12 +174,67 @@ fn previa<'a>(id: &str, l: f32) -> Element<'a, Mensagem> {
     let borda = match (id, astro_) {
         (_, Some(a)) => cor(a.previa.borda),
         ("cloud", _) => cor(0x3A1218),
+        ("renascenca", _) => Color { a: 0.5, ..cor(OURO) },
         _ => LINE(),
     };
     container(dentro).width(Length::Fill).height(ALTURA_DA_PREVIA).padding(1).clip(true).style(caixa(Color::TRANSPARENT, borda, 6.0)).into()
 }
 
+/// As gavinhas de ouro nos quatro cantos, de `lado` px, a `dentro` px da borda
+fn folhas_nos_cantos<'a>(lado: f32, dentro: f32) -> Vec<Element<'a, Mensagem>> {
+    [Canto::CimaEsquerda, Canto::CimaDireita, Canto::BaixoEsquerda, Canto::BaixoDireita]
+        .into_iter()
+        .map(|c| {
+            let caixa_ = container(svg(folha(c)).width(lado).height(lado)).width(Length::Fill).height(Length::Fill).padding(dentro);
+            let caixa_ = match c {
+                Canto::CimaEsquerda => caixa_,
+                Canto::CimaDireita => caixa_.align_right(Length::Fill),
+                Canto::BaixoEsquerda => caixa_.align_bottom(Length::Fill),
+                Canto::BaixoDireita => caixa_.align_right(Length::Fill).align_bottom(Length::Fill),
+            };
+            caixa_.into()
+        })
+        .collect()
+}
+
+/// O conteúdo do Início no Renascença (`.home-card`): nogueira escura, um fio de ouro apagado, a sombra de quadro pendurado e as
+/// folhas de ouro nos cantos
+pub(super) fn cartao_com_folhas(conteudo: Element<'_, Mensagem>) -> Element<'_, Mensagem> {
+    let cartao = container(conteudo).width(Length::Fill).padding(Padding { top: 30.0, left: 30.0, right: 30.0, bottom: 30.0 }).style(|_| container::Style {
+        background: Some(Background::Color(Color::from_rgba8(31, 22, 14, 0.88))),
+        border: Border { color: Color { a: 0.22, ..cor(OURO) }, width: 1.0, radius: 2.0.into() },
+        shadow: iced::Shadow { color: Color::from_rgba8(8, 5, 2, 0.6), offset: iced::Vector::new(0.0, 18.0), blur_radius: 40.0 },
+        ..container::Style::default()
+    });
+    iced::widget::Stack::with_children(std::iter::once(cartao.into()).chain(folhas_nos_cantos(64.0, 4.0))).width(Length::Fill).into()
+}
+
+/// A assinatura da obra do fundo (`--rn-label`): o autor, a obra e onde ela está, em itálico dourado, com um fio de ouro em cima
+fn assinatura<'a>() -> Element<'a, Mensagem> {
+    let fio = iced::gradient::Linear::new(iced::Degrees(90.0)).add_stop(0.0, cor(OURO)).add_stop(1.0, Color { a: 0.0, ..cor(OURO) });
+    let fio = container(Space::new().width(120).height(1)).style(move |_| container::Style { background: Some(Background::Gradient(iced::Gradient::Linear(fio))), ..container::Style::default() });
+    let etiqueta = obra().etiqueta;
+    column![fio, com_contorno(move |c| text(etiqueta).size(15).line_height(1.4).color(c).font(GARAMOND_ITALICO), cor(OURO_CLARO))].spacing(15).into()
+}
+
 impl App {
+    /// O fundo do Renascença: a pintura desta vez, cobrindo a janela, com o verniz por cima. Fora da sala, a assinatura da obra no
+    /// canto de baixo (some em janela pequena)
+    pub(super) fn fundo_da_renascenca(&self) -> Element<'_, Mensagem> {
+        let mut camadas = stack![
+            container(Space::new().width(Length::Fill).height(Length::Fill)).style(fundo(cor(0x1C140D))),
+            image(obra().imagem()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover),
+            svg(verniz()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill);
+        let (l, a) = (self.tamanho.width, self.tamanho.height);
+        if (self.tela != Tela::Sala || self.no_inicio) && l > 980.0 && a > 640.0 {
+            camadas = camadas.push(container(assinatura()).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(Padding { top: 0.0, left: 26.0, right: 0.0, bottom: 60.0 }));
+        }
+        camadas.into()
+    }
+
     /// Aparência › Tema: um cartão por tema, com a prévia, o nome e o que ele muda. Escolher aplica na hora
     pub(super) fn corpo_do_tema(&self) -> Element<'_, Mensagem> {
         // A largura do lado direito das Configurações, como a grade `minmax(220px, 1fr)`
@@ -241,6 +311,18 @@ impl App {
     /// A marca do alto do Início, que só aparece nos temas especiais (`.home-top .brand-mark`): no Cloud, a logo nas cores dele e
     /// "ebula"; nos temas de astro, o símbolo, "Nebula" e "// NOME", com o contorno escuro para ler em cima do astro do fundo
     pub(super) fn marca_do_inicio(&self) -> Option<Element<'_, Mensagem>> {
+        // No Renascença, a logo em ouro, "ebula" e "· Renascença" em capitulares romanas
+        if desenho() == Desenho::Renascenca {
+            return Some(
+                row![
+                    svg(crate::tema::logo()).width(46).height(46),
+                    container(com_contorno(|c| text("ebula").size(20).color(c).font(CINZEL_FORTE), TEXTO())).padding(Padding { top: 14.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                    container(com_contorno(|c| text(espacado("· Renascença")).size(14).color(c).font(CINZEL), cor(OURO_CLARO))).padding(Padding { top: 20.0, left: 10.0, right: 0.0, bottom: 0.0 }),
+                ]
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        }
         if let Some(a) = astro() {
             let ((letra, tamanho, c), letra_do_nome) = (a.marca, a.letra_da_marca);
             let nome = espacado(&format!("// {}", a.nome.to_uppercase()));
@@ -266,6 +348,20 @@ impl App {
     /// (`align-content: end`) e a linha de sistema no pé. No Cloud, a nuvem com as letras (`--cl-stage`); nos temas de astro, o
     /// nome grande no degradê do tema, meio apagado, com o astro do fundo à mostra
     pub(super) fn palco_vazio<'a>(&self, conteudo: Element<'a, Mensagem>, no_meio: bool) -> Element<'a, Mensagem> {
+        // No Renascença, o que o palco mostra no meio, a pintura do fundo à vista com um véu leve, o fio de ouro, as folhas nos
+        // cantos e a assinatura da obra embaixo
+        if desenho() == Desenho::Renascenca {
+            let miolo = container(rolagem(conteudo)).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).padding(Padding { top: 32.0, left: 32.0, right: 32.0, bottom: 120.0 });
+            let miolo = if no_meio { miolo.center_x(Length::Fill) } else { miolo };
+            let veu = container(Space::new().width(Length::Fill).height(Length::Fill)).style(|_| container::Style {
+                background: Some(Background::Color(Color::from_rgba8(20, 13, 6, 0.18))),
+                border: Border { color: Color { a: 0.22, ..cor(OURO) }, width: 1.0, radius: 2.0.into() },
+                ..container::Style::default()
+            });
+            let embaixo = container(assinatura()).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(Padding { top: 0.0, left: 26.0, right: 22.0, bottom: 22.0 });
+            let camadas = std::iter::once(veu.into()).chain(folhas_nos_cantos(64.0, 4.0)).chain([miolo.into(), embaixo.into()]);
+            return container(iced::widget::Stack::with_children(camadas).width(Length::Fill).height(Length::Fill)).padding(12).into();
+        }
         let miolo = container(conteudo).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(Padding { top: 32.0, left: 32.0, right: 32.0, bottom: 58.0 });
         let miolo = if no_meio { miolo.center_x(Length::Fill) } else { miolo };
         let (arte, linha): (Element<'a, Mensagem>, &str) = if let Some(a) = astro() {

@@ -1575,12 +1575,13 @@ impl App {
 
         // Os testes sem pasta própria não mexem nas preferências de quem usa o PC
         let lembrar = !opcoes.sem_som || std::env::var_os("NEBULA_PASTA").is_some();
-        let prefs = if lembrar { Preferencias::ler(&pasta_do_app()) } else { Preferencias::default() };
+        let mut prefs = if lembrar { Preferencias::ler(&pasta_do_app()) } else { Preferencias::default() };
         if let Some(Some(c)) = &conta_servico {
             c.prazo(if prefs.mensagens_30_dias { 30 } else { 0 });
         }
-        crate::tema::usar_paleta(crate::tema::paleta_do_tema(&prefs.tema_de_cores));
-        crate::tema::usar_desenho(crate::tema::desenho_do_tema(&prefs.tema));
+        if usar_tema(&mut prefs) && lembrar {
+            prefs.salvar(&pasta_do_app());
+        }
         let fotos = crate::fotos::Fotos::abrir(if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("fotos"));
         // Nos testes, sem pasta própria, não aparece a primeira entrada
         let primeira_entrada = lembrar && prefs.nome.is_empty();
@@ -4740,8 +4741,7 @@ impl App {
                 }
                 self.prefs.tema_de_cores = if id.is_empty() { self.prefs.tema_de_cores_antes.take().unwrap_or_else(|| "grafiteaco".to_owned()) } else { id.clone() };
                 self.prefs.tema = id;
-                crate::tema::usar_paleta(crate::tema::paleta_do_tema(&self.prefs.tema_de_cores));
-                crate::tema::usar_desenho(crate::tema::desenho_do_tema(&self.prefs.tema));
+                usar_tema(&mut self.prefs);
                 self.salvar_voz();
                 return self.trocar_icone();
             }
@@ -6512,6 +6512,20 @@ pub fn pasta_de_clipes(lembrar: bool) -> std::path::PathBuf {
     videos.join("Tela P2P").join("Clipes")
 }
 
+/// Usa o tema das preferências: as cores, o desenho e, no Renascença, a pintura desta abertura do app (a seguinte à da última
+/// vez). Devolve se escolheu a pintura agora, para lembrar dela
+pub(crate) fn usar_tema(prefs: &mut Preferencias) -> bool {
+    crate::tema::usar_paleta(crate::tema::paleta_do_tema(&prefs.tema_de_cores));
+    crate::tema::usar_desenho(crate::tema::desenho_do_tema(&prefs.tema));
+    if crate::tema::desenho() == crate::tema::Desenho::Renascenca
+        && let Some(id) = crate::renascenca::escolher_obra(&prefs.obra_renascenca)
+    {
+        id.clone_into(&mut prefs.obra_renascenca);
+        return true;
+    }
+    false
+}
+
 pub fn rodar(opcoes: Opcoes) -> iced::Result {
     let opcoes = Mutex::new(Some(opcoes));
     iced::application(move || App::nova(opcoes.lock().unwrap().take().unwrap_or_default()), App::update, App::view)
@@ -6522,6 +6536,10 @@ pub fn rodar(opcoes: Opcoes) -> iced::Result {
         .font(crate::fonte_do_nome::INCLUIDAS[0])
         .font(crate::fonte_do_nome::INCLUIDAS[1])
         .font(crate::fonte_do_nome::INCLUIDAS[2])
+        .font(crate::renascenca::FONTES[0])
+        .font(crate::renascenca::FONTES[1])
+        .font(crate::renascenca::FONTES[2])
+        .font(crate::renascenca::FONTES[3])
         .default_font(CORPO)
         .antialiasing(true)
         .window(window::Settings { size: Size::new(1186.0, 718.0), min_size: Some(Size::new(820.0, 560.0)), decorations: false, icon: window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(), ..window::Settings::default() })
