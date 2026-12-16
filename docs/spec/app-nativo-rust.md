@@ -1224,6 +1224,12 @@ desenhos do E.V.A e o letreiro do lado em janela baixa; `cargo test -p nebula-ic
 - **Instalação:** o app novo não chega pelo pacote assinado: cada pessoa precisa instalar um `.exe` novo uma vez.
 - **Build e segurança:** compilar e atualizar o libwebrtc é trabalhoso, e as correções de segurança dele passam a ser
   acompanhadas por nós.
+- **SDP e candidato inválidos:** o `parse` do libwebrtc lança uma exceção do C++ quando não entende o texto, e a volta dela pela
+  ponte `cxx` da `webrtc-sys` 0.3.53 é quebrada (o build de debug aborta com "copy_nonoverlapping"; o de release tem
+  comportamento indefinido). Tudo que vem de outro PC passa antes por `sdp_plausivel` e `candidato_plausivel`
+  (`nebula-media/src/lib.rs`), que seguem as regras do leitor dele. O candidato é conferido campo a campo; da SDP, a estrutura
+  (`v=`, `o=`, `s=`, `t=` e as linhas `m=`), não cada atributo. Uma SDP feita para passar aqui e falhar lá ainda chegaria à
+  exceção: a correção completa é na `webrtc-sys` (versão nova ou um patch).
 
 ## Dependências
 `sala-protocolo.js`, `signaling.js`, `servidor-internet/server.js` (como referência do protocolo), `native/`.

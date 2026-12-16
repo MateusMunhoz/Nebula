@@ -2079,7 +2079,8 @@ fn a_conexao_direta_na_janela_da_conversa() {
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta(true))), Mensagem::AbrirConversa(beto.clone())]);
     assert!(ve(&app, "online · pelo servidor") && ve(&app, "A conexão direta não deu: arquivos não vão por enquanto."));
 
-    // A oferta do Beto: conectando, sem o aviso dos arquivos
+    // A oferta do Beto: conectando, sem o aviso dos arquivos. O "v=0" não é uma SDP: a mídia recusa antes de chegar ao libwebrtc
+    // (`sdp_plausivel`), que abortava o processo com ela
     let sessao = "1".repeat(32);
     let oferta = serde_json::json!({ "t": "oferta", "sdp": "v=0", "s": sessao }).to_string();
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Sinais(vec![(beto.clone(), oferta.clone())]))]);

@@ -295,7 +295,8 @@ impl Direto {
         }
         let (a, s, o) = (amigo.clone(), sessao.clone(), sdp.clone());
         let Some(ice) = self.ice(&amigo, &sessao, ice, &servidor, move |ice| Pedido::DiretoResponder { amigo: a, sessao: s, sdp: o, ice, servidor: String::new(), voltou: true }) else { return };
-        let Ok(oferta) = SessionDescription::parse(&sdp, SdpType::Offer) else { return self.caiu(&amigo, &sessao) };
+        // Só uma SDP com a forma certa vai ao libwebrtc (`sdp_plausivel`): o que vem do amigo pode ser qualquer coisa
+        let Some(Ok(oferta)) = crate::sdp_plausivel(&sdp).then(|| SessionDescription::parse(&sdp, SdpType::Offer)) else { return self.caiu(&amigo, &sessao) };
         let Some((pc, _canal, coleta)) = self.nova(&amigo, &sessao, ice) else { return self.caiu(&amigo, &sessao) };
         let (avisar, interno) = (self.avisar.clone(), self.interno.clone());
         tokio::spawn(async move {
@@ -331,7 +332,7 @@ impl Direto {
         if s != sessao || pc.signaling_state() != SignalingState::HaveLocalOffer {
             return;
         }
-        let Ok(resposta) = SessionDescription::parse(sdp, SdpType::Answer) else { return self.caiu(amigo, sessao) };
+        let Some(Ok(resposta)) = crate::sdp_plausivel(sdp).then(|| SessionDescription::parse(sdp, SdpType::Answer)) else { return self.caiu(amigo, sessao) };
         let (pc, interno, amigo, sessao) = (pc.clone(), self.interno.clone(), amigo.to_owned(), sessao.to_owned());
         tokio::spawn(async move {
             if pc.set_remote_description(resposta).await.is_err() {

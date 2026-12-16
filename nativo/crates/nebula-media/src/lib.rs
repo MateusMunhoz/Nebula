@@ -820,7 +820,7 @@ pub(crate) fn ler_sdp(dados: &Value, tipo: SdpType) -> Result<Option<SessionDesc
     if sdp["type"] != nome {
         return Err(format!("o outro lado deveria mandar {nome}"));
     }
-    let texto = sdp["sdp"].as_str().filter(|s| s.len() <= MAX_SDP).ok_or("SDP inválido")?;
+    let texto = sdp["sdp"].as_str().filter(|s| sdp_plausivel(s)).ok_or("SDP inválido")?;
     SessionDescription::parse(texto, tipo).map(Some).map_err(|e| e.to_string())
 }
 
@@ -830,10 +830,113 @@ fn ler_oferta(dados: &Value) -> Result<Option<SessionDescription>, String> {
 
 pub(crate) fn ler_candidato(dados: &Value) -> Option<IceCandidate> {
     let c = &dados["candidate"];
-    let texto = c["candidate"].as_str().filter(|s| !s.is_empty() && s.len() <= MAX_CANDIDATO)?;
+    let texto = c["candidate"].as_str().filter(|s| candidato_plausivel(s))?;
     let mid = c["sdpMid"].as_str().filter(|s| s.len() <= 64).unwrap_or("");
     let indice = c["sdpMLineIndex"].as_i64().and_then(|i| i32::try_from(i).ok()).filter(|i| (0..64).contains(i))?;
     IceCandidate::parse(mid, indice, texto).ok()
+}
+
+// O `parse` do libwebrtc, quando não entende o texto, lança uma exceção do C++, e a volta dela pela ponte `cxx` é quebrada: o build
+// de debug aborta o processo ("copy_nonoverlapping"), e no de release é comportamento indefinido. Por isso a SDP e o candidato que
+// vêm de outro PC passam antes por estas duas conferências, que seguem as regras do leitor dele (`webrtc_sdp.cc`)
+
+/// Uma SDP com a forma que o libwebrtc lê: linhas `x=valor` sem caractere de controle, começando com `v=0`, `o=` com 6 campos e
+/// `s=`, um `t=` antes dos atributos, e cada `m=` com mídia, porta, protocolo e formatos (no RTP, números de 0 a 127). Os
+/// atributos (`a=`) não são conferidos um a um: só um programa feito para isso mandaria um que passa aqui e falha lá
+pub(crate) fn sdp_plausivel(texto: &str) -> bool {
+    if texto.is_empty() || texto.len() > MAX_SDP || texto.chars().any(|c| c.is_control() && c != '\r' && c != '\n') {
+        return false;
+    }
+    let mut linhas: Vec<&str> = texto.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+    // O \r\n do fim deixa uma linha vazia, que não conta; no meio, linha vazia ou \r solto não passam
+    if linhas.last() == Some(&"") {
+        linhas.pop();
+    }
+    let forma = |l: &&str| l.len() >= 2 && l.as_bytes()[0].is_ascii_lowercase() && l.as_bytes()[1] == b'=' && !l.contains('\r');
+    if !linhas.iter().all(forma) || linhas.len() < 5 || linhas[0] != "v=0" || !linhas[2].starts_with("s=") {
+        return false;
+    }
+    let origem: Vec<&str> = linhas[1].strip_prefix("o=").unwrap_or("").split(' ').collect();
+    if origem.len() != 6 || origem.iter().any(|campo| campo.is_empty()) {
+        return false;
+    }
+    // Entre o s= e os atributos da sessão, só as linhas que a sessão pode ter, com ao menos um t=
+    let sessao: Vec<&str> = linhas[3..].iter().copied().take_while(|l| !l.starts_with("a=") && !l.starts_with("m=")).collect();
+    if !sessao.iter().all(|l| "iuepcbtrzk".contains(&l[..1])) || !sessao.iter().any(|l| l.starts_with("t=")) {
+        return false;
+    }
+    let mut midias = 0;
+    for linha in linhas.iter().filter_map(|l| l.strip_prefix("m=")) {
+        let campos: Vec<&str> = linha.split(' ').collect();
+        let rtp = campos.get(2).is_some_and(|p| p.contains("RTP/"));
+        let formatos_ok = campos.iter().skip(3).all(|f| if rtp { f.parse::<u8>().is_ok_and(|n| n <= 127) && f.bytes().all(|b| b.is_ascii_digit()) } else { !f.is_empty() });
+        if campos.len() < 4 || campos.iter().take(3).any(|c| c.is_empty()) || !so_digitos(campos[1]) || campos[1].parse::<u16>().is_err() || !formatos_ok {
+            return false;
+        }
+        midias += 1;
+    }
+    midias > 0
+}
+
+/// Um candidato ICE com a forma que o libwebrtc lê (`ParseCandidate`): `candidate:<base> <componente> <udp|tcp|ssltcp>
+/// <prioridade> <endereço> <porta> typ <host|srflx|prflx|relay>`, com raddr e rport, tcptype e as extensões numéricas certas
+pub(crate) fn candidato_plausivel(texto: &str) -> bool {
+    if texto.is_empty() || texto.len() > MAX_CANDIDATO || texto.chars().any(char::is_control) {
+        return false;
+    }
+    let Some(resto) = texto.strip_prefix("a=").unwrap_or(texto).strip_prefix("candidate:") else { return false };
+    let campos: Vec<&str> = resto.split(' ').collect();
+    let numero_u32 = |c: &str| so_digitos(c) && c.parse::<u32>().is_ok();
+    let numero_u16 = |c: &str| so_digitos(c) && c.parse::<u16>().is_ok();
+    let endereco = |c: &str| !c.is_empty() && c.len() <= 253 && c.bytes().all(|b| b.is_ascii_alphanumeric() || b".:-_%".contains(&b));
+    if campos.len() < 8 || campos[0].is_empty() || !so_digitos(campos[1]) || campos[1].parse::<i32>().is_err() || !numero_u32(campos[3]) || !endereco(campos[4]) || !numero_u16(campos[5]) || campos[6] != "typ" {
+        return false;
+    }
+    let tcp = match campos[2].to_ascii_lowercase().as_str() {
+        "udp" => false,
+        "tcp" | "ssltcp" => true,
+        _ => return false,
+    };
+    if !matches!(campos[7], "host" | "srflx" | "prflx" | "relay") {
+        return false;
+    }
+    let mut i = 8;
+    if campos.len() >= i + 2 && campos[i] == "raddr" {
+        if !endereco(campos[i + 1]) {
+            return false;
+        }
+        i += 2;
+    }
+    if campos.len() >= i + 2 && campos[i] == "rport" {
+        if !numero_u16(campos[i + 1]) {
+            return false;
+        }
+        i += 2;
+    }
+    if campos.len() >= i + 2 && campos[i] == "tcptype" {
+        if !tcp || !matches!(campos[i + 1], "active" | "passive" | "so") {
+            return false;
+        }
+        i += 2;
+    }
+    // As extensões vêm em pares; as que ele lê como número precisam ser número
+    while i + 1 < campos.len() {
+        let valor = campos[i + 1];
+        let ok = match campos[i] {
+            "generation" => numero_u32(valor),
+            "network-id" | "network-cost" => numero_u16(valor),
+            _ => true,
+        };
+        if !ok {
+            return false;
+        }
+        i += 2;
+    }
+    true
+}
+
+fn so_digitos(c: &str) -> bool {
+    !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit())
 }
 
 async fn tratar_sinal(link: &mut Link, de: &str, dados: &Value, avisar: &Avisar) -> Result<(), String> {
@@ -878,6 +981,113 @@ mod testes {
         assert!(ler_oferta(&json!({ "sdp": { "type": "offer", "sdp": 3 } })).is_err());
         assert!(ler_oferta(&json!({ "sdp": { "type": "offer", "sdp": "x".repeat(MAX_SDP + 1) } })).is_err());
         assert!(ler_oferta(&json!({ "candidate": {} })).unwrap().is_none());
+    }
+
+    /// Como o Chromium do app atual manda (voz, tela e canal de dados)
+    const SDP_DO_CHROMIUM: &str = "v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1 2\r\na=extmap-allow-mixed\r\na=msid-semantic: WMS\r\n\
+m=audio 9 UDP/TLS/RTP/SAVPF 111 63 9 0 8 13 110 126\r\nc=IN IP4 0.0.0.0\r\na=rtcp:9 IN IP4 0.0.0.0\r\na=ice-ufrag:abcd\r\na=ice-pwd:aaaaaaaaaaaaaaaaaaaaaaaa\r\na=ice-options:trickle\r\n\
+a=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\na=setup:actpass\r\na=mid:0\r\na=sendrecv\r\na=rtcp-mux\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\n\
+m=video 9 UDP/TLS/RTP/SAVPF 96 97 102 103\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\na=recvonly\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:102 H264/90000\r\n\
+m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=mid:2\r\na=sctp-port:5000\r\na=max-message-size:262144\r\n";
+
+    #[test]
+    fn sdp_de_verdade_passa_e_lixo_nao() {
+        assert!(sdp_plausivel(SDP_DO_CHROMIUM));
+        assert!(sdp_plausivel(&SDP_DO_CHROMIUM.replace("\r\n", "\n")), "só com \\n também");
+        assert!(sdp_plausivel(SDP_DO_CHROMIUM.trim_end()), "sem a quebra do fim");
+        for ruim in [
+            "",
+            "v=0",
+            "v=0\r\n",
+            "lixo",
+            "v=1\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n",
+            "v=0\r\no=- 1 2 IN IP4\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n",
+            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n",
+            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\n",
+            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 70000 UDP/TLS/RTP/SAVPF 111\r\n",
+            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 300\r\n",
+            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF opus\r\n",
+            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9\r\n",
+            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n",
+            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\ra=mid:0\r\n",
+            "v=0\r\no=- 1 2 IN IP4 127.0.0.1\0\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n",
+        ] {
+            assert!(!sdp_plausivel(ruim), "{ruim:?}");
+        }
+        assert!(!sdp_plausivel(&format!("{SDP_DO_CHROMIUM}{}", "a=x\r\n".repeat(MAX_SDP / 5))));
+        // A oferta que chega com lixo não vai ao libwebrtc: só o erro
+        assert!(ler_oferta(&json!({ "sdp": { "type": "offer", "sdp": "v=0" } })).is_err());
+    }
+
+    #[test]
+    fn candidato_de_verdade_passa_e_lixo_nao() {
+        for bom in [
+            "candidate:842163049 1 udp 1677729535 200.100.50.25 61665 typ srflx raddr 0.0.0.0 rport 0 generation 0 ufrag sXtr network-cost 999",
+            "candidate:1 1 udp 2122260223 192.168.0.2 50000 typ host",
+            "candidate:3 1 udp 2113937151 a1b2c3d4-1111-2222-3333-444455556666.local 54400 typ host generation 0 ufrag abcd network-cost 999",
+            "candidate:4 1 tcp 1518280447 192.168.0.2 9 typ host tcptype active generation 0",
+            "candidate:5 2 UDP 41885439 34.63.86.72 3478 typ relay raddr 200.100.50.25 rport 61665",
+            "candidate:6 1 udp 2122262783 2804:14c:0:1::1 50001 typ host",
+            "a=candidate:1 1 udp 2122260223 192.168.0.2 50000 typ host",
+        ] {
+            assert!(candidato_plausivel(bom), "{bom}");
+        }
+        for ruim in [
+            "",
+            "lixo",
+            "candidate:",
+            "candidate:1 1 udp 2122260223 192.168.0.2 50000 typ",
+            "candidate:1 1 sctp 2122260223 192.168.0.2 50000 typ host",
+            "candidate:1 1 udp 99999999999 192.168.0.2 50000 typ host",
+            "candidate:1 1 udp 2122260223 192.168.0.2 70000 typ host",
+            "candidate:1 1 udp 2122260223 192.168.0.2 50000 tipo host",
+            "candidate:1 1 udp 2122260223 192.168.0.2 50000 typ outro",
+            "candidate:1 x udp 2122260223 192.168.0.2 50000 typ host",
+            "candidate:1 1 udp 2122260223 192.168.0.2 50000 typ srflx raddr 0.0.0.0 rport x",
+            "candidate:1 1 udp 2122260223 192.168.0.2 50000 typ host tcptype active",
+            "candidate:1 1 tcp 2122260223 192.168.0.2 9 typ host tcptype nenhum",
+            "candidate:1 1 udp 2122260223 192.168.0.2 50000 typ host generation x",
+            "candidate:1 1 udp 2122260223 192.168.0.2 50000 typ host network-cost 99999",
+            "candidate:1 1 udp 2122260223 192.168.0.2 50000 typ host\na=candidate:2",
+            "candidate:1 1 udp 2122260223 <script> 50000 typ host",
+            " candidate:1 1 udp 2122260223 192.168.0.2 50000 typ host",
+        ] {
+            assert!(!candidato_plausivel(ruim), "{ruim:?}");
+        }
+    }
+
+    /// A oferta e os candidatos que o próprio libwebrtc gera (os mesmos tipos que o app manda) passam pelas conferências
+    #[test]
+    fn o_que_o_libwebrtc_gera_passa() {
+        use libwebrtc::data_channel::DataChannelInit;
+        use libwebrtc::peer_connection::OfferOptions;
+        use libwebrtc::rtp_transceiver::{RtpTransceiverDirection, RtpTransceiverInit};
+        let fabrica = PeerConnectionFactory::default();
+        let pc = fabrica.create_peer_connection(RtcConfiguration::default()).unwrap();
+        let candidatos = Arc::new(Mutex::new(Vec::new()));
+        let guarda = candidatos.clone();
+        pc.on_ice_candidate(Some(Box::new(move |c: IceCandidate| guarda.lock().unwrap().push(c.candidate()))));
+        for midia in [libwebrtc::MediaType::Audio, libwebrtc::MediaType::Video] {
+            pc.add_transceiver_for_media(midia, RtpTransceiverInit { direction: RtpTransceiverDirection::SendRecv, stream_ids: vec!["a".into()], send_encodings: Vec::new() }).unwrap();
+        }
+        let _canal = pc.create_data_channel("dados", DataChannelInit::default()).unwrap();
+        let rodando = tokio::runtime::Runtime::new().unwrap();
+        let oferta = rodando.block_on(pc.create_offer(OfferOptions::default())).unwrap();
+        let texto = oferta.to_string();
+        assert!(sdp_plausivel(&texto), "{texto}");
+        assert!(sdp_plausivel(&som_do_pc::opus_estereo(&texto)), "com o Opus em estéreo também");
+        rodando.block_on(pc.set_local_description(oferta)).unwrap();
+        // Os candidatos chegam aos poucos: espera os da rede local
+        let ate = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while candidatos.lock().unwrap().is_empty() && std::time::Instant::now() < ate {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let candidatos = candidatos.lock().unwrap().clone();
+        assert!(!candidatos.is_empty(), "o libwebrtc não gerou nenhum candidato");
+        for c in &candidatos {
+            assert!(candidato_plausivel(c), "{c}");
+        }
+        pc.close();
     }
 
     #[test]
