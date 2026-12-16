@@ -99,8 +99,9 @@ Tudo o que as outras fases usam.
 - **Comando de voz:** o whisper.cpp do app atual (o mesmo pacote e modelo, conferidos por SHA-256), rodando à parte pelo stdin, em vez do whisper-rs. G. Feito (veja `app-nativo-rust.md`, Comando de voz), com os pedidos livres (Local ou Nuvem).
 
 ### K. Distribuição (3 a 5 semanas)
-- **Atualização assinada:** com a mesma chave do `boot.js` e a versão obrigatória. G.
-- **Instalador e `.exe` assinado:** M.
+- **Atualização assinada:** com a mesma chave do `boot.js` e a versão obrigatória. G. Feita em 16/12/2026, sem a versão obrigatória:
+  pré-releases `nativo-vX.Y.Z` com o instalador e o manifesto assinado (`app-nativo-rust.md`, "Distribuição (fase K)").
+- **Instalador e `.exe` assinado:** M. O instalador foi feito (NSIS, por pessoa); a assinatura Authenticode precisa de um certificado.
 - **Linux:** G.
 
 ## Prazo

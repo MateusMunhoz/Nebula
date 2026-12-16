@@ -539,13 +539,12 @@ o nativo é só do modo Internet (decisão 2 de `nativo-paridade.md`). Por isso 
 aparece para quem abriu a sala no próprio PC (`isOwner`); no modo Internet, quem cria sai como os outros.
 
 ## O que falta para igualar o app atual
-Revisto em 16/12/2026, depois do comando de voz (com os pedidos livres), do Desempenho completo e do vidro. Cada item vira uma entrega testada, com o app atual
+Revisto em 16/12/2026, depois do comando de voz (com os pedidos livres), do Desempenho completo, do vidro e da distribuição. Cada item vira uma entrega testada, com o app atual
 do outro lado quando ele estiver envolvido.
 
-1. **Distribuição (fase K):** a atualização assinada (o app confere com a chave pública do `boot.js`; assinar é só com um humano),
-   "Procurar atualização" na bandeja e no Início, o instalador com o registro de `telap2p://`, o `.exe` assinado e o Linux. Precisa
-   antes de uma decisão: o formato da atualização do nativo (um `.exe` inteiro, e não o pacote do Electron) e o que muda em
-   `publicar.js`, que só um humano roda.
+1. **O resto da distribuição (fase K):** o Linux, a assinatura Authenticode do `.exe` (precisa de um certificado; sem ela o
+   Windows avisa ao abrir o instalador baixado pelo navegador), a versão obrigatória e o registro de `telap2p://`, que fica com o
+   app atual enquanto o nativo for beta. O resto está em "Distribuição (fase K)".
 2. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
 
 Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não recolhe), os canais compactos ao arrastar (mover alguém
@@ -585,11 +584,11 @@ Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não
 - **Bandeja** (`bandeja.rs`, direto pela API do Windows, porque o crate tray-icon briga com o GTK do wry): o clique abre, o menu tem mutar,
   ensurdecer e sair, e o X da janela minimiza. As notificações saem pelo mesmo ícone, sem registrar o app, só com o app fora de foco: menção
   no chat e chamada. Em Aparência › Cores, "Esconder na bandeja ao clicar no X" (`fecharNaBandeja`, desligado) faz o X sumir com a
-  janela da barra de tarefas, com o aviso do balão uma vez por abertura, como `acaoDoFechar`; o clique no ícone traz de volta. Falta
-  "Procurar atualização" (fase K).
+  janela da barra de tarefas, com o aviso do balão uma vez por abertura, como `acaoDoFechar`; o clique no ícone traz de volta. O menu
+  tem "Procurar atualização…" logo depois de "Abrir o Nebula", como o do app atual.
 - **Primeira entrada** com o nome, que agora fica salvo, e **Novidades** do nativo.
-- **`telap2p://sala`:** o app aberto com o link entra pelo convite. O registro do protocolo no Windows fica para o instalador, porque o app
-  atual registra o mesmo e o nativo tomaria os links dele.
+- **`telap2p://sala`:** o app aberto com o link entra pelo convite. O instalador não registra o protocolo: o app atual registra o mesmo, e
+  enquanto o nativo for beta os links continuam abrindo o app atual.
 
 ## Fase B: o redesenho
 - **Sala sem a barrinha da direita.** No alto do palco ficam Convidar, Ocultar painel e Mais (Ir para o Início, Seu perfil, Configurações,
@@ -807,7 +806,8 @@ Como `renderer/ceu-voz.js` (`Orbita` em `nebula-iced/src/tema.rs`, um canvas).
   só deixa o mapa abrir de novo depois de o mouse sair e voltar. **Fixar** deixa o mapa aberto, salvo neste PC (`mapaFixo`).
 - **Abertura,** como `#abertura`: o card com o anel nas três cores correndo pela borda, as estrelas do N acendendo e o rastro
   pelos pontos, num ciclo de 2,4 s. Fica pelo menos 2 s e some em 0,6 s, crescendo; saindo, já não segura os cliques. Com
-  "reduzir movimento", aparece parada e sai sem animar. O card de atualização (etapa e barra) fica para a fase K.
+  "reduzir movimento", aparece parada e sai sem animar. O card de atualização da abertura não existe no nativo: ele atualiza pelo instalador, que abre o app
+  já na versão nova.
 - **Falta:** os botões + e − e o "ver tudo" do mapa.
 
 ## Aba Testes
@@ -1063,6 +1063,27 @@ O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › 
 `cargo test -p nebula-iced --lib celular` confere a cifra (o PBKDF2 contra os valores da RFC 7914), a tradução e as mensagens.
 `cargo test -p nebula-iced --test celular_real` abre no nativo um arquivo feito pelo modelo do app atual (no Node) e o contrário, e
 faz o papel do celular contra o servidor, em 127.0.0.1 (sem pedir licença ao firewall).
+
+## Distribuição (fase K)
+Feita em 16/12/2026 como um beta à parte do app atual, que não muda.
+- **Onde ficam as versões:** cada uma é uma pré-release do GitHub com a tag `nativo-vX.Y.Z`. O app atual só lê a "latest", que nunca
+  é uma pré-release, e não vê estas. A versão do nativo é a do workspace (`nativo/Cargo.toml`), começando na 0.1.0.
+- **O que vai na Release:** `Nebula-Nativo-Instalador.exe` e o manifesto `nativo.json` (app, versão, nome, tamanho e SHA-256 do
+  instalador), assinado em `nativo.sig` com a mesma chave das atualizações do app atual (Ed25519).
+- **Instalador** (`nativo/instalador/nebula-nativo.nsi`, NSIS): só para a pessoa, sem administrador, em
+  `%LOCALAPPDATA%\Programs\Nebula Nativo`, com `Nebula Nativo.exe`, os ajudantes `bin\audiocap.exe`, `midia.exe` e `videocap.exe`,
+  atalhos no Menu Iniciar e na área de trabalho e o desinstalador em Aplicativos instalados ("Nebula Nativo (beta)"). Desinstalar
+  deixa os dados em `%LOCALAPPDATA%\Nebula-nativo`, como o app atual. Não registra `telap2p://`.
+- **Atualizar** (`atualizacao.rs` e `app/atualizacao.rs`): o app instalado procura sozinho 8 s depois de abrir; "Procurar atualização"
+  no pé do Início e no menu da bandeja procura na hora e avisa o que achou ("Você já está na versão mais nova."). A versão nova
+  aparece num cartão no topo do Início, como o do app atual: "Atualizar e reiniciar" baixa o instalador para
+  `%LOCALAPPDATA%\Nebula-nativo\atualizacoes\<versão>`, com a barra, e só abre se a assinatura do manifesto (pela chave pública lida
+  do `boot.js` ao compilar), a versão da tag, o tamanho e o SHA-256 baterem. O instalador roda em silêncio na mesma pasta, espera
+  o app fechar (até 20 s), troca os arquivos e abre a versão nova. Os instaladores de versões antigas saem na procura seguinte.
+  Rodando pelo código, o app não procura sozinho e o botão vira "Abrir no GitHub".
+- **Publicar:** `node nativo/publicar.cjs` (só quem tem a chave), em `desenvolvimento.md`.
+- **Diferente do app atual:** sem versão obrigatória e sem atualização pela sala; o instalador não tem a assinatura Authenticode
+  (nem o do app atual tem); sem Linux.
 
 ## Vidro (Aparência › Material das janelas)
 Como a Aparência do app atual (`glass` e `borders` em renderer/preferencias-modelo.js, `html[data-glass]` em styles.css), em `tema.rs`:

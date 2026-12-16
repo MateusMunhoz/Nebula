@@ -33,6 +33,7 @@ pub enum EventoBandeja {
     Mutar,
     Ensurdecer,
     Sair,
+    ProcurarAtualizacao,
     /// Um atalho global foi apertado (o id de `atalhos::Acao`)
     Atalho(i32),
     /// Outro programa já usa a combinação desse atalho
@@ -42,7 +43,8 @@ pub enum EventoBandeja {
 /// Um atalho para registrar: id, modificadores (`MOD_*`) e tecla virtual
 pub type AtalhoDoWindows = (i32, u32, u32);
 
-const ITENS: [(usize, &str); 4] = [(1, "Abrir o Nebula"), (2, "Mutar / desmutar microfone"), (3, "Ensurdecer / voltar a ouvir"), (4, "Sair do Nebula")];
+/// Na ordem do menu do app atual (`main/bandeja.js`)
+const ITENS: [(usize, &str); 5] = [(1, "Abrir o Nebula"), (5, "Procurar atualização…"), (2, "Mutar / desmutar microfone"), (3, "Ensurdecer / voltar a ouvir"), (4, "Sair do Nebula")];
 
 fn largo(texto: &str) -> Vec<u16> {
     texto.encode_utf16().chain([0]).collect()
@@ -141,6 +143,7 @@ fn menu(janela: HWND, estado: &Estado) {
             2 => Some(EventoBandeja::Mutar),
             3 => Some(EventoBandeja::Ensurdecer),
             4 => Some(EventoBandeja::Sair),
+            5 => Some(EventoBandeja::ProcurarAtualizacao),
             _ => None,
         };
         if let Some(e) = evento {

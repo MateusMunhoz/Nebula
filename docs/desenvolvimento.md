@@ -252,6 +252,10 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
   antes de a tela terminar de desenhar. A foto pega o último quadro guardado: se a tela mudou depois dele, textos podem faltar (o
   campo de escrever é o primeiro a sumir). A janela de verdade mostra tudo; repita a tela com uma mudança visível para conferir.
 - **Cliques:** `cargo test -p nebula-iced` clica nos botões principais com eventos de mouse, sem abrir janela.
+- **Atualização:** `cargo test -p nebula-iced --lib atualizacao` confere a escolha da versão, a assinatura (inclusive uma feita pelo
+  Node, como a do `publicar.cjs`) e o download por um GitHub de mentira; `cargo test -p nebula-iced --test cliques -- versao_nova`
+  passa pelo cartão do Início. `tests/publicar-nativo.test.js` (no `npm test`) confere a versão e o manifesto do `publicar.cjs`.
+  Instalar, atualizar de verdade e desinstalar são teste manual.
 - **Testes:** `cargo test -p nebula-core` entra numa sala de verdade pelo `signaling.js` (precisa do Node e do `npm ci`).
   `cargo test -p nebula-core -- --ignored` confere, em 25 s, que ele continua na sala depois do ping do servidor.
   `cargo test -p nebula-media` assiste, em 1080p, uma transmissão do Chromium feita numa janela invisível do Electron e
@@ -320,6 +324,20 @@ Para mandar para o GitHub, o PC precisa do Git e do [GitHub CLI](https://cli.git
 **Mudou servidor ou protocolo da sala?** Atualize o servidor de produção **antes** de publicar (passo a passo em
 [Servidores em produção](servidores-producao.md)): um app novo falando com um servidor velho quebra para quem atualizou.
 Quem publica (Andrick ou Mateus) combina antes, para duas pessoas não publicarem ao mesmo tempo.
+
+### App nativo (beta)
+
+O app em Rust sai à parte, como pré-release do GitHub (a tag é `nativo-vX.Y.Z`), com a mesma chave. O app atual não vê essas versões.
+Precisa do Rust, do NSIS (o `makensis` que o `npm run publicar` já baixou serve) e de tudo commitado:
+
+```
+node nativo/publicar.cjs
+```
+
+Isso compila em release, gera o `dist\nativo\Nebula-Nativo-Instalador.exe`, assina o manifesto (`nativo.json` e `nativo.sig`) e manda
+o commit da versão, a tag e a pré-release. A versão é a do `nativo/Cargo.toml` se ela ainda não foi publicada; senão, a seguinte.
+Opções: `node nativo/publicar.cjs 0.2.0`, `--notas "o que mudou"` e `--sem-github` (só gera e assina, para testar o instalador).
+O app nativo instalado acha a versão nova sozinho, confere a assinatura e se atualiza pelo instalador.
 
 A chave foi criada uma vez com `node publicar.js --gerar-chave`, que grava a parte pública no `boot.js`. **Não rode de novo:** uma chave nova faria os apps dos amigos recusarem as suas atualizações.
 

@@ -12,9 +12,9 @@ base64 = "0.23.1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 iced = { version = "0.14.0", features = ["image", "svg", "canvas", "advanced", "tokio", "qr_code"] }
 image_crate = { version = "0.25.10", package = "image", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
-nebula-conta = { version = "0.0.1", path = "../nebula-conta" }
-nebula-core = { version = "0.0.1", path = "../nebula-core" }
-nebula-media = { version = "0.0.1", path = "../nebula-media" }
+nebula-conta = { path = "../nebula-conta" }
+nebula-core = { path = "../nebula-core" }
+nebula-media = { path = "../nebula-media" }
 serde_json = "1.0.154"
 regex = "1.13.1"
 tokio = { version = "1.54.1", features = ["sync"] }
@@ -26,6 +26,7 @@ aes-gcm = "0.11.1"
 getrandom = "0.4.3"
 hmac = "0.13.0"
 resvg = "0.45.1"
+ring = "0.17.14"
 
 [build-dependencies]
 winresource = "0.1.34"

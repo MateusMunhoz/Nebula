@@ -7,6 +7,7 @@ pub mod app;
 pub mod arasaka;
 pub mod astro;
 pub mod atividade;
+pub mod atualizacao;
 pub mod atalhos;
 pub mod bandeja;
 pub mod camada;

@@ -12,6 +12,7 @@ use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
 use crate::apoio::{AREAS, AREAS_DO_BUG, CampoFeedback, FREQUENCIAS, IMPACTOS, PIX_CHAVE, PIX_NOME, TipoFeedback, USA, USOS, VALORES, pix_texto, valor_do_pix};
 use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha, quando};
 use crate::app::{Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_MUSICA, ENVELOPE_NA_BARRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{MsgAtualizacao, OrigemDaAtualizacao};
 use crate::tema::icones::*;
 use crate::tema::*;
 use crate::astro::{astro, fraca};
@@ -988,6 +989,39 @@ impl App {
     }
 
     /// O Início do redesenho: uma coluna central com a saudação, os dois botões grandes, as salas dos amigos e os amigos online
+    /// A versão nova no topo do Início, como o cartão do app atual (`hv*` em `renderer/atualizacao.js`)
+    fn cartao_da_atualizacao(&self) -> Option<Element<'_, Mensagem>> {
+        let a = &self.atualizacao;
+        let n = a.novidade.as_ref()?;
+        let atualizar = Some(Mensagem::Atualizacao(MsgAtualizacao::Atualizar));
+        let (botao_, aviso) = if a.abrindo {
+            (botao_texto("Reiniciando…", Tipo::Primario, 40.0, 14.0, None, None), "Abrindo a versão nova…".to_owned())
+        } else if let Some((feito, total)) = a.baixando {
+            let pct = (feito * 100).checked_div(total).unwrap_or(0).min(100);
+            (botao_texto(format!("Baixando… {pct}%"), Tipo::Primario, 40.0, 14.0, None, None), "Baixando a versão nova do GitHub…".to_owned())
+        } else if a.instalado.is_none() {
+            (botao_texto("Abrir no GitHub", Tipo::Primario, 40.0, 14.0, None, atualizar), "Este app não veio do instalador: baixe a versão nova na página do GitHub.".to_owned())
+        } else if !a.erro.is_empty() {
+            (botao_texto("Tentar de novo", Tipo::Primario, 40.0, 14.0, None, atualizar), a.erro.clone())
+        } else {
+            (botao_texto("Atualizar e reiniciar", Tipo::Primario, 40.0, 14.0, None, atualizar), format!("O app fecha, instala a {} e abre de novo sozinho.", n.versao))
+        };
+        let mut textos = column![
+            rotulo("Nova versão disponível", 12.0, ACCENT()).font(peso(CORPO, SEMI)),
+            rotulo(format!("Nebula nativo {}", n.versao), 18.0, TEXTO()).font(peso(CORPO, SEMI)),
+            rotulo(format!("Você está na {}", env!("CARGO_PKG_VERSION")), 13.0, MUTED()),
+            link("Ver o que mudou no GitHub", 13.0, ACCENT(), Mensagem::Atualizacao(MsgAtualizacao::VerNoGithub)),
+            rotulo(aviso, 12.5, if a.erro.is_empty() { TEXTO_2() } else { DANGER() }),
+        ]
+        .spacing(4)
+        .width(Length::Fill);
+        if let Some((feito, total)) = a.baixando {
+            let fracao = if total > 0 { feito as f32 / total as f32 } else { 0.0 };
+            textos = textos.push(iced::widget::progress_bar(0.0..=1.0, fracao).girth(6).style(|_| iced::widget::progress_bar::Style { background: PANEL_3().into(), bar: ACCENT().into(), border: iced::Border { radius: 3.0.into(), ..Default::default() } }));
+        }
+        Some(container(row![textos, botao_.width(210)].spacing(16).align_y(Alignment::Center)).padding(Padding::from([16, 20])).width(Length::Fill).style(caixa(PANEL(), LINE(), 20.0)).into())
+    }
+
     fn inicio(&self) -> Element<'_, Mensagem> {
         let criando = self.tela == Tela::Conectando;
         let nome = self.nome.trim();
@@ -1026,6 +1060,9 @@ impl App {
             let pessoas = format!("{} {}{}", self.pessoas.len(), if self.pessoas.len() == 1 { "pessoa" } else { "pessoas" }, if self.na_voz { " · você na voz" } else { "" });
             let volta = row![column![rotulo("Sua sala", 16.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(pessoas, 13.0, MUTED())].spacing(2).width(Length::Fill), botao_texto("Voltar para a sala", Tipo::Primario, 40.0, 14.0, None, Some(Mensagem::VoltarParaSala)).width(190)].spacing(12).align_y(Alignment::Center);
             coluna = coluna.push(container(volta).padding(Padding::from([14, 18])).width(Length::Fill).style(caixa(PANEL(), LINE(), 20.0)));
+        }
+        if let Some(cartao) = self.cartao_da_atualizacao() {
+            coluna = coluna.push(cartao);
         }
 
         // Saudação: com nome, bom dia, boa tarde ou boa noite
@@ -1148,7 +1185,7 @@ impl App {
         let rodape = row![
             rotulo(format!("Nebula {} · nativo", env!("CARGO_PKG_VERSION")), 13.0, MUTED()),
             Space::new().width(Length::Fill),
-            link("Procurar atualização", 13.0, MUTED(), Mensagem::EmBreve("As atualizações ainda não existem no app nativo.")),
+            link(if self.atualizacao.procurando { "Procurando…" } else { "Procurar atualização" }, 13.0, MUTED(), Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Inicio))),
             link("Novidades", 13.0, MUTED(), Mensagem::AbrirNovidades),
         ]
         .spacing(16);

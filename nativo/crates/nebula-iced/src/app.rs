@@ -28,10 +28,12 @@ mod apoio;
 mod celular;
 mod comando;
 pub use comando::{ComandoDeVoz, MsgComando};
+pub use atualizacao::{Atualizacao, MsgAtualizacao, Origem as OrigemDaAtualizacao};
 pub use admin::Pergunta as PerguntaDoAdmin;
 pub use celular::{Celular, ModoDoCelular, Passo as PassoDoCelular, Tom as TomDoCelular};
 mod atividade;
 mod direto;
+mod atualizacao;
 pub use atividade::Caixa as CaixaDeAtividade;
 use atividade::Atividades;
 pub use direto::{EventoDireto, Modo as ModoDireto};
@@ -639,6 +641,8 @@ pub enum Mensagem {
     RecorteCancelar,
     /// Recursos extras › Comando de voz, a tecla e o que foi ouvido
     Comando(MsgComando),
+    /// Procurar, baixar e instalar a versão nova (pré-releases nativo-v* do GitHub)
+    Atualizacao(MsgAtualizacao),
     /// Um pedido ou uma foto de outra pessoa, pela sala
     SinalDeFoto(String, serde_json::Value),
     /// A miniatura da tela: um pedido para mim (want) ou a imagem que pedi
@@ -1353,6 +1357,7 @@ pub struct App {
     pub ajustar_foto: bool,
     pub ajustar_fundo: bool,
     pub comando: ComandoDeVoz,
+    pub atualizacao: Atualizacao,
     pub miniaturas: crate::miniaturas::Miniaturas,
     pub menu_da_conta: bool,
     pub editando_nome: bool,
@@ -1936,6 +1941,7 @@ impl App {
             ajustar_foto,
             ajustar_fundo,
             comando: ComandoDeVoz::default(),
+            atualizacao: Atualizacao::nova(),
             miniaturas: Default::default(),
             menu_da_conta: false,
             editando_nome: false,
@@ -3987,9 +3993,10 @@ impl App {
             | Mensagem::AlvoMedido(_)) => return self.tratar_passo_a_passo(m),
             Mensagem::Aberta(id) => {
                 self.id = Some(id);
-                // Os jogos novos da Steam, depois que o app abriu
+                // Os jogos novos da Steam e a versão nova (só o app instalado procura), depois que o app abriu
                 let icone = if crate::tema::desenho() == crate::tema::Desenho::Estelar { Task::none() } else { self.trocar_icone() };
-                return Task::batch([window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero), esperar(5000, Mensagem::ProcurarNovosDaSteam), icone]);
+                let versao_nova = esperar(8000, Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Sozinho)));
+                return Task::batch([window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero), esperar(5000, Mensagem::ProcurarNovosDaSteam), icone, versao_nova]);
             }
             Mensagem::Tamanho(tamanho) => {
                 self.tamanho = tamanho;
@@ -4076,6 +4083,7 @@ impl App {
                 crate::bandeja::EventoBandeja::Ensurdecer if self.na_voz => return self.tratar(Mensagem::Surdo),
                 crate::bandeja::EventoBandeja::Mutar | crate::bandeja::EventoBandeja::Ensurdecer => {}
                 crate::bandeja::EventoBandeja::Sair => return iced::exit(),
+                crate::bandeja::EventoBandeja::ProcurarAtualizacao => return self.tratar(Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Bandeja))),
                 crate::bandeja::EventoBandeja::Atalho(id) => match crate::atalhos::Acao::do_id(id) {
                     Some(crate::atalhos::Acao::Mudo) if self.na_voz => return self.tratar(Mensagem::Mudo),
                     Some(crate::atalhos::Acao::Surdo) if self.na_voz => return self.tratar(Mensagem::Surdo),
@@ -5176,6 +5184,7 @@ impl App {
             }
             Mensagem::RecorteCancelar => self.recorte = None,
             Mensagem::Comando(m) => return self.tratar_comando(m),
+            Mensagem::Atualizacao(m) => return self.tratar_atualizacao(m),
             // O recorte vira a foto (ou o fundo) pelo mesmo caminho de antes, e a original fica guardada para o Ajustar
             Mensagem::RecorteUsar => {
                 if let Some(r) = self.recorte.take() {

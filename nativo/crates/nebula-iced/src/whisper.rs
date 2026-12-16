@@ -316,7 +316,7 @@ fn existe(arquivo: &Path, tamanho: Option<u64>) -> bool {
     std::fs::metadata(arquivo).is_ok_and(|m| m.is_file() && tamanho.is_none_or(|t| m.len() == t))
 }
 
-fn sha256_do_arquivo(arquivo: &Path) -> Option<String> {
+pub(crate) fn sha256_do_arquivo(arquivo: &Path) -> Option<String> {
     let mut f = std::fs::File::open(arquivo).ok()?;
     let mut h = Sha256::new();
     let mut pedaco = vec![0u8; 1 << 16];
@@ -334,8 +334,8 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Baixa para `<destino>.part` conferindo tamanho e SHA-256 no caminho; só renomeia se bater
-fn baixar(url: &str, destino: &Path, tamanho: u64, sha256: &str, cancelar: &AtomicBool, progresso: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
+/// Baixa para `<destino>.part` conferindo tamanho e SHA-256 no caminho; só renomeia se bater. A atualização do app usa também
+pub(crate) fn baixar(url: &str, destino: &Path, tamanho: u64, sha256: &str, cancelar: &AtomicBool, progresso: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
     let parte = destino.with_extension(format!("{}.part", destino.extension().and_then(|e| e.to_str()).unwrap_or("")));
     let resultado = (|| {
         let agente = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(15))).timeout_recv_response(Some(Duration::from_secs(30))).build().new_agent();

@@ -3606,6 +3606,7 @@ dependencies = [
  "regex",
  "resvg",
  "rfd",
+ "ring",
  "serde_json",
  "sha2 0.11.1",
  "tokio",

@@ -3033,3 +3033,51 @@ fn o_recorte_da_foto_abre_arrasta_e_usa() {
     assert!(app.recorte.is_none() && !app.ajustar_foto && !app.ajustar_fundo);
     let _ = std::fs::remove_dir_all(pasta);
 }
+
+#[test]
+fn a_versao_nova_pelo_inicio() {
+    use nebula_iced::app::{MsgAtualizacao as A, OrigemDaAtualizacao as O};
+    use nebula_iced::atualizacao::{Novidade, Versao};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let msg = |m: A| vec![Mensagem::Atualizacao(m)];
+    // Rodando pelo código, o app não procura sozinho
+    assert!(app.atualizacao.instalado.is_none());
+    aplicar(&mut app, msg(A::Procurar(O::Sozinho)));
+    assert!(!app.atualizacao.procurando);
+
+    // O link do pé do Início procura na hora, e avisa o que achou
+    let m = clicar(&app, "Procurar atualização");
+    assert!(matches!(m[..], [Mensagem::Atualizacao(A::Procurar(O::Inicio))]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.atualizacao.procurando && ve(&app, "Procurando…"));
+    aplicar(&mut app, msg(A::Procurado(O::Inicio, Ok(None))));
+    assert!(!app.atualizacao.procurando && ve(&app, "Você já está na versão mais nova."));
+    aplicar(&mut app, msg(A::Procurar(O::Inicio)));
+    aplicar(&mut app, msg(A::Procurado(O::Inicio, Err("Sem conexão com a internet.".into()))));
+    assert!(ve(&app, "Sem conexão com a internet.") && app.atualizacao.novidade.is_none());
+
+    // Achou sozinho: o cartão aparece no Início, sem aviso. Sem o instalador, o botão leva ao GitHub
+    let n = Novidade { versao: Versao(9, 0, 0), pagina: "https://github.com/MateusMunhoz/Nebula/releases/tag/nativo-v9.0.0".into(), url: "https://github.com/x".into(), tamanho: 1000, sha256: "0".repeat(64) };
+    aplicar(&mut app, msg(A::Procurado(O::Sozinho, Ok(Some(n)))));
+    assert!(ve(&app, "Nova versão disponível") && ve(&app, "Nebula nativo 9.0.0") && ve(&app, "Este app não veio do instalador: baixe a versão nova na página do GitHub."));
+    assert!(matches!(clicar(&app, "Abrir no GitHub")[..], [Mensagem::Atualizacao(A::Atualizar)]));
+    assert!(matches!(clicar(&app, "Ver o que mudou no GitHub")[..], [Mensagem::Atualizacao(A::VerNoGithub)]));
+
+    // Instalado: baixa com a barra, e um erro deixa tentar de novo
+    app.atualizacao.instalado = Some(std::env::temp_dir());
+    assert!(ve(&app, "O app fecha, instala a 9.0.0 e abre de novo sozinho."));
+    let m = clicar(&app, "Atualizar e reiniciar");
+    assert!(matches!(m[..], [Mensagem::Atualizacao(A::Atualizar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.atualizacao.baixando, Some((0, 1000)));
+    aplicar(&mut app, msg(A::Progresso(450, 1000)));
+    assert!(ve(&app, "Baixando… 45%") && ve(&app, "Baixando a versão nova do GitHub…"));
+    assert!(clicar(&app, "Baixando… 45%").is_empty());
+    aplicar(&mut app, msg(A::Baixado(Err("O download caiu no meio.".into()))));
+    assert!(app.atualizacao.baixando.is_none() && ve(&app, "Tentar de novo") && ve(&app, "O download caiu no meio."));
+    // Baixado e conferido: o instalador abre e o app vai fechar; se não abrir, o motivo aparece
+    aplicar(&mut app, msg(A::Baixado(Ok(std::env::temp_dir().join("x.exe")))));
+    assert!(app.atualizacao.abrindo && ve(&app, "Reiniciando…") && ve(&app, "Abrindo a versão nova…"));
+    aplicar(&mut app, msg(A::Aberto(Err("Não deu para abrir o instalador: acesso negado".into()))));
+    assert!(!app.atualizacao.abrindo && ve(&app, "Não deu para abrir o instalador: acesso negado") && ve(&app, "Tentar de novo"));
+}
