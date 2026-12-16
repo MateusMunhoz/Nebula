@@ -202,7 +202,13 @@ impl App {
             Tela::Conectando if self.no_formulario => self.formulario(),
             _ => self.inicio(),
         };
-        let mut camadas = if cloud() { stack![self.fundo_do_cloud()] } else { stack![ceu, estrelas] }.width(Length::Fill).height(Length::Fill);
+        let mut camadas = match desenho() {
+            Desenho::Estelar => stack![ceu, estrelas],
+            Desenho::DuSol => stack![self.fundo_do_dusol()],
+            Desenho::Cloud => stack![self.fundo_do_cloud()],
+        }
+        .width(Length::Fill)
+        .height(Length::Fill);
         camadas = camadas.push(column![self.barra(), corpo]);
         if self.tela != Tela::Sala && (self.logado()) {
             camadas = camadas.push(pin(self.barra_de_conversas()).y(self.tamanho.height - 32.0));
@@ -334,9 +340,11 @@ impl App {
             let p = self.entrada_do_aviso();
             let (fundo_, borda, letra) = (Color { a: p, ..PANEL_2() }, Color { a: p, ..LINE() }, Color { a: p, ..TEXTO() });
             let mut dentro = row![].spacing(10).align_y(Alignment::Center);
-            // No Cloud, o aviso começa com "雲 //"
-            if cloud() {
-                dentro = dentro.push(rotulo("雲 //", 13.0, Color { a: p, ..ACCENT() }).font(peso(CORPO, BOLD)));
+            // Nos temas especiais, o aviso começa com o símbolo deles: "雲 //" no Cloud, o Sol no Du'Sol
+            match desenho() {
+                Desenho::Estelar => {}
+                Desenho::DuSol => dentro = dentro.push(rotulo("☉", 14.0, Color { a: p, ..cor(SOL_AMARELO) }).font(peso(CORPO, BOLD))),
+                Desenho::Cloud => dentro = dentro.push(rotulo("雲 //", 13.0, Color { a: p, ..ACCENT() }).font(peso(CORPO, BOLD))),
             }
             dentro = dentro.push(rotulo(aviso.as_str(), 13.0, letra).width(Length::Fill));
             if let Some((texto, _)) = &self.acao_do_aviso {
@@ -497,24 +505,33 @@ impl App {
 
     fn barra(&self) -> Element<'_, Mensagem> {
         let logo = svg(crate::tema::logo()).width(lado_exato(27.0)).height(lado_exato(27.0));
-        let marca = if cloud() {
+        let marca = match desenho() {
+            // O símbolo do Sol no lugar da logo, "NEBULA // DU'SOL" e a linha do Sol a 160 px da direita
+            Desenho::DuSol => row![
+                Space::new().width(16),
+                container(svg(sol(false)).width(16).height(16)).padding(Padding { top: 8.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(8),
+                container(row![text(espacado("NEBULA")).size(12).color(cor(SOL_AMARELO)).font(peso(CORPO, SEMI)), text(espacado(" // DU'SOL")).size(12).color(cor(SOL_LARANJA)).font(peso(CORPO, SEMI))]).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(Length::Fill),
+                container(text(espacado("☉  FOTOSFERA  ·  5.778 K  ·  ATIVIDADE SOLAR")).size(11).color(Color { a: 0.8, ..cor(SOL_LARANJA) }).font(MONO)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(22),
+            ],
             // O nome em caixa alta e vermelho, e "esconder-se nas nuvens · canal seguro" a 160 px da direita
-            row![
+            Desenho::Cloud => row![
                 Space::new().width(14),
                 logo,
                 container(text(espacado("EBULA")).size(12).color(ACCENT()).font(SORA)).padding(Padding { top: 11.0, left: 2.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(Length::Fill),
                 container(text(espacado("雲隠れ  ·  CANAL SEGURO")).size(11).color(Color { a: 0.6, ..cor(0xE8E2D0) }).font(MONO)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(22),
-            ]
-        } else {
-            row![
+            ],
+            Desenho::Estelar => row![
                 Space::new().width(14),
                 logo,
                 container(text("ebula").size(14).color(MUTED()).font(SORA)).padding(Padding { top: 11.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(11),
                 container(text("// CARTA ESTELAR".chars().map(String::from).collect::<Vec<_>>().join(" ")).size(11).color(Color { a: 0.7, ..MUTED() }).font(MONO)).padding(Padding { top: 12.0, left: 0.0, right: 0.0, bottom: 0.0 }),
-            ]
+            ],
         }
         .height(32);
         let janela = |desenho: &'static str, aperta: Mensagem, em_cima: Color| botao(container(icone(desenho, TEXTO(), 15.0)).width(46).height(32).center_x(46).center_y(32), None, em_cima, Color::TRANSPARENT, 0.0, Some(aperta));
@@ -856,7 +873,14 @@ impl App {
             Some(Mensagem::AlternarMenuDaConta),
         );
         let conta = com_selo(conta, self.jogos_novos_da_steam(), 26.0);
-        let mut topo = row![conexao, Space::new().width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(56);
+        // Nos temas especiais, a marca do tema antes da conexão
+        let mut topo = match self.marca_do_inicio() {
+            Some(marca) => row![marca, conexao, Space::new().width(Length::Fill)],
+            None => row![conexao, Space::new().width(Length::Fill)],
+        }
+        .spacing(10)
+        .align_y(Alignment::Center)
+        .height(56);
         if self.apoio_configurado() {
             // Sempre à vista, como o "Apoiar" do topo do Início do app atual
             let apoiar = container(row![icone(APOIO, ACCENT(), 16.0), rotulo("Apoiar", 13.5, TEXTO()).font(peso(CORPO, SEMI))].spacing(8).align_y(Alignment::Center)).padding(Padding::from([0, 14])).height(36).center_y(36);
@@ -881,7 +905,9 @@ impl App {
         };
         let mut ola = column![].spacing(8).align_x(Alignment::Center);
         if nome.is_empty() || self.editando_nome {
-            ola = ola.push(text("Sua tela, direto no PC dos amigos.").size(34).color(TEXTO()).font(peso(TITULO, BOLD)));
+            // No Du'Sol, o título em caixa alta e na letra do letreiro
+            let titulo_ = if dusol() { text("SUA TELA, DIRETO NO PC DOS AMIGOS.").font(BAHNSCHRIFT) } else { text("Sua tela, direto no PC dos amigos.").font(peso(TITULO, BOLD)) };
+            ola = ola.push(titulo_.size(34).color(TEXTO()));
             ola = ola.push(rotulo("Você entra como", 14.0, MUTED()));
             ola = ola.push(container(campo("Seu nome", &self.nome, CORPO, false, Mensagem::Nome, (!nome.is_empty()).then_some(Mensagem::EditarNome)).size(16).padding(11)).width(280));
         } else {
@@ -981,9 +1007,14 @@ impl App {
         .spacing(16);
         coluna = coluna.push(rodape);
 
-        let largura = (self.tamanho.width - 64.0).min(880.0);
-        let meio = container(rolagem(container(coluna).width(largura).padding(Padding { top: 8.0, left: 0.0, right: 12.0, bottom: 24.0 }))).width(Length::Fill).center_x(Length::Fill);
-        column![container(topo).padding(Padding::from([0, 24])), meio, Space::new().height(32)].height(Length::Fill).into()
+        // No Du'Sol, o Início começa depois do Sol do fundo
+        let (antes, recuo) = self.recuo_do_sol();
+        let largura = (self.tamanho.width - antes - 64.0).min(880.0) - recuo;
+        let meio = container(rolagem(container(coluna).width(largura).padding(Padding { top: 8.0, left: 0.0, right: 12.0, bottom: 24.0 })))
+            .width(Length::Fill)
+            .center_x(Length::Fill)
+            .padding(Padding { top: 0.0, left: antes + recuo, right: 0.0, bottom: 0.0 });
+        column![container(topo).padding(Padding { top: 0.0, left: 24.0 + antes, right: 24.0, bottom: 0.0 }), meio, Space::new().height(32)].height(Length::Fill).into()
     }
 
     /// O menu da conta, no botão da conta do Início
@@ -1222,19 +1253,19 @@ impl App {
                 self.grade_de_pessoas()
             } else if !telas.is_empty() {
                 let cartoes = iced::widget::Row::from_iter(telas.iter().map(|p| self.cartao_de_tela(p))).spacing(12).wrap();
-                let titulo = text(espacado(&format!("TRANSMITINDO  {}", telas.len()))).size(11).color(MUTED()).font(peso(TITULO, BOLD));
+                let titulo = temas::secao_do_palco(format!("TRANSMITINDO  {}", telas.len()));
                 container(column![titulo, cartoes].spacing(10)).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).padding(Padding { top: 32.0, left: 32.0, right: 32.0, bottom: 52.0 }).into()
             } else if self.pessoas.len() <= 1 {
-                if cloud() {
-                    self.palco_vazio_do_cloud(self.convite(), true)
+                if desenho() != Desenho::Estelar {
+                    self.palco_vazio(self.convite(), true)
                 } else {
                     container(self.convite()).width(Length::Fill).height(Length::Fill).center(Length::Fill).padding(Padding { top: 0.0, left: 0.0, right: 0.0, bottom: 52.0 }).into()
                 }
             } else {
                 let cartoes = iced::widget::Row::from_iter(self.pessoas.iter().map(|p| self.cartao_de_gente(p))).spacing(12).wrap();
-                let titulo = text(espacado(&format!("NA SALA  {}", self.pessoas.len()))).size(11).color(MUTED()).font(peso(TITULO, BOLD));
-                if cloud() {
-                    self.palco_vazio_do_cloud(column![titulo, cartoes].spacing(10).into(), false)
+                let titulo = temas::secao_do_palco(format!("NA SALA  {}", self.pessoas.len()));
+                if desenho() != Desenho::Estelar {
+                    self.palco_vazio(column![titulo, cartoes].spacing(10).into(), false)
                 } else {
                     container(rolagem(column![titulo, cartoes].spacing(10))).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).padding(Padding { top: 32.0, left: 32.0, right: 32.0, bottom: 52.0 }).into()
                 }
@@ -2325,7 +2356,7 @@ impl App {
         if !self.painel_aberto {
             return Space::new().into();
         }
-        let nome_da_sala = if cloud() { row![letreiro("Sua sala")] } else { row![estrela(ACCENT(), 11.0), rotulo("Sua sala", 15.0, TEXTO()).font(peso(CORPO, BOLD))] };
+        let nome_da_sala = if desenho() != Desenho::Estelar { row![letreiro("Sua sala")] } else { row![estrela(ACCENT(), 11.0), rotulo("Sua sala", 15.0, TEXTO()).font(peso(CORPO, BOLD))] };
         let cabeca = container(botao(nome_da_sala.push(icone(SETA, TEXTO(), 15.0)).spacing(7).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 8.0, Some(Mensagem::AlternarMenu))).id(alvos::MENU_DA_SALA);
         let visao = container(row![botao_icone(LISTA, if self.ver_mapa { MUTED() } else { TEXTO() }, 28.0, 15.0, !self.ver_mapa, Mensagem::VerMapa(false)), botao_icone(MAPA, if self.ver_mapa { TEXTO() } else { MUTED() }, 28.0, 15.0, self.ver_mapa, Mensagem::VerMapa(true)), Space::new().width(5), botao_icone(RECOLHER, MUTED(), 28.0, 15.0, false, Mensagem::AlternarPainel)].spacing(2)).padding(2).style(caixa(Color::TRANSPARENT, LINE(), 8.0));
         let abas = row![
@@ -2702,7 +2733,7 @@ impl App {
             .height(Length::Fill)
             .into(),
         };
-        let nome_da_aba: Element<'_, Mensagem> = if cloud() { letreiro(titulo_da_aba) } else { text(titulo_da_aba).size(20).color(TEXTO()).font(peso(TITULO, SEMI)).into() };
+        let nome_da_aba: Element<'_, Mensagem> = if desenho() != Desenho::Estelar { letreiro(titulo_da_aba) } else { text(titulo_da_aba).size(20).color(TEXTO()).font(peso(TITULO, SEMI)).into() };
         let cabeca = row![container(nome_da_aba).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::FecharConfiguracoes)].align_y(Alignment::Center);
         let direita = column![cabeca, linha_fina(), container(corpo).height(Length::Fill)].spacing(14).width(Length::Fill);
         let separador = container(Space::new()).width(1).height(Length::Fill).style(fundo(LINE()));

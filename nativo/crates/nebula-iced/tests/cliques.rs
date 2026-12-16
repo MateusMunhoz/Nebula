@@ -2468,8 +2468,19 @@ fn tema_especial_pela_aba_tema() {
     let mut so = sala_cheia();
     let eu = so.eu.clone();
     so.membros.retain(|m| m.id == eu);
-    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(so))]);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(so.clone()))]);
     assert!(ve(&app, &espacado("CANAL SEGURO  //  雲隠れ  //  AGUARDANDO SINAL")) && ve(&app, "ENTRAR NA VOZ") && ve(&app, &espacado("SUA SALA")));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // Do Cloud direto para o Du'Sol: as cores de antes continuam as de antes do Cloud
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar(&app, "Du'Sol");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "dusol"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("dusol", "dusol", Some("neon"), Desenho::DuSol));
+    assert!(ve(&app, &espacado("☉  FOTOSFERA  ·  5.778 K  ·  ATIVIDADE SOLAR")) && ve(&app, &espacado("TEMA")));
+    // Na sala sozinho, o palco com a linha do Sol
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so))]);
+    assert!(ve(&app, &espacado("DU'SOL  ☉  FOTOSFERA 5.778 K  //  AGUARDANDO SINAL")) && ve(&app, &espacado("SUA SALA")));
     aplicar(&mut app, vec![Mensagem::Sair]);
     // De volta ao Padrão: as cores de antes do Cloud
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
