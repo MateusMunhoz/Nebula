@@ -19,6 +19,7 @@ pub mod figura;
 pub mod flutuante;
 pub mod fotos;
 pub mod comando_voz;
+pub mod pedidos_livres;
 pub mod fundos;
 pub mod whisper;
 pub mod recorte;

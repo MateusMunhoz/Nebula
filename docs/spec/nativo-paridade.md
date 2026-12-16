@@ -96,7 +96,7 @@ Tudo o que as outras fases usam.
 ### J. Extras (5 a 8 semanas)
 - **Temas especiais:** Cloud, Du'Sol e Di'Luna primeiro, por M cada. Renascença é M. Top Gun (com radar e rádio), E.V.A e Arasaka são G cada.
 - **Desempenho no Diagnóstico:** PDH e GPU. M. Feito, com a rede, os quadros, o codificador, a tabela por processo e a aba Transmissão.
-- **Comando de voz:** o whisper.cpp do app atual (o mesmo pacote e modelo, conferidos por SHA-256), rodando à parte pelo stdin, em vez do whisper-rs. G. Feito (veja `app-nativo-rust.md`, Comando de voz).
+- **Comando de voz:** o whisper.cpp do app atual (o mesmo pacote e modelo, conferidos por SHA-256), rodando à parte pelo stdin, em vez do whisper-rs. G. Feito (veja `app-nativo-rust.md`, Comando de voz), com os pedidos livres (Local ou Nuvem).
 
 ### K. Distribuição (3 a 5 semanas)
 - **Atualização assinada:** com a mesma chave do `boot.js` e a versão obrigatória. G.

@@ -1,8 +1,8 @@
 //! O comando de voz no app (docs/spec/comando-de-voz.md), como `renderer/comando-voz.js`: Recursos extras liga e baixa o Whisper;
 //! numa sala, segurar a tecla grava o microfone (a call não ouve), soltar transcreve neste PC, as regras (`comando_voz.rs`) entendem
 //! e o app faz o que foi pedido, com o aviso na tela e a confirmação escolhida (toque, voz do Windows ou nada).
-//!
-//! Fica de fora, como desvio conhecido: os pedidos livres (modelo de linguagem local ou na nuvem) do app atual.
+//! O que as regras não entendem, ou um pedido com várias coisas, vai para os pedidos livres (`pedidos_livres.rs`), se ligados: o
+//! modelo escolhe as ações, cada uma é conferida e feita, e os avisos se juntam num só.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,6 +15,7 @@ use serde_json::json;
 
 use super::{App, Comando as Pedido, Mensagem, MudancaDoGrupo, em_thread};
 use crate::comando_voz::{self as cv, Alvo, Canto, Comando, Confirmacao, Falha, Mudanca};
+use crate::pedidos_livres::{self as pl, Chave, Contexto, ModeloNuvem, PessoaDoContexto, Provedor, Resposta};
 use crate::whisper::{self, Etapa, Modelo, Whisper};
 
 /// O que acontece com o comando de voz
@@ -34,6 +35,19 @@ pub enum MsgComando {
     Ouvido(Result<String, String>),
     /// "Toca Evidências": o vídeo achado no YouTube (id e título)
     MusicaAchada(Result<(String, String), String>),
+    /// Pedidos livres: Desligado, Local ou Nuvem
+    Provedor(Provedor),
+    Url(String),
+    ModeloLocal(String),
+    ModeloNuvem(ModeloNuvem),
+    /// A chave sendo digitada (só vai para o arquivo cifrado, nunca volta)
+    ChaveDigitada(String),
+    GuardarChave,
+    ApagarChave,
+    Testar,
+    Testado(Result<Duration, String>),
+    /// O que o modelo escolheu para o pedido (o texto ouvido e a sala como foi mandada)
+    Entendido(String, Box<Contexto>, Result<Resposta, String>),
 }
 
 /// O estado do comando de voz enquanto o app está aberto
@@ -55,6 +69,13 @@ pub struct ComandoDeVoz {
     vigia: Option<(Vec<i32>, Arc<AtomicBool>)>,
     /// "Parar a sua transmissão?": espera o "sim" até esse instante
     pendente: Option<Instant>,
+    /// Pedidos livres: a chave sendo digitada, se há uma guardada, o teste em andamento e a notícia dele
+    pub chave_digitada: String,
+    pub tem_chave: bool,
+    pub testando: bool,
+    pub status_ia: String,
+    /// Fazendo as ações de um pedido livre: os avisos se juntam num só
+    coletando: Option<Vec<(String, Tipo)>>,
 }
 
 /// Como terminou: feito, nada a fazer (já estava assim), não deu, ou falta confirmar
@@ -99,6 +120,100 @@ impl App {
     /// Ao abrir o app: o que já está baixado (só olha os arquivos, sem conferir o SHA-256)
     pub(super) fn abrir_comando_de_voz(&mut self) {
         self.comando.estado = self.whisper().estado();
+        self.comando.tem_chave = self.chave_da_nuvem().tem();
+    }
+
+    fn chave_da_nuvem(&self) -> Chave {
+        Chave::nova(&super::pasta_dos_dados(self.lembrar))
+    }
+
+    /// Os pedidos livres podem ser usados: o modelo local, ou a nuvem com a chave guardada
+    pub fn pedidos_livres_prontos(&self) -> bool {
+        match self.prefs.pedidos_livres.provedor {
+            Provedor::Local => true,
+            Provedor::Nuvem => self.comando.tem_chave,
+            Provedor::Desligado => false,
+        }
+    }
+
+    /// O estado da sala para o modelo, como `contextoIa`: quem está, quem transmite, o que eu assisto, os canais e onde estou
+    fn contexto_do_pedido(&self) -> Contexto {
+        let canais = self.canais();
+        let nome_do_canal = |c: &str| canais.iter().find(|(id, ..)| id == c).map_or_else(|| self.nome_do_canal(c), |(_, nome, _)| nome.clone());
+        let pessoas = self
+            .pessoas
+            .iter()
+            .filter(|p| !p.eu)
+            .map(|p| PessoaDoContexto {
+                nome: p.nome.clone(),
+                transmitindo: p.transmitindo,
+                assistindo: self.assistindo(&p.id),
+                flutuante: self.flutuantes.iter().any(|(de, _)| de == &p.id),
+                canal: if p.na_voz { nome_do_canal(&p.canal) } else { String::new() },
+            })
+            .collect();
+        Contexto {
+            pessoas,
+            canais: canais.iter().map(|(_, nome, _)| nome.clone()).collect(),
+            eu_canal: nome_do_canal(&self.canal_para_por()),
+            na_voz: self.na_voz,
+            mudo: self.mudo,
+            transmitindo: self.transmitindo,
+            musica: self.musica.as_ref().map(|m| (m.tocando, m.titulo.clone())),
+        }
+        .limpo()
+    }
+
+    /// Manda o pedido para o modelo numa thread; "Pensando…" no canto enquanto isso
+    fn pedido_livre(&mut self, texto: String) -> Task<Mensagem> {
+        self.comando.selo = "Pensando…";
+        let ctx = self.contexto_do_pedido();
+        let p = self.prefs.pedidos_livres.clone();
+        let chave = if p.provedor == Provedor::Nuvem { self.chave_da_nuvem().ler() } else { None };
+        em_thread(
+            move || {
+                let r = pl::entender(&texto, &ctx, &p, chave.as_deref());
+                (texto, ctx, r)
+            },
+            |(texto, ctx, r)| Mensagem::Comando(MsgComando::Entendido(texto, Box::new(ctx), r)),
+        )
+    }
+
+    /// Faz as ações que o modelo escolheu, conferindo cada uma contra a sala de agora, como `pedidoLivreComandoVoz`
+    fn fazer_pedido_livre(&mut self, texto: &str, ctx: &Contexto, r: Resposta) -> Task<Mensagem> {
+        if r.acoes.is_empty() {
+            return self.aviso_do_comando(if r.texto.is_empty() { "Não sei fazer isso.".to_owned() } else { r.texto }, Tipo::Recusa);
+        }
+        self.comando.coletando = Some(Vec::new());
+        let mut tarefas = Vec::new();
+        for (nome, input) in &r.acoes {
+            let convertido = {
+                let canais = self.canais();
+                let id_de = |n: &str| self.pessoas.iter().find(|p| !p.eu && pl::limpar_nome(&p.nome) == n).map(|p| p.id.clone());
+                let canal_de = |c: &str| canais.iter().find(|(_, nome, _)| pl::limpar_nome(nome) == c).map(|(id, ..)| id.clone());
+                pl::converter(nome, input, ctx, &id_de, &canal_de)
+            };
+            match convertido {
+                Ok(c) => tarefas.push(self.executar_comando(Ok(c), texto)),
+                Err(e) => self.comando.coletando.get_or_insert_with(Vec::new).push((e, Tipo::Erro)),
+            }
+        }
+        let itens = self.comando.coletando.take().unwrap_or_default();
+        // A música buscada no YouTube avisa sozinha, quando chega
+        if !itens.is_empty() {
+            let tipo = if itens.iter().any(|(_, t)| *t == Tipo::Erro) {
+                Tipo::Erro
+            } else if itens.iter().any(|(_, t)| *t == Tipo::Pergunta) {
+                Tipo::Pergunta
+            } else if itens.iter().all(|(_, t)| *t == Tipo::Feito) {
+                Tipo::Feito
+            } else {
+                Tipo::Recusa
+            };
+            let junto = itens.into_iter().map(|(t, _)| t).collect::<Vec<_>>().join(" ");
+            tarefas.push(self.aviso_do_comando(junto, tipo));
+        }
+        Task::batch(tarefas)
     }
 
     /// O recurso ligado e o modelo escolhido baixado
@@ -269,6 +384,11 @@ impl App {
                         let pares: Vec<(&str, &str)> = pessoas.iter().map(|(i, n)| (i.as_str(), n.as_str())).collect();
                         let subsalas: Vec<String> = self.subsalas.iter().map(|s| s.id.clone()).collect();
                         let pedido = cv::interpretar(&texto, &pares, &subsalas);
+                        // As regras primeiro (na hora, sem custo). O que elas não entendem, ou um pedido com várias coisas, vai para o
+                        // modelo de linguagem, se os pedidos livres estiverem ligados
+                        if self.pedidos_livres_prontos() && (pedido.is_err() || cv::composto(&texto)) {
+                            return self.pedido_livre(texto);
+                        }
                         self.executar_comando(pedido, &texto)
                     }
                 };
@@ -283,6 +403,61 @@ impl App {
                     let _ = self.tratar(Mensagem::PorVideo(video, titulo.clone()));
                 }
                 return self.aviso_do_comando(format!("Tocando: {titulo}."), Tipo::Feito);
+            }
+            MsgComando::Entendido(texto, ctx, resultado) => {
+                self.comando.selo = "";
+                return match resultado {
+                    Ok(r) => self.fazer_pedido_livre(&texto, &ctx, r),
+                    Err(e) => self.aviso_do_comando(e, Tipo::Erro),
+                };
+            }
+            MsgComando::Provedor(p) => {
+                self.prefs.pedidos_livres.provedor = p;
+                self.comando.status_ia.clear();
+                self.salvar_voz();
+            }
+            MsgComando::Url(u) => {
+                self.prefs.pedidos_livres.url = u.chars().filter(|c| !c.is_control()).take(200).collect();
+                self.salvar_voz();
+            }
+            MsgComando::ModeloLocal(m) => {
+                self.prefs.pedidos_livres.modelo_local = m.chars().filter(|c| !c.is_control()).take(100).collect();
+                self.salvar_voz();
+            }
+            MsgComando::ModeloNuvem(m) => {
+                self.prefs.pedidos_livres.modelo_nuvem = m;
+                self.salvar_voz();
+            }
+            MsgComando::ChaveDigitada(c) => self.comando.chave_digitada = c.chars().take(400).collect(),
+            MsgComando::GuardarChave => {
+                let digitada = std::mem::take(&mut self.comando.chave_digitada);
+                self.comando.status_ia = match self.chave_da_nuvem().guardar(&digitada) {
+                    Ok(()) => "Chave guardada.".to_owned(),
+                    Err(e) => e,
+                };
+                self.comando.tem_chave = self.chave_da_nuvem().tem();
+            }
+            MsgComando::ApagarChave => {
+                self.chave_da_nuvem().apagar();
+                self.comando.tem_chave = false;
+                self.comando.status_ia = "Chave apagada.".to_owned();
+            }
+            MsgComando::Testar => {
+                if self.comando.testando {
+                    return Task::none();
+                }
+                self.comando.testando = true;
+                self.comando.status_ia = "Testando…".to_owned();
+                let p = self.prefs.pedidos_livres.clone();
+                let chave = if p.provedor == Provedor::Nuvem { self.chave_da_nuvem().ler() } else { None };
+                return em_thread(move || pl::testar(&p, chave.as_deref()), |r| Mensagem::Comando(MsgComando::Testado(r)));
+            }
+            MsgComando::Testado(r) => {
+                self.comando.testando = false;
+                self.comando.status_ia = match r {
+                    Ok(t) => format!("Funcionou: entendeu o pedido de teste em {:.1} s.", t.as_secs_f32()).replace('.', ","),
+                    Err(e) => e,
+                };
             }
         }
         Task::none()
@@ -333,6 +508,10 @@ impl App {
     /// O aviso na tela e a confirmação escolhida, como `avisoComandoVoz`
     fn aviso_do_comando(&mut self, texto: impl Into<String>, tipo: Tipo) -> Task<Mensagem> {
         let texto = texto.into();
+        if let Some(itens) = self.comando.coletando.as_mut() {
+            itens.push((texto, tipo));
+            return Task::none();
+        }
         match self.prefs.comando_voz.confirmar {
             Confirmacao::Som => self.midia.avisos().tocar_comando(match tipo {
                 Tipo::Feito => ToqueDoComando::Feito,
@@ -386,7 +565,11 @@ impl App {
             Err(Falha::Pessoa { ouvido }) => return self.aviso_do_comando(if ouvido.is_empty() { "De quem? Fale o nome junto.".to_owned() } else { format!("Não achei {ouvido} na sala.") }, Tipo::Erro),
             Err(Falha::Subsala { numero }) => return self.aviso_do_comando(if numero.is_empty() { "Qual subsala? Fale o número.".to_owned() } else { format!("Não existe a Subsala_{numero}.") }, Tipo::Erro),
             Err(Falha::Musica) => return self.aviso_do_comando("Qual música? Fale o nome junto (\"toca Evidências\").", Tipo::Erro),
-            Err(Falha::NaoEntendi { .. }) => return self.aviso_do_comando(format!("Não entendi. Ouvi: \"{texto}\". Tente: \"assistir o Fulano\"."), Tipo::Erro),
+            Err(Falha::NaoEntendi { .. }) => {
+                // Sem os pedidos livres, diz onde ligar: com eles, o modelo entenderia do jeito que foi falado
+                let dica = if self.prefs.pedidos_livres.provedor == Provedor::Desligado { "Para pedir do seu jeito, ligue Pedidos livres em Recursos extras." } else { "Tente: \"assistir o Fulano\"." };
+                return self.aviso_do_comando(format!("Não entendi. Ouvi: \"{texto}\". {dica}"), Tipo::Erro);
+            }
         };
         let e_destaque = matches!(c, Comando::Destaque(_));
         match c {

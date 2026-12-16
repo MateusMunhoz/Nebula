@@ -238,7 +238,9 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
 - **Comando de voz:** `cargo test -p nebula-iced --lib comando_voz whisper` confere as regras (os casos do app atual), a busca no
   YouTube e o download com SHA-256 por um servidor de mentira no próprio PC (zip pelo `tar.exe`, modelo, cancelar, apagar).
   `cargo test -p nebula-iced --test cliques -- comando_de_voz` passa pela aba Recursos extras e pelas respostas a cada frase ouvida.
-  Ouvir de verdade (microfone e Whisper) é teste manual.
+  `cargo test -p nebula-iced --lib pedidos_livres` confere os pedidos livres: as ações e o contexto, a conferência do que o modelo
+  pede, o endereço local, a chave cifrada e os pedidos à nuvem e ao servidor local, por servidores de mentira no próprio PC.
+  Ouvir de verdade (microfone e Whisper) e um modelo de verdade (Ollama ou a API da Anthropic, com chave) são teste manual.
 - **Queda:** `cargo test -p nebula-core --test voltar_real` corta a conexão num túnel e confere a volta, a senha nova e a troca de host.
 - **Transmitir:** `cargo test -p nebula-media --test transmitir_real` faz o Chromium, numa janela invisível, assistir a tela deste PC.
   `cargo run --release -p nebula-iced --example transmitir_real -- PASTA [QUALIDADE]` faz o mesmo pela janela e mede a CPU. A imagem não sai do PC,

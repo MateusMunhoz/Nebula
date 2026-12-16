@@ -11,6 +11,7 @@ use nebula_iced::atividade::{JogoDaSteam, Leitura, Musica as Faixa};
 use nebula_core::{Evento, ItemDaFila, Musica};
 use nebula_iced::app::{Aba, App, EstadoArquivo, Etapa, EventoDireto, Fonte, Mensagem, ModoDireto, ModoDoYoutube, Opcoes, Tela, Video, link_seguro};
 use nebula_iced::exemplo::sala_cheia;
+use nebula_iced::pedidos_livres::{Contexto, PessoaDoContexto, Provedor, Resposta};
 use nebula_iced::tema::espacado;
 use nebula_iced::testes::{EventoTeste, Situacao, Teste, relatorio};
 use nebula_media::avisos::EventoDeSom;
@@ -806,6 +807,28 @@ fn o_comando_de_voz_liga_nos_extras_e_faz_o_pedido() {
     assert_eq!((app.prefs.comando_voz.modelo, app.prefs.comando_voz.confirmar), (Modelo::Preciso, Confirmacao::Nada));
     assert!(app.comando.baixando.is_none());
 
+    // Pedidos livres: os campos de cada um só aparecem com ele escolhido; a chave só entra, nunca volta para a tela
+    assert!(ve(&app, "Pedidos livres") && !ve(&app, "Endereço do servidor") && !ve(&app, "Testar"));
+    let m = clicar(&app, "Local");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Endereço do servidor") && ve(&app, "Testar"));
+    let m = clicar(&app, "Nuvem");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Chave da API da Anthropic") && ve(&app, "Claude Opus 5.5: entende mais.") && !ve(&app, "Apagar"));
+    let m = clicar(&app, "Haiku 4.5");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.pedidos_livres.modelo_nuvem, nebula_iced::pedidos_livres::ModeloNuvem::Haiku);
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::ChaveDigitada("abc".into())), Mensagem::Comando(MsgComando::GuardarChave)]);
+    assert!(ve(&app, "Isso não parece uma chave da API da Anthropic (começa com sk-ant-).") && app.comando.chave_digitada.is_empty() && !app.comando.tem_chave);
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::ChaveDigitada(format!("sk-ant-api03-{}", "c".repeat(40)))), Mensagem::Comando(MsgComando::GuardarChave)]);
+    assert!(app.comando.tem_chave && ve(&app, "Chave guardada.") && ve(&app, "Chave guardada (digite outra para trocar)"));
+    let m = clicar(&app, "Apagar");
+    aplicar(&mut app, m);
+    assert!(!app.comando.tem_chave && ve(&app, "Chave apagada."));
+    let m = clicar(&app, "Desligado");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.pedidos_livres.provedor, Provedor::Desligado);
+
     // Já baixado: ligar não baixa de novo, e a tecla sugerida vem junto
     app.comando.estado = Estado { programa: true, modelos: vec![Modelo::Preciso] };
     aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Alternar)]);
@@ -846,8 +869,34 @@ fn o_comando_de_voz_liga_nos_extras_e_faz_o_pedido() {
     assert_eq!(ouvir(&mut app, "parar de assistir o Mateus"), "Parou de assistir Mateus.");
     assert!(app.videos.is_empty());
     assert_eq!(ouvir(&mut app, "fecha todas"), "Você não está assistindo ninguém.");
-    assert_eq!(ouvir(&mut app, "qual é a previsão do tempo"), "Não entendi. Ouvi: \"qual é a previsão do tempo\". Tente: \"assistir o Fulano\".");
+    assert_eq!(ouvir(&mut app, "qual é a previsão do tempo"), "Não entendi. Ouvi: \"qual é a previsão do tempo\". Para pedir do seu jeito, ligue Pedidos livres em Recursos extras.");
     assert_eq!(ouvir(&mut app, ""), "Não ouvi nada. Segure a tecla enquanto fala.");
+
+    // Pedidos livres: Local fica pronto na hora; o que as regras não entendem, ou um pedido com várias coisas, vai para o modelo
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Provedor(Provedor::Local))]);
+    assert!(app.pedidos_livres_prontos());
+    ouvir(&mut app, "qual é a previsão do tempo");
+    assert_eq!(app.comando.selo, "Pensando…");
+    // O modelo escolheu duas ações: cada uma é conferida e feita, e os avisos se juntam num só
+    let ctx = Contexto { pessoas: vec![PessoaDoContexto { nome: "Mateus".into(), transmitindo: true, ..Default::default() }], ..Default::default() }.limpo();
+    let resposta = Resposta { acoes: vec![("parar_todas".into(), serde_json::json!({})), ("assistir".into(), serde_json::json!({ "pessoa": "Ricardo" }))], texto: String::new() };
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Entendido("fecha tudo e abre o Ricardo".into(), Box::new(ctx.clone()), Ok(resposta)))]);
+    assert_eq!(app.aviso.as_deref(), Some("Você não está assistindo ninguém. Pessoa fora da sala: Ricardo"));
+    assert!(app.comando.selo.is_empty());
+    // Sem ação: a frase do modelo; erro: o aviso dele
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Entendido("x".into(), Box::new(ctx.clone()), Ok(Resposta { acoes: vec![], texto: "Não dá para ver o tempo.".into() })))]);
+    assert_eq!(app.aviso.as_deref(), Some("Não dá para ver o tempo."));
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Entendido("x".into(), Box::new(ctx), Err("O modelo local demorou demais para responder.".into())))]);
+    assert_eq!(app.aviso.as_deref(), Some("O modelo local demorou demais para responder."));
+    // Pedido com várias coisas vai para o modelo mesmo quando as regras entenderiam uma parte
+    ouvir(&mut app, "fecha todas e me leva pra subsala 2");
+    assert_eq!(app.comando.selo, "Pensando…");
+    app.comando.selo = "";
+    // Na nuvem, sem chave guardada, as regras continuam sozinhas e o aviso sugere o jeito de falar
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Provedor(Provedor::Nuvem))]);
+    assert!(!app.pedidos_livres_prontos());
+    assert_eq!(ouvir(&mut app, "qual é a previsão do tempo"), "Não entendi. Ouvi: \"qual é a previsão do tempo\". Tente: \"assistir o Fulano\".");
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Provedor(Provedor::Desligado))]);
 
     // O Whisper no disco não confere: volta a pedir o download, e a tecla para de valer
     aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Ouvido(Err(NAO_CONFERE.to_owned())))]);

@@ -539,15 +539,14 @@ o nativo é só do modo Internet (decisão 2 de `nativo-paridade.md`). Por isso 
 aparece para quem abriu a sala no próprio PC (`isOwner`); no modo Internet, quem cria sai como os outros.
 
 ## O que falta para igualar o app atual
-Revisto em 16/12/2026, depois do comando de voz, do Desempenho completo e do vidro. Cada item vira uma entrega testada, com o app atual
+Revisto em 16/12/2026, depois do comando de voz (com os pedidos livres), do Desempenho completo e do vidro. Cada item vira uma entrega testada, com o app atual
 do outro lado quando ele estiver envolvido.
 
 1. **Distribuição (fase K):** a atualização assinada (o app confere com a chave pública do `boot.js`; assinar é só com um humano),
    "Procurar atualização" na bandeja e no Início, o instalador com o registro de `telap2p://`, o `.exe` assinado e o Linux. Precisa
    antes de uma decisão: o formato da atualização do nativo (um `.exe` inteiro, e não o pacote do Electron) e o que muda em
    `publicar.js`, que só um humano roda.
-2. **Extras (fase J):** no comando de voz, os pedidos livres (modelo de linguagem local ou na nuvem).
-3. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
+2. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
 
 Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não recolhe), os canais compactos ao arrastar (mover alguém
 é pela lista Canal do cartão) e o Encerrar para todos (só existe na sala local do app atual; o nativo usa o modo Internet).
@@ -829,7 +828,8 @@ contra o servidor de verdade.
 
 ## Comando de voz
 Configurações › Avançado › **Recursos extras**, como `renderer/comando-voz.js` (docs/spec/comando-de-voz.md), em `comando_voz.rs`
-(regras e busca no YouTube), `whisper.rs` (download e transcrição) e `app/comando.rs` (tecla, gravação e ações):
+(regras e busca no YouTube), `whisper.rs` (download e transcrição), `pedidos_livres.rs` (o modelo de linguagem) e `app/comando.rs`
+(tecla, gravação e ações):
 - **Ligar:** desligado por padrão; nada é baixado antes. Ligar baixa o mesmo whisper.cpp (b5130) e o mesmo modelo do app atual, para
   a mesma pasta `comando-voz` dos dados, com barra de progresso e Cancelar. Cada arquivo confere com o SHA-256 fixo no código (o zip,
   os 13 arquivos que ficam dele e o modelo); não bateu, nada é instalado. Antes de rodar, confere de novo uma vez por sessão. Leve
@@ -847,8 +847,19 @@ Configurações › Avançado › **Recursos extras**, como `renderer/comando-vo
   "sim" em até 15 s; só para o canal ou aberta). Nome parecido com dois: pergunta em vez de chutar.
 - **Confirmação:** o aviso na tela sempre; Sons (os mesmos toques gerados), Voz (a voz do Windows, em português se tiver; o texto vai
   em base64, nomes da sala não viram comando) ou Nenhuma.
-- **Diferente do app atual:** sem os pedidos livres (Ollama/LM Studio ou Claude); o selo fica só na janela do app (não no chat por cima
-  do jogo); sem o anel de 0,6 s antes de apertar (o microfone abre ao apertar).
+- **Pedidos livres:** Desligado (padrão), Local ou Nuvem, como `main/comando-voz-ia.js` e `renderer/comando-voz-acoes.js`. O que as
+  regras não entendem, ou um pedido com várias coisas, vai para o modelo com o estado da sala (quem está, quem transmite, o que eu
+  assisto, os canais, onde estou e a música) e a mesma lista de 18 ações, com pessoa e canal em listas fechadas; o selo diz
+  "Pensando…". Cada ação que volta é conferida contra a lista e contra a sala de agora antes de virar comando (no máximo 5), e os
+  avisos se juntam num só. Local: a API compatível com a da OpenAI num servidor em localhost (Ollama, LM Studio), 60 s, e pede ao
+  Ollama para soltar a placa de vídeo 1 minuto depois. Nuvem: a API de Mensagens da Anthropic por HTTP (`anthropic-version`
+  2026-10-21), com Opus 5.5 (padrão), Sonnet 5.5 (os dois com esforço baixo e `fallbacks: "default"`) ou Haiku 4.5, 20 s e uma nova
+  tentativa. A chave só entra: fica cifrada pelo Windows (DPAPI) em `comando-voz/chave-anthropic.txt` e não volta para a tela.
+  Testar manda um pedido de mentira, que tem que virar "assistir". As escolhas ficam com as chaves do app atual (`comandoVozIa`,
+  `comandoVozIaUrl`, `comandoVozIaModeloLocal`, `comandoVozIaModeloNuvem`); a chave guardada pelo app atual não é lida (o
+  `safeStorage` do Electron cifra de outro jeito): é guardar de novo.
+- **Diferente do app atual:** o selo fica só na janela do app (não no chat por cima do jogo); sem o anel de 0,6 s antes de apertar (o
+  microfone abre ao apertar); uma música pedida junto com outras ações avisa à parte, quando a busca no YouTube volta.
 
 ## Desempenho
 Configurações › Avançado › **Desempenho**, como Estatísticas › Desempenho do app atual (`renderer/estatisticas.js`, com as medidas de

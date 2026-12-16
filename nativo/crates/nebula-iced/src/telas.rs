@@ -3698,6 +3698,7 @@ impl App {
             .align_y(Alignment::Center),
         ]
         .spacing(12);
+        cartao = cartao.push(self.pedidos_livres());
         let baixado = c.estado.programa || !c.estado.modelos.is_empty();
         if !p.ligado && !baixado && c.baixando.is_none() {
             cartao = cartao.push(rotulo("Ligar baixa o reconhecimento de fala (Whisper, feito para rodar no processador) uma vez só: uns 70 MB com o Leve, 200 MB com o Preciso. Depois funciona sem internet.", 12.0, MUTED()));
@@ -3725,6 +3726,74 @@ impl App {
             .spacing(12)
             .padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 });
         rolagem(coluna).height(Length::Fill).into()
+    }
+
+    /// Pedidos livres (Recursos extras › Comando de voz), como o app atual: Desligado, Local (Ollama, LM Studio) ou Nuvem (Claude, com a
+    /// chave da pessoa, que só entra e nunca volta para a tela) e o Testar
+    fn pedidos_livres(&self) -> Element<'_, Mensagem> {
+        use crate::app::MsgComando as C;
+        use crate::pedidos_livres::{MODELO_LOCAL_PADRAO, ModeloNuvem, Provedor, URL_PADRAO};
+        let p = &self.prefs.pedidos_livres;
+        let c = &self.comando;
+        let mut coluna = column![
+            row![
+                rotulo("Pedidos livres", 13.0, TEXTO()).width(Length::Fill),
+                segmentos(vec![
+                    ("Desligado", p.provedor == Provedor::Desligado, Mensagem::Comando(C::Provedor(Provedor::Desligado))),
+                    ("Local", p.provedor == Provedor::Local, Mensagem::Comando(C::Provedor(Provedor::Local))),
+                    ("Nuvem", p.provedor == Provedor::Nuvem, Mensagem::Comando(C::Provedor(Provedor::Nuvem))),
+                ]),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+            rotulo("Quando o app não entende o pedido, um modelo de linguagem escolhe o que fazer: “deixa o Mateus num cantinho pra eu ver”, “fecha tudo e me leva pra sala do Lucas”.", 12.0, MUTED()),
+        ]
+        .spacing(8);
+        match p.provedor {
+            Provedor::Desligado => return coluna.into(),
+            Provedor::Local => {
+                coluna = coluna.push(
+                    row![
+                        container(rotulado("Endereço do servidor", campo(URL_PADRAO, &p.url, CORPO, false, |t| Mensagem::Comando(C::Url(t)), None))).width(Length::FillPortion(3)),
+                        container(rotulado("Modelo", campo(MODELO_LOCAL_PADRAO, &p.modelo_local, CORPO, false, |t| Mensagem::Comando(C::ModeloLocal(t)), None))).width(Length::FillPortion(2)),
+                    ]
+                    .spacing(8),
+                );
+                coluna = coluna.push(rotulo(
+                    "Um modelo rodando no seu PC: grátis e sem internet, mas usa o PC enquanto pensa. Ollama: http://localhost:11434; LM Studio: http://localhost:1234. O modelo precisa saber escolher ações (tools), como qwen2.5 ou llama3.1.",
+                    12.0,
+                    MUTED(),
+                ));
+            }
+            Provedor::Nuvem => {
+                let dica_do_modelo = match p.modelo_nuvem {
+                    ModeloNuvem::Opus => "Claude Opus 5.5: entende mais.",
+                    ModeloNuvem::Sonnet => "Claude Sonnet 5.5.",
+                    ModeloNuvem::Haiku => "Claude Haiku 4.5: mais rápido e barato.",
+                };
+                coluna = coluna.push(
+                    row![rotulo("Modelo", 13.0, TEXTO()).width(Length::Fill), segmentos(ModeloNuvem::TODOS.iter().map(|m| (m.rotulo(), p.modelo_nuvem == *m, Mensagem::Comando(C::ModeloNuvem(*m)))).collect())]
+                        .spacing(12)
+                        .align_y(Alignment::Center),
+                );
+                coluna = coluna.push(rotulo(dica_do_modelo, 12.0, MUTED()));
+                let dica = if c.tem_chave { "Chave guardada (digite outra para trocar)" } else { "sk-ant-…" };
+                let guardar = (!c.chave_digitada.trim().is_empty()).then_some(Mensagem::Comando(C::GuardarChave));
+                let mut linha = row![campo(dica, &c.chave_digitada, CORPO, true, |t| Mensagem::Comando(C::ChaveDigitada(t)), guardar.clone()).width(Length::Fill), botao_texto("Guardar", Tipo::Normal, 38.0, 12.0, None, guardar).width(90)].spacing(8).align_y(Alignment::Center);
+                if c.tem_chave {
+                    linha = linha.push(botao_texto("Apagar", Tipo::Normal, 38.0, 12.0, None, Some(Mensagem::Comando(C::ApagarChave))).width(80));
+                }
+                coluna = coluna.push(rotulado("Chave da API da Anthropic", linha));
+                coluna = coluna.push(rotulo(
+                    "Claude, pela API da Anthropic: entende melhor e não pesa no PC; precisa de internet e da sua chave. A chave fica cifrada neste PC e não volta para a tela. Vai para a Anthropic só o texto do pedido, os nomes de quem está na sala (e quem transmite) e os nomes dos canais; nunca o áudio. Cada pedido é cobrado na sua conta da Anthropic.",
+                    12.0,
+                    MUTED(),
+                ));
+            }
+        }
+        coluna
+            .push(row![botao_texto("Testar", Tipo::Normal, 30.0, 12.0, None, (!c.testando).then_some(Mensagem::Comando(C::Testar))).width(90), rotulo(c.status_ia.clone(), 12.5, TEXTO_2())].spacing(12).align_y(Alignment::Center))
+            .into()
     }
 
     /// Segurança da conta, como a aba Conta do Perfil no app atual: e-mail, formas de entrar, dois fatores e trocar de conta
