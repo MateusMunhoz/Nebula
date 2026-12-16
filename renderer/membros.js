@@ -258,10 +258,11 @@ function palcoMusicaAcabou(e) {
 function renderPalcoGente() {
   const box = $('emptyGente');
   renderConvitePalco();
-  // A música do seu canal (fora da voz, a da Voz geral), só quando você ainda não está ouvindo (ouvindo e minimizada,
-  // ela está no player do canto)
+  // A música do seu canal (fora da voz, a da Voz geral): quando você ainda não está ouvindo, ou ouvindo pelo player do
+  // canto (minimizada); com o vídeo grande no palco, o cartão não aparece
   const ch = myVoiceChannel();
-  let musica = !state.in.has(musicKey(ch)) ? state.musicas?.get(ch) || null : null;
+  const ouvindo = state.in.has(musicKey(ch));
+  let musica = !ouvindo || state.minimizado ? state.musicas?.get(ch) || null : null;
   // Já acabou: sai do palco. A sala tira sozinha (sala-protocolo.js: limparMusicas); com um servidor antigo, que não
   // guarda a duração, quem controla tira daqui, como o player de quem ouve faz no fim (musica.js)
   if (musica && palcoMusicaAcabou(musica)) {
@@ -290,7 +291,7 @@ function renderPalcoGente() {
   const aoVivo = grade ? chamada.filter((p) => p.sharing && !p.eu).map((p) => p.id) : [];
   pedirMiniaturas(aoVivo); // sem ninguém ao vivo à vista: para de pedir e solta as imagens
   const previa = musica ? palcoPrevias.get(musica.videoId) : null;
-  const key = JSON.stringify([musica && [musica.videoId, musica.title, musica.by, musica.playing, musica.pos, musica.at, musica.dur, musica.fila?.length, ch, previa?.canal], gente]);
+  const key = JSON.stringify([musica && [musica.videoId, musica.title, musica.by, musica.playing, musica.pos, musica.at, musica.dur, musica.fila?.length, ch, previa?.canal, ouvindo], gente]);
   if (key === palcoGenteKey) return;
   palcoGenteKey = key;
   clearInterval(palcoTempoTimer);
@@ -333,17 +334,19 @@ function ajustarPalcoGrade() {
 }
 
 // A música do seu canal, que você ainda não está ouvindo: a capa, o canal e quem pôs, o título, o canal do YouTube,
-// as barrinhas, o ponto em que está, anterior · tocar · próxima (para todos) e quem está no canal. A capa e "Abrir o
-// clipe" ouvem junto (a tela dela abre no palco, musica.js)
+// as barrinhas, o ponto em que está, anterior · tocar · próxima (para todos) e quem está no canal. Ouvir (ou a capa,
+// ou dar play) toca pelo player do canto sem abrir o vídeo grande; ouvindo, o volume aparece no cartão. Abrir clipe
+// põe o vídeo no palco (musica.js)
 function palcoMusica(e, noCanal) {
+  const key = musicKey(e.ch), link = state.in.get(key);
   const el = document.createElement('div');
-  el.className = 'pg-musica';
+  el.className = 'pg-musica' + (link ? ' ouvindo' : '');
   const capa = document.createElement('button');
   capa.type = 'button';
   capa.className = 'pg-capa';
-  capa.title = 'Ouvir junto e ver o clipe';
-  capa.setAttribute('aria-label', `Ouvir junto: ${musicTitle(e)}`);
-  capa.onclick = () => listenMusic(e.ch);
+  capa.title = link ? 'Abrir o clipe no palco' : 'Ouvir junto (sem abrir o vídeo grande)';
+  capa.setAttribute('aria-label', link ? `Abrir o clipe: ${musicTitle(e)}` : `Ouvir junto: ${musicTitle(e)}`);
+  capa.onclick = () => (link ? setMinimizado(false, key) : ouvirNoCanto(e.ch));
   const capaPlay = document.createElement('span');
   capaPlay.className = 'pg-capa-play';
   capaPlay.innerHTML = ICON.headphones || ICON.play;
@@ -403,10 +406,42 @@ function palcoMusica(e, noCanal) {
   ctl.className = 'pg-musica-ctl';
   const abrir = document.createElement('button');
   abrir.type = 'button';
-  abrir.className = 'btn small primary pg-musica-abrir';
+  abrir.className = 'btn small pg-musica-abrir';
   abrir.textContent = 'Abrir clipe';
-  abrir.title = 'Ouvir junto, no mesmo ponto, com o vídeo no palco';
-  abrir.onclick = () => listenMusic(e.ch);
+  abrir.title = 'O vídeo no palco, grande (você ouve junto, no mesmo ponto)';
+  abrir.onclick = () => (link ? setMinimizado(false, key) : listenMusic(e.ch));
+  // Ouvir: o som aqui, pelo player do canto. Ouvindo, no lugar dele, o volume (só seu)
+  let somEl;
+  if (!link) {
+    somEl = document.createElement('button');
+    somEl.type = 'button';
+    somEl.className = 'btn small primary pg-musica-ouvir';
+    somEl.innerHTML = ICON.headphones;
+    somEl.append('Ouvir');
+    somEl.title = 'Ouvir junto, no mesmo ponto (sem abrir o vídeo grande)';
+    somEl.onclick = () => ouvirNoCanto(e.ch);
+  } else {
+    somEl = document.createElement('label');
+    somEl.className = 'pg-musica-vol';
+    somEl.title = 'Volume da música (só para você)';
+    const mudo = document.createElement('button');
+    mudo.type = 'button';
+    mudo.className = 'btn icon pg-musica-mudo';
+    const range = document.createElement('input');
+    range.type = 'range'; range.min = '0'; range.max = '100'; range.step = '5';
+    range.value = link.tile.vol.value;
+    range.setAttribute('aria-label', 'Volume da música (só para você)');
+    const pinta = () => {
+      const sem = link.tile.video.muted || Number(range.value) === 0;
+      setIcon(mudo, sem ? 'muted' : 'volume', sem ? 'Ativar o som da música' : 'Silenciar a música (só para você)');
+      range.style.setProperty('--fill', `${range.value}%`);
+    };
+    range.oninput = () => { link.tile.vol.value = range.value; link.tile.vol.dispatchEvent(new Event('input')); pinta(); };
+    range.onchange = () => link.tile.vol.dispatchEvent(new Event('change'));
+    mudo.onclick = (ev) => { ev.preventDefault(); link.tile.el.querySelector('.tile-mute')?.click(); pinta(); };
+    pinta();
+    somEl.append(mudo, range);
+  }
   // Pôr na fila: o mesmo YouTube dentro do app (ou colar o link), direto na fila do canal
   const fila = document.createElement('button');
   fila.type = 'button';
@@ -415,8 +450,12 @@ function palcoMusica(e, noCanal) {
   fila.title = `Escolher outra música para tocar depois desta (para todos)${e.fila?.length ? `. Na fila: ${e.fila.length}` : ''}`;
   fila.hidden = !state.filaOn || !canControlMusic(e);
   fila.onclick = () => escolherMusica(e.ch, fila, 'fila');
-  ctl.append(musicaTransporte(e.ch, 'pg-transporte'), fila, abrir);
-  info.append(rot, titulo, art, viz, barra, tempo, ctl, quem);
+  // Dar play sem estar ouvindo: começa a ouvir também (pelo player do canto)
+  ctl.append(musicaTransporte(e.ch, 'pg-transporte', null, (tocando) => { if (tocando && !state.in.has(key)) ouvirNoCanto(e.ch); }));
+  const acoes = document.createElement('span');
+  acoes.className = 'pg-musica-acoes';
+  acoes.append(somEl, fila, abrir);
+  info.append(rot, titulo, art, viz, barra, tempo, ctl, acoes, quem);
   el.append(capa, info);
   return el;
 }

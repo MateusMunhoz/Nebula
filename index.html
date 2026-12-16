@@ -188,6 +188,11 @@
             <p class="room-menu-rede">Conexão <strong id="roomMenuRede"></strong></p>
             <div id="roomAddress"></div>
             <div id="roomSenha" class="addr room-senha" hidden></div>
+            <!-- Convidar quem não é seu amigo (ou nem tem o app): copia um texto pronto, com o link que entra direto (renderer/navegacao.js: copiarConviteSala) -->
+            <div class="room-convite-copiar">
+              <button id="roomConviteCopiar" type="button" class="btn small primary"></button>
+              <span id="roomConviteDica" class="room-convite-dica"></span>
+            </div>
             <!-- Só o host, no modo Internet (renderer/salas-amigos.js: renderAmigosMembros) -->
             <label class="check-line room-amigos" id="roomAmigosAberta" hidden><input type="checkbox" id="roomAmigosAbertaOn"><span>Amigos de quem está na sala podem entrar</span></label>
             <p id="noRadmin" class="warn" hidden>Nenhum IP da Radmin VPN (26.x.x.x) encontrado. Ligue a Radmin e entre na rede.</p>

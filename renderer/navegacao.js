@@ -225,6 +225,7 @@ function setRoomMenuOpen(open) {
     $('roomSilencioAntigos').hidden = !antigos;
     $('roomSilencioAntigos').textContent = antigos === 1 ? '1 pessoa numa versão que não respeita o silenciar para a sala.' : `${antigos} pessoas numa versão que não respeita o silenciar para a sala.`;
     renderRoomConvidar();
+    renderConviteCopiar();
     menu.querySelector('button, input')?.focus();
   }
 }
@@ -270,11 +271,51 @@ function renderRoomConvidar() {
       b.textContent = ok ? 'Enviado' : 'Convidar';
       b.disabled = ok;
     };
-    li.append(avatar(f.displayName, ''), info, b);
+    li.append(hubAvatar(f.displayName), info, b); // a foto dos amigos fora da sala o app não tem: a inicial na cor da pessoa, como em Amigos
     return li;
   }));
 }
+// Convidar quem não é seu amigo, ou nem tem o app: um texto pronto para colar onde quiser (WhatsApp, Discord), com o
+// link que entra direto, como o convite das mensagens (com o passe da sala, sem senha). Vale enquanto a sala existir;
+// Mudar a senha ou desligar "Amigos de quem está na sala podem entrar" cancela. Sem passe, a senha vai escrita
+const NEBULA_BAIXAR = 'https://github.com/MateusMunhoz/AmostradinhoScreenShare/releases/latest';
+function textoConviteSala() {
+  const cv = conviteDaSala();
+  if (!cv) return '';
+  const semSenha = cv.modo === 'internet' ? !!cv.passe : !cv.senha;
+  return [
+    `${getName()} te chamou para a sala no Nebula.`,
+    `Ainda não tem o app? Baixe em ${NEBULA_BAIXAR} e abra.`,
+    'No Nebula, cole esta mensagem (ou só o link) no campo Entrar, no Início, e você entra na sala.',
+    ...(semSenha || !state.password ? [] : [`Senha da sala: ${state.password}`]),
+    `telap2p://sala?d=${b64url(JSON.stringify(cv))}`, // por último: o campo Entrar acha o link no fim do texto
+  ].join('\n');
+}
+function renderConviteCopiar() {
+  const cv = state.myId ? conviteDaSala() : null;
+  $('roomConviteCopiar').hidden = !cv;
+  $('roomConviteDica').hidden = !cv;
+  if (!cv) return;
+  const semSenha = cv.modo === 'internet' ? !!cv.passe : !cv.senha;
+  $('roomConviteCopiar').title = 'Copiar um convite pronto para mandar a quem não é seu amigo';
+  $('roomConviteDica').textContent = semSenha
+    ? 'Para quem não é seu amigo: um link que entra direto, sem senha. Vale enquanto a sala existir; Mudar a senha cancela.'
+    : 'Para quem não é seu amigo: o link da sala, com a senha escrita junto.';
+}
+async function copiarConviteSala() {
+  const texto = textoConviteSala();
+  if (!texto) return toast('Entre numa sala primeiro para convidar.', 'error');
+  try {
+    await copiar(texto);
+    $('roomConviteCopiar').replaceChildren(rotuloMenu('Convite copiado'));
+    setTimeout(() => { setIcon($('roomConviteCopiar'), 'link', 'Copiar convite'); cbRotulo($('roomConviteCopiar'), 'Copiar convite'); }, 1800);
+    toast('Convite copiado. Cole para quem você quiser: é só a pessoa colar no campo Entrar do Nebula.');
+  } catch { toast('Não foi possível copiar.', 'error'); }
+}
 function setupRoomHead() {
+  setIcon($('roomConviteCopiar'), 'link', 'Copiar convite');
+  cbRotulo($('roomConviteCopiar'), 'Copiar convite');
+  $('roomConviteCopiar').onclick = copiarConviteSala;
   $('roomMenuBtn').onclick = () => setRoomMenuOpen($('roomMenu').hidden);
   $('roomMenuLeave').onclick = () => { setRoomMenuOpen(false); $('leaveBtn').click(); };
   $('openStatsRoom').addEventListener('click', () => setRoomMenuOpen(false));
@@ -552,6 +593,29 @@ function renderVolumePainel() {
   const definirVozes = (n) => { voiceCfg.vozes = n; for (const id of mixer.nodes.keys()) mixer.apply(id); };
   geral.append(vpSlider('Volume das vozes', voiceCfg.vozes, 200, definirVozes, (n) => setVozes(n),
     { ligado: voiceCfg.vozes === 0, alternar: () => alternarMudoDe('vozes', voiceCfg.vozes, (n) => { definirVozes(n); setVozes(n); }) }));
+  // A música que você ouve (só para você): o mesmo volume da tela da música. Sem ouvir, com música no seu canal: Ouvir
+  const ouvida = typeof listenedMusic === 'function' ? listenedMusic() : null;
+  if (ouvida?.e) {
+    const t = ouvida.link.tile;
+    const mudo = t.video.muted || Number(t.vol.value) === 0;
+    const mexer = (n) => { t.vol.value = String(n); t.vol.dispatchEvent(new Event('input')); };
+    geral.append(vpSlider(`Música: ${t.name || musicTitle(ouvida.e)}`, Number(t.vol.value), 100, mexer, () => t.vol.dispatchEvent(new Event('change')),
+      { ligado: mudo, alternar: () => t.el.querySelector('.tile-mute')?.click() }));
+  } else if (typeof myVoiceChannel === 'function' && state.musicas?.has(myVoiceChannel())) {
+    const ch = myVoiceChannel(), e = state.musicas.get(ch);
+    const linha = document.createElement('div');
+    linha.className = 'vp-musica-ouvir';
+    const txt = document.createElement('span');
+    txt.textContent = `Música: ${musicTitle(e)}`;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'link-btn';
+    b.textContent = 'Ouvir';
+    b.title = 'Ouvir junto (pelo player do canto), para mexer no volume daqui';
+    b.onclick = () => { ouvirNoCanto(ch); renderVolumePainel(); };
+    linha.append(txt, b);
+    geral.append(linha);
+  }
   const outros = [...state.members.keys()].filter((id) => id !== state.myId);
   // Som das telas
   const telas = $('vpTelas');

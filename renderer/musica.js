@@ -171,7 +171,8 @@ function musicaDicas(e) {
   };
 }
 // Os três botões juntos (cartão do palco, player do canto e menu da pílula). pos: o ponto que o player diz, se tem
-function musicaTransporte(ch, classe = '', pos = null) {
+// aoTocar: chamado depois do tocar/pausar (o cartão do palco começa a ouvir quando você dá play)
+function musicaTransporte(ch, classe = '', pos = null, aoTocar = null) {
   const e = state.musicas.get(ch);
   const box = document.createElement('div');
   box.className = `musica-transporte ${classe}`.trim();
@@ -188,7 +189,7 @@ function musicaTransporte(ch, classe = '', pos = null) {
   };
   box.append(
     b('anterior', dica.anterior, () => musicaAnterior(ch, typeof pos === 'function' ? pos() : pos), !can),
-    b(e.playing ? 'pause' : 'play', dica.tocar, () => musicaTocarPausar(ch, typeof pos === 'function' ? pos() : pos), !can, 'musica-tocar'),
+    b(e.playing ? 'pause' : 'play', dica.tocar, () => { const tocando = e.playing; musicaTocarPausar(ch, typeof pos === 'function' ? pos() : pos); aoTocar?.(!tocando); }, !can, 'musica-tocar primary'),
     b('proxima', dica.proxima, () => musicaProxima(ch), !can || !musicaTemProxima(e)));
   return box;
 }
@@ -206,6 +207,13 @@ function listenMusic(ch) {
   renderFocus();
   renderMembers();
   updateStage();
+}
+// Ouvir sem abrir o vídeo grande: a música vai direto para o player do canto (o YouTube pede o player à vista) e o
+// cartão do palco continua com os controles e o volume
+function ouvirNoCanto(ch) {
+  if (!state.musicas.has(ch)) return;
+  if (!state.in.has(musicKey(ch))) listenMusic(ch);
+  setMinimizado(true);
 }
 function toggleListenMusic(ch) {
   if (state.in.has(musicKey(ch))) stopWatching(musicKey(ch), false);
@@ -296,7 +304,7 @@ function createMusicTile(ch, entry) {
   controls.className = 'music-controls';
   const playBtn = document.createElement('button');
   playBtn.type = 'button';
-  playBtn.className = 'btn icon music-play';
+  playBtn.className = 'btn icon music-play primary'; // o botão principal do tema (cada tema pinta o seu)
   const prevBtn = document.createElement('button');
   prevBtn.type = 'button';
   prevBtn.className = 'btn icon';
@@ -353,10 +361,10 @@ function createMusicTile(ch, entry) {
   voltar.className = 'music-mini-voltar';
   setIcon(voltar, 'expand', 'Voltar para as telas');
   voltar.onclick = () => setMinimizado(false, key);
-  // Pausada: o play grande no meio (clicar no vídeo toca ou pausa, para todos)
+  // Pausada: anterior · tocar · próxima grandes no meio, numa camada escura por cima do player (cobre o título e os
+  // botões que o próprio YouTube mostra quando pausa). Clicar fora dos botões também toca
   const pausa = document.createElement('div');
   pausa.className = 'music-pausa';
-  pausa.innerHTML = ICON.play;
   pausa.hidden = true;
   // O player do canto (minimizado): anterior, tocar ou pausar e próxima no pé, com o mouse em cima; e o X de parar de ouvir
   const miniCtl = document.createElement('div');
@@ -611,7 +619,10 @@ function createMusicTile(ch, entry) {
     setIcon(prevBtn, 'anterior', dica.anterior);
     for (const b of [playBtn, prevBtn, seek, swap, stopAll]) b.disabled = !can;
     pausa.hidden = e.playing || !!mu.error || !mu.ready;
-    miniCtl.replaceChildren(...musicaTransporte(ch, '', () => (mu.ready && !mu.live ? playerTime() : null)).children);
+    el.classList.toggle('music-pausada', !pausa.hidden);
+    const pos = () => (mu.ready && !mu.live ? playerTime() : null);
+    pausa.replaceChildren(musicaTransporte(ch, 'music-pausa-ctl', pos));
+    miniCtl.replaceChildren(...musicaTransporte(ch, '', pos).children);
     // Fila: só com servidor que sabe; Próxima desligada sem fila (a dica diz qual vem)
     const fila = state.filaOn ? e.fila : [];
     nextBtn.hidden = filaBtn.hidden = !state.filaOn;

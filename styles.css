@@ -1983,8 +1983,8 @@ html[data-border=liquid] .select-pop { border-top-color: var(--edge-sheen); }
   background: linear-gradient(transparent, rgba(0, 0, 0, .75)); opacity: 0; transition: opacity .15s;
 }
 #tiles.minimizado .music-tile:is(:hover, :focus-within) .music-mini-ctl { opacity: 1; }
-#tiles.minimizado .music-mini-ctl .btn.icon { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; }
-#tiles.minimizado .music-mini-ctl .btn.icon.musica-tocar { width: 34px; height: 34px; background: var(--accent); color: var(--accent-ink, var(--bg)); }
+#tiles.minimizado .music-mini-ctl .btn.icon:not(.primary) { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; }
+#tiles.minimizado .music-mini-ctl .btn.icon.musica-tocar { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
 #tiles.minimizado .music-mini-ctl svg { width: 13px; height: 13px; fill: currentColor; stroke: none; }
 #tiles.minimizado .music-mini-ctl :disabled { opacity: .4; }
 :root[data-gamer="on"] #tiles.minimizado .music-mini-ctl { transition: none; }
@@ -2693,19 +2693,28 @@ html[data-tips="off"] .tip { display: none !important; }
 .musica-transporte { display: inline-flex; align-items: center; gap: 4px; }
 .musica-transporte .btn.icon { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
 .musica-transporte svg { width: 15px; height: 15px; fill: currentColor; stroke: none; }
-.musica-transporte .musica-tocar { width: 40px; height: 40px; background: var(--accent); border-color: var(--accent); color: var(--accent-ink, var(--bg)); }
-.musica-transporte .musica-tocar:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
+/* O tocar é o botão principal do tema (.btn.primary: cada tema pinta o seu, com o ícone sempre em contraste, com ou
+   sem o mouse em cima); aqui só o tamanho e a forma */
+.musica-transporte .btn.icon.musica-tocar, .music-controls .btn.icon.music-play { width: 40px; height: 40px; border-radius: 50%; }
+.music-controls .btn.icon.music-play { width: 34px; height: 34px; }
 .musica-transporte :disabled { opacity: .45; cursor: not-allowed; }
-.music-controls .music-play { background: var(--accent); border-color: var(--accent); color: var(--accent-ink, var(--bg)); border-radius: 50%; }
-.music-controls .music-play:disabled { background: transparent; color: var(--text); }
 .music-controls .btn.icon:not(.music-play) { border-radius: 50%; }
 /* Clicar no vídeo toca ou pausa: pausada, o play grande no meio (só mostra; o clique é do quadro) */
 .tile:not(.small) .music-body { cursor: pointer; }
-.music-pausa { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; pointer-events: none; }
+/* Pausada: uma camada escura por cima do player (cobre o título, o "copiar link" e o play que o próprio YouTube mostra
+   quando pausa) com anterior · tocar · próxima grandes no meio */
+.music-pausa { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 78%, transparent); }
 .music-pausa[hidden] { display: none; }
-.music-pausa svg { width: 30px; height: 30px; box-sizing: content-box; padding: 20px 18px 20px 22px; border-radius: 50%; fill: var(--text); stroke: none;
-  background: color-mix(in srgb, var(--bg) 70%, transparent); box-shadow: 0 0 0 1px var(--line); }
-.tile.small .music-pausa, #tiles.minimizado .music-pausa { display: none; }
+.music-pausa-ctl { gap: 14px; }
+.music-pausa-ctl .btn.icon:not(.primary) { width: 48px; height: 48px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, transparent); color: var(--text); }
+.music-pausa-ctl .btn.icon:not(.primary):hover:not(:disabled) { background: var(--panel-2); }
+.music-pausa-ctl .btn.icon svg { width: 18px; height: 18px; }
+.musica-transporte.music-pausa-ctl .btn.icon.musica-tocar { width: 64px; height: 64px; }
+.musica-transporte.music-pausa-ctl .btn.icon.musica-tocar svg { width: 24px; height: 24px; }
+.tile.small .music-pausa { display: none; }
+/* No player do canto, só a camada (os botões ficam no pé, à vista enquanto está pausada) */
+#tiles.minimizado .music-pausa-ctl { display: none; }
+#tiles.minimizado .music-tile.music-pausada .music-mini-ctl { opacity: 1; }
 /* Botão direito na música: a fileira anterior · tocar · próxima embaixo do volume */
 .tela-menu-transporte { display: flex; justify-content: center; padding: 0 12px 8px; }
 .rail-music-transporte { display: flex; justify-content: center; padding: 2px 12px 8px; }
@@ -3571,6 +3580,14 @@ button.home-chip:hover { color: var(--text); }
 .room-menu-rede strong { font-weight: 600; color: var(--text); }
 .room-menu-itens { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
 /* Convidar amigos (navegacao.js: renderRoomConvidar): online primeiro; a lista rola com muitos amigos */
+/* Copiar convite (navegacao.js: copiarConviteSala): para quem não é amigo, um texto pronto com o link */
+.room-convite-copiar { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.room-convite-copiar .btn { display: inline-flex; align-items: center; gap: 6px; }
+.room-convite-copiar .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.room-convite-copiar .btn[hidden], .room-convite-dica[hidden] { display: none; }
+.room-convite-dica { font-size: 12px; color: var(--muted); }
+.vp-musica-ouvir { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 13px; }
+.vp-musica-ouvir span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .room-convidar { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .room-convidar[hidden] { display: none; }
 .room-convidar-titulo { margin: 0; font-size: 13px; font-weight: 600; }
@@ -3820,10 +3837,16 @@ button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { opacity: 1; }
   background: color-mix(in srgb, var(--bg) 70%, transparent); }
 .pg-capa:is(:hover, :focus-visible) .pg-capa-play { opacity: 1; }
 :root[data-gamer="on"] .pg-capa-play { transition: none; }
-.pg-musica-ctl { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
-.pg-musica-ctl .btn.small { white-space: nowrap; }
-.pg-musica-fila { margin-left: auto; }
-.pg-musica-fila[hidden] + .pg-musica-abrir { margin-left: auto; }
+.pg-musica-ctl { display: flex; align-items: center; justify-content: center; margin-top: 12px; }
+/* Embaixo dos controles: Ouvir (ou, ouvindo, o volume), Pôr na fila e Abrir clipe */
+.pg-musica-acoes { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.pg-musica-acoes .btn.small { white-space: nowrap; }
+.pg-musica-ouvir { display: inline-flex; align-items: center; gap: 6px; }
+.pg-musica-ouvir svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pg-musica-vol { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.pg-musica-vol input { flex: 1; min-width: 60px; accent-color: var(--accent); }
+.pg-musica-mudo { width: 30px; height: 30px; flex: none; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+.pg-musica-abrir { margin-left: auto; }
 .pg-musica-info { display: block; min-width: 0; }
 .pg-musica-rot { display: flex; gap: 8px; align-items: center; font-size: 12px; line-height: 1; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
 .pg-musica-rot svg { width: 13px; height: 13px; flex: none; color: var(--accent); }
