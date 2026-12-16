@@ -171,7 +171,7 @@ pub fn astro_de(d: Desenho) -> Option<&'static Astro> {
     match d {
         Desenho::DuSol => Some(&DU_SOL),
         Desenho::DiLuna => Some(&DI_LUNA),
-        Desenho::Estelar | Desenho::Eva | Desenho::Renascenca | Desenho::TopGun | Desenho::Cloud => None,
+        Desenho::Estelar | Desenho::Arasaka | Desenho::Eva | Desenho::Renascenca | Desenho::TopGun | Desenho::Cloud => None,
     }
 }
 

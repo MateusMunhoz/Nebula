@@ -16,12 +16,17 @@ use crate::tema::icones::*;
 use crate::tema::*;
 use crate::astro::{astro, fraca};
 use crate::renascenca::{CINZEL, CINZEL_FORTE, GARAMOND, OURO, OURO_CLARO, OURO_ESCURO};
+use crate::arasaka::{CantoCortado, FUNDO_DO_TERMINAL, Listras as ListrasDeMonitor, TEXTO_DO_TERMINAL, TelaDoTerminal, emblema};
 use crate::eva::{AMBAR as AMBAR_DO_TERMINAL, CHAKRA_FORTE, Chanfro, LinhasDoTerminal, Listras, MINCHO, ROXO_CLARO, TERMINAL, cabeca};
 use crate::topgun::{AMARELO_DO_CONVES, AMBAR_DO_PAINEL, FaixasDoConves, MFD_FORTE, VERDE, asas};
 
 /// O título do Início (`.home-title`), na letra do tema: nos temas de astro, a do letreiro (no Du'Sol, em caixa alta); no
-/// Renascença, em capitulares romanas; no Top Gun, com as letras do MFD; no E.V.A, em mincho grosso
+/// Renascença, em capitulares romanas; no Top Gun, com as letras do MFD; no E.V.A, em mincho grosso; no Arasaka, em caixa alta (a
+/// Bahnschrift do Windows é variável e o negrito dela não aparece: fica a letra de título do app)
 fn titulo_do_inicio<'a>(texto: &str) -> iced::widget::Text<'a> {
+    if arasaka() {
+        return text(texto.to_uppercase()).font(peso(TITULO, BOLD));
+    }
     if desenho() == Desenho::TopGun {
         return text(texto.to_uppercase()).font(MFD_FORTE);
     }
@@ -235,6 +240,7 @@ impl App {
             Desenho::TopGun => stack![self.fundo_do_topgun()],
             Desenho::Eva => stack![self.fundo_da_eva()],
             Desenho::Cloud => stack![self.fundo_do_cloud()],
+            Desenho::Arasaka => stack![self.fundo_do_arasaka()],
         }
         .width(Length::Fill)
         .height(Length::Fill);
@@ -378,6 +384,7 @@ impl App {
             match (desenho(), astro()) {
                 (_, Some(astro_)) => dentro = dentro.push(rotulo(astro_.simbolo, 14.0, Color { a: p, ..cor(astro_.cor_do_simbolo) }).font(peso(CORPO, BOLD))),
                 (Desenho::Cloud, _) => dentro = dentro.push(rotulo("雲 //", 13.0, Color { a: p, ..ACCENT() }).font(peso(CORPO, BOLD))),
+                (Desenho::Arasaka, _) => dentro = dentro.push(rotulo("荒坂 //", 13.0, Color { a: p, ..ACCENT() }).font(peso(CORPO, BOLD))),
                 (Desenho::TopGun, _) => dentro = dentro.push(rotulo("TOWER //", 13.0, Color { a: p, ..cor(AMBAR_DO_PAINEL) }).font(MFD_FORTE)),
                 (Desenho::Eva, _) => dentro = dentro.push(rotulo("MAGI //", 13.0, Color { a: p, ..ACCENT() }).font(TERMINAL)),
                 _ => {}
@@ -564,6 +571,17 @@ impl App {
                 .padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(Length::Fill),
                 container(text(espacado(a.linha_da_barra.0)).size(11).color(fraca(a.linha_da_barra.1)).font(MONO)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(22),
+            ],
+            // O emblema no lugar da logo, "NEBULA // ARASAKA" espaçado (o nome em vermelho) e "荒坂 · REDE SEGURA · 接続中" a 160 px
+            // da direita
+            (Desenho::Arasaka, _) => row![
+                Space::new().width(14),
+                container(emblema(16.0, ACCENT())).padding(Padding { top: 8.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(8),
+                container(row![text(espacado("NEBULA")).size(12).color(ACCENT()).font(peso(CORPO, SEMI)), text(espacado(" // ARASAKA")).size(12).color(MUTED()).font(peso(CORPO, SEMI))]).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(Length::Fill),
+                container(text(espacado("荒坂  ·  REDE SEGURA  ·  接続中")).size(11).color(Color { a: 0.8, ..OK() }).font(MONO).wrapping(text::Wrapping::None)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(22),
             ],
             // O nome em caixa alta e vermelho, e "esconder-se nas nuvens · canal seguro" a 160 px da direita
@@ -1005,19 +1023,25 @@ impl App {
         // Os dois botões grandes
         let grande = |desenho: &'static str, texto: String, primario: bool, aperta: Mensagem| {
             let letra = if primario { TINTA() } else { TEXTO() };
-            // No Top Gun, o principal com as letras do MFD; no E.V.A, espaçado, na letra forte do painel e na quina cortada
+            // No Top Gun, o principal com as letras do MFD; no E.V.A, espaçado, na letra forte do painel e na quina cortada; no Arasaka,
+            // espaçado, nas listras de monitor
             let mfd = primario && crate::tema::desenho() == Desenho::TopGun;
             let eva_ = primario && crate::tema::desenho() == Desenho::Eva;
-            let texto = if eva_ { espacado(&texto.to_uppercase()) } else if primario && (cloud() || mfd) { texto.to_uppercase() } else { texto };
-            let fonte_ = if mfd { MFD_FORTE } else if eva_ { CHAKRA_FORTE } else { peso(CORPO, SEMI) };
-            let dentro = || container(row![icone(desenho, letra, 22.0), rotulo(texto.clone(), if mfd || eva_ { 16.0 } else { 17.0 }, letra).font(fonte_)].spacing(10).align_y(Alignment::Center)).padding(Padding::from([0, 30])).height(56).center_y(56);
+            let listrado = primario && arasaka();
+            let texto = if eva_ || listrado { espacado(&texto.to_uppercase()) } else if primario && (cloud() || mfd) { texto.to_uppercase() } else { texto };
+            let fonte_ = if mfd { MFD_FORTE } else if eva_ { CHAKRA_FORTE } else if listrado { crate::arasaka::LETRA_DO_BOTAO } else { peso(CORPO, SEMI) };
+            let dentro = |c: Color| container(row![icone(desenho, c, 22.0), rotulo(texto.clone(), if mfd || eva_ || listrado { 16.0 } else { 17.0 }, c).font(fonte_)].spacing(10).align_y(Alignment::Center)).padding(Padding::from([0, 30])).height(56).center_y(56);
             if eva_ {
                 // O conteúdo duas vezes: a de baixo dá o tamanho, a quina cortada pinta o fundo e a de cima fica à vista
-                botao(stack![dentro(), canvas(Chanfro { cor: ACCENT(), em_cima: clareado(ACCENT()), corte: 9.0 }).width(Length::Fill).height(Length::Fill), dentro()], None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(aperta))
+                botao(stack![dentro(letra), canvas(Chanfro { cor: ACCENT(), em_cima: clareado(ACCENT()), corte: 9.0 }).width(Length::Fill).height(Length::Fill), dentro(letra)], None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(aperta))
+            } else if listrado {
+                // A de baixo, invisível, dá o tamanho; as listras ficam entre ela e a de cima (e somem com o mouse em cima)
+                let listras = canvas(ListrasDeMonitor { some_em_cima: true }).width(Length::Fill).height(Length::Fill);
+                botao(stack![dentro(Color::TRANSPARENT), listras, dentro(letra)], Some(ACCENT()), ACCENT(), ACCENT(), 28.0, Some(aperta))
             } else if primario {
-                botao(dentro(), Some(ACCENT()), ACCENT(), ACCENT(), 28.0, Some(aperta))
+                botao(dentro(letra), Some(ACCENT()), ACCENT(), ACCENT(), 28.0, Some(aperta))
             } else {
-                botao(dentro(), Some(PANEL_2()), PANEL_3(), LINE_STRONG(), 28.0, Some(aperta))
+                botao(dentro(letra), Some(PANEL_2()), PANEL_3(), LINE_STRONG(), 28.0, Some(aperta))
             }
         };
         let botoes = row![grande(MAIS, if criando { "Criando a sala…".to_owned() } else { "Criar sala".to_owned() }, true, Mensagem::Criar), container(grande(PORTA, "Entrar com código".to_owned(), false, Mensagem::IrEntrar)).id(alvos::ENTRAR_COM_CODIGO)].spacing(14);
@@ -1226,7 +1250,7 @@ impl App {
         let midia = container(dentro).width(Length::Fill).height(145).clip(true).center_x(Length::Fill).center_y(145).style(move |_| container::Style { background: Some(Background::Color(CAMPO())), border: Border { radius: raio, ..Border::default() }, ..container::Style::default() });
         let assistir = container(container(rotulo("Assistir", 13.0, Color::WHITE).font(peso(CORPO, BOLD))).width(100).height(34).center_x(100).center_y(34).style(caixa(ACCENT(), ACCENT(), 18.0))).width(Length::Fill).height(145).center_x(Length::Fill).center_y(145).style(fundo(Color { a: 0.55, ..cor(0x05080E) }));
         // No E.V.A, o nome em caixa alta, em laranja e no terminal, como os rótulos do HUD
-        let nome = if desenho() == Desenho::Eva { rotulo(p.nome.to_uppercase(), 14.0, ACCENT()).font(self.fonte_de(&p.id, TERMINAL)) } else { rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, peso(CORPO, SEMI))) };
+        let nome = if desenho() == Desenho::Eva { rotulo(p.nome.to_uppercase(), 14.0, ACCENT()).font(self.fonte_de(&p.id, TERMINAL)) } else { rotulo(p.nome.clone(), 14.0, if arasaka() { OK() } else { TEXTO() }).font(self.fonte_de(&p.id, peso(CORPO, SEMI))) };
         let info = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 30.0, p.falando, !p.falando, false), column![nome, rotulo("Transmitindo", 12.0, MUTED())].spacing(2)].spacing(8).align_y(Alignment::Center);
         let corpo = column![hover(midia, assistir), container(info).padding(Padding::from([0, 9])).height(56).center_y(56)];
         let cartao = container(corpo).width(260).height(203).clip(true).style(caixa(Color { a: 0.92, ..PANEL() }, LINE(), 8.0));
@@ -1238,6 +1262,10 @@ impl App {
             // No E.V.A, as marcas de mira laranja nos quatro cantos, verdes quando quem transmite fala
             let mira = Color { a: 0.9, ..if p.falando { OK() } else { ACCENT() } };
             iced::widget::Stack::with_children(std::iter::once(cartao.into()).chain(colchetes(16.0, 2.0, 8.0, mira))).into()
+        } else if arasaka() {
+            // No Arasaka, o canto de cima à esquerda cortado, com a linha do corte (na cor de quem fala quando quem transmite fala)
+            let corte = canvas(CantoCortado { linha: if p.falando { OK() } else { LINE_STRONG() }, grossura: if p.falando { 2.5 } else { 1.5 }, fundo: BG() }).width(18).height(18);
+            stack![cartao, corte].into()
         } else {
             cartao.into()
         };
@@ -1490,19 +1518,27 @@ impl App {
             // No E.V.A, o principal e o ao vivo na quina cortada, em caixa alta e espaçados; o de perigo com a faixa de alerta embaixo
             let eva_ = crate::tema::desenho() == Desenho::Eva;
             let chanfrado = eva_ && matches!(jeito, Jeito::Primario | Jeito::AoVivo);
-            let faz_dentro = || {
+            // No Arasaka, o principal e o ao vivo nas listras de monitor; os dois e o de sair em caixa alta, espaçados
+            let listrado = arasaka() && matches!(jeito, Jeito::Primario | Jeito::AoVivo);
+            let espacado_ = chanfrado || listrado || (arasaka() && jeito == Jeito::Perigo);
+            let faz_dentro = |letra: Color| {
                 let mut linha = row![icone(desenho, letra, 17.0)].spacing(8).align_y(Alignment::Center);
                 if !curta {
-                    let nome = if chanfrado { espacado(&texto.to_uppercase()) } else if (cloud() && matches!(jeito, Jeito::Primario | Jeito::AoVivo)) || conves { texto.to_uppercase() } else { texto.to_owned() };
-                    let fonte_ = if conves { MFD_FORTE } else if chanfrado { CHAKRA_FORTE } else { peso(CORPO, SEMI) };
-                    linha = linha.push(rotulo(nome, if conves || chanfrado { 13.0 } else { 14.0 }, letra).font(fonte_).wrapping(text::Wrapping::None));
+                    let nome = if espacado_ { espacado(&texto.to_uppercase()) } else if (cloud() && matches!(jeito, Jeito::Primario | Jeito::AoVivo)) || conves { texto.to_uppercase() } else { texto.to_owned() };
+                    let fonte_ = if conves { MFD_FORTE } else if chanfrado { CHAKRA_FORTE } else if espacado_ { crate::arasaka::LETRA_DO_BOTAO } else { peso(CORPO, SEMI) };
+                    linha = linha.push(rotulo(nome, if conves || espacado_ { 13.0 } else { 14.0 }, letra).font(fonte_).wrapping(text::Wrapping::None));
                 }
                 container(linha).padding(Padding::from([0, if curta { 13 } else { 18 }])).height(if conves { 38 } else { 44 }).center_y(if conves { 38 } else { 44 })
             };
-            let dentro = faz_dentro();
+            let dentro = faz_dentro(letra);
             let botao_ = if chanfrado {
                 let (c, em_cima_) = if jeito == Jeito::AoVivo { (ACCENT(), DANGER()) } else { (ACCENT(), clareado(ACCENT())) };
-                stack![botao(stack![faz_dentro(), canvas(Chanfro { cor: c, em_cima: em_cima_, corte: 9.0 }).width(Length::Fill).height(Length::Fill), dentro], None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(aperta))]
+                stack![botao(stack![faz_dentro(letra), canvas(Chanfro { cor: c, em_cima: em_cima_, corte: 9.0 }).width(Length::Fill).height(Length::Fill), dentro], None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(aperta))]
+            } else if listrado {
+                // As letras de baixo, invisíveis, dão o tamanho; as listras ficam entre elas e as de cima. O principal perde as listras
+                // com o mouse em cima; o ao vivo, não
+                let listras = canvas(ListrasDeMonitor { some_em_cima: jeito == Jeito::Primario }).width(Length::Fill).height(Length::Fill);
+                stack![botao(stack![faz_dentro(Color::TRANSPARENT), listras, dentro], Some(fundo_), em_cima, borda, 22.0, Some(aperta))]
             } else if eva_ && jeito == Jeito::Perigo {
                 let faixa = container(canvas(Listras { cor: AVISO(), fundo: Some(Color::BLACK), largura: 6.0, passo: 12.0 }).width(Length::Fill).height(3)).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill);
                 stack![botao(dentro, Some(fundo_), em_cima, borda, 22.0, Some(aperta)), faixa]
@@ -1968,9 +2004,9 @@ impl App {
         camadas.into()
     }
 
-    /// Uma aba do painel; no Cloud, sem a estrela, em vermelho quando ligada e com o nome em japonês ao lado
+    /// Uma aba do painel; no Cloud e no Arasaka, sem a estrela, em vermelho quando ligada e com o nome em japonês ao lado
     fn aba<'a>(&self, nome: String, japones: &'static str, ligada: bool, novas: u32, aperta: Mensagem) -> Element<'a, Mensagem> {
-        let vermelha = cloud();
+        let vermelha = cloud() || arasaka();
         let marca: Element<'a, Mensagem> = if vermelha { Space::new().width(0).into() } else if ligada { estrela(ACCENT(), 9.0) } else { Space::new().width(9).into() };
         let rotulo = text(espacado(&nome)).size(11).color(if ligada && vermelha { ACCENT() } else if ligada { TEXTO() } else { MUTED() }).font(MONO);
         let mut linha = row![marca, rotulo].spacing(6).align_y(Alignment::Center);
@@ -1989,14 +2025,25 @@ impl App {
     }
 
     /// Uma linha no formato do console do jogo: "21:02 Nome : mensagem", com o nome na cor da pessoa
-    /// No E.V.A, um terminal: "[21:02] NOME > mensagem", em âmbar
+    /// No E.V.A, um terminal: "[21:02] NOME > mensagem", em âmbar. No Arasaka, outro: "[21:02] nome › mensagem", com o nome em
+    /// ciano (o seu, em vermelho) e as menções entre "<>"
     fn linha_do_chat<'a>(&'a self, l: &'a Linha) -> Element<'a, Mensagem> {
         let eva_ = desenho() == Desenho::Eva;
-        let (letra, texto_) = if eva_ { (TERMINAL, cor(AMBAR_DO_TERMINAL)) } else { (CHAT, TEXTO()) };
+        let ak_ = arasaka();
+        let (letra, texto_) = if eva_ {
+            (TERMINAL, cor(AMBAR_DO_TERMINAL))
+        } else if ak_ {
+            (MONO, cor(TEXTO_DO_TERMINAL))
+        } else {
+            (CHAT, TEXTO())
+        };
         let mut pedacos: Vec<text::Span<'a, String, iced::Font>> = Vec::new();
         if !l.agrupada && eva_ {
             pedacos.push(span(l.nome.to_uppercase()).color(l.cor).font(TERMINAL));
             pedacos.push(span(" > ").color(ACCENT()));
+        } else if !l.agrupada && ak_ {
+            pedacos.push(span(l.nome.as_str()).color(if l.de == self.eu_na_sala() { ACCENT() } else { OK() }).font(MONO));
+            pedacos.push(span(" › ").color(ACCENT()));
         } else if !l.agrupada {
             pedacos.push(span(l.nome.as_str()).color(l.cor).font(peso(CHAT, BOLD)));
             pedacos.push(span(" : ").color(MUTED()));
@@ -2004,22 +2051,27 @@ impl App {
         for trecho in &l.trechos {
             pedacos.push(match trecho {
                 Trecho::Texto(t) => span(t.as_str()).color(texto_),
-                Trecho::Link(t) => span(t.as_str()).color(if eva_ { OK() } else { ACCENT() }).underline(true).link(t.clone()),
+                Trecho::Link(t) => span(t.as_str()).color(if eva_ || ak_ { OK() } else { ACCENT() }).underline(true).link(t.clone()),
+                // A que chama você, em vermelho cheio com a letra preta
+                Trecho::Mencao(t, true) if ak_ => span(format!("<{t}>")).color(Color::BLACK).background(ACCENT()),
+                Trecho::Mencao(t, false) if ak_ => span(format!("<{t}>")).color(ACCENT()),
                 // A Share Tech Mono não tem negrito: no terminal, a menção vai só na cor
                 Trecho::Mencao(t, chama) => span(t.as_str()).color(if *chama { AMBAR() } else { ACCENT() }).font(if eva_ { TERMINAL } else { peso(CHAT, BOLD) }),
             });
         }
-        let largura_da_hora = if eva_ { 50.0 } else { 36.0 };
+        let largura_da_hora = if eva_ { 50.0 } else if ak_ { 56.0 } else { 36.0 };
         let hora: Element<'a, Mensagem> = if l.agrupada {
             Space::new().width(largura_da_hora).into()
         } else if eva_ {
             text(format!("[{}]", l.hora)).size(11).color(cor(ROXO_CLARO)).font(TERMINAL).width(largura_da_hora).into()
+        } else if ak_ {
+            text(format!("[{}]", l.hora)).size(12.5).color(MUTED()).font(MONO).width(largura_da_hora).into()
         } else {
             text(l.hora.as_str()).size(11).color(MUTED()).font(MONO).width(largura_da_hora).into()
         };
         let mut conteudo = column![].spacing(4).width(Length::Fill);
         if !pedacos.is_empty() {
-            conteudo = conteudo.push(rich_text(pedacos).size(13).font(letra).on_link_click(Mensagem::AbrirLink));
+            conteudo = conteudo.push(rich_text(pedacos).size(if ak_ { 12.5 } else { 13.0 }).font(letra).on_link_click(Mensagem::AbrirLink));
         }
         if let Some(arquivo) = &l.arquivo {
             conteudo = conteudo.push(self.cartao_de_arquivo(arquivo, &l.de));
@@ -2029,6 +2081,11 @@ impl App {
             conteudo = conteudo.push(self.cartao_da_previa(previa, self.chat_baixo(), true));
         }
         let linha = row![hora, conteudo].spacing(8);
+        // No Arasaka, a que chama você com a barra vermelha à esquerda
+        if l.me_chamou && ak_ {
+            let barra = container(Space::new().width(2).height(Length::Fill)).style(fundo(ACCENT()));
+            return container(stack![container(linha).padding(Padding { top: 2.0, right: 4.0, bottom: 2.0, left: 9.0 }), barra]).style(fundo(Color { a: 0.08, ..ACCENT() })).into();
+        }
         if l.me_chamou { container(linha).padding(Padding::from([2, 4])).style(caixa(Color { a: 0.1, ..AMBAR() }, Color::TRANSPARENT, 4.0)).into() } else { linha.into() }
     }
 
@@ -2155,7 +2212,15 @@ impl App {
         let rolavel = rolagem(linhas).anchor_bottom().id(crate::app::CHAT_DA_SALA).on_scroll(|v| Mensagem::ChatNoFim(v.absolute_offset().y < 40.0));
         // No E.V.A, o terminal: o preto com as linhas laranja apagadas por baixo e o fio laranja em cima
         let eva_ = desenho() == Desenho::Eva;
-        let mut camadas = if eva_ { stack![canvas(LinhasDoTerminal).width(Length::Fill).height(Length::Fill)] } else { stack![] };
+        // No Arasaka, a tela preta com as linhas de monitor claras
+        let ak_ = arasaka();
+        let mut camadas = if eva_ {
+            stack![canvas(LinhasDoTerminal).width(Length::Fill).height(Length::Fill)]
+        } else if ak_ {
+            stack![canvas(TelaDoTerminal).width(Length::Fill).height(Length::Fill)]
+        } else {
+            stack![]
+        };
         camadas = camadas.push(container(rolavel).height(Length::Fill).width(Length::Fill).padding(Padding::from([6, 8])));
         if eva_ {
             camadas = camadas.push(container(Space::new().width(Length::Fill).height(1)).style(fundo(ACCENT())));
@@ -2187,11 +2252,23 @@ impl App {
         // Escrevendo o nome de um comando, Tab completa (o Enter também, em enviar_chat)
         let completa = self.comando_para_completar().is_some();
         let entrada = text_editor(&self.chat_texto)
-            .placeholder(if eva_ { "MENSAGEM PARA A SALA" } else { "Mensagem para a sala" })
+            .placeholder(if eva_ {
+                "MENSAGEM PARA A SALA"
+            } else if ak_ {
+                ""
+            } else {
+                "Mensagem para a sala"
+            })
             .on_action(Mensagem::EditarChat)
             .size(13)
-            .font(if eva_ { TERMINAL } else { CHAT })
-            .padding(10)
+            .font(if eva_ {
+                TERMINAL
+            } else if ak_ {
+                MONO
+            } else {
+                CHAT
+            })
+            .padding(if ak_ { 8 } else { 10 })
             .height(Length::Shrink)
             .max_height(120.0)
             .key_binding(move |tecla| {
@@ -2204,14 +2281,34 @@ impl App {
                 }
             })
             .style(move |_, status| iced::widget::text_editor::Style {
-                background: Background::Color(if eva_ { Color::BLACK } else { CAMPO() }),
-                border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: canto(6.0).into() },
+                background: Background::Color(if eva_ {
+                    Color::BLACK
+                } else if ak_ {
+                    Color::TRANSPARENT
+                } else {
+                    CAMPO()
+                }),
+                border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: if ak_ { 0.0 } else { 1.0 }, radius: canto(6.0).into() },
                 placeholder: if eva_ { Color { a: 0.45, ..cor(AMBAR_DO_TERMINAL) } } else { MUTED() },
-                value: if eva_ { cor(AMBAR_DO_TERMINAL) } else { TEXTO() },
+                value: if eva_ {
+                    cor(AMBAR_DO_TERMINAL)
+                } else if ak_ {
+                    cor(TEXTO_DO_TERMINAL)
+                } else {
+                    TEXTO()
+                },
                 selection: Color { a: 0.35, ..ACCENT() },
             });
         // No E.V.A, o pedido ao MAGI
         let magi: Element<'_, Mensagem> = if eva_ { text("MAGI>").size(13).color(ACCENT()).font(TERMINAL).into() } else { Space::new().width(0).into() };
+        // No Arasaka, a última linha do console: "›" e o texto, sem caixa e sem o botão de enviar (o Enter manda), e o clipe pequeno
+        // no fim
+        if ak_ {
+            let prompt = text("›").size(13).color(ACCENT()).font(MONO);
+            let envio = row![prompt, entrada, botao_icone(ANEXO, MUTED(), 26.0, 14.0, false, Mensagem::AnexarArquivo)].spacing(6).align_y(Alignment::Center);
+            coluna = coluna.push(container(envio).padding(Padding { top: 2.0, right: 8.0, bottom: 2.0, left: 12.0 }).style(caixa(cor(FUNDO_DO_TERMINAL), LINE(), 0.0)));
+            return container(coluna).padding(Padding { top: 14.0, left: 14.0, right: 14.0, bottom: 6.0 }).into();
+        }
         let envio = row![magi, botao_icone(ANEXO, TEXTO(), 40.0, 17.0, true, Mensagem::AnexarArquivo), entrada, botao_icone(ENVIAR, MUTED(), 40.0, 17.0, false, Mensagem::EnviarChat)].spacing(6).align_y(if eva_ { Alignment::Center } else { Alignment::End });
         coluna = coluna.push(envio);
         container(coluna).padding(Padding { top: 14.0, left: 14.0, right: 14.0, bottom: 6.0 }).into()

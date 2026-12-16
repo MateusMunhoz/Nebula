@@ -2551,12 +2551,35 @@ fn tema_especial_pela_aba_tema() {
     let m = clicar(&app, &espacado("CRIAR SALA"));
     assert!(matches!(m[..], [Mensagem::Criar]), "{m:?}");
     // De volta à sala (o Início ficou aberto no fim do Top Gun)
-    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(so)), Mensagem::VoltarParaSala]);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(so.clone())), Mensagem::VoltarParaSala]);
     assert!(ve(&app, "UNIT-01") && ve(&app, "EVANGELION-01 TEST TYPE") && ve(&app, &espacado("EVANGELION UNIT-01  //  起動待機 STANDBY  //  シンクロ率 0.0%  //  パターン待ち")));
     let m = clicar(&app, &espacado("ENTRAR NA VOZ"));
     assert!(matches!(m[..], [Mensagem::AlternarVoz]), "{m:?}");
     aplicar(&mut app, vec![Mensagem::Aba("chat")]);
     assert!(ve(&app, "MAGI>") && ve(&app, "通信回線"));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // O Arasaka: o emblema e "NEBULA // ARASAKA" na barra, a marca do Início, o botão principal nas listras de monitor, a linha de
+    // sistema no palco vazio e o chat como console ("›")
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar_no_tema(&app, "Arasaka");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "arasaka"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("arasaka", "arasaka", Some("neon"), Desenho::Arasaka));
+    assert!(ve(&app, &espacado(" // ARASAKA")) && ve(&app, &espacado("荒坂  ·  REDE SEGURA  ·  接続中")));
+    // O Sair do teste não sai de verdade (não há sala): o Início vem pelo botão de ver o Início
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::IrParaInicio]);
+    assert!(ve(&app, &espacado("// 荒坂 ARASAKA CORP.")));
+    let m = clicar(&app, &espacado("CRIAR SALA"));
+    assert!(matches!(m[..], [Mensagem::Criar]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(so)), Mensagem::VoltarParaSala]);
+    assert!(ve(&app, &espacado("ARASAKA CORPORATION  //  荒坂  //  CANAL SEGURO  //  AGUARDANDO SINAL")));
+    let m = clicar(&app, &espacado("ENTRAR NA VOZ"));
+    assert!(matches!(m[..], [Mensagem::AlternarVoz]), "{m:?}");
+    // O chat ficou aberto desde o E.V.A
+    if !app.aba_chat {
+        aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    }
+    assert!(ve(&app, "›") && ve(&app, "会話"));
     aplicar(&mut app, vec![Mensagem::Sair]);
     // De volta ao Padrão: as cores de antes do Cloud
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
@@ -2567,8 +2590,8 @@ fn tema_especial_pela_aba_tema() {
     assert!(!ve(&app, &espacado("雲隠れ  ·  CANAL SEGURO")) && ve(&app, "Tema"));
     // Saindo do Top Gun, os sons de antes voltam
     assert_eq!((&app.prefs.sons, app.prefs.sons_antes.as_ref()), (&sons_de_antes, None));
-    // Um tema que este app ainda não tem vale como o Padrão
-    aplicar(&mut app, vec![Mensagem::EscolherTema("arasaka".into())]);
+    // Um tema que este app não conhece vale como o Padrão
+    aplicar(&mut app, vec![Mensagem::EscolherTema("inexistente".into())]);
     assert_eq!((app.prefs.tema.as_str(), desenho()), ("", Desenho::Estelar));
     aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("grafiteaco".into())]);
 }

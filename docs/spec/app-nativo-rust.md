@@ -920,7 +920,7 @@ O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › 
 - **O mesmo arquivo nos dois apps:** o `.tp2p` tem o formato do `renderer/celular-modelo.js` (PBKDF2-SHA256 com 600 mil voltas e
   AES-GCM, itens com as chaves do `localStorage`). O nativo traduz as preferências dele para essas chaves e de volta. O que só o
   nativo tem vai no item `nativo` (o app atual deixa de fora e avisa). Do app atual, ficam de fora a foto, o fundo do perfil, os
-  painéis, a qualidade e os temas especiais que o nativo ainda não tem (hoje só o Arasaka), com o mesmo aviso. Cores que não são de
+  painéis, a qualidade e um tema especial que o nativo não conheça, com o mesmo aviso. Cores que não são de
   um tema pronto não mudam o tema daqui, e o resumo diz isso.
 - **Servidor da rede local:** `std::net`, só enquanto o QR está aberto, numa porta qualquer. Uma chave de 43 letras no endereço
   (sem ela, 404), 5 minutos, uma vez só, até 16 MB. A página do celular é a do app atual, com a mesma política de conteúdo. As
@@ -936,12 +936,13 @@ O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › 
 faz o papel do celular contra o servidor, em 127.0.0.1 (sem pedir licença ao firewall).
 
 ## Temas especiais
-Configurações › Aparência › **Tema**, como a aba do app atual (`chooseSkin` em `renderer/configuracoes.js`, `styles-eva.css`,
+Configurações › Aparência › **Tema**, como a aba do app atual (`chooseSkin` em `renderer/configuracoes.js`, `styles-arasaka.css`, `styles-eva.css`,
 `styles-dusol.css`, `styles-diluna.css`, `styles-renascenca.css`, `styles-topgun.css`, `styles-cloud.css`): `nebula-iced/src/tema.rs` (o desenho,
 as cores, os enfeites e o radar), `src/astro.rs` (o que muda entre o Du'Sol e o Di'Luna), `src/renascenca.rs` (as pinturas, as
 fontes e as folhas de ouro), `src/topgun.rs` (os blueprints, as asas, o HUD, as chamadas de rádio e as faixas do convés), `src/eva.rs` (as fontes, os
-desenhos, a colmeia, os chanfros e o letreiro do lado) e `src/telas/temas.rs` (a aba, o fundo e o palco). Por enquanto, o
-**E.V.A**, o **Du'Sol**, o **Di'Luna**, o **Renascença**, o **Top Gun** e o **Cloud**; o Arasaka vem depois.
+desenhos, a colmeia, os chanfros e o letreiro do lado), `src/arasaka.rs` (o emblema, as listras de monitor, o nome em pé e o canto
+cortado) e `src/telas/temas.rs` (a aba, o fundo e o palco). Todos os do app atual: o **Arasaka**, o **E.V.A**, o **Du'Sol**, o
+**Di'Luna**, o **Renascença**, o **Top Gun** e o **Cloud**.
 
 - **Desenho e cores:** cada tema especial tem um desenho (`Desenho`, o `data-skin` do app atual) e cores com o mesmo id. Ao sair
   do Padrão, as cores de antes ficam guardadas (`temaDeCoresAntes`); voltar ao Padrão as devolve. Trocar as cores com o Cloud ligado
@@ -1003,22 +1004,38 @@ desenhos, a colmeia, os chanfros e o letreiro do lado) e `src/telas/temas.rs` (a
   "EVANGELION UNIT-01 // 起動待機 STANDBY // シンクロ率 0.0% // パターン待ち". O ícone da janela é a cabeça do EVA no roxo,
   como o `drawEvaIcon`. Fica de fora: o corpo do texto continua na fonte do app (a do iced é escolhida ao abrir), o roxo do
   painel é uma camada por cima (não o fundo) e as conversas privadas e o cartão do perfil não mudam.
+- **O Arasaka:** preto, com o vermelho em listras de monitor. Cantos retos em tudo (as fotos e as bolinhas continuam redondas),
+  o colchete de mira vermelho no canto de cima do painel e das janelas, letreiros em caixa alta espaçados no vermelho. Botões
+  principais em caixa alta, espaçados, na Bahnschrift e nas listras (o principal perde as listras com o mouse em cima; o ao vivo,
+  não); o de sair em caixa alta. Barra de título com o emblema, "NEBULA // ARASAKA" e "荒坂 · REDE SEGURA · 接続中"; a marca do
+  Início com o emblema e "// 荒坂 ARASAKA CORP."; abas com 音声 e 会話, aviso com "荒坂 //". No Início largo (acima de 1050 px),
+  "arasaka" em pé com listras e a linha vermelha a 150 px, e o conteúdo começa 150 px mais para a direita. A voz é uma tela preta
+  com as linhas de monitor, anéis e a linha do meio em vermelho apagado e as ligações tracejadas. Quem transmite ganha o canto de
+  cima cortado no cartão do palco, com o nome em ciano. O chat é um console: Cascadia Mono, a tela preta com linhas de monitor,
+  "[hh:mm] nome › texto" (o nome em ciano, o seu em vermelho), as menções entre "<>" (a que chama você em vermelho cheio, com a
+  barra vermelha na linha) e a linha de escrever com "›", sem o botão de enviar (o Enter manda). O ícone da janela é o emblema
+  na cor de destaque (`drawArasakaIcon`), e muda junto com as cores. O palco vazio fica só com a linha
+  "ARASAKA CORPORATION // 荒坂 // CANAL SEGURO // AGUARDANDO SINAL": no app atual, o emblema e o nome do fundo saem com o
+  convite ou com gente no palco, e aqui ele sempre tem um dos dois. Fica de fora: a Cedge do nome (de uso não comercial; fica a
+  Bahnschrift, como no app atual sem ela), o corpo do texto na Bahnschrift (a fonte do iced é escolhida ao abrir), o cursor
+  piscando, as conversas privadas e o cartão do perfil.
 - **Artes:** `recursos/cloud.svg`, `cloud-palco.svg` e `icone-cloud.svg` são os desenhos do `styles-cloud.css`, sem mudança;
   `dusol-sol.webp` e `diluna-lua.webp` são os de `assets/temas/`. As pinturas do Renascença (`recursos/renascenca/*.webp`)
   já vêm com o verniz, porque o iced não tem filtro de imagem: `python nativo/crates/nebula-iced/recursos/renascenca/gerar.py`
   aplica nelas o `filter` do CSS (sépia, saturação, brilho e contraste, numa matriz de cor só). A Cinzel e a EB Garamond vão
   junto, convertidas de `assets/fontes/*.woff2` para TTF, com as licenças; do E.V.A, a Chakra Petch (400 e 700) e a Shippori
-  Mincho B1 (`recursos/eva/`, marcada como peso 900 para o negrito extra das outras fontes não cair nela). A cabeça
+  Mincho B1 (`recursos/eva/`, marcada como peso 900 para o negrito extra das outras fontes não cair nela). O emblema do Arasaka
+  é o `--ak-emblem` do CSS, no código, pintado na cor do tema pelo `svg` do iced. A cabeça
   (`recursos/eva/cabeca.svg`) e o emblema (`emblema.svg`) são os desenhos do `styles-eva.css`. Os blueprints do Top Gun vão como estão (verde sobre
   transparente; a opacidade é a do CSS). O iced lê a imagem do astro fora da linha da tela e redesenha
   quando ela fica pronta: numa foto de teste, o astro só aparece na segunda.
 - **Backup:** o item `tema` vai e volta como no app atual, e o resumo diz o tema e as cores.
 
 `cargo test -p nebula-iced --test cliques -- tema_especial` escolhe o Cloud pela aba, troca as cores, entra numa sala, passa ao
-Du'Sol, ao Di'Luna, ao Renascença, ao Top Gun (os sons de rádio entram e os de antes voltam) e ao E.V.A, entra de novo com cada
-um e volta ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib renascenca topgun` confere a pintura e o blueprint de cada
+Du'Sol, ao Di'Luna, ao Renascença, ao Top Gun (os sons de rádio entram e os de antes voltam), ao E.V.A e ao Arasaka, entra de
+novo com cada um e volta ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib renascenca topgun` confere a pintura e o blueprint de cada
 abertura, as chamadas de rádio de cada evento e o recorte das faixas do convés; `cargo test -p nebula-iced --lib eva`, os
-desenhos do E.V.A e o letreiro do lado em janela baixa. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
+desenhos do E.V.A e o letreiro do lado em janela baixa; `cargo test -p nebula-iced --lib arasaka`, o ícone do emblema. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
 
 ## Decisões da Etapa 5
 - O player é uma janela filha do WebView2, pelo `wry`. Por ser outra janela, nada da interface aparece em cima dele: a tela

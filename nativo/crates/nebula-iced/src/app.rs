@@ -4728,6 +4728,10 @@ impl App {
                 crate::tema::usar_paleta(crate::tema::paleta_do_tema(&id));
                 self.prefs.tema_de_cores = id;
                 self.salvar_voz();
+                // O ícone do Arasaka vai na cor de destaque
+                if crate::tema::arasaka() {
+                    return self.trocar_icone();
+                }
             }
             // Como `chooseSkin`: o tema traz as cores dele (dá para trocar depois na aba Cores sem perder o desenho), e voltar ao
             // Padrão devolve as cores de antes

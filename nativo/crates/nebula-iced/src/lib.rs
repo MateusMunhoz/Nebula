@@ -4,6 +4,7 @@ pub mod admin;
 pub mod apoio;
 pub mod celular;
 pub mod app;
+pub mod arasaka;
 pub mod astro;
 pub mod atividade;
 pub mod atalhos;

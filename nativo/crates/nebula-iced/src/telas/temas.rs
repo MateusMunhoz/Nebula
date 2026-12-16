@@ -3,9 +3,11 @@
 //! Início; no Renascença (`crate::renascenca`), a pintura com o verniz, o cartão com as folhas de ouro e a assinatura da obra; no
 //! Top Gun (`crate::topgun`), o blueprint do fundo, a placa de dados, o MFD do Início e o HUD do palco; no E.V.A (`crate::eva`), a
 //! colmeia e o brilho do fundo, o letreiro da lateral, o cartão de quinas cortadas e a placa do EVA-01 no palco; no Cloud
-//! (styles-cloud.css), o fundo com as nuvens e o kanji em pé; em todos, o palco vazio com o desenho do tema embaixo.
+//! (styles-cloud.css), o fundo com as nuvens e o kanji em pé; no Arasaka (`crate::arasaka`), o nome em pé com listras e a linha
+//! vermelha; em todos, o palco vazio com o desenho do tema embaixo.
 
 use super::*;
+use crate::arasaka::{NomeListrado, VERMELHO as VERMELHO_ARASAKA, emblema as emblema_arasaka};
 use crate::astro::{Astro, Paradas, astro, astro_de};
 use crate::eva::{CHAKRA_FORTE, Colmeia, FUNDO, LetreiroDoLado, MINCHO, Quinas, ROXO, ROXO_CLARO, TERMINAL, cabeca, emblema, luz, luz_da_previa};
 use crate::renascenca::{Canto, GARAMOND_ITALICO, OBRAS, OURO_DO_LETREIRO, folha, obra, verniz};
@@ -153,6 +155,10 @@ pub(super) fn secao_do_palco<'a>(texto: String) -> Element<'a, Mensagem> {
     if desenho() == Desenho::Eva {
         return text(espacado(&texto.to_uppercase())).size(11).color(ACCENT()).font(TERMINAL).into();
     }
+    // No Arasaka, no vermelho do tema
+    if arasaka() {
+        return text(letras).size(11).color(ACCENT()).font(peso(TITULO, BOLD)).into();
+    }
     let rotulo_ = move |c: Color| text(letras.clone()).size(11).color(c).font(peso(TITULO, BOLD));
     match astro() {
         Some(a) => com_contorno(rotulo_, cor(a.letreiro)),
@@ -193,6 +199,11 @@ fn previa<'a>(id: &str, l: f32) -> Element<'a, Mensagem> {
             let nome = container(nome).width(Length::Fill).align_right(Length::Fill).padding(Padding { top: 18.0, left: 0.0, right: 14.0, bottom: 0.0 });
             stack![base, svg(luz_da_previa()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill), canvas(Colmeia { largura: 20.0, altura: 36.0, forca: 0.35 }).width(Length::Fill).height(Length::Fill), cabeca_, nome].into()
         }
+        // O emblema e "arasaka" com listras, no preto
+        ("arasaka", _) => {
+            let emblema_ = container(emblema_arasaka(40.0, cor(VERMELHO_ARASAKA))).width(Length::Fill).center_x(Length::Fill).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 });
+            container(stack![canvas(NomeListrado::NaPrevia).width(Length::Fill).height(Length::Fill), emblema_]).width(Length::Fill).height(Length::Fill).style(fundo(Color::BLACK)).into()
+        }
         ("cloud", _) => {
             let fio = container(Space::new().width(Length::Fill).height(2)).style(fundo(cor(0xD1122B)));
             let desenho = container(svg(nuvem()).width(Length::Fill).height(ALTURA_DA_PREVIA * 0.78)).width(Length::Fill).height(Length::Fill).center_y(Length::Fill);
@@ -203,6 +214,7 @@ fn previa<'a>(id: &str, l: f32) -> Element<'a, Mensagem> {
     let borda = match (id, astro_) {
         (_, Some(a)) => cor(a.previa.borda),
         ("cloud", _) => cor(0x3A1218),
+        ("arasaka", _) => cor(0x3A0D18),
         ("renascenca", _) => Color { a: 0.5, ..cor(OURO) },
         ("topgun", _) => cor(0x14532A),
         ("eva", _) => cor(0x3F2468),
@@ -402,6 +414,18 @@ impl App {
         .into()
     }
 
+    /// O fundo do Arasaka: preto; fora da sala, em janela larga (acima de 1050 px), "arasaka" em pé com listras, a 26 px da
+    /// esquerda, de 110 px do alto a 40 px do pé, e a linha vermelha a 150 px (`.home-screen::before` e `::after`)
+    pub(super) fn fundo_do_arasaka(&self) -> Element<'_, Mensagem> {
+        let (l, a) = (self.tamanho.width, self.tamanho.height);
+        let mut camadas = stack![container(Space::new().width(Length::Fill).height(Length::Fill)).style(fundo(BG()))].width(Length::Fill).height(Length::Fill);
+        if (self.tela != Tela::Sala || self.no_inicio) && l > 1050.0 {
+            let nome = NomeListrado::EmPe { n: (a * 0.2).clamp(110.0, 200.0), topo: 110.0, altura: a - 150.0, cor: ACCENT(), fundo: BG() };
+            camadas = camadas.push(canvas(nome).width(Length::Fill).height(Length::Fill));
+        }
+        camadas.into()
+    }
+
     /// O fundo do Cloud: preto; fora da sala, três nuvens grandes e apagadas e, no Início, o kanji de nuvem em pé com uma linha
     /// vermelha ao lado (some em janela estreita)
     pub(super) fn fundo_do_cloud(&self) -> Element<'_, Mensagem> {
@@ -448,7 +472,8 @@ impl App {
     /// Nos temas de astro, o Início começa depois do astro do fundo: em janela larga, depois do nome em pé (o recuo de tudo); acima
     /// de 1050 px, o conteúdo vai mais 220 px para a direita (o recuo do meio)
     pub(super) fn recuo_do_astro(&self) -> (f32, f32) {
-        let Some(astro_) = astro() else { return (0.0, 0.0) };
+        // No Arasaka, o conteúdo começa depois do nome em pé, em janela larga
+        let Some(astro_) = astro() else { return (0.0, if arasaka() && self.tamanho.width > 1050.0 { 150.0 } else { 0.0 }) };
         let (l, a) = (self.tamanho.width, self.tamanho.height);
         let (borda, nome) = astro_.borda(self.tamanho);
         let antes = if l > 1300.0 { borda + 0.04 * a + nome * astro_.recuo + 40.0 - 24.0 } else { 0.0 };
@@ -458,6 +483,19 @@ impl App {
     /// A marca do alto do Início, que só aparece nos temas especiais (`.home-top .brand-mark`): no Cloud, a logo nas cores dele e
     /// "ebula"; nos temas de astro, o símbolo, "Nebula" e "// NOME", com o contorno escuro para ler em cima do astro do fundo
     pub(super) fn marca_do_inicio(&self) -> Option<Element<'_, Mensagem>> {
+        // No Arasaka, o emblema, "Nebula" e "// 荒坂 ARASAKA CORP." espaçado, em vermelho
+        if arasaka() {
+            return Some(
+                row![
+                    emblema_arasaka(30.0, ACCENT()),
+                    text("Nebula").size(20).color(TEXTO()).font(peso(TITULO, BOLD)),
+                    text(espacado("// 荒坂 ARASAKA CORP.")).size(11).color(ACCENT()).font(peso(CORPO, SEMI)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        }
         // No E.V.A, a cabeça do EVA-01, "Nebula" e "// 汎用人型決戦兵器" em mincho, em laranja
         if desenho() == Desenho::Eva {
             return Some(
@@ -562,6 +600,10 @@ impl App {
             let (minimo, fracao, maximo) = a.no_palco;
             let n = (self.tamanho.width * fracao).clamp(minimo, maximo);
             (canvas(NomeDoAstro::NoPalco { astro: a, n }).width(Length::Fill).height(Length::Fill).into(), a.linha_do_palco)
+        } else if arasaka() {
+            // No Arasaka, o emblema e o nome do fundo saem da frente com o convite ou com gente no palco (`background: none`), e aqui
+            // o palco sempre tem um dos dois: fica a linha de sistema
+            (Space::new().width(Length::Fill).height(Length::Fill).into(), "ARASAKA CORPORATION  //  荒坂  //  CANAL SEGURO  //  AGUARDANDO SINAL")
         } else {
             let desenho = container(svg(palco_do_cloud()).width(Length::Fill).height(Length::Fill)).max_width(1100).height(Length::FillPortion(62));
             let arte = column![Space::new().height(Length::FillPortion(5)), desenho, Space::new().height(Length::FillPortion(33))].width(Length::Fill).height(Length::Fill).align_x(Alignment::Center);

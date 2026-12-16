@@ -951,7 +951,7 @@ mod testes {
         assert_eq!(resumo(&lido), ["Aparência: tema Padrão, cores Constelação", "Nome: Ana", "Microfone e voz", "Volume de 1 pessoa", "Opções de transmissão"]);
 
         // Cores que não são de um tema pronto: o tema daqui fica
-        let outras = itens(&[("appPreferences.v1", &json!({ "colors": { "main": "#123456" } }).to_string()), ("tema", "arasaka")]);
+        let outras = itens(&[("appPreferences.v1", &json!({ "colors": { "main": "#123456" } }).to_string()), ("tema", "inexistente")]);
         let lido = ler(&outras);
         assert!(lido.cores_personalizadas && lido.fora == ["tema"]);
         let mut p = Preferencias { tema_de_cores: "neon".into(), ..Preferencias::default() };

@@ -8,6 +8,7 @@ use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding,
 
 use crate::app::Mensagem;
 use crate::astro::{Astro, Paradas, astro, fraca};
+use crate::arasaka::Listras as ListrasDeMonitor;
 use crate::eva::{CHAKRA_FORTE, Chanfro, MINCHO, ROXO, TERMINAL, marcas};
 use crate::renascenca::{CINZEL_FORTE, FOLHA_DE_OURO, OURO, OURO_DO_LETREIRO};
 use crate::topgun::{BRANCO, MFD_FORTE, VERDE, VERDE_CLARO, verde_fraco};
@@ -217,6 +218,7 @@ pub fn paleta_do_tema(id: &str) -> Paleta {
 pub enum Desenho {
     #[default]
     Estelar,
+    Arasaka,
     Eva,
     DuSol,
     DiLuna,
@@ -237,7 +239,15 @@ pub struct TemaEspecial {
 pub const NOTA_DO_PADRAO: &str = "Carta estelar: céu de fundo discreto, a voz como uma constelação e as cores que você escolher.";
 
 /// Na ordem e com as cores de `skins` (renderer/preferencias-modelo.js)
-pub const TEMAS_ESPECIAIS: [TemaEspecial; 6] = [
+pub const TEMAS_ESPECIAIS: [TemaEspecial; 7] = [
+    // Preto, o vermelho de detalhe (você e ao vivo) e o ciano de quem fala; os avisos ficam com o ciano, como no app atual (sem `warn`)
+    TemaEspecial {
+        id: "arasaka",
+        nome: "Arasaka",
+        nota: "Cyberpunk 2077: preto, vermelho em listras de monitor, cantos retos e o emblema da corporação.",
+        desenho: Desenho::Arasaka,
+        cores: CoresDoTema { fundo: 0x000000, painel: 0x080B0C, destaque: 0xFF1F4F, fala: 0x5DE4C7, texto: Some(0xCFD6D4), aviso: None, linha: Some(0x233031) },
+    },
     // Dentro do Entry Plug do EVA-01: o laranja do HUD no destaque (você e ao vivo), o verde de sincronia em quem fala e o amarelo de
     // alerta, nos painéis roxos da armadura
     TemaEspecial {
@@ -319,11 +329,17 @@ pub fn cloud() -> bool {
     desenho() == Desenho::Cloud
 }
 
+pub fn arasaka() -> bool {
+    desenho() == Desenho::Arasaka
+}
+
 /// O raio dos cantos: retos no Cloud (2 px em toda caixa, botão, pílula e campo). As fotos das pessoas e as bolinhas continuam
 /// redondas: elas usam `redonda`
 pub fn canto(raio: f32) -> f32 {
     match desenho() {
         Desenho::Cloud => raio.min(2.0),
+        // No Arasaka, retos de vez (`border-radius: 0 !important`)
+        Desenho::Arasaka => 0.0,
         // No Renascença, `--radius` 4 e `--radius-lg` 6: metade do Padrão (as pílulas continuam redondas)
         Desenho::Renascenca if raio < 16.0 => raio * 0.5,
         // No Top Gun, `--radius` 2 e `--radius-lg` 3
@@ -385,10 +401,24 @@ fn ceu_do_topgun(quadro: &mut canvas::Frame, bounds: Rectangle) {
 /// Uma volta da varredura do radar, em segundos (`SKY_SWEEP`)
 const VOLTA_DO_RADAR: f32 = 6.0;
 
-/// A cor dos anéis do céu (`--sky-grid`): no Cloud, o vermelho apagado; no Top Gun, o fósforo
+/// O céu da voz do Arasaka, parado atrás da câmera do mapa: a tela preta com as linhas de monitor, dois anéis e a linha do meio
+/// em vermelho apagado e o colchete de mira no canto de cima
+fn ceu_do_arasaka(quadro: &mut canvas::Frame, bounds: Rectangle) {
+    let (w, h) = (bounds.width, bounds.height);
+    quadro.fill_rectangle(Point::ORIGIN, bounds.size(), cor(crate::arasaka::FUNDO_DO_TERMINAL));
+    crate::arasaka::linhas_claras(quadro, bounds.size());
+    for raio in [34.5, 70.5] {
+        quadro.stroke(&canvas::Path::circle(Point::new(w / 2.0, h / 2.0), raio), canvas::Stroke::default().with_color(grade_do_ceu()).with_width(1.0));
+    }
+    quadro.fill_rectangle(Point::new(0.0, (h / 2.0).floor()), iced::Size::new(w, 1.0), grade_do_ceu());
+    quadro.fill_rectangle(Point::ORIGIN, iced::Size::new(14.0, 2.0), ACCENT());
+    quadro.fill_rectangle(Point::ORIGIN, iced::Size::new(2.0, 14.0), ACCENT());
+}
+
+/// A cor dos anéis do céu (`--sky-grid`): no Cloud e no Arasaka, o vermelho apagado; no Top Gun, o fósforo
 fn grade_do_ceu() -> Color {
     match desenho() {
-        Desenho::Cloud => Color { a: 0.35, ..ACCENT() },
+        Desenho::Cloud | Desenho::Arasaka => Color { a: 0.35, ..ACCENT() },
         Desenho::TopGun => Color { a: 0.2, ..cor(VERDE) },
         _ => LINE_STRONG(),
     }
@@ -439,6 +469,11 @@ pub fn moldura<'a>(dentro: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mens
             let friso = container(Space::new().width(Length::Fill).height(2)).style(fundo(ACCENT()));
             iced::widget::Stack::with_children([dentro, roxo.into(), friso.into()].into_iter().chain(marcas(12.0, 2.0, ACCENT()))).width(tamanho.width).height(tamanho.height).into()
         }
+        // O colchete de mira vermelho no canto de cima à esquerda (`--bracket`)
+        Desenho::Arasaka => {
+            let barra = |l: f32, a: f32| Element::from(container(Space::new().width(l).height(a)).style(fundo(ACCENT())));
+            stack![dentro, barra(14.0, 2.0), barra(2.0, 14.0)].width(tamanho.width).height(tamanho.height).into()
+        }
         // Cada painel é um MFD: os colchetes verdes nos quatro cantos (`--tg-corners`)
         Desenho::TopGun => iced::widget::Stack::with_children(std::iter::once(dentro).chain(colchetes(12.0, 1.5, 0.0, cor(VERDE)))).width(tamanho.width).height(tamanho.height).into(),
     }
@@ -459,7 +494,7 @@ pub fn logo() -> svg::Handle {
     }
     let base = include_str!("../recursos/logo.svg");
     match desenho() {
-        Desenho::Estelar | Desenho::Eva | Desenho::DuSol | Desenho::DiLuna => guardado(&ESTELAR_, || svg::Handle::from_memory(base.as_bytes())),
+        Desenho::Estelar | Desenho::Arasaka | Desenho::Eva | Desenho::DuSol | Desenho::DiLuna => guardado(&ESTELAR_, || svg::Handle::from_memory(base.as_bytes())),
         // No Renascença, em ouro, como letras douradas
         Desenho::Renascenca => guardado(&RENASCENCA_, || svg::Handle::from_memory(base.replace("#FF6B61", "#F3DE9A").replace("#8B93FF", "#C9A24A").replace("#22E5FA", "#E8C873").into_bytes())),
         Desenho::Cloud => guardado(&CLOUD_, || svg::Handle::from_memory(base.replace("#FF6B61", "#E8E2D0").replace("#8B93FF", "#D1122B").replace("#22E5FA", "#7A0B1A").into_bytes())),
@@ -481,12 +516,14 @@ pub fn palco_do_cloud() -> svg::Handle {
 }
 
 /// O ícone da janela, como `applyAppIcon`: no Cloud, a nuvem no quadrado preto (`drawCloudIcon`); no Top Gun, as asas de piloto
-/// (`drawTopGunIcon`); no E.V.A, a cabeça do EVA-01 (`drawEvaIcon`); no Padrão, o do app
+/// (`drawTopGunIcon`); no E.V.A, a cabeça do EVA-01 (`drawEvaIcon`); no Arasaka, o emblema na cor de destaque
+/// (`drawArasakaIcon`); no Padrão, o do app
 pub fn icone_da_janela() -> Option<iced::window::Icon> {
     match desenho() {
         Desenho::Estelar | Desenho::DuSol | Desenho::DiLuna | Desenho::Renascenca => iced::window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(),
         Desenho::TopGun => icone_de_svg(include_bytes!("../recursos/icone-topgun.svg")),
         Desenho::Eva => icone_de_svg(crate::eva::icone().as_bytes()),
+        Desenho::Arasaka => icone_de_svg(crate::arasaka::icone(ACCENT()).as_bytes()),
         Desenho::Cloud => icone_de_svg(include_bytes!("../recursos/icone-cloud.svg")),
     }
 }
@@ -812,6 +849,21 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
     };
     // No Top Gun, o botão principal com as letras do MFD: fonte fixa, em caixa alta
     let (texto, letra, fonte_) = if tipo == Tipo::Primario && desenho() == Desenho::TopGun { (std::borrow::Cow::Owned(texto.to_uppercase()), letra * 0.92, MFD_FORTE) } else { (texto, letra, fonte_) };
+    // No Arasaka, o principal em caixa alta, espaçado, nas listras de monitor (somem com o mouse em cima). As letras vão duas vezes:
+    // as de baixo, invisíveis, dão o tamanho; as listras ficam entre elas e as de cima
+    if tipo == Tipo::Primario && desenho() == Desenho::Arasaka {
+        let letras = espacado(&texto.to_uppercase());
+        let faz = |c: Color| {
+            let mut linha = row![].spacing(8).align_y(Alignment::Center);
+            if let Some(d) = icone_opcional {
+                linha = linha.push(icone(d, c, 18.0));
+            }
+            linha = linha.push(rotulo(letras.clone(), letra * 0.9, c).font(crate::arasaka::LETRA_DO_BOTAO).wrapping(text::Wrapping::None));
+            container(linha).height(altura).center_y(altura).center_x(Length::Fill).padding(Padding::from([0, 14]))
+        };
+        let listras = canvas(ListrasDeMonitor { some_em_cima: true }).width(Length::Fill).height(altura);
+        return botao(stack![faz(Color::TRANSPARENT), listras, faz(cor_texto)], Some(if ativo { ACCENT() } else { PANEL_3() }), ACCENT(), ACCENT(), 0.0, aperta);
+    }
     // No E.V.A, o principal em caixa alta, espaçado, na letra forte do painel e na quina cortada
     let eva_ = tipo == Tipo::Primario && desenho() == Desenho::Eva;
     let (texto, letra, fonte_) = if eva_ { (std::borrow::Cow::Owned(espacado(&texto.to_uppercase())), letra * 0.92, CHAKRA_FORTE) } else { (texto, letra, fonte_) };
@@ -913,6 +965,7 @@ pub fn rolagem<'a>(conteudo: impl Into<Element<'a, Mensagem>>) -> scrollable::Sc
         Desenho::Renascenca => Some((Color { a: 0.4, ..cor(OURO) }, 2.0)),
         Desenho::TopGun => Some((verde_fraco(), 0.0)),
         Desenho::Eva | Desenho::Cloud => Some((Color { a: 0.5, ..ACCENT() }, 0.0)),
+        Desenho::Arasaka => Some((Color { a: 0.45, ..ACCENT() }, 0.0)),
     };
     scrollable(conteudo).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4))).style(move |tema, status| {
         let (cor, raio) = propria.unwrap_or(if em_cima_(status) { (MUTED(), 2.0) } else { (LINE_STRONG(), 2.0) });
@@ -1373,6 +1426,7 @@ impl canvas::Program<Mensagem> for Orbita {
             Desenho::Renascenca => ceu_da_renascenca(&mut quadro, bounds),
             Desenho::TopGun => ceu_do_topgun(&mut quadro, bounds),
             Desenho::Cloud => ceu_do_cloud(&mut quadro, bounds),
+            Desenho::Arasaka => ceu_do_arasaka(&mut quadro, bounds),
         }
         // A câmera do mapa: tudo é desenhado aproximado e deslocado
         quadro.translate(estado.desloca);
@@ -1748,7 +1802,12 @@ impl Orbita {
             // No Cloud, as ligações são tracejadas em osso
             let ligacao = |a: f32| {
                 let traco = canvas::Stroke::default().with_width(1.0);
-                if cloud() { canvas::Stroke { line_dash: canvas::LineDash { segments: &[3.0, 2.0], offset: 0 }, ..traco.with_color(Color { a: 0.45, ..cor(0xE8E2D0) }) } } else { traco.with_color(Color { a, ..LINE_STRONG() }) }
+                match desenho() {
+                    Desenho::Cloud => canvas::Stroke { line_dash: canvas::LineDash { segments: &[3.0, 2.0], offset: 0 }, ..traco.with_color(Color { a: 0.45, ..cor(0xE8E2D0) }) },
+                    // No Arasaka, tracejadas em vermelho
+                    Desenho::Arasaka => canvas::Stroke { line_dash: canvas::LineDash { segments: &[3.0, 2.0], offset: 0 }, ..traco.with_color(Color { a: 0.55, ..ACCENT() }) },
+                    _ => traco.with_color(Color { a, ..LINE_STRONG() }),
+                }
             };
             if !self.nomes {
                 quadro.stroke(&canvas::Path::line(pa, pb), ligacao(0.35));
