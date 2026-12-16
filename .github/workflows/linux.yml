@@ -16,6 +16,8 @@ permissions:
 jobs:
   appimage:
     name: Gerar AppImage (x64)
+    # As pré-releases do app nativo (nativo/publicar.cjs) não são do app Electron
+    if: ${{ !startsWith(github.event.release.tag_name || inputs.tag, 'nativo-v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
