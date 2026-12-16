@@ -1991,6 +1991,22 @@ html[data-border=liquid] .select-pop { border-top-color: var(--edge-sheen); }
 #tiles > .music-tile.flutuante :is(.music-mini-voltar, .music-mini-fechar):hover { background: var(--accent); }
 #tiles > .music-tile.flutuante :is(.music-mini-voltar, .music-mini-fechar) svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 :root[data-gamer="on"] #tiles > .music-tile.flutuante :is(.music-mini-voltar, .music-mini-fechar) { transition: none; }
+/* Os botões só do player flutuante: compactar (e, no compacto, o X) */
+.music-tam, .music-compacto-x { display: none !important; }
+#tiles > .music-tile.flutuante .music-tam { display: grid !important; }
+/* Compacto: uma barra fina, só a miniatura do vídeo (o YouTube pede o player à vista), o título em uma linha e anterior ·
+   tocar · próxima, o tamanho e o X. Volume na roda do mouse e no botão direito; dois cliques na miniatura abrem o clipe */
+#tiles > .music-tile.flutuante.compacto { flex-direction: row; align-items: center; width: min(400px, calc(100vw - 40px)) !important; border-radius: 999px; padding: 5px 8px 5px 5px; gap: 0; }
+#tiles > .music-tile.flutuante.compacto > .tile-body { width: 88px; border-radius: 999px 10px 10px 999px; overflow: hidden; }
+#tiles > .music-tile.flutuante.compacto > .tile-name { flex: 1; min-width: 0; padding: 0 8px 0 10px !important; }
+#tiles > .music-tile.flutuante.compacto .tile-name-text { -webkit-line-clamp: 1; font-size: 13px; }
+#tiles > .music-tile.flutuante.compacto :is(.tile-bar, .music-where) { display: none !important; }
+#tiles > .music-tile.flutuante.compacto > .music-controls { flex-wrap: nowrap; gap: 2px; padding: 0; }
+#tiles > .music-tile.flutuante.compacto :is(.music-seek, .music-time, .music-live, .music-fila-btn) { display: none !important; }
+#tiles > .music-tile.flutuante.compacto .music-controls .btn.icon:not(.music-play) { width: 30px; height: 30px; }
+#tiles > .music-tile.flutuante.compacto .music-controls .btn.icon.music-play { width: 34px; height: 34px; }
+#tiles > .music-tile.flutuante.compacto .music-compacto-x { display: grid !important; }
+#tiles > .music-tile.flutuante.compacto :is(.music-mini-voltar, .music-mini-fechar) { display: none; }
 @media (prefers-reduced-motion: reduce) { #tiles > .music-tile.flutuante :is(.music-mini-voltar, .music-mini-fechar), .pg-capa-play { transition: none; } }
 /* Barra de rolagem da faixa de baixo: fina, nas cores do tema, com ‹ › nas pontas */
 .stage-scroll { position: absolute; z-index: 4; height: 16px; display: flex; align-items: center; gap: 6px; }

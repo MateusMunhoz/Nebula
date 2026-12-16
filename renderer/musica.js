@@ -24,6 +24,7 @@ const musica = {
   // música), saindo da sala, ou depois de RADIO_MS sem música no canal
   radio: new Map(), // canal -> { ate, grande }
   canto: ['tl', 'tr', 'bl', 'br'].includes(load('musicaCanto', 'br')) ? load('musicaCanto', 'br') : 'br', // o canto do player flutuante
+  compacto: load('musicaCompacto', '0') === '1', // o player flutuante na barra fina: só a miniatura do vídeo, o título e os botões
   fimSozinho: false, // a tela está fechando porque a música saiu da sala (não foi você): o rádio fica
 };
 const RADIO_MS = 15 * 60 * 1000;
@@ -225,6 +226,7 @@ function musicaPorFlutuante(key, on) {
   link.flutuante = !!on;
   const el = link.tile.el;
   el.classList.toggle('flutuante', !!on);
+  el.classList.toggle('compacto', !!on && musica.compacto);
   if (!on) return;
   if (state.main === key) state.main = null;
   if (state.focus === key) state.focus = null;
@@ -236,6 +238,17 @@ function musicaPorFlutuante(key, on) {
   el.tabIndex = -1;
   el.title = '';
   setTilePaused(link.tile, false); // fora do palco, o destaque de outra tela não emudece a música
+}
+// Compacto ou com o vídeo maior (vale para as próximas músicas também)
+function setMusicaCompacto(on) {
+  musica.compacto = !!on;
+  save('musicaCompacto', musica.compacto ? '1' : '0');
+  for (const link of state.in.values()) {
+    if (!link.music) continue;
+    link.tile.el.classList.toggle('compacto', !!link.flutuante && musica.compacto);
+    link.music.render();
+  }
+  posicionarFlutuante();
 }
 function setMusicaFlutuante(key, on) {
   const link = state.in.get(key);
@@ -429,7 +442,17 @@ function createMusicTile(ch, entry) {
   filaBtn.setAttribute('aria-haspopup', 'dialog');
   const filaNum = document.createElement('span');
   filaNum.className = 'music-fila-num';
-  controls.append(prevBtn, playBtn, nextBtn, time, seek, liveChip, filaBtn, swap, stopAll);
+  // Só no player flutuante: deixar compacto (a barra fina) ou com o vídeo maior; no compacto, o X de parar de ouvir
+  const tamBtn = document.createElement('button');
+  tamBtn.type = 'button';
+  tamBtn.className = 'btn icon music-tam';
+  tamBtn.onclick = (ev) => { ev.stopPropagation(); setMusicaCompacto(!musica.compacto); };
+  const compactoX = document.createElement('button');
+  compactoX.type = 'button';
+  compactoX.className = 'btn icon music-compacto-x';
+  setIcon(compactoX, 'close', 'Parar de ouvir (a música continua para os outros)');
+  compactoX.onclick = (ev) => { ev.stopPropagation(); stopWatching(key, false); };
+  controls.append(prevBtn, playBtn, nextBtn, time, seek, liveChip, filaBtn, swap, stopAll, tamBtn, compactoX);
   const pipNote = document.createElement('div'); // à vista enquanto o player está na janela flutuante
   pipNote.className = 'tile-pip-note';
   pipNote.hidden = true;
@@ -703,6 +726,7 @@ function createMusicTile(ch, entry) {
     const e = mu.entry;
     const name = mu.title || musicTitle(e);
     labelText.textContent = name;
+    setIcon(tamBtn, musica.compacto ? 'expand' : 'shrink', musica.compacto ? 'Mostrar o player maior, com o vídeo' : 'Deixar o player compacto (só a música e os botões)');
     labelText.title = name; // o título inteiro, quando não cabe
     tile.name = name;
     where.textContent = channelName(ch);
@@ -834,7 +858,10 @@ function abrirMenuMusica(key, x, y) {
   });
   item('captions', musica.legenda ? 'Desligar as legendas' : 'Ligar as legendas', () => t.cc?.click());
   item('pip', state.pips.has(key) ? 'Trazer de volta da janela flutuante' : 'Janela flutuante (por cima do jogo)', () => togglePip(key));
-  if (link.flutuante) item('expand', 'Abrir o clipe grande, no palco', () => setMusicaFlutuante(key, false));
+  if (link.flutuante) {
+    item('expand', 'Abrir o clipe grande, no palco', () => setMusicaFlutuante(key, false));
+    item(musica.compacto ? 'expand' : 'shrink', musica.compacto ? 'Player maior, com o vídeo' : 'Player compacto', () => setMusicaCompacto(!musica.compacto));
+  }
   else item('minimizar', 'Voltar para o player flutuante', () => setMusicaFlutuante(key, true));
   if (canControlMusic(e)) {
     item('music', 'Trocar a música (para todos)', () => escolherMusica(ch, t.el, 'trocar'));
