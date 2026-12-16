@@ -18,7 +18,9 @@ use cofre::Cofre;
 use mensagens::{Aberta, Chaveiro, Historico, MensagemDireta, Tipo};
 
 /// O servidor da equipe. Mesmo padrão de `main/razze-service.js`
-pub const API_PADRAO: &str = "https://srv2015370.hstgr.cloud";
+pub const API_PADRAO: &str = "https://nebula-sys.duckdns.org";
+/// O de antes da migração da Hostinger (21/11/2026): a sessão guardada com ele vale no novo, como no app atual
+pub const API_ANTIGA: &str = "https://srv2015370.hstgr.cloud";
 const INTERVALO: Duration = Duration::from_secs(20);
 /// De quanto em quanto tempo olha se chegou mensagem, como `DM_POLL_MS`
 const INTERVALO_DAS_MENSAGENS: Duration = Duration::from_secs(4);

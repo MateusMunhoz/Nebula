@@ -1746,7 +1746,8 @@ impl App {
             tamanho: Size::new(1186.0, 718.0),
             escala: 1.0,
             nome: nome_salvo,
-            endereco: "2.25.253.140:8765".into(),
+            // O servidor das salas da equipe, o mesmo de `INTERNET_URL_PADRAO` (renderer/conectividade.js)
+            endereco: "34.63.86.72:8765".into(),
             codigo: String::new(),
             senha: String::new(),
             aviso: None,

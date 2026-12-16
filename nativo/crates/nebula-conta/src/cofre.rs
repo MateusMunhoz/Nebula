@@ -60,11 +60,13 @@ impl Cofre {
         self.arquivo.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok()) && std::fs::write(&self.arquivo, conteudo).is_ok()
     }
 
-    /// O token guardado para este servidor. Sessão de outro servidor não vale aqui
+    /// O token guardado para este servidor. Sessão de outro servidor não vale aqui, menos a do servidor da Hostinger, que mudou
+    /// de endereço com as contas junto
     pub fn abrir(&self, base: &str) -> Option<String> {
         let texto = std::fs::read_to_string(&self.arquivo).ok()?;
         let v: Value = serde_json::from_str(&texto).ok()?;
-        if v["base"] != base {
+        let migrada = v["base"] == crate::API_ANTIGA && base == crate::API_PADRAO;
+        if v["base"] != base && !migrada {
             return None;
         }
         let fechado = STANDARD.decode(v["segredo"].as_str()?).ok()?;
@@ -91,6 +93,10 @@ mod testes {
         assert_eq!(cofre.abrir("https://b.exemplo"), None);
         cofre.apagar();
         assert_eq!(cofre.abrir("https://a.exemplo"), None);
+        // A sessão do servidor da Hostinger vale no endereço novo (e só nele)
+        assert!(cofre.guardar(crate::API_ANTIGA, "token-de-antes"));
+        assert_eq!(cofre.abrir(crate::API_PADRAO).as_deref(), Some("token-de-antes"));
+        assert_eq!(cofre.abrir("https://b.exemplo"), None);
         let _ = std::fs::remove_dir_all(pasta);
     }
 }
