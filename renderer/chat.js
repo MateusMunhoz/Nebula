@@ -152,6 +152,7 @@ function appendMessage(m, live) {
     li.append(when, line);
     $('chatList').append(li);
     chat.lastMsg = null;
+    aparaChat();
     return;
   }
   const mine = m.from === state.myId;
@@ -192,6 +193,14 @@ function appendMessage(m, live) {
   $('chatList').append(li);
   chat.lastMsg = { from: m.from, ts: m.ts };
   if (m.text) void previaYoutubeNoChat(body, m.text);
+  aparaChat();
+}
+// A lista do chat guarda as últimas CHAT_MAX_LINHAS na tela (a conversa da sala já guarda só 100): numa sala aberta o
+// dia inteiro, as mais antigas (com as imagens e as prévias) saem, e a memória não cresce sem fim
+const CHAT_MAX_LINHAS = 300;
+function aparaChat() {
+  const l = $('chatList');
+  while (l.childElementCount > CHAT_MAX_LINHAS) l.firstElementChild.remove();
 }
 
 // Link do YouTube na mensagem: embaixo dela, a capa, o título e o canal (o processo principal busca: main/youtube-previa.js).

@@ -170,9 +170,17 @@ function createTile(id, name) {
   pipNote.append(pipIcon, pipTitle, pipText, pipActions, pipHint);
   const body = document.createElement('div');
   body.className = 'tile-body';
-  const ambient = document.createElement('canvas');
+  // Luz ambiente: uma segunda cópia do mesmo vídeo, atrás, esticada e desfocada pelo CSS. Não lê quadro nenhum: antes
+  // um canvas copiava o vídeo duas vezes por segundo, e cada tela aberta (e cada uma que já tinha sido fechada) ia
+  // segurando quadros na memória, centenas de MB por minuto
+  const ambient = document.createElement('video');
   ambient.className = 'tile-ambient';
-  ambient.width = 32; ambient.height = 18;
+  ambient.muted = true;
+  ambient.playsInline = true;
+  ambient.autoplay = true;
+  ambient.disablePictureInPicture = true;
+  ambient.setAttribute('aria-hidden', 'true');
+  ambient.tabIndex = -1;
   ambient.hidden = true;
   // A câmera de quem transmite, num quadrinho no canto (transmitir.js › Câmera)
   const cam = document.createElement('video');
@@ -191,17 +199,17 @@ function createTile(id, name) {
   camTroca.onclick = (e) => { e.stopPropagation(); camTroca.setAttribute('aria-pressed', String(el.classList.toggle('cam-foco'))); };
   camTroca.ondblclick = (e) => e.stopPropagation(); // dois cliques aqui não são tela cheia
   body.append(ambient, video, cam, camTroca, overlay, pipNote);
-  // Luz ambiente (Aparência): nas barras pretas, as cores do vídeo, desfocadas. Um quadro de 32 x 18 duas vezes
-  // por segundo, e só quando o vídeo não enche o quadro; o desfoque fica por conta do CSS (.tile-ambient).
-  const ambientCtx = ambient.getContext('2d', { alpha: false });
+  // Luz ambiente (Aparência): nas barras pretas, as cores do vídeo, desfocadas; só quando o vídeo não enche o quadro.
+  // Confere duas vezes por segundo se liga ou desliga; ligada, a cópia segue o mesmo stream do vídeo (sem copiar quadros)
   const ambientTimer = setInterval(() => {
-    if (!el.isConnected) return clearInterval(ambientTimer);
+    if (!el.isConnected) { ambient.srcObject = null; return clearInterval(ambientTimer); } // fechou: solta o stream
     const vw = video.videoWidth, vh = video.videoHeight, bw = body.clientWidth, bh = body.clientHeight;
     const bars = vw && vh && bw && bh && Math.abs((vw / vh) / (bw / bh) - 1) > 0.02;
     const want = appPreferences.appearance.ambient && !gamerOn(); // o modo gamer desliga a luz ambiente (modo-gamer.js)
-    const on = want && bars && !video.paused && pipNote.hidden && !document.hidden;
-    if (!on) { ambient.hidden = !(want && bars && pipNote.hidden); return; }
-    try { ambientCtx.drawImage(video, 0, 0, ambient.width, ambient.height); ambient.hidden = false; } catch { ambient.hidden = true; }
+    const on = want && bars && !video.paused && pipNote.hidden && !document.hidden && !!video.srcObject;
+    const fonte = on ? video.srcObject : null;
+    if (ambient.srcObject !== fonte) ambient.srcObject = fonte;
+    ambient.hidden = !on;
   }, 500);
   el.append(label, body, topo);
   // Roda do mouse em cima da tela: som dessa transmissão (a sua própria não tem som)
