@@ -143,6 +143,8 @@ pub enum Seguranca {
     /// Conta do Google ganha senha e um e-mail para entrar com ela
     SenhaTambem { email: String, senha: String, confirmacao: Confirmacao },
     DesvincularGoogle(Confirmacao),
+    /// Liga (ou troca) o Google desta conta pelo navegador, como `googleLink`. Leva o código do app autenticador, se a conta tiver
+    VincularGoogle(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -316,6 +318,8 @@ enum Pedido {
     ReenviarCodigo(String),
     Esqueci(String),
     Redefinir { login: String, codigo: String, senha: String, dois_fatores: String },
+    /// Com o código que o administrador gerou (`POST /v1/auth/reset`), para quem não tem e-mail confirmado
+    RedefinirPeloAdmin { email: String, codigo: String, senha: String },
     Frase(String),
     Atividade { jogo: String, artista: String, faixa: String },
     TrocarIdentificador(String),
@@ -446,6 +450,11 @@ impl Conta {
     /// `dois_fatores` vazio quando a conta não tem
     pub fn redefinir(&self, login: &str, codigo: &str, senha: &str, dois_fatores: &str) {
         self.pedir(Pedido::Redefinir { login: login.trim().to_owned(), codigo: codigo.replace(' ', ""), senha: senha.to_owned(), dois_fatores: dois_fatores.trim().to_owned() });
+    }
+
+    /// Com o código do administrador, como `resetPassword` (main/razze-api-client.js)
+    pub fn redefinir_pelo_admin(&self, email: &str, codigo: &str, senha: &str) {
+        self.pedir(Pedido::RedefinirPeloAdmin { email: email.trim().to_owned(), codigo: codigo.trim().to_owned(), senha: senha.to_owned() });
     }
 
     pub fn frase(&self, frase: &str) {
@@ -749,6 +758,15 @@ impl Servico {
             Seguranca::CodigoDoEmail { codigo, confirmar } => self.api.post("/v1/me/email/confirm", Some(&json!({ "code": codigo.trim(), "purpose": if *confirmar { "confirmar" } else { "trocar-email" } }))),
             Seguranca::SenhaTambem { email, senha, confirmacao } => self.api.post("/v1/me/password-setup", Some(&confirmacao.em(json!({ "email": email.trim(), "newPassword": senha })))),
             Seguranca::DesvincularGoogle(c) => self.api.delete_com("/v1/me/google", &c.em(json!({}))),
+            Seguranca::VincularGoogle(codigo) => match self.codigo_do_google() {
+                Ok(mut corpo) => {
+                    if !codigo.trim().is_empty() {
+                        corpo["code2fa"] = json!(codigo.trim());
+                    }
+                    self.api.post("/v1/me/google", Some(&corpo))
+                }
+                Err(e) => return (self.avisar)(EventoConta::Erro(e)),
+            },
         };
         let v = match resposta {
             Ok(v) => v,
@@ -772,6 +790,7 @@ impl Servico {
             Seguranca::TrocarEmail { .. } | Seguranca::SenhaTambem { .. } => return (self.avisar)(codigo_do_email(&v, false)),
             Seguranca::CodigoDoEmail { confirmar, .. } => (self.avisar)(EventoConta::Aviso(if confirmar { "E-mail confirmado." } else { "E-mail trocado." }.to_owned())),
             Seguranca::DesvincularGoogle(_) => (self.avisar)(EventoConta::Aviso("Google desvinculado.".to_owned())),
+            Seguranca::VincularGoogle(_) => (self.avisar)(EventoConta::Aviso("Google vinculado à sua conta.".to_owned())),
             Seguranca::ConfirmarEmail => {}
         }
         self.atualizar();
@@ -963,6 +982,10 @@ impl Servico {
                     Err(e) => self.erro(&e),
                 }
             }
+            Pedido::RedefinirPeloAdmin { email, codigo, senha } => match self.api.post("/v1/auth/reset", Some(&json!({ "email": email, "code": codigo, "password": senha }))) {
+                Ok(_) => (self.avisar)(EventoConta::SenhaRedefinida),
+                Err(e) => self.erro(&e),
+            },
             Pedido::Frase(frase) => {
                 let resposta = self.api.patch("/v1/me", &json!({ "bio": frase }));
                 self.perfil_mudou(resposta, "Frase salva.");
@@ -1264,15 +1287,21 @@ impl Servico {
         }
     }
 
-    fn entrar_com_google(&mut self) {
+    /// O navegador abre no Google; volta o código para a RazzeAPI trocar, como `googleCodigo` (main/razze-service.js)
+    fn codigo_do_google(&mut self) -> Result<Value, String> {
         let cliente = match self.api.get("/v1/auth/google/config") {
             Ok(v) if v["enabled"] == true => texto(&v["clientId"], 200),
-            Ok(_) => return (self.avisar)(EventoConta::Erro("Entrar com Google não está ligado neste servidor.".to_owned())),
-            Err(e) => return self.erro(&e),
+            Ok(_) => return Err("Entrar com Google não está ligado neste servidor.".to_owned()),
+            Err(e) => return Err(e.mensagem),
         };
-        match google::entrar(&cliente) {
-            Ok(r) => {
-                let corpo = json!({ "code": r.codigo, "codeVerifier": r.verificador, "redirectUri": r.redirecionamento, "escolherNome": true });
+        let r = google::entrar(&cliente)?;
+        Ok(json!({ "code": r.codigo, "codeVerifier": r.verificador, "redirectUri": r.redirecionamento }))
+    }
+
+    fn entrar_com_google(&mut self) {
+        match self.codigo_do_google() {
+            Ok(mut corpo) => {
+                corpo["escolherNome"] = json!(true);
                 let resposta = self.api.post("/v1/auth/google", Some(&corpo));
                 self.depois_do_login(resposta);
             }

@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 use sha2::Sha256;
 
 use crate::preferencias::{Preferencias, id_de_conta};
-use crate::tema::{CoresDoTema, TEMAS_DE_CORES, TEMAS_ESPECIAIS, cores_pelo_id, tema_especial};
+use crate::tema::{CoresDoTema, PERSONALIZADO, TEMAS_DE_CORES, TEMAS_ESPECIAIS, cores_de_json, cores_pelo_id, tema_especial};
 
 pub const APP: &str = "tela-p2p-config";
 pub const VERSAO: u64 = 1;
@@ -181,17 +181,9 @@ pub fn decifrar(texto: &str, senha: &str) -> Result<Decifrado, ErroDoArquivo> {
 
 // ---------- Os temas de cores no formato do app atual ----------
 
-fn hex(c: u32) -> String {
-    format!("#{c:06X}")
-}
-
 /// As cores do tema como `applyTheme` deixa em `colors`: as opcionais que o tema não tem ficam no automático ('')
 fn cores_do_tema(c: &CoresDoTema) -> Value {
-    let opcional = |c: Option<u32>| c.map_or_else(String::new, hex);
-    json!({
-        "main": hex(c.fundo), "secondary": hex(c.painel), "detail1": hex(c.destaque), "detail2": hex(c.fala),
-        "text": opcional(c.texto), "live": "", "speaking": "", "warn": opcional(c.aviso), "line": opcional(c.linha),
-    })
+    crate::tema::cores_em_json(c)
 }
 
 /// O material e as bordas de cada tema pronto, como em `themes` do app atual
@@ -242,7 +234,10 @@ pub fn juntar(p: &Preferencias, mensagens: Option<String>) -> Map<String, Value>
     let mut por = |k: &str, v: String| {
         itens.insert(k.to_owned(), Value::String(v));
     };
-    let (id, cores) = cores_pelo_id(&p.tema_de_cores).map_or(("grafiteaco", &TEMAS_DE_CORES[0].cores), |c| (p.tema_de_cores.as_str(), c));
+    let (id, cores) = match &p.cores_proprias {
+        Some(c) if p.tema_de_cores == PERSONALIZADO => ("grafiteaco", c),
+        _ => cores_pelo_id(&p.tema_de_cores).map_or(("grafiteaco", &TEMAS_DE_CORES[0].cores), |c| (p.tema_de_cores.as_str(), c)),
+    };
     let preferencias = json!({
         "colors": cores_do_tema(cores),
         "appearance": aparencia_do_tema(id),
@@ -288,6 +283,7 @@ pub fn juntar(p: &Preferencias, mensagens: Option<String>) -> Map<String, Value>
     por("mapaFixo", um_ou_zero(p.mapa_fixo).to_owned());
     por("encodeMode", if p.uma_vez { "once" } else { "per" }.to_owned());
     por("clipSeconds", p.segundos_do_clipe.to_string());
+    por("priority", p.prioridade.clone());
     por("audioMode", if p.som_do_pc { "all" } else { "none" }.to_owned());
     por("excludeApps", json!(p.apps_ignorados).to_string());
     // Todas as ações: a que não tem atalho vai vazia, para trazer de volta sem ela
@@ -443,9 +439,17 @@ fn numero_em_texto(v: &Value, min: f64, max: f64) -> Option<f64> {
 /// As preferências do app atual (`appPreferences.v1`) que este app usa
 fn ler_preferencias(o: &Value, lido: &mut Lido) -> Option<Value> {
     let o = o.as_object()?;
-    let tema = tema_das_cores(o.get("colors").unwrap_or(&Value::Null));
+    let cores = o.get("colors").unwrap_or(&Value::Null);
+    let tema = tema_das_cores(cores);
     lido.cores_personalizadas = tema.is_none();
     let mut r = json!({ "tema": tema });
+    // Cores que não são de um tema pronto viram as cores escolhidas daqui
+    if tema.is_none()
+        && let Some(c) = cores_de_json(cores)
+    {
+        r["tema"] = json!(PERSONALIZADO);
+        r["cores"] = cores_do_tema(&c);
+    }
     if let Some(f) = o.get("nameFont").and_then(Value::as_str) {
         r["nameFont"] = json!(crate::fonte_do_nome::limpar(f));
     }
@@ -587,6 +591,7 @@ pub fn ler(itens: &Map<String, Value>) -> Lido {
             "mapaFixo" => um_de(v, &["0", "1"]),
             "encodeMode" => um_de(v, &["per", "once"]),
             "clipSeconds" => um_de(v, &["15", "30", "60", "120"]),
+            "priority" => um_de(v, &crate::desempenho::PRIORIDADES),
             "audioMode" => um_de(v, &["all", "none", "exclude"]),
             "excludeApps" => json_de(v).and_then(|o| ler_apps(&o)),
             "atalhos" => json_de(v).and_then(|o| ler_atalhos(&o)),
@@ -613,8 +618,8 @@ pub fn resumo(lido: &Lido) -> Vec<String> {
         let tema = i.get("tema").and_then(Value::as_str).and_then(tema_especial).map_or("tema Padrão", |t| t.nome);
         let cores = match preferencias.and_then(|p| p["tema"].as_str()) {
             Some(t) if tema_especial(t).is_some() => "cores do tema".to_owned(),
-            Some(t) => format!("cores {}", nome_do_tema(t)),
-            None => "cores personalizadas".to_owned(),
+            Some(t) if t != PERSONALIZADO => format!("cores {}", nome_do_tema(t)),
+            _ => "cores personalizadas".to_owned(),
         };
         linhas.push(format!("Aparência: {tema}, {cores}"));
     }
@@ -632,7 +637,7 @@ pub fn resumo(lido: &Lido) -> Vec<String> {
         1 => linhas.push("Volume de 1 pessoa".to_owned()),
         n => linhas.push(format!("Volume de {n} pessoas")),
     }
-    if ["encodeMode", "clipSeconds", "audioMode", "excludeApps"].iter().any(|k| i.contains_key(*k)) {
+    if ["encodeMode", "clipSeconds", "audioMode", "excludeApps", "priority"].iter().any(|k| i.contains_key(*k)) {
         linhas.push("Opções de transmissão".to_owned());
     }
     if i.contains_key("atalhos") {
@@ -660,12 +665,15 @@ pub fn aplicar(lido: &Lido, p: &mut Preferencias) {
     // O tema especial, como `chooseSkin`: guarda as cores de antes para o Padrão devolver
     if let Some(t) = i.get("tema").and_then(Value::as_str) {
         if p.tema.is_empty() && !t.is_empty() {
-            p.tema_de_cores_antes = Some(p.tema_de_cores.clone()).filter(|c| TEMAS_DE_CORES.iter().any(|x| x.id == c));
+            p.tema_de_cores_antes = Some(p.tema_de_cores.clone()).filter(|c| TEMAS_DE_CORES.iter().any(|x| x.id == c) || c == PERSONALIZADO);
         }
         p.tema = t.to_owned();
     }
     if let Some(a) = i.get("appPreferences.v1") {
         if let Some(t) = a["tema"].as_str() {
+            if t == PERSONALIZADO {
+                p.cores_proprias = cores_de_json(&a["cores"]);
+            }
             p.tema_de_cores = t.to_owned();
         }
         if let Some(f) = a["nameFont"].as_str() {
@@ -757,6 +765,9 @@ pub fn aplicar(lido: &Lido, p: &mut Preferencias) {
     }
     if let Some(s) = i.get("clipSeconds").and_then(Value::as_str).and_then(|s| s.parse().ok()) {
         p.segundos_do_clipe = s;
+    }
+    if let Some(n) = i.get("priority").and_then(Value::as_str) {
+        p.prioridade = n.to_owned();
     }
     if let Some(m) = i.get("audioMode").and_then(Value::as_str) {
         // "exclude", da versão antiga do app atual, conta como com som
@@ -909,11 +920,12 @@ mod testes {
         let mut depois = Preferencias { tema_de_cores: "neon".into(), ..Preferencias::default() };
         aplicar(&lido, &mut depois);
         assert_eq!((depois.tema.as_str(), depois.tema_de_cores.as_str(), depois.tema_de_cores_antes.as_deref()), ("cloud", "cloud", Some("neon")));
-        // Um arquivo no Padrão com cores que não existem aqui: o desenho volta ao Padrão com as cores de antes
+        // Um arquivo no Padrão com cores que não são de um tema pronto: o desenho volta ao Padrão com as cores do arquivo
         let mut itens = juntar(&Preferencias::default(), None);
         itens.insert("appPreferences.v1".into(), json!(json!({ "colors": { "main": "#123456" } }).to_string()));
         aplicar(&ler(&itens), &mut depois);
-        assert_eq!((depois.tema.as_str(), depois.tema_de_cores.as_str()), ("", "neon"));
+        assert_eq!((depois.tema.as_str(), depois.tema_de_cores.as_str()), ("", PERSONALIZADO));
+        assert_eq!(depois.cores_proprias.map(|c| c.fundo), Some(0x123456));
     }
 
     #[test]
@@ -950,14 +962,21 @@ mod testes {
         assert_eq!((p.sons.clone(), p.segundos_do_clipe), (Preferencias::default().sons, 30));
         assert_eq!(resumo(&lido), ["Aparência: tema Padrão, cores Constelação", "Nome: Ana", "Microfone e voz", "Volume de 1 pessoa", "Opções de transmissão"]);
 
-        // Cores que não são de um tema pronto: o tema daqui fica
-        let outras = itens(&[("appPreferences.v1", &json!({ "colors": { "main": "#123456" } }).to_string()), ("tema", "inexistente")]);
+        // Cores que não são de um tema pronto viram as cores escolhidas: a principal que falta é a do padrão, e a automática
+        // inválida fica automática
+        let outras = itens(&[("appPreferences.v1", &json!({ "colors": { "main": "#123456", "detail1": "f0a", "live": "#FF0000", "warn": "xyz" } }).to_string()), ("tema", "inexistente")]);
         let lido = ler(&outras);
         assert!(lido.cores_personalizadas && lido.fora == ["tema"]);
         let mut p = Preferencias { tema_de_cores: "neon".into(), ..Preferencias::default() };
         aplicar(&lido, &mut p);
-        assert_eq!(p.tema_de_cores, "neon");
+        assert_eq!(p.tema_de_cores, PERSONALIZADO);
+        let c = p.cores_proprias.expect("as cores");
+        assert_eq!((c.fundo, c.painel, c.destaque, c.ao_vivo, c.aviso, c.texto), (0x123456, 0x13161B, 0xFF00AA, Some(0xFF0000), None, None));
         assert_eq!(resumo(&lido), ["Aparência: tema Padrão, cores personalizadas"]);
+        // E voltam no arquivo do jeito que o app atual lê
+        let de_volta = juntar(&p, None);
+        let cores: Value = serde_json::from_str::<Value>(de_volta["appPreferences.v1"].as_str().unwrap()).unwrap()["colors"].clone();
+        assert_eq!((cores["main"].as_str(), cores["detail1"].as_str(), cores["live"].as_str(), cores["warn"].as_str()), (Some("#123456"), Some("#FF00AA"), Some("#FF0000"), Some("")));
     }
 
     fn mensagem(id: &str, quando: i64, texto: &str) -> MensagemDireta {

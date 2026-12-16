@@ -78,7 +78,15 @@ pub fn preparar(caminho: &Path) -> Result<MinhaFoto, String> {
         return Ok(MinhaFoto { hash: hash_de(&bytes), bytes });
     }
     let imagem = image_crate::load_from_memory(&bytes).map_err(|_| "Esse arquivo não é uma imagem que o app abre.".to_owned())?;
+    do_quadrado(&imagem)
+}
+
+/// A foto a partir de uma imagem já aberta (a do editor de recorte já vem quadrada): o quadrado do meio, 128 x 128, em JPEG
+pub fn do_quadrado(imagem: &image_crate::DynamicImage) -> Result<MinhaFoto, String> {
     let lado = imagem.width().min(imagem.height());
+    if lado == 0 {
+        return Err("Essa imagem está vazia.".to_owned());
+    }
     let quadrado = imagem.crop_imm((imagem.width() - lado) / 2, (imagem.height() - lado) / 2, lado, lado).resize_exact(LADO, LADO, image_crate::imageops::FilterType::Lanczos3).to_rgb8();
     let mut saida = Vec::new();
     image_crate::codecs::jpeg::JpegEncoder::new_with_quality(&mut saida, 88).encode_image(&quadrado).map_err(|e| e.to_string())?;

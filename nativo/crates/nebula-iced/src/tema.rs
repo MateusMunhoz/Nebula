@@ -54,6 +54,10 @@ pub struct Paleta {
     pub aviso: Color,
     pub coroa: Color,
     pub sol: Color,
+    /// Quem transmite e o selo Ao vivo, como `--live-fill` (o destaque, se a pessoa não escolheu outra)
+    pub vivo: Color,
+    /// O texto em cima do ao vivo
+    pub tinta_vivo: Color,
 }
 
 /// O visual Estelar com as cores Grafite e aço, as do app atual por padrão
@@ -77,6 +81,8 @@ pub const ESTELAR: Paleta = Paleta {
     aviso: cor(0xE0B96A),
     coroa: cor(0xE5C07B),
     sol: cor(0xE8B27A),
+    vivo: cor(0x7FA3C7),
+    tinta_vivo: Color::WHITE,
 };
 
 static PALETA: std::sync::RwLock<Paleta> = std::sync::RwLock::new(ESTELAR);
@@ -103,7 +109,7 @@ macro_rules! cores_da_paleta {
 cores_da_paleta! {
     BG => bg, PANEL => panel, PE => pe, CAMPO => campo, PANEL_2 => panel_2, PANEL_3 => panel_3, LINE => line, LINE_STRONG => line_strong,
     TEXTO => texto, TEXTO_2 => texto_2, MUTED => muted, ACCENT => accent, TINTA => tinta, OK => ok, DANGER => danger, AMBAR => ambar,
-    AVISO => aviso, COROA => coroa, SOL => sol,
+    AVISO => aviso, COROA => coroa, SOL => sol, VIVO => vivo, TINTA_VIVO => tinta_vivo,
 }
 
 /// As cores que a pessoa escolhe em Aparência › Cores, como `colors` em renderer/preferencias-modelo.js
@@ -116,6 +122,10 @@ pub struct CoresDoTema {
     pub texto: Option<u32>,
     pub aviso: Option<u32>,
     pub linha: Option<u32>,
+    /// Ao vivo (`live`): sem ela, o destaque
+    pub ao_vivo: Option<u32>,
+    /// Quem fala (`speaking`): sem ela, a de detalhes 2
+    pub quem_fala: Option<u32>,
 }
 
 fn rgb(hex: u32) -> [f32; 3] {
@@ -171,12 +181,14 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
         muted: cor(misturar(texto, c.fundo, 0.3)),
         accent: cor(c.destaque),
         tinta: cor(tinta_de(c.destaque)),
-        ok: cor(c.fala),
+        ok: cor(c.quem_fala.unwrap_or(c.fala)),
         danger: ESTELAR.danger,
         ambar: cor(aviso),
         aviso: cor(aviso),
         coroa: ESTELAR.coroa,
         sol: ESTELAR.sol,
+        vivo: cor(c.ao_vivo.unwrap_or(c.destaque)),
+        tinta_vivo: cor(tinta_de(c.ao_vivo.unwrap_or(c.destaque))),
     }
 }
 
@@ -188,18 +200,18 @@ pub struct TemaDeCores {
 }
 
 const fn tema(id: &'static str, nome: &'static str, fundo: u32, painel: u32, destaque: u32, fala: u32) -> TemaDeCores {
-    TemaDeCores { id, nome, cores: CoresDoTema { fundo, painel, destaque, fala, texto: None, aviso: None, linha: None } }
+    TemaDeCores { id, nome, cores: CoresDoTema { fundo, painel, destaque, fala, texto: None, aviso: None, linha: None, ao_vivo: None, quem_fala: None } }
 }
 
 pub const TEMAS_DE_CORES: [TemaDeCores; 8] = [
-    TemaDeCores { id: "grafiteaco", nome: "Grafite e aço", cores: CoresDoTema { fundo: 0x0B0D10, painel: 0x13161B, destaque: 0x7FA3C7, fala: 0x39FF9F, texto: Some(0xD7DCE3), aviso: Some(0xD9A66C), linha: Some(0x232932) } },
+    TemaDeCores { id: "grafiteaco", nome: "Grafite e aço", cores: CoresDoTema { fundo: 0x0B0D10, painel: 0x13161B, destaque: 0x7FA3C7, fala: 0x39FF9F, texto: Some(0xD7DCE3), aviso: Some(0xD9A66C), linha: Some(0x232932), ao_vivo: None, quem_fala: None } },
     tema("lanhouse", "Lan house", 0x22271E, 0x2D3327, 0xD6C45C, 0xA6D089),
     tema("meianoite", "Meia-noite", 0x0E1220, 0x1A2036, 0x7AA2F7, 0x9ECE6A),
-    TemaDeCores { id: "constelacao", nome: "Constelação", cores: CoresDoTema { fundo: 0x0B0C0E, painel: 0x14161B, destaque: 0x22E5FA, fala: 0x8B93FF, texto: Some(0xE3E7EE), aviso: Some(0xFF8A6B), linha: Some(0x23262E) } },
+    TemaDeCores { id: "constelacao", nome: "Constelação", cores: CoresDoTema { fundo: 0x0B0C0E, painel: 0x14161B, destaque: 0x22E5FA, fala: 0x8B93FF, texto: Some(0xE3E7EE), aviso: Some(0xFF8A6B), linha: Some(0x23262E), ao_vivo: None, quem_fala: None } },
     tema("neon", "Neon", 0x0B0A14, 0x1A1730, 0xFF4FB3, 0x3EF0C8),
     tema("grafite", "Grafite", 0x1B1D22, 0x2A2D35, 0xE6A55A, 0x7CC6A4),
     tema("claro", "Claro", 0xEEF2F8, 0xFFFFFF, 0x3455DB, 0x147D55),
-    TemaDeCores { id: "contraste", nome: "Alto contraste", cores: CoresDoTema { fundo: 0x000000, painel: 0x0D0D0D, destaque: 0xFFD400, fala: 0x00FF6E, texto: Some(0xFFFFFF), aviso: None, linha: Some(0xFFFFFF) } },
+    TemaDeCores { id: "contraste", nome: "Alto contraste", cores: CoresDoTema { fundo: 0x000000, painel: 0x0D0D0D, destaque: 0xFFD400, fala: 0x00FF6E, texto: Some(0xFFFFFF), aviso: None, linha: Some(0xFFFFFF), ao_vivo: None, quem_fala: None } },
 ];
 
 /// A paleta de um tema pelo id (um tema de cores ou as cores de um tema especial). O padrão, Grafite e aço, é a paleta afinada
@@ -209,6 +221,78 @@ pub fn paleta_do_tema(id: &str) -> Paleta {
         Some(c) if id != "grafiteaco" => paleta_de(c),
         _ => ESTELAR,
     }
+}
+
+/// O id das cores escolhidas uma a uma em Aparência › Cores (nenhum tema pronto)
+pub const PERSONALIZADO: &str = "personalizado";
+
+/// A paleta das preferências: um tema pronto ou, em [`PERSONALIZADO`], as cores escolhidas (iguais às do padrão, o Estelar)
+pub fn paleta_das_cores(id: &str, proprias: Option<&CoresDoTema>) -> Paleta {
+    match proprias.filter(|_| id == PERSONALIZADO) {
+        Some(c) if *c != TEMAS_DE_CORES[0].cores => paleta_de(c),
+        Some(_) => ESTELAR,
+        None => paleta_do_tema(id),
+    }
+}
+
+/// As cores de agora, para começar a mexer numa: as escolhidas ou as do tema pronto
+pub fn cores_de_agora(id: &str, proprias: Option<&CoresDoTema>) -> CoresDoTema {
+    match proprias.filter(|_| id == PERSONALIZADO) {
+        Some(c) => *c,
+        None => *cores_pelo_id(id).unwrap_or(&TEMAS_DE_CORES[0].cores),
+    }
+}
+
+/// Um código de cor, como `hex` do app atual: 3 ou 6 dígitos hexadecimais, com ou sem "#"
+pub fn ler_hex(texto: &str) -> Option<u32> {
+    let s = texto.trim();
+    let s = s.strip_prefix('#').unwrap_or(s);
+    if !s.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    match s.len() {
+        3 => u32::from_str_radix(&s.chars().flat_map(|c| [c, c]).collect::<String>(), 16).ok(),
+        6 => u32::from_str_radix(s, 16).ok(),
+        _ => None,
+    }
+}
+
+/// "#RRGGBB"
+pub fn em_hex(c: u32) -> String {
+    format!("#{c:06X}")
+}
+
+/// Uma cor do iced em "#RRGGBB"
+pub fn hex_da_cor(c: Color) -> String {
+    let canal = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    em_hex((canal(c.r) << 16) | (canal(c.g) << 8) | canal(c.b))
+}
+
+/// As cores como `colors` do app atual (as automáticas vazias)
+pub fn cores_em_json(c: &CoresDoTema) -> serde_json::Value {
+    let opcional = |c: Option<u32>| c.map_or_else(String::new, em_hex);
+    serde_json::json!({
+        "main": em_hex(c.fundo), "secondary": em_hex(c.painel), "detail1": em_hex(c.destaque), "detail2": em_hex(c.fala),
+        "text": opcional(c.texto), "live": opcional(c.ao_vivo), "speaking": opcional(c.quem_fala), "warn": opcional(c.aviso), "line": opcional(c.linha),
+    })
+}
+
+/// O `colors` do app atual, como `normalize`: a principal que faltar ou for inválida fica a do padrão; a automática, automática
+pub fn cores_de_json(v: &serde_json::Value) -> Option<CoresDoTema> {
+    v.as_object()?;
+    let ler = |k: &str| v.get(k).and_then(serde_json::Value::as_str).filter(|s| s.len() <= 16).and_then(ler_hex);
+    let padrao = TEMAS_DE_CORES[0].cores;
+    Some(CoresDoTema {
+        fundo: ler("main").unwrap_or(padrao.fundo),
+        painel: ler("secondary").unwrap_or(padrao.painel),
+        destaque: ler("detail1").unwrap_or(padrao.destaque),
+        fala: ler("detail2").unwrap_or(padrao.fala),
+        texto: ler("text"),
+        aviso: ler("warn"),
+        linha: ler("line"),
+        ao_vivo: ler("live"),
+        quem_fala: ler("speaking"),
+    })
 }
 
 // ---------- Os temas especiais (Aparência › Tema), como `skins`: mudam o desenho do app inteiro, não só as cores ----------
@@ -246,7 +330,7 @@ pub const TEMAS_ESPECIAIS: [TemaEspecial; 7] = [
         nome: "Arasaka",
         nota: "Cyberpunk 2077: preto, vermelho em listras de monitor, cantos retos e o emblema da corporação.",
         desenho: Desenho::Arasaka,
-        cores: CoresDoTema { fundo: 0x000000, painel: 0x080B0C, destaque: 0xFF1F4F, fala: 0x5DE4C7, texto: Some(0xCFD6D4), aviso: None, linha: Some(0x233031) },
+        cores: CoresDoTema { fundo: 0x000000, painel: 0x080B0C, destaque: 0xFF1F4F, fala: 0x5DE4C7, texto: Some(0xCFD6D4), aviso: None, linha: Some(0x233031), ao_vivo: None, quem_fala: None },
     },
     // Dentro do Entry Plug do EVA-01: o laranja do HUD no destaque (você e ao vivo), o verde de sincronia em quem fala e o amarelo de
     // alerta, nos painéis roxos da armadura
@@ -255,7 +339,7 @@ pub const TEMAS_ESPECIAIS: [TemaEspecial; 7] = [
         nome: "E.V.A by Asock",
         nota: "Evangelion: o cockpit do EVA-01. Roxo e laranja, HUD de sincronia, letreiros em japonês e o chat num terminal.",
         desenho: Desenho::Eva,
-        cores: CoresDoTema { fundo: 0x07040C, painel: 0x170C29, destaque: 0xFF8A1F, fala: 0xA3F43C, texto: Some(0xEFE6FF), aviso: Some(0xFFD23F), linha: Some(0x3F2468) },
+        cores: CoresDoTema { fundo: 0x07040C, painel: 0x170C29, destaque: 0xFF8A1F, fala: 0xA3F43C, texto: Some(0xEFE6FF), aviso: Some(0xFFD23F), linha: Some(0x3F2468), ao_vivo: None, quem_fala: None },
     },
     // O Sol: laranja no destaque, amarelo em quem fala e vermelho-fogo nos avisos
     TemaEspecial {
@@ -263,7 +347,7 @@ pub const TEMAS_ESPECIAIS: [TemaEspecial; 7] = [
         nome: "Du'Sol",
         nota: "O Sol: um pedaço dele gigante à esquerda e o espaço no resto. Preto, amarelo e laranja, e o nome em pé no saguão.",
         desenho: Desenho::DuSol,
-        cores: CoresDoTema { fundo: 0x050302, painel: 0x120A05, destaque: 0xFF7A1A, fala: 0xFFD23F, texto: Some(0xF5E9DA), aviso: Some(0xFF4A2E), linha: Some(0x3A2414) },
+        cores: CoresDoTema { fundo: 0x050302, painel: 0x120A05, destaque: 0xFF7A1A, fala: 0xFFD23F, texto: Some(0xF5E9DA), aviso: Some(0xFF4A2E), linha: Some(0x3A2414), ao_vivo: None, quem_fala: None },
     },
     // A Lua cheia, irmã do Du'Sol: ciano no destaque, roxo em quem fala e rosa nos avisos
     TemaEspecial {
@@ -271,7 +355,7 @@ pub const TEMAS_ESPECIAIS: [TemaEspecial; 7] = [
         nome: "Di'Luna",
         nota: "A Lua cheia: um pedaço dela gigante à esquerda e a noite com faíscas de luz. Branco, ciano, azul e roxo.",
         desenho: Desenho::DiLuna,
-        cores: CoresDoTema { fundo: 0x04050C, painel: 0x0B0E1E, destaque: 0x6FE3FF, fala: 0xA57BFF, texto: Some(0xE8EEFF), aviso: Some(0xFF7AA8), linha: Some(0x23264A) },
+        cores: CoresDoTema { fundo: 0x04050C, painel: 0x0B0E1E, destaque: 0x6FE3FF, fala: 0xA57BFF, texto: Some(0xE8EEFF), aviso: Some(0xFF7AA8), linha: Some(0x23264A), ao_vivo: None, quem_fala: None },
     },
     // As cores de verniz antigo: ouro no destaque, verdete em quem fala e terra de Siena nos avisos
     TemaEspecial {
@@ -279,7 +363,7 @@ pub const TEMAS_ESPECIAIS: [TemaEspecial; 7] = [
         nome: "Renascença",
         nota: "Uma galeria da Renascença: uma pintura famosa no fundo (a cada vez que o app abre, outra), folhas douradas nos cantos, a obra assinada no canto e o tom de verniz antigo.",
         desenho: Desenho::Renascenca,
-        cores: CoresDoTema { fundo: 0x1C140D, painel: 0x2B1F15, destaque: 0xD4AF5A, fala: 0x8DB37A, texto: Some(0xEEE2C6), aviso: Some(0xE0873A), linha: Some(0x5A4426) },
+        cores: CoresDoTema { fundo: 0x1C140D, painel: 0x2B1F15, destaque: 0xD4AF5A, fala: 0x8DB37A, texto: Some(0xEEE2C6), aviso: Some(0xE0873A), linha: Some(0x5A4426), ao_vivo: None, quem_fala: None },
     },
     // O fósforo verde do MFD no destaque, o ciano em quem fala e o âmbar dos avisos
     TemaEspecial {
@@ -287,7 +371,7 @@ pub const TEMAS_ESPECIAIS: [TemaEspecial; 7] = [
         nome: "Top Gun",
         nota: "A cabine do F-14: painéis de MFD em verde no preto, a voz num radar, asas de piloto, blueprints de caças em verde e as chamadas de rádio como sons (Fox one, Splash one, Radio check).",
         desenho: Desenho::TopGun,
-        cores: CoresDoTema { fundo: 0x010402, painel: 0x04100A, destaque: 0x39FF6A, fala: 0x7DF9FF, texto: Some(0xB9F5C4), aviso: Some(0xFFB000), linha: Some(0x14532A) },
+        cores: CoresDoTema { fundo: 0x010402, painel: 0x04100A, destaque: 0x39FF6A, fala: 0x7DF9FF, texto: Some(0xB9F5C4), aviso: Some(0xFFB000), linha: Some(0x14532A), ao_vivo: None, quem_fala: None },
     },
     // Vermelho no destaque (você e ao vivo), osso em quem fala e laranja nos avisos
     TemaEspecial {
@@ -295,7 +379,7 @@ pub const TEMAS_ESPECIAIS: [TemaEspecial; 7] = [
         nome: "Cloud",
         nota: "Noite preta com nuvens vermelhas, cantos retos e enfeites em japonês.",
         desenho: Desenho::Cloud,
-        cores: CoresDoTema { fundo: 0x050304, painel: 0x0E0809, destaque: 0xD1122B, fala: 0xE8E2D0, texto: Some(0xE6DCD8), aviso: Some(0xE0873A), linha: Some(0x3A1218) },
+        cores: CoresDoTema { fundo: 0x050304, painel: 0x0E0809, destaque: 0xD1122B, fala: 0xE8E2D0, texto: Some(0xE6DCD8), aviso: Some(0xE0873A), linha: Some(0x3A1218), ao_vivo: None, quem_fala: None },
     },
 ];
 
@@ -560,6 +644,35 @@ mod testes_da_paleta {
         assert_eq!(paleta_do_tema("grafiteaco"), ESTELAR);
         assert_eq!(paleta_do_tema("nao-existe"), ESTELAR);
         assert_eq!(paleta_do_tema("contraste").tinta, cor(0x000000));
+        // As cores escolhidas: as iguais às do padrão são o Estelar; o ao vivo e quem fala trocam só o deles
+        let padrao = TEMAS_DE_CORES[0].cores;
+        assert_eq!(paleta_das_cores(PERSONALIZADO, Some(&padrao)), ESTELAR);
+        assert_eq!(paleta_das_cores("neon", Some(&padrao)), paleta_do_tema("neon"));
+        let minhas = CoresDoTema { ao_vivo: Some(0xFFFFFF), quem_fala: Some(0x112233), ..TEMAS_DE_CORES[4].cores };
+        let p = paleta_das_cores(PERSONALIZADO, Some(&minhas));
+        assert_eq!((p.vivo, p.tinta_vivo, p.ok, p.accent), (cor(0xFFFFFF), cor(0x000000), cor(0x112233), cor(0xFF4FB3)));
+        assert_eq!(paleta_do_tema("neon").vivo, cor(0xFF4FB3));
+        // Os códigos como `hex`
+        assert_eq!((ler_hex("#f0a"), ler_hex(" 3366ff "), ler_hex("12"), ler_hex("#12345g"), ler_hex("")), (Some(0xFF00AA), Some(0x3366FF), None, None, None));
+        assert_eq!((em_hex(0x0B0D10), hex_da_cor(cor(0x7FA3C7))), ("#0B0D10".to_owned(), "#7FA3C7".to_owned()));
+        assert_eq!(cores_de_json(&cores_em_json(&minhas)), Some(minhas));
+    }
+
+    #[test]
+    fn o_ceu_do_fundo_segue_o_fundo_e_o_texto() {
+        use iced::widget::image::Handle;
+        let pixels = |h: Handle| match h {
+            Handle::Rgba { pixels, .. } => pixels.to_vec(),
+            _ => Vec::new(),
+        };
+        // O canto fica fora da faixa e das manchas: é o fundo
+        assert_eq!(pixels(ceu(ESTELAR.bg, ESTELAR.texto))[..4], [11, 13, 16, 255]);
+        let claro = paleta_do_tema("claro");
+        assert_eq!(pixels(ceu(claro.bg, claro.texto))[..4], [0xEE, 0xF2, 0xF8, 255]);
+        // Com texto claro, as estrelas como são; com texto escuro, na cor dele
+        assert!(matches!(estrelas(ESTELAR.texto), Handle::Bytes(..)));
+        let escuras = pixels(estrelas(claro.texto));
+        assert!(!escuras.is_empty() && escuras.chunks(4).filter(|p| p[3] > 0).all(|p| p[..3] == [0, 0, 0]));
     }
 }
 
@@ -1119,6 +1232,99 @@ impl EstadoDoCeu {
         self.desloca.x = self.desloca.x.clamp(area.width * (1.0 - z), 0.0);
         self.desloca.y = self.desloca.y.clamp(area.height * (1.0 - z), 0.0);
     }
+
+    /// Aproxima ou afasta (do tamanho normal até 4 vezes), mantendo parado o ponto `em` da tela. Devolve se mudou
+    fn zoom_em(&mut self, zoom: f32, em: Point, area: iced::Size) -> bool {
+        let (antes, depois) = (self.zoom(), zoom.clamp(1.0, ZOOM_MAX));
+        if (depois - antes).abs() < f32::EPSILON {
+            return false;
+        }
+        let base = self.no_desenho(em);
+        self.zoom = depois;
+        self.desloca = iced::Vector::new(em.x - base.x * depois, em.y - base.y * depois);
+        self.prender(area);
+        true
+    }
+}
+
+/// O mais perto que o mapa chega
+const ZOOM_MAX: f32 = 4.0;
+
+/// Os botões do zoom no canto do mapa, como `.sky-zoom`: Aproximar, Afastar e Ver todas as salas, um embaixo do outro
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum BotaoDoZoom {
+    Aproximar,
+    Afastar,
+    VerTudo,
+}
+
+impl BotaoDoZoom {
+    const TODOS: [BotaoDoZoom; 3] = [BotaoDoZoom::Aproximar, BotaoDoZoom::Afastar, BotaoDoZoom::VerTudo];
+
+    fn caixa(self, area: iced::Size) -> Rectangle {
+        let n = BotaoDoZoom::TODOS.iter().position(|b| *b == self).unwrap_or(0) as f32;
+        Rectangle::new(Point::new(area.width - 8.0 - 28.0, 8.0 + n * 32.0), iced::Size::new(28.0, 28.0))
+    }
+
+    /// Desligado no fim do zoom: o + todo perto; o − e o ver tudo com tudo à vista
+    fn ligado(self, zoom: f32) -> bool {
+        match self {
+            BotaoDoZoom::Aproximar => zoom < ZOOM_MAX - 0.001,
+            BotaoDoZoom::Afastar | BotaoDoZoom::VerTudo => zoom > 1.001,
+        }
+    }
+
+    fn em(area: iced::Size, p: Point) -> Option<BotaoDoZoom> {
+        BotaoDoZoom::TODOS.into_iter().find(|b| b.caixa(area).contains(p))
+    }
+
+    /// O que o botão faz: aproxima ou afasta 1,5 vez em volta do meio, ou volta a mostrar tudo
+    fn apertar(self, estado: &mut EstadoDoCeu, area: iced::Size) -> bool {
+        let meio = Point::new(area.width / 2.0, area.height / 2.0);
+        match self {
+            BotaoDoZoom::Aproximar => estado.zoom_em(estado.zoom() * 1.5, meio, area),
+            BotaoDoZoom::Afastar => estado.zoom_em(estado.zoom() / 1.5, meio, area),
+            BotaoDoZoom::VerTudo => {
+                let mudou = estado.zoom() > 1.0 || estado.desloca != iced::Vector::ZERO;
+                estado.zoom = 1.0;
+                estado.desloca = iced::Vector::ZERO;
+                mudou
+            }
+        }
+    }
+
+    fn desenhar(self, quadro: &mut canvas::Frame, area: iced::Size, zoom: f32, sobre: bool) {
+        let caixa = self.caixa(area);
+        let ligado = self.ligado(zoom);
+        let alfa: f32 = if ligado { 1.0 } else { 0.4 };
+        let fundo = canvas::Path::rounded_rectangle(caixa.position(), caixa.size(), 6.0.into());
+        quadro.fill(&fundo, Color { a: 0.85 * alfa, ..if sobre && ligado { PANEL_3() } else { PANEL() } });
+        quadro.stroke(&fundo, canvas::Stroke::default().with_color(Color { a: alfa, ..LINE() }).with_width(1.0));
+        let cor = Color { a: alfa, ..TEXTO() };
+        let c = caixa.center();
+        let traco = canvas::Stroke::default().with_color(cor).with_width(2.0).with_line_cap(canvas::LineCap::Round);
+        match self {
+            BotaoDoZoom::Aproximar | BotaoDoZoom::Afastar => {
+                quadro.stroke(&canvas::Path::line(Point::new(c.x - 5.5, c.y), Point::new(c.x + 5.5, c.y)), traco);
+                if self == BotaoDoZoom::Aproximar {
+                    quadro.stroke(&canvas::Path::line(Point::new(c.x, c.y - 5.5), Point::new(c.x, c.y + 5.5)), traco);
+                }
+            }
+            // Os quatro cantos, como o ícone do app atual (M4 9V4h5 …, em 14 px)
+            BotaoDoZoom::VerTudo => {
+                let k = 14.0 / 24.0;
+                let p = |x: f32, y: f32| Point::new(c.x + (x - 12.0) * k, c.y + (y - 12.0) * k);
+                let cantos = canvas::Path::new(|b| {
+                    for (a, m, z) in [((4.0, 9.0), (4.0, 4.0), (9.0, 4.0)), ((20.0, 9.0), (20.0, 4.0), (15.0, 4.0)), ((4.0, 15.0), (4.0, 20.0), (9.0, 20.0)), ((20.0, 15.0), (20.0, 20.0), (15.0, 20.0))] {
+                        b.move_to(p(a.0, a.1));
+                        b.line_to(p(m.0, m.1));
+                        b.line_to(p(z.0, z.1));
+                    }
+                });
+                quadro.stroke(&cantos, traco.with_line_join(canvas::LineJoin::Round));
+            }
+        }
+    }
 }
 
 /// Os canais e quem estava em cada um, na ordem do desenho: para achar onde alguém estava antes de sair ou mudar
@@ -1352,6 +1558,10 @@ impl canvas::Program<Mensagem> for Orbita {
                 }
             }
             canvas::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                if let Some(botao) = cursor.position_in(bounds).filter(|_| self.nomes).and_then(|p| BotaoDoZoom::em(bounds.size(), p)) {
+                    botao.apertar(estado, bounds.size());
+                    return Some(canvas::Action::request_redraw().and_capture());
+                }
                 let ponto = estado.no_desenho(cursor.position_in(bounds)?);
                 let lugares = self.lugares(bounds);
                 // Num planeta: espera para ver se é clique ou arraste
@@ -1381,15 +1591,10 @@ impl canvas::Program<Mensagem> for Orbita {
                     mouse::ScrollDelta::Lines { y, .. } => *y,
                     mouse::ScrollDelta::Pixels { y, .. } => *y / 40.0,
                 };
-                let antes = estado.zoom();
-                let depois = (antes * 1.15f32.powf(linhas)).clamp(1.0, 4.0);
-                if (depois - antes).abs() < f32::EPSILON {
+                let zoom = estado.zoom() * 1.15f32.powf(linhas);
+                if !estado.zoom_em(zoom, tela, bounds.size()) {
                     return None;
                 }
-                let base = estado.no_desenho(tela);
-                estado.zoom = depois;
-                estado.desloca = iced::Vector::new(tela.x - base.x * depois, tela.y - base.y * depois);
-                estado.prender(bounds.size());
                 Some(canvas::Action::request_redraw().and_capture())
             }
             _ => None,
@@ -1400,6 +1605,9 @@ impl canvas::Program<Mensagem> for Orbita {
         match estado.segurando {
             Some(Segurando::Fundo { .. }) | Some(Segurando::Planeta { arrastou: true, .. }) => return mouse::Interaction::Grabbing,
             _ => {}
+        }
+        if let Some(b) = cursor.position_in(bounds).filter(|_| self.nomes).and_then(|p| BotaoDoZoom::em(bounds.size(), p)) {
+            return if b.ligado(estado.zoom()) { mouse::Interaction::Pointer } else { mouse::Interaction::default() };
         }
         let Some(ponto) = cursor.position_in(bounds).map(|p| estado.no_desenho(p)) else { return mouse::Interaction::default() };
         let lugares = self.lugares(bounds);
@@ -1618,6 +1826,15 @@ impl canvas::Program<Mensagem> for Orbita {
             let k = lugares.first().map_or(1.0, |l| l.k);
             quadro.fill(&canvas::Path::circle(p, 4.5 * k), Color { a: 0.3, ..cor });
             quadro.fill(&canvas::Path::circle(p, 2.2 * k), cor);
+        }
+        // Os botões do zoom ficam por cima, fora da câmera
+        if self.nomes {
+            let mut por_cima = canvas::Frame::new(renderer, bounds.size());
+            let mouse = cursor.position_in(bounds);
+            for b in BotaoDoZoom::TODOS {
+                b.desenhar(&mut por_cima, bounds.size(), estado.zoom(), mouse.is_some_and(|p| b.caixa(bounds.size()).contains(p)));
+            }
+            return vec![quadro.into_geometry(), por_cima.into_geometry()];
         }
         vec![quadro.into_geometry()]
     }
@@ -1908,8 +2125,11 @@ impl Orbita {
     }
 }
 
-/// O fundo do tema (`body::before`), sem as estrelas, como bytes RGBA de 593 x 359
-pub fn ceu() -> iced::widget::image::Handle {
+/// O fundo do tema (`body::before` sobre o `--bg`), sem as estrelas, como bytes RGBA de 593 x 359: o fundo e a faixa da Via Láctea
+/// nas cores do tema (no Claro, o céu fica claro com a faixa escura)
+pub fn ceu(fundo: Color, texto: Color) -> iced::widget::image::Handle {
+    let canais = |c: Color| [c.r * 255.0, c.g * 255.0, c.b * 255.0].map(f32::round);
+    let (base, faixa_) = (canais(fundo), canais(texto));
     const L: usize = 593;
     const A: usize = 359;
     let mistura = |p: &mut [f32; 3], c: [f32; 3], a: f32| {
@@ -1925,14 +2145,30 @@ pub fn ceu() -> iced::widget::image::Handle {
         let comprimento = (1186.0 * angulo.sin()).abs() + (718.0 * angulo.cos()).abs();
         let t = 0.5 + ((x - 0.5) * 1186.0 * angulo.sin() - (y - 0.5) * 718.0 * angulo.cos()) / comprimento;
         let faixa = [(0.30, 0.0), (0.44, 0.03), (0.50, 0.05), (0.56, 0.03), (0.70, 0.0)].windows(2).find_map(|p: &[(f32, f32)]| (p[0].0..=p[1].0).contains(&t).then(|| p[0].1 + (p[1].1 - p[0].1) * (t - p[0].0) / (p[1].0 - p[0].0))).unwrap_or(0.0);
-        let mut p = [11.0, 13.0, 16.0];
-        mistura(&mut p, [215.0, 220.0, 227.0], faixa);
+        let mut p = base;
+        mistura(&mut p, faixa_, faixa);
         mistura(&mut p, [255.0, 107.0, 97.0], nebulosa(x, y, 0.56, 0.50, 0.24, 0.18, 0.04));
         mistura(&mut p, [34.0, 229.0, 250.0], nebulosa(x, y, 0.82, 0.18, 0.34, 0.26, 0.07));
         mistura(&mut p, [139.0, 147.0, 255.0], nebulosa(x, y, 0.20, 0.80, 0.45, 0.32, 0.09));
         bytes.extend([p[0] as u8, p[1] as u8, p[2] as u8, 255]);
     }
     iced::widget::image::Handle::from_rgba(L as u32, A as u32, bytes)
+}
+
+/// As estrelas do fundo (`body::after`: o `--text` recortado pelo céu): com texto claro, a imagem como é; com texto escuro (o
+/// tema Claro), as mesmas estrelas na cor do texto
+pub fn estrelas(texto: Color) -> iced::widget::image::Handle {
+    const ESTRELAS: &[u8] = include_bytes!("../recursos/estrelas.png");
+    let claro = 0.2126 * texto.r + 0.7152 * texto.g + 0.0722 * texto.b > 0.5;
+    let Some(imagem) = (!claro).then(|| image_crate::load_from_memory(ESTRELAS).ok()).flatten() else {
+        return iced::widget::image::Handle::from_bytes(ESTRELAS);
+    };
+    let mut rgba = imagem.to_rgba8();
+    let c = [texto.r, texto.g, texto.b].map(|v| (v * 255.0).round() as u8);
+    for p in rgba.pixels_mut() {
+        p.0 = [c[0], c[1], c[2], (f32::from(p.0[3]) * 0.9) as u8];
+    }
+    iced::widget::image::Handle::from_rgba(rgba.width(), rgba.height(), rgba.into_raw())
 }
 
 /// Os pontos do N da logo, na ordem do caminho: x, y, raio, cor (1, 2, 3, 12 ou 13, como `logo-c*`) e a vez do rastro (`--i`)
@@ -2213,6 +2449,42 @@ mod testes_do_ceu {
         // Afastar tudo volta ao tamanho normal, sem deslocamento
         mouse(&o, &mut e, area, ali, mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: -30.0 } });
         assert_eq!((e.zoom(), e.desloca.x, e.desloca.y), (1.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn os_botoes_do_zoom_aproximam_afastam_e_mostram_tudo() {
+        let area = Rectangle { x: 0.0, y: 0.0, width: 440.0, height: 230.0 };
+        let o = orbita(0.0, 3);
+        let mut e = EstadoDoCeu::default();
+        let centro = |b: BotaoDoZoom| b.caixa(area.size()).center();
+        let aperta = mouse::Event::ButtonPressed(mouse::Button::Left);
+        // Os três no canto de cima à direita, um embaixo do outro
+        assert_eq!(centro(BotaoDoZoom::Aproximar), Point::new(418.0, 22.0));
+        assert_eq!(centro(BotaoDoZoom::VerTudo), Point::new(418.0, 86.0));
+        // Com tudo à vista, só o + está ligado
+        assert!(BotaoDoZoom::Aproximar.ligado(e.zoom()) && !BotaoDoZoom::Afastar.ligado(e.zoom()) && !BotaoDoZoom::VerTudo.ligado(e.zoom()));
+        // O + aproxima 1,5 vez em volta do meio, até 4 vezes
+        mouse(&o, &mut e, area, centro(BotaoDoZoom::Aproximar), aperta);
+        assert!((e.zoom() - 1.5).abs() < 0.001);
+        let meio = Point::new(220.0, 115.0);
+        let base = e.no_desenho(meio);
+        assert!((base.x * e.zoom() + e.desloca.x - meio.x).abs() < 0.01, "o meio fica parado");
+        for _ in 0..5 {
+            mouse(&o, &mut e, area, centro(BotaoDoZoom::Aproximar), aperta);
+        }
+        assert_eq!(e.zoom(), ZOOM_MAX);
+        assert!(!BotaoDoZoom::Aproximar.ligado(e.zoom()) && BotaoDoZoom::Afastar.ligado(e.zoom()));
+        // O − afasta 1,5 vez; o ver tudo volta ao tamanho normal, sem deslocamento
+        mouse(&o, &mut e, area, centro(BotaoDoZoom::Afastar), aperta);
+        assert!((e.zoom() - ZOOM_MAX / 1.5).abs() < 0.001);
+        mouse(&o, &mut e, area, centro(BotaoDoZoom::VerTudo), aperta);
+        assert_eq!((e.zoom(), e.desloca.x, e.desloca.y), (1.0, 0.0, 0.0));
+        // Na Lista não há botões
+        let mut lista = orbita(0.0, 3);
+        lista.nomes = false;
+        let mut e = EstadoDoCeu::default();
+        mouse(&lista, &mut e, area, centro(BotaoDoZoom::Aproximar), aperta);
+        assert_eq!(e.zoom(), 1.0);
     }
 
     #[test]

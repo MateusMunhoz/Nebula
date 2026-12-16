@@ -368,7 +368,7 @@ teste do microfone e os sons do app), até 100 ms; a thread do microfone, a cada
 (só quando ele vai para a sala: porta aberta, sem mudo, com a tecla de falar) e manda para um gravador AAC como o das telas, com a chave
 `VOZ_DA_CALL`. Só grava estando na voz. Ao salvar, se há voz no trecho, a voz e o som da transmissão são decodificados (o AAC da Media
 Foundation), somados no tempo de cada quadro e codificados de novo numa faixa só, como o `mixClipAudio`; se falhar, vai só o som da
-transmissão. Desligar apaga a voz guardada. O app atual desliga a opção no modo gamer, que o nativo ainda não tem. Provado nos testes de
+transmissão. Desligar apaga a voz guardada. No modo gamer, o clipe sai sem a voz, como no app atual. Provado nos testes de
 unidade: a voz de alguém e um microfone falso passam pela mistura, pela thread do microfone e pelo AAC e voltam com as duas
 frequências, sem a da tela; a mistura de dois sons AAC soma os dois. Falta: uma call de verdade (o teste não abre microfone nem
 alto-falante).
@@ -403,6 +403,9 @@ O que falta para igualar o app atual.
 Dá para assistir várias telas ao mesmo tempo: uma grande e as outras numa coluna ao lado, cada uma na sua janela filha. Clicar numa
 pequena troca o destaque. **Só esta** deixa uma tela e pede para as outras pessoas pararem de mandar o vídeo (`{ side: "viewer", video }`,
 a mesma mensagem do app atual), e o nativo também atende esse pedido quando transmite. Clique duplo ou o botão põe em tela cheia, e Esc sai.
+Com a janela do app minimizada ou na bandeja por 3 s, o mesmo pedido pausa o vídeo de todas as telas e fica só o som, como `onVisibility`
+(`assistir.js`): quem transmite economiza uma codificação, e este PC a decodificação. De volta, o vídeo volta na hora. A tela que está numa
+janela flutuante continua vindo.
 
 O som da tela passa pela mistura em estéreo, com volume por pessoa guardado pelo nome. Como no app atual, começa em 0%, e o alto-falante
 liga em 100%. A roda do mouse sobre o vídeo muda de 5 em 5%.
@@ -531,8 +534,9 @@ sala no PC, só no modo Internet. Quem está na frente espera até 15 s por ele,
 durante e depois da queda. As Opções de criar têm a senha e os amigos. O menu da sala tem Mudar a senha e os amigos, só para o host. O
 Início abre sem sair da sala.
 
-O cancelar ao entrar e o aviso de Entrando estão na Fase B. Falta Encerrar para todos. Abrir sala no PC, salas abertas na rede e a
-escolha de rede ficam de fora: o nativo é só do modo Internet (decisão 2 de `nativo-paridade.md`).
+O cancelar ao entrar e o aviso de Entrando estão na Fase B. Abrir sala no PC, salas abertas na rede e a escolha de rede ficam de fora:
+o nativo é só do modo Internet (decisão 2 de `nativo-paridade.md`). Por isso também não há "Encerrar para todos": no app atual ele só
+aparece para quem abriu a sala no próprio PC (`isOwner`); no modo Internet, quem cria sai como os outros.
 
 ## O que falta para igualar o app atual
 Revisto em 16/12/2026, depois dos temas especiais. Cada item vira uma entrega testada, com o app atual do outro lado quando ele estiver
@@ -540,26 +544,38 @@ envolvido.
 
 1. **Distribuição (fase K):** a atualização assinada (o app confere com a chave pública do `boot.js`; assinar é só com um humano),
    "Procurar atualização" na bandeja e no Início, o instalador com o registro de `telap2p://`, o `.exe` assinado e o Linux.
-2. **Aparência:** cores personalizadas, o céu claro no tema Claro, o modo gamer e o vidro (Transparente e Líquido, decisão 3 de
-   `nativo-paridade.md`).
-3. **Perfil:** o fundo do perfil, a foto inteira com o recorte escolhido, GIF animado, vincular o Google, o código do administrador
-   e o cartão da pessoa pelo palco e pelo céu da voz.
-4. **Voz:** na Líder, o selo LÍDER · AO VIVO, os pedidos na aba, a mão no painel recolhido, o aviso para quem tem app antigo e a
-   roda no volume; o atraso de cada pessoa; os canais compactos ao arrastar; atalhos para o chat por cima do jogo, as janelas
-   flutuantes e o clipe.
-5. **Sala e palco:** Encerrar para todos e parar o vídeo com o app minimizado.
-6. **Céu da voz:** os botões + e − e o "ver tudo".
-7. **Extras (fase J):** o comando de voz (whisper) e o desempenho no Diagnóstico (CPU e GPU).
-8. **Bandeja:** a opção de o X esconder o app na bandeja.
-9. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
+2. **Aparência:** o vidro (Transparente e Líquido, decisão 3 de `nativo-paridade.md`).
+3. **Perfil:** a foto inteira (`avatarFull`, que o app atual mostra no perfil grande) e GIF animado (foto e fundo). Na conta, mover
+   o Google que já é de outra conta.
+4. **Voz:** na Líder, a mão no painel recolhido; os canais compactos ao arrastar.
+5. **Extras (fase J):** o comando de voz (whisper). No Desempenho, o que entra e sai pela rede, os quadros, o codificador em uso e a
+   tabela por processo, e a aba Transmissão das Estatísticas.
+6. **Uso de verdade:** uma call com microfone, transmissão com jogo aberto e horas de uso.
 
 ## Fase A: base (`nativo-paridade.md`)
 - **Ícone** da janela e do .exe (`build.rs`, winresource), o mesmo de `assets/icone`.
 - **Paleta:** as cores do tema viraram funções (`ACCENT()`) que leem a paleta escolhida. Entram os 8 temas de cores do app atual, com as
-  mesmas contas de `palette`: a mistura e o contraste APCA para o texto em cima do destaque. O padrão continua idêntico ao de antes. Ficam
-  para depois as cores personalizadas e o céu claro no tema Claro (hoje o céu continua escuro nele).
+  mesmas contas de `palette`: a mistura e o contraste APCA para o texto em cima do destaque. O padrão continua idêntico ao de antes.
+- **Cores personalizadas,** como os campos de `colors` em Aparência › Cores: as 9 cores do app atual (Principal, Secundária,
+  Detalhes 1 e 2, e as automáticas Texto, Ao vivo, Quem fala, Avisos e Bordas), cada uma com a amostra e o código (3 ou 6 dígitos, com
+  ou sem "#"), que muda na hora. O código inválido avisa e espera; a automática mostra em cinza a cor calculada, e apagar o código volta
+  a ela. Mexer numa cor parte das cores de agora e vira o tema `personalizado` (`coresProprias` nas preferências); um tema pronto ou
+  Restaurar cores padrão sai dele. Um tema especial guarda as cores escolhidas para o Padrão devolver. O Ao vivo ganhou a cor dele
+  (`--live-fill`) nos selos e no botão de parar de transmitir. O backup no celular leva e traz essas cores como o app atual.
+- **O céu do fundo nas cores do tema:** o `body::before` é desenhado sobre o fundo do tema, com a faixa da Via Láctea na cor do texto,
+  e as estrelas (`body::after`) ficam na cor do texto quando ele é escuro. No Claro, o céu fica claro. Refeito ao trocar as cores.
+- **Modo gamer,** como `renderer/modo-gamer.js`, em Mais › Modo gamer (`modoGamer`, salvo neste PC): nenhuma animação (o relógio
+  não liga, o céu da voz e os GIF param no lugar), o céu estrelado do fundo some, o céu em cima da lista da voz e o Mapa somem, o topo
+  e a barra da chamada ficam só com os ícones, as miniaturas das telas vêm a cada 30 s em vez de 8 s e o clipe não grava a voz.
+  A prioridade do app fica normal. Desligar devolve tudo como estava; voz, transmissões e música continuam. Os avisos de ligar e
+  desligar são os do app atual, sem o vidro, que o nativo não tem.
+- **Prioridade do app,** como `priority` e `audiocap.exe --boost`, em Configurações › Atalhos, junto do clipe (no app atual fica em
+  Transmissão): Normal, Acima do normal (o padrão) ou Alta. Vale para o processador e para a placa de vídeo
+  (`D3DKMTSetProcessSchedulingPriorityClass`: com um jogo usando a placa toda, a captura da tela perdia a vez), e tira o modo de
+  eficiência do Windows. Aplica ao abrir a janela, ao trocar e ao ligar ou desligar o modo gamer, no app e nos processos que ele abre.
+  O app atual refaz a cada 2 s, porque o Chromium mexe na prioridade dos processos dele; o nativo não precisa. Vai no backup.
 - **Animação:** um relógio de 30 quadros por segundo, ligado só enquanto algo mexe (o aviso entrando, alguém falando). Para com o app fora
-  de foco e com "Mostrar animações" desligado no Windows. Por enquanto, anima o aviso que entra subindo e as barrinhas e o brilho de quem
+  de foco, com "Mostrar animações" desligado no Windows e no modo gamer. Por enquanto, anima o aviso que entra subindo e as barrinhas e o brilho de quem
   fala.
 - **Sons de aviso** (`nebula-media/src/avisos.rs`): o catálogo inteiro do app atual. Os MP3 abrem pelo nanomp3, as falas de rádio são WAV,
   e os tons são gerados com os timbres sino, marimba, bolha e triângulo. Há um som e um volume por evento, o volume geral, 180 ms entre
@@ -569,7 +585,9 @@ envolvido.
   Avançado (Testes, Ajuda). Vídeo, Rede e Recursos extras entram quando os recursos deles existirem.
 - **Bandeja** (`bandeja.rs`, direto pela API do Windows, porque o crate tray-icon briga com o GTK do wry): o clique abre, o menu tem mutar,
   ensurdecer e sair, e o X da janela minimiza. As notificações saem pelo mesmo ícone, sem registrar o app, só com o app fora de foco: menção
-  no chat e chamada. Falta "Procurar atualização" (fase K) e a opção do X esconder na bandeja.
+  no chat e chamada. Em Aparência › Cores, "Esconder na bandeja ao clicar no X" (`fecharNaBandeja`, desligado) faz o X sumir com a
+  janela da barra de tarefas, com o aviso do balão uma vez por abertura, como `acaoDoFechar`; o clique no ícone traz de volta. Falta
+  "Procurar atualização" (fase K).
 - **Primeira entrada** com o nome, que agora fica salvo, e **Novidades** do nativo.
 - **`telap2p://sala`:** o app aberto com o link entra pelo convite. O registro do protocolo no Windows fica para o instalador, porque o app
   atual registra o mesmo e o nativo tomaria os links dele.
@@ -624,8 +642,20 @@ envolvido.
     em base64, com até 64 KB (GIF 128 KB), o hash certo e até 512 px de lado.
   - Ficam as 50 mais recentes em `fotos/<hash>.img`, e a mesma foto não é pedida de novo antes de 20 s.
   - A foto aparece na lista da voz, no palco, nos cartões, no cartão de volume e no menu da conta.
-  - Falta: a foto inteira (`avatarFull`), o recorte escolhido pela pessoa, GIF animado, e a foto dos amigos fora da sala (Início e
-    mensagens), que vem da API da conta.
+  - Falta: a foto inteira (`avatarFull`), GIF animado, e a foto dos amigos fora da sala (Início e mensagens), que vem da API da conta.
+- **Editor de recorte** da foto e do fundo, como `renderer/recorte.js` (`recorte.rs`). Imagem escolhida (que não é GIF) abre o
+  quadrado de 360 px: arrastar, roda do mouse, setas (Shift anda mais), + e −, e o Zoom de 1 a 4. A foto mostra a bolinha; o fundo, a
+  faixa tracejada que mais aparece no cartão. Usar manda o quadrado pelo mesmo caminho de antes (foto de 128 px, fundo de 520 px).
+  A original, com até 1280 px em JPEG, e o enquadramento ficam em `recorte-foto.*` e `recorte-fundo.*`, e o Ajustar abre de novo
+  sem escolher a imagem. GIF não corta e apaga a original guardada.
+- **Fundo do perfil,** como `renderer/fundo-perfil.js` (`fundos.rs`), escolhido em Configurações › Perfil e conta, com prévia.
+  - Imagem vira o quadrado do meio em WebP, até 520 px (o WebP daqui é sem perdas: se passa de 300 KB, o quadrado diminui). GIF de
+    até 1 MB e 1024 px vai como é. Fica em `fundo-do-perfil.img`.
+  - Sem servidor: ao abrir o cartão de alguém, o app pede o hash do fundo dela pelo `signal` (`side: 'fundo', want: 'hash'`), no
+    máximo a cada 3 s. Se não tem esse fundo, pede o arquivo, que vem em pedaços de 200 mil caracteres de base64. Só entra o que eu
+    pedi, de quem eu pedi, de alguém da sala, em até 30 s, com o hash certo, GIF ou WebP de verdade e até 1024 px. Ficam 30 na memória.
+  - Aparece atrás do nome no cartão da pessoa, escurecido para o nome ler. O GIF fica parado no primeiro quadro.
+  - Os dois apps trocam fundos entre si.
 - **Silenciar e ensurdecer para a sala** (`mute-room`), no cartão de quem está na voz, em laranja, só quando o servidor tem o recurso.
   - O hello avisa `muteRoom: true`.
   - Quem está silenciado mostra o cadeado e quem fez, com Liberar microfone (ou Liberar áudio).
@@ -662,11 +692,12 @@ envolvido.
   - Os links ainda válidos aparecem no painel Amigos (até quando valem e os usos), cada um com Revogar. A lista vem ao abrir o painel
     e depois de criar ou revogar.
 - **Cartão da pessoa no ponto do clique,** como `posicionarPerfilFixo`: à esquerda do clique, senão à direita, alinhado ao topo do
-  clique e sem passar da janela (`onde.rs`). O clique é lido por um envoltório que não segura o botão de dentro.
+  clique e sem passar da janela (`onde.rs`). O clique é lido por um envoltório que não segura o botão de dentro. Abre pela lista da
+  voz, pelo planeta no céu e pelo palco em grade, como `data-profile`: o clique no cartão de quem não transmite e o botão direito em
+  qualquer cartão (no de quem transmite, o clique continua assistindo).
 - **Ainda não feito:**
   - o fundo do perfil, que no app atual não passa pela sala;
-  - vincular o Google (só desvincular existe) e o código do administrador (fase I);
-  - o cartão abrir pelo palco e pelo céu da voz (hoje só pela lista da voz).
+  - vincular o Google (só desvincular existe) e o código do administrador (fase I).
 
 ## Fase D: voz completa (quase toda feita)
 - **Atenuação** (`duck`, `duckSelf`), em Configurações › Microfone e vozes: de 0 (desligada) a 100%, como `duckTarget` e
@@ -681,7 +712,9 @@ envolvido.
   - Registrados no Windows (`RegisterHotKey`, sem repetir) na janela da bandeja, só enquanto estou numa sala. Se outro programa
     já usa, a aba avisa. Valem com o jogo na frente.
   - Saiu o Ctrl+Shift+M fixo, que só funcionava com o microfone aberto.
-  - Faltam as ações da fase G (chat por cima do jogo, janelas flutuantes, clipe) e o comando de voz (fase J).
+  - As ações da fase G também: ajustar/travar as janelas por cima do jogo (`edit`, só com uma delas aberta), escrever no chat
+    por cima do jogo (`compose`), esconder ou mostrar esse chat (`hideChat`, só com ele aberto) e salvar clipe (`clip`).
+  - Falta o comando de voz (fase J).
 - **Tempo da call** ao lado de cada canal com gente, como `tempoDoCanal`: desde quem está no canal há mais tempo, pela idade que a sala
   manda (`voiceIdade` na lista, `idade` no `voice-state`, até 7 dias). "12:34" ou "1:02:03". Aparece também para quem está fora
   da voz; sala que não manda a idade fica sem o contador.
@@ -703,9 +736,12 @@ envolvido.
   - **Testes:** `lider_real.rs` com três robôs no servidor do modo Internet (ouvir pela Líder, Ouvir fora da voz, pedir,
     aceitar só transmitindo, palavra ouvida pela Líder e por quem ouve, tirar, recusar, cancelar) e com o `LiderAudio` do app
     atual nos dois sentidos.
-  - **Falta:** o selo LÍDER · AO VIVO, o número de pedidos na aba, a mão no painel recolhido, avisar quem tem app antigo
-    (sem `lider` no hello) e a roda do mouse no volume da Líder. As telas transmitidas de dentro da Líder abertas para a sala toda
-    ficam com a fase F.
+  - **Detalhes do app atual:** o selo vira "Líder · ao vivo" com alguém transmitindo nela; quem decide vê o número de pedidos
+    na aba Pessoas (`navVoicePedidos`); quem fala para a sala toda lê "· 1 não ouve (app antigo)" e, com o mouse em cima, os nomes
+    (`semLider`: quem não mandou `lider` no hello e está fora da Líder, lido da lista de membros); a roda do mouse muda o volume
+    da Líder de 5 em 5.
+  - **Falta:** a mão no painel recolhido (o nativo não tem a barrinha da direita). As telas transmitidas de dentro da Líder
+    abertas para a sala toda ficam com a fase F.
 - **Ruído lembrado por microfone,** como `vozRuido` (`renderer/microfone.js`): ao fechar o microfone, o último ruído medido fica
   guardado por microfone e filtro (`<microfone>|ia`, `|basico`, `|desligado`, e `|cru` para o som sem filtro), nas preferências.
   Ao abrir de novo, a sensibilidade automática começa dele, e não de -70 dB. Trocar de filtro no meio da conversa começa do
@@ -720,7 +756,9 @@ envolvido.
 - **Refazer a voz atrasada,** como `medidaDaVoz`/`refazer` (`voice.js`, `nebula-media/src/voz/atraso.rs`): a cada 2 s, o buffer de
   recepção de cada conexão; acima de 300 ms em 3 medidas seguidas, a conexão com essa pessoa é refeita, no máximo uma vez por minuto.
   Quem iniciou a chamada refaz; o outro pede com `{ refazer: true }` no sinal. Testado com o `voice.js` nos dois papéis (`voz_real`).
-  Falta mostrar o atraso de cada pessoa ("Voz: atraso de cada pessoa até você", com a linha laranja).
+  Cada medida vai para o app (`EventoMidia::AtrasoDaVoz`: o total é a espera mais metade da ida e volta, com a perda e o TURN).
+  Nas Configurações › Voz, na voz, aparece "Voz: atraso de cada pessoa até você", uma linha por pessoa do seu canal ("medindo…"
+  até a primeira medida) e laranja acima de 300 ms de espera. No app atual essa lista fica no Mapa de conexões, que o nativo não tem.
 
 ## Fase E: céu da voz animado (concluída)
 
@@ -752,7 +790,10 @@ Como `renderer/ceu-voz.js` (`Orbita` em `nebula-iced/src/tema.rs`, um canvas).
 - **Arrastar planeta,** como `skyPointerDown`: apertar num planeta e soltar sem mexer abre a pessoa; mexendo mais de 5 px, o planeta
   segue o mouse, o sol debaixo dele acende, e soltar nele muda a pessoa (ou você) de canal pelo mesmo caminho do arraste da Lista.
 - **Zoom e andar,** como a câmera do mapa: a roda do mouse aproxima até 4 vezes, em volta do ponto debaixo dele; com zoom, arrastar
-  o fundo anda pelo mapa sem sair da área. Afastar tudo volta ao tamanho normal. Falta o + e o − e o "ver tudo".
+  o fundo anda pelo mapa sem sair da área. Afastar tudo volta ao tamanho normal. No canto de cima à direita, como `.sky-zoom`, o +
+  e o − aproximam e afastam 1,5 vez em volta do meio, e "Ver todas as salas" (os quatro cantos) volta a mostrar tudo; no fim do zoom,
+  o botão que não faz mais nada fica apagado. Eles são desenhados no próprio canvas, que guarda o zoom. O app atual esconde os botões
+  quando tudo já cabe de perto; no nativo o zoom vai sempre de 1 a 4 vezes, então eles ficam sempre no mapa.
 - **Mapa grande e Fixar,** como `mapFocus`: com Pessoas e Chat juntos no mapa, o mouse parado no céu por 250 ms abre o mapa por
   cima do chat, e o céu cresce. Sair da voz fecha em 400 ms, a não ser que algo do mapa esteja em uso (arrastando, o cartão da
   pessoa ou o balão). Embaixo fica a faixa "Chat escondido enquanto você olha o mapa", com as mensagens novas, que volta ao chat e
@@ -777,6 +818,20 @@ e a call entre dois PCs continua sendo manual. Ouvir a qualidade também: a aba 
 `examples/testes_real.rs` roda tudo com a janela de verdade contra servidores locais, e `nebula-media/tests/eco_real.rs` prova o eco e que
 "só pelo TURN" fecha os outros caminhos. O TURN em si não foi testado até agora: o servidor local não tem, então esse item só roda
 contra o servidor de verdade.
+
+## Desempenho
+Configurações › Avançado › **Desempenho**, como Estatísticas › Desempenho do app atual (`renderer/estatisticas.js`, com as medidas de
+`audiocap.exe --stats`), em `nebula-iced/src/desempenho.rs`:
+- **O que mede:** o processador do app (este processo e os que ele abre, como o WebView2 do YouTube, pela árvore de processos) e do PC
+  inteiro (`GetSystemTimes`), em % do PC; a placa de vídeo pelos contadores "GPU Engine" do Windows, os do Gerenciador de Tarefas,
+  pedidos pelo nome em inglês: o motor 3D, a codificação e a decodificação de vídeo, do app e do PC inteiro.
+- **Quando:** uma vez por segundo, numa linha de execução própria, só enquanto estou numa sala. Guarda 10 minutos; o painel aberto
+  se atualiza de segundo em segundo.
+- **O painel:** um cartão por medida, com o agora, "Média 30 s: … · mín. … · pico …", "PC inteiro, média 30 s" e o gráfico de 10 minutos
+  (a faixa dos últimos 30 s mais clara). Embaixo, "Coletando há N s." ou a nota das médias com os núcleos. Sem os contadores da placa,
+  "O Windows não informou".
+- **Diferente do app atual:** não há Enviando e Recebendo, os quadros capturados e enviados, o codificador em uso nem a tabela por
+  processo; nem a aba Transmissão das Estatísticas.
 
 ## Mensagens diretas e ligações
 `nebula-conta/src/mensagens.rs` segue o formato de `main/mensagens-cripto.js`, byte a byte: X25519, HKDF-SHA256 e AES-256-GCM, com as
@@ -833,6 +888,12 @@ servidor guarda **uma sessão por conta no PC**: entrar no nativo derruba a mesm
 
 O painel também cria conta, com o código do e-mail, e recupera a senha. Na conta dá para mudar a frase, o nome do identificador e
 a senha. `tests/api_real.rs` passa por tudo isso numa RazzeAPI local com e-mail falso (`cadastro-teste.js`): nenhum e-mail sai.
+Em Esqueci a senha, "Tenho um código do administrador" abre o caminho de quem não tem e-mail confirmado, como o diálogo de senha do
+app atual: o e-mail, o código que o administrador gerou (Administração › Código de senha) e a senha nova (`POST /v1/auth/reset`).
+`nebula-iced/tests/admin_real.rs` gera o código pelo painel e troca a senha com ele.
+Na segurança da conta, **Vincular Google** (ou Trocar Google, com ele já ligado) abre o navegador no Google, como `googleLink`, e manda
+o código para `POST /v1/me/google`; com dois fatores, pede o código do app antes. Se o Google já é de outra conta, aparece o motivo
+do servidor: mover o Google de uma conta para outra (`googleTomado`) ficou de fora. Isso só se prova com um Google de verdade.
 
 A sala só é anunciada aos amigos com o passe da sala, e a senha nunca vai para a RazzeAPI. Quando um painel abre, o vídeo e o
 player saem da frente, porque são outras janelas; a música continua tocando.
@@ -930,7 +991,7 @@ O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › 
   AES-GCM, itens com as chaves do `localStorage`). O nativo traduz as preferências dele para essas chaves e de volta. O que só o
   nativo tem vai no item `nativo` (o app atual deixa de fora e avisa). Do app atual, ficam de fora a foto, o fundo do perfil, os
   painéis, a qualidade e um tema especial que o nativo não conheça, com o mesmo aviso. Cores que não são de
-  um tema pronto não mudam o tema daqui, e o resumo diz isso.
+  um tema pronto viram as cores personalizadas daqui (a principal que falta fica a do padrão), e o resumo diz "cores personalizadas".
 - **Servidor da rede local:** `std::net`, só enquanto o QR está aberto, numa porta qualquer. Uma chave de 43 letras no endereço
   (sem ela, 404), 5 minutos, uma vez só, até 16 MB. A página do celular é a do app atual, com a mesma política de conteúdo. As
   redes vêm do `GetAdaptersAddresses`, sem a Radmin (26.x) e sem os túneis Razze, com o Wi-Fi primeiro.

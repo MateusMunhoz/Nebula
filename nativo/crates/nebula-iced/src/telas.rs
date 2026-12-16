@@ -234,6 +234,8 @@ impl App {
             _ => self.inicio(),
         };
         let mut camadas = match desenho() {
+            // No modo gamer, o céu estrelado do fundo some
+            Desenho::Estelar if self.prefs.modo_gamer => stack![container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(BG()))],
             Desenho::Estelar => stack![ceu, estrelas],
             Desenho::DuSol | Desenho::DiLuna => stack![self.fundo_do_astro()],
             Desenho::Renascenca => stack![self.fundo_da_renascenca()],
@@ -311,6 +313,9 @@ impl App {
         }
         if let Some(aba) = self.configuracoes {
             camadas = camadas.push(opaque(self.dialogo_de_configuracoes(aba)));
+        }
+        if let Some(r) = &self.recorte {
+            camadas = camadas.push(self.editor_de_recorte(r));
         }
         if self.admin_aberto {
             camadas = camadas.push(self.janela_do_admin());
@@ -765,6 +770,21 @@ impl App {
     }
 
     /// Uma pergunta curta no meio da janela. Clicar fora desiste
+    /// O editor de recorte, como o diálogo do app atual: o quadrado, o zoom, Cancelar e Usar
+    fn editor_de_recorte<'a>(&'a self, r: &'a crate::recorte::Recorte) -> Element<'a, Mensagem> {
+        use crate::recorte::{Editor, Para, VISTA, ZOOM_MAX};
+        let (nome, dica_) = match r.para {
+            Para::Foto => ("Ajustar a foto", "Arraste para enquadrar e use o zoom. A bolinha mostra como os outros te veem."),
+            Para::Fundo => ("Ajustar o fundo", "Arraste e use o zoom. A faixa tracejada é a parte que mais aparece no seu cartão do perfil."),
+        };
+        let quadro = canvas(Editor { recorte: r }).width(VISTA).height(VISTA);
+        let zoom = row![rotulo("Zoom", 13.0, TEXTO()).width(50), deslizante(1.0..=ZOOM_MAX, r.quadro.zoom, Mensagem::RecorteZoom, Mensagem::Nada).step(0.01f32)].spacing(10).align_y(Alignment::Center);
+        let botoes = row![Space::new().width(Length::Fill), botao_texto("Cancelar", Tipo::Normal, 36.0, 13.0, None, Some(Mensagem::RecorteCancelar)).width(96), botao_texto("Usar", Tipo::Primario, 36.0, 13.0, None, Some(Mensagem::RecorteUsar)).width(96)].spacing(8);
+        let cartao = container(column![titulo(nome), rotulo(dica_, 13.0, TEXTO_2()), container(quadro).center_x(Length::Fill), zoom, botoes].spacing(12).padding(16)).width(400).style(elevado());
+        let fundo_escuro = mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.5, ..Color::BLACK }))).on_press(Mensagem::Nada);
+        stack![fundo_escuro, pin(opaque(cartao)).x(((self.tamanho.width - 400.0) / 2.0).max(8.0)).y(((self.tamanho.height - 600.0) / 2.0).max(8.0))].into()
+    }
+
     fn pergunta(&self, titulo_: String, texto: String, confirma: &'static str, aperta: Mensagem) -> Element<'_, Mensagem> {
         let botoes = row![Space::new().width(Length::Fill), botao_texto("Cancelar", Tipo::Normal, 36.0, 13.0, None, Some(Mensagem::FecharPaineis)).width(96), botao_texto(confirma, Tipo::Primario, 36.0, 13.0, None, Some(aperta)).width(120)].spacing(8);
         let cartao = container(column![titulo(titulo_), rotulo(texto, 13.0, TEXTO_2()), botoes].spacing(12).padding(16)).width(400).style(elevado());
@@ -1321,6 +1341,14 @@ impl App {
             camadas = camadas.push(container(container(pilula).padding(Padding::from([3, 8])).style(caixa(Color { a: 0.6, ..Color::BLACK }, Color::TRANSPARENT, 12.0))).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(8));
             let fundo_ = if p.transmitindo { CAMPO() } else { PANEL() };
             let cartao = container(camadas).width(largura).height(altura).clip(true).style(caixa(fundo_, borda, 8.0));
+            // Como `data-profile` e o botão direito no `.pg-cartao`: o cartão da pessoa no ponto do clique
+            let id = p.id.clone();
+            let cartao: Element<'_, Mensagem> = if p.transmitindo {
+                cartao.into()
+            } else {
+                crate::onde::ao_apertar(mouse_area(cartao).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirVolume(p.id.clone())), Mensagem::Apertou)
+            };
+            let cartao = crate::onde::ao_apertar_direito(cartao, move |ponto| Mensagem::AbrirCartaoEm(id.clone(), ponto));
             if ao_vivo && self.posso_assistir(&p.id) {
                 // Passar o mouse mostra Assistir (Voltar, para quem já assiste); clicar assiste ou traz a tela de volta
                 let assistir = container(
@@ -1454,7 +1482,8 @@ impl App {
 
     /// Convidar, Ocultar painel e Mais, no alto à direita do palco, como `#salaTopo`
     fn topo_da_sala(&self) -> Element<'_, Mensagem> {
-        let gamer = false;
+        // No modo gamer, só os ícones
+        let gamer = self.prefs.modo_gamer;
         let b = |desenho: &str, texto: &'static str, aperta: Mensagem, ligado: bool| -> Element<'_, Mensagem> {
             let mut linha = row![icone(desenho, TEXTO(), 16.0)].spacing(8).align_y(Alignment::Center);
             if !gamer {
@@ -1500,15 +1529,15 @@ impl App {
             Perigo,
             Destaque,
         }
-        // Janela estreita: só os ícones, com o nome na dica
-        let curta = self.largura_do_palco() < 760.0;
+        // Janela estreita ou modo gamer: só os ícones, com o nome na dica
+        let curta = self.largura_do_palco() < 760.0 || self.prefs.modo_gamer;
         let b = |desenho: &'static str, texto: &'static str, jeito: Jeito, aperta: Mensagem| -> Element<'_, Mensagem> {
             let (fundo_, em_cima, borda, letra) = match jeito {
                 Jeito::Normal => (PANEL_2(), PANEL_3(), LINE(), TEXTO()),
                 Jeito::Primario => (ACCENT(), ACCENT(), ACCENT(), TINTA()),
                 Jeito::Desligado => (Color { a: 0.14, ..AVISO() }, Color { a: 0.24, ..AVISO() }, Color { a: 0.4, ..AVISO() }, AVISO()),
                 Jeito::SairDaVoz => (PANEL_2(), Color { a: 0.2, ..AVISO() }, AVISO(), AVISO()),
-                Jeito::AoVivo => (ACCENT(), DANGER(), ACCENT(), TINTA()),
+                Jeito::AoVivo => (VIVO(), DANGER(), VIVO(), TINTA_VIVO()),
                 Jeito::Perigo => (cor(0xE26B6B), cor(0xF08F8F), cor(0xE26B6B), cor(0x1A0B0B)),
                 Jeito::Destaque => (PANEL_2(), PANEL_3(), ACCENT(), ACCENT()),
             };
@@ -1532,7 +1561,7 @@ impl App {
             };
             let dentro = faz_dentro(letra);
             let botao_ = if chanfrado {
-                let (c, em_cima_) = if jeito == Jeito::AoVivo { (ACCENT(), DANGER()) } else { (ACCENT(), clareado(ACCENT())) };
+                let (c, em_cima_) = if jeito == Jeito::AoVivo { (VIVO(), DANGER()) } else { (ACCENT(), clareado(ACCENT())) };
                 stack![botao(stack![faz_dentro(letra), canvas(Chanfro { cor: c, em_cima: em_cima_, corte: 9.0 }).width(Length::Fill).height(Length::Fill), dentro], None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(aperta))]
             } else if listrado {
                 // As letras de baixo, invisíveis, dão o tamanho; as listras ficam entre elas e as de cima. O principal perde as listras
@@ -1622,6 +1651,7 @@ impl App {
         let separador = || container(linha_fina()).padding(Padding::from([4, 6]));
         let coluna = column![
             item(INICIO, "Ir para o Início", Some("Sem sair da sala"), TEXTO(), Mensagem::IrParaInicio),
+            item(GAMER, "Modo gamer", Some(if self.prefs.modo_gamer { "Ligado: clique para desligar" } else { "Deixa o app mais leve durante o jogo" }), if self.prefs.modo_gamer { ACCENT() } else { TEXTO() }, Mensagem::AlternarModoGamer),
             separador(),
             item(ESTRELA_PERFIL, "Seu perfil", None, TEXTO(), Mensagem::AlternarConta),
             com_selo(item(AJUSTES, "Configurações", self.dica_dos_jogos_novos(), TEXTO(), self.abrir_configuracoes()), self.jogos_novos_da_steam(), 26.0),
@@ -2333,7 +2363,11 @@ impl App {
             linha = linha.push(container(text(pessoas.to_string()).size(10.5).color(if aqui { OK() } else { MUTED() }).font(peso(CORPO, BOLD))).width(18).height(18).center(18).style(caixa(if aqui { Color { a: 0.16, ..OK() } } else { PANEL_2() }, Color::TRANSPARENT, 9.0)));
         }
         if lider {
-            linha = linha.push(container(rotulo("Líder", 10.0, ACCENT()).font(peso(CORPO, BOLD))).padding(Padding::from([2, 6])).style(caixa(Color { a: 0.14, ..ACCENT() }, Color::TRANSPARENT, 5.0)));
+            // Com alguém transmitindo nela, "Líder · ao vivo", como o `.voice-channel-selo.ao-vivo`
+            let ao_vivo = self.pessoas.iter().any(|p| p.na_voz && p.canal == canal && p.transmitindo) || aqui && self.transmitindo;
+            let selo = if ao_vivo { "Líder · ao vivo" } else { "Líder" };
+            let selo = container(rotulo(selo, 10.0, ACCENT()).font(peso(CORPO, BOLD))).padding(Padding::from([2, 6])).style(caixa(Color { a: if ao_vivo { 0.24 } else { 0.14 }, ..ACCENT() }, Color::TRANSPARENT, 5.0));
+            linha = linha.push(dica(selo, "Subsala Líder: quem está nela fala para a sala toda".to_owned()));
         }
         // O tempo da call de cada canal com gente, pelo que a sala conta
         if let Some(ms) = self.sala.as_ref().and_then(|s| s.tempo_do_canal(canal)) {
@@ -2428,19 +2462,20 @@ impl App {
             .collect();
         let orbita = container(crate::onde::ao_apertar(canvas(Orbita { sistemas, nomes: self.ver_mapa, t: self.tempo_do_ceu(), eventos: if self.ver_mapa { self.eventos_do_ceu() } else { Vec::new() }, alvo: self.arrasto_voz.as_ref().and(self.sobre_canal.clone()) }).width(Length::Fill).height(altura), Mensagem::Apertou)).clip(true).style(caixa(Color::TRANSPARENT, LINE(), 6.0));
         let mut coluna = column![].spacing(10).padding(Padding { top: 14.0, left: 14.0, right: 14.0, bottom: 14.0 });
-        if self.mapa_grande_cabe() {
+        if self.mapa_grande_cabe() && !self.prefs.modo_gamer {
             // O céu avisa quando o mouse entra e sai (abre o Mapa grande), e em cima dele fica o Fixar
             let fixar = row![Space::new().width(Length::Fill), dica(botao(row![rotulo("Fixar", 12.0, MUTED()), chave(self.prefs.mapa_fixo, Mensagem::FixarMapa)].spacing(6).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 6.0, Some(Mensagem::FixarMapa)), if self.prefs.mapa_fixo { "Soltar o mapa (o chat volta)" } else { "Fixar o mapa aberto" }.to_owned())];
             coluna = coluna.push(fixar);
             coluna = coluna.push(mouse_area(orbita).on_enter(Mensagem::MouseNoMapa).on_exit(Mensagem::MouseSaiuDoMapa));
-        } else {
+        } else if !self.prefs.modo_gamer {
+            // No modo gamer, o céu em cima da lista some (como `sky0`)
             coluna = coluna.push(orbita);
         }
         let telas: Vec<&Pessoa> = self.pessoas.iter().filter(|p| p.transmitindo && !p.eu).collect();
         if !telas.is_empty() {
             coluna = coluna.push(text(espacado(&format!("TRANSMITINDO · {}", telas.len()))).size(10).color(MUTED()).font(peso(CORPO, font_extra())));
             coluna = coluna.push(row(telas.iter().map(|p| {
-                let selo = container(text("AO VIVO").size(9).color(TINTA()).font(peso(CORPO, font_extra()))).padding(Padding::from([3, 6])).style(caixa(ACCENT(), ACCENT(), 5.0));
+                let selo = container(text("AO VIVO").size(9).color(TINTA_VIVO()).font(peso(CORPO, font_extra()))).padding(Padding::from([3, 6])).style(caixa(VIVO(), VIVO(), 5.0));
                 // A miniatura da tela, quando chegou (como o cartão do app atual); sem ela, a foto
                 let fundo_: Element<'_, Mensagem> = match self.miniaturas.imagem(&p.id) {
                     Some(img) => stack![image(img).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover), container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.25, ..Color::BLACK }))].into(),
@@ -2540,13 +2575,30 @@ impl App {
             } else {
                 "Líder na sala".to_owned()
             };
+            // Quem fala para a sala toda fica sabendo de quem não vai ouvir, como `semLider`: o app sem o Modo Líder, fora da Líder
+            let antigos: Vec<&str> = if dentro || palavra {
+                sala.membros.iter().filter(|m| !(m.conhece_lider || m.na_voz && m.canal_voz == canal)).map(|m| m.nome.as_str()).collect()
+            } else {
+                Vec::new()
+            };
+            let texto = match antigos.len() {
+                0 => texto,
+                1 => format!("{texto} · 1 não ouve (app antigo)"),
+                n => format!("{texto} · {n} não ouvem (app antigo)"),
+            };
             let cor_texto = if palavra || dentro { ACCENT() } else { TEXTO_2() };
             let topo = row![icone(if palavra { MAO } else { MEGAFONE }, if ouvindo || dentro || palavra { ACCENT() } else { MUTED() }, 15.0), container(rotulo(texto, 12.5, cor_texto)).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+            let topo: Element<'_, Mensagem> = if antigos.is_empty() { topo.into() } else { dica(topo, format!("Não ouvem você (app antigo, precisam atualizar): {}", antigos.join(", "))) };
             // Os controles ficam embaixo do texto: o painel é estreito
             let mut linha = row![].spacing(8).align_y(Alignment::Center);
             if ouvindo && !dentro {
                 let volume = f32::from(self.prefs.volume_da_lider);
-                linha = linha.push(dica(container(deslizante(0.0..=100.0, volume, Mensagem::VolumeDaLider, Mensagem::SalvarVoz)).width(Length::Fill), format!("Volume da Líder: {volume:.0}%")));
+                // A roda do mouse também muda, como `onWheelVolumeLider`
+                let roda = mouse_area(deslizante(0.0..=100.0, volume, Mensagem::VolumeDaLider, Mensagem::SalvarVoz)).on_scroll(|d| {
+                    let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = d;
+                    Mensagem::RodaNaLider(y.signum())
+                });
+                linha = linha.push(dica(container(roda).width(Length::Fill), format!("Volume da Líder: {volume:.0}%")));
             }
             if !dentro && !self.na_voz {
                 let (nome, dica_ouvir) = if self.ouvindo_lider { ("Parar", "Parar de ouvir a Líder") } else { ("Ouvir", "Ouvir a Líder sem entrar na voz (sem microfone)") };
@@ -2619,9 +2671,12 @@ impl App {
         }
         let nome_da_sala = if desenho() != Desenho::Estelar { row![letreiro("Sua sala")] } else { row![estrela(ACCENT(), 11.0), rotulo("Sua sala", 15.0, TEXTO()).font(peso(CORPO, BOLD))] };
         let cabeca = container(botao(nome_da_sala.push(icone(SETA, TEXTO(), 15.0)).spacing(7).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 8.0, Some(Mensagem::AlternarMenu))).id(alvos::MENU_DA_SALA);
-        let visao = container(row![botao_icone(LISTA, if self.ver_mapa { MUTED() } else { TEXTO() }, 28.0, 15.0, !self.ver_mapa, Mensagem::VerMapa(false)), botao_icone(MAPA, if self.ver_mapa { TEXTO() } else { MUTED() }, 28.0, 15.0, self.ver_mapa, Mensagem::VerMapa(true)), Space::new().width(5), botao_icone(RECOLHER, MUTED(), 28.0, 15.0, false, Mensagem::AlternarPainel)].spacing(2)).padding(2).style(caixa(Color::TRANSPARENT, LINE(), 8.0));
+        // No modo gamer, sem o Mapa: só o recolher
+        let visao = if self.prefs.modo_gamer { row![botao_icone(RECOLHER, MUTED(), 28.0, 15.0, false, Mensagem::AlternarPainel)] } else { row![botao_icone(LISTA, if self.ver_mapa { MUTED() } else { TEXTO() }, 28.0, 15.0, !self.ver_mapa, Mensagem::VerMapa(false)), botao_icone(MAPA, if self.ver_mapa { TEXTO() } else { MUTED() }, 28.0, 15.0, self.ver_mapa, Mensagem::VerMapa(true)), Space::new().width(5), botao_icone(RECOLHER, MUTED(), 28.0, 15.0, false, Mensagem::AlternarPainel)] };
+        let visao = container(visao.spacing(2)).padding(2).style(caixa(Color::TRANSPARENT, LINE(), 8.0));
         let abas = row![
-            self.aba(format!("PESSOAS {}", self.pessoas.len()), "音声", self.aba_voz, 0, Mensagem::Aba("voz")),
+            // Para quem decide na Líder, os pedidos esperando, como `navVoicePedidos`
+            self.aba(format!("PESSOAS {}", self.pessoas.len()), "音声", self.aba_voz, if self.decide_na_lider() { self.sala.as_ref().map_or(0, |s| s.lider_pedidos.len() as u32) } else { 0 }, Mensagem::Aba("voz")),
             self.aba("CHAT".into(), if desenho() == Desenho::Eva { "通信回線" } else { "会話" }, self.aba_chat, if self.chat_aberto() { 0 } else { self.chat_novas }, Mensagem::Aba("chat")),
             Space::new().width(Length::Fill),
             visao,
@@ -2887,7 +2942,7 @@ impl App {
             ("Áudio", &[(Aba::Voz, "Microfone e vozes"), (Aba::Sons, "Sons")]),
             ("Aparência", &[(Aba::Tema, "Tema"), (Aba::Cores, "Cores")]),
             ("Conta e privacidade", &[(Aba::Conta, "Perfil e conta"), (Aba::Privacidade, "Privacidade"), (Aba::Backup, "Backup no celular")]),
-            ("Avançado", &[(Aba::Atalhos, "Atalhos"), (Aba::Testes, "Testes"), (Aba::Ajuda, "Ajuda")]),
+            ("Avançado", &[(Aba::Atalhos, "Atalhos"), (Aba::Desempenho, "Desempenho"), (Aba::Testes, "Testes"), (Aba::Ajuda, "Ajuda")]),
         ];
         let mut nav = column![].spacing(2).width(200);
         for (grupo, abas) in grupos {
@@ -2950,12 +3005,42 @@ impl App {
                     column![
                         rotulo("Foto de perfil", 14.0, TEXTO()).font(peso(CORPO, SEMI)),
                         rotulo("Fica neste PC. Na sala, vai direto para quem está nela.", 12.0, MUTED()),
-                        row![botao_texto("Escolher foto", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::EscolherFoto)).width(140), botao_texto("Tirar", Tipo::Normal, 34.0, 13.0, None, self.fotos.minha.is_some().then_some(Mensagem::TirarFoto)).width(80)].spacing(8),
+                        {
+                            let mut botoes = row![botao_texto("Escolher foto", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::EscolherFoto)).width(140)].spacing(8);
+                            if self.ajustar_foto && self.fotos.minha.is_some() {
+                                botoes = botoes.push(botao_texto("Ajustar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::Ajustar(crate::recorte::Para::Foto))).width(90));
+                            }
+                            botoes.push(botao_texto("Tirar", Tipo::Normal, 34.0, 13.0, None, self.fotos.minha.is_some().then_some(Mensagem::TirarFoto)).width(80))
+                        },
                     ]
                     .spacing(6),
                 ]
                 .spacing(16)
                 .align_y(Alignment::Center),
+                // O fundo do perfil: a prévia é a faixa do cartão, na cor da pessoa quando não tem
+                {
+                    let previa: Element<'_, Mensagem> = match self.fundos.meu() {
+                        Some(f) => container(image(f).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover)).width(240).height(72).clip(true).style(caixa(CAMPO(), LINE(), 8.0)).into(),
+                        None => container(Space::new()).width(240).height(72).style(caixa(Color { a: 0.35, ..ACCENT() }, LINE(), 8.0)).into(),
+                    };
+                    row![
+                        previa,
+                        column![
+                            rotulo("Fundo do perfil", 14.0, TEXTO()).font(peso(CORPO, SEMI)),
+                            rotulo("Imagem ou GIF (até 1 MB) atrás do seu nome, para quem abrir o seu cartão na sala. A imagem vira o quadrado do meio.", 12.0, MUTED()),
+            {
+                                let mut botoes = row![botao_texto(if self.fundos.tem_meu() { "Trocar fundo" } else { "Escolher fundo" }, Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::EscolherFundo)).width(140)].spacing(8);
+                                if self.ajustar_fundo && self.fundos.tem_meu() {
+                                    botoes = botoes.push(botao_texto("Ajustar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::Ajustar(crate::recorte::Para::Fundo))).width(90));
+                                }
+                                botoes.push(botao_texto("Tirar", Tipo::Normal, 34.0, 13.0, None, self.fundos.tem_meu().then_some(Mensagem::TirarFundo)).width(80))
+                            },
+                        ]
+                        .spacing(6),
+                    ]
+                    .spacing(16)
+                    .align_y(Alignment::Center)
+                },
                 {
                     let nomes: Vec<String> = std::iter::once("Padrão do app".to_owned()).chain(crate::fonte_do_nome::FONTES.iter().map(|f| f.nome.to_owned())).collect();
                     let atual = crate::fonte_do_nome::FONTES.iter().find(|f| f.id == self.prefs.fonte_do_nome).map_or("Padrão do app".to_owned(), |f| f.nome.to_owned());
@@ -2978,6 +3063,7 @@ impl App {
             .height(Length::Fill)
             .into(),
             Aba::Testes => self.corpo_dos_testes(),
+            Aba::Desempenho => self.corpo_do_desempenho(),
             Aba::Ajuda => rolagem(
                 column![
                     rotulo("Passo a passo", 15.0, TEXTO()).font(peso(CORPO, SEMI)),
@@ -3129,12 +3215,104 @@ impl App {
             let dentro = column![amostra, rotulo(t.nome, 13.0, TEXTO()).font(peso(CORPO, SEMI))].spacing(10).padding(12).width(190);
             botao(dentro, Some(PANEL_2()), PANEL_3(), if escolhido { ACCENT() } else { LINE() }, 10.0, Some(Mensagem::EscolherTemaDeCores(t.id.to_owned()))).into()
         });
-        column![
+        // Como o `fecharNaBandeja` da Aparência do app atual
+        let bandeja = row![
+            column![
+                rotulo("Esconder na bandeja ao clicar no X", 14.0, TEXTO()),
+                rotulo("O Nebula some da barra de tarefas e fica perto do relógio, em vez de minimizar. Para fechar de vez, Sair no ícone.", 12.0, MUTED()),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            chave(self.prefs.fechar_na_bandeja, Mensagem::AlternarFecharNaBandeja),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+        // As cores uma a uma, como os campos de `colors`: o código (3 ou 6 dígitos) muda na hora; as automáticas mostram em cinza
+        // a cor calculada, e apagar o código volta a ela
+        let agora = crate::tema::cores_de_agora(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref());
+        let campo_de_cor = |id: &'static str, nome: &'static str, explica: &'static str, valor: Option<u32>, automatica: Color| -> Element<'_, Mensagem> {
+            let digitado = self.cores_digitadas.get(id);
+            let opcional = !matches!(id, "main" | "secondary" | "detail1" | "detail2");
+            let mostrado = digitado.cloned().unwrap_or_else(|| valor.map(crate::tema::em_hex).unwrap_or_default());
+            let invalido = digitado.is_some_and(|t| crate::tema::ler_hex(t).is_none() && !(opcional && t.trim().is_empty()));
+            let amostra = digitado.and_then(|t| crate::tema::ler_hex(t)).or(valor).map_or(automatica, cor);
+            let linha = row![
+                container(Space::new()).width(26).height(26).style(caixa(amostra, LINE_STRONG(), 6.0)),
+                column![rotulo(nome, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(explica, 11.5, MUTED())].spacing(1).width(Length::Fill),
+                campo(&crate::tema::hex_da_cor(automatica), &mostrado, CORPO, false, move |t| Mensagem::CorPropria(id, t), None).width(104),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center);
+            let mut caixa_ = column![linha].spacing(4).width(330);
+            if invalido {
+                caixa_ = caixa_.push(rotulo("Use 3 ou 6 dígitos hexadecimais.", 11.5, DANGER()));
+            }
+            caixa_.into()
+        };
+        let principais = [
+            campo_de_cor("main", "Principal", "Fundo do aplicativo", Some(agora.fundo), BG()),
+            campo_de_cor("secondary", "Secundária", "Painéis e cartões", Some(agora.painel), PANEL()),
+            campo_de_cor("detail1", "Detalhes 1", "Botões e destaques", Some(agora.destaque), ACCENT()),
+            campo_de_cor("detail2", "Detalhes 2", "Indicadores e avisos", Some(agora.fala), cor(agora.fala)),
+        ];
+        let automaticas = [
+            campo_de_cor("text", "Texto", "Letras do app", agora.texto, TEXTO()),
+            campo_de_cor("live", "Ao vivo", "Quem transmite e o botão Transmitir", agora.ao_vivo, VIVO()),
+            campo_de_cor("speaking", "Quem fala", "Borda e barrinhas de quem fala", agora.quem_fala, OK()),
+            campo_de_cor("warn", "Avisos", "Erros e alertas", agora.aviso, AMBAR()),
+            campo_de_cor("line", "Bordas", "Linhas dos painéis e campos", agora.linha, LINE()),
+        ];
+        let tudo = column![
+            bandeja,
+            linha_fina(),
             rotulo("As cores mudam na hora e ficam salvas neste PC.", 13.0, TEXTO_2()),
-            rolagem(iced::widget::Row::from_iter(cartoes).spacing(10).wrap()).height(Length::Fill),
+            iced::widget::Row::from_iter(cartoes).spacing(10).wrap(),
+            text("Cores do layout").size(15).color(TEXTO()).font(peso(TITULO, SEMI)),
+            rotulo("Um código como #3366FF. Muda na hora.", 12.0, MUTED()),
+            iced::widget::Row::from_iter(principais).spacing(16).wrap().vertical_spacing(10.0),
+            rotulo("Em cinza: calculada a partir das cores principais. Escolha uma cor para usar a sua; apague o código para voltar ao automático.", 12.0, MUTED()),
+            iced::widget::Row::from_iter(automaticas).spacing(16).wrap().vertical_spacing(10.0),
+            botao_texto("Restaurar cores padrão", Tipo::Normal, 32.0, 12.5, None, Some(Mensagem::EscolherTemaDeCores("grafiteaco".to_owned()))).width(190),
         ]
         .spacing(14)
-        .into()
+        .padding(Padding { top: 0.0, left: 0.0, right: 10.0, bottom: 0.0 });
+        rolagem(tudo).height(Length::Fill).into()
+    }
+
+    /// O desempenho, como Estatísticas › Desempenho do app atual: um cartão por medida, com o agora, a média dos últimos 30 s
+    /// e o gráfico de 10 minutos
+    fn corpo_do_desempenho(&self) -> Element<'_, Mensagem> {
+        use crate::desempenho::{GUARDA, Grafico, MEDIA, Medida, porcento};
+        let h = self.desempenho.historico.lock().unwrap();
+        let cartao = |nome: &'static str, m: Medida, pc: Option<Medida>| -> Element<'_, Mensagem> {
+            let agora = h.ultima(m).map_or("–".to_owned(), porcento);
+            let media = match h.janela(m, MEDIA) {
+                Some(j) => format!("Média 30 s: {} · mín. {} · pico {}", porcento(j.media), porcento(j.minimo), porcento(j.pico)),
+                None if !h.amostras.is_empty() && !h.tem_gpu && m != Medida::Cpu => "O Windows não informou".to_owned(),
+                None => String::new(),
+            };
+            let mut coluna = column![rotulo(nome, 12.0, MUTED()), text(agora).size(22).color(TEXTO()).font(peso(CORPO, SEMI)), rotulo(media, 11.5, TEXTO_2())].spacing(2);
+            if let Some(j) = pc.and_then(|pc| h.janela(pc, MEDIA)) {
+                coluna = coluna.push(rotulo(format!("PC inteiro, média 30 s: {}", porcento(j.media)), 11.5, MUTED()));
+            }
+            let grafico = canvas(Grafico { serie: h.serie(m), maximo: 100.0 }).width(Length::Fill).height(44);
+            container(column![coluna, grafico].spacing(8)).padding(12).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 10.0)).into()
+        };
+        let cartoes = column![
+            row![cartao("Processador", Medida::Cpu, Some(Medida::CpuPc)), cartao("Placa de vídeo", Medida::Gpu, Some(Medida::GpuPc))].spacing(10),
+            row![cartao("Codificação de vídeo", Medida::Codifica, Some(Medida::CodificaPc)), cartao("Decodificação de vídeo", Medida::Decodifica, Some(Medida::DecodificaPc))].spacing(10),
+        ]
+        .spacing(10);
+        let segundos = h.amostras.len();
+        let nota = if !self.desempenho.ligado() && segundos == 0 {
+            "As medidas começam quando você entra numa sala.".to_owned()
+        } else if segundos < MEDIA {
+            format!("Coletando há {segundos} s.")
+        } else {
+            format!("Médias dos últimos 30 s. Processador em % do PC inteiro ({} núcleos). O gráfico mostra até {} minutos.", h.nucleos, GUARDA / 60)
+        };
+        let explica = rotulo("O app inclui o que ele abre (como a página do YouTube). O PC inteiro inclui o jogo e os outros programas.", 12.0, MUTED());
+        rolagem(column![cartoes, rotulo(nota, 12.0, TEXTO_2()), explica].spacing(12).padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 })).height(Length::Fill).into()
     }
 
     /// O começo do Diagnóstico das Configurações
@@ -3217,11 +3395,30 @@ impl App {
             ]
             .spacing(8),
             ligavel("Abaixar também quando eu falo", self.prefs.atenuar_quando_eu_falo && self.prefs.atenuacao > 0, Mensagem::AlternarAtenuarQuandoEuFalo),
+            self.atrasos_na_voz(),
         ]
         .spacing(16)
         .padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 });
 
         rolagem(corpo).height(Length::Fill).into()
+    }
+
+    /// Na voz, uma linha por pessoa do meu canal, como "Voz: atraso de cada pessoa até você" do Mapa de conexões. Acima do
+    /// limite, laranja: o app vai refazer a conexão sozinho
+    fn atrasos_na_voz(&self) -> Element<'_, Mensagem> {
+        let outros: Vec<_> = if self.na_voz { self.pessoas.iter().filter(|p| p.na_voz && !p.eu && p.canal == self.meu_canal).collect() } else { Vec::new() };
+        if outros.is_empty() {
+            return column![].into();
+        }
+        let mut coluna = column![linha_fina(), rotulo("Voz: atraso de cada pessoa até você", 13.0, TEXTO()).font(peso(CORPO, SEMI))].spacing(6);
+        for p in outros {
+            let (texto, cor) = match self.atrasos_da_voz.get(&p.id) {
+                Some(a) => (a.texto(), if a.lento() { AMBAR() } else { MUTED() }),
+                None => ("medindo…".to_owned(), MUTED()),
+            };
+            coluna = coluna.push(rotulo(format!("{} — {texto}", p.nome), 12.5, cor));
+        }
+        coluna.push(rotulo("Mede de 2 em 2 segundos. Acima de 300 ms de espera, o app refaz a conexão com a pessoa sozinho.", 12.0, MUTED())).into()
     }
 
     /// Atalhos, como Configurações › Avançado › Atalhos do app atual: todos começam desligados
@@ -3238,6 +3435,18 @@ impl App {
             row![
                 column![rotulo("Gravar a voz da call nos clipes", 14.0, TEXTO()), rotulo("O que você ouve na voz e o seu microfone. Avise quem está na call.", 12.0, MUTED())].spacing(2).width(Length::Fill),
                 chave(self.prefs.voz_no_clipe, Mensagem::AlternarVozNoClipe),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+            // A prioridade do app, como em Configurações › Transmissão do app atual
+            row![
+                column![
+                    rotulo("Prioridade do app", 14.0, TEXTO()),
+                    rotulo(if self.prefs.modo_gamer { "Quanto o Windows dá do processador e da placa de vídeo ao app quando o PC está apertado. No modo gamer fica normal." } else { "Quanto o Windows dá do processador e da placa de vídeo ao app quando o PC está apertado. Pesa mais ao transmitir." }, 12.0, MUTED()),
+                ]
+                .spacing(2)
+                .width(Length::Fill),
+                segmentos(vec![("Normal", self.prefs.prioridade == "normal", Mensagem::EscolherPrioridade("normal")), ("Acima do normal", self.prefs.prioridade == "above", Mensagem::EscolherPrioridade("above")), ("Alta", self.prefs.prioridade == "high", Mensagem::EscolherPrioridade("high"))]),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
@@ -3295,6 +3504,8 @@ impl App {
         if !u.tem_senha {
             botoes.push(pequeno("Entrar também com senha", Mensagem::AbrirSeguranca(AcaoDeSeguranca::SenhaTambem)));
         }
+        // Como o app atual: Vincular sem o Google; com ele, Trocar (e Desvincular, se a conta tem senha)
+        botoes.push(pequeno(if u.google { "Trocar Google" } else { "Vincular Google" }, Mensagem::AbrirSeguranca(AcaoDeSeguranca::VincularGoogle)));
         if u.google && u.tem_senha {
             botoes.push(pequeno("Desvincular Google", Mensagem::AbrirSeguranca(AcaoDeSeguranca::DesvincularGoogle)));
         }
@@ -3341,6 +3552,8 @@ impl App {
                     AcaoDeSeguranca::TrocarEmail => "Trocar o e-mail",
                     AcaoDeSeguranca::SenhaTambem => "Entrar também com senha",
                     AcaoDeSeguranca::DesvincularGoogle => "Desvincular o Google",
+                    AcaoDeSeguranca::VincularGoogle if self.conta.usuario.as_ref().is_some_and(|u| u.google) => "Trocar o Google",
+                    AcaoDeSeguranca::VincularGoogle => "Vincular o Google",
                 };
                 c = c.push(cabeca(titulo.to_owned()));
                 let com_email = matches!(acao, AcaoDeSeguranca::TrocarEmail | AcaoDeSeguranca::SenhaTambem);
@@ -3350,8 +3563,12 @@ impl App {
                 if *acao == AcaoDeSeguranca::SenhaTambem {
                     c = c.push(rotulado("Senha nova (8 letras ou mais)", campo("", &self.seg_nova_senha, CORPO, true, Mensagem::SegNovaSenha, None)));
                 }
-                // Com dois fatores, o servidor pede o código; sem, a senha atual (conta só do Google não tem nenhum dos dois)
-                let tem_senha = self.conta.usuario.as_ref().is_some_and(|u| u.tem_senha);
+                // Com dois fatores, o servidor pede o código; sem, a senha atual (conta só do Google não tem nenhum dos dois). Vincular o
+                // Google pede só o código: quem confirma é o próprio Google
+                let tem_senha = self.conta.usuario.as_ref().is_some_and(|u| u.tem_senha) && *acao != AcaoDeSeguranca::VincularGoogle;
+                if *acao == AcaoDeSeguranca::VincularGoogle {
+                    c = c.push(rotulo("Digite o código do app autenticador. Depois o navegador abre no Google.", 12.0, TEXTO_2()));
+                }
                 if dois_fatores {
                     c = c.push(rotulado("Código do app autenticador (ou um de recuperação)", campo("6 dígitos", &self.seg_codigo, CORPO, false, Mensagem::SegCodigo, Some(Mensagem::ConfirmarSeguranca))));
                 } else if tem_senha {
@@ -3363,6 +3580,7 @@ impl App {
                 let (texto, tipo) = match acao {
                     AcaoDeSeguranca::DesligarDoisFatores | AcaoDeSeguranca::DesvincularGoogle => ("Confirmar", Tipo::Alerta),
                     AcaoDeSeguranca::TrocarEmail | AcaoDeSeguranca::SenhaTambem => ("Mandar o código", Tipo::Primario),
+                    AcaoDeSeguranca::VincularGoogle => ("Abrir o Google", Tipo::Primario),
                     _ => ("Continuar", Tipo::Primario),
                 };
                 c = c.push(botao_texto(texto, tipo, 36.0, 13.0, None, pronto.then_some(Mensagem::ConfirmarSeguranca)).width(Length::Fill));
@@ -3415,7 +3633,22 @@ impl App {
         let volume = self.volume_guardado(&p.nome) * 100.0;
         let silenciado = self.silenciado_por_mim(&p.nome);
         let mudou = self.volume_mudou(&p.nome);
-        let cabeca = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 44.0, p.falando, false, false), column![rotulo(p.nome.clone(), 15.0, TEXTO()).font(self.fonte_de(&p.id, peso(CORPO, SEMI))), rotulo("Só para você", 12.0, MUTED())].spacing(2).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 32.0, 15.0, false, Mensagem::FecharVolume)].spacing(10).align_y(Alignment::Center);
+        // O fundo do perfil atrás do nome, como a caixinha do app atual; escurecido, para o nome ler em cima
+        let imagem_de_fundo = self.fundo_de(&p.id, p.eu);
+        let (cor_do_nome, cor_de_baixo) = if imagem_de_fundo.is_some() { (Color::WHITE, Color { a: 0.8, ..Color::WHITE }) } else { (TEXTO(), MUTED()) };
+        let cabeca = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 44.0, p.falando, false, false), column![rotulo(p.nome.clone(), 15.0, cor_do_nome).font(self.fonte_de(&p.id, peso(CORPO, SEMI))), rotulo("Só para você", 12.0, cor_de_baixo)].spacing(2).width(Length::Fill), botao_icone(J_FECHAR, cor_do_nome, 32.0, 15.0, false, Mensagem::FecharVolume)].spacing(10).align_y(Alignment::Center);
+        let com_fundo = imagem_de_fundo.is_some();
+        let cabeca: Element<'_, Mensagem> = match imagem_de_fundo {
+            Some(imagem_de_fundo) => stack![
+                image(imagem_de_fundo).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover),
+                container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.42, ..Color::BLACK })),
+                container(cabeca).width(Length::Fill).height(Length::Fill).padding(Padding { top: 0.0, left: 10.0, right: 6.0, bottom: 8.0 }).align_y(iced::alignment::Vertical::Bottom),
+            ]
+            .width(Length::Fill)
+            .height(110)
+            .into(),
+            None => cabeca.into(),
+        };
         let voz = row![
             column![row![rotulo("Voz", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), rotulo(format!("{volume:.0}%"), 12.0, MUTED())], deslizante(0.0..=200.0, volume, Mensagem::VolumeDaPessoa, Mensagem::SalvarVoz)].spacing(8).width(Length::Fill),
             botao_redondo(if silenciado { SEM_SOM } else { ALTO_FALANTE }, TEXTO(), true, silenciado, Mensagem::SilenciarPessoa),
@@ -3475,7 +3708,7 @@ impl App {
         }
         let fundo_escuro = mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.35, ..Color::BLACK }))).on_press(Mensagem::FecharVolume);
         // Ao lado de onde clicou, como a miniatura do app atual; a altura é estimada pelo que o cartão mostra
-        let altura = if self.silencio_na_sala() { 470.0 } else { 380.0 } + if linhas > 0 { 24.0 + 54.0 * linhas as f32 } else { 0.0 } + if com_historico { 196.0 } else { 0.0 };
+        let altura = if self.silencio_na_sala() { 470.0 } else { 380.0 } + if linhas > 0 { 24.0 + 54.0 * linhas as f32 } else { 0.0 } + if com_historico { 196.0 } else { 0.0 } + if com_fundo { 66.0 } else { 0.0 };
         let lugar = crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho);
         let cartao = container(opaque(container(coluna).width(340).style(elevado()))).padding(Padding { top: lugar.y, left: lugar.x, right: 0.0, bottom: 0.0 });
         stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].into()
@@ -3744,7 +3977,7 @@ impl App {
                 linha = linha.push(icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, AMBAR(), 15.0));
             }
             if p.transmitindo {
-                linha = linha.push(container(text("AO VIVO").size(9).color(TINTA()).font(peso(CORPO, font_extra()))).padding(Padding::from([3, 6])).style(caixa(ACCENT(), ACCENT(), 5.0)));
+                linha = linha.push(container(text("AO VIVO").size(9).color(TINTA_VIVO()).font(peso(CORPO, font_extra()))).padding(Padding::from([3, 6])).style(caixa(VIVO(), VIVO(), 5.0)));
                 if !p.eu {
                     let vendo = self.videos.iter().any(|v| v.id == p.id);
                     let (aperta, texto) = if vendo { (Mensagem::PararDeAssistir(p.id.clone()), "Parar de assistir") } else { (Mensagem::Assistir(p.id.clone()), "Assistir") };
@@ -3905,6 +4138,13 @@ impl App {
                     coluna = coluna.push(rotulado("Código", campo("6 dígitos", &self.campo_codigo, CORPO, false, Mensagem::CampoCodigo, Some(Mensagem::ContaConfirmar))));
                 }
                 Etapa::Esqueci => coluna = coluna.push(rotulado("E-mail ou identificador", campo("nome#1234", &self.campo_login, CORPO, false, Mensagem::CampoLogin, Some(Mensagem::ContaEsqueci)))),
+                // Como o diálogo de senha do app atual no modo esqueci
+                Etapa::CodigoDoAdmin => {
+                    coluna = coluna.push(rotulo("Peça um código ao administrador do servidor. Ele vale por 1 hora e funciona uma vez.", 13.0, TEXTO_2()));
+                    coluna = coluna.push(rotulado("E-mail", campo("", &self.campo_login, CORPO, false, Mensagem::CampoLogin, None)));
+                    coluna = coluna.push(rotulado("Código do administrador", campo("", &self.campo_codigo, CORPO, false, Mensagem::CampoCodigo, None)));
+                    coluna = coluna.push(rotulado("Senha nova (8 letras ou mais)", campo("", &self.campo_senha, CORPO, true, Mensagem::CampoSenha, Some(Mensagem::ContaRedefinirPeloAdmin))));
+                }
                 Etapa::Redefinir => {
                     coluna = coluna.push(rotulo("Se a conta existir, o código chega no e-mail dela.", 13.0, TEXTO_2()));
                     coluna = coluna.push(rotulado("Código", campo("6 dígitos", &self.campo_codigo, CORPO, false, Mensagem::CampoCodigo, None)));
@@ -3939,7 +4179,12 @@ impl App {
                 }
                 Etapa::Esqueci => {
                     coluna = coluna.push(botao_texto("Mandar o código", Tipo::Primario, 40.0, 14.0, None, (livre && !self.campo_login.trim().is_empty()).then_some(Mensagem::ContaEsqueci)).width(Length::Fill));
-                    coluna = coluna.push(link("Voltar", 13.0, MUTED(), Mensagem::IrParaEtapa(Etapa::Login)));
+                    coluna = coluna.push(row![link("Tenho um código do administrador", 13.0, ACCENT(), Mensagem::IrParaEtapa(Etapa::CodigoDoAdmin)), Space::new().width(Length::Fill), link("Voltar", 13.0, MUTED(), Mensagem::IrParaEtapa(Etapa::Login))]);
+                }
+                Etapa::CodigoDoAdmin => {
+                    let pronto = livre && self.campo_login.contains('@') && !self.campo_codigo.trim().is_empty() && self.campo_senha.len() >= 8;
+                    coluna = coluna.push(botao_texto("Redefinir senha", Tipo::Primario, 40.0, 14.0, None, pronto.then_some(Mensagem::ContaRedefinirPeloAdmin)).width(Length::Fill));
+                    coluna = coluna.push(link("Voltar", 13.0, MUTED(), Mensagem::IrParaEtapa(Etapa::Esqueci)));
                 }
                 Etapa::Redefinir => {
                     coluna = coluna.push(botao_texto("Trocar a senha", Tipo::Primario, 40.0, 14.0, None, (livre && self.campo_senha.len() >= 8).then_some(Mensagem::ContaRedefinir)).width(Length::Fill));
@@ -4067,7 +4312,7 @@ fn divisoria_de_novas<'a>(n: u32) -> Element<'a, Mensagem> {
 
 /// O selo "Ao vivo", como `.tile-chip.live`: uma bolinha e o texto, no destaque
 fn selo_ao_vivo<'a>() -> iced::widget::Container<'a, Mensagem> {
-    container(row![container(Space::new()).width(5).height(5).style(caixa(TINTA(), TINTA(), 3.0)), text("Ao vivo").size(12).color(TINTA()).font(peso(CORPO, BOLD))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([4, 8])).style(caixa(ACCENT(), ACCENT(), 4.0))
+    container(row![container(Space::new()).width(5).height(5).style(caixa(TINTA_VIVO(), TINTA_VIVO(), 3.0)), text("Ao vivo").size(12).color(TINTA_VIVO()).font(peso(CORPO, BOLD))].spacing(5).align_y(Alignment::Center)).padding(Padding::from([4, 8])).style(caixa(VIVO(), VIVO(), 4.0))
 }
 
 #[cfg(test)]

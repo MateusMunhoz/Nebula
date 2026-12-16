@@ -86,6 +86,9 @@ pub enum EventoMidia {
     NivelDeVoz { de: String, nivel: f32 },
     /// Resposta de `medir_rede`: se a voz passa pelo TURN e o tempo de ida e volta
     RedeDaVoz { de: String, turn: bool, atraso_ms: f64 },
+    /// A cada 2 s na voz, de cada pessoa: o atraso total (o buffer de recepção mais metade da ida e volta, em ms), as partes,
+    /// a perda em % e se passa pelo TURN, como `medidaDaVoz`
+    AtrasoDaVoz { de: String, ms: u32, buffer: u32, rtt: Option<u32>, perda: u32, turn: bool },
     ErroDeVoz(String),
     /// Eu falando, com a porta do microfone aberta
     EuFalando(bool),

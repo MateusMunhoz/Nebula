@@ -226,6 +226,10 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
   contra o servidor da rede local, em 127.0.0.1.
 - **Temas especiais:** `cargo test -p nebula-iced --test cliques -- tema_especial` escolhe o Cloud, o Du'Sol, o Di'Luna, o Renascença, o Top Gun, o E.V.A e o Arasaka pela aba Tema,
   troca as cores, entra numa sala com cada um e volta ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
+- **Desempenho:** `cargo test -p nebula-iced --lib desempenho` confere a leitura dos contadores da placa de vídeo, a árvore de processos, as
+  médias e mede o processador deste PC de verdade. `cargo test -p nebula-iced --test cliques -- desempenho` abre a aba.
+- **Fundo do perfil e recorte:** `cargo test -p nebula-iced --lib fundos recorte` confere o WebP, a troca em pedaços entre dois apps, o
+  que é recusado e a geometria do recorte. `cargo test -p nebula-iced --test cliques -- fundo recorte` passa pela aba e pelo cartão.
 - **Queda:** `cargo test -p nebula-core --test voltar_real` corta a conexão num túnel e confere a volta, a senha nova e a troca de host.
 - **Transmitir:** `cargo test -p nebula-media --test transmitir_real` faz o Chromium, numa janela invisível, assistir a tela deste PC.
   `cargo run --release -p nebula-iced --example transmitir_real -- PASTA [QUALIDADE]` faz o mesmo pela janela e mede a CPU. A imagem não sai do PC,

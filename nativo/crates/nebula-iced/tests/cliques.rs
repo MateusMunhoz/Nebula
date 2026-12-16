@@ -279,6 +279,21 @@ fn o_primeiro_clique_vale() {
     assert!(matches!(&m[..], [Mensagem::Ouvir(c)] if c == "1"), "dá para ouvir a música de outro canal: {m:?}");
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
 
+    // Modo gamer pelo Mais: o topo e a barra só com os ícones, sem o Mapa nem o céu em cima da lista; desligar devolve tudo
+    assert!(ve(&app, "Convidar") && ve(&app, "Transmitir minha tela"));
+    aplicar(&mut app, vec![Mensagem::VerMapa(true), Mensagem::AlternarMais]);
+    let m = clicar(&app, "Modo gamer");
+    assert!(matches!(m[..], [Mensagem::AlternarModoGamer]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.prefs.modo_gamer && !app.ver_mapa && !app.mais_aberto && !app.pode_animar());
+    assert!(!ve(&app, "Convidar") && !ve(&app, "Transmitir minha tela"));
+    aplicar(&mut app, vec![Mensagem::VerMapa(true)]);
+    assert!(!app.ver_mapa, "o Mapa não abre no modo gamer");
+    aplicar(&mut app, vec![Mensagem::AlternarMais]);
+    assert!(ve(&app, "Ligado: clique para desligar"));
+    aplicar(&mut app, vec![Mensagem::AlternarModoGamer]);
+    assert!(!app.prefs.modo_gamer && ve(&app, "Convidar") && ve(&app, "Transmitir minha tela"));
+
     // O Início sem sair da sala, e o que só o host faz
     let m = clicar(&app, "Mais");
     assert!(matches!(m[..], [Mensagem::AlternarMais]), "{m:?}");
@@ -576,6 +591,67 @@ fn seguranca_da_conta_e_convite_de_amigo() {
 }
 
 #[test]
+fn o_desempenho_mede_na_sala_e_mostra_as_medias() {
+    use nebula_iced::desempenho::Amostra;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // Fora da sala, nada a medir
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Desempenho)]);
+    assert!(!app.desempenho.ligado() && ve(&app, "As medidas começam quando você entra numa sala."));
+    // Na sala, mede; com poucas medidas, "Coletando"
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    assert!(app.desempenho.ligado());
+    // As medidas de verdade param, para as de mentira não se misturarem com elas
+    app.desempenho.desligar();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    {
+        let mut h = app.desempenho.historico.lock().unwrap();
+        h.amostras.clear();
+        h.nucleos = 8;
+        h.tem_gpu = true;
+        for i in 0..5 {
+            h.guardar(Amostra { cpu: 2.0 + f64::from(i), cpu_pc: 40.0, gpu: Some(12.0), gpu_pc: Some(60.0), codifica: Some(0.0), codifica_pc: Some(0.0), decodifica: Some(3.0), decodifica_pc: Some(3.0) });
+        }
+    }
+    assert!(ve(&app, "Coletando há 5 s.") && ve(&app, "Média 30 s: 4,0% · mín. 2,0% · pico 6,0%") && ve(&app, "PC inteiro, média 30 s: 40%"));
+    assert!(ve(&app, "Placa de vídeo") && ve(&app, "12%") && ve(&app, "PC inteiro, média 30 s: 60%"));
+    {
+        let mut h = app.desempenho.historico.lock().unwrap();
+        for _ in 0..40 {
+            h.guardar(Amostra { cpu: 5.0, cpu_pc: 50.0, ..Amostra::default() });
+        }
+    }
+    // Com 30 s, as médias; sem a placa de vídeo nas últimas medidas, o cartão fica sem média
+    assert!(ve(&app, "Médias dos últimos 30 s. Processador em % do PC inteiro (8 núcleos). O gráfico mostra até 10 minutos."));
+}
+
+#[test]
+fn o_video_pausa_com_a_janela_fora_da_vista() {
+    use std::time::{Duration, Instant};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 2 });
+    // Minimizada por menos de 3 s, nada muda; a partir de 3 s, o vídeo para (o som continua)
+    let t0 = Instant::now();
+    app.olhar_janela(false, t0);
+    app.olhar_janela(false, t0 + Duration::from_millis(2900));
+    assert!(!app.video_escondido);
+    app.olhar_janela(false, t0 + Duration::from_secs(3));
+    assert!(app.video_escondido);
+    // De volta, o vídeo volta na hora; escondida de novo, conta do zero
+    app.olhar_janela(true, t0 + Duration::from_secs(10));
+    assert!(!app.video_escondido);
+    app.olhar_janela(false, t0 + Duration::from_secs(11));
+    app.olhar_janela(false, t0 + Duration::from_secs(12));
+    assert!(!app.video_escondido, "escondida há só 1 s");
+    // Pausado, o relógio segue mesmo sem telas, até a janela voltar
+    app.olhar_janela(false, t0 + Duration::from_secs(14));
+    app.videos.clear();
+    assert!(app.video_escondido);
+    aplicar(&mut app, vec![Mensagem::OlharJanela]);
+    assert!(!app.video_escondido, "sem janela (nos testes), ela está à vista");
+}
+
+#[test]
 fn a_atenuacao_abaixa_as_telas_enquanto_alguem_fala() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
@@ -620,6 +696,12 @@ fn escolher_os_atalhos_nas_configuracoes() {
     use nebula_iced::atalhos::Acao;
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Atalhos)]);
+    // A prioridade do app começa Acima do normal; Alta troca (sem janela, o Windows não é chamado)
+    assert_eq!(app.prefs.prioridade, "above");
+    let m = clicar(&app, "Alta");
+    assert!(matches!(m[..], [Mensagem::EscolherPrioridade("high")]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.prioridade, "high");
     // Todos começam desligados
     assert!(app.prefs.atalhos.is_empty());
     assert!(ve(&app, "Desligado"));
@@ -668,6 +750,11 @@ fn modo_lider_no_painel_de_voz() {
     assert!(matches!(m[..], [Mensagem::OuvirLider]), "{m:?}");
     aplicar(&mut app, m);
     assert!(app.ouvindo_lider && ve(&app, "Ouvindo a Líder") && ve(&app, "Parar"));
+    // A roda no volume da Líder anda de 5 em 5
+    aplicar(&mut app, vec![Mensagem::RodaNaLider(-1.0), Mensagem::RodaNaLider(-1.0)]);
+    assert_eq!(app.prefs.volume_da_lider, 90);
+    aplicar(&mut app, vec![Mensagem::RodaNaLider(1.0), Mensagem::RodaNaLider(1.0), Mensagem::RodaNaLider(1.0)]);
+    assert_eq!(app.prefs.volume_da_lider, 100);
     let m = clicar(&app, "Pedir");
     assert!(matches!(m[..], [Mensagem::LiderMao]), "{m:?}");
     // A Nova Líder aparece (desligada com uma Líder aberta: o botão fica sem ação)
@@ -690,6 +777,13 @@ fn modo_lider_no_painel_de_voz() {
     app.tamanho.height = 1400.0; // a lista inteira da voz cabe sem rolar
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
     assert!(app.decide_na_lider() && ve(&app, "Você fala para a sala toda") && ve(&app, "Pedidos") && ve(&app, "Com a palavra"));
+    assert!(ve(&app, "Líder · ao vivo"), "eu transmito na Líder");
+    // Quem está num app sem o Modo Líder, fora dela, não ouve: a linha diz quantos
+    let mut com_antigo = sala.clone();
+    com_antigo.membros[1].conhece_lider = false;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(com_antigo))]);
+    assert!(ve(&app, "Você fala para a sala toda · 1 não ouve (app antigo)"));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
     // Aceitar e Recusar são o ✓ e o ✕ ao lado do nome (o nome do botão só aparece com o mouse em cima)
     let m = clicar(&app, "Tirar");
     assert!(matches!(&m[..], [Mensagem::LiderTirar(id)] if id == "4"), "{m:?}");
@@ -699,6 +793,21 @@ fn modo_lider_no_painel_de_voz() {
     assert!(ve(&app, "1 pedido para falar esperando quem transmite"));
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     assert!(tela.click("Tirar").is_err() && !ve(&app, "Pedidos"));
+    drop(tela);
+
+    // Nos ajustes da Voz, o atraso de cada pessoa do meu canal (o Andrick, na Líder comigo): medindo, depois a medida
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Voz)]);
+    assert!(ve(&app, "Voz: atraso de cada pessoa até você") && ve(&app, "Andrick — medindo…"));
+    assert!(!ve(&app, "Mateus — medindo…"), "o Mateus está em outro canal");
+    let lento = nebula_iced::app::AtrasoDaVoz { ms: 380, buffer: 320, rtt: Some(120), perda: 2, turn: true };
+    aplicar(&mut app, vec![Mensagem::AtrasoDaVoz("3".into(), lento)]);
+    assert!(lento.lento() && ve(&app, "Andrick — 380 ms (espera 320 ms, rede 120 ms ida e volta, 2% perdido, pelo servidor TURN)"));
+    let bom = nebula_iced::app::AtrasoDaVoz { ms: 90, buffer: 90, rtt: None, perda: 0, turn: false };
+    aplicar(&mut app, vec![Mensagem::AtrasoDaVoz("3".into(), bom)]);
+    assert!(!bom.lento() && ve(&app, "Andrick — 90 ms (espera 90 ms)"));
+    // Fora da voz, a lista some e esquece as medidas
+    aplicar(&mut app, vec![Mensagem::EstadoDeVoz(false, false, false)]);
+    assert!(app.atrasos_da_voz.is_empty() && !ve(&app, "Voz: atraso de cada pessoa até você"));
 }
 
 #[test]
@@ -1384,6 +1493,18 @@ fn a_grade_mostra_a_tela_de_quem_transmite_no_lugar_da_foto() {
     assert!(ve(&app, "Ao vivo") && !ve(&app, "Assistindo"));
     let m = clicar(&app, "Ao vivo");
     assert!(matches!(&m[..], [Mensagem::Assistir(id)] if id == "2"), "clicar no cartão assiste: {m:?}");
+    // O botão direito no cartão abre o cartão da pessoa no ponto do clique, como no `.pg-cartao` do app atual
+    let selo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Ao vivo").map(|t| t.visible_bounds()).unwrap().unwrap();
+    let ponto = Point::new(selo.x + 40.0, selo.y + 60.0);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(ponto);
+    let botao_direito = iced::mouse::Button::Right;
+    let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(botao_direito)), iced::Event::Mouse(iced::mouse::Event::ButtonReleased(botao_direito))]);
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    assert!(matches!(&m[..], [Mensagem::AbrirCartaoEm(id, p)] if id == "2" && *p == ponto), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.volume_de.as_deref(), app.cartao_em), (Some("2"), Some(ponto)));
+    aplicar(&mut app, vec![Mensagem::FecharVolume]);
     // A miniatura que chegou vai no cartão (o monitor sai)
     let agora = std::time::Instant::now();
     let _ = app.miniaturas.pedidos(&["2".to_owned()], agora);
@@ -2457,6 +2578,34 @@ fn tema_especial_pela_aba_tema() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     app.tamanho = iced::Size::new(1280.0, 800.0);
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores), Mensagem::EscolherTemaDeCores("neon".into())]);
+    // Aparência › Cores: o X esconder na bandeja, desligado por padrão
+    assert!(ve(&app, "Esconder na bandeja ao clicar no X") && !app.prefs.fechar_na_bandeja);
+    aplicar(&mut app, vec![Mensagem::AlternarFecharNaBandeja]);
+    assert!(app.prefs.fechar_na_bandeja);
+    aplicar(&mut app, vec![Mensagem::AlternarFecharNaBandeja]);
+    // As cores uma a uma: o código muda na hora a partir das cores de agora; o inválido avisa e espera; a automática apagada
+    // volta ao automático; Restaurar volta ao padrão
+    {
+        use nebula_iced::tema::{ACCENT, PERSONALIZADO, VIVO, cor};
+        assert!(ve(&app, "Cores do layout") && ve(&app, "#FF4FB3"));
+        aplicar(&mut app, vec![Mensagem::CorPropria("detail1", "#3366ff".into())]);
+        assert_eq!((app.prefs.tema_de_cores.as_str(), ACCENT()), (PERSONALIZADO, cor(0x3366FF)));
+        assert_eq!(app.prefs.cores_proprias.map(|c| c.fundo), Some(0x0B0A14));
+        aplicar(&mut app, vec![Mensagem::CorPropria("live", "12".into())]);
+        assert!(ve(&app, "Use 3 ou 6 dígitos hexadecimais.") && VIVO() == ACCENT());
+        aplicar(&mut app, vec![Mensagem::CorPropria("live", "f00".into())]);
+        assert!(!ve(&app, "Use 3 ou 6 dígitos hexadecimais.") && VIVO() == cor(0xFF0000));
+        aplicar(&mut app, vec![Mensagem::CorPropria("live", String::new())]);
+        assert!(VIVO() == ACCENT() && app.prefs.cores_proprias.is_some_and(|c| c.ao_vivo.is_none()));
+        // Um tema especial guarda as cores escolhidas para o Padrão devolver
+        aplicar(&mut app, vec![Mensagem::EscolherTema("cloud".into())]);
+        assert_eq!(app.prefs.tema_de_cores_antes.as_deref(), Some(PERSONALIZADO));
+        aplicar(&mut app, vec![Mensagem::EscolherTema(String::new())]);
+        assert_eq!((app.prefs.tema_de_cores.as_str(), ACCENT()), (PERSONALIZADO, cor(0x3366FF)));
+        aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("grafiteaco".into())]);
+        assert_eq!(ACCENT(), cor(0x7FA3C7));
+        aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("neon".into())]);
+    }
     // Aparência › Tema: o Padrão marcado e o Cloud com a nota dele
     let m = clicar(&app, "Tema");
     assert!(matches!(m[..], [Mensagem::AbrirConfiguracoes(Aba::Tema)]), "{m:?}");
@@ -2594,4 +2743,70 @@ fn tema_especial_pela_aba_tema() {
     aplicar(&mut app, vec![Mensagem::EscolherTema("inexistente".into())]);
     assert_eq!((app.prefs.tema.as_str(), desenho()), ("", Desenho::Estelar));
     aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("grafiteaco".into())]);
+}
+
+#[test]
+fn o_fundo_do_perfil_chega_pelo_cartao() {
+    use nebula_iced::fundos::{Fundos, MeuFundo, hash_de};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // O meu: escolhido na aba Perfil e conta, com a prévia e o Trocar
+    aplicar(&mut app, vec![Mensagem::TirarFundo, Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+    let m = clicar(&app, "Escolher fundo");
+    assert!(matches!(m[..], [Mensagem::EscolherFundo]), "{m:?}");
+    let mut bytes = Vec::new();
+    image_crate::RgbImage::from_fn(64, 64, |x, y| image_crate::Rgb([x as u8 * 4, y as u8 * 4, 90])).write_to(&mut std::io::Cursor::new(&mut bytes), image_crate::ImageFormat::WebP).unwrap();
+    let fundo = MeuFundo { hash: hash_de(&bytes), mime: "image/webp", bytes };
+    aplicar(&mut app, vec![Mensagem::FundoPronto(Ok(fundo.clone()))]);
+    assert!(ve(&app, "Trocar fundo") && app.fundo_de("", true).is_some());
+    aplicar(&mut app, vec![Mensagem::TirarFundo]);
+    assert!(ve(&app, "Escolher fundo") && app.fundo_de("", true).is_none());
+
+    // O do Mateus: chega depois de abrir o cartão dele, só dele e só de quem está na sala
+    let pasta = std::env::temp_dir().join(format!("nebula-fundo-cliques-{}", std::process::id()));
+    let mut dele = Fundos::abrir(pasta.join("dele.img"));
+    dele.usar_meu(Some(fundo.clone()));
+    let t = std::time::Instant::now();
+    let hash = dele.sinal("1", &serde_json::json!({ "side": "fundo", "want": "hash" }), t).mandar;
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    aplicar(&mut app, hash.iter().cloned().map(|d| Mensagem::SinalDeFundo("2".into(), d)).collect());
+    let partes = dele.sinal("1", &serde_json::json!({ "side": "fundo", "want": fundo.hash }), t).mandar;
+    aplicar(&mut app, partes.iter().cloned().map(|d| Mensagem::SinalDeFundo("2".into(), d)).collect());
+    assert!(app.fundo_de("2", false).is_none(), "não perguntei");
+    aplicar(&mut app, vec![Mensagem::AbrirVolume("2".into())]);
+    aplicar(&mut app, hash.into_iter().map(|d| Mensagem::SinalDeFundo("2".into(), d)).collect());
+    aplicar(&mut app, partes.iter().cloned().map(|d| Mensagem::SinalDeFundo("9".into(), d)).collect());
+    assert!(app.fundo_de("2", false).is_none(), "o 9 não está na sala");
+    aplicar(&mut app, partes.into_iter().map(|d| Mensagem::SinalDeFundo("2".into(), d)).collect());
+    assert!(app.fundo_de("2", false).is_some());
+    assert!(ve(&app, "Só para você"), "o cartão continua com o nome");
+    // Saiu da sala: esquece de quem era
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::Sala(Evento::Terminou(String::new()))]);
+    assert!(app.fundo_de("2", false).is_none());
+    let _ = std::fs::remove_dir_all(pasta);
+}
+
+#[test]
+fn o_recorte_da_foto_abre_arrasta_e_usa() {
+    use nebula_iced::recorte::{Para, Recorte};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let pasta = std::env::temp_dir().join(format!("nebula-recorte-cliques-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    image_crate::RgbImage::from_pixel(600, 300, image_crate::Rgb([20, 120, 220])).save(pasta.join("f.png")).unwrap();
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Conta), Mensagem::RecorteAberto(Recorte::abrir(&pasta.join("f.png"), Para::Foto))]);
+    assert!(ve(&app, "Ajustar a foto") && ve(&app, "Zoom"));
+    // Zoom 2 numa imagem de 600 x 300: o quadrado tem 150 px, e arrastar para a esquerda leva até a borda direita (centro em 525)
+    aplicar(&mut app, vec![Mensagem::RecorteZoom(2.0), Mensagem::RecorteArrastar(-1000.0, 0.0), Mensagem::RecorteRoda(9.0)]);
+    let q = app.recorte.as_ref().unwrap().quadro;
+    assert_eq!(q.zoom, 4.0, "o zoom para em 4");
+    assert!((q.cx - 0.875).abs() < 0.01, "o centro fica onde estava: {q:?}");
+    let m = clicar(&app, "Usar");
+    assert!(matches!(m[..], [Mensagem::RecorteUsar]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::RecorteUsar]);
+    assert!(app.recorte.is_none() && app.ajustar_foto);
+    // O do fundo mostra a faixa; cancelar fecha sem mudar nada
+    aplicar(&mut app, vec![Mensagem::RecorteAberto(Recorte::abrir(&pasta.join("f.png"), Para::Fundo))]);
+    assert!(ve(&app, "Ajustar o fundo"));
+    aplicar(&mut app, vec![Mensagem::RecorteCancelar, Mensagem::TirarFoto]);
+    assert!(app.recorte.is_none() && !app.ajustar_foto && !app.ajustar_fundo);
+    let _ = std::fs::remove_dir_all(pasta);
 }

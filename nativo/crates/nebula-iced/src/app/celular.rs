@@ -331,7 +331,6 @@ impl App {
                 let conta = cel::mensagens(&lido).map(|(c, _)| c);
                 let nota: Vec<&str> = [
                     (d.novo || !lido.fora.is_empty()).then_some("Parte do arquivo não serve para esta versão do app e fica de fora."),
-                    lido.cores_personalizadas.then_some("As cores personalizadas ainda não existem neste app: fica o tema de agora."),
                     conta.as_ref().filter(|c| Some(*c) != minha.as_ref()).map(|_| "As mensagens privadas são de outra conta (ou você não entrou nela neste PC) e ficam de fora."),
                     conta.as_ref().filter(|c| Some(*c) == minha.as_ref()).map(|_| "As mensagens privadas se juntam às deste PC; nada é apagado."),
                 ]
@@ -370,6 +369,7 @@ impl App {
         let trinta_antes = self.prefs.mensagens_30_dias;
         cel::aplicar(&pronto.lido, &mut self.prefs);
         super::usar_tema(&mut self.prefs);
+        self.refazer_ceu();
         if !self.prefs.nome.is_empty() {
             self.nome.clone_from(&self.prefs.nome);
             self.primeira_entrada = false;

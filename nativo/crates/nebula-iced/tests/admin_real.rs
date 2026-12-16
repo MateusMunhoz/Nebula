@@ -153,6 +153,23 @@ fn o_painel_contra_a_razze_api() {
     let codigo = ok(pedir(&caio, &eventos, 103, vec![adm::acao_na_pessoa(&ana_id, "reset-code")]));
     let codigo = codigo["code"].as_str().unwrap();
     assert!(codigo.len() == 9 && codigo.as_bytes()[4] == b'-', "{codigo}");
+    // A Ana usa o código em Esqueci a senha › Tenho um código do administrador: o errado volta com o motivo, o certo troca a senha
+    let ana_email = api.dados["ana"]["email"].as_str().unwrap().to_owned();
+    let ate = |quer: &dyn Fn(&EventoConta) -> bool| {
+        let limite = Instant::now() + ESPERA;
+        loop {
+            let e = ana_eventos.recv_timeout(limite.saturating_duration_since(Instant::now())).expect("a resposta da Ana não chegou");
+            if quer(&e) {
+                return e;
+            }
+        }
+    };
+    ana.redefinir_pelo_admin(&ana_email, "AAAA-0000", "senha-pelo-admin-1");
+    assert!(matches!(ate(&|e| matches!(e, EventoConta::Erro(_) | EventoConta::SenhaRedefinida)), EventoConta::Erro(t) if t.contains("Código inválido")));
+    ana.redefinir_pelo_admin(&ana_email, codigo, "senha-pelo-admin-1");
+    assert_eq!(ate(&|e| matches!(e, EventoConta::Erro(_) | EventoConta::SenhaRedefinida)), EventoConta::SenhaRedefinida);
+    ana.entrar(&ana_email, "senha-pelo-admin-1");
+    assert!(matches!(ate(&|e| matches!(e, EventoConta::Erro(_)) || matches!(e, EventoConta::Mudou(m) if m.usuario.is_some())), EventoConta::Mudou(_)));
     let r = ok(pedir(&caio, &eventos, 104, vec![adm::alterar(&ana_id, json!({ "handleName": "Aninha" }))]));
     assert!(r["user"]["handle"].as_str().unwrap().starts_with("Aninha#"));
     ok(pedir(&caio, &eventos, 105, vec![adm::alterar(&ana_id, json!({ "grupo": "teste" }))]));

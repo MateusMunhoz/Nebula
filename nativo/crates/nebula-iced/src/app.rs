@@ -128,6 +128,8 @@ pub enum AcaoDeSeguranca {
     TrocarEmail,
     SenhaTambem,
     DesvincularGoogle,
+    /// Vincular (ou trocar) o Google: com dois fatores, pede o código antes de abrir o navegador
+    VincularGoogle,
 }
 
 /// O QR code em pixels, 6 por módulo e com a margem branca que os leitores pedem
@@ -161,6 +163,8 @@ pub enum Etapa {
     Confirmar,
     Esqueci,
     Redefinir,
+    /// Esqueci a senha com o código que o administrador gerou
+    CodigoDoAdmin,
 }
 
 #[derive(Clone, Debug)]
@@ -251,6 +255,38 @@ pub enum MudancaDoGrupo {
     Canto(crate::flutuante::Canto),
 }
 
+/// Uma medida do atraso da voz de alguém até mim, como `medidaDaVoz` (voice.js): o total é o buffer mais metade da ida e volta
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AtrasoDaVoz {
+    pub ms: u32,
+    pub buffer: u32,
+    pub rtt: Option<u32>,
+    pub perda: u32,
+    pub turn: bool,
+}
+
+impl AtrasoDaVoz {
+    /// O texto da linha, como `renderConnectionMapVoz`: "180 ms (espera 120 ms, rede 120 ms ida e volta, 2% perdido, pelo servidor TURN)"
+    pub fn texto(&self) -> String {
+        let mut partes = format!("espera {} ms", self.buffer);
+        if let Some(r) = self.rtt {
+            partes += &format!(", rede {r} ms ida e volta");
+        }
+        if self.perda > 0 {
+            partes += &format!(", {}% perdido", self.perda);
+        }
+        if self.turn {
+            partes += ", pelo servidor TURN";
+        }
+        format!("{} ms ({partes})", self.ms)
+    }
+
+    /// Acima do limite em que a conexão é refeita (300 ms de espera), a linha fica laranja
+    pub fn lento(&self) -> bool {
+        self.buffer > 300
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Mensagem {
     Nada,
@@ -309,6 +345,8 @@ pub enum Mensagem {
     /// A janela ganhou ou perdeu o foco: fora de foco, nada anima
     Foco(bool),
     Segundo,
+    /// De segundo em segundo, assistindo alguém: a janela saiu da vista (minimizada, na bandeja)?
+    OlharJanela,
     // Avisos
     Tab(bool),
     Avisar(String),
@@ -331,6 +369,8 @@ pub enum Mensagem {
     Assistir(String),
     PararDeAssistir(String),
     VideoConectado(String),
+    /// A medida de 2 em 2 s da voz de uma pessoa até mim (`EventoMidia::AtrasoDaVoz`)
+    AtrasoDaVoz(String, AtrasoDaVoz),
     PrimeiroQuadro(String),
     SomDaTela(String),
     Vendo(String, u32),
@@ -387,6 +427,14 @@ pub enum Mensagem {
     AlternarVozNoClipe,
     /// Privacidade › Prévia dos vídeos do YouTube
     AlternarPreviaYoutube,
+    /// Configurações › Cores: o X esconde na bandeja
+    AlternarFecharNaBandeja,
+    /// Mais › Modo gamer
+    AlternarModoGamer,
+    /// "normal", "above" ou "high"
+    EscolherPrioridade(&'static str),
+    /// Aparência › Cores: o código de uma das cores (`main`, `secondary`, `detail1`…) como foi digitado
+    CorPropria(&'static str, String),
     /// O botão do aviso
     AcaoDoAviso,
     /// Abre ou fecha o chat por cima do jogo (menu Mais)
@@ -430,6 +478,8 @@ pub enum Mensagem {
     MinhaCameraNoCanto(bool, Option<String>),
     FecharMenuDaTela,
     RodaNaTela(String, f32),
+    /// A roda no volume da Líder: um dente, 5%
+    RodaNaLider(f32),
     VideoTerminou(String, String),
     Aba(&'static str),
     VerMapa(bool),
@@ -557,6 +607,20 @@ pub enum Mensagem {
     FotoEscolhida(Option<std::path::PathBuf>),
     FotoPronta(Result<crate::fotos::MinhaFoto, String>),
     TirarFoto,
+    /// O fundo do perfil: escolher, pronto (já recortado), tirar, e o sinal { side: 'fundo' } de alguém da sala
+    EscolherFundo,
+    FundoEscolhido(Option<std::path::PathBuf>),
+    FundoPronto(Result<crate::fundos::MeuFundo, String>),
+    TirarFundo,
+    SinalDeFundo(String, serde_json::Value),
+    /// O editor de recorte da foto e do fundo: abriu (imagem nova ou a guardada, pelo Ajustar), arrastou, zoom, usar ou cancelar
+    RecorteAberto(Result<crate::recorte::Recorte, String>),
+    Ajustar(crate::recorte::Para),
+    RecorteArrastar(f32, f32),
+    RecorteRoda(f32),
+    RecorteZoom(f32),
+    RecorteUsar,
+    RecorteCancelar,
     /// Um pedido ou uma foto de outra pessoa, pela sala
     SinalDeFoto(String, serde_json::Value),
     /// A miniatura da tela: um pedido para mim (want) ou a imagem que pedi
@@ -601,6 +665,8 @@ pub enum Mensagem {
     DivisoriaAutomatica,
     // Volume de uma pessoa
     AbrirVolume(String),
+    /// O cartão da pessoa no ponto do clique (o botão direito no cartão do palco)
+    AbrirCartaoEm(String, Point),
     /// O botão esquerdo apertou numa pessoa: o cartão dela nasce ali
     Apertou(Point),
     FecharVolume,
@@ -736,6 +802,7 @@ pub enum Mensagem {
     ContaReenviar,
     ContaEsqueci,
     ContaRedefinir,
+    ContaRedefinirPeloAdmin,
     SalvarFrase,
     AlternarTrocarIdentificador,
     TrocarIdentificador,
@@ -913,6 +980,8 @@ pub enum Aba {
     Privacidade,
     /// Backup no celular
     Backup,
+    /// O processador e a placa de vídeo, como Estatísticas › Desempenho
+    Desempenho,
     Testes,
     Atalhos,
     Ajuda,
@@ -1127,6 +1196,8 @@ pub struct App {
     pub qr: Option<qr_code::Data>,
     pub ceu: image::Handle,
     pub estrelas: image::Handle,
+    /// O fundo e o texto com que o céu e as estrelas foram feitos
+    cor_do_ceu: (Color, Color),
     id: Option<window::Id>,
     hwnd: u64,
     pub(crate) sala: Option<Sala>,
@@ -1139,6 +1210,8 @@ pub struct App {
     aviso_pendente: Option<String>,
     /// Ouvir a Líder fora da voz, sem microfone
     pub ouvindo_lider: bool,
+    /// O atraso da voz de cada pessoa até mim, pela última medida (some ao sair da voz)
+    pub atrasos_da_voz: HashMap<String, AtrasoDaVoz>,
     /// O céu como estava na última mudança da sala, para ver quem chegou, saiu, mudou de canal ou começou a transmitir
     pub ceu_antes: Option<(crate::tema::CeuDeAntes, HashSet<String>)>,
     /// O que está acontecendo no céu: o evento, quando começou e o relógio do céu naquela hora
@@ -1216,10 +1289,18 @@ pub struct App {
     conta_servico: Option<Conta>,
     /// O ícone perto do relógio. Os testes não põem
     bandeja: Option<crate::bandeja::Bandeja>,
+    /// Já avisou que o app ficou na bandeja (uma vez por abertura, como `hideWarned`)
+    avisou_da_bandeja: bool,
+    /// Os códigos de cor como estão nos campos de Aparência › Cores (o inválido fica só aqui, com o aviso)
+    pub cores_digitadas: HashMap<&'static str, String>,
     /// A música segue tocando, sem ocupar o palco
     pub musica_minimizada: bool,
     /// As telas que assisto fora da frente: o palco volta aos cartões, o som continua e o vídeo pausa até voltar
     pub telas_minimizadas: bool,
+    /// A janela fora da vista há 3 s, como `onVisibility` (assistir.js): o vídeo das telas para de vir e fica só o som.
+    /// O que está numa janela flutuante continua (é para ver enquanto joga)
+    pub video_escondido: bool,
+    escondida_desde: Option<Instant>,
     pub youtube: Option<Procura>,
     /// Pus a música agora: quando ela chegar da sala, a tela dela abre
     ouvir_ao_chegar: Option<String>,
@@ -1246,6 +1327,11 @@ pub struct App {
     pub seg_email: String,
     pub seg_nova_senha: String,
     pub fotos: crate::fotos::Fotos,
+    pub fundos: crate::fundos::Fundos,
+    /// O editor de recorte aberto, e se a original da foto e do fundo está guardada (para o Ajustar)
+    pub recorte: Option<crate::recorte::Recorte>,
+    pub ajustar_foto: bool,
+    pub ajustar_fundo: bool,
     pub miniaturas: crate::miniaturas::Miniaturas,
     pub menu_da_conta: bool,
     pub editando_nome: bool,
@@ -1262,6 +1348,8 @@ pub struct App {
     pub arrastando_divisoria: bool,
     /// As Configurações abertas, na aba
     pub configuracoes: Option<Aba>,
+    /// Mede o processador e a placa de vídeo enquanto estou numa sala
+    pub desempenho: crate::desempenho::Desempenho,
     pub resultados: Vec<(Teste, EstadoDoTeste)>,
     execucao: Option<Execucao>,
     player_de_teste: Option<Player>,
@@ -1371,6 +1459,13 @@ fn link_do_convite(servidor: &str, codigo: &str, pessoas: usize) -> String {
 }
 
 /// Faz um trabalho demorado fora da thread da janela
+/// Os primeiros bytes dizem se é GIF
+fn e_gif_no_disco(caminho: &std::path::Path) -> bool {
+    use std::io::Read;
+    let mut inicio = [0u8; 4];
+    std::fs::File::open(caminho).and_then(|mut f| f.read_exact(&mut inicio)).is_ok() && &inicio == b"GIF8"
+}
+
 fn em_thread<T: Send + 'static>(trabalho: impl FnOnce() -> T + Send + 'static, depois: impl FnOnce(T) -> Mensagem + Send + 'static) -> Task<Mensagem> {
     Task::future(async move {
         let (envia, recebe) = iced::futures::channel::oneshot::channel();
@@ -1536,6 +1631,9 @@ impl App {
                 let _ = s.send(Mensagem::VideoConectado(de));
             }
             EventoMidia::RedeDaVoz { .. } => {}
+            EventoMidia::AtrasoDaVoz { de, ms, buffer, rtt, perda, turn } => {
+                let _ = s.send(Mensagem::AtrasoDaVoz(de, AtrasoDaVoz { ms, buffer, rtt, perda, turn }));
+            }
             EventoMidia::SomDaTela { de } => {
                 let _ = s.send(Mensagem::SomDaTela(de));
             }
@@ -1582,7 +1680,11 @@ impl App {
         if usar_tema(&mut prefs) && lembrar {
             prefs.salvar(&pasta_do_app());
         }
-        let fotos = crate::fotos::Fotos::abrir(if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("fotos"));
+        let dados = pasta_dos_dados(lembrar);
+        let fotos = crate::fotos::Fotos::abrir(dados.join("fotos"));
+        let fundos = crate::fundos::Fundos::abrir(dados.join("fundo-do-perfil.img"));
+        let ajustar_foto = crate::recorte::tem(&dados, crate::recorte::Para::Foto);
+        let ajustar_fundo = crate::recorte::tem(&dados, crate::recorte::Para::Fundo);
         // Nos testes, sem pasta própria, não aparece a primeira entrada
         let primeira_entrada = lembrar && prefs.nome.is_empty();
         let nome_salvo = prefs.nome.clone();
@@ -1591,7 +1693,7 @@ impl App {
         midia.ajustes_de_voz(prefs.voz.clone());
         midia.lembrar_ruidos(prefs.ruidos.clone());
         midia.segundos_do_clipe(prefs.segundos_do_clipe);
-        midia.voz_no_clipe(prefs.voz_no_clipe);
+        midia.voz_no_clipe(prefs.voz_no_clipe && !prefs.modo_gamer);
         midia.avisos().ajustar(nebula_media::avisos::AjustesDeSom { saida: prefs.voz.saida.clone(), ..prefs.sons.clone() });
 
         // Os recebidos ficam até a pessoa salvar. Nos testes, numa pasta só deles
@@ -1646,6 +1748,7 @@ impl App {
             vistas: HashSet::new(),
             aviso_pendente: None,
             ouvindo_lider: false,
+            atrasos_da_voz: HashMap::new(),
             arrasto_voz: None,
             ceu_antes: None,
             sol_aberto: None,
@@ -1760,8 +1863,9 @@ impl App {
             campo_nome: String::new(),
             amigo_novo: String::new(),
             qr: None,
-            ceu: crate::tema::ceu(),
-            estrelas: image::Handle::from_bytes(include_bytes!("../recursos/estrelas.png").as_slice()),
+            ceu: crate::tema::ceu(crate::tema::BG(), crate::tema::TEXTO()),
+            estrelas: crate::tema::estrelas(crate::tema::TEXTO()),
+            cor_do_ceu: (crate::tema::BG(), crate::tema::TEXTO()),
             id: None,
             hwnd: 0,
             sala: None,
@@ -1773,8 +1877,12 @@ impl App {
             ouvinte: Ouvinte::default(),
             conta_servico: conta_servico.flatten(),
             bandeja,
+            avisou_da_bandeja: false,
+            cores_digitadas: HashMap::new(),
             musica_minimizada: false,
             telas_minimizadas: false,
+            video_escondido: false,
+            escondida_desde: None,
             youtube: None,
             ouvir_ao_chegar: None,
             resposta_do_youtube: None,
@@ -1795,6 +1903,10 @@ impl App {
             seg_email: String::new(),
             seg_nova_senha: String::new(),
             fotos,
+            fundos,
+            recorte: None,
+            ajustar_foto,
+            ajustar_fundo,
             miniaturas: Default::default(),
             menu_da_conta: false,
             editando_nome: false,
@@ -1807,6 +1919,7 @@ impl App {
             fracao_da_voz,
             arrastando_divisoria: false,
             configuracoes: None,
+            desempenho: crate::desempenho::Desempenho::default(),
             resultados: TESTES.iter().map(|t| (*t, EstadoDoTeste::Parado)).collect(),
             execucao: None,
             player_de_teste: None,
@@ -1952,6 +2065,11 @@ impl App {
     }
 
     /// A foto de alguém da sala, se já está neste PC
+    /// O fundo do perfil de alguém da sala (o meu, se for eu), se já chegou
+    pub fn fundo_de(&self, id: &str, eu: bool) -> Option<iced::widget::image::Handle> {
+        if eu { self.fundos.meu() } else { self.fundos.de(id) }
+    }
+
     pub fn foto_de(&self, id: &str) -> Option<iced::widget::image::Handle> {
         let sala = self.sala.as_ref()?;
         if id == sala.eu {
@@ -2143,10 +2261,12 @@ impl App {
         }
     }
 
-    /// Com "Só esta", as outras telas param de vir: quem transmite deixa de mandar, e este PC de decodificar
+    /// Com "Só esta", as telas minimizadas ou o app fora da vista, as telas param de vir: quem transmite deixa de mandar, e este
+    /// PC de decodificar. A que está numa janela flutuante sempre vem, como `syncIncomingVideo`
     fn aplicar_pausas(&self) {
         for v in &self.videos {
-            self.midia.video_de(&v.id, !self.telas_minimizadas && (!self.so_esta || self.destaque.as_ref() == Some(&v.id)));
+            let flutuante = self.flutuantes.iter().any(|(de, _)| *de == v.id);
+            self.midia.video_de(&v.id, flutuante || !self.video_escondido && !self.telas_minimizadas && (!self.so_esta || self.destaque.as_ref() == Some(&v.id)));
         }
         self.aplicar_som_das_telas();
     }
@@ -2235,6 +2355,7 @@ impl App {
             Evento::Sinal { de, dados } if dados["side"] == "file" => a.receber(&de, &dados),
             // As fotos de perfil são da janela; o resto é da voz e das telas
             Evento::Sinal { de, dados } if dados["side"] == "foto" => drop(s.send(Mensagem::SinalDeFoto(de, dados))),
+            Evento::Sinal { de, dados } if dados["side"] == "fundo" => drop(s.send(Mensagem::SinalDeFundo(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "mini" => drop(s.send(Mensagem::SinalDeMiniatura(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "atv" => drop(s.send(Mensagem::SinalDeAtividade(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "atvh" => drop(s.send(Mensagem::SinalDeHistorico(de, dados))),
@@ -2409,6 +2530,7 @@ impl App {
         self.sala = Some(sala);
         if entrou {
             self.registrar_atalhos();
+            self.desempenho.ligar();
         }
         self.pedir_fotos();
         self.pedir_atividades();
@@ -2523,6 +2645,16 @@ impl App {
         match (self.id, crate::tema::icone_da_janela()) {
             (Some(id), Some(icone)) => window::set_icon(id, icone),
             _ => Task::none(),
+        }
+    }
+
+    /// O fundo e as estrelas nas cores de agora (depois de trocar a paleta)
+    pub(crate) fn refazer_ceu(&mut self) {
+        let (fundo, texto) = (crate::tema::BG(), crate::tema::TEXTO());
+        if self.cor_do_ceu != (fundo, texto) {
+            self.cor_do_ceu = (fundo, texto);
+            self.ceu = crate::tema::ceu(fundo, texto);
+            self.estrelas = crate::tema::estrelas(texto);
         }
     }
 
@@ -2797,6 +2929,30 @@ impl App {
         }
         self.lugares_mostrados.remove(id);
         self.flutuantes.remove(i);
+        if self.video_escondido {
+            self.aplicar_pausas();
+        }
+    }
+
+    /// A prioridade escolhida, como `setPriority`; no modo gamer fica normal até desligar. Só com a janela de verdade (nos testes, não)
+    fn aplicar_prioridade(&self) {
+        if self.hwnd != 0 {
+            crate::desempenho::aplicar_prioridade(if self.prefs.modo_gamer { "normal" } else { &self.prefs.prioridade });
+        }
+    }
+
+    /// A janela fora da vista por 3 s pausa o vídeo das telas; de volta, ele volta na hora
+    pub fn olhar_janela(&mut self, a_vista: bool, agora: Instant) {
+        let escondido = if a_vista {
+            self.escondida_desde = None;
+            false
+        } else {
+            agora.saturating_duration_since(*self.escondida_desde.get_or_insert(agora)) >= Duration::from_secs(3)
+        };
+        if escondido != self.video_escondido {
+            self.video_escondido = escondido;
+            self.aplicar_pausas();
+        }
     }
 
     fn memoria_flutuante(&mut self) -> &mut crate::flutuante::Memoria {
@@ -3772,6 +3928,7 @@ impl App {
             }
             Mensagem::Numero(h) => {
                 self.hwnd = h;
+                self.aplicar_prioridade();
                 // Aberto por um link de convite: entra assim que a janela existe
                 if let Some(convite) = self.convite_ao_abrir.take() {
                     return self.entrar_pelo_convite(convite);
@@ -3819,16 +3976,23 @@ impl App {
             Mensagem::PrintPronto(pronto) => return self.print_pronto(pronto),
             Mensagem::TirarPrint => self.tirar_print(),
             Mensagem::EnviarFeedback => self.enviar_feedback(),
+            // Como `acaoDoFechar`: sem bandeja, fecha; com ela, minimiza ou, escolhido, some da barra de tarefas
             Mensagem::FecharJanela => {
-                if self.bandeja.is_none() {
-                    return iced::exit();
+                let Some(bandeja) = &self.bandeja else { return iced::exit() };
+                let Some(id) = self.id else { return Task::none() };
+                if !self.prefs.fechar_na_bandeja {
+                    return window::minimize(id, true);
                 }
-                return self.id.map_or(Task::none(), |id| window::minimize(id, true));
+                if !self.avisou_da_bandeja {
+                    self.avisou_da_bandeja = true;
+                    bandeja.notificar("O Nebula continua aberto", "Ele ficou aqui na bandeja. Para fechar de vez, clique com o botão direito no ícone e escolha Sair.");
+                }
+                return window::set_mode(id, window::Mode::Hidden);
             }
             Mensagem::DaBandeja(evento) => match evento {
                 crate::bandeja::EventoBandeja::Abrir => {
                     let Some(id) = self.id else { return Task::none() };
-                    return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
+                    return Task::batch([window::set_mode(id, window::Mode::Windowed), window::minimize(id, false), window::gain_focus(id)]);
                 }
                 crate::bandeja::EventoBandeja::Mutar if self.na_voz => return self.tratar(Mensagem::Mudo),
                 crate::bandeja::EventoBandeja::Ensurdecer if self.na_voz => return self.tratar(Mensagem::Surdo),
@@ -3872,6 +4036,10 @@ impl App {
                 if foco {
                     self.reduzir_movimento = reduzir_movimento();
                 }
+            }
+            Mensagem::OlharJanela => {
+                let a_vista = self.janela_a_vista();
+                self.olhar_janela(a_vista, Instant::now());
             }
             Mensagem::Segundo => {
                 if let Some(desde) = self.voz_desde {
@@ -4048,6 +4216,8 @@ impl App {
                     self.ouvindo = false;
                     self.acompanhar_a_musica();
                     self.sala = None;
+                    self.fundos.limpar();
+                    self.desempenho.desligar();
                     self.atividade.limpar_sala();
                     self.fechar_chat_jogo();
                     self.chegadas.clear();
@@ -4120,6 +4290,11 @@ impl App {
                 self.midia.assistir(&id, ice);
             }
             Mensagem::PararDeAssistir(id) => self.parar_video(&id),
+            Mensagem::AtrasoDaVoz(de, medida) => {
+                if self.na_voz {
+                    self.atrasos_da_voz.insert(de, medida);
+                }
+            }
             Mensagem::VideoConectado(id) => {
                 if let Some(v) = self.videos.iter_mut().find(|v| v.id == id && !v.tem_quadro) {
                     v.estado = "Esperando o primeiro quadro…".into();
@@ -4316,6 +4491,12 @@ impl App {
                 self.aplicar_som_das_telas();
                 self.salvar_voz();
             }
+            Mensagem::RodaNaLider(passo) => {
+                let novo = (f32::from(self.prefs.volume_da_lider) + passo * 5.0).clamp(0.0, 100.0);
+                self.prefs.volume_da_lider = novo as u8;
+                self.midia.volume_da_lider(novo / 100.0);
+                self.salvar_voz();
+            }
             Mensagem::RodaNaTela(nome, passo) => {
                 let novo = (self.volume_de_tela(&nome) + passo * 0.05).clamp(0.0, 1.0);
                 self.guardar_volume_de_tela(&nome, novo);
@@ -4339,7 +4520,8 @@ impl App {
                 }
                 _ => self.aba_pessoas = !self.aba_pessoas,
             },
-            Mensagem::VerMapa(sim) => self.ver_mapa = sim,
+            // No modo gamer, o Mapa não abre (o botão some)
+            Mensagem::VerMapa(sim) => self.ver_mapa = sim && !self.prefs.modo_gamer,
             Mensagem::AlternarPainel => {
                 self.painel_aberto = !self.painel_aberto;
                 self.menu_aberto = false;
@@ -4727,6 +4909,8 @@ impl App {
             Mensagem::EscolherTemaDeCores(id) => {
                 crate::tema::usar_paleta(crate::tema::paleta_do_tema(&id));
                 self.prefs.tema_de_cores = id;
+                self.cores_digitadas.clear();
+                self.refazer_ceu();
                 self.salvar_voz();
                 // O ícone do Arasaka vai na cor de destaque
                 if crate::tema::arasaka() {
@@ -4741,7 +4925,7 @@ impl App {
                     return Task::none();
                 }
                 if self.prefs.tema.is_empty() {
-                    self.prefs.tema_de_cores_antes = Some(self.prefs.tema_de_cores.clone()).filter(|c| crate::tema::TEMAS_DE_CORES.iter().any(|t| t.id == c));
+                    self.prefs.tema_de_cores_antes = Some(self.prefs.tema_de_cores.clone()).filter(|c| crate::tema::TEMAS_DE_CORES.iter().any(|t| t.id == c) || c == crate::tema::PERSONALIZADO);
                 }
                 self.prefs.tema_de_cores = if id.is_empty() { self.prefs.tema_de_cores_antes.take().unwrap_or_else(|| "grafiteaco".to_owned()) } else { id.clone() };
                 // Tema com sons próprios (o Top Gun): guarda os seus sons ao entrar e devolve ao sair para um tema sem sons, com o
@@ -4757,7 +4941,9 @@ impl App {
                     self.prefs.sons = nebula_media::avisos::AjustesDeSom { geral, ..self.prefs.sons_antes.take().unwrap_or_default() };
                 }
                 self.prefs.tema = id;
+                self.cores_digitadas.clear();
                 usar_tema(&mut self.prefs);
+                self.refazer_ceu();
                 self.aplicar_voz();
                 self.salvar_voz();
                 return self.trocar_icone();
@@ -4834,9 +5020,15 @@ impl App {
             }
             Mensagem::AlternarMenuDaConta => self.menu_da_conta = !self.menu_da_conta,
             Mensagem::EscolherFoto => return em_thread(|| rfd::FileDialog::new().add_filter("Imagem", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file(), Mensagem::FotoEscolhida),
+            // GIF vai como é (fica animado); o resto abre o editor de recorte
             Mensagem::FotoEscolhida(caminho) => {
                 if let Some(caminho) = caminho {
-                    return em_thread(move || crate::fotos::preparar(&caminho), Mensagem::FotoPronta);
+                    if e_gif_no_disco(&caminho) {
+                        crate::recorte::apagar(&pasta_dos_dados(self.lembrar), crate::recorte::Para::Foto);
+                        self.ajustar_foto = false;
+                        return em_thread(move || crate::fotos::preparar(&caminho), Mensagem::FotoPronta);
+                    }
+                    return em_thread(move || crate::recorte::Recorte::abrir(&caminho, crate::recorte::Para::Foto), Mensagem::RecorteAberto);
                 }
             }
             Mensagem::FotoPronta(Ok(foto)) => {
@@ -4845,8 +5037,89 @@ impl App {
             }
             Mensagem::FotoPronta(Err(motivo)) => return self.avisar(motivo),
             Mensagem::TirarFoto => {
+                crate::recorte::apagar(&pasta_dos_dados(self.lembrar), crate::recorte::Para::Foto);
+                self.ajustar_foto = false;
                 self.fotos.usar_minha(None);
                 self.partes.enviar(Comando::Foto(String::new()));
+            }
+            Mensagem::EscolherFundo => return em_thread(|| rfd::FileDialog::new().add_filter("Imagem ou GIF", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file(), Mensagem::FundoEscolhido),
+            Mensagem::FundoEscolhido(caminho) => {
+                if let Some(caminho) = caminho {
+                    if e_gif_no_disco(&caminho) {
+                        crate::recorte::apagar(&pasta_dos_dados(self.lembrar), crate::recorte::Para::Fundo);
+                        self.ajustar_fundo = false;
+                        return em_thread(move || crate::fundos::preparar(&caminho), Mensagem::FundoPronto);
+                    }
+                    return em_thread(move || crate::recorte::Recorte::abrir(&caminho, crate::recorte::Para::Fundo), Mensagem::RecorteAberto);
+                }
+            }
+            // Ninguém é avisado: quem abrir o meu cartão pergunta o hash e vê que mudou
+            Mensagem::FundoPronto(Ok(fundo)) => self.fundos.usar_meu(Some(fundo)),
+            Mensagem::FundoPronto(Err(motivo)) => return self.avisar(motivo),
+            Mensagem::TirarFundo => {
+                crate::recorte::apagar(&pasta_dos_dados(self.lembrar), crate::recorte::Para::Fundo);
+                self.ajustar_fundo = false;
+                self.fundos.usar_meu(None);
+            }
+            Mensagem::RecorteAberto(Ok(recorte)) => self.recorte = Some(recorte),
+            Mensagem::RecorteAberto(Err(motivo)) => return self.avisar(motivo),
+            Mensagem::Ajustar(para) => {
+                let pasta = pasta_dos_dados(self.lembrar);
+                let erro = if para == crate::recorte::Para::Foto { "Não deu para abrir a foto." } else { "Não deu para abrir o fundo." };
+                return em_thread(move || crate::recorte::Recorte::de_novo(&pasta, para).ok_or_else(|| erro.to_owned()), Mensagem::RecorteAberto);
+            }
+            Mensagem::RecorteArrastar(dx, dy) => {
+                if let Some(r) = &mut self.recorte {
+                    r.arrastar(dx, dy);
+                }
+            }
+            Mensagem::RecorteRoda(vezes) => {
+                if let Some(r) = &mut self.recorte {
+                    let zoom = r.quadro.zoom * vezes;
+                    r.zoom(zoom);
+                }
+            }
+            Mensagem::RecorteZoom(zoom) => {
+                if let Some(r) = &mut self.recorte {
+                    r.zoom(zoom);
+                }
+            }
+            Mensagem::RecorteCancelar => self.recorte = None,
+            // O recorte vira a foto (ou o fundo) pelo mesmo caminho de antes, e a original fica guardada para o Ajustar
+            Mensagem::RecorteUsar => {
+                if let Some(r) = self.recorte.take() {
+                    let pasta = pasta_dos_dados(self.lembrar);
+                    return match r.para {
+                        crate::recorte::Para::Foto => {
+                            self.ajustar_foto = true;
+                            em_thread(
+                                move || {
+                                    r.guardar(&pasta);
+                                    crate::fotos::do_quadrado(&r.recortar())
+                                },
+                                Mensagem::FotoPronta,
+                            )
+                        }
+                        crate::recorte::Para::Fundo => {
+                            self.ajustar_fundo = true;
+                            em_thread(
+                                move || {
+                                    r.guardar(&pasta);
+                                    crate::fundos::do_quadrado(&r.recortar())
+                                },
+                                Mensagem::FundoPronto,
+                            )
+                        }
+                    };
+                }
+            }
+            Mensagem::SinalDeFundo(de, dados) => {
+                // Só de quem está na sala, como `state.members.has(from)`
+                if self.sala.as_ref().is_some_and(|s| s.membros.iter().any(|m| m.id == de)) {
+                    for resposta in self.fundos.sinal(&de, &dados, Instant::now()).mandar {
+                        self.partes.enviar(Comando::Sinal { para: de.clone(), dados: resposta });
+                    }
+                }
             }
             Mensagem::SinalDeMiniatura(de, dados) => {
                 let agora = Instant::now();
@@ -4936,7 +5209,17 @@ impl App {
             Mensagem::AbrirVolume(id) => {
                 self.cartao_em = self.apertou_em.take();
                 self.pedir_historico(&id); // e pelos últimos jogos e músicas
+                // E o fundo do perfil dela, que pode ter mudado
+                if id != self.eu_na_sala()
+                    && let Some(pedido) = self.fundos.pedir(&id, Instant::now())
+                {
+                    self.partes.enviar(Comando::Sinal { para: id.clone(), dados: pedido });
+                }
                 self.volume_de = Some(id);
+            }
+            Mensagem::AbrirCartaoEm(id, ponto) => {
+                self.apertou_em = Some(ponto);
+                return self.tratar(Mensagem::AbrirVolume(id));
             }
             Mensagem::AbrirSol(canal) => {
                 self.cartao_em = self.apertou_em.take();
@@ -5191,13 +5474,68 @@ impl App {
                 self.steam_vistos(ids);
             }
             Mensagem::SinalDeHistorico(de, dados) => self.sinal_de_historico(de, &dados),
+            // Como os campos de `colors`: a cor válida vale na hora; a automática vazia volta ao automático; a inválida espera
+            Mensagem::CorPropria(campo, texto) => {
+                let automatica = !matches!(campo, "main" | "secondary" | "detail1" | "detail2");
+                let valor = if automatica && texto.trim().is_empty() { Some(None) } else { crate::tema::ler_hex(&texto).map(Some) };
+                self.cores_digitadas.insert(campo, texto);
+                let Some(valor) = valor else { return Task::none() };
+                let mut c = crate::tema::cores_de_agora(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref());
+                match (campo, valor) {
+                    ("main", Some(v)) => c.fundo = v,
+                    ("secondary", Some(v)) => c.painel = v,
+                    ("detail1", Some(v)) => c.destaque = v,
+                    ("detail2", Some(v)) => c.fala = v,
+                    ("text", v) => c.texto = v,
+                    ("live", v) => c.ao_vivo = v,
+                    ("speaking", v) => c.quem_fala = v,
+                    ("warn", v) => c.aviso = v,
+                    ("line", v) => c.linha = v,
+                    _ => return Task::none(),
+                }
+                self.prefs.cores_proprias = Some(c);
+                crate::tema::PERSONALIZADO.clone_into(&mut self.prefs.tema_de_cores);
+                crate::tema::usar_paleta(crate::tema::paleta_das_cores(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref()));
+                if matches!(campo, "main" | "text") {
+                    self.refazer_ceu();
+                }
+                self.salvar_voz();
+                if crate::tema::arasaka() {
+                    return self.trocar_icone();
+                }
+            }
+            // Como `setGamerMode`: sem mudar as escolhas salvas, desligar devolve tudo como estava
+            Mensagem::EscolherPrioridade(nivel) => {
+                self.prefs.prioridade = nivel.to_owned();
+                self.aplicar_prioridade();
+                self.salvar_voz();
+            }
+            Mensagem::AlternarModoGamer => {
+                self.prefs.modo_gamer = !self.prefs.modo_gamer;
+                self.mais_aberto = false;
+                if self.prefs.modo_gamer {
+                    self.ver_mapa = false;
+                }
+                self.midia.voz_no_clipe(self.prefs.voz_no_clipe && !self.prefs.modo_gamer);
+                self.aplicar_prioridade();
+                self.salvar_voz();
+                return self.avisar(if self.prefs.modo_gamer {
+                    "Modo gamer ligado: sem animações e sem céu, e o app em prioridade normal. Voz e transmissões continuam."
+                } else {
+                    "Modo gamer desligado: o app voltou ao visual e à prioridade de antes."
+                });
+            }
+            Mensagem::AlternarFecharNaBandeja => {
+                self.prefs.fechar_na_bandeja = !self.prefs.fechar_na_bandeja;
+                self.salvar_voz();
+            }
             Mensagem::AlternarPreviaYoutube => {
                 self.prefs.previa_youtube = !self.prefs.previa_youtube;
                 self.salvar_voz();
             }
             Mensagem::AlternarVozNoClipe => {
                 self.prefs.voz_no_clipe = !self.prefs.voz_no_clipe;
-                self.midia.voz_no_clipe(self.prefs.voz_no_clipe);
+                self.midia.voz_no_clipe(self.prefs.voz_no_clipe && !self.prefs.modo_gamer);
                 self.salvar_voz();
             }
             Mensagem::OutraAcaoDoAviso => {
@@ -5524,6 +5862,12 @@ impl App {
             }
             Mensagem::AbrirSeguranca(acao) => {
                 self.limpar_seguranca();
+                // Sem dois fatores, não há o que perguntar: o navegador abre direto, como no app atual
+                if acao == AcaoDeSeguranca::VincularGoogle && !self.conta.usuario.as_ref().is_some_and(|u| u.dois_fatores) {
+                    self.protecao = None;
+                    self.com_a_conta(|c| c.seguranca(Seguranca::VincularGoogle(String::new())));
+                    return self.avisar("Abrindo o navegador… escolha a conta do Google e volte para cá.");
+                }
                 self.protecao = Some(Protecao::Pedir(acao));
             }
             Mensagem::FecharSeguranca => {
@@ -5545,13 +5889,14 @@ impl App {
                         AcaoDeSeguranca::TrocarEmail => Seguranca::TrocarEmail { email: self.seg_email.clone(), confirmacao },
                         AcaoDeSeguranca::SenhaTambem => Seguranca::SenhaTambem { email: self.seg_email.clone(), senha: self.seg_nova_senha.clone(), confirmacao },
                         AcaoDeSeguranca::DesvincularGoogle => Seguranca::DesvincularGoogle(confirmacao),
+                        AcaoDeSeguranca::VincularGoogle => Seguranca::VincularGoogle(self.seg_codigo.clone()),
                     },
                     Some(Protecao::Qr { .. }) => Seguranca::LigarDoisFatores(self.seg_codigo.clone()),
                     Some(Protecao::CodigoDoEmail { confirmar, .. }) => Seguranca::CodigoDoEmail { codigo: self.seg_codigo.clone(), confirmar },
                     Some(Protecao::Codigos(_)) | None => return Task::none(),
                 };
                 // Sem esperar a resposta: o que deu errado aparece no aviso e o formulário continua
-                if matches!(pedido, Seguranca::DesligarDoisFatores(_) | Seguranca::DesvincularGoogle(_)) {
+                if matches!(pedido, Seguranca::DesligarDoisFatores(_) | Seguranca::DesvincularGoogle(_) | Seguranca::VincularGoogle(_)) {
                     self.protecao = None;
                 }
                 self.com_a_conta(|c| c.seguranca(pedido));
@@ -5590,6 +5935,9 @@ impl App {
                     self.voz_tempo = "00:00".into();
                 } else if !na_voz {
                     self.voz_desde = None;
+                }
+                if !na_voz {
+                    self.atrasos_da_voz.clear();
                 }
                 self.na_voz = na_voz;
                 self.mudo = mudo;
@@ -5851,6 +6199,12 @@ impl App {
                 self.conta_ocupada = true;
                 self.com_a_conta(|c| c.esqueci(&self.campo_login));
             }
+            Mensagem::ContaRedefinirPeloAdmin => {
+                self.conta_erro.clear();
+                self.conta_ocupada = true;
+                let (codigo, senha) = (std::mem::take(&mut self.campo_codigo), std::mem::take(&mut self.campo_senha));
+                self.com_a_conta(|c| c.redefinir_pelo_admin(&self.campo_login, &codigo, &senha));
+            }
             Mensagem::ContaRedefinir => {
                 self.conta_erro.clear();
                 self.conta_ocupada = true;
@@ -6099,9 +6453,9 @@ impl App {
         self.conta.salas.iter().position(|s| s.amigos.iter().any(|a| a == id) && !minha(s))
     }
 
-    /// Pode animar: com o app em foco e as animações do Windows ligadas
+    /// Pode animar: com o app em foco, as animações do Windows ligadas e fora do modo gamer
     pub fn pode_animar(&self) -> bool {
-        self.em_foco && !self.reduzir_movimento
+        self.em_foco && !self.reduzir_movimento && !self.prefs.modo_gamer
     }
 
     /// Algo está mexendo agora: o aviso entrando ou alguém falando na voz
@@ -6137,7 +6491,7 @@ impl App {
     /// O tempo das animações em segundos, para o que oscila
     /// O relógio do céu da voz: não volta a zero quando o app perde o foco (os planetas só param onde estão)
     pub fn tempo_do_ceu(&self) -> f32 {
-        if self.reduzir_movimento { 0.0 } else { self.agora.saturating_duration_since(*INICIO_DAS_ANIMACOES).as_secs_f32() }
+        if self.reduzir_movimento || self.prefs.modo_gamer { 0.0 } else { self.agora.saturating_duration_since(*INICIO_DAS_ANIMACOES).as_secs_f32() }
     }
 
     /// Compara o céu de agora com o de antes e guarda o que aconteceu, como `skyNoteEvents`
@@ -6358,13 +6712,23 @@ impl App {
         if self.ouvindo {
             lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::Tique));
         }
-        // As miniaturas de quem transmite: a cada 8 s, só com os cartões à vista e o app em foco
+        // As miniaturas de quem transmite: a cada 8 s (no modo gamer, 30 s, como `MINI_CADA_MS_GAMER`), só com os cartões à vista
+        // e o app em foco
         if self.cartoes_de_tela_a_vista() {
-            lista.push(iced::time::every(crate::miniaturas::INTERVALO).map(|_| Mensagem::PedirMiniaturas));
+            let cada = if self.prefs.modo_gamer { Duration::from_secs(30) } else { crate::miniaturas::INTERVALO };
+            lista.push(iced::time::every(cada).map(|_| Mensagem::PedirMiniaturas));
         }
         // O tempo da call aparece também para quem está fora da voz
         if self.na_voz || self.sala.as_ref().is_some_and(|s| s.membros.iter().any(|m| m.na_voz_desde.is_some())) {
             lista.push(iced::time::every(Duration::from_secs(1)).map(|_| Mensagem::Segundo));
+        }
+        // Até voltar à vista, mesmo sem telas: a próxima tela não pode começar em pausa
+        // O Desempenho aberto se atualiza com as medidas, de segundo em segundo
+        if self.configuracoes == Some(Aba::Desempenho) && self.desempenho.ligado() {
+            lista.push(iced::time::every(Duration::from_secs(1)).map(|_| Mensagem::Nada));
+        }
+        if !self.videos.is_empty() || self.video_escondido {
+            lista.push(iced::time::every(Duration::from_secs(1)).map(|_| Mensagem::OlharJanela));
         }
         if self.escolhendo_tecla {
             lista.push(iced::time::every(Duration::from_millis(40)).map(|_| Mensagem::OlharTecla));
@@ -6511,6 +6875,11 @@ pub fn convite_da_linha_de_comando(argumentos: impl Iterator<Item = String>) -> 
 
 /// Abre o app. Volta quando a janela fecha
 /// Vídeos › Tela P2P › Clipes, a mesma do app atual. Nos testes sem pasta própria, uma temporária
+/// Onde ficam a foto, o fundo e as originais do recorte. Nos testes sem pasta própria, uma temporária
+pub fn pasta_dos_dados(lembrar: bool) -> std::path::PathBuf {
+    if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }
+}
+
 pub fn pasta_de_clipes(lembrar: bool) -> std::path::PathBuf {
     if !lembrar || std::env::var_os("NEBULA_PASTA").is_some() {
         return if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("Clipes");
@@ -6535,7 +6904,7 @@ pub fn pasta_de_clipes(lembrar: bool) -> std::path::PathBuf {
 /// Usa o tema das preferências: as cores, o desenho e, no Renascença, a pintura desta abertura do app (a seguinte à da última
 /// vez). Devolve se escolheu a pintura agora, para lembrar dela
 pub(crate) fn usar_tema(prefs: &mut Preferencias) -> bool {
-    crate::tema::usar_paleta(crate::tema::paleta_do_tema(&prefs.tema_de_cores));
+    crate::tema::usar_paleta(crate::tema::paleta_das_cores(&prefs.tema_de_cores, prefs.cores_proprias.as_ref()));
     crate::tema::usar_desenho(crate::tema::desenho_do_tema(&prefs.tema));
     if crate::tema::desenho() == crate::tema::Desenho::Renascenca
         && let Some(id) = crate::renascenca::escolher_obra(&prefs.obra_renascenca)

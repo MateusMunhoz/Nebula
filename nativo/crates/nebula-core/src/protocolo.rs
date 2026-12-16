@@ -40,6 +40,8 @@ pub struct Membro {
     /// Desde quando (ms desde 1970, no relógio deste PC) a pessoa está neste canal de voz, pela idade que a sala manda
     /// (`voiceIdade`, `idade`). Sala antiga, que não manda: nada, e o tempo da call não aparece
     pub na_voz_desde: Option<i64>,
+    /// O app dela conhece o Modo Líder (`lider` na lista, do `hello`): sem isso, não ouve a Líder de fora dela
+    pub conhece_lider: bool,
 }
 
 fn agora_ms() -> i64 {
@@ -379,6 +381,7 @@ fn ler_membro(v: &Value) -> Option<Membro> {
         conta: ler_conta(&v["razze"]),
         fonte_do_nome: ler_fonte(&v["nameFont"]),
         na_voz_desde: if sessao_vazia { None } else { desde_da_idade(&v["voiceIdade"]) },
+        conhece_lider: v["lider"].as_bool() == Some(true),
     })
 }
 
@@ -597,7 +600,7 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
         "error" => Some(Err(limpar(v["message"].as_str().unwrap_or("A sala recusou a entrada."), 200, false))),
         "welcome" => {
             let eu = ler_id(&v["id"])?;
-            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, tela_aberta: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new(), conta: None, fonte_do_nome: String::new(), na_voz_desde: None }];
+            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, tela_aberta: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new(), conta: None, fonte_do_nome: String::new(), na_voz_desde: None, conhece_lider: true }];
             let outros = v["members"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             membros.extend(outros.iter().filter_map(ler_membro).filter(|m| m.id != eu).take(MAX_MEMBROS - 1));
             let conversa = v["chat"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -749,6 +752,14 @@ impl Sala {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn le_se_o_app_conhece_o_modo_lider() {
+        let com = ler_membro(&json!({ "id": "2", "name": "Ana", "lider": true })).unwrap();
+        let sem = ler_membro(&json!({ "id": "3", "name": "Beto" })).unwrap();
+        let estranho = ler_membro(&json!({ "id": "4", "name": "Caio", "lider": "sim" })).unwrap();
+        assert_eq!((com.conhece_lider, sem.conhece_lider, estranho.conhece_lider), (true, false, false));
+    }
 
     fn sala() -> Sala {
         let v = json!({ "type": "welcome", "id": "2", "hostId": "1", "features": ["ping"],
