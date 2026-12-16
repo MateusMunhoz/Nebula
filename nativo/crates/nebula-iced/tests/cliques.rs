@@ -13,6 +13,7 @@ use nebula_iced::app::{Aba, App, EstadoArquivo, Etapa, EventoDireto, Fonte, Mens
 use nebula_iced::exemplo::sala_cheia;
 use nebula_iced::tema::espacado;
 use nebula_iced::testes::{EventoTeste, Situacao, Teste, relatorio};
+use nebula_media::avisos::EventoDeSom;
 use nebula_media::{FonteTela, Ruido};
 
 fn clicar(app: &App, alvo: &str) -> Vec<Mensagem> {
@@ -2500,8 +2501,28 @@ fn tema_especial_pela_aba_tema() {
     assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("renascenca", "renascenca", Some("neon"), Desenho::Renascenca));
     assert_eq!(app.prefs.obra_renascenca, "atenas");
     assert!(ve(&app, &espacado(" · RENASCENÇA")));
-    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so))]);
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so.clone()))]);
     assert!(ve(&app, "Rafael\nA Escola de Atenas, 1509–1511\nAfresco, Palácio Apostólico, Vaticano"));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // O Top Gun: o primeiro blueprint da lista com a placa dele, as chamadas de rádio no lugar dos sons (os de antes guardados), as
+    // letras do MFD na barra e o HUD no palco vazio, com o botão de entrar na voz nas faixas do convés
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar(&app, "Top Gun");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "topgun"), "{m:?}");
+    let sons_de_antes = app.prefs.sons.clone();
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("topgun", "topgun", Some("neon"), Desenho::TopGun));
+    assert_eq!(app.prefs.foto_topgun, "f16");
+    assert_eq!((app.prefs.sons.escolhidos[&EventoDeSom::Entrei].as_str(), app.prefs.sons.escolhidos[&EventoDeSom::Chat].as_str()), ("radioCheck", "radioSquelch"));
+    assert_eq!(app.prefs.sons_antes.as_ref(), Some(&sons_de_antes));
+    assert!(ve(&app, " // TOP GUN") && ve(&app, &espacado("UHF 243.000 GRD  ·  TCN 74X  ·  HDG 270  ·  ALT 25000  ·  MASTER ARM ON")));
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so))]);
+    assert!(ve(&app, &espacado("NAVY FIGHTER WEAPONS SCHOOL  //  TOWER: CLEARED FOR TAKEOFF  //  AGUARDANDO SINAL")) && ve(&app, "ENTRAR NA VOZ"));
+    let m = clicar(&app, "ENTRAR NA VOZ");
+    assert!(matches!(m[..], [Mensagem::AlternarVoz]), "{m:?}");
+    // No Início, o MFD com as teclas em volta e a placa do blueprint
+    aplicar(&mut app, vec![Mensagem::IrParaInicio]);
+    assert!(ve(&app, "F-16 FIGHTING FALCON\nDESENHO: CRISTIAN IBARRA SANTILLAN (CC0)") && ve(&app, "TID     HSD     RDR     FCS     DATA"));
     aplicar(&mut app, vec![Mensagem::Sair]);
     // De volta ao Padrão: as cores de antes do Cloud
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
@@ -2510,6 +2531,8 @@ fn tema_especial_pela_aba_tema() {
     aplicar(&mut app, m);
     assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), desenho()), ("", "neon", Desenho::Estelar));
     assert!(!ve(&app, &espacado("雲隠れ  ·  CANAL SEGURO")) && ve(&app, "Tema"));
+    // Saindo do Top Gun, os sons de antes voltam
+    assert_eq!((&app.prefs.sons, app.prefs.sons_antes.as_ref()), (&sons_de_antes, None));
     // Um tema que este app ainda não tem vale como o Padrão
     aplicar(&mut app, vec![Mensagem::EscolherTema("arasaka".into())]);
     assert_eq!((app.prefs.tema.as_str(), desenho()), ("", Desenho::Estelar));

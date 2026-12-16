@@ -920,7 +920,7 @@ O mesmo do app atual (`docs/spec/config-no-celular.md`), em Configurações › 
 - **O mesmo arquivo nos dois apps:** o `.tp2p` tem o formato do `renderer/celular-modelo.js` (PBKDF2-SHA256 com 600 mil voltas e
   AES-GCM, itens com as chaves do `localStorage`). O nativo traduz as preferências dele para essas chaves e de volta. O que só o
   nativo tem vai no item `nativo` (o app atual deixa de fora e avisa). Do app atual, ficam de fora a foto, o fundo do perfil, os
-  painéis, a qualidade e os temas especiais que o nativo ainda não tem (todos menos o Du'Sol, o Di'Luna, o Renascença e o Cloud), com o mesmo aviso. Cores que não são de
+  painéis, a qualidade e os temas especiais que o nativo ainda não tem (todos menos o Du'Sol, o Di'Luna, o Renascença, o Top Gun e o Cloud), com o mesmo aviso. Cores que não são de
   um tema pronto não mudam o tema daqui, e o resumo diz isso.
 - **Servidor da rede local:** `std::net`, só enquanto o QR está aberto, numa porta qualquer. Uma chave de 43 letras no endereço
   (sem ela, 404), 5 minutos, uma vez só, até 16 MB. A página do celular é a do app atual, com a mesma política de conteúdo. As
@@ -937,10 +937,11 @@ faz o papel do celular contra o servidor, em 127.0.0.1 (sem pedir licença ao fi
 
 ## Temas especiais
 Configurações › Aparência › **Tema**, como a aba do app atual (`chooseSkin` em `renderer/configuracoes.js`, `styles-dusol.css`,
-`styles-diluna.css`, `styles-renascenca.css`, `styles-cloud.css`): `nebula-iced/src/tema.rs` (o desenho, as cores e os
-enfeites), `src/astro.rs` (o que muda entre o Du'Sol e o Di'Luna), `src/renascenca.rs` (as pinturas, as fontes e as folhas de
-ouro) e `src/telas/temas.rs` (a aba, o fundo e o palco). Por enquanto, o **Du'Sol**, o **Di'Luna**, o **Renascença** e o
-**Cloud**; Top Gun, E.V.A e Arasaka vêm depois.
+`styles-diluna.css`, `styles-renascenca.css`, `styles-topgun.css`, `styles-cloud.css`): `nebula-iced/src/tema.rs` (o desenho,
+as cores, os enfeites e o radar), `src/astro.rs` (o que muda entre o Du'Sol e o Di'Luna), `src/renascenca.rs` (as pinturas, as
+fontes e as folhas de ouro), `src/topgun.rs` (os blueprints, as asas, o HUD, as chamadas de rádio e as faixas do convés) e
+`src/telas/temas.rs` (a aba, o fundo e o palco). Por enquanto, o **Du'Sol**, o **Di'Luna**, o **Renascença**, o **Top Gun** e o
+**Cloud**; E.V.A e Arasaka vêm depois.
 
 - **Desenho e cores:** cada tema especial tem um desenho (`Desenho`, o `data-skin` do app atual) e cores com o mesmo id. Ao sair
   do Padrão, as cores de antes ficam guardadas (`temaDeCoresAntes`); voltar ao Padrão as devolve. Trocar as cores com o Cloud ligado
@@ -974,17 +975,35 @@ ouro) e `src/telas/temas.rs` (a aba, o fundo e o palco). Por enquanto, o **Du'So
   barra de título ("ebula · RENASCENÇA") e botão principal em capitulares romanas (Cinzel); o botão principal em folha de ouro,
   a logo em ouro, cantos com a metade do raio, aviso com a borda de ouro velho e a letra das etiquetas, mapa da voz em sépia com a
   luz de ouro vindo de cima. O ícone da janela é o do Padrão, como no app atual.
+- **O Top Gun:** a cabine do F-14. Cada painel é um MFD: fósforo verde no preto e os colchetes verdes nos cantos (`colchetes`, do
+  painel, das janelas, do cartão do Início e do palco vazio). Fora da sala, o fundo é o blueprint de um caça em verde, inteiro e
+  meio apagado (os de `assets/temas/topgun-bp-*.webp`, lidos de lá); a cada vez que o app abre, o seguinte da lista
+  (`fotoTopGun`, como `nextTopGunPhoto`), com a placa de dados no canto de baixo. Por cima de tudo, as linhas de monitor e o
+  escuro nas bordas; dentro da sala, só preto. O Início vai num MFD de cantos retos com as legendas das teclas em volta. Letreiros,
+  título do Início, barra de título ("NEBULA // TOP GUN" e "UHF 243.000 GRD · TCN 74X · HDG 270 · ALT 25000 · MASTER ARM ON"),
+  aviso ("TOWER //") e botão principal com as letras do MFD (a Consolas: a Cascadia Mono do Windows é variável e o negrito dela não
+  aparece); o botão principal em inverso de vídeo (o fósforo cheio, letra preta) e o de entrar e sair da voz dentro das faixas
+  amarelas e pretas do convés. As asas de piloto no lugar da logo. A voz é o radar: anéis de distância, eixos, no mapa os rumos, e
+  a varredura dando uma volta a cada 6 s (a 20 quadros por segundo, com o céu à vista na sala); cada base e cada contato acende
+  quando ela passa e vai apagando (`luz_do_radar`, contado pelo ângulo, sem guardar nada), e você, quem fala e o seu canal ficam
+  acesos. Sem transmissão, o palco é o HUD (`recursos/topgun-hud.svg`, o desenho do CSS) com as asas em cima e a linha
+  "NAVY FIGHTER WEAPONS SCHOOL // TOWER: CLEARED FOR TAKEOFF // AGUARDANDO SINAL"; quem transmite ganha a mira de travamento
+  nos cantos do cartão. A hora do chat vem em Zulu ("Z"). Os sons do tema são as chamadas de rádio do catálogo: ao entrar no Top
+  Gun, os sons de antes ficam guardados (`temaSonsAntes`) e voltam, com o volume geral de agora, ao sair para um tema sem sons.
+  O ícone da janela são as asas no quadrado preto (`recursos/icone-topgun.svg`, o desenho de `drawTopGunIcon`).
 - **Artes:** `recursos/cloud.svg`, `cloud-palco.svg` e `icone-cloud.svg` são os desenhos do `styles-cloud.css`, sem mudança;
   `dusol-sol.webp` e `diluna-lua.webp` são os de `assets/temas/`. As pinturas do Renascença (`recursos/renascenca/*.webp`)
   já vêm com o verniz, porque o iced não tem filtro de imagem: `python nativo/crates/nebula-iced/recursos/renascenca/gerar.py`
   aplica nelas o `filter` do CSS (sépia, saturação, brilho e contraste, numa matriz de cor só). A Cinzel e a EB Garamond vão
-  junto, convertidas de `assets/fontes/*.woff2` para TTF, com as licenças. O iced lê a imagem do astro fora da linha da tela e redesenha
+  junto, convertidas de `assets/fontes/*.woff2` para TTF, com as licenças. Os blueprints do Top Gun vão como estão (verde sobre
+  transparente; a opacidade é a do CSS). O iced lê a imagem do astro fora da linha da tela e redesenha
   quando ela fica pronta: numa foto de teste, o astro só aparece na segunda.
 - **Backup:** o item `tema` vai e volta como no app atual, e o resumo diz o tema e as cores.
 
 `cargo test -p nebula-iced --test cliques -- tema_especial` escolhe o Cloud pela aba, troca as cores, entra numa sala, passa ao
-Du'Sol, ao Di'Luna e ao Renascença, entra de novo com cada um e volta ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib
-renascenca` confere a pintura de cada abertura. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
+Du'Sol, ao Di'Luna, ao Renascença e ao Top Gun (os sons de rádio entram e os de antes voltam), entra de novo com cada um e volta
+ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib renascenca topgun` confere a pintura e o blueprint de cada
+abertura, as chamadas de rádio de cada evento e o recorte das faixas do convés. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
 
 ## Decisões da Etapa 5
 - O player é uma janela filha do WebView2, pelo `wry`. Por ser outra janela, nada da interface aparece em cima dele: a tela

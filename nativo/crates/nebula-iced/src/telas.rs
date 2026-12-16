@@ -16,10 +16,14 @@ use crate::tema::icones::*;
 use crate::tema::*;
 use crate::astro::{astro, fraca};
 use crate::renascenca::{CINZEL, CINZEL_FORTE, GARAMOND, OURO, OURO_CLARO, OURO_ESCURO};
+use crate::topgun::{AMARELO_DO_CONVES, AMBAR_DO_PAINEL, FaixasDoConves, MFD_FORTE, VERDE, asas};
 
 /// O título do Início (`.home-title`), na letra do tema: nos temas de astro, a do letreiro (no Du'Sol, em caixa alta); no
-/// Renascença, em capitulares romanas
+/// Renascença, em capitulares romanas; no Top Gun, com as letras do MFD
 fn titulo_do_inicio<'a>(texto: &str) -> iced::widget::Text<'a> {
+    if desenho() == Desenho::TopGun {
+        return text(texto.to_uppercase()).font(MFD_FORTE);
+    }
     match astro() {
         Some(a) if a.titulo.1 => text(texto.to_uppercase()).font(a.titulo.0),
         Some(a) => text(texto.to_owned()).font(a.titulo.0),
@@ -28,6 +32,11 @@ fn titulo_do_inicio<'a>(texto: &str) -> iced::widget::Text<'a> {
     }
 }
 use crate::testes::Situacao;
+
+/// A cor do título do Início: no Top Gun, o fósforo
+fn cor_do_titulo() -> Color {
+    if desenho() == Desenho::TopGun { cor(VERDE) } else { TEXTO() }
+}
 
 mod admin;
 mod celular;
@@ -219,6 +228,7 @@ impl App {
             Desenho::Estelar => stack![ceu, estrelas],
             Desenho::DuSol | Desenho::DiLuna => stack![self.fundo_do_astro()],
             Desenho::Renascenca => stack![self.fundo_da_renascenca()],
+            Desenho::TopGun => stack![self.fundo_do_topgun()],
             Desenho::Cloud => stack![self.fundo_do_cloud()],
         }
         .width(Length::Fill)
@@ -356,14 +366,21 @@ impl App {
             let renascenca_ = desenho() == Desenho::Renascenca;
             let (fundo_, borda, letra) = (Color { a: p, ..PANEL_2() }, Color { a: p, ..if renascenca_ { cor(OURO_ESCURO) } else { LINE() } }, Color { a: p, ..TEXTO() });
             let mut dentro = row![].spacing(10).align_y(Alignment::Center);
-            // Nos temas especiais, o aviso começa com o símbolo deles: "雲 //" no Cloud, o Sol no Du'Sol, a Lua no Di'Luna
+            // Nos temas especiais, o aviso começa com o símbolo deles: "雲 //" no Cloud, o Sol no Du'Sol, a Lua no Di'Luna, a torre no
+            // Top Gun
             match (desenho(), astro()) {
                 (_, Some(astro_)) => dentro = dentro.push(rotulo(astro_.simbolo, 14.0, Color { a: p, ..cor(astro_.cor_do_simbolo) }).font(peso(CORPO, BOLD))),
                 (Desenho::Cloud, _) => dentro = dentro.push(rotulo("雲 //", 13.0, Color { a: p, ..ACCENT() }).font(peso(CORPO, BOLD))),
+                (Desenho::TopGun, _) => dentro = dentro.push(rotulo("TOWER //", 13.0, Color { a: p, ..cor(AMBAR_DO_PAINEL) }).font(MFD_FORTE)),
                 _ => {}
             }
             let texto_do_aviso = rotulo(aviso.as_str(), if renascenca_ { 15.0 } else { 13.0 }, letra);
-            dentro = dentro.push(if renascenca_ { texto_do_aviso.font(GARAMOND) } else { texto_do_aviso }.width(Length::Fill));
+            let texto_do_aviso = match desenho() {
+                Desenho::Renascenca => texto_do_aviso.font(GARAMOND),
+                Desenho::TopGun => texto_do_aviso.font(MONO),
+                _ => texto_do_aviso,
+            };
+            dentro = dentro.push(texto_do_aviso.width(Length::Fill));
             if let Some((texto, _)) = &self.acao_do_aviso {
                 dentro = dentro.push(botao_texto(*texto, Tipo::Normal, 28.0, 12.5, None, Some(Mensagem::AcaoDoAviso)));
             }
@@ -544,6 +561,21 @@ impl App {
                 container(text(espacado("EBULA")).size(12).color(ACCENT()).font(SORA)).padding(Padding { top: 11.0, left: 2.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(Length::Fill),
                 container(text(espacado("雲隠れ  ·  CANAL SEGURO")).size(11).color(Color { a: 0.6, ..cor(0xE8E2D0) }).font(MONO)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(22),
+            ],
+            // As asas de piloto no lugar da logo, "NEBULA // TOP GUN" com as letras do MFD e o painel de rádio a 160 px da direita
+            (Desenho::TopGun, _) => row![
+                Space::new().width(16),
+                container(svg(asas()).width(24).height(14)).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(8),
+                container(row![
+                    text("NEBULA").size(12).color(cor(VERDE)).font(MFD_FORTE),
+                    text(" // TOP GUN").size(12).color(cor(AMBAR_DO_PAINEL)).font(MFD_FORTE)
+                ])
+                .padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                Space::new().width(Length::Fill),
+                container(text(espacado("UHF 243.000 GRD  ·  TCN 74X  ·  HDG 270  ·  ALT 25000  ·  MASTER ARM ON")).size(11).color(Color { a: 0.8, ..cor(VERDE) }).font(MONO).wrapping(text::Wrapping::None))
+                    .padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(22),
             ],
             // A logo em ouro e o nome em capitulares romanas, com "· RENASCENÇA"
@@ -824,6 +856,8 @@ impl App {
             if !antes.is_some_and(|(de, t)| de == m.de && m.quando - t < 300_000) {
                 let hora = quando.map_or_else(String::new, |q| q.format("%H:%M").to_string());
                 linhas = linhas.push(Space::new().height(4));
+                // No Top Gun, a hora em Zulu
+                let hora = if desenho() == Desenho::TopGun && !hora.is_empty() { format!("{hora}Z") } else { hora };
                 linhas = linhas.push(row![rotulo(if minha { "Você".to_owned() } else { nome.clone() }, 13.0, if minha { ACCENT() } else { cor_da_pessoa(id, false) }).font(peso(CORPO, SEMI)), text(hora).size(11).color(MUTED()).font(MONO)].spacing(8).align_y(Alignment::Center));
             }
             antes = Some((m.de.as_str(), m.quando));
@@ -932,11 +966,11 @@ impl App {
         };
         let mut ola = column![].spacing(8).align_x(Alignment::Center);
         if nome.is_empty() || self.editando_nome {
-            ola = ola.push(titulo_do_inicio("Sua tela, direto no PC dos amigos.").size(34).color(TEXTO()));
+            ola = ola.push(titulo_do_inicio("Sua tela, direto no PC dos amigos.").size(34).color(cor_do_titulo()));
             ola = ola.push(rotulo("Você entra como", 14.0, MUTED()));
             ola = ola.push(container(campo("Seu nome", &self.nome, CORPO, false, Mensagem::Nome, (!nome.is_empty()).then_some(Mensagem::EditarNome)).size(16).padding(11)).width(280));
         } else {
-            ola = ola.push(row![titulo_do_inicio(&format!("{saudacao}, {nome}")).size(36).color(TEXTO()), botao_com_dica(LAPIS, MUTED(), 32.0, 15.0, "Mudar o nome", false, Mensagem::EditarNome)].spacing(8).align_y(Alignment::Center));
+            ola = ola.push(row![titulo_do_inicio(&format!("{saudacao}, {nome}")).size(36).color(cor_do_titulo()), botao_com_dica(LAPIS, MUTED(), 32.0, 15.0, "Mudar o nome", false, Mensagem::EditarNome)].spacing(8).align_y(Alignment::Center));
             ola = ola.push(rotulo("Abra uma sala com um clique ou entre direto onde seus amigos já estão.", 16.0, MUTED()));
         }
         coluna = coluna.push(ola);
@@ -944,8 +978,10 @@ impl App {
         // Os dois botões grandes
         let grande = |desenho: &'static str, texto: String, primario: bool, aperta: Mensagem| {
             let letra = if primario { TINTA() } else { TEXTO() };
-            let texto = if primario && cloud() { texto.to_uppercase() } else { texto };
-            let dentro = container(row![icone(desenho, letra, 22.0), rotulo(texto, 17.0, letra).font(peso(CORPO, SEMI))].spacing(10).align_y(Alignment::Center)).padding(Padding::from([0, 30])).height(56).center_y(56);
+            // No Top Gun, o principal com as letras do MFD
+            let mfd = primario && crate::tema::desenho() == Desenho::TopGun;
+            let texto = if primario && (cloud() || mfd) { texto.to_uppercase() } else { texto };
+            let dentro = container(row![icone(desenho, letra, 22.0), rotulo(texto, if mfd { 16.0 } else { 17.0 }, letra).font(if mfd { MFD_FORTE } else { peso(CORPO, SEMI) })].spacing(10).align_y(Alignment::Center)).padding(Padding::from([0, 30])).height(56).center_y(56);
             if primario { botao(dentro, Some(ACCENT()), ACCENT(), ACCENT(), 28.0, Some(aperta)) } else { botao(dentro, Some(PANEL_2()), PANEL_3(), LINE_STRONG(), 28.0, Some(aperta)) }
         };
         let botoes = row![grande(MAIS, if criando { "Criando a sala…".to_owned() } else { "Criar sala".to_owned() }, true, Mensagem::Criar), container(grande(PORTA, "Entrar com código".to_owned(), false, Mensagem::IrEntrar)).id(alvos::ENTRAR_COM_CODIGO)].spacing(14);
@@ -1030,11 +1066,12 @@ impl App {
             link("Novidades", 13.0, MUTED(), Mensagem::AbrirNovidades),
         ]
         .spacing(16);
-        // No Renascença, o conteúdo num cartão de nogueira escura com as folhas de ouro nos cantos (`.home-card`); o pé fica fora
-        if desenho() == Desenho::Renascenca {
-            coluna = column![temas::cartao_com_folhas(coluna.into()), rodape].spacing(28).width(Length::Fill);
-        } else {
-            coluna = coluna.push(rodape);
+        // No Renascença, o conteúdo num cartão de nogueira escura com as folhas de ouro nos cantos (`.home-card`); no Top Gun, num MFD
+        // com as legendas das teclas em volta. O pé fica fora
+        match desenho() {
+            Desenho::Renascenca => coluna = column![temas::cartao_com_folhas(coluna.into()), rodape].spacing(28).width(Length::Fill),
+            Desenho::TopGun => coluna = column![temas::cartao_mfd(coluna.into()), rodape].spacing(28).width(Length::Fill),
+            _ => coluna = coluna.push(rodape),
         }
 
         // Nos temas de astro, o Início começa depois do astro do fundo
@@ -1154,6 +1191,13 @@ impl App {
         let info = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 30.0, p.falando, !p.falando, false), column![rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, peso(CORPO, SEMI))), rotulo("Transmitindo", 12.0, MUTED())].spacing(2)].spacing(8).align_y(Alignment::Center);
         let corpo = column![hover(midia, assistir), container(info).padding(Padding::from([0, 9])).height(56).center_y(56)];
         let cartao = container(corpo).width(260).height(203).clip(true).style(caixa(Color { a: 0.92, ..PANEL() }, LINE(), 8.0));
+        // No Top Gun, a mira de travamento nos quatro cantos, na cor de quem fala quando quem transmite fala
+        let cartao: Element<'_, Mensagem> = if desenho() == Desenho::TopGun {
+            let trava = if p.falando { OK() } else { Color { a: 0.7, ..cor(VERDE) } };
+            iced::widget::Stack::with_children(std::iter::once(cartao.into()).chain(colchetes(16.0, 2.0, 6.0, trava))).into()
+        } else {
+            cartao.into()
+        };
         mouse_area(cartao).interaction(mouse::Interaction::Pointer).on_press(Mensagem::Assistir(p.id.clone())).into()
     }
 
@@ -1375,7 +1419,7 @@ impl App {
 
     /// A barra da chamada, como `#callbar`: a voz, a transmissão, o volume e sair
     fn barra_da_chamada(&self) -> Element<'_, Mensagem> {
-        #[derive(Clone, Copy)]
+        #[derive(Clone, Copy, PartialEq)]
         enum Jeito {
             Normal,
             Primario,
@@ -1397,13 +1441,22 @@ impl App {
                 Jeito::Perigo => (cor(0xE26B6B), cor(0xF08F8F), cor(0xE26B6B), cor(0x1A0B0B)),
                 Jeito::Destaque => (PANEL_2(), PANEL_3(), ACCENT(), ACCENT()),
             };
+            // No Top Gun, entrar e sair da voz com as letras do MFD, dentro das faixas amarelas e pretas do convés
+            let conves = crate::tema::desenho() == Desenho::TopGun && matches!(jeito, Jeito::Primario | Jeito::SairDaVoz) && matches!(aperta, Mensagem::AlternarVoz);
+            let letra = if conves && jeito == Jeito::SairDaVoz { cor(AMARELO_DO_CONVES) } else { letra };
             let mut linha = row![icone(desenho, letra, 17.0)].spacing(8).align_y(Alignment::Center);
             if !curta {
-                let nome = if cloud() && matches!(jeito, Jeito::Primario | Jeito::AoVivo) { texto.to_uppercase() } else { texto.to_owned() };
-                linha = linha.push(rotulo(nome, 14.0, letra).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None));
+                let nome = if (cloud() && matches!(jeito, Jeito::Primario | Jeito::AoVivo)) || conves { texto.to_uppercase() } else { texto.to_owned() };
+                linha = linha.push(rotulo(nome, if conves { 13.0 } else { 14.0 }, letra).font(if conves { MFD_FORTE } else { peso(CORPO, SEMI) }).wrapping(text::Wrapping::None));
             }
-            let dentro = container(linha).padding(Padding::from([0, if curta { 13 } else { 18 }])).height(44).center_y(44);
-            let botao_ = botao(dentro, Some(fundo_), em_cima, borda, 22.0, Some(aperta));
+            let dentro = container(linha).padding(Padding::from([0, if curta { 13 } else { 18 }])).height(if conves { 38 } else { 44 }).center_y(if conves { 38 } else { 44 });
+            let botao_ = if conves {
+                let miolo = if jeito == Jeito::Primario { ACCENT() } else { cor(0x050C07) };
+                let por_dentro = botao(dentro, Some(miolo), if jeito == Jeito::Primario { miolo } else { Color { a: 0.2, ..AVISO() } }, Color::TRANSPARENT, 2.0, Some(aperta));
+                stack![container(por_dentro).padding(3), canvas(FaixasDoConves).width(Length::Fill).height(Length::Fill)]
+            } else {
+                stack![botao(dentro, Some(fundo_), em_cima, borda, 22.0, Some(aperta))]
+            };
             if curta { tooltip(botao_, container(rotulo(texto, 12.0, TEXTO())).padding(Padding::from([4, 8])).style(caixa(PANEL_3(), LINE(), 6.0)), tooltip::Position::Top).gap(6).into() } else { botao_.into() }
         };
         let mut linha = row![].spacing(8).align_y(Alignment::Center);

@@ -1,12 +1,14 @@
 //! Aparência › Tema, como a seção `skin` do app atual: um cartão com a prévia de cada tema. E o desenho dos temas especiais que não
 //! cabe nos pedaços de tela comuns: nos temas de astro (o Du'Sol e o Di'Luna, `crate::astro`), o astro do fundo e o nome em pé no
 //! Início; no Renascença (`crate::renascenca`), a pintura com o verniz, o cartão com as folhas de ouro e a assinatura da obra; no
-//! Cloud (styles-cloud.css), o fundo com as nuvens e o kanji em pé; em todos, o palco vazio com o desenho do tema embaixo.
+//! Top Gun (`crate::topgun`), o blueprint do fundo, a placa de dados, o MFD do Início e o HUD do palco; no Cloud
+//! (styles-cloud.css), o fundo com as nuvens e o kanji em pé; em todos, o palco vazio com o desenho do tema embaixo.
 
 use super::*;
 use crate::astro::{Astro, Paradas, astro, astro_de};
 use crate::renascenca::{Canto, GARAMOND_ITALICO, OBRAS, OURO_DO_LETREIRO, folha, obra, verniz};
-use crate::tema::{NOTA_DO_PADRAO, TEMAS_ESPECIAIS, desenho_do_tema, nuvem, palco_do_cloud};
+use crate::tema::{NOTA_DO_PADRAO, TEMAS_ESPECIAIS, colchetes, desenho_do_tema, nuvem, palco_do_cloud};
+use crate::topgun::{AMBAR_DO_PAINEL, BLUEPRINTS, Linhas, MFD_FORTE, VERDE, VERDE_CLARO, VERMELHO, asas, foto, hud, verde_fraco, vinheta};
 use iced::widget::column;
 
 const ALTURA_DA_PREVIA: f32 = 96.0;
@@ -141,6 +143,10 @@ pub(super) fn secao_do_palco<'a>(texto: String) -> Element<'a, Mensagem> {
     if desenho() == Desenho::Renascenca {
         return com_contorno(move |c: Color| text(letras.clone()).size(12).color(c).font(CINZEL_FORTE), cor(OURO));
     }
+    // No Top Gun, com as letras do MFD, no fósforo
+    if desenho() == Desenho::TopGun {
+        return text(texto).size(11).color(cor(VERDE)).font(MFD_FORTE).into();
+    }
     let rotulo_ = move |c: Color| text(letras.clone()).size(11).color(c).font(peso(TITULO, BOLD));
     match astro() {
         Some(a) => com_contorno(rotulo_, cor(a.letreiro)),
@@ -164,6 +170,15 @@ fn previa<'a>(id: &str, l: f32) -> Element<'a, Mensagem> {
                 .padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 8.0 });
             stack![image(OBRAS[0].imagem()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover), nome].into()
         }
+        // Um MFD com o blueprint do F-22, as linhas de monitor e as asas no canto
+        ("topgun", _) => {
+            let brilho = iced::gradient::Linear::new(iced::Degrees(90.0)).add_stop(0.0, Color::from_rgba8(57, 255, 106, 0.12)).add_stop(0.6, Color::from_rgba8(57, 255, 106, 0.0));
+            let fundo_ = container(Space::new().width(Length::Fill).height(Length::Fill)).style(move |_| container::Style { background: Some(Background::Gradient(iced::Gradient::Linear(brilho))), ..container::Style::default() });
+            // `center / auto 84%`: a 84% da altura, inteiro e no meio
+            let desenho = container(image(BLUEPRINTS[2].imagem()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Contain)).width(Length::Fill).height(Length::Fill).padding(Padding::from([ALTURA_DA_PREVIA * 0.08, 0.0]));
+            let asas_ = container(svg(asas()).width(64).height(36)).width(Length::Fill).align_right(Length::Fill).padding(Padding { top: 14.0, left: 0.0, right: 22.0, bottom: 0.0 });
+            container(stack![fundo_, desenho, canvas(Linhas { forca: 0.3 }).width(Length::Fill).height(Length::Fill), asas_]).width(Length::Fill).height(Length::Fill).style(fundo(cor(0x010402))).into()
+        }
         ("cloud", _) => {
             let fio = container(Space::new().width(Length::Fill).height(2)).style(fundo(cor(0xD1122B)));
             let desenho = container(svg(nuvem()).width(Length::Fill).height(ALTURA_DA_PREVIA * 0.78)).width(Length::Fill).height(Length::Fill).center_y(Length::Fill);
@@ -175,6 +190,7 @@ fn previa<'a>(id: &str, l: f32) -> Element<'a, Mensagem> {
         (_, Some(a)) => cor(a.previa.borda),
         ("cloud", _) => cor(0x3A1218),
         ("renascenca", _) => Color { a: 0.5, ..cor(OURO) },
+        ("topgun", _) => cor(0x14532A),
         _ => LINE(),
     };
     container(dentro).width(Length::Fill).height(ALTURA_DA_PREVIA).padding(1).clip(true).style(caixa(Color::TRANSPARENT, borda, 6.0)).into()
@@ -209,6 +225,38 @@ pub(super) fn cartao_com_folhas(conteudo: Element<'_, Mensagem>) -> Element<'_, 
     iced::widget::Stack::with_children(std::iter::once(cartao.into()).chain(folhas_nos_cantos(64.0, 4.0))).width(Length::Fill).into()
 }
 
+/// O conteúdo do Início no Top Gun (`.home-card`): um MFD de cantos retos, com os colchetes nos cantos e as legendas das teclas em
+/// volta, só de enfeite, como no F-14
+pub(super) fn cartao_mfd(conteudo: Element<'_, Mensagem>) -> Element<'_, Mensagem> {
+    let cartao = container(conteudo).width(Length::Fill).padding(Padding { top: 34.0, left: 24.0, right: 24.0, bottom: 34.0 }).style(|_| container::Style {
+        background: Some(Background::Color(PANEL())),
+        border: Border { color: verde_fraco(), width: 1.0, radius: 0.0.into() },
+        shadow: iced::Shadow { color: Color { a: 0.6, ..Color::BLACK }, offset: iced::Vector::new(0.0, 14.0), blur_radius: 30.0 },
+        ..container::Style::default()
+    });
+    let teclas = |texto: &'static str, forca: f32, baixo: bool| {
+        let t = container(text(texto).size(10).color(Color { a: forca, ..cor(VERDE) }).font(MONO).wrapping(text::Wrapping::None)).width(Length::Fill).height(Length::Fill).center_x(Length::Fill);
+        let t = if baixo { t.align_bottom(Length::Fill) } else { t };
+        Element::from(t.padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 10.0 }))
+    };
+    let enfeites = [teclas("TID     HSD     RDR     FCS     DATA", 0.6, false), teclas("STBY     A/A     NAV     TGT     BIT", 0.45, true)];
+    iced::widget::Stack::with_children(std::iter::once(cartao.into()).chain(enfeites).chain(colchetes(12.0, 1.5, 0.0, cor(VERDE)))).width(Length::Fill).into()
+}
+
+/// A placa de dados do blueprint do fundo (`.home-screen::after`): o caça e de onde veio o desenho, com a borda vermelha à esquerda
+fn placa<'a>() -> Element<'a, Mensagem> {
+    let texto = text(foto().placa.to_uppercase()).size(11).line_height(1.55).color(cor(VERDE)).font(MONO).wrapping(text::Wrapping::None);
+    let dentro = container(texto).padding(Padding { top: 8.0, left: 12.0, right: 14.0, bottom: 9.0 }).style(|_| container::Style {
+        background: Some(Background::Color(Color::from_rgba8(1, 6, 3, 0.9))),
+        border: Border { color: verde_fraco(), width: 1.0, radius: 0.0.into() },
+        ..container::Style::default()
+    });
+    // A borda esquerda de 3 px em vermelho e o bezel cinza em volta
+    let vermelho = container(Space::new().width(3).height(Length::Fill)).style(fundo(cor(VERMELHO)));
+    let placa_ = row![vermelho, dentro].height(Length::Shrink);
+    container(container(placa_).padding(1).style(caixa(cor(0x0B0E0C), cor(0x262C27), 0.0))).into()
+}
+
 /// A assinatura da obra do fundo (`--rn-label`): o autor, a obra e onde ela está, em itálico dourado, com um fio de ouro em cima
 fn assinatura<'a>() -> Element<'a, Mensagem> {
     let fio = iced::gradient::Linear::new(iced::Degrees(90.0)).add_stop(0.0, cor(OURO)).add_stop(1.0, Color { a: 0.0, ..cor(OURO) });
@@ -231,6 +279,25 @@ impl App {
         let (l, a) = (self.tamanho.width, self.tamanho.height);
         if (self.tela != Tela::Sala || self.no_inicio) && l > 980.0 && a > 640.0 {
             camadas = camadas.push(container(assinatura()).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(Padding { top: 0.0, left: 26.0, right: 0.0, bottom: 60.0 }));
+        }
+        camadas.into()
+    }
+
+    /// O fundo do Top Gun: preto. Fora da sala, o blueprint desta vez em verde, inteiro e meio apagado, a 5% da altura e 4% da
+    /// largura das bordas, e a placa de dados no canto de baixo (some em janela pequena). Por cima de tudo, as linhas de monitor e o
+    /// escuro nas bordas
+    pub(super) fn fundo_do_topgun(&self) -> Element<'_, Mensagem> {
+        let (l, a) = (self.tamanho.width, self.tamanho.height);
+        let mut camadas = stack![container(Space::new().width(Length::Fill).height(Length::Fill)).style(fundo(Color::BLACK))].width(Length::Fill).height(Length::Fill);
+        let fora_da_sala = self.tela != Tela::Sala || self.no_inicio;
+        if fora_da_sala {
+            let desenho = image(foto().imagem()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Contain).opacity(0.6);
+            camadas = camadas.push(container(desenho).width(Length::Fill).height(Length::Fill).padding(Padding::from([0.05 * a, 0.04 * l])));
+        }
+        camadas = camadas.push(canvas(Linhas { forca: 0.28 }).width(Length::Fill).height(Length::Fill)).push(svg(vinheta()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill));
+        if fora_da_sala && l > 980.0 && a > 640.0 {
+            let esquerda = if l > 1100.0 { 54.0 } else { 22.0 };
+            camadas = camadas.push(container(placa()).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(Padding { top: 0.0, left: esquerda, right: 0.0, bottom: 64.0 }));
         }
         camadas.into()
     }
@@ -311,6 +378,19 @@ impl App {
     /// A marca do alto do Início, que só aparece nos temas especiais (`.home-top .brand-mark`): no Cloud, a logo nas cores dele e
     /// "ebula"; nos temas de astro, o símbolo, "Nebula" e "// NOME", com o contorno escuro para ler em cima do astro do fundo
     pub(super) fn marca_do_inicio(&self) -> Option<Element<'_, Mensagem>> {
+        // No Top Gun, as asas de piloto, "NEBULA" com as letras do MFD e "// TOP GUN" no âmbar
+        if desenho() == Desenho::TopGun {
+            return Some(
+                row![
+                    svg(asas()).width(48).height(27),
+                    text("NEBULA").size(20).color(cor(VERDE_CLARO)).font(MFD_FORTE),
+                    text("// TOP GUN").size(12).color(cor(AMBAR_DO_PAINEL)).font(MFD_FORTE),
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .into(),
+            );
+        }
         // No Renascença, a logo em ouro, "ebula" e "· Renascença" em capitulares romanas
         if desenho() == Desenho::Renascenca {
             return Some(
@@ -364,6 +444,17 @@ impl App {
         }
         let miolo = container(conteudo).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(Padding { top: 32.0, left: 32.0, right: 32.0, bottom: 58.0 });
         let miolo = if no_meio { miolo.center_x(Length::Fill) } else { miolo };
+        // No Top Gun, o HUD (a 40% da altura, inteiro), as asas em cima, como a marcação do esquadrão, os colchetes do MFD e a linha
+        // da torre embaixo
+        if desenho() == Desenho::TopGun {
+            let hud_ = column![Space::new().height(Length::FillPortion(2)), svg(hud()).width(Length::Fill).height(Length::FillPortion(17)), Space::new().height(Length::FillPortion(3))].width(Length::Fill).height(Length::Fill);
+            let asas_ = container(svg(asas()).width(56).height(31)).width(Length::Fill).center_x(Length::Fill).padding(Padding { top: 18.0, left: 0.0, right: 0.0, bottom: 0.0 });
+            let letras = espacado("NAVY FIGHTER WEAPONS SCHOOL  //  TOWER: CLEARED FOR TAKEOFF  //  AGUARDANDO SINAL");
+            let torre = container(text(letras).size(11).color(Color { a: 0.8, ..cor(VERDE) }).font(MONO).wrapping(text::Wrapping::None)).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).clip(true).padding(Padding { top: 0.0, left: 22.0, right: 22.0, bottom: 16.0 });
+            let tela = container(Space::new().width(Length::Fill).height(Length::Fill)).style(|_| container::Style { background: Some(Background::Color(Color::from_rgba8(1, 5, 2, 0.55))), border: Border { color: verde_fraco(), width: 1.0, radius: 2.0.into() }, ..container::Style::default() });
+            let camadas = [tela.into(), hud_.into(), asas_.into()].into_iter().chain(colchetes(12.0, 1.5, 0.0, cor(VERDE))).chain([miolo.into(), torre.into()]);
+            return iced::widget::Stack::with_children(camadas).width(Length::Fill).height(Length::Fill).into();
+        }
         let (arte, linha): (Element<'a, Mensagem>, &str) = if let Some(a) = astro() {
             let (minimo, fracao, maximo) = a.no_palco;
             let n = (self.tamanho.width * fracao).clamp(minimo, maximo);

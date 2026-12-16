@@ -9,6 +9,7 @@ use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding,
 use crate::app::Mensagem;
 use crate::astro::{Astro, Paradas, astro, fraca};
 use crate::renascenca::{CINZEL_FORTE, FOLHA_DE_OURO, OURO, OURO_DO_LETREIRO};
+use crate::topgun::{BRANCO, MFD_FORTE, VERDE, VERDE_CLARO, verde_fraco};
 
 static ESCALA: AtomicU32 = AtomicU32::new(0x3F80_0000); // 1.0
 
@@ -218,6 +219,7 @@ pub enum Desenho {
     DuSol,
     DiLuna,
     Renascenca,
+    TopGun,
     Cloud,
 }
 
@@ -233,7 +235,7 @@ pub struct TemaEspecial {
 pub const NOTA_DO_PADRAO: &str = "Carta estelar: céu de fundo discreto, a voz como uma constelação e as cores que você escolher.";
 
 /// Na ordem e com as cores de `skins` (renderer/preferencias-modelo.js)
-pub const TEMAS_ESPECIAIS: [TemaEspecial; 4] = [
+pub const TEMAS_ESPECIAIS: [TemaEspecial; 5] = [
     // O Sol: laranja no destaque, amarelo em quem fala e vermelho-fogo nos avisos
     TemaEspecial {
         id: "dusol",
@@ -257,6 +259,14 @@ pub const TEMAS_ESPECIAIS: [TemaEspecial; 4] = [
         nota: "Uma galeria da Renascença: uma pintura famosa no fundo (a cada vez que o app abre, outra), folhas douradas nos cantos, a obra assinada no canto e o tom de verniz antigo.",
         desenho: Desenho::Renascenca,
         cores: CoresDoTema { fundo: 0x1C140D, painel: 0x2B1F15, destaque: 0xD4AF5A, fala: 0x8DB37A, texto: Some(0xEEE2C6), aviso: Some(0xE0873A), linha: Some(0x5A4426) },
+    },
+    // O fósforo verde do MFD no destaque, o ciano em quem fala e o âmbar dos avisos
+    TemaEspecial {
+        id: "topgun",
+        nome: "Top Gun",
+        nota: "A cabine do F-14: painéis de MFD em verde no preto, a voz num radar, asas de piloto, blueprints de caças em verde e as chamadas de rádio como sons (Fox one, Splash one, Radio check).",
+        desenho: Desenho::TopGun,
+        cores: CoresDoTema { fundo: 0x010402, painel: 0x04100A, destaque: 0x39FF6A, fala: 0x7DF9FF, texto: Some(0xB9F5C4), aviso: Some(0xFFB000), linha: Some(0x14532A) },
     },
     // Vermelho no destaque (você e ao vivo), osso em quem fala e laranja nos avisos
     TemaEspecial {
@@ -305,6 +315,8 @@ pub fn canto(raio: f32) -> f32 {
         Desenho::Cloud => raio.min(2.0),
         // No Renascença, `--radius` 4 e `--radius-lg` 6: metade do Padrão (as pílulas continuam redondas)
         Desenho::Renascenca if raio < 16.0 => raio * 0.5,
+        // No Top Gun, `--radius` 2 e `--radius-lg` 3
+        Desenho::TopGun if raio < 16.0 => raio.min(if raio > 8.0 { 3.0 } else { 2.0 }),
         _ => raio,
     }
 }
@@ -340,9 +352,52 @@ fn ceu_do_cloud(quadro: &mut canvas::Frame, bounds: Rectangle) {
     quadro.fill_rectangle(Point::new(w - 14.0, h - 2.0), iced::Size::new(14.0, 2.0), ACCENT());
 }
 
-/// A cor dos anéis do céu (`--sky-grid`): no Cloud, o vermelho apagado
+/// O fundo do radar do Top Gun: o preto do scope, o brilho fraco do fósforo no meio e as linhas de monitor
+fn ceu_do_topgun(quadro: &mut canvas::Frame, bounds: Rectangle) {
+    let (w, h) = (bounds.width, bounds.height);
+    quadro.fill_rectangle(Point::ORIGIN, bounds.size(), cor(0x010402));
+    // `radial-gradient(ellipse at 50% 50%, rgba(57, 255, 106, .07), transparent 75%)`, em anéis cada vez menores
+    let meio = Point::new(w / 2.0, h / 2.0);
+    let longe = meio.distance(Point::ORIGIN) * 0.75;
+    for i in 0..8 {
+        quadro.fill(&canvas::Path::circle(meio, longe * (1.0 - i as f32 / 8.0)), Color { a: 0.009, ..cor(VERDE) });
+    }
+    let mut y = 0.0;
+    while y < h {
+        quadro.fill_rectangle(Point::new(0.0, y), iced::Size::new(w, 1.0), Color { a: 0.25, ..Color::BLACK });
+        y += 3.0;
+    }
+}
+
+/// Uma volta da varredura do radar, em segundos (`SKY_SWEEP`)
+const VOLTA_DO_RADAR: f32 = 6.0;
+
+/// A cor dos anéis do céu (`--sky-grid`): no Cloud, o vermelho apagado; no Top Gun, o fósforo
 fn grade_do_ceu() -> Color {
-    if cloud() { Color { a: 0.35, ..ACCENT() } } else { LINE_STRONG() }
+    match desenho() {
+        Desenho::Cloud => Color { a: 0.35, ..ACCENT() },
+        Desenho::TopGun => Color { a: 0.2, ..cor(VERDE) },
+        _ => LINE_STRONG(),
+    }
+}
+
+/// Os colchetes de `braco` px nos quatro cantos, a `dentro` px da borda: os do MFD no Top Gun
+pub fn colchetes<'a>(braco: f32, grossura: f32, dentro: f32, c: Color) -> Vec<Element<'a, Mensagem>> {
+    let barra = move |w: f32, h: f32| container(Space::new().width(w).height(h)).style(fundo(c));
+    [(false, false), (true, false), (false, true), (true, true)]
+        .into_iter()
+        .map(|(direita, baixo)| {
+            let lado = |e: Element<'a, Mensagem>| {
+                let caixa_ = container(e).width(braco).height(braco);
+                let caixa_ = if direita { caixa_.align_right(braco) } else { caixa_ };
+                if baixo { caixa_.align_bottom(braco) } else { caixa_ }
+            };
+            let canto_ = stack![lado(barra(braco, grossura).into()), lado(barra(grossura, braco).into())];
+            let caixa_ = container(canto_).width(Length::Fill).height(Length::Fill).padding(dentro);
+            let caixa_ = if direita { caixa_.align_right(Length::Fill) } else { caixa_ };
+            (if baixo { caixa_.align_bottom(Length::Fill) } else { caixa_ }).into()
+        })
+        .collect()
 }
 
 /// O fio vermelho no alto e o colchete embaixo à direita dos painéis do Cloud, como o corte de uma lâmina (`--cl-bracket`); nos
@@ -363,6 +418,8 @@ pub fn moldura<'a>(dentro: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mens
             let colchete = container(container(Space::new().width(14).height(2)).style(fundo(ACCENT()))).width(Length::Fill).height(Length::Fill).align_right(Length::Fill).align_bottom(Length::Fill);
             stack![dentro, fio, colchete].width(tamanho.width).height(tamanho.height).into()
         }
+        // Cada painel é um MFD: os colchetes verdes nos quatro cantos (`--tg-corners`)
+        Desenho::TopGun => iced::widget::Stack::with_children(std::iter::once(dentro).chain(colchetes(12.0, 1.5, 0.0, cor(VERDE)))).width(tamanho.width).height(tamanho.height).into(),
     }
 }
 
@@ -377,6 +434,7 @@ pub fn logo() -> svg::Handle {
         static ESTELAR_: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() };
         static CLOUD_: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() };
         static RENASCENCA_: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() };
+        static TOPGUN_: std::cell::OnceCell<svg::Handle> = const { std::cell::OnceCell::new() };
     }
     let base = include_str!("../recursos/logo.svg");
     match desenho() {
@@ -384,6 +442,8 @@ pub fn logo() -> svg::Handle {
         // No Renascença, em ouro, como letras douradas
         Desenho::Renascenca => guardado(&RENASCENCA_, || svg::Handle::from_memory(base.replace("#FF6B61", "#F3DE9A").replace("#8B93FF", "#C9A24A").replace("#22E5FA", "#E8C873").into_bytes())),
         Desenho::Cloud => guardado(&CLOUD_, || svg::Handle::from_memory(base.replace("#FF6B61", "#E8E2D0").replace("#8B93FF", "#D1122B").replace("#22E5FA", "#7A0B1A").into_bytes())),
+        // No Top Gun, em fósforo (a barra de título e a marca usam as asas de piloto no lugar dela)
+        Desenho::TopGun => guardado(&TOPGUN_, || svg::Handle::from_memory(base.replace("#FF6B61", "#B8FFC8").replace("#8B93FF", "#39FF6A").replace("#22E5FA", "#1FA846").into_bytes())),
     }
 }
 
@@ -399,10 +459,12 @@ pub fn palco_do_cloud() -> svg::Handle {
     guardado(&PALCO, || svg::Handle::from_memory(include_bytes!("../recursos/cloud-palco.svg").as_slice()))
 }
 
-/// O ícone da janela, como `applyAppIcon`: no Cloud, a nuvem no quadrado preto (`drawCloudIcon`); no Padrão, o do app
+/// O ícone da janela, como `applyAppIcon`: no Cloud, a nuvem no quadrado preto (`drawCloudIcon`); no Top Gun, as asas de piloto
+/// (`drawTopGunIcon`); no Padrão, o do app
 pub fn icone_da_janela() -> Option<iced::window::Icon> {
     match desenho() {
         Desenho::Estelar | Desenho::DuSol | Desenho::DiLuna | Desenho::Renascenca => iced::window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(),
+        Desenho::TopGun => icone_de_svg(include_bytes!("../recursos/icone-topgun.svg")),
         Desenho::Cloud => icone_de_svg(include_bytes!("../recursos/icone-cloud.svg")),
     }
 }
@@ -607,7 +669,8 @@ pub fn botao<'a>(conteudo: impl Into<Element<'a, Mensagem>>, normal: Option<Colo
         let em_cima_ = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
             background: match (pintado, em_cima_) {
-                (Some(p), _) => Some(degrade_de_fundo(p.angulo, p.paradas, if em_cima_ { p.claro } else { 1.0 })),
+                (Some(p), true) => Some(degrade_de_fundo(p.angulo, p.paradas_em_cima.unwrap_or(p.paradas), p.claro)),
+                (Some(p), false) => Some(degrade_de_fundo(p.angulo, p.paradas, 1.0)),
                 (None, true) => Some(Background::Color(em_cima)),
                 (None, false) => normal.map(Background::Color),
             },
@@ -627,11 +690,24 @@ struct BotaoPintado {
     aro: Color,
     sombra: Shadow,
     claro: f32,
+    /// Outras cores com o mouse em cima, no lugar de clarear
+    paradas_em_cima: Option<Paradas>,
 }
 
 fn botao_pintado() -> Option<BotaoPintado> {
     if let Some(a) = astro() {
-        return Some(BotaoPintado { angulo: 135.0, paradas: a.brilho, aro: fraca(a.aro), sombra: Shadow { color: fraca(a.halo), offset: iced::Vector::new(0.0, 4.0), blur_radius: 18.0 }, claro: 1.08 });
+        return Some(BotaoPintado { angulo: 135.0, paradas: a.brilho, aro: fraca(a.aro), sombra: Shadow { color: fraca(a.halo), offset: iced::Vector::new(0.0, 4.0), blur_radius: 18.0 }, claro: 1.08, paradas_em_cima: None });
+    }
+    // No Top Gun, o inverso de vídeo: o fósforo cheio, com o brilho em volta, e o fósforo aceso com o mouse em cima
+    if desenho() == Desenho::TopGun {
+        return Some(BotaoPintado {
+            angulo: 90.0,
+            paradas: &[(0.0, VERDE, 1.0), (1.0, VERDE, 1.0)],
+            aro: cor(VERDE),
+            sombra: Shadow { color: Color::from_rgba8(57, 255, 106, 0.3), offset: iced::Vector::ZERO, blur_radius: 12.0 },
+            claro: 1.0,
+            paradas_em_cima: Some(&[(0.0, VERDE_CLARO, 1.0), (1.0, VERDE_CLARO, 1.0)]),
+        });
     }
     // A folha de ouro, com o aro de bronze e a sombra de quadro pendurado
     (desenho() == Desenho::Renascenca).then(|| BotaoPintado {
@@ -640,6 +716,7 @@ fn botao_pintado() -> Option<BotaoPintado> {
         aro: cor(0x6B4A14),
         sombra: Shadow { color: Color::from_rgba8(10, 6, 2, 0.45), offset: iced::Vector::new(0.0, 3.0), blur_radius: 10.0 },
         claro: 1.07,
+        paradas_em_cima: None,
     })
 }
 
@@ -707,7 +784,12 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
     let texto = if cloud() && tipo == Tipo::Primario { std::borrow::Cow::Owned(texto.to_uppercase()) } else { texto };
     // No Renascença, o botão principal em capitulares romanas, um pouco menores: a Cinzel é mais larga e o botão às vezes tem
     // largura fixa
-    let (letra, fonte_) = if tipo == Tipo::Primario && desenho() == Desenho::Renascenca { (letra * 0.9, CINZEL_FORTE) } else { (letra, peso(CORPO, SEMI)) };
+    let (letra, fonte_) = match desenho() {
+        Desenho::Renascenca if tipo == Tipo::Primario => (letra * 0.9, CINZEL_FORTE),
+        _ => (letra, peso(CORPO, SEMI)),
+    };
+    // No Top Gun, o botão principal com as letras do MFD: fonte fixa, em caixa alta
+    let (texto, letra, fonte_) = if tipo == Tipo::Primario && desenho() == Desenho::TopGun { (std::borrow::Cow::Owned(texto.to_uppercase()), letra * 0.92, MFD_FORTE) } else { (texto, letra, fonte_) };
     linha = linha.push(rotulo(texto, letra, cor_texto).font(fonte_).wrapping(text::Wrapping::None));
     let dentro = container(linha).height(altura).center_y(altura).center_x(Length::Fill).padding(Padding::from([0, 14]));
     let raio = if cloud() {
@@ -795,6 +877,7 @@ pub fn rolagem<'a>(conteudo: impl Into<Element<'a, Mensagem>>) -> scrollable::Sc
         Desenho::Estelar => None,
         Desenho::DuSol | Desenho::DiLuna => astro().map(|a| (fraca(a.rolagem), 2.0)),
         Desenho::Renascenca => Some((Color { a: 0.4, ..cor(OURO) }, 2.0)),
+        Desenho::TopGun => Some((verde_fraco(), 0.0)),
         Desenho::Cloud => Some((Color { a: 0.5, ..ACCENT() }, 0.0)),
     };
     scrollable(conteudo).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4))).style(move |tema, status| {
@@ -815,6 +898,10 @@ fn em_cima_(status: scrollable::Status) -> bool {
 pub fn letreiro<'a>(texto: &str) -> Element<'a, Mensagem> {
     if desenho() == Desenho::Renascenca {
         return text(texto.to_owned()).size(15).color(cor(OURO_DO_LETREIRO)).font(CINZEL_FORTE).into();
+    }
+    // No Top Gun, as letras do MFD: fonte fixa, em caixa alta e no fósforo
+    if desenho() == Desenho::TopGun {
+        return text(texto.to_uppercase()).size(13).color(cor(VERDE)).font(MFD_FORTE).into();
     }
     if let Some(a) = astro() {
         if a.versalete {
@@ -1242,6 +1329,7 @@ impl canvas::Program<Mensagem> for Orbita {
                 }
             }
             Desenho::Renascenca => ceu_da_renascenca(&mut quadro, bounds),
+            Desenho::TopGun => ceu_do_topgun(&mut quadro, bounds),
             Desenho::Cloud => ceu_do_cloud(&mut quadro, bounds),
         }
         // A câmera do mapa: tudo é desenhado aproximado e deslocado
@@ -1282,7 +1370,15 @@ impl canvas::Program<Mensagem> for Orbita {
             let suave = 1.0 - (1.0 - fase).powi(2);
             quadro.stroke(&canvas::Path::circle(centro, raio * (1.0 + 2.4 * suave)), traco(Color { a: 0.75 * (1.0 - fase), ..cor }, 1.0));
         };
-        self.desenhar_fundo(&mut quadro, &lugares, bounds, sol_sob);
+        // No Top Gun, o radar no lugar da poeira, da galáxia e das nebulosas, com o centro no seu canal
+        let radar = desenho() == Desenho::TopGun;
+        let centro_do_radar = self.sistemas.iter().position(|s| s.aqui).and_then(|n| lugares.get(n)).or(lugares.first()).map_or(Point::new(bounds.width / 2.0, bounds.height / 2.0), |l| l.centro);
+        if radar {
+            let longe = [(0.0, 0.0), (bounds.width, 0.0), (0.0, bounds.height), (bounds.width, bounds.height)].iter().map(|(x, y)| estado.no_desenho(Point::new(*x, *y)).distance(centro_do_radar)).fold(0.0f32, f32::max);
+            self.desenhar_radar(&mut quadro, centro_do_radar, longe, lugares.first().map_or(1.0, |l| l.k));
+        } else {
+            self.desenhar_fundo(&mut quadro, &lugares, bounds, sol_sob);
+        }
         self.desenhar_pontes(&mut quadro, &lugares);
         for (n, (sistema, l)) in self.sistemas.iter().zip(&lugares).enumerate() {
             let k = l.k;
@@ -1299,14 +1395,24 @@ impl canvas::Program<Mensagem> for Orbita {
             let (nasce, nomes_aparecem) = sol_ajuste.get(sistema.canal.as_str()).copied().unwrap_or((1.0, 1.0));
             let cresce = if quente { 1.18 } else { 1.0 } * nasce;
             let brilho = if quente { 0.05 } else { 0.03 };
-            // O brilho em volta só no mapa (sem gradiente radial no canvas, são círculos cada vez mais fracos)
-            if self.nomes {
-                for i in 0..13 {
-                    quadro.fill(&canvas::Path::circle(l.centro, (10.0 - i as f32 / 12.0 * 5.0) * k * respira * cresce), Color { a: brilho, ..SOL() });
+            if radar {
+                // No radar, a base é um anel vazado com o ponto no meio, como no scope (a sua, contornada em branco); as outras acendem
+                // quando a varredura passa
+                let acesa = if sistema.aqui || quente { 1.0 } else { self.luz_do_radar(centro_do_radar, l.centro) };
+                let aro = if sistema.aqui { cor(BRANCO) } else { Color { a: 0.7 * acesa, ..cor(VERDE) } };
+                quadro.fill(&canvas::Path::circle(l.centro, 6.0 * k * cresce), Color { a: 0.08 * acesa, ..cor(VERDE) });
+                quadro.stroke(&canvas::Path::circle(l.centro, 6.0 * k * cresce), traco(aro, if sistema.aqui { 1.4 } else { 1.0 }));
+                quadro.fill(&canvas::Path::circle(l.centro, 2.2 * k * cresce), Color { a: acesa, ..cor(VERDE) });
+            } else {
+                // O brilho em volta só no mapa (sem gradiente radial no canvas, são círculos cada vez mais fracos)
+                if self.nomes {
+                    for i in 0..13 {
+                        quadro.fill(&canvas::Path::circle(l.centro, (10.0 - i as f32 / 12.0 * 5.0) * k * respira * cresce), Color { a: brilho, ..SOL() });
+                    }
                 }
+                quadro.stroke(&canvas::Path::circle(l.centro, 6.0 * k * cresce), traco(Color { a: if sistema.aqui { 0.9 } else { 0.55 }, ..SOL() }, 1.0));
+                quadro.fill(&canvas::Path::circle(l.centro, 3.6 * k * cresce), if sistema.planetas.is_empty() { Color { a: 0.5, ..SOL() } } else { SOL() });
             }
-            quadro.stroke(&canvas::Path::circle(l.centro, 6.0 * k * cresce), traco(Color { a: if sistema.aqui { 0.9 } else { 0.55 }, ..SOL() }, 1.0));
-            quadro.fill(&canvas::Path::circle(l.centro, 3.6 * k * cresce), if sistema.planetas.is_empty() { Color { a: 0.5, ..SOL() } } else { SOL() });
             // Música: três notinhas subindo do sol, sumindo
             if self.nomes && sistema.musica {
                 for (i, nota) in ["♪", "♫", "♪"].into_iter().enumerate() {
@@ -1328,10 +1434,14 @@ impl canvas::Program<Mensagem> for Orbita {
                 }
                 let deslocado = Point::new(p.x + dx * k, p.y + dy * k);
                 let p = &deslocado;
-                let cor = if planeta.falando { OK() } else { planeta.cor };
+                // No radar, os contatos em fósforo (você, cheio), apagados até a varredura passar; você e quem fala ficam acesos
+                let acesa = if radar && !planeta.eu && !planeta.falando && !sob { self.luz_do_radar(centro_do_radar, *p) } else { 1.0 };
+                let aparece = aparece * acesa;
+                let fosforo = cor(if planeta.eu { VERDE } else { VERDE_CLARO });
+                let cor = if planeta.falando { OK() } else if radar { fosforo } else { planeta.cor };
                 if self.nomes {
                     // O rastro na órbita atrás do planeta: três arcos, cada vez mais fracos para trás
-                    let cor_do_rastro = if sob { ACCENT() } else if planeta.falando { OK() } else { TEXTO() };
+                    let cor_do_rastro = if sob { ACCENT() } else if planeta.falando { OK() } else if radar { Color { a: acesa, ..fosforo } } else { TEXTO() };
                     for (graus, opacidade) in [(46.0f32, 0.1), (28.0, 0.14), (12.0, 0.2)] {
                         let arco = canvas::Path::new(|b| {
                             b.arc(canvas::path::Arc { center: l.centro, radius: *raio, start_angle: iced::Radians(angulo - graus.to_radians()), end_angle: iced::Radians(*angulo) });
@@ -1361,11 +1471,11 @@ impl canvas::Program<Mensagem> for Orbita {
                 quadro.fill(&canvas::Path::circle(*p, if planeta.eu { 2.4 } else { 1.9 } * k * tamanho), Color { a: aparece, ..cor });
                 if self.nomes {
                     quadro.fill_text(canvas::Text {
-                        content: planeta.nome.clone(),
+                        content: if radar { planeta.nome.to_uppercase() } else { planeta.nome.clone() },
                         position: Point::new(p.x, p.y + 6.0 * k),
-                        color: if sob { TEXTO() } else { Color { a: 0.85, ..MUTED() } },
+                        color: if radar { Color { a: if sob { 1.0 } else { 0.85 * acesa.max(0.6) }, ..self::cor(VERDE_CLARO) } } else if sob { TEXTO() } else { Color { a: 0.85, ..MUTED() } },
                         size: 10.0.into(),
-                        font: if sob { peso(CORPO, font::Weight::Semibold) } else { CORPO },
+                        font: if radar { MONO } else if sob { peso(CORPO, font::Weight::Semibold) } else { CORPO },
                         align_x: text::Alignment::Center,
                         ..canvas::Text::default()
                     });
@@ -1373,12 +1483,18 @@ impl canvas::Program<Mensagem> for Orbita {
             }
             if self.nomes {
                 let abaixo = l.fora.max(13.0 * k) + if sistema.planetas.is_empty() { 9.0 } else { 15.0 } * k;
+                let (cor_do_nome, letra_do_nome) = match (radar, sistema.aqui || quente) {
+                    (true, true) => (cor(BRANCO), MONO),
+                    (true, false) => (cor(VERDE), MONO),
+                    (false, true) => (TEXTO(), CORPO),
+                    (false, false) => (MUTED(), CORPO),
+                };
                 quadro.fill_text(canvas::Text {
-                    content: sistema.nome.clone(),
+                    content: if radar { sistema.nome.to_uppercase() } else { sistema.nome.clone() },
                     position: Point::new(l.centro.x, l.centro.y + abaixo),
-                    color: Color { a: nomes_aparecem, ..if sistema.aqui || quente { TEXTO() } else { MUTED() } },
+                    color: Color { a: nomes_aparecem, ..cor_do_nome },
                     size: 12.0.into(),
-                    font: CORPO,
+                    font: letra_do_nome,
                     align_x: text::Alignment::Center,
                     ..canvas::Text::default()
                 });
@@ -1412,6 +1528,76 @@ impl canvas::Program<Mensagem> for Orbita {
 }
 
 impl Orbita {
+    /// O radar do Top Gun, como `drawSkyRadar`: os anéis de distância (um forte a cada dois), os eixos tracejados, no mapa os
+    /// rumos de 10 em 10 graus com o número a cada 30, e a varredura girando com o rastro de 14 fatias atrás da linha
+    fn desenhar_radar(&self, quadro: &mut canvas::Frame, centro: Point, longe: f32, k: f32) {
+        let verde = cor(VERDE);
+        let traco = |a: f32| canvas::Stroke::default().with_color(Color { a, ..verde }).with_width(1.0);
+        let passo = if self.nomes { 40.0 } else { 30.0 } * k;
+        let mut n = 1;
+        while n as f32 * passo <= longe {
+            quadro.stroke(&canvas::Path::circle(centro, n as f32 * passo), traco(if n % 2 == 0 { 0.3 } else { 0.15 }));
+            n += 1;
+        }
+        let eixos = canvas::Path::new(|b| {
+            b.move_to(Point::new(centro.x - longe, centro.y));
+            b.line_to(Point::new(centro.x + longe, centro.y));
+            b.move_to(Point::new(centro.x, centro.y - longe));
+            b.line_to(Point::new(centro.x, centro.y + longe));
+        });
+        quadro.stroke(&eixos, canvas::Stroke { line_dash: canvas::LineDash { segments: &[2.0, 3.0], offset: 0 }, ..traco(0.16) });
+        // 0 grau é o norte, girando no sentido do relógio
+        let em = |graus: f32, r: f32| Point::new(centro.x + r * graus.to_radians().sin(), centro.y - r * graus.to_radians().cos());
+        if self.nomes {
+            let r = passo * 3.0;
+            for graus in (0..360).step_by(10) {
+                let g = graus as f32;
+                quadro.stroke(&canvas::Path::line(em(g, r - if graus % 30 == 0 { 3.5 } else { 2.0 } * k), em(g, r)), traco(0.45));
+                if graus % 30 == 0 {
+                    quadro.fill_text(canvas::Text {
+                        content: format!("{graus:03}"),
+                        position: em(g, r + 5.0 * k + 3.0),
+                        color: Color { a: 0.6, ..verde },
+                        size: (4.4 * k).clamp(8.0, 11.0).into(),
+                        font: MONO,
+                        align_x: text::Alignment::Center,
+                        align_y: iced::alignment::Vertical::Center,
+                        ..canvas::Text::default()
+                    });
+                }
+            }
+        }
+        let varredura = self.varredura();
+        for i in 0..14 {
+            let (de, ate) = (varredura - i as f32 * 4.0, varredura - (i + 1) as f32 * 4.0);
+            let fatia = canvas::Path::new(|b| {
+                b.move_to(centro);
+                for s in 0..=4 {
+                    b.line_to(em(de + (ate - de) * s as f32 / 4.0, longe));
+                }
+                b.close();
+            });
+            quadro.fill(&fatia, Color { a: 0.2 * (1.0 - i as f32 / 14.0).powf(1.6), ..verde });
+        }
+        quadro.stroke(&canvas::Path::line(centro, em(varredura, longe)), traco(0.85));
+    }
+
+    /// Para onde a varredura aponta agora, em graus a partir do norte
+    fn varredura(&self) -> f32 {
+        (self.t / VOLTA_DO_RADAR).fract() * 360.0
+    }
+
+    /// Quanto um contato do radar está aceso: 1 quando a varredura acabou de passar por ele, apagando até 0,3 na volta seguinte
+    /// (`tg-blip`, `ease-out`). Com o céu parado, todos acesos
+    fn luz_do_radar(&self, centro: Point, p: Point) -> f32 {
+        if self.t <= 0.0 {
+            return 1.0;
+        }
+        let rumo = (p.x - centro.x).atan2(centro.y - p.y).to_degrees().rem_euclid(360.0);
+        let passou = (self.varredura() - rumo).rem_euclid(360.0) / 360.0;
+        1.0 - 0.7 * (1.0 - (1.0 - passou).powi(2))
+    }
+
     /// Onde a pessoa está agora: o planeta e o sol dele
     fn onde_esta(&self, lugares: &[Lugar], id: &str) -> Option<(Point, Point)> {
         self.sistemas.iter().zip(lugares).find_map(|(s, l)| s.planetas.iter().position(|p| p.id == id).map(|j| (l.planetas[j].0, l.centro)))

@@ -22,6 +22,7 @@ pub mod player;
 pub mod previa;
 pub mod preferencias;
 pub mod renascenca;
+pub mod topgun;
 pub mod superficie;
 pub mod tema;
 pub mod testes;

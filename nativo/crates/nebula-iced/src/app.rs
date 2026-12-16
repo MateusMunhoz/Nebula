@@ -4740,8 +4740,21 @@ impl App {
                     self.prefs.tema_de_cores_antes = Some(self.prefs.tema_de_cores.clone()).filter(|c| crate::tema::TEMAS_DE_CORES.iter().any(|t| t.id == c));
                 }
                 self.prefs.tema_de_cores = if id.is_empty() { self.prefs.tema_de_cores_antes.take().unwrap_or_else(|| "grafiteaco".to_owned()) } else { id.clone() };
+                // Tema com sons próprios (o Top Gun): guarda os seus sons ao entrar e devolve ao sair para um tema sem sons, com o
+                // volume geral de agora
+                let com_sons = |tema: &str| crate::tema::desenho_do_tema(tema) == crate::tema::Desenho::TopGun;
+                if com_sons(&id) && !com_sons(&self.prefs.tema) {
+                    self.prefs.sons_antes = Some(self.prefs.sons.clone());
+                    for (evento, som) in crate::topgun::SONS {
+                        self.prefs.sons.escolhidos.insert(evento, som.to_owned());
+                    }
+                } else if com_sons(&self.prefs.tema) && !com_sons(&id) {
+                    let geral = self.prefs.sons.geral;
+                    self.prefs.sons = nebula_media::avisos::AjustesDeSom { geral, ..self.prefs.sons_antes.take().unwrap_or_default() };
+                }
                 self.prefs.tema = id;
                 usar_tema(&mut self.prefs);
+                self.aplicar_voz();
                 self.salvar_voz();
                 return self.trocar_icone();
             }
@@ -6326,8 +6339,9 @@ impl App {
         self.tela == Tela::Sala && self.em_foco && (self.videos.is_empty() || self.telas_minimizadas) && self.pessoas.iter().any(|p| p.transmitindo && !p.eu)
     }
 
+    /// Os planetas girando, com alguém na voz; no Top Gun, a varredura do radar, sempre na sala
     pub fn ceu_girando(&self) -> bool {
-        self.pode_animar() && self.sala.is_some() && self.pessoas.iter().any(|p| p.na_voz)
+        self.pode_animar() && self.sala.is_some() && (self.pessoas.iter().any(|p| p.na_voz) || crate::tema::desenho() == crate::tema::Desenho::TopGun)
     }
 
     pub fn segundos(&self) -> f32 {
@@ -6399,8 +6413,10 @@ impl App {
         if self.animando() {
             lista.push(iced::time::every(Duration::from_millis(33)).map(Mensagem::Quadro));
         } else if self.ceu_girando() {
-            // Só os planetas girando (uma volta em 50 s ou mais): 10 quadros por segundo bastam
-            lista.push(iced::time::every(Duration::from_millis(100)).map(Mensagem::Quadro));
+            // Só os planetas girando (uma volta em 50 s ou mais): 10 quadros por segundo bastam. A varredura do radar do Top Gun dá
+            // uma volta em 6 s: 20 quadros
+            let quadro = if crate::tema::desenho() == crate::tema::Desenho::TopGun { 50 } else { 100 };
+            lista.push(iced::time::every(Duration::from_millis(quadro)).map(Mensagem::Quadro));
         }
         Subscription::batch(lista)
     }
@@ -6521,6 +6537,12 @@ pub(crate) fn usar_tema(prefs: &mut Preferencias) -> bool {
         && let Some(id) = crate::renascenca::escolher_obra(&prefs.obra_renascenca)
     {
         id.clone_into(&mut prefs.obra_renascenca);
+        return true;
+    }
+    if crate::tema::desenho() == crate::tema::Desenho::TopGun
+        && let Some(id) = crate::topgun::escolher_foto(&prefs.foto_topgun)
+    {
+        id.clone_into(&mut prefs.foto_topgun);
         return true;
     }
     false
