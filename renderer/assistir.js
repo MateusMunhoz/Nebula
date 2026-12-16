@@ -483,7 +483,7 @@ function stopWatching(id, notify = true) {
     if (!musica.fimSozinho) musica.radio.delete(id.slice('musica:'.length)); // você fechou: sai do modo rádio (musica.js)
   }
   if (state.focus === id) state.focus = null; // quem estava em destaque saiu: as outras voltam
-  if (!state.in.size) state.minimizado = false;
+  if (!telasNoPalco()) state.minimizado = false;
   renderFocus();
   renderMembers();
   updateStage();
@@ -504,7 +504,9 @@ function setFocus(id) {
 // mostra os cartões de quem está na sala (membros.js). Voltar: a pílula em cima, o cartão de quem você assiste ou
 // abrir outra tela. id: a tela que fica grande ao voltar
 function setMinimizado(on, id = null) {
-  state.minimizado = !!on && state.in.size > 0;
+  state.minimizado = !!on && telasNoPalco() > 0;
+  // Minimizando com a música grande no palco, ela vai para o player flutuante (musica.js)
+  if (state.minimizado) for (const [id, l] of state.in) if (l.music && !l.flutuante) musicaPorFlutuante(id, true);
   if (state.minimizado && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (!state.minimizado && id && state.in.has(id)) { if (state.focus) state.focus = id; else state.main = id; }
   // Destaque: minimizado, nada fica pausado (o som de todas as telas continua); ao voltar, o destaque volta
@@ -521,12 +523,13 @@ function setMain(id) {
 }
 
 function renderFocus() {
-  if (state.focus && (!state.in.has(state.focus) || state.in.size < 2)) state.focus = null;
-  if (!state.in.has(state.main)) state.main = stageIds()[0] || null;
+  const n = telasNoPalco();
+  if (state.focus && (!noPalco(state.focus) || n < 2)) state.focus = null;
+  if (!noPalco(state.main)) state.main = stageIds()[0] || null;
   queueMicrotask(renderCallbar); // "Fechar tela" ou "Sair" no fim da barra (navegacao.js)
   queueMicrotask(telasMudaram); // telas abriram ou fecharam: os controles aparecem e voltam a contar
   const focus = state.focus;
-  const column = !focus && state.in.size > 1 && palco.layout === 'spotlight';
+  const column = !focus && n > 1 && palco.layout === 'spotlight';
   const tiles = $('tiles');
   tiles.classList.toggle('focused', !!focus);
   tiles.classList.toggle('column', column);
@@ -534,7 +537,7 @@ function renderFocus() {
   // Destaque: linhas vazias em cima e embaixo deixam a coluna centralizada ao lado da tela grande.
   // Grade: colunas e linhas vêm de layoutGrid (palco.js).
   tiles.style.gridTemplateColumns = '';
-  tiles.style.gridTemplateRows = column ? `minmax(0, 1fr) repeat(${state.in.size - 1}, auto) minmax(0, 1fr)` : '';
+  tiles.style.gridTemplateRows = column ? `minmax(0, 1fr) repeat(${n - 1}, auto) minmax(0, 1fr)` : '';
   let row = 2;
   for (const id of stageIds()) {
     const t = state.in.get(id).tile;
@@ -548,7 +551,7 @@ function renderFocus() {
     t.el.title = small ? `Pôr ${t.name} em destaque` : '';
     t.el.hidden = paused;
     setTilePaused(t, paused);
-    t.focusBtn.hidden = state.in.size < 2;
+    t.focusBtn.hidden = n < 2;
     if (id === focus) setIcon(t.focusBtn, 'grid', 'Mostrar todas');
     else setIcon(t.focusBtn, 'focus', `Destacar ${t.name} (as outras pausam)`);
   }
@@ -584,7 +587,7 @@ function renderPausedStrip() {
   label.textContent = 'Em pausa';
   strip.append(label);
   for (const [id, link] of state.in) {
-    if (id === state.focus) continue;
+    if (id === state.focus || link.flutuante) continue; // a música do player flutuante não está no palco
     const btn = document.createElement('button');
     btn.className = 'paused-item';
     btn.type = 'button';
@@ -613,6 +616,7 @@ function renderMinimizadoStrip(strip) {
   label.textContent = 'Minimizado';
   strip.append(label);
   for (const [id, link] of state.in) {
+    if (link.flutuante) continue;
     const btn = document.createElement('button');
     btn.className = 'paused-item';
     btn.type = 'button';
@@ -806,7 +810,7 @@ async function receberMiniatura(from, data) {
 // menu aberto (Volume, Mais, botão direito) ou o foco do teclado num botão, ficam à vista.
 const CONTROLES_OCIOSO_MS = 3000; // como no Discord
 const controles = { timer: 0, dentro: false, teclado: false, telas: '' };
-function assistindoTela() { return state.in.size > 0 && !state.minimizado && !$('room').hidden; }
+function assistindoTela() { return telasNoPalco() > 0 && !state.minimizado && !$('room').hidden; }
 function controlesPresos() {
   const area = $('streamArea');
   // O foco só segura quando veio do teclado (Tab): depois de um clique o botão continua com o foco e a barra não sumiria

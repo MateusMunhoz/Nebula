@@ -1948,47 +1948,50 @@ html[data-border=liquid] .select-pop { border-top-color: var(--edge-sheen); }
 .tiles.flow { display: block; position: relative; overflow: hidden; }
 .tiles.flow .tile { position: absolute; min-height: 0; box-sizing: border-box; }
 /* Minimizado (assistir.js: setMinimizado): as telas continuam abertas e tocando, fora da frente; o palco mostra os
-   cartões. A música fica num player pequeno no canto (o YouTube pede o player à vista), com o Voltar em cima */
-#tiles.minimizado { position: absolute; inset: auto 0 0 auto; width: 0; height: 0; overflow: visible; }
+   cartões. Só a música aberta (no player flutuante), também: a caixa das telas fica sem tamanho */
+#tiles.minimizado, #tiles.sem-telas { position: absolute; inset: auto 0 0 auto; width: 0; height: 0; overflow: visible; }
 #tiles.minimizado > .tile:not(.music-tile) { display: none; }
-#tiles.minimizado > .music-tile {
-  position: absolute; left: auto !important; top: auto !important; right: 16px; bottom: 16px; z-index: 5;
-  width: 256px !important; height: 144px !important; display: block !important; border-radius: 8px; overflow: hidden;
-  box-shadow: 0 12px 30px -10px rgba(0, 0, 0, .7);
+/* O player flutuante (musica.js: setMusicaFlutuante): a própria tela da música, fora do palco, num canto (--fx e --fy,
+   medidos no palco), arrastável. O vídeo pequeno em cima (o YouTube pede o player à vista), o título em até duas
+   linhas e o volume, e embaixo o progresso, anterior · tocar · próxima e a fila. Trocar e Parar ficam no botão direito */
+#tiles > .music-tile.flutuante {
+  position: fixed !important; left: var(--fx, -9999px) !important; top: var(--fy, 0px) !important; right: auto !important; bottom: auto !important;
+  z-index: 7; width: min(320px, calc(100vw - 40px)) !important; height: auto !important; margin: 0; display: flex !important; flex-direction: column;
+  grid-column: auto !important; grid-row: auto !important;
+  border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: var(--panel); color: var(--text);
+  box-shadow: 0 18px 44px -12px rgba(0, 0, 0, .75); cursor: grab; touch-action: none; user-select: none;
 }
-#tiles.minimizado > .music-tile > :not(.tile-body) { display: none; }
-#tiles.minimizado > .music-tile .tile-body { position: absolute; inset: 0; }
-#tiles.minimizado > .music-tile .music-frame { width: 100% !important; height: 100% !important; }
-.music-mini-voltar { display: none; }
-#tiles.minimizado .music-mini-voltar {
-  position: absolute; top: 6px; right: 6px; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
-  border: 0; border-radius: 50%; background: rgba(0, 0, 0, .65); color: #fff; cursor: pointer;
-}
-#tiles.minimizado .music-mini-voltar svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#tiles.minimizado .music-mini-voltar:hover { background: var(--accent); }
-/* Na sala a barra da chamada fica sempre no pé, no meio: o player do canto sobe acima dela (antes o Voltar dele ficava
-   em cima do Fechar tela da barra) */
-.callbar-reserva #tiles.minimizado > .music-tile { bottom: 84px; }
-/* O player do canto: o X (parar de ouvir) ao lado do Voltar, e anterior · tocar · próxima no pé, com o mouse em cima */
-.music-mini-fechar, .music-mini-ctl { display: none; }
-#tiles.minimizado .music-mini-voltar { right: 38px; }
-#tiles.minimizado .music-mini-fechar {
-  position: absolute; top: 6px; right: 6px; z-index: 2; display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
-  border: 0; border-radius: 50%; background: rgba(0, 0, 0, .65); color: #fff; cursor: pointer;
-}
-#tiles.minimizado .music-mini-fechar svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-#tiles.minimizado .music-mini-fechar:hover { background: var(--accent); }
-#tiles.minimizado .music-mini-ctl {
-  position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; justify-content: center; gap: 6px; padding: 18px 8px 8px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, .75)); opacity: 0; transition: opacity .15s;
-}
-#tiles.minimizado .music-tile:is(:hover, :focus-within) .music-mini-ctl { opacity: 1; }
-#tiles.minimizado .music-mini-ctl .btn.icon:not(.primary) { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; }
-#tiles.minimizado .music-mini-ctl .btn.icon.musica-tocar { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
-#tiles.minimizado .music-mini-ctl svg { width: 13px; height: 13px; fill: currentColor; stroke: none; }
-#tiles.minimizado .music-mini-ctl :disabled { opacity: .4; }
-:root[data-gamer="on"] #tiles.minimizado .music-mini-ctl { transition: none; }
-@media (prefers-reduced-motion: reduce) { #tiles.minimizado .music-mini-ctl, .pg-capa-play { transition: none; } }
+#tiles > .music-tile.flutuante.arrastando { cursor: grabbing; }
+#tiles > .music-tile.flutuante > .tile-topo { display: none; }
+#tiles > .music-tile.flutuante > .tile-body { order: 0; flex: none; position: relative; width: 100%; height: auto; aspect-ratio: 16 / 9; cursor: pointer !important; }
+#tiles > .music-tile.flutuante .music-frame { width: 100% !important; height: 100% !important; }
+#tiles > .music-tile.flutuante > .tile-name {
+  order: 1; position: static; height: auto; flex-wrap: wrap; gap: 4px 8px; padding: 10px 12px 0 !important;
+  border: 0; background: none; opacity: 1 !important; pointer-events: auto !important; cursor: inherit; }
+#tiles > .music-tile.flutuante .tile-name-text { flex: 1 1 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.3; }
+#tiles > .music-tile.flutuante .music-note { display: none; }
+#tiles > .music-tile.flutuante .tile-bar { margin-left: auto; opacity: 1 !important; pointer-events: auto !important; }
+#tiles > .music-tile.flutuante .tile-bar > :not(.tile-mute):not(.tile-vol) { display: none; }
+#tiles > .music-tile.flutuante .tile-vol { display: block; width: 110px; }
+#tiles > .music-tile.flutuante .music-time { display: block; }
+#tiles > .music-tile.flutuante > .music-controls {
+  order: 2; position: static; flex-wrap: wrap; gap: 6px; padding: 8px 12px 12px; border: 0; background: none; opacity: 1 !important; pointer-events: auto !important; }
+#tiles > .music-tile.flutuante .music-seek { order: -1; flex: 1 1 100%; margin: 0; }
+#tiles > .music-tile.flutuante .music-time { min-width: 0; margin-right: auto; }
+#tiles > .music-tile.flutuante .music-controls .btn.small { display: none; }
+#tiles > .music-tile.flutuante .music-pausa-ctl { display: none; } /* pausada: só a camada; os botões estão embaixo do vídeo */
+/* Em cima do vídeo, com o mouse no player: Abrir clipe e o X de parar de ouvir */
+.music-mini-voltar, .music-mini-fechar { display: none; }
+#tiles > .music-tile.flutuante :is(.music-mini-voltar, .music-mini-fechar) {
+  position: absolute; top: 8px; z-index: 3; display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  border: 0; border-radius: 50%; background: rgba(0, 0, 0, .62); color: #fff; cursor: pointer; opacity: 0; transition: opacity .15s; }
+#tiles > .music-tile.flutuante .music-mini-fechar { right: 8px; }
+#tiles > .music-tile.flutuante .music-mini-voltar { right: 44px; }
+#tiles > .music-tile.flutuante:is(:hover, :focus-within) :is(.music-mini-voltar, .music-mini-fechar) { opacity: 1; }
+#tiles > .music-tile.flutuante :is(.music-mini-voltar, .music-mini-fechar):hover { background: var(--accent); }
+#tiles > .music-tile.flutuante :is(.music-mini-voltar, .music-mini-fechar) svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:root[data-gamer="on"] #tiles > .music-tile.flutuante :is(.music-mini-voltar, .music-mini-fechar) { transition: none; }
+@media (prefers-reduced-motion: reduce) { #tiles > .music-tile.flutuante :is(.music-mini-voltar, .music-mini-fechar), .pg-capa-play { transition: none; } }
 /* Barra de rolagem da faixa de baixo: fina, nas cores do tema, com ‹ › nas pontas */
 .stage-scroll { position: absolute; z-index: 4; height: 16px; display: flex; align-items: center; gap: 6px; }
 .stage-scroll button {
@@ -2687,7 +2690,8 @@ html[data-tips="off"] .tip { display: none !important; }
 .music-controls .btn.small { flex: none; }
 .music-controls :disabled { opacity: .45; cursor: not-allowed; }
 .tile.small .music-controls { display: none; }
-@container (max-width: 420px) { .music-controls .btn.small, .music-time { display: none; } }
+@container (max-width: 420px) { .music-time { display: none; } }
+@container (max-width: 560px) { .music-controls .btn.small { display: none; } } /* Trocar e Parar também estão no botão direito */
 /* Anterior · tocar ou pausar · próxima (musica.js: musicaTransporte): os mesmos no cartão do palco, no player do canto,
    no menu da pílula do canal e no botão direito. O tocar fica em destaque */
 .musica-transporte { display: inline-flex; align-items: center; gap: 4px; }
@@ -2703,7 +2707,7 @@ html[data-tips="off"] .tip { display: none !important; }
 .tile:not(.small) .music-body { cursor: pointer; }
 /* Pausada: uma camada escura por cima do player (cobre o título, o "copiar link" e o play que o próprio YouTube mostra
    quando pausa) com anterior · tocar · próxima grandes no meio */
-.music-pausa { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 78%, transparent); }
+.music-pausa { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 92%, transparent); }
 .music-pausa[hidden] { display: none; }
 .music-pausa-ctl { gap: 14px; }
 .music-pausa-ctl .btn.icon:not(.primary) { width: 48px; height: 48px; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, transparent); color: var(--text); }
@@ -2712,9 +2716,6 @@ html[data-tips="off"] .tip { display: none !important; }
 .musica-transporte.music-pausa-ctl .btn.icon.musica-tocar { width: 64px; height: 64px; }
 .musica-transporte.music-pausa-ctl .btn.icon.musica-tocar svg { width: 24px; height: 24px; }
 .tile.small .music-pausa { display: none; }
-/* No player do canto, só a camada (os botões ficam no pé, à vista enquanto está pausada) */
-#tiles.minimizado .music-pausa-ctl { display: none; }
-#tiles.minimizado .music-tile.music-pausada .music-mini-ctl { opacity: 1; }
 /* Botão direito na música: a fileira anterior · tocar · próxima embaixo do volume */
 .tela-menu-transporte { display: flex; justify-content: center; padding: 0 12px 8px; }
 .rail-music-transporte { display: flex; justify-content: center; padding: 2px 12px 8px; }
@@ -3843,14 +3844,11 @@ button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { opacity: 1; }
 .pg-musica-acoes .btn.small { white-space: nowrap; }
 .pg-musica-ouvir { display: inline-flex; align-items: center; gap: 6px; }
 .pg-musica-ouvir svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.pg-musica-vol { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
-.pg-musica-vol input { flex: 1; min-width: 60px; accent-color: var(--accent); }
-.pg-musica-mudo { width: 30px; height: 30px; flex: none; padding: 0; display: grid; place-items: center; border-radius: 50%; }
 .pg-musica-abrir { margin-left: auto; }
 .pg-musica-info { display: block; min-width: 0; }
 .pg-musica-rot { display: flex; gap: 8px; align-items: center; font-size: 12px; line-height: 1; letter-spacing: .2em; text-transform: uppercase; color: var(--muted); }
 .pg-musica-rot svg { width: 13px; height: 13px; flex: none; color: var(--accent); }
-.pg-musica-titulo { display: block; margin: 12px 0 4px; font-size: 26px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+.pg-musica-titulo { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 12px 0 4px; font-size: 26px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; } /* título enorme: até 3 linhas, o resto na dica */
 .pg-musica-art { display: block; min-height: 1.4em; color: var(--text-2); }
 .pg-viz { display: flex; align-items: end; gap: 3px; height: 46px; margin: 22px 0 14px; }
 .pg-viz span {
@@ -4446,7 +4444,7 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .callbar-reserva #room .stage-area.assistindo #tiles:not(.minimizado) { margin-bottom: 0; }
 /* Com a música em tela grande, os controles dela (tocar, próxima, o ponto, Trocar, Parar a música) ficam no pé do
    quadro: a barra da chamada não pode ficar por cima, então o espaço dela volta a ficar reservado */
-.callbar-reserva #room .stage-area.assistindo #tiles:not(.minimizado):has(> .music-tile:not(.small):not([hidden])) { margin-bottom: 84px; }
+.callbar-reserva #room .stage-area.assistindo #tiles:not(.minimizado):has(> .music-tile:not(.small):not(.flutuante):not([hidden])) { margin-bottom: 84px; }
 .stage-area.assistindo .callbar, .stage-area.assistindo .sala-topo, .stage-area.assistindo .tile-topo { transition: opacity .2s ease; }
 .stage-area.controles-ocultos .callbar, .stage-area.controles-ocultos .sala-topo,
 .stage-area.controles-ocultos .tile-topo, .stage-area.controles-ocultos .tile-bar { opacity: 0; pointer-events: none; }

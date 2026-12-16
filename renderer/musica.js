@@ -22,7 +22,8 @@ const musica = {
   // Modo rádio: a música acabou (sem fila, a sala tira ela) com você ouvindo. Você continua na escuta do canal: a
   // próxima que alguém puser abre sozinha, como você deixou (grande ou minimizada). Sai fechando a música (X, Sair da
   // música), saindo da sala, ou depois de RADIO_MS sem música no canal
-  radio: new Map(), // canal -> { ate, minimizado }
+  radio: new Map(), // canal -> { ate, grande }
+  canto: ['tl', 'tr', 'bl', 'br'].includes(load('musicaCanto', 'br')) ? load('musicaCanto', 'br') : 'br', // o canto do player flutuante
   fimSozinho: false, // a tela está fechando porque a música saiu da sala (não foi você): o rádio fica
 };
 const RADIO_MS = 15 * 60 * 1000;
@@ -85,14 +86,13 @@ function setMusicas(list, serverNow, quiet = false) {
     if (radio && !old && !state.in.has(musicKey(ch))) {
       musica.radio.delete(ch);
       if (Date.now() < radio.ate) {
-        listenMusic(ch);
-        if (radio.minimizado) setMinimizado(true); // estava no player do canto: volta para lá
+        listenMusic(ch, radio.grande); // como estava: no player flutuante ou grande no palco
       }
     }
   }
   for (const ch of before.keys()) {
     if (next.has(ch) || !state.in.has(musicKey(ch))) continue;
-    musica.radio.set(ch, { ate: Date.now() + RADIO_MS, minimizado: !!state.minimizado });
+    musica.radio.set(ch, { ate: Date.now() + RADIO_MS, grande: !state.in.get(musicKey(ch)).flutuante });
     musica.fimSozinho = true;
     try { stopWatching(musicKey(ch), false); } finally { musica.fimSozinho = false; }
   }
@@ -195,25 +195,116 @@ function musicaTransporte(ch, classe = '', pos = null, aoTocar = null) {
 }
 
 // ---------- A tela de música no palco ----------
-function listenMusic(ch) {
+// Ouvir: a música abre no player flutuante (o vídeo pequeno, os controles e o volume, arrastável, por cima do palco),
+// sem ocupar o lugar das transmissões. grande: abre o clipe no palco, como uma tela (Abrir clipe)
+function listenMusic(ch, grande = false) {
   const key = musicKey(ch), e = state.musicas.get(ch);
-  if (!e || state.in.has(key)) return;
+  if (!e) return;
+  if (state.in.has(key)) { setMusicaFlutuante(key, !grande); return; }
   const tile = createMusicTile(ch, e);
-  // Entra no palco como "você se vendo" (assistir.js): sem conexão, sem sinal para ninguém
-  state.in.set(key, { self: true, music: tile.music, pc: SELF_PC, tile, videoOn: true, tracks: [], once: null, lastBytes: 0, lastTs: 0 });
+  // Entra como "você se vendo" (assistir.js): sem conexão, sem sinal para ninguém
+  state.in.set(key, { self: true, music: tile.music, pc: SELF_PC, tile, videoOn: true, tracks: [], once: null, lastBytes: 0, lastTs: 0, flutuante: false });
   send({ type: 'musica-ouvindo', ch, on: true }); // ouvindo conta como gente: a música não é tirada por falta de ouvinte
-  state.minimizado = false; // com as telas minimizadas, elas voltam (assistir.js: setMinimizado)
+  musicaPorFlutuante(key, !grande);
+  if (grande) { state.minimizado = false; state.main = key; } // com as telas minimizadas, elas voltam (assistir.js: setMinimizado)
   renderNavMusic();
   renderFocus();
   renderMembers();
   updateStage();
+  posicionarFlutuante();
 }
-// Ouvir sem abrir o vídeo grande: a música vai direto para o player do canto (o YouTube pede o player à vista) e o
-// cartão do palco continua com os controles e o volume
-function ouvirNoCanto(ch) {
-  if (!state.musicas.has(ch)) return;
-  if (!state.in.has(musicKey(ch))) listenMusic(ch);
-  setMinimizado(true);
+function musicaOuvir(ch) { listenMusic(ch, false); }
+
+// ---------- O player flutuante ----------
+// É a própria tela da música (o mesmo player, sem recarregar), tirada do palco: fica por cima, num canto, e dá para
+// arrastar (gruda no canto mais perto e lembra). Abrir clipe põe ela de volta no palco, grande; o minimizar dela, ou
+// minimizar as telas, volta para cá
+function musicaPorFlutuante(key, on) {
+  const link = state.in.get(key);
+  if (!link?.music) return;
+  link.flutuante = !!on;
+  const el = link.tile.el;
+  el.classList.toggle('flutuante', !!on);
+  if (!on) return;
+  if (state.main === key) state.main = null;
+  if (state.focus === key) state.focus = null;
+  if (document.fullscreenElement === el) document.exitFullscreen().catch(() => {});
+  el.classList.remove('small', 'focus', 'sob-topo');
+  el.hidden = false;
+  for (const p of ['left', 'top', 'width', 'height', 'gridColumn', 'gridRow']) el.style[p] = '';
+  for (const p of ['--topo-direita', '--reserva-topo']) el.style.removeProperty(p);
+  el.tabIndex = -1;
+  el.title = '';
+  setTilePaused(link.tile, false); // fora do palco, o destaque de outra tela não emudece a música
+}
+function setMusicaFlutuante(key, on) {
+  const link = state.in.get(key);
+  if (!link?.music || link.flutuante === !!on) return;
+  musicaPorFlutuante(key, on);
+  if (!on) { state.minimizado = false; if (state.focus) state.focus = key; else state.main = key; }
+  renderFocus();
+  renderMembers();
+  updateStage();
+  link.music.render();
+  posicionarFlutuante();
+}
+// O canto escolhido, dentro do palco: embaixo, acima da barra da chamada; em cima à direita, abaixo do topo da sala.
+// position: fixed, com o canto medido; se algum pai mudar a referência do fixed, corrige pela diferença medida
+function posicionarFlutuante() {
+  const el = document.querySelector('#tiles > .music-tile.flutuante');
+  if (!el || el.classList.contains('arrastando') || !el.offsetWidth) return;
+  const a = $('streamArea').getBoundingClientRect();
+  const w = el.offsetWidth, h = el.offsetHeight, m = 16;
+  const baixo = document.body.classList.contains('callbar-reserva') ? 88 : m;
+  const cima = musica.canto === 'tr' ? 60 : m;
+  const x = musica.canto[1] === 'l' ? a.left + m : a.right - w - m;
+  const y = musica.canto[0] === 't' ? a.top + cima : a.bottom - h - baixo;
+  colocarFlutuante(el, x, y);
+}
+function colocarFlutuante(el, x, y) {
+  el.style.setProperty('--fx', `${Math.round(x)}px`);
+  el.style.setProperty('--fy', `${Math.round(y)}px`);
+  const r = el.getBoundingClientRect();
+  const dx = r.left - Math.round(x), dy = r.top - Math.round(y);
+  if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+    el.style.setProperty('--fx', `${Math.round(x - dx)}px`);
+    el.style.setProperty('--fy', `${Math.round(y - dy)}px`);
+  }
+}
+// Arrastar pelo player (fora dos botões, do volume e do progresso). Soltou: gruda no canto mais perto
+function setupFlutuanteArrastar(el) {
+  let drag = null;
+  el.addEventListener('pointerdown', (e) => {
+    if (!el.classList.contains('flutuante') || e.button !== 0 || e.target.closest('button, input, a')) return;
+    const r = el.getBoundingClientRect();
+    drag = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, on: false, id: e.pointerId };
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.on && Math.hypot(dx, dy) < 5) return;
+    if (!drag.on) { drag.on = true; el.classList.add('arrastando'); try { el.setPointerCapture(e.pointerId); } catch {} }
+    const a = $('streamArea').getBoundingClientRect();
+    const x = Math.max(a.left, Math.min(a.right - el.offsetWidth, drag.left + dx));
+    const y = Math.max(a.top, Math.min(a.bottom - el.offsetHeight, drag.top + dy));
+    colocarFlutuante(el, x, y);
+  });
+  const soltar = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const arrastou = drag.on;
+    drag = null;
+    if (!arrastou) return;
+    el.classList.remove('arrastando');
+    el.dataset.arrastou = '1'; // o clique que vem junto com o soltar não pausa a música
+    setTimeout(() => delete el.dataset.arrastou, 0);
+    const a = $('streamArea').getBoundingClientRect(), r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    musica.canto = (cy < a.top + a.height / 2 ? 't' : 'b') + (cx < a.left + a.width / 2 ? 'l' : 'r');
+    save('musicaCanto', musica.canto);
+    posicionarFlutuante();
+  };
+  el.addEventListener('pointerup', soltar);
+  el.addEventListener('pointercancel', soltar);
 }
 function toggleListenMusic(ch) {
   if (state.in.has(musicKey(ch))) stopWatching(musicKey(ch), false);
@@ -260,8 +351,8 @@ function createMusicTile(ch, entry) {
   // Minimizar: o palco volta a mostrar quem está na sala e a música fica num player pequeno no canto, tocando
   const minBtn = document.createElement('button');
   minBtn.className = 'btn icon tile-min';
-  setIcon(minBtn, 'minimizar', 'Minimizar (a música continua tocando num player pequeno)');
-  minBtn.onclick = () => setMinimizado(true);
+  setIcon(minBtn, 'minimizar', 'Voltar para o player flutuante (a música continua tocando)');
+  minBtn.onclick = () => setMusicaFlutuante(key, true);
   // Janela flutuante: o player muda para ela (renderer/pip.js)
   const pipBtn = document.createElement('button');
   pipBtn.className = 'btn icon';
@@ -359,37 +450,40 @@ function createMusicTile(ch, entry) {
   const voltar = document.createElement('button');
   voltar.type = 'button';
   voltar.className = 'music-mini-voltar';
-  setIcon(voltar, 'expand', 'Voltar para as telas');
-  voltar.onclick = () => setMinimizado(false, key);
+  setIcon(voltar, 'expand', 'Abrir o clipe grande, no palco');
+  voltar.onclick = () => setMusicaFlutuante(key, false);
   // Pausada: anterior · tocar · próxima grandes no meio, numa camada escura por cima do player (cobre o título e os
   // botões que o próprio YouTube mostra quando pausa). Clicar fora dos botões também toca
   const pausa = document.createElement('div');
   pausa.className = 'music-pausa';
   pausa.hidden = true;
-  // O player do canto (minimizado): anterior, tocar ou pausar e próxima no pé, com o mouse em cima; e o X de parar de ouvir
-  const miniCtl = document.createElement('div');
-  miniCtl.className = 'music-mini-ctl';
+  // No player flutuante, em cima do vídeo: Abrir clipe e o X de parar de ouvir
   const miniFechar = document.createElement('button');
   miniFechar.type = 'button';
   miniFechar.className = 'music-mini-fechar';
   setIcon(miniFechar, 'close', 'Parar de ouvir (a música continua para os outros)');
   miniFechar.onclick = () => stopWatching(key, false);
-  body.append(ambient, iframe, overlay, pausa, pipNote, voltar, miniFechar, miniCtl);
+  body.append(ambient, iframe, overlay, pausa, pipNote, voltar, miniFechar);
   el.append(label, body, controls, topo);
-  // Clicar no vídeo toca ou pausa (para todos); dois cliques, tela cheia. Espera um pouco para não pausar no
-  // primeiro clique do duplo
+  // Clicar no vídeo toca ou pausa (para todos); dois cliques: no palco, tela cheia; no player flutuante, Abrir clipe.
+  // Espera um pouco para não pausar no primeiro clique do duplo (e o soltar de um arrasto não conta)
   let cliqueTimer = 0;
+  const flutuante = () => el.classList.contains('flutuante');
   body.addEventListener('click', (ev) => {
-    if (el.classList.contains('small') || $('tiles').classList.contains('minimizado') || palco.justDragged) return;
+    if (el.classList.contains('small') || (!flutuante() && palco.justDragged) || el.dataset.arrastou) return;
     if (ev.target.closest('button, input, .tile-pip-note')) return;
     clearTimeout(cliqueTimer);
     cliqueTimer = setTimeout(() => musicaTocarPausar(ch, mu.ready ? playerTime() : null), 230);
   });
   body.addEventListener('dblclick', (ev) => {
-    if (el.classList.contains('small') || $('tiles').classList.contains('minimizado') || ev.target.closest('button, input')) return;
+    if (el.classList.contains('small') || ev.target.closest('button, input')) return;
     clearTimeout(cliqueTimer);
-    toggleFullscreen(el);
+    if (flutuante()) setMusicaFlutuante(key, false);
+    else toggleFullscreen(el);
   });
+  setupFlutuanteArrastar(el);
+  // O player flutuante muda de altura (título de uma ou duas linhas): continua grudado no canto
+  new ResizeObserver(() => { if (flutuante()) posicionarFlutuante(); }).observe(el);
   // Roda do mouse em cima: o volume da música (só seu), como nas transmissões
   el.addEventListener('wheel', (ev) => {
     ev.preventDefault();
@@ -609,6 +703,7 @@ function createMusicTile(ch, entry) {
     const e = mu.entry;
     const name = mu.title || musicTitle(e);
     labelText.textContent = name;
+    labelText.title = name; // o título inteiro, quando não cabe
     tile.name = name;
     where.textContent = channelName(ch);
     where.title = `Música de ${channelName(ch)}, posta por ${e.by === state.myId ? 'você' : nameOf(e.by)}`;
@@ -622,7 +717,6 @@ function createMusicTile(ch, entry) {
     el.classList.toggle('music-pausada', !pausa.hidden);
     const pos = () => (mu.ready && !mu.live ? playerTime() : null);
     pausa.replaceChildren(musicaTransporte(ch, 'music-pausa-ctl', pos));
-    miniCtl.replaceChildren(...musicaTransporte(ch, '', pos).children);
     // Fila: só com servidor que sabe; Próxima desligada sem fila (a dica diz qual vem)
     const fila = state.filaOn ? e.fila : [];
     nextBtn.hidden = filaBtn.hidden = !state.filaOn;
@@ -740,7 +834,12 @@ function abrirMenuMusica(key, x, y) {
   });
   item('captions', musica.legenda ? 'Desligar as legendas' : 'Ligar as legendas', () => t.cc?.click());
   item('pip', state.pips.has(key) ? 'Trazer de volta da janela flutuante' : 'Janela flutuante (por cima do jogo)', () => togglePip(key));
-  item('minimizar', 'Minimizar (continua tocando no canto)', () => setMinimizado(true));
+  if (link.flutuante) item('expand', 'Abrir o clipe grande, no palco', () => setMusicaFlutuante(key, false));
+  else item('minimizar', 'Voltar para o player flutuante', () => setMusicaFlutuante(key, true));
+  if (canControlMusic(e)) {
+    item('music', 'Trocar a música (para todos)', () => escolherMusica(ch, t.el, 'trocar'));
+    item('stop', 'Parar a música (para todos)', () => t.el.querySelector('.music-controls .btn.danger')?.click());
+  }
   item(document.fullscreenElement === t.el ? 'shrink' : 'expand', document.fullscreenElement === t.el ? 'Sair da tela cheia' : 'Tela cheia', () => toggleFullscreen(t.el));
   const sep = document.createElement('span');
   sep.className = 'menu-sep';
@@ -982,6 +1081,9 @@ function submitMusicPop() {
 }
 
 function setupMusica() {
+  // O player flutuante segue o canto quando a janela ou o palco mudam de tamanho
+  addEventListener('resize', () => posicionarFlutuante());
+  new ResizeObserver(() => posicionarFlutuante()).observe($('streamArea'));
   $('navMusicMenu').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeNavMusic(true); } });
   document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('#navMusicMenu, .voice-channel-song')) closeNavMusic(); });
   $('musicPopForm').onsubmit = (e) => { e.preventDefault(); submitMusicPop(); };

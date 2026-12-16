@@ -473,9 +473,9 @@ function renderCallbar() {
 }
 // A tela que o "Fechar tela" fecha: a grande (ou a destacada), senão a primeira aberta
 function telaParaSair() {
-  if (!state.in.size || state.minimizado) return null;
-  for (const id of [state.focus, state.main]) if (id && state.in.has(id)) return id;
-  return state.in.keys().next().value || null;
+  if (!telasNoPalco() || state.minimizado) return null; // a música do player flutuante fecha no X dela
+  for (const id of [state.focus, state.main]) if (id && noPalco(id)) return id;
+  return stageIds()[0] || null;
 }
 // O nome do botão, à vista, depois do ícone (o setIcon põe o ícone e a dica)
 function cbRotulo(btn, texto) {
@@ -611,8 +611,8 @@ function renderVolumePainel() {
     b.type = 'button';
     b.className = 'link-btn';
     b.textContent = 'Ouvir';
-    b.title = 'Ouvir junto (pelo player do canto), para mexer no volume daqui';
-    b.onclick = () => { ouvirNoCanto(ch); renderVolumePainel(); };
+    b.title = 'Ouvir junto (no player flutuante), para mexer no volume daqui';
+    b.onclick = () => { musicaOuvir(ch); renderVolumePainel(); };
     linha.append(txt, b);
     geral.append(linha);
   }
@@ -738,7 +738,7 @@ function marcarTelasSobTopo() {
   let linha = null;
   for (const el of $('tiles').querySelectorAll(':scope > .tile')) {
     const r = el.getBoundingClientRect();
-    const grande = !minimizado && !el.hidden && !el.classList.contains('small') && r.width > 0;
+    const grande = !minimizado && !el.hidden && !el.classList.contains('small') && !el.classList.contains('flutuante') && r.width > 0;
     if (!grande) { el.classList.remove('sob-topo'); el.style.removeProperty('--topo-direita'); el.style.removeProperty('--reserva-topo'); continue; }
     const sob = topoW > 0 && document.fullscreenElement !== el && a.right - r.right < 48 && r.top - a.top < 72;
     el.classList.toggle('sob-topo', sob);
