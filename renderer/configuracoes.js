@@ -35,22 +35,15 @@ function applyTitleBar() {
   titleBarKey = key;
   window.api.setTitleBar(color, text).catch(() => {});
 }
-// Ícone da janela na barra de tarefas: a logo (nas cores dela); os temas E.V.A, Arasaka, Top Gun e Cloud têm o próprio
+// Ícone do app no sistema (barra de tarefas, Alt+Tab, bandeja, Dock do Mac): sempre o N do Nebula, em qualquer tema.
+// Os temas mudam a logo só dentro do app (o emblema da Arasaka, o rosto do EVA, as asas do Top Gun, a nuvem do Cloud)
 let appIconColor = '';
 function applyAppIcon() {
-  // Tema E.V.A: o rosto do EVA-01; tema Arasaka: o emblema da corporação; tema Top Gun: as asas de piloto; senão, as duas telas
-  const color = AppPreferences.palette(appPreferences.colors)['--accent'];
-  const skin = document.documentElement.dataset.skin || '';
-  const eva = skin === 'eva';
-  const key = eva ? 'eva' : color + skin;
-  if (key === appIconColor || !window.api?.setWindowIcon) return;
-  appIconColor = key;
+  if (appIconColor || !window.api?.setWindowIcon) return;
+  appIconColor = 'nebula';
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
-  if (eva) drawEvaIcon(canvas.getContext('2d'), 256);
-  else if (skin === 'topgun') drawTopGunIcon(canvas.getContext('2d'), 256);
-  else if (skin === 'cloud') drawCloudIcon(canvas.getContext('2d'), 256);
-  else (skin === 'arasaka' ? drawArasakaIcon : drawAppIcon)(canvas.getContext('2d'), 256, color);
+  drawAppIcon(canvas.getContext('2d'), 256);
   window.api.setWindowIcon(canvas.toDataURL('image/png')).catch(() => {});
 }
 // A imagem de fundo saiu do app: apaga a que tenha ficado guardada

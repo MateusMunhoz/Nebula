@@ -1,7 +1,8 @@
 'use strict';
 // O ícone do app: a logo (o N de constelação do Nebula: três estrelas ligadas por pontilhados), o mesmo desenho da barra de título e do Início
 // (index.html, .app-logo), num canvas. Usado pela janela aberta (barra de tarefas e Alt+Tab) e pelo gerar-icone.js
-// (o .ico do .exe). Sempre nas cores da logo, em qualquer tema de cores (só os temas E.V.A, Arasaka, Top Gun e Cloud têm o próprio).
+// (o .ico do .exe). Sempre nas cores da logo, em qualquer tema: o ícone do sistema é sempre o N (configuracoes.js:
+// applyAppIcon). Os desenhos dos temas abaixo ficam só para os builds de tema (gerar-icone.js, npm run dist:eva e dist:topgun).
 // Quadro de 0 a 100. Estrelas: [cor, caminho SVG]; pontos: [x, y, raio, cor]. Cor 12, 23: a mistura das duas.
 const LOGO_COLORS = { 1: '#FF6B61', 2: '#8B93FF', 3: '#22E5FA', 12: '#C57FB0', 13: '#91A8AE' };
 const LOGO_STARS = [

@@ -192,6 +192,7 @@ function setWindowIcon(png) {
   const img = nativeImage.createFromDataURL(png);
   if (img.isEmpty()) return false;
   win.setIcon(img);
+  if (process.platform === 'darwin') app.dock?.setIcon(img); // no Mac, o ícone do Dock (rodando pelo npm run dev)
   // Com a janela ativa (é quando se troca o tema) o Windows não redesenha o botão da barra de tarefas: recria o botão
   if (process.platform === 'win32' && win.isVisible() && !win.isMinimized()) { win.setSkipTaskbar(true); win.setSkipTaskbar(false); }
   bandeja.setTrayIcon(img);
@@ -368,6 +369,8 @@ function createWindow() {
 }
 
 if (hasSingleInstance) app.whenReady().then(() => {
+  // No Mac, pelo npm run dev, o Dock mostrava o ícone genérico até a página mandar o dela: já começa com o N
+  if (process.platform === 'darwin') { try { app.dock?.setIcon(path.join(__dirname, 'assets', 'icone', 'tela-p2p.png')); } catch {} }
   const portableExe = process.env.PORTABLE_EXECUTABLE_FILE;
   if (process.platform === 'win32' && app.isPackaged && portableExe) app.setAsDefaultProtocolClient('telap2p', portableExe);
   else app.setAsDefaultProtocolClient('telap2p');

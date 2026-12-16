@@ -37,6 +37,15 @@
 .abertura.sai { animation: ab-sai .6s cubic-bezier(.5, 0, .2, 1) forwards; pointer-events: none; }
 .abertura.sai .abertura-card { animation: ab-card-sai .6s cubic-bezier(.5, 0, .2, 1) forwards; }
 
+/* As cores do N na abertura, por tema. Renascença, Top Gun e Cloud já mudam as da logo no app inteiro (--logo-*);
+   nestes, só aqui: dentro do app a logo deles fica como está */
+:root[data-skin="arasaka"] .abertura { --logo-1: #CFD6D4; --logo-2: #FF1F4F; --logo-3: #5DE4C7; }
+:root[data-skin="eva"] .abertura { --logo-1: #A3F43C; --logo-2: #8A55D6; --logo-3: #FF8A1F; }
+:root[data-skin="dusol"] .abertura { --logo-1: #FFD23F; --logo-2: #FF4A2E; --logo-3: #FF7A1A; }
+:root[data-skin="diluna"] .abertura { --logo-1: #E8EEFF; --logo-2: #A57BFF; --logo-3: #6FE3FF; }
+/* Hook: as cores da cena que abriu (cada cena tem a sua luz, styles-hook.css) */
+:root[data-skin="hook"] .abertura { --logo-1: var(--text); --logo-2: var(--primary); --logo-3: var(--accent); }
+
 /* ordem dos pontos no caminho do N (a mesma do SVG) */
 .abertura-logo .logo-dots circle:nth-child(1) { --i: 0; }   .abertura-logo .logo-dots circle:nth-child(2) { --i: 1; }
 .abertura-logo .logo-dots circle:nth-child(3) { --i: 2; }   .abertura-logo .logo-dots circle:nth-child(4) { --i: 3; }
