@@ -889,6 +889,29 @@ menu da conta (Início) e pelo Mais (sala). O Apoiar também tem um botão sempr
 
 `cargo test -p nebula-conta --test api_real -- feedback` manda o feedback a uma RazzeAPI local e confere o que o administrador lê.
 
+## Administração
+A mesma do app atual (`renderer/admin.js`), em `nebula-iced/src/admin.rs` (ler as respostas, filtros e chamadas), `src/app/admin.rs`
+(estado e ações) e `src/telas/admin.rs` (a janela). Só aparece para conta com papel de administrador (`Usuario::admin`, do `role` da
+RazzeAPI): Configurações › Perfil e conta › Segurança da conta › Administração › Abrir. O servidor confere o papel e o 2FA em toda chamada.
+
+- **Chamadas:** `Conta::admin(lote, chamadas)` manda uma depois da outra, com a sessão da conta, e para no primeiro erro. Só passam as
+  rotas do painel, a mesma lista fechada do `admin` de `main/razze-api-client.js` (`rota_de_admin`), com corpo de até 2000 caracteres.
+  A resposta volta em `EventoConta::Admin`. Cada ação carrega o painel de novo, como `admCarregar`.
+- **Abas:** Visão geral (os 14 números, o gráfico de 14 dias e as versões em uso, com quem), Pedidos (aprovar já no grupo escolhido,
+  recusar), Convidados (adicionar com grupo Amigo, Teste ou Administrador, remover), Pessoas (filtros com os números, busca, grupo,
+  tornar administrador, código de senha, identificador, desligar 2FA, desativar, reativar, excluir; "Você" no lugar das ações da
+  própria conta), Feedback (filtros, as respostas pelo nome que a pessoa viu, o print, a situação e apagar) e Servidor (os cinco
+  interruptores). Os números nas abas contam os pedidos e os feedbacks novos.
+- **Perguntas:** o que age em outra pessoa pergunta antes, numa janela por cima do painel, com os textos do app atual. O código de senha
+  aparece grande, com Copiar. O identificador confere o nome aqui e mostra na janela o erro do servidor. Excluir alguém que continua na
+  lista de convidados pergunta se tira de lá também. Esc fecha a pergunta e, depois, o painel.
+- **O que vem do servidor:** tudo é conferido e limitado (até 5000 pessoas, 500 convidados e 300 feedbacks; textos sem caracteres de
+  controle e com tamanho máximo; ids de 32 hexadecimais, senão a linha fica de fora). O print só abre se for JPEG ou PNG de verdade. Sem a
+  rota de feedback (RazzeAPI antiga), o resto do painel continua.
+- Trocar de conta ou sair fecha o painel e esquece o que ele mostrava.
+
+`cargo test -p nebula-iced --test admin_real` faz cada ação contra uma RazzeAPI local com contas de teste.
+
 ## Decisões da Etapa 5
 - O player é uma janela filha do WebView2, pelo `wry`. Por ser outra janela, nada da interface aparece em cima dele: a tela
   reserva o retângulo do player e deixa controles e avisos fora dele. Por isso o palco mostra uma coisa de cada vez.

@@ -45,6 +45,40 @@ pub struct Usuario {
     pub tem_senha: bool,
     pub google: bool,
     pub dois_fatores: bool,
+    /// Papel de administrador: mostra o painel de administração (o servidor confere o papel em toda chamada)
+    pub admin: bool,
+}
+
+/// O método de uma chamada do painel de administração
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MetodoAdmin {
+    Get,
+    Post,
+    Patch,
+    Delete,
+}
+
+/// Uma chamada do painel de administração (`Conta::admin`)
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChamadaAdmin {
+    pub metodo: MetodoAdmin,
+    pub rota: String,
+    pub corpo: Option<Value>,
+}
+
+/// Só as rotas do painel, como `admin` em `main/razze-api-client.js`: nada de banco, rede nem cliente; de senha, só o código de uso único
+pub fn rota_de_admin(rota: &str) -> bool {
+    let Some(resto) = rota.strip_prefix("/v1/admin/") else { return false };
+    let id = |t: &str| t.len() == 32 && t.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let partes: Vec<&str> = resto.split('/').collect();
+    match partes[..] {
+        ["analytics" | "overview" | "settings" | "allowlist" | "users" | "feedback"] => true,
+        ["allowlist", email] => (3..=254).contains(&email.len()) && !email.chars().any(|c| c.is_whitespace() || matches!(c, '?' | '#')),
+        ["users", u] | ["feedback", u] => id(u),
+        ["users", u, "approve" | "revoke-sessions" | "reset-code" | "2fa-reset"] => id(u),
+        ["feedback", f, "imagem"] => id(f),
+        _ => false,
+    }
 }
 
 /// O convite de amigo de um texto colado, como `amigoTokenDe`: o link https (/a/<token>), o telap2p://amigo/<token>, o segredo puro
@@ -251,6 +285,8 @@ pub enum EventoConta {
     Imagem { id: String, imagem: Option<(String, Vec<u8>)> },
     /// Resposta de `feedback`: chegou, ou o motivo de não ter ido (o texto do servidor)
     Feedback(Result<(), String>),
+    /// Resposta de `admin`: uma por chamada, na ordem; para no primeiro erro (o texto do servidor)
+    Admin { lote: u64, respostas: Vec<Result<Value, String>> },
 }
 
 enum Pedido {
@@ -292,6 +328,7 @@ enum Pedido {
     GuardarImagem { id: String, mime: String, bytes: Vec<u8> },
     LerImagem(String),
     Feedback(Value),
+    Admin { lote: u64, chamadas: Vec<ChamadaAdmin> },
 }
 
 /// Soltar a `Conta` encerra a thread
@@ -420,6 +457,12 @@ impl Conta {
         self.pedir(Pedido::Feedback(corpo));
     }
 
+    /// Chamadas do painel de administração, uma depois da outra, com a sessão desta conta. A resposta volta em `EventoConta::Admin`
+    /// com o mesmo `lote`
+    pub fn admin(&self, lote: u64, chamadas: Vec<ChamadaAdmin>) {
+        self.pedir(Pedido::Admin { lote, chamadas });
+    }
+
     pub fn atividade(&self, jogo: &str, artista: &str, faixa: &str) {
         // Como o servidor: caractere de controle vira espaço, e os espaços seguidos viram um
         let campo = |t: &str| t.split(|c: char| c.is_control() || c.is_whitespace()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ").chars().take(MAX_ATIVIDADE).collect::<String>();
@@ -501,6 +544,7 @@ fn ler_usuario(v: &Value) -> Usuario {
         tem_senha: v["hasPassword"] != false,
         google: v["googleLinked"] == true,
         dois_fatores: v["twoFactor"] == true,
+        admin: v["role"] == "admin",
     }
 }
 
@@ -904,6 +948,31 @@ impl Servico {
             Pedido::Feedback(corpo) => {
                 let resposta = self.api.post("/v1/feedback", Some(&corpo));
                 (self.avisar)(EventoConta::Feedback(resposta.map(|_| ()).map_err(|e| e.mensagem)));
+            }
+            Pedido::Admin { lote, chamadas } => {
+                let mut respostas = Vec::new();
+                for c in chamadas {
+                    let resposta = if !rota_de_admin(&c.rota) {
+                        Err("Rota de administração não permitida.".to_owned())
+                    } else if c.corpo.as_ref().is_some_and(|v| !v.is_object() || v.to_string().len() > 2000) {
+                        Err("Pedido de administração inválido.".to_owned())
+                    } else {
+                        let vazio = json!({});
+                        match c.metodo {
+                            MetodoAdmin::Get => self.api.get(&c.rota),
+                            MetodoAdmin::Post => self.api.post(&c.rota, c.corpo.as_ref()),
+                            MetodoAdmin::Patch => self.api.patch(&c.rota, c.corpo.as_ref().unwrap_or(&vazio)),
+                            MetodoAdmin::Delete => self.api.delete(&c.rota),
+                        }
+                        .map_err(|e| e.mensagem)
+                    };
+                    let errou = resposta.is_err();
+                    respostas.push(resposta);
+                    if errou {
+                        break;
+                    }
+                }
+                (self.avisar)(EventoConta::Admin { lote, respostas });
             }
             Pedido::Atividade { jogo, artista, faixa } => {
                 if self.api.tem_token() {

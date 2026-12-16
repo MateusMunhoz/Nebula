@@ -16,6 +16,8 @@ use crate::tema::icones::*;
 use crate::tema::*;
 use crate::testes::Situacao;
 
+mod admin;
+
 fn tamanho_legivel(bytes: u64) -> String {
     match bytes {
         b if b >= 1_048_576 => format!("{:.1} MB", b as f64 / 1_048_576.0),
@@ -263,6 +265,9 @@ impl App {
         }
         if let Some(aba) = self.configuracoes {
             camadas = camadas.push(opaque(self.dialogo_de_configuracoes(aba)));
+        }
+        if self.admin_aberto {
+            camadas = camadas.push(self.janela_do_admin());
         }
         if let Some(p) = &self.youtube {
             camadas = camadas.push(pin(opaque(self.quadro_do_youtube(p))).x(24.0).y(44.0));
@@ -2977,6 +2982,11 @@ impl App {
         };
         let estado = if u.dois_fatores { "Ligada: entrar com senha pede o código do app autenticador" } else { "Desligada" };
         coluna = coluna.push(linha("Verificação em dois fatores", estado.to_owned(), if u.dois_fatores { OK() } else { MUTED() }, botoes));
+
+        // Só para administradores (o servidor confere em toda chamada)
+        if u.admin {
+            coluna = coluna.push(linha("Administração", "Contas, convidados, feedback e o servidor".to_owned(), MUTED(), vec![pequeno("Abrir", Mensagem::Admin(crate::admin::MsgAdmin::Abrir))]));
+        }
 
         coluna = coluna.push(linha_fina());
         coluna = coluna.push(row![

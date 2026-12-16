@@ -2044,3 +2044,244 @@ fn apoiar_com_pix_e_mandar_feedback() {
     aplicar(&mut app, vec![Mensagem::FecharFeedback, Mensagem::AnexosEscolhidos(vec![std::path::PathBuf::from("print.png")])]);
     assert_eq!(app.anexos.len(), 1);
 }
+
+/// O que a RazzeAPI manda ao abrir o painel (as respostas de `admin::carregar`)
+fn painel_de_exemplo(eu: &str) -> Vec<Result<serde_json::Value, String>> {
+    use serde_json::json;
+    let id = |c: char| c.to_string().repeat(32);
+    vec![
+        Ok(json!({
+            "usage": { "online": 2, "today": 4, "last7": 6, "last30": 9, "peakToday": 3, "newLast7": 1, "returning": 4, "neverUsed": 1 },
+            "accounts": { "pending": 1, "withGoogle": 7, "total": 10 },
+            "social": { "friendships": 5, "withoutFriends": 1, "messagesLast7": 90, "openRooms": 2 },
+            "daily": (1..=14).map(|d| json!({ "day": format!("2026-12-{d:02}"), "active": d % 5 + 1, "peak": d % 4 + 2, "signups": d % 2 })).collect::<Vec<_>>(),
+            "versions": [{ "version": "0.9.3", "n": 3, "people": [{ "displayName": "Ana", "handle": "ana#0001" }, { "displayName": "Caio", "handle": "caio#0002" }] }],
+        })),
+        Ok(json!({ "users": [
+            { "id": eu, "email": "cris@x.com", "displayName": "Cris", "handle": "cris#0001", "status": "active", "role": "admin", "grupo": "amigo", "googleLinked": true, "twoFactor": true, "online": true },
+            { "id": id('a'), "email": "ana@x.com", "displayName": "Ana", "handle": "ana#0001", "status": "active", "role": "admin", "grupo": "amigo", "googleLinked": true, "twoFactor": true },
+            { "id": id('b'), "email": "beto@x.com", "displayName": "Beto", "status": "pending", "role": "user", "grupo": "amigo" },
+            { "id": id('c'), "email": "caio@x.com", "displayName": "Caio", "handle": "caio#0002", "status": "active", "role": "user", "grupo": "teste", "googleLinked": false },
+            { "id": id('d'), "email": "davi@x.com", "displayName": "Davi", "status": "disabled", "role": "user", "grupo": "amigo" },
+        ] })),
+        Ok(json!({ "allowlist": [{ "email": "davi@x.com", "grupo": "amigo", "label": "", "joined": true }, { "email": "novo@x.com", "grupo": "teste", "label": "Novo", "joined": false }] })),
+        Ok(json!({ "settings": { "googleOnly": true, "legacyPasswordLogin": false, "requireApproval": true, "onlyAllowlist": false, "registrationOpen": true } })),
+        Ok(json!({ "feedback": [{ "id": id('f'), "tipo": "bug", "status": "novo", "createdAt": 1_765_000_000_000_i64, "temImagem": true, "nome": "Ana", "email": "ana@x.com", "contato": true,
+            "respostas": { "area": "voz", "titulo": "Sumiu o áudio", "passos": "1. Entrei\n2. Saí", "frequencia": "sempre" }, "tecnico": { "versao": "0.0.1 nativo", "naSala": true } }] })),
+    ]
+}
+
+#[test]
+fn administracao_pelo_perfil() {
+    use nebula_iced::admin::{AbaAdmin, MsgAdmin};
+    use serde_json::json;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1280.0, 1400.0);
+    let responder = |app: &mut App, lote: u64, respostas: Vec<Result<serde_json::Value, String>>| aplicar(app, vec![Mensagem::Conta(EventoConta::Admin { lote, respostas })]);
+    let adm = |m: MsgAdmin| vec![Mensagem::Admin(m)];
+    let eu = "e".repeat(32);
+    let (ana, beto, caio, davi, fb) = ("a".repeat(32), "b".repeat(32), "c".repeat(32), "d".repeat(32), "f".repeat(32));
+
+    // Sem o papel de administrador, nem o botão nem o painel
+    let usuario = Usuario { id: eu.clone(), nome: "Cris".into(), identificador: "cris#0001".into(), email: "cris@x.com".into(), dois_fatores: true, ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), ..EstadoDaConta::default() })), Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+    assert!(ve(&app, "Verificação em dois fatores") && !ve(&app, "Contas, convidados, feedback e o servidor"));
+    aplicar(&mut app, adm(MsgAdmin::Abrir));
+    assert!(!app.admin_aberto);
+
+    // Administrador: o botão abre o painel, que carrega
+    let admin = Usuario { admin: true, ..usuario.clone() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(admin.clone()), ..EstadoDaConta::default() }))]);
+    assert!(ve(&app, "Contas, convidados, feedback e o servidor"));
+    let m = clicar(&app, "Abrir");
+    assert!(matches!(m[..], [Mensagem::Admin(MsgAdmin::Abrir)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.admin_aberto && app.admin.carregando && ve(&app, "Atualizando…") && ve(&app, "Carregando…"));
+    // Sem ser administrador no servidor: o motivo aparece e não há o que mostrar
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, vec![Err("Esta conta não é administradora.".to_owned())]);
+    assert!(app.admin.dados.is_none() && ve(&app, "Esta conta não é administradora."));
+    let m = clicar(&app, "Atualizar");
+    assert!(matches!(m[..], [Mensagem::Admin(MsgAdmin::Atualizar)]), "{m:?}");
+    aplicar(&mut app, m);
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+    assert!(!app.admin.carregando && app.admin.status.starts_with("Atualizado às"), "{}", app.admin.status);
+
+    // Visão geral: os números, o gráfico e as versões
+    for t in ["Online agora", "7 de 10", "Últimos 14 dias", "0.9.3", " · 3 pessoas", "Caio", "+1"] {
+        assert!(ve(&app, t), "não vê {t}");
+    }
+
+    // Pedidos: aprovar já no grupo escolhido; recusar pergunta antes
+    let m = clicar(&app, "Pedidos");
+    assert!(matches!(m[..], [Mensagem::Admin(MsgAdmin::Aba(AbaAdmin::Pedidos))]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Beto") && ve(&app, "beto@x.com · desde —"));
+    aplicar(&mut app, adm(MsgAdmin::GrupoDoPedido(beto.clone(), "teste")));
+    // (a lista de escolha desenha o texto sem um widget de texto, que o simulador não acha)
+    assert_eq!(app.admin.grupo_do_pedido.get(&beto), Some(&"teste"));
+    let antes = app.admin.ultimo_lote();
+    let m = clicar(&app, "Aprovar");
+    assert!(matches!(&m[..], [Mensagem::Admin(MsgAdmin::Aprovar(id))] if *id == beto), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.admin.ultimo_lote(), antes + 1);
+    responder(&mut app, antes + 1, vec![Ok(json!({})), Ok(json!({}))]);
+    assert_eq!(app.aviso.as_deref(), Some("Beto foi aprovada."));
+    // Cada ação carrega o painel de novo
+    assert!(app.admin.carregando);
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+    let m = clicar(&app, "Recusar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Recusar Beto (beto@x.com)? A conta fica desativada."));
+    let m = clicar(&app, "Cancelar");
+    assert!(matches!(m[..], [Mensagem::Admin(MsgAdmin::Cancelar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.admin.pergunta.is_none());
+    aplicar(&mut app, adm(MsgAdmin::Recusar(beto.clone())));
+    let antes = app.admin.ultimo_lote();
+    aplicar(&mut app, adm(MsgAdmin::Confirmar));
+    assert!(app.admin.pergunta.is_none() && app.admin.ultimo_lote() == antes + 1);
+    // O erro do servidor vira aviso, e o painel carrega de novo
+    responder(&mut app, antes + 1, vec![Err("Conta pendente não encontrada.".to_owned())]);
+    assert_eq!(app.aviso.as_deref(), Some("Conta pendente não encontrada."));
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+
+    // Esc fecha a pergunta antes do painel
+    aplicar(&mut app, adm(MsgAdmin::Recusar(beto.clone())));
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.admin.pergunta.is_none() && app.admin_aberto);
+
+    // Convidados: o e-mail precisa ter cara de e-mail; administrador pergunta antes
+    aplicar(&mut app, adm(MsgAdmin::Aba(AbaAdmin::Convidados)));
+    assert!(ve(&app, "Novo") && ve(&app, "novo@x.com") && ve(&app, "sem nome") && ve(&app, "Já entrou") && ve(&app, "Aguardando"));
+    aplicar(&mut app, adm(MsgAdmin::EmailDoConvite("sem arroba".into())));
+    let antes = app.admin.ultimo_lote();
+    let m = clicar(&app, "Adicionar");
+    aplicar(&mut app, m);
+    assert_eq!((app.aviso.as_deref(), app.admin.ultimo_lote()), (Some("Escreva o e-mail do Google de quem você quer convidar."), antes));
+    aplicar(&mut app, vec![Mensagem::Admin(MsgAdmin::EmailDoConvite("zeca@x.com".into())), Mensagem::Admin(MsgAdmin::NomeDoConvite("Zeca".into())), Mensagem::Admin(MsgAdmin::GrupoDoConvite("admin"))]);
+    let m = clicar(&app, "Adicionar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Dar acesso de administrador a zeca@x.com? A pessoa vê e muda tudo neste painel."));
+    let m = clicar(&app, "Dar acesso");
+    aplicar(&mut app, m);
+    assert!(app.admin.convidando && app.admin.ultimo_lote() == antes + 1);
+    responder(&mut app, antes + 1, vec![Ok(json!({ "ok": true, "semGoogle": true }))]);
+    assert_eq!(app.aviso.as_deref(), Some("E-mail na lista, mas a conta que já existe com ele não foi alterada: o Google ainda não confirmou esse e-mail."));
+    assert!(app.admin.email.is_empty() && app.admin.nome.is_empty() && app.admin.grupo == "amigo" && !app.admin.convidando);
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+
+    // Pessoas: os filtros com os números, a busca, e "Você" no lugar das ações da própria conta
+    aplicar(&mut app, adm(MsgAdmin::Aba(AbaAdmin::Pessoas)));
+    for t in ["Todos 5", "Amigos 0", "Teste 1", "Admin 2", "Pendentes 1", "Desativados 1", "Você", "Sem Google", "Só senha", "Online"] {
+        assert!(ve(&app, t), "não vê {t}");
+    }
+    let m = clicar(&app, "Desativados 1");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Davi") && !ve(&app, "Caio") && ve(&app, "Reativar"));
+    aplicar(&mut app, vec![Mensagem::Admin(MsgAdmin::Filtro("todos")), Mensagem::Admin(MsgAdmin::Busca("CAIO".into()))]);
+    assert!(ve(&app, "Caio") && !ve(&app, "Davi"));
+    // Código de senha: o servidor só aceita Google, então nem gera
+    let m = clicar(&app, "Código de senha");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Só Google") && ve(&app, "Entendi"));
+    aplicar(&mut app, adm(MsgAdmin::Confirmar));
+    assert!(app.admin.pergunta.is_none());
+    // Para administrador (que entra por senha), gera e mostra o código para copiar
+    aplicar(&mut app, adm(MsgAdmin::CodigoDeSenha(ana.clone())));
+    assert!(ve(&app, "Gerar um código para Ana redefinir a senha? Vale por 1 hora, uma vez só, e um código novo troca o anterior."));
+    let antes = app.admin.ultimo_lote();
+    let m = clicar(&app, "Gerar");
+    aplicar(&mut app, m);
+    responder(&mut app, antes + 1, vec![Ok(json!({ "code": "ABCD-EFGH", "expiresAt": 1 }))]);
+    assert!(ve(&app, "ABCD-EFGH") && ve(&app, "Passe este código a Ana (vale 1 hora):"));
+    let m = clicar(&app, "Copiar código");
+    aplicar(&mut app, m);
+    assert_eq!(app.aviso.as_deref(), Some("Código copiado."));
+    // O identificador confere o nome aqui; o erro do servidor aparece na janela, que continua aberta
+    let m = clicar(&app, "Identificador");
+    aplicar(&mut app, m);
+    assert_eq!(app.admin.pergunta.as_ref().and_then(|p| p.campo.clone()).as_deref(), Some("caio"));
+    assert!(ve(&app, "Identificador de Caio") && ve(&app, "Hoje: caio#0002. Só letras sem acento e números; a tag fica se estiver livre no nome novo."));
+    aplicar(&mut app, vec![Mensagem::Admin(MsgAdmin::CampoDaPergunta("c".into())), Mensagem::Admin(MsgAdmin::Confirmar)]);
+    assert!(ve(&app, "O nome precisa ter de 2 a 32 letras ou números."));
+    let antes = app.admin.ultimo_lote();
+    aplicar(&mut app, vec![Mensagem::Admin(MsgAdmin::CampoDaPergunta("Caio2".into())), Mensagem::Admin(MsgAdmin::Confirmar), Mensagem::Admin(MsgAdmin::Confirmar)]);
+    assert_eq!(app.admin.ultimo_lote(), antes + 1, "esperando, o segundo Confirmar não manda de novo");
+    responder(&mut app, antes + 1, vec![Err("Esse nome já está em uso.".to_owned())]);
+    assert!(app.admin.pergunta.is_some() && ve(&app, "Esse nome já está em uso."));
+    aplicar(&mut app, adm(MsgAdmin::Confirmar));
+    responder(&mut app, antes + 2, vec![Ok(json!({ "user": { "handle": "Caio2#0002" } }))]);
+    assert!(app.admin.pergunta.is_none());
+    assert_eq!(app.aviso.as_deref(), Some("Agora é Caio2#0002."));
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+    // Tornar administrador e desativar perguntam antes
+    let m = clicar(&app, "Tornar admin");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Dar acesso de administrador a Caio?"));
+    aplicar(&mut app, adm(MsgAdmin::Cancelar));
+    let m = clicar(&app, "Desativar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Desativar Caio? Ela sai de todos os PCs e não consegue entrar."));
+    aplicar(&mut app, adm(MsgAdmin::Cancelar));
+    // Excluir: depois, como o e-mail continua na lista de convidados, pergunta se tira de lá também
+    aplicar(&mut app, vec![Mensagem::Admin(MsgAdmin::Busca(String::new())), Mensagem::Admin(MsgAdmin::Excluir(davi.clone()))]);
+    assert!(ve(&app, "Excluir Davi (davi@x.com) de vez? Some também as amizades, mensagens e salas que ela criou. Não dá para desfazer."));
+    let antes = app.admin.ultimo_lote();
+    aplicar(&mut app, adm(MsgAdmin::Confirmar));
+    responder(&mut app, antes + 1, vec![Ok(json!({ "ok": true }))]);
+    assert_eq!(app.aviso.as_deref(), Some("Davi foi excluída."));
+    assert!(ve(&app, "Tirar da lista") && ve(&app, "Manter"));
+    let m = clicar(&app, "Tirar da lista");
+    aplicar(&mut app, m);
+    assert!(app.admin.pergunta.is_none());
+    responder(&mut app, antes + 2, painel_de_exemplo(&eu));
+    responder(&mut app, antes + 3, vec![Ok(json!({ "ok": true }))]);
+    assert_eq!(app.aviso.as_deref(), Some("E-mail tirado da lista de convidados."));
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+
+    // Feedback: as respostas pelo nome que a pessoa viu, o print e a situação
+    aplicar(&mut app, adm(MsgAdmin::Aba(AbaAdmin::Feedback)));
+    for t in ["Abertos 1", "Bugs 1", "Sumiu o áudio", "Novo", "Onde", "Voz", "Sempre", "v0.0.1 nativo · numa sala", "Pode chamar (ana@x.com)"] {
+        assert!(ve(&app, t), "não vê {t}");
+    }
+    let antes = app.admin.ultimo_lote();
+    let m = clicar(&app, "Ver print");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Abrindo…"));
+    aplicar(&mut app, adm(MsgAdmin::VerPrint(fb.clone())));
+    assert_eq!(app.admin.ultimo_lote(), antes + 1, "pedindo, não pede de novo");
+    let mut png = Vec::new();
+    image_crate::RgbaImage::from_pixel(4, 3, image_crate::Rgba([200, 30, 30, 255])).write_to(&mut std::io::Cursor::new(&mut png), image_crate::ImageFormat::Png).unwrap();
+    use base64::Engine;
+    responder(&mut app, antes + 1, vec![Ok(json!({ "tipo": "image/png", "dados": base64::engine::general_purpose::STANDARD.encode(&png) }))]);
+    assert!(app.admin.prints.contains_key(&fb) && !ve(&app, "Ver print"));
+    aplicar(&mut app, adm(MsgAdmin::SituacaoDoFeedback(fb.clone(), "resolvido")));
+    assert_eq!(app.admin.ultimo_lote(), antes + 2);
+    let m = clicar(&app, "Apagar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Apagar este feedback de vez?"));
+    aplicar(&mut app, adm(MsgAdmin::Cancelar));
+
+    // Servidor: o interruptor vira na hora e o aviso diz o que mudou
+    aplicar(&mut app, adm(MsgAdmin::Aba(AbaAdmin::Servidor)));
+    assert!(ve(&app, "Só Google para criar conta") && ve(&app, "E-mail fora da lista nem consegue pedir conta."));
+    let antes = app.admin.ultimo_lote();
+    aplicar(&mut app, adm(MsgAdmin::Ajuste("googleOnly", false)));
+    assert!(!app.admin.dados.as_ref().unwrap().ajuste("googleOnly"));
+    responder(&mut app, antes + 1, vec![Ok(json!({ "settings": {} }))]);
+    assert_eq!(app.aviso.as_deref(), Some("Só Google para criar conta: desligado."));
+
+    // Uma resposta que ninguém pediu não muda nada
+    responder(&mut app, 9999, vec![Ok(json!({}))]);
+    // Sair da conta fecha o painel e esquece o que ele mostrava
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta::default()))]);
+    assert!(!app.admin_aberto && app.admin.dados.is_none());
+    let _ = caio;
+}

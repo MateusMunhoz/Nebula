@@ -23,7 +23,9 @@ use nebula_media::{EventoMidia, FonteTela, FonteVoz, Midia, PessoaVoz, QUALIDADE
 use serde_json::json;
 use tokio::sync::mpsc;
 
+mod admin;
 mod apoio;
+pub use admin::Pergunta as PerguntaDoAdmin;
 mod atividade;
 mod direto;
 pub use atividade::Caixa as CaixaDeAtividade;
@@ -274,6 +276,8 @@ pub enum Mensagem {
     CopiarChavePix,
     /// Feedback e bugs
     AbrirFeedback,
+    /// O painel de administração
+    Admin(crate::admin::MsgAdmin),
     FecharFeedback,
     TipoDoFeedback(crate::apoio::TipoFeedback),
     EscolhaDoFeedback(crate::apoio::CampoFeedback, &'static str),
@@ -990,6 +994,8 @@ pub struct App {
     /// Feedback e bugs: as respostas ficam ao fechar; só enviar limpa
     pub feedback: crate::apoio::Feedback,
     pub feedback_aberto: bool,
+    pub admin: admin::Admin,
+    pub admin_aberto: bool,
     /// O convite de `telap2p://sala` com que o app abriu: entra assim que a janela estiver pronta
     convite_ao_abrir: Option<Convite>,
     pub pessoas: Vec<Pessoa>,
@@ -1607,6 +1613,8 @@ impl App {
             apoio_aberto: false,
             feedback: crate::apoio::Feedback::default(),
             feedback_aberto: false,
+            admin: admin::Admin::default(),
+            admin_aberto: false,
             convite_ao_abrir,
             pessoas: Vec::new(),
             chat: Vec::new(),
@@ -3311,7 +3319,9 @@ impl App {
                 }
                 // Entrou numa conta (ou trocou): a atividade vai já, sem esperar a próxima leitura
                 let entrou_na_conta = novo.usuario.as_ref().is_some_and(|u| self.conta.usuario.as_ref().is_none_or(|antes| antes.id != u.id));
+                let conta_antes = self.conta.usuario.as_ref().map(|u| u.id.clone());
                 self.conta = novo;
+                self.conta_do_admin_mudou(conta_antes);
                 self.so_amigos_diretos();
                 if self.sala.is_some() {
                     self.anunciar_conta();
@@ -3401,6 +3411,7 @@ impl App {
                 return self.avisar("Senha trocada. Entre com a nova.");
             }
             EventoConta::Feedback(resposta) => return self.feedback_respondido(resposta),
+            EventoConta::Admin { lote, respostas } => return self.evento_do_admin(lote, respostas),
             EventoConta::Erro(texto) => self.conta_erro = texto,
             EventoConta::Aviso(texto) => return self.avisar(texto),
         }
@@ -3764,6 +3775,7 @@ impl App {
             Mensagem::CopiarChavePix => return self.copiar_pix(true),
             Mensagem::AbrirFeedback => self.abrir_feedback(),
             Mensagem::FecharFeedback => self.feedback_aberto = false,
+            Mensagem::Admin(m) => return self.mensagem_do_admin(m),
             Mensagem::TipoDoFeedback(tipo) => self.trocar_tipo_do_feedback(tipo),
             Mensagem::EscolhaDoFeedback(campo, valor) => self.feedback.escolher(campo, valor),
             Mensagem::NotaDoFeedback(nota) => self.feedback.dar_nota(nota),
@@ -4151,6 +4163,13 @@ impl App {
             Mensagem::SairDaTelaCheia => {
                 // Esc fecha o passo a passo antes de tudo, e deixa o app como está
                 if self.passo_a_passo.take().is_some() || self.lista_do_passo_a_passo.take().is_some() {
+                    return Task::none();
+                }
+                // e o painel de administração (a pergunta por cima dele primeiro)
+                if self.admin_aberto {
+                    if self.admin.pergunta.take().is_none() {
+                        self.admin_aberto = false;
+                    }
                     return Task::none();
                 }
                 // e as janelas do feedback e do Pix
