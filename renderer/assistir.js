@@ -551,6 +551,7 @@ function renderFocus() {
   layoutStage();
   renderPausedStrip();
   syncIncomingVideo();
+  requestAnimationFrame(marcarTelasSobTopo); // navegacao.js: a faixa da tela embaixo do Convidar · Ocultar painel · Mais
 }
 
 // O som da transmissão pausada fica mudo; ao voltar, fica como a pessoa tinha deixado

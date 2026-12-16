@@ -2650,6 +2650,8 @@ html[data-tips="off"] .tip { display: none !important; }
 .tile:not(.small) .tile-bar .btn.icon:hover { background: color-mix(in srgb, var(--on-video) 16%, transparent); }
 /* O player do tamanho do vídeo (16:9), no meio: as barras em volta são do quadro, para a luz ambiente (musica.js) */
 .music-body { container-type: size; }
+/* Pequena, na coluna ao lado: a caixa de tamanho não dá medida para o player (ficava 0 x 0, a tela preta); ele enche o quadro, que já é 16:9 */
+.tile.small .music-frame { width: 100%; height: 100%; }
 .music-frame { position: absolute; inset: 0; margin: auto; width: min(100cqw, 100cqh * 16 / 9); height: min(100cqh, 100cqw * 9 / 16); border: 0; display: block; pointer-events: none; } /* o mouse fica com o quadro (mostra e esconde os controles); os controles são os nossos (controls=0) */
 .music-controls { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--panel); }
 .music-controls .btn.icon { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
@@ -4339,6 +4341,11 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 /* Assistindo, como no Discord (setupControlesOcultos em assistir.js): a tela vai até o pé, a barra da chamada fica por
    cima dela, e barra, topo da sala e botões da tela somem com o cursor quando o mouse sai ou fica parado */
 .callbar-reserva #room .stage-area.assistindo #tiles:not(.minimizado) { margin-bottom: 0; }
+/* Com a música em tela grande, os controles dela (tocar, próxima, o ponto, Trocar, Parar a música) ficam no pé do
+   quadro: a barra da chamada não pode ficar por cima, então o espaço dela volta a ficar reservado */
+.callbar-reserva #room .stage-area.assistindo #tiles:not(.minimizado):has(> .music-tile:not(.small):not([hidden])) { margin-bottom: 84px; }
+/* A faixa de cima da tela grande deixa livre o canto do topo da sala (--sala-topo-w, navegacao.js › setupSalaTopo) */
+.stage-area .tile.sob-topo:not(.small) .tile-name { padding-right: calc(var(--sala-topo-w, 0px) + 24px); }
 .stage-area.assistindo .callbar, .stage-area.assistindo .sala-topo, .stage-area.assistindo .tile-topo { transition: opacity .2s ease; }
 .stage-area.controles-ocultos .callbar, .stage-area.controles-ocultos .sala-topo,
 .stage-area.controles-ocultos .tile-topo, .stage-area.controles-ocultos .tile-bar { opacity: 0; pointer-events: none; }

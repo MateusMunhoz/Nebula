@@ -252,6 +252,11 @@ function createMusicTile(ch, entry) {
   voltar.onclick = () => setMinimizado(false, key);
   body.append(ambient, iframe, overlay, pipNote, voltar);
   el.append(label, body, controls);
+  // Na coluna ao lado (Destaque, com 2 ou mais telas), clicar (ou Enter) na música põe ela em destaque, como nas telas
+  el.addEventListener('click', (ev) => { if (el.classList.contains('small') && !palco.justDragged && !bar.contains(ev.target)) setMain(key); });
+  el.addEventListener('keydown', (ev) => {
+    if (el.classList.contains('small') && ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); setMain(key); }
+  });
   $('tiles').append(el);
   setupTileDrag(key, el);
   setupTileIdle(el);

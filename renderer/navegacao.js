@@ -610,6 +610,27 @@ function setupSalaTopo() {
   cbRotulo($('salaMais'), 'Mais');
   ligarMenu($('salaMais'), $('salaMaisMenu'), itensDoMais);
   renderSalaTopo();
+  // A largura do topo vai para o CSS (--sala-topo-w): a faixa de cima da tela assistida (nome, volume, cortar,
+  // flutuante, minimizar) deixa esse espaço livre e não fica escondida embaixo do Convidar · Ocultar painel · Mais
+  const area = $('salaTopo').closest('.stage-area');
+  if (area && typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => {
+      area.style.setProperty('--sala-topo-w', `${Math.ceil($('salaTopo').offsetWidth)}px`);
+      marcarTelasSobTopo();
+    });
+    ro.observe($('salaTopo'));
+    ro.observe($('tiles'));
+  }
+}
+// Só a tela que fica embaixo do topo da sala abre espaço na faixa de cima (as outras ficam como estão)
+function marcarTelasSobTopo() {
+  const topo = $('salaTopo').getBoundingClientRect();
+  for (const el of $('tiles').querySelectorAll('.tile')) {
+    const r = el.getBoundingClientRect();
+    const sob = !el.hidden && !el.classList.contains('small') && topo.width > 0
+      && r.right > topo.left && r.left < topo.right && r.top < topo.bottom + 8 && r.bottom > topo.top;
+    el.classList.toggle('sob-topo', sob);
+  }
 }
 
 // Barrinha sem espaço (janela baixa, fonte larga): marca para o CSS apertar
