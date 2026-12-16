@@ -411,3 +411,56 @@ fn criar_conta_recuperar_a_senha_e_mudar_o_perfil() {
     c.seguranca(Seguranca::DesligarDoisFatores(Confirmacao { senha: String::new(), codigo: codigos[0].clone() }));
     assert!(esperar(&eventos, |e| e.usuario.as_ref().is_some_and(|u| !u.dois_fatores)).usuario.is_some());
 }
+
+/// O feedback chega à RazzeAPI e fica como o administrador lê (aba Feedback); o que o servidor recusa volta com o motivo
+#[test]
+fn feedback_chega_ao_servidor() {
+    let api = abrir();
+    let (ana, eventos, _pasta) = entrar(&api, "ana", "feedback");
+    let resposta = |oque: &str| match evento(&eventos, oque, |e| matches!(e, EventoConta::Feedback(_))) {
+        EventoConta::Feedback(r) => r,
+        _ => unreachable!(),
+    };
+    let print = format!("data:image/jpeg;base64,{}", base64_de(&[0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
+    ana.feedback(serde_json::json!({ "tipo": "bug", "area": "voz", "titulo": "O áudio sumiu", "passos": "1. Entrei\n2. Saí", "imagem": print, "contato": true, "tecnico": { "versao": "0.0.1 nativo", "sistema": "Windows_NT 10.0.26100 x64", "tema": "padrao", "naSala": false } }));
+    assert_eq!(resposta("o bug"), Ok(()));
+    ana.feedback(serde_json::json!({ "tipo": "nota", "nota": 9, "usa": ["voz", "gamer"], "contato": false }));
+    assert_eq!(resposta("a nota"), Ok(()));
+    // O servidor confere de novo: o motivo dele volta para a janela
+    ana.feedback(serde_json::json!({ "tipo": "bug", "titulo": "sem área", "contato": true }));
+    assert_eq!(resposta("o recusado"), Err("Falta responder area.".to_owned()));
+
+    let mut admin = Api::new(&format!("http://127.0.0.1:{}", api.dados["porta"])).unwrap();
+    admin.usar_token("token-de-admin-so-para-este-teste-local".to_owned());
+    let lista = admin.get("/v1/admin/feedback").unwrap();
+    let lista = lista["feedback"].as_array().unwrap();
+    assert_eq!(lista.len(), 2);
+    let bug = lista.iter().find(|f| f["tipo"] == "bug").unwrap();
+    assert_eq!((bug["respostas"]["titulo"].as_str(), bug["respostas"]["passos"].as_str(), bug["temImagem"].as_bool(), bug["contato"].as_bool()), (Some("O áudio sumiu"), Some("1. Entrei\n2. Saí"), Some(true), Some(true)));
+    assert_eq!(bug["tecnico"]["sistema"], "Windows_NT 10.0.26100 x64");
+    let nota = lista.iter().find(|f| f["tipo"] == "nota").unwrap();
+    assert_eq!((nota["respostas"]["nota"].as_i64(), nota["respostas"]["usa"].clone(), nota["contato"].as_bool()), (Some(9), serde_json::json!(["voz", "gamer"]), Some(false)));
+    // No máximo 5 por hora, como no app atual
+    for _ in 0..3 {
+        ana.feedback(serde_json::json!({ "tipo": "ideia", "titulo": "Mais uma", "contato": false }));
+        assert_eq!(resposta("mais um"), Ok(()));
+    }
+    ana.feedback(serde_json::json!({ "tipo": "ideia", "titulo": "Passou", "contato": false }));
+    assert_eq!(resposta("o sexto"), Err("Você já mandou bastante feedback por agora. Tente de novo mais tarde.".to_owned()));
+}
+
+fn base64_de(bytes: &[u8]) -> String {
+    const LETRAS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::new();
+    for pedaco in bytes.chunks(3) {
+        let n = (u32::from(pedaco[0]) << 16) | (u32::from(*pedaco.get(1).unwrap_or(&0)) << 8) | u32::from(*pedaco.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= pedaco.len() {
+                s.push(LETRAS[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                s.push('=');
+            }
+        }
+    }
+    s
+}

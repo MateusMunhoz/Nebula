@@ -1919,3 +1919,128 @@ fn o_historico_no_cartao_e_os_jogos_novos_da_steam() {
     let m = clicar(&app, "Configurações");
     assert!(matches!(&m[..], [Mensagem::AbrirConfiguracoes(Aba::Privacidade)]), "{m:?}");
 }
+
+#[test]
+fn apoiar_com_pix_e_mandar_feedback() {
+    use nebula_iced::apoio::{CampoFeedback, TipoFeedback};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho.height = 900.0;
+
+    // O Apoiar do topo do Início abre o Pix; o valor muda o código e o QR
+    let m = clicar(&app, "Apoiar");
+    assert!(matches!(m[..], [Mensagem::AbrirApoio]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.apoio_aberto && ve(&app, "Apoie o Nebula") && ve(&app, "Você escolhe o valor no banco"));
+    let sem_valor = app.apoio.as_ref().unwrap().codigo.clone();
+    let m = clicar(&app, "R$ 20");
+    assert!(matches!(m[..], [Mensagem::ValorDoApoio(20)]), "{m:?}");
+    aplicar(&mut app, m);
+    let codigo = app.apoio.as_ref().unwrap().codigo.clone();
+    assert!(codigo != sem_valor && codigo.contains("540520.00") && app.apoio.as_ref().unwrap().qr.is_some());
+    assert!(ve(&app, "R$ 20,00") && ve(&app, &codigo));
+    let m = clicar(&app, "Copiar código Pix");
+    assert!(matches!(m[..], [Mensagem::CopiarPix]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.aviso.as_deref(), Some("Pix copia e cola copiado. Cole no app do seu banco."));
+    let m = clicar(&app, "Copiar chave");
+    assert!(matches!(m[..], [Mensagem::CopiarChavePix]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.aviso.as_deref(), Some("Chave Pix copiada."));
+    // Esc fecha; abrir de novo mostra o valor de antes
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(!app.apoio_aberto && !ve(&app, "Apoie o Nebula"));
+    aplicar(&mut app, vec![Mensagem::AbrirApoio]);
+    assert!(ve(&app, "R$ 20,00"));
+    // Clicar fora (o fundo) fecha
+    aplicar(&mut app, vec![Mensagem::FecharPaineis]);
+    assert!(!app.apoio_aberto);
+
+    // Feedback pelo menu da conta. Sem conta, o aviso e o Enviar apagado
+    aplicar(&mut app, vec![Mensagem::AlternarMenuDaConta]);
+    let m = clicar(&app, "Feedback e bugs");
+    assert!(matches!(m[..], [Mensagem::AbrirFeedback]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.feedback_aberto && !app.menu_da_conta && ve(&app, "Entre na sua conta (Seu perfil › Conta) para mandar feedback."));
+    assert!(clicar(&app, "Enviar").is_empty(), "sem conta, o Enviar não faz nada");
+
+    // Com a conta: o que falta aparece embaixo
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), ..EstadoDaConta::default() }))]);
+    assert!(!ve(&app, "Entre na sua conta (Seu perfil › Conta) para mandar feedback."));
+    let m = clicar(&app, "Enviar");
+    assert!(matches!(m[..], [Mensagem::EnviarFeedback]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Escolha onde aconteceu.") && app.feedback.falta == Some(CampoFeedback::Area));
+    let m = clicar(&app, "Voz");
+    assert!(matches!(m[..], [Mensagem::EscolhaDoFeedback(CampoFeedback::Area, "voz")]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!ve(&app, "Escolha onde aconteceu."), "escolher limpa o aviso");
+    let m = clicar(&app, "Às vezes");
+    aplicar(&mut app, m);
+    aplicar(&mut app, vec![Mensagem::EnviarFeedback]);
+    assert!(ve(&app, "Conte em poucas palavras o que deu errado."));
+    aplicar(&mut app, vec![Mensagem::TextoDoFeedback(CampoFeedback::Titulo, "O áudio sumiu".into())]);
+    // O print: pronto, aparece; Tirar tira
+    let print = nebula_iced::apoio::print_colado(64, 48, vec![90; 64 * 48 * 4]).unwrap();
+    aplicar(&mut app, vec![Mensagem::PrintPronto(Ok(print))]);
+    assert!(ve(&app, "Print anexado") && app.feedback.print.is_some());
+    let m = clicar(&app, "Tirar");
+    assert!(matches!(m[..], [Mensagem::TirarPrint]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.feedback.print.is_none() && ve(&app, "Cole com Ctrl+V, arraste aqui ou clique para escolher"));
+    aplicar(&mut app, vec![Mensagem::PrintPronto(Err("Escolha uma imagem (print da tela).".into()))]);
+    assert_eq!(app.aviso.as_deref(), Some("Escolha uma imagem (print da tela)."));
+
+    // Enviando: o Enviar apaga; o servidor recusou: o motivo embaixo, e as respostas continuam
+    aplicar(&mut app, vec![Mensagem::EnviarFeedback]);
+    assert!(app.feedback.enviando && ve(&app, "Enviando…") && clicar(&app, "Enviar").is_empty());
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Feedback(Err("Você já mandou bastante feedback por agora. Tente de novo mais tarde.".into())))]);
+    assert!(!app.feedback.enviando && ve(&app, "Você já mandou bastante feedback por agora. Tente de novo mais tarde."));
+    assert_eq!((app.feedback.area_do_bug, app.feedback.frequencia, app.feedback.titulo_do_bug.as_str()), (Some("voz"), Some("as-vezes"), "O áudio sumiu"));
+    // Fechar (Esc) não apaga o que foi escrito
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(!app.feedback_aberto);
+    aplicar(&mut app, vec![Mensagem::AbrirFeedback]);
+    assert_eq!(app.feedback.titulo_do_bug, "O áudio sumiu");
+    assert!(!ve(&app, "Você já mandou bastante feedback por agora. Tente de novo mais tarde."), "abrir de novo limpa o aviso");
+
+    // As outras abas guardam as suas respostas
+    let m = clicar(&app, "Avaliar o app");
+    assert!(matches!(m[..], [Mensagem::TipoDoFeedback(TipoFeedback::Nota)]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "9");
+    assert!(matches!(m[..], [Mensagem::NotaDoFeedback(9)]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Modo gamer");
+    aplicar(&mut app, m);
+    assert_eq!((app.feedback.nota, app.feedback.usa.clone()), (Some(9), vec!["gamer"]));
+    let m = clicar(&app, "Pode me chamar para tirar dúvidas");
+    assert!(matches!(m[..], [Mensagem::AlternarContato]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.feedback.contato);
+
+    // Chegou: fecha, agradece e limpa tudo
+    aplicar(&mut app, vec![Mensagem::EnviarFeedback, Mensagem::Conta(EventoConta::Feedback(Ok(())))]);
+    assert!(!app.feedback_aberto && app.aviso.as_deref() == Some("Valeu! Seu feedback chegou."));
+    assert!(app.feedback.titulo_do_bug.is_empty() && app.feedback.nota.is_none() && app.feedback.contato && app.feedback.tipo == TipoFeedback::Bug);
+
+    // Na sala, pelo Mais; com o feedback aberto, o arquivo arrastado vira o print e não vai para o chat
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AlternarMais]);
+    let m = clicar(&app, "Apoiar o Nebula");
+    assert!(matches!(m[..], [Mensagem::AbrirApoio]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.apoio_aberto && !app.mais_aberto);
+    aplicar(&mut app, vec![Mensagem::FecharApoio, Mensagem::AlternarMais]);
+    let m = clicar(&app, "Feedback e bugs");
+    assert!(matches!(m[..], [Mensagem::AbrirFeedback]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.feedback_aberto && !app.mais_aberto);
+    aplicar(&mut app, vec![Mensagem::AnexosEscolhidos(vec![std::path::PathBuf::from("print.png")])]);
+    assert!(app.anexos.is_empty() && app.feedback.preparando_print, "foi para o print");
+    // Fora da aba do bug, o arquivo não vai a lugar nenhum
+    aplicar(&mut app, vec![Mensagem::PrintPronto(Err("x".into())), Mensagem::TipoDoFeedback(TipoFeedback::Ideia), Mensagem::AnexosEscolhidos(vec![std::path::PathBuf::from("print.png")])]);
+    assert!(app.anexos.is_empty() && !app.feedback.preparando_print);
+    // Fechado, o arquivo volta a ir para o chat
+    aplicar(&mut app, vec![Mensagem::FecharFeedback, Mensagem::AnexosEscolhidos(vec![std::path::PathBuf::from("print.png")])]);
+    assert_eq!(app.anexos.len(), 1);
+}

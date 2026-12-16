@@ -249,6 +249,8 @@ pub enum EventoConta {
     Tirou { amigo: String, id: String },
     /// Uma imagem guardada neste PC, pedida por `ler_imagem`. Sem ela (passou do prazo, apagada): `None`
     Imagem { id: String, imagem: Option<(String, Vec<u8>)> },
+    /// Resposta de `feedback`: chegou, ou o motivo de não ter ido (o texto do servidor)
+    Feedback(Result<(), String>),
 }
 
 enum Pedido {
@@ -289,6 +291,7 @@ enum Pedido {
     PeloServidor { amigo: String, id: String, texto: String },
     GuardarImagem { id: String, mime: String, bytes: Vec<u8> },
     LerImagem(String),
+    Feedback(Value),
 }
 
 /// Soltar a `Conta` encerra a thread
@@ -412,6 +415,11 @@ impl Conta {
     }
 
     /// A minha atividade para os amigos (`PUT /v1/me/activity`). Tudo vazio apaga. Não avisa nada: se não foi, vai na próxima
+    /// Feedback e bugs (`POST /v1/feedback`), já montado e conferido por quem chama; o servidor confere de novo
+    pub fn feedback(&self, corpo: Value) {
+        self.pedir(Pedido::Feedback(corpo));
+    }
+
     pub fn atividade(&self, jogo: &str, artista: &str, faixa: &str) {
         // Como o servidor: caractere de controle vira espaço, e os espaços seguidos viram um
         let campo = |t: &str| t.split(|c: char| c.is_control() || c.is_whitespace()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ").chars().take(MAX_ATIVIDADE).collect::<String>();
@@ -892,6 +900,10 @@ impl Servico {
             Pedido::Frase(frase) => {
                 let resposta = self.api.patch("/v1/me", &json!({ "bio": frase }));
                 self.perfil_mudou(resposta, "Frase salva.");
+            }
+            Pedido::Feedback(corpo) => {
+                let resposta = self.api.post("/v1/feedback", Some(&corpo));
+                (self.avisar)(EventoConta::Feedback(resposta.map(|_| ()).map_err(|e| e.mensagem)));
             }
             Pedido::Atividade { jogo, artista, faixa } => {
                 if self.api.tem_token() {

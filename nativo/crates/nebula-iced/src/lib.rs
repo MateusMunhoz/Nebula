@@ -1,5 +1,6 @@
 //! A interface do app nativo em iced, licença MIT (docs/spec/app-nativo-rust.md).
 
+pub mod apoio;
 pub mod app;
 pub mod atividade;
 pub mod atalhos;

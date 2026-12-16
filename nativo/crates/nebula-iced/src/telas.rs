@@ -9,6 +9,7 @@ use nebula_core::ArquivoChat;
 use nebula_core::chat::{self, Trecho};
 
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
+use crate::apoio::{AREAS, AREAS_DO_BUG, CampoFeedback, FREQUENCIAS, IMPACTOS, PIX_CHAVE, PIX_NOME, TipoFeedback, USA, USOS, VALORES, pix_texto, valor_do_pix};
 use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha, quando};
 use crate::app::{Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_MUSICA, ENVELOPE_NA_BARRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::tema::icones::*;
@@ -135,6 +136,44 @@ fn etiqueta_de_exemplo<'a>() -> Element<'a, Mensagem> {
     container(text("EXEMPLO").size(10).color(TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([2, 6])).style(caixa(AMBAR(), AMBAR(), 6.0)).into()
 }
 
+/// Uma janela no meio, com o fundo escurecido. Só ela segura o clique: fora dela, o clique chega ao fundo, que fecha
+fn janela_por_cima<'a>(dialogo: Element<'a, Mensagem>) -> Element<'a, Mensagem> {
+    container(opaque(dialogo)).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.35, ..Color::BLACK })).into()
+}
+
+/// Uma opção de marcar, como os botões redondos do feedback e os valores do Pix do app atual
+fn opcao<'a>(texto: impl text::IntoFragment<'a>, marcada: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
+    let dentro = container(rotulo(texto, 12.5, if marcada { TEXTO() } else { TEXTO_2() }).font(peso(CORPO, if marcada { SEMI } else { iced::font::Weight::Normal })).wrapping(text::Wrapping::None)).padding(Padding::from([6, 12]));
+    let (normal, em_cima, borda) = if marcada { (Color { a: 0.18, ..ACCENT() }, Color { a: 0.26, ..ACCENT() }, ACCENT()) } else { (PANEL_2(), PANEL_3(), LINE()) };
+    botao(dentro, Some(normal), em_cima, borda, 15.0, Some(aperta)).into()
+}
+
+/// A caixinha de marcar com o texto ao lado
+fn marcar<'a>(texto: &'a str, marcada: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
+    let sinal: Element<'a, Mensagem> = if marcada { icone(MARCA, TINTA(), 12.0) } else { Space::new().into() };
+    let caixinha = container(sinal).width(16).height(16).center(16).style(caixa(if marcada { ACCENT() } else { CAMPO() }, if marcada { ACCENT() } else { LINE_STRONG() }, 4.0));
+    botao(row![caixinha, rotulo(texto, 12.5, TEXTO_2())].spacing(8).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 4.0, Some(aperta)).into()
+}
+
+/// Os campos de várias linhas do feedback
+fn editor_do_feedback<'a>(conteudo: &'a text_editor::Content, dica: &'a str, campo: CampoFeedback) -> Element<'a, Mensagem> {
+    text_editor(conteudo)
+        .placeholder(dica)
+        .on_action(move |acao| Mensagem::EditarFeedback(campo, acao))
+        .size(13)
+        .font(CORPO)
+        .padding(10)
+        .height(78)
+        .style(|_, status| iced::widget::text_editor::Style {
+            background: Background::Color(CAMPO()),
+            border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: 6.0.into() },
+            placeholder: MUTED(),
+            value: TEXTO(),
+            selection: Color { a: 0.35, ..ACCENT() },
+        })
+        .into()
+}
+
 fn link<'a>(t: &'a str, tamanho: f32, c: Color, aperta: Mensagem) -> Element<'a, Mensagem> {
     mouse_area(rotulo(t, tamanho, c)).interaction(mouse::Interaction::Pointer).on_press(aperta).into()
 }
@@ -176,6 +215,12 @@ impl App {
         }
         if self.novidades_abertas {
             camadas = camadas.push(opaque(self.dialogo_de_novidades()));
+        }
+        if self.apoio_aberto {
+            camadas = camadas.push(janela_por_cima(self.dialogo_de_apoio()));
+        }
+        if self.feedback_aberto {
+            camadas = camadas.push(janela_por_cima(self.dialogo_de_feedback()));
         }
         if let Some((_, nome, identificador)) = &self.convite_de_amigo {
             let corpo = column![
@@ -785,7 +830,13 @@ impl App {
             Some(Mensagem::AlternarMenuDaConta),
         );
         let conta = com_selo(conta, self.jogos_novos_da_steam(), 26.0);
-        let topo = row![conexao, Space::new().width(Length::Fill), conta].align_y(Alignment::Center).height(56);
+        let mut topo = row![conexao, Space::new().width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(56);
+        if self.apoio_configurado() {
+            // Sempre à vista, como o "Apoiar" do topo do Início do app atual
+            let apoiar = container(row![icone(APOIO, ACCENT(), 16.0), rotulo("Apoiar", 13.5, TEXTO()).font(peso(CORPO, SEMI))].spacing(8).align_y(Alignment::Center)).padding(Padding::from([0, 14])).height(36).center_y(36);
+            topo = topo.push(dica(botao(apoiar, Some(PANEL()), PANEL_2(), LINE(), 18.0, Some(Mensagem::AbrirApoio)), "Apoiar o Nebula com Pix".to_owned()));
+        }
+        let topo = topo.push(conta);
 
         let mut coluna = column![].spacing(28).align_x(Alignment::Center).width(Length::Fill);
         // Vendo o Início sem sair da sala: a volta fica em cima de tudo
@@ -923,6 +974,8 @@ impl App {
             com_selo(item(AJUSTES, "Configurações", self.dica_dos_jogos_novos(), TEXTO(), self.abrir_configuracoes()), self.jogos_novos_da_steam(), 26.0),
             separador(),
             item(NOVIDADE, "Novidades", None, TEXTO(), Mensagem::AbrirNovidades),
+            item(FEEDBACK, "Feedback e bugs", Some("Um bug ou uma ideia"), TEXTO(), Mensagem::AbrirFeedback),
+            if self.apoio_configurado() { item(APOIO, "Apoiar o Nebula", Some("Com Pix, no valor que você quiser"), TEXTO(), Mensagem::AbrirApoio) } else { Space::new().into() },
             separador(),
             item(TESOURA, "Salvar clipe", Some("Os últimos segundos da transmissão"), TEXTO(), Mensagem::SalvarClipe),
             if self.chat_jogo.is_some() {
@@ -1331,6 +1384,8 @@ impl App {
             item(ESTRELA_PERFIL, "Seu perfil", None, TEXTO(), Mensagem::AlternarConta),
             com_selo(item(AJUSTES, "Configurações", self.dica_dos_jogos_novos(), TEXTO(), self.abrir_configuracoes()), self.jogos_novos_da_steam(), 26.0),
             item(NOVIDADE, "Novidades", None, TEXTO(), Mensagem::AbrirNovidades),
+            item(FEEDBACK, "Feedback e bugs", None, TEXTO(), Mensagem::AbrirFeedback),
+            if self.apoio_configurado() { item(APOIO, "Apoiar o Nebula", None, TEXTO(), Mensagem::AbrirApoio) } else { Space::new().into() },
             separador(),
             item(SAIR, "Sair da sala", None, AVISO(), Mensagem::Sair),
         ]
@@ -2336,6 +2391,160 @@ impl App {
         let cabeca = row![text("Novidades").size(20).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::FecharNovidades)].align_y(Alignment::Center);
         let dialogo = container(column![cabeca, linha_fina(), rolagem(lista).height(Length::Shrink)].spacing(14)).padding(20).width(480).style(elevado());
         container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill).into()
+    }
+
+    /// Apoiar com Pix, como a janela do app atual: o valor, o QR, o copia e cola e a chave
+    fn dialogo_de_apoio(&self) -> Element<'_, Mensagem> {
+        let Some(a) = &self.apoio else { return Space::new().into() };
+        let cabeca = row![
+            column![
+                text("Apoie o Nebula").size(20).color(TEXTO()).font(peso(TITULO, SEMI)),
+                rotulo("Transmitir, a voz e a conexão pelo servidor continuam de graça para todo mundo. O apoio ajuda a pagar o servidor e o tempo da equipe.", 13.0, TEXTO_2()),
+            ]
+            .spacing(6)
+            .width(Length::Fill),
+            botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::FecharApoio),
+        ]
+        .spacing(16);
+        let valores = iced::widget::Row::from_iter(VALORES.iter().copied().chain([0]).map(|v| opcao(if v > 0 { format!("R$ {v}") } else { "Outro".to_owned() }, a.valor == v, Mensagem::ValorDoApoio(v)))).spacing(6);
+        let qr: Element<'_, Mensagem> = match &a.qr {
+            Some(dados) => container(qr_code(dados).total_size(184).style(|_| qr_code::Style { cell: Color::BLACK, background: Color::WHITE })).padding(10).style(caixa(Color::WHITE, Color::WHITE, 10.0)).into(),
+            None => Space::new().into(),
+        };
+        let forte = peso(CORPO, BOLD);
+        let passos = rich_text::<(), _, _, _>([span("Abra o app do seu banco, escolha ").color(TEXTO_2()), span("Pix › Ler QR code").color(TEXTO()).font(forte), span(" ou ").color(TEXTO_2()), span("Pix copia e cola").color(TEXTO()).font(forte), span(".").color(TEXTO_2())]).size(13).font(CORPO);
+        let codigo = container(rotulo(a.codigo.as_str(), 11.5, TEXTO_2()).font(MONO).wrapping(text::Wrapping::Glyph)).padding(10).width(Length::Fill).style(caixa(CAMPO(), LINE(), 6.0));
+        let chave_ = column![
+            rotulo(format!("Chave aleatória · {}", pix_texto(PIX_NOME, 25)), 12.0, MUTED()),
+            rotulo(PIX_CHAVE, 12.0, TEXTO_2()).font(MONO),
+            link("Copiar chave", 12.5, ACCENT(), Mensagem::CopiarChavePix),
+        ]
+        .spacing(4);
+        let info = column![passos, rotulo(valor_do_pix(a.valor), 13.0, MUTED()), rotulado("Pix copia e cola", codigo), botao_texto("Copiar código Pix", Tipo::Primario, 40.0, 14.0, None, Some(Mensagem::CopiarPix)).width(Length::Fill), chave_].spacing(12).width(Length::Fill);
+        let corpo = row![qr, info].spacing(20).align_y(Alignment::Start);
+        container(column![cabeca, valores, corpo].spacing(18)).padding(22).width(600).style(elevado()).into()
+    }
+
+    /// Feedback e bugs, como a janela do app atual: três abas de perguntas curtas, que vão para a RazzeAPI
+    fn dialogo_de_feedback(&self) -> Element<'_, Mensagem> {
+        let f = &self.feedback;
+        let logado = self.logado();
+        let cabeca = row![
+            column![text("Fale com a gente").size(20).color(TEXTO()).font(peso(TITULO, SEMI)), rotulo("Leva menos de 2 minutos. A gente lê tudo.", 13.0, MUTED())].spacing(4).width(Length::Fill),
+            botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::FecharFeedback),
+        ]
+        .spacing(16);
+        let abas = iced::widget::Row::from_iter([(INSETO, "Reportar bug", TipoFeedback::Bug), (LAMPADA, "Sugestão", TipoFeedback::Ideia), (NOTA, "Avaliar o app", TipoFeedback::Nota)].into_iter().map(|(desenho, nome, tipo)| {
+            let ligada = f.tipo == tipo;
+            let cor_ = if ligada { TEXTO() } else { MUTED() };
+            let dentro = container(row![icone(desenho, if ligada { ACCENT() } else { MUTED() }, 15.0), rotulo(nome, 13.0, cor_).font(peso(CORPO, SEMI))].spacing(8).align_y(Alignment::Center)).width(Length::Fill).height(34).center_x(Length::Fill).center_y(34);
+            Element::from(botao(dentro, ligada.then_some(PANEL_3()), PANEL_3(), Color::TRANSPARENT, 6.0, Some(Mensagem::TipoDoFeedback(tipo))).width(Length::Fill))
+        }))
+        .spacing(2);
+        let abas = container(abas).padding(2).style(caixa(CAMPO(), LINE(), 8.0));
+        // A pergunta; a que falta responder fica em destaque
+        let pergunta = |texto: &'static str, extra: Option<&'static str>, campo: Option<CampoFeedback>| -> Element<'_, Mensagem> {
+            let falta = campo.is_some() && f.falta == campo;
+            let mut linha = row![rotulo(texto, 13.0, if falta { AVISO() } else { TEXTO() }).font(peso(CORPO, SEMI))].spacing(6).align_y(Alignment::Center);
+            if let Some(extra) = extra {
+                linha = linha.push(rotulo(extra, 12.0, MUTED()));
+            }
+            linha.into()
+        };
+        let opcoes = |lista: Vec<(&'static str, &'static str)>, marcada: &dyn Fn(&str) -> bool, campo: CampoFeedback| -> Element<'_, Mensagem> {
+            iced::widget::Row::from_iter(lista.into_iter().map(|(valor, nome)| opcao(nome, marcada(valor), Mensagem::EscolhaDoFeedback(campo, valor)))).spacing(6).wrap().vertical_spacing(6).into()
+        };
+        let pane: Element<'_, Mensagem> = match f.tipo {
+            TipoFeedback::Bug => {
+                let areas: Vec<_> = AREAS.iter().copied().filter(|(v, _)| AREAS_DO_BUG.contains(v)).collect();
+                let print: Element<'_, Mensagem> = match &f.vista_do_print {
+                    Some(vista) => {
+                        let dentro = row![
+                            container(image(vista.clone()).content_fit(ContentFit::Contain)).width(120).height(68).clip(true).style(caixa(PANEL_3(), LINE(), 6.0)),
+                            rotulo("Print anexado", 13.0, TEXTO_2()).width(Length::Fill),
+                            botao_texto("Tirar", Tipo::Normal, 32.0, 12.5, None, Some(Mensagem::TirarPrint)).width(70),
+                        ]
+                        .spacing(12)
+                        .align_y(Alignment::Center);
+                        container(dentro).padding(8).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 8.0)).into()
+                    }
+                    None => {
+                        let texto = if f.preparando_print { "Preparando o print…" } else { "Cole com Ctrl+V, arraste aqui ou clique para escolher" };
+                        let dentro = container(row![icone(SUBIR_ARQUIVO, MUTED(), 18.0), rotulo(texto, 13.0, TEXTO_2())].spacing(10).align_y(Alignment::Center)).width(Length::Fill).height(60).center_x(Length::Fill).center_y(60);
+                        botao(dentro, Some(PANEL_2()), PANEL_3(), LINE_STRONG(), 8.0, (!f.preparando_print).then_some(Mensagem::EscolherPrint)).width(Length::Fill).into()
+                    }
+                };
+                column![
+                    column![pergunta("Onde aconteceu?", None, Some(CampoFeedback::Area)), opcoes(areas, &|v| f.area_do_bug == Some(v), CampoFeedback::Area)].spacing(8),
+                    column![pergunta("O que deu errado?", None, Some(CampoFeedback::Titulo)), campo("O áudio de alguém sumiu depois de mudar de subsala", &f.titulo_do_bug, CORPO, false, |t| Mensagem::TextoDoFeedback(CampoFeedback::Titulo, t), None)].spacing(8),
+                    column![pergunta("Como fazer acontecer de novo?", Some("(opcional)"), None), editor_do_feedback(&f.passos, "1. Entrei na voz geral\n2. Criei uma subsala\n3. Voltei para a geral", CampoFeedback::Passos)].spacing(8),
+                    row![
+                        column![pergunta("Com que frequência?", None, None), opcoes(FREQUENCIAS.to_vec(), &|v| f.frequencia == Some(v), CampoFeedback::Frequencia)].spacing(8).width(Length::Fill),
+                        column![pergunta("Quanto atrapalha?", None, None), opcoes(IMPACTOS.to_vec(), &|v| f.impacto == Some(v), CampoFeedback::Impacto)].spacing(8).width(Length::Fill),
+                    ]
+                    .spacing(16),
+                    column![pergunta("Print", Some("(opcional)"), None), print].spacing(8),
+                ]
+                .spacing(18)
+                .into()
+            }
+            TipoFeedback::Ideia => column![
+                column![pergunta("Qual é a ideia?", None, Some(CampoFeedback::Titulo)), campo("Poder fixar uma mensagem no chat da sala", &f.titulo_da_ideia, CORPO, false, |t| Mensagem::TextoDoFeedback(CampoFeedback::Titulo, t), None)].spacing(8),
+                column![pergunta("Que problema isso resolve para você?", Some("(opcional)"), None), editor_do_feedback(&f.detalhes, "O link do jogo some no meio da conversa e todo mundo pergunta de novo", CampoFeedback::Detalhes)].spacing(8),
+                column![pergunta("Parte do app", Some("(opcional)"), None), opcoes(AREAS.to_vec(), &|v| f.area_da_ideia == Some(v), CampoFeedback::Area)].spacing(8),
+                column![pergunta("Quanto você usaria?", Some("(opcional)"), None), opcoes(USOS.to_vec(), &|v| f.uso == Some(v), CampoFeedback::Uso)].spacing(8),
+            ]
+            .spacing(18)
+            .into(),
+            TipoFeedback::Nota => {
+                let notas = iced::widget::Row::from_iter((0..=10u8).map(|n| {
+                    let ligada = f.nota == Some(n);
+                    let dentro = container(rotulo(n.to_string(), 13.0, if ligada { TEXTO() } else { TEXTO_2() }).font(peso(CORPO, SEMI))).width(Length::Fill).height(34).center_x(Length::Fill).center_y(34);
+                    Element::from(botao(dentro, Some(if ligada { Color { a: 0.18, ..ACCENT() } } else { PANEL_2() }), if ligada { Color { a: 0.26, ..ACCENT() } } else { PANEL_3() }, if ligada { ACCENT() } else { LINE() }, 6.0, Some(Mensagem::NotaDoFeedback(n))).width(Length::Fill))
+                }))
+                .spacing(4);
+                column![
+                    column![
+                        pergunta("De 0 a 10, quanto você indicaria o Nebula para um amigo?", None, Some(CampoFeedback::Nota)),
+                        notas,
+                        row![rotulo("Nada provável", 12.0, MUTED()), Space::new().width(Length::Fill), rotulo("Com certeza", 12.0, MUTED())],
+                    ]
+                    .spacing(8),
+                    column![pergunta("O que você mais usa?", Some("(pode marcar vários)"), None), opcoes(USA.to_vec(), &|v| f.usa.contains(&v), CampoFeedback::Usa)].spacing(8),
+                    column![pergunta("O que você mais gosta?", Some("(opcional)"), None), campo("A qualidade da transmissão", &f.gosta, CORPO, false, |t| Mensagem::TextoDoFeedback(CampoFeedback::Gosta, t), None)].spacing(8),
+                    column![pergunta("O que mais te incomoda?", Some("(opcional)"), None), campo("Demora para entrar na sala", &f.incomoda, CORPO, false, |t| Mensagem::TextoDoFeedback(CampoFeedback::Incomoda, t), None)].spacing(8),
+                ]
+                .spacing(18)
+                .into()
+            }
+        };
+        let mut coluna = column![cabeca].spacing(14);
+        if !logado {
+            coluna = coluna.push(container(rotulo("Entre na sua conta (Seu perfil › Conta) para mandar feedback.", 13.0, TEXTO())).padding(Padding::from([10, 12])).width(Length::Fill).style(caixa(Color { a: 0.1, ..ACCENT() }, Color { a: 0.45, ..ACCENT() }, 8.0)));
+        }
+        coluna = coluna.push(abas);
+        coluna = coluna.push(rolagem(container(pane).padding(Padding { top: 4.0, left: 0.0, right: 12.0, bottom: 4.0 })).height(Length::Fill));
+        if !f.status.is_empty() {
+            coluna = coluna.push(rotulo(f.status.as_str(), 13.0, if f.enviando { MUTED() } else { AVISO() }));
+        }
+        let marcas = column![marcar("Enviar dados técnicos (versão, sistema e tema)", f.tecnico, Mensagem::AlternarDadosTecnicos), marcar("Pode me chamar para tirar dúvidas", f.contato, Mensagem::AlternarContato)].spacing(6).width(Length::Fill);
+        let rodape = row![
+            marcas,
+            botao_texto("Cancelar", Tipo::Normal, 38.0, 13.5, None, Some(Mensagem::FecharFeedback)).width(104),
+            botao_texto("Enviar", Tipo::Primario, 38.0, 13.5, None, (logado && !f.enviando).then_some(Mensagem::EnviarFeedback)).width(104),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        coluna = coluna.push(linha_fina()).push(rodape);
+        // A altura do que cada aba pergunta, mais o resto; numa janela baixa, as perguntas rolam
+        let perguntas = match f.tipo {
+            TipoFeedback::Bug => 530.0f32 + if f.vista_do_print.is_some() { 26.0 } else { 0.0 },
+            TipoFeedback::Ideia => 335.0,
+            TipoFeedback::Nota => 325.0,
+        };
+        let resto = 225.0 + if logado { 0.0 } else { 54.0 } + if f.status.is_empty() { 0.0 } else { 30.0 };
+        let altura = (perguntas + resto).min(self.tamanho.height - 56.0);
+        container(coluna).padding(22).width(660).height(altura).style(elevado()).into()
     }
 
     /// As Configurações: os grupos à esquerda, como no app atual, e a aba aberta à direita

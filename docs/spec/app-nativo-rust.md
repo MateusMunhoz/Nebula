@@ -874,6 +874,21 @@ sem ninguém mexendo no PC, isso não aconteceu. A suspeita era um clique extern
 `window::set_level` com sempre na frente minimizou a janela em 3 de 3 testes, e uma foto saiu minimizada sem esse pedido. Os dois
 usam o winit, então vale investigar se a causa está nele.
 
+## Apoio e feedback
+Os mesmos do app atual (`renderer/apoio.js` e `renderer/feedback.js`), em `nebula-iced/src/apoio.rs` e `src/app/apoio.rs`. Abrem pelo
+menu da conta (Início) e pelo Mais (sala). O Apoiar também tem um botão sempre à vista no topo do Início. Esc e clicar fora fecham.
+
+- **Apoiar com Pix:** os valores R$ 5, 10, 20, 50 ou Outro, o QR, o Pix copia e cola e a chave aleatória, com Copiar. O código é montado
+  aqui, igual ao do app atual (o teste confere os mesmos códigos). Nada passa pelo app nem pela RazzeAPI.
+- **Feedback e bugs:** as três abas (Reportar bug, Sugestão, Avaliar o app), com as mesmas perguntas, opções e tamanhos. Clicar de novo
+  numa opção desmarca, e cada aba guarda as suas respostas. O que falta aparece embaixo, com a pergunta em destaque. O print do bug entra
+  por clique, Ctrl+V ou arrastando o arquivo para a janela, e nunca vai para o chat. Ele é reduzido aqui, em JPEG de até 1600 px, até
+  caber em 440 KB. "Enviar dados técnicos" manda a versão, o sistema (como o `os` do Node: "Windows_NT 10.0.26100 x64"), o tema e se
+  está numa sala. Vai para a RazzeAPI (`POST /v1/feedback`) e precisa da conta. Fechar não apaga; o motivo de uma recusa do servidor
+  (como o limite de 5 por hora) aparece embaixo, com as respostas mantidas.
+
+`cargo test -p nebula-conta --test api_real -- feedback` manda o feedback a uma RazzeAPI local e confere o que o administrador lê.
+
 ## Decisões da Etapa 5
 - O player é uma janela filha do WebView2, pelo `wry`. Por ser outra janela, nada da interface aparece em cima dele: a tela
   reserva o retângulo do player e deixa controles e avisos fora dele. Por isso o palco mostra uma coisa de cada vez.

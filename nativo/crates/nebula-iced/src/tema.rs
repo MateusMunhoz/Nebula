@@ -265,6 +265,12 @@ pub mod icones {
     pub const SPOTIFY: &str = "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20zM7 9.5c3.3-1 7-.7 10 1M7.6 12.6c2.7-.8 5.6-.5 8 .9M8.2 15.5c2.1-.6 4.3-.4 6 .7";
     pub const CODIGO: &str = "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16";
     pub const RELOGIO: &str = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2";
+    /// O feedback, como no app atual: o bug, a ideia, a nota, o print e a caixinha marcada
+    pub const INSETO: &str = "M8 8V6a4 4 0 0 1 8 0v2M6 10h12v4a6 6 0 0 1-12 0zM12 12v8M3 13h3M18 13h3M4 7l3 3M20 7l-3 3M4 20l3-3M20 20l-3-3";
+    pub const LAMPADA: &str = "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z";
+    pub const NOTA: &str = "m12 3 2.8 5.6 6.2.9-4.5 4.4 1 6.1L12 17.1 6.5 20l1-6.1L3 9.5l6.2-.9z";
+    pub const SUBIR_ARQUIVO: &str = "M12 16V4M7 9l5-5 5 5M4 20h16";
+    pub const MARCA: &str = "M20 6 9 17l-5-5";
     pub const MUSICA: &str = "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
     pub const MAIS: &str = "M12 5v14M5 12h14";
     pub const LINK: &str = "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7";

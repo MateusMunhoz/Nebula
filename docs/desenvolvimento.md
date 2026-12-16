@@ -217,6 +217,8 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
 - **Atividade:** `cargo test -p nebula-iced --lib atividade` confere a leitura, o histórico, o ícone do .exe e o que chega pela sala.
   `cargo run -p nebula-iced --example atividade_real -- PASTA` abre a janela com um "jogo" falso (o `cmd.exe` renomeado), contra a
   RazzeAPI e a sala locais.
+- **Apoio e feedback:** `cargo test -p nebula-iced --lib apoio` confere o código Pix (o mesmo do app atual), as respostas do feedback e
+  o print reduzido. `cargo test -p nebula-conta --test api_real -- feedback` manda o feedback a uma RazzeAPI local.
 - **Queda:** `cargo test -p nebula-core --test voltar_real` corta a conexão num túnel e confere a volta, a senha nova e a troca de host.
 - **Transmitir:** `cargo test -p nebula-media --test transmitir_real` faz o Chromium, numa janela invisível, assistir a tela deste PC.
   `cargo run --release -p nebula-iced --example transmitir_real -- PASTA [QUALIDADE]` faz o mesmo pela janela e mede a CPU. A imagem não sai do PC,

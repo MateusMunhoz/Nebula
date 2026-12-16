@@ -23,6 +23,7 @@ use nebula_media::{EventoMidia, FonteTela, FonteVoz, Midia, PessoaVoz, QUALIDADE
 use serde_json::json;
 use tokio::sync::mpsc;
 
+mod apoio;
 mod atividade;
 mod direto;
 pub use atividade::Caixa as CaixaDeAtividade;
@@ -265,6 +266,27 @@ pub enum Mensagem {
     Comecar,
     AbrirNovidades,
     FecharNovidades,
+    /// Apoiar com Pix
+    AbrirApoio,
+    FecharApoio,
+    ValorDoApoio(u32),
+    CopiarPix,
+    CopiarChavePix,
+    /// Feedback e bugs
+    AbrirFeedback,
+    FecharFeedback,
+    TipoDoFeedback(crate::apoio::TipoFeedback),
+    EscolhaDoFeedback(crate::apoio::CampoFeedback, &'static str),
+    NotaDoFeedback(u8),
+    TextoDoFeedback(crate::apoio::CampoFeedback, String),
+    EditarFeedback(crate::apoio::CampoFeedback, text_editor::Action),
+    AlternarDadosTecnicos,
+    AlternarContato,
+    EscolherPrint,
+    PrintEscolhido(Option<std::path::PathBuf>),
+    PrintPronto(Result<Vec<u8>, String>),
+    TirarPrint,
+    EnviarFeedback,
     DaBandeja(crate::bandeja::EventoBandeja),
     /// Para os testes que leem a tela: a janela vem para a frente
     PedirFoco,
@@ -962,6 +984,12 @@ pub struct App {
     /// A tela de boas-vindas, na primeira vez
     pub primeira_entrada: bool,
     pub novidades_abertas: bool,
+    /// Apoiar com Pix: a janela e o valor escolhido
+    pub apoio: Option<apoio::Apoio>,
+    pub apoio_aberto: bool,
+    /// Feedback e bugs: as respostas ficam ao fechar; só enviar limpa
+    pub feedback: crate::apoio::Feedback,
+    pub feedback_aberto: bool,
     /// O convite de `telap2p://sala` com que o app abriu: entra assim que a janela estiver pronta
     convite_ao_abrir: Option<Convite>,
     pub pessoas: Vec<Pessoa>,
@@ -1575,6 +1603,10 @@ impl App {
             novidade: true,
             primeira_entrada,
             novidades_abertas: false,
+            apoio: None,
+            apoio_aberto: false,
+            feedback: crate::apoio::Feedback::default(),
+            feedback_aberto: false,
             convite_ao_abrir,
             pessoas: Vec::new(),
             chat: Vec::new(),
@@ -1808,7 +1840,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some()
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -3368,6 +3400,7 @@ impl App {
                 self.conta_etapa = Etapa::Login;
                 return self.avisar("Senha trocada. Entre com a nova.");
             }
+            EventoConta::Feedback(resposta) => return self.feedback_respondido(resposta),
             EventoConta::Erro(texto) => self.conta_erro = texto,
             EventoConta::Aviso(texto) => return self.avisar(texto),
         }
@@ -3724,6 +3757,29 @@ impl App {
             }
             Mensagem::AbrirNovidades => self.novidades_abertas = true,
             Mensagem::FecharNovidades => self.novidades_abertas = false,
+            Mensagem::AbrirApoio => self.abrir_apoio(),
+            Mensagem::FecharApoio => self.apoio_aberto = false,
+            Mensagem::ValorDoApoio(valor) => self.valor_do_apoio(valor),
+            Mensagem::CopiarPix => return self.copiar_pix(false),
+            Mensagem::CopiarChavePix => return self.copiar_pix(true),
+            Mensagem::AbrirFeedback => self.abrir_feedback(),
+            Mensagem::FecharFeedback => self.feedback_aberto = false,
+            Mensagem::TipoDoFeedback(tipo) => self.trocar_tipo_do_feedback(tipo),
+            Mensagem::EscolhaDoFeedback(campo, valor) => self.feedback.escolher(campo, valor),
+            Mensagem::NotaDoFeedback(nota) => self.feedback.dar_nota(nota),
+            Mensagem::TextoDoFeedback(campo, texto) => self.feedback.escrever(campo, texto),
+            Mensagem::EditarFeedback(campo, acao) => self.feedback.editar(campo, acao),
+            Mensagem::AlternarDadosTecnicos => self.feedback.tecnico = !self.feedback.tecnico,
+            Mensagem::AlternarContato => self.feedback.contato = !self.feedback.contato,
+            Mensagem::EscolherPrint => return self.escolher_print(),
+            Mensagem::PrintEscolhido(caminho) => {
+                if let Some(c) = caminho.filter(|_| self.aceita_print()) {
+                    return self.carregar_print(c);
+                }
+            }
+            Mensagem::PrintPronto(pronto) => return self.print_pronto(pronto),
+            Mensagem::TirarPrint => self.tirar_print(),
+            Mensagem::EnviarFeedback => self.enviar_feedback(),
             Mensagem::FecharJanela => {
                 if self.bandeja.is_none() {
                     return iced::exit();
@@ -4097,6 +4153,12 @@ impl App {
                 if self.passo_a_passo.take().is_some() || self.lista_do_passo_a_passo.take().is_some() {
                     return Task::none();
                 }
+                // e as janelas do feedback e do Pix
+                if self.feedback_aberto || self.apoio_aberto {
+                    self.feedback_aberto = false;
+                    self.apoio_aberto = false;
+                    return Task::none();
+                }
                 // Esc minimiza a conversa aberta, mesmo travada
                 if self.conversa.take().is_some() {
                     self.salvar_barra();
@@ -4255,6 +4317,8 @@ impl App {
                 self.ligando_para = None;
                 self.trocar_de_sala = None;
                 self.novidades_abertas = false;
+                self.apoio_aberto = false;
+                self.feedback_aberto = false;
                 self.youtube = None;
                 self.mais_aberto = false;
                 self.menu_da_conta = false;
@@ -4314,7 +4378,12 @@ impl App {
             Mensagem::AbrirLink(endereco) => abrir_no_navegador(&endereco),
             Mensagem::AnexarArquivo => return em_thread(|| rfd::FileDialog::new().pick_files().unwrap_or_default(), Mensagem::AnexosEscolhidos),
             Mensagem::AnexosEscolhidos(caminhos) => {
-                if self.em_sala() {
+                // Com o feedback aberto, o arquivo arrastado é o print, e nunca vai para o chat
+                if self.print_pelo_feedback() {
+                    if let Some(c) = caminhos.into_iter().next().filter(|_| self.aceita_print()) {
+                        return self.carregar_print(c);
+                    }
+                } else if self.em_sala() {
                     self.anexos.extend(caminhos);
                 }
             }
@@ -4325,7 +4394,11 @@ impl App {
                 }
             }
             Mensagem::Colar => {
-                if self.em_sala() {
+                if self.print_pelo_feedback() {
+                    if self.aceita_print() {
+                        return self.colar_print();
+                    }
+                } else if self.em_sala() {
                     let pasta = if self.lembrar { pasta_do_app() } else { std::env::temp_dir() }.join("colados");
                     return em_thread(move || imagem_colada(pasta), Mensagem::AnexosEscolhidos);
                 }
