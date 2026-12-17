@@ -29,6 +29,7 @@ pub mod onde;
 pub mod passo_a_passo;
 pub mod perspectiva;
 pub mod player;
+pub mod playlists;
 pub mod previa;
 pub mod preferencias;
 pub mod renascenca;

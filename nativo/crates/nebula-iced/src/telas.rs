@@ -53,6 +53,7 @@ fn cor_do_titulo() -> Color {
 
 mod admin;
 mod celular;
+mod playlists;
 mod temas;
 
 fn tamanho_legivel(bytes: u64) -> String {
@@ -278,6 +279,12 @@ impl App {
         if self.feedback_aberto {
             camadas = camadas.push(janela_por_cima(self.dialogo_de_feedback()));
         }
+        if self.playlists.aberta {
+            camadas = camadas.push(janela_por_cima(self.dialogo_de_playlists()));
+        }
+        if let Some(d) = &self.playlists.do_amigo {
+            camadas = camadas.push(janela_por_cima(self.dialogo_playlists_do_amigo(d)));
+        }
         if let Some((_, nome, identificador)) = &self.convite_de_amigo {
             let corpo = column![
                 text(format!("{nome} quer ser seu amigo")).size(18).color(TEXTO()).font(peso(TITULO, SEMI)),
@@ -303,8 +310,8 @@ impl App {
             camadas = camadas.push(pin(opaque(self.menu_da_conta_())).x(self.tamanho.width - 24.0 - 260.0).y(32.0 + 56.0));
         }
         if let Some((id, ponto)) = self.menu_do_amigo.as_ref().filter(|_| self.tela != Tela::Sala || self.no_inicio) {
-            // Embaixo do amigo clicado; sem espaço embaixo, em cima dele. A altura é a do menu com 3 ou 4 itens
-            let altura = if self.sala_do_amigo(id).is_some() { 210.0 } else { 172.0 };
+            // Embaixo do amigo clicado; sem espaço embaixo, em cima dele. A altura é a do menu com 4 ou 5 itens
+            let altura = if self.sala_do_amigo(id).is_some() { 264.0 } else { 226.0 };
             let x = (ponto.x - 130.0).clamp(8.0, (self.tamanho.width - 268.0).max(8.0));
             let embaixo = ponto.y + 70.0;
             let y = if embaixo + altura <= self.tamanho.height - 8.0 { embaixo } else { (ponto.y - 60.0 - altura).max(40.0) };
@@ -1276,7 +1283,8 @@ impl App {
         coluna = coluna
             .push(item(FEEDBACK, "Mensagem".to_owned(), None, Mensagem::AbrirConversa(id.to_owned())))
             .push(item(TELEFONE, "Ligar".to_owned(), Some("Cria uma sala só para vocês"), Mensagem::Ligar(id.to_owned())))
-            .push(item(ENVELOPE, if na_sala { "Chamar para a minha sala" } else { "Abrir sala e chamar" }.to_owned(), None, Mensagem::AbrirSalaEChamar(id.to_owned())));
+            .push(item(ENVELOPE, if na_sala { "Chamar para a minha sala" } else { "Abrir sala e chamar" }.to_owned(), None, Mensagem::AbrirSalaEChamar(id.to_owned())))
+            .push(item(LISTA, "Playlists".to_owned(), Some("As que aparecem no perfil"), Mensagem::Playlist(crate::app::MsgPlaylist::DoAmigo(id.to_owned()))));
         container(coluna).width(260).style(elevado()).into()
     }
 
@@ -1821,6 +1829,7 @@ impl App {
         let coluna = column![
             item(INICIO, "Ir para o Início", Some("Sem sair da sala"), TEXTO(), Mensagem::IrParaInicio),
             item(SOBREPOSTO, "Modo 3D", Some(if self.prefs.modo_3d { "Ligado: clique para voltar ao layout normal" } else { "Chat, telas e pessoas lado a lado" }), if self.prefs.modo_3d { ACCENT() } else { TEXTO() }, Mensagem::AlternarModo3D),
+            item(LISTA, "Minhas playlists", Some("Monte, salve e toque com um clique"), TEXTO(), Mensagem::Playlist(crate::app::MsgPlaylist::Abrir)),
             item(GAMER, "Modo gamer", Some(if self.prefs.modo_gamer { "Ligado: clique para desligar" } else { "Deixa o app mais leve durante o jogo" }), if self.prefs.modo_gamer { ACCENT() } else { TEXTO() }, Mensagem::AlternarModoGamer),
             separador(),
             item(ESTRELA_PERFIL, "Seu perfil", None, TEXTO(), Mensagem::AlternarConta),
@@ -2560,6 +2569,7 @@ impl App {
         if canal == self.canal_para_por() {
             let tem = self.musicas.iter().any(|m| m.canal == canal);
             linha = linha.push(botao(container(row![icone(MUSICA, MUTED(), 13.0), rotulo(if tem { "Pôr na fila" } else { "Pôr música" }, 11.5, MUTED())].spacing(5).align_y(Alignment::Center)).width(98).height(26).center_x(98).center_y(26), None, PANEL_2(), LINE_STRONG(), 13.0, Some(Mensagem::AbrirYoutube(ModoDoYoutube::Por))));
+            linha = linha.push(botao_com_dica(LISTA, MUTED(), 26.0, 14.0, "Minhas playlists", false, Mensagem::Playlist(crate::app::MsgPlaylist::Abrir)));
         }
         if !canal.is_empty() {
             linha = linha.push(botao_icone(J_FECHAR, MUTED(), 26.0, 13.0, false, Mensagem::ApagarSubsala(canal.to_owned())));
@@ -2690,19 +2700,9 @@ impl App {
             if self.pondo_musica && canal == self.canal_para_por() {
                 bloco = bloco.push(row![campo("Cole o link do YouTube", &self.link_musica, CORPO, false, Mensagem::LinkMusica, Some(Mensagem::PorMusica)), botao_texto("Pôr", Tipo::Normal, 40.0, 14.0, None, Some(Mensagem::PorMusica)).width(60)].spacing(6).align_y(Alignment::Center));
             }
+            // A música do canal como um cartão, como os de transmissão
             if let Some(m) = self.musicas.iter().find(|m| m.canal == canal) {
-                let titulo_musica = if m.titulo.is_empty() { "Música do YouTube".to_owned() } else { m.titulo.clone() };
-                let mut linha = row![icone(MUSICA, if m.tocando { ACCENT() } else { MUTED() }, 15.0), container(rotulo(titulo_musica, 13.0, TEXTO_2()).wrapping(text::Wrapping::None).width(Length::Fill)).width(Length::Fill).clip(true)].spacing(6).align_y(Alignment::Center).height(36).padding(Padding { top: 0.0, left: 8.0, right: 0.0, bottom: 0.0 });
-                if self.ouvindo && self.canal_da_musica() == canal {
-                    linha = linha.push(botao_com_dica(if m.tocando { PAUSAR } else { TOCAR }, TEXTO(), 28.0, 14.0, if m.tocando { "Pausar para todos" } else { "Continuar para todos" }, false, Mensagem::TocarOuPausar));
-                    linha = linha.push(botao_com_dica(PROXIMA, TEXTO(), 28.0, 14.0, "Próxima", false, Mensagem::Proxima));
-                    let (desenho, dica) = if self.musica_minimizada { (RESTAURAR, "Abrir a tela da música") } else { (MINIMIZAR, "Minimizar, sem parar a música") };
-                    linha = linha.push(botao_com_dica(desenho, TEXTO(), 28.0, 14.0, dica, false, Mensagem::MinimizarMusica));
-                    linha = linha.push(botao_com_dica(J_FECHAR, TEXTO(), 28.0, 13.0, "Parar de ouvir", false, Mensagem::PararDeOuvir));
-                } else {
-                    linha = linha.push(botao_com_dica(FONE, TEXTO(), 28.0, 14.0, "Ouvir", false, Mensagem::Ouvir(canal.clone())));
-                }
-                bloco = bloco.push(linha);
+                bloco = bloco.push(self.cartao_da_musica(m, &canal));
             }
             // Um canal sem ninguém mostra que dá para entrar
             if gente.is_empty() && !self.ver_mapa {

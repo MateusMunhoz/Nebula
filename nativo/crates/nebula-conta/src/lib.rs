@@ -325,6 +325,10 @@ pub enum EventoConta {
     Feedback(Result<(), String>),
     /// Resposta de `admin`: uma por chamada, na ordem; para no primeiro erro (o texto do servidor)
     Admin { lote: u64, respostas: Vec<Result<Value, String>> },
+    /// Resposta de `compartilhar_playlists`: quantas ficaram no perfil, ou o motivo (servidor antigo: "sem suporte")
+    PlaylistsCompartilhadas(Result<usize, String>),
+    /// Resposta de `playlists_do_amigo`: o JSON do servidor (`playlists`), ainda por conferir, ou o motivo
+    PlaylistsDoAmigo { amigo: String, resposta: Result<Value, String> },
 }
 
 enum Pedido {
@@ -370,6 +374,8 @@ enum Pedido {
     LerImagem(String),
     Feedback(Value),
     Admin { lote: u64, chamadas: Vec<ChamadaAdmin> },
+    Playlists(Value),
+    PlaylistsDoAmigo(String),
 }
 
 /// Soltar a `Conta` encerra a thread
@@ -499,6 +505,16 @@ impl Conta {
 
     /// A minha atividade para os amigos (`PUT /v1/me/activity`). Tudo vazio apaga. Não avisa nada: se não foi, vai na próxima
     /// Feedback e bugs (`POST /v1/feedback`), já montado e conferido por quem chama; o servidor confere de novo
+    /// As playlists que vão para o meu perfil (`PUT /v1/me/playlists`, `{ playlists: [...] }`): substitui as de antes
+    pub fn compartilhar_playlists(&self, corpo: Value) {
+        self.pedir(Pedido::Playlists(corpo));
+    }
+
+    /// As playlists que um amigo mostra no perfil; a resposta volta em `EventoConta::PlaylistsDoAmigo`
+    pub fn playlists_do_amigo(&self, amigo: &str) {
+        self.pedir(Pedido::PlaylistsDoAmigo(amigo.to_owned()));
+    }
+
     pub fn feedback(&self, corpo: Value) {
         self.pedir(Pedido::Feedback(corpo));
     }
@@ -1047,6 +1063,20 @@ impl Servico {
             Pedido::Frase(frase) => {
                 let resposta = self.api.patch("/v1/me", &json!({ "bio": frase }));
                 self.perfil_mudou(resposta, "Frase salva.");
+            }
+            Pedido::Playlists(corpo) => {
+                let resposta = self.api.put("/v1/me/playlists", &corpo);
+                let resposta = resposta.map(|v| v["playlists"].as_u64().unwrap_or(0) as usize).map_err(|e| if e.status == 404 { "O servidor ainda não guarda playlists no perfil.".to_owned() } else { e.mensagem });
+                (self.avisar)(EventoConta::PlaylistsCompartilhadas(resposta));
+            }
+            Pedido::PlaylistsDoAmigo(amigo) => {
+                // O id vai no caminho: só o formato que a RazzeAPI usa
+                let resposta = if amigo.len() == 32 && amigo.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+                    self.api.get(&format!("/v1/friends/{amigo}/playlists")).map_err(|e| if e.status == 404 { "O servidor ainda não guarda playlists no perfil.".to_owned() } else { e.mensagem })
+                } else {
+                    Err("Amigo inválido.".to_owned())
+                };
+                (self.avisar)(EventoConta::PlaylistsDoAmigo { amigo, resposta });
             }
             Pedido::Feedback(corpo) => {
                 let resposta = self.api.post("/v1/feedback", Some(&corpo));

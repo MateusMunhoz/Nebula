@@ -25,6 +25,7 @@ use tokio::sync::mpsc;
 
 mod admin;
 mod apoio;
+mod playlists;
 mod celular;
 mod comando;
 pub use comando::{ComandoDeVoz, MsgComando};
@@ -35,6 +36,7 @@ mod atividade;
 mod direto;
 mod atualizacao;
 pub use atividade::Caixa as CaixaDeAtividade;
+pub use playlists::{DoAmigo as PlaylistsDoAmigo, Edicao as EdicaoDePlaylist, MsgPlaylist, Playlists};
 use atividade::Atividades;
 pub use direto::{EventoDireto, Modo as ModoDireto};
 use direto::Diretas;
@@ -808,6 +810,8 @@ pub enum Mensagem {
     /// Me ver: a minha transmissão no palco, como a de quem eu assisto (abre e fecha)
     MeVer,
     AbrirYoutube(ModoDoYoutube),
+    /// Minhas playlists e as dos amigos
+    Playlist(MsgPlaylist),
     FecharYoutube,
     VoltarYoutube,
     OlharYoutube,
@@ -1000,6 +1004,8 @@ pub enum ModoDoYoutube {
     /// Toca no canal, ou vai para a fila se já tiver música
     Por,
     Trocar,
+    /// Escolhendo vídeos para a playlist em edição: cada clique entra nela, e o quadro fica aberto
+    Playlist,
 }
 
 /// O quadro de escolher a música no YouTube
@@ -1119,6 +1125,8 @@ pub struct App {
     pub novidades_abertas: bool,
     /// Apoiar com Pix: a janela e o valor escolhido
     pub apoio: Option<apoio::Apoio>,
+    /// Minhas playlists, a janela delas, a que está tocando na sala e as capas das músicas
+    pub playlists: playlists::Playlists,
     pub apoio_aberto: bool,
     /// Feedback e bugs: as respostas ficam ao fechar; só enviar limpa
     pub feedback: crate::apoio::Feedback,
@@ -1793,6 +1801,8 @@ impl App {
             primeira_entrada,
             novidades_abertas: false,
             apoio: None,
+            // Os testes sem pasta própria não leem nem gravam as playlists de quem usa o PC
+            playlists: if lembrar { playlists::Playlists::carregar() } else { playlists::Playlists::default() },
             apoio_aberto: false,
             feedback: crate::apoio::Feedback::default(),
             feedback_aberto: false,
@@ -2052,7 +2062,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.do_amigo.is_some()
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -2066,6 +2076,7 @@ impl App {
         let nome = self.nome_do_canal(&canal);
         match p.modo {
             ModoDoYoutube::Trocar => format!("Clique num vídeo para trocar a música de {nome}"),
+            ModoDoYoutube::Playlist => "Clique nos vídeos para pôr na playlist".to_owned(),
             ModoDoYoutube::Por if self.vai_para_a_fila() => format!("Clique num vídeo para pôr na fila de {nome}"),
             ModoDoYoutube::Por => format!("Clique num vídeo para tocar em {nome}"),
         }
@@ -2080,6 +2091,7 @@ impl App {
     pub fn youtube_rotulo(&self, p: &Procura) -> &'static str {
         match p.modo {
             ModoDoYoutube::Trocar => "Trocar",
+            ModoDoYoutube::Playlist => "Playlist",
             ModoDoYoutube::Por if self.vai_para_a_fila() => "Fila",
             ModoDoYoutube::Por => "Tocar",
         }
@@ -3799,6 +3811,8 @@ impl App {
                 return self.avisar("Senha trocada. Entre com a nova.");
             }
             EventoConta::Feedback(resposta) => return self.feedback_respondido(resposta),
+            EventoConta::PlaylistsCompartilhadas(resposta) => return self.playlists_compartilhadas(resposta),
+            EventoConta::PlaylistsDoAmigo { amigo, resposta } => self.playlists_do_amigo_chegaram(amigo, resposta),
             EventoConta::Admin { lote, respostas } => return self.evento_do_admin(lote, respostas),
             EventoConta::Erro(texto) => self.conta_erro = texto,
             EventoConta::Aviso(texto) => return self.avisar(texto),
@@ -3856,6 +3870,11 @@ impl App {
             VideoChecado::Pode { titulo } => titulo,
             VideoChecado::SemResposta => String::new(),
         };
+        if p.modo == ModoDoYoutube::Playlist {
+            p.escolhedor.voltar();
+            let aviso = self.por_na_playlist(id, titulo);
+            return self.avisar_no_youtube(aviso);
+        }
         if p.modo == ModoDoYoutube::Trocar {
             self.youtube = None;
             self.controlar("trocar", json!({ "videoId": id, "title": titulo }));
@@ -4160,6 +4179,7 @@ impl App {
             Mensagem::AbrirNovidades => self.novidades_abertas = true,
             Mensagem::FecharNovidades => self.novidades_abertas = false,
             Mensagem::AbrirApoio => self.abrir_apoio(),
+            Mensagem::Playlist(m) => return self.mensagem_de_playlist(m),
             Mensagem::FecharApoio => self.apoio_aberto = false,
             Mensagem::ValorDoApoio(valor) => self.valor_do_apoio(valor),
             Mensagem::CopiarPix => return self.copiar_pix(false),
@@ -4370,13 +4390,16 @@ impl App {
                 Evento::Mudou(sala) => {
                     self.mostrar_sala(sala);
                     self.notar_eventos_do_ceu();
+                    self.alimentar_fila();
+                    let capas = self.pedir_capas();
                     if let Some(canal) = self.ouvir_ao_chegar.clone().filter(|c| self.musicas.iter().any(|m| m.canal == *c)) {
                         self.ouvir_ao_chegar = None;
-                        return Task::done(Mensagem::Ouvir(canal));
+                        return Task::batch([capas, Task::done(Mensagem::Ouvir(canal))]);
                     }
                     if let Some(aviso) = self.aviso_pendente.take() {
-                        return self.avisar(aviso);
+                        return Task::batch([capas, self.avisar(aviso)]);
                     }
+                    return capas;
                 }
                 Evento::Aviso(texto) => return self.avisar(texto),
                 Evento::AvisoDaLider { aviso, por } => {
@@ -4758,6 +4781,12 @@ impl App {
                 self.apoio_aberto = false;
                 self.feedback_aberto = false;
                 self.youtube = None;
+                self.voltar_da_escolha();
+                // Montando uma playlist, um clique fora não joga fora o que foi feito
+                if self.playlists.edicao.is_none() {
+                    self.playlists.aberta = false;
+                }
+                self.playlists.do_amigo = None;
                 self.mais_aberto = false;
                 self.menu_da_conta = false;
                 if self.volume_aberto {
@@ -6410,7 +6439,10 @@ impl App {
             Mensagem::Player(situacao) => self.ouvinte.situacao = situacao,
             Mensagem::Conta(evento) => return self.mudar_conta(evento),
             Mensagem::AbrirYoutube(modo) => self.abrir_youtube(modo),
-            Mensagem::FecharYoutube => self.youtube = None,
+            Mensagem::FecharYoutube => {
+                self.youtube = None;
+                self.voltar_da_escolha();
+            }
             Mensagem::VoltarYoutube => {
                 if let Some(p) = &self.youtube {
                     p.escolhedor.voltar();

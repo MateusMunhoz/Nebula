@@ -279,9 +279,9 @@ fn o_primeiro_clique_vale() {
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(com_musica))]);
     assert_eq!(app.canal_para_por(), "", "na Voz geral");
     assert!(app.musica.is_none(), "a música da subsala não é a do meu canal");
-    // Ouvir é só o símbolo, logo depois do título
+    // A música é um cartão, como uma transmissão: clicar nele ouve (passar por cima do canal só acende o canal)
     let titulo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Tocando na subsala").map(|t| t.visible_bounds()).unwrap().unwrap();
-    let m = clicar_em(&app, titulo.x + titulo.width + 20.0, titulo.y + titulo.height / 2.0);
+    let m: Vec<Mensagem> = clicar_em(&app, titulo.x + 10.0, titulo.y + titulo.height / 2.0).into_iter().filter(|m| !matches!(m, Mensagem::SobreCanal(_))).collect();
     assert!(matches!(&m[..], [Mensagem::Ouvir(c)] if c == "1"), "dá para ouvir a música de outro canal: {m:?}");
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
 
@@ -3300,4 +3300,108 @@ fn modo_3d_as_paredes_ocupam_o_vazio_ao_lado_da_grade_e_os_botoes_sobem_para_o_t
     app.prefs.modo_3d = false;
     let mais = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Mais").map(|t| t.bounds()).unwrap();
     assert!(mais.y > 32.0, "{mais:?}");
+}
+
+#[test]
+fn montar_salvar_e_tocar_uma_playlist_com_um_clique() {
+    use nebula_iced::app::MsgPlaylist;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::EstadoDeVoz(true, false, false), Mensagem::AlternarMais]);
+    // Pelo Mais da sala
+    let m = clicar(&app, "Minhas playlists");
+    assert!(matches!(m[..], [Mensagem::Playlist(MsgPlaylist::Abrir)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Nenhuma playlist ainda. Crie uma colando links do YouTube ou escolhendo os vídeos."));
+    let m = clicar(&app, "Nova playlist");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Escolher no YouTube"));
+    // Vários links colados de uma vez, com lixo no meio
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Links("https://www.youtube.com/watch?v=dQw4w9WgXcQ\nnada https://youtu.be/9bZkp7q19f0".into()))]);
+    let m = clicar(&app, "Pôr");
+    aplicar(&mut app, m);
+    let e = app.playlists.edicao.as_ref().unwrap();
+    assert_eq!(e.musicas.iter().map(|m| m.video.as_str()).collect::<Vec<_>>(), ["dQw4w9WgXcQ", "9bZkp7q19f0"]);
+    assert!(e.links.is_empty() && ve(&app, "youtu.be/9bZkp7q19f0"));
+    // Os títulos chegam do YouTube; a ordem muda pelas setas
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Titulo("9bZkp7q19f0".into(), "Segunda\u{0}música".into())), Mensagem::Playlist(MsgPlaylist::Mover(1, -1)), Mensagem::Playlist(MsgPlaylist::Nome("Para a call".into()))]);
+    assert_eq!(app.playlists.edicao.as_ref().unwrap().musicas[0].titulo, "Segunda música");
+    let m = clicar(&app, "Salvar");
+    aplicar(&mut app, m);
+    assert!(app.playlists.edicao.is_none() && app.playlists.lista.len() == 1);
+    assert!(ve(&app, "Para a call") && ve(&app, "2 músicas"));
+    // Tocar: a primeira vira a música do canal, e o dialogo fecha
+    let m = clicar(&app, "Tocar");
+    assert!(matches!(&m[..], [Mensagem::Playlist(MsgPlaylist::Tocar(_))]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.playlists.aberta);
+    let a = app.playlists.alimentador.as_ref().expect("tocando a playlist");
+    assert_eq!(a.restantes.len(), 1);
+    assert!(a.esperando);
+    // A sala respondeu com a música tocando: a segunda vai para a fila
+    sala.musicas = vec![Musica { canal: String::new(), video: "9bZkp7q19f0".into(), titulo: "Segunda música".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "1".into(), fila: Vec::new() }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.playlists.alimentador.as_ref().is_some_and(|a| a.restantes.is_empty()));
+    sala.musicas[0].fila.push(ItemDaFila { id: 1, video: "dQw4w9WgXcQ".into(), titulo: String::new(), por: "1".into() });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.playlists.alimentador.is_none(), "acabou a playlist");
+    // A música aparece como um cartão na direita, como uma transmissão; clicar nele ouve
+    assert!(ve(&app, "TOCANDO") && ve(&app, "1 na fila"));
+    let m = clicar(&app, "TOCANDO");
+    assert!(matches!(&m[..], [Mensagem::Ouvir(c)] if c.is_empty()), "{m:?}");
+    // Apagar pede confirmação
+    let id = app.playlists.lista[0].id.clone();
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Abrir), Mensagem::Playlist(MsgPlaylist::Apagar(id.clone()))]);
+    assert!(ve(&app, "Apagar?") && app.playlists.lista.len() == 1);
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Apagar(id))]);
+    assert!(app.playlists.lista.is_empty());
+}
+
+#[test]
+fn salvar_a_fila_e_mostrar_no_perfil_pede_a_conta() {
+    use nebula_iced::app::MsgPlaylist;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    let item = |id: u32| ItemDaFila { id, video: format!("vid{id:08}"), titulo: format!("Item {id}"), por: "2".into() };
+    sala.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Tocando".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "2".into(), fila: vec![item(7), item(8)] }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::EstadoDeVoz(true, false, false), Mensagem::Playlist(MsgPlaylist::Abrir)]);
+    let m = clicar(&app, "Salvar a fila atual");
+    aplicar(&mut app, m);
+    let e = app.playlists.edicao.as_ref().unwrap();
+    assert_eq!(e.nome, "Fila da sala");
+    assert_eq!(e.musicas.iter().map(|m| m.titulo.as_str()).collect::<Vec<_>>(), ["Tocando", "Item 7", "Item 8"]);
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Salvar)]);
+    let id = app.playlists.lista[0].id.clone();
+    // Sem conta, não vai para o perfil
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::NoPerfil(id))]);
+    assert!(!app.playlists.lista[0].no_perfil);
+}
+
+#[test]
+fn as_playlists_de_um_amigo_chegam_conferidas_e_dao_para_copiar() {
+    use nebula_iced::app::MsgPlaylist;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let beto = "0123456789abcdef0123456789abcdef".to_owned();
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::DoAmigo(beto.clone()))]);
+    assert!(ve(&app, "Carregando..."));
+    let resposta = serde_json::json!({ "playlists": [
+        { "name": "Do Beto", "songs": [{ "videoId": "dQw4w9WgXcQ", "title": "Boa" }, { "videoId": "<script>", "title": "ruim" }] },
+        { "name": "Quebrada", "songs": "x" },
+    ] });
+    // A resposta de outro amigo não entra aqui
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::PlaylistsDoAmigo { amigo: "f".repeat(32), resposta: Ok(resposta.clone()) })]);
+    assert!(ve(&app, "Carregando..."));
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::PlaylistsDoAmigo { amigo: beto.clone(), resposta: Ok(resposta) })]);
+    assert!(ve(&app, "Do Beto") && ve(&app, "1 música") && !ve(&app, "Quebrada"));
+    let m = clicar(&app, "Copiar para as minhas");
+    aplicar(&mut app, m);
+    assert_eq!(app.playlists.lista.len(), 1);
+    assert_eq!(app.playlists.lista[0].musicas.len(), 1);
+    assert!(!app.playlists.lista[0].no_perfil);
+    // Servidor antigo: o motivo aparece
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::DoAmigo(beto.clone())), Mensagem::Conta(EventoConta::PlaylistsDoAmigo { amigo: beto, resposta: Err("O servidor ainda não guarda playlists no perfil.".into()) })]);
+    assert!(ve(&app, "O servidor ainda não guarda playlists no perfil."));
 }
