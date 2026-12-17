@@ -200,6 +200,8 @@ mod gpu {
             }
             let (device, queue, formato) = g.base.clone()?;
             let escala = g.escala?;
+            // Qualquer reclamação do wgpu daqui em diante fica presa aqui, em vez de fechar o app: aí as paredes voltam às faixas
+            let vigia = Vigia::nova(&device);
             if g.fora.is_none() {
                 g.fora = criar_renderizador(&device, &queue, formato);
                 if g.fora.is_none() {
@@ -219,12 +221,49 @@ mod gpu {
             if let iced::Renderer::Primary(w) = fora {
                 w.present(Some(Color::TRANSPARENT), formato, &imagem.vista, &Viewport::with_physical_size(Size::new(tamanho.0, tamanho.1), escala));
             }
+            if vigia.falhou() {
+                g.falhou = true;
+                return None;
+            }
             Some((imagem.vista.clone(), imagem.tamanho))
         });
         let feito = pronta.is_some();
         // Sem a imagem, vai mesmo assim um desenho vazio: é ele que faz o iced criar o sombreador e mostrar o aparelho
         r.draw_primitive(area, Desenho { imagem: pronta, antes_das_telas });
         feito
+    }
+
+    /// Prende os erros do wgpu (de validação e de falta de memória) enquanto existe; `falhou` diz se algum aconteceu
+    struct Vigia<'a> {
+        device: &'a wgpu::Device,
+        aberta: bool,
+    }
+
+    impl<'a> Vigia<'a> {
+        fn nova(device: &'a wgpu::Device) -> Self {
+            device.push_error_scope(wgpu::ErrorFilter::Validation);
+            device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+            Vigia { device, aberta: true }
+        }
+
+        fn fechar(&mut self) -> bool {
+            if !std::mem::replace(&mut self.aberta, false) {
+                return false;
+            }
+            let memoria = iced::futures::executor::block_on(self.device.pop_error_scope());
+            let validacao = iced::futures::executor::block_on(self.device.pop_error_scope());
+            memoria.is_some() || validacao.is_some()
+        }
+
+        fn falhou(mut self) -> bool {
+            self.fechar()
+        }
+    }
+
+    impl Drop for Vigia<'_> {
+        fn drop(&mut self) {
+            self.fechar();
+        }
     }
 
     fn criar_renderizador(device: &wgpu::Device, queue: &wgpu::Queue, formato: wgpu::TextureFormat) -> Option<iced::Renderer> {
@@ -311,6 +350,7 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     impl Pipeline for Sombreador {
         fn new(device: &wgpu::Device, queue: &wgpu::Queue, formato: wgpu::TextureFormat) -> Self {
             GPU.with(|g| g.borrow_mut().base = Some((device.clone(), queue.clone(), formato)));
+            let vigia = Vigia::nova(device);
             let modulo = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("nebula: perspectiva"), source: wgpu::ShaderSource::Wgsl(PROGRAMA.into()) });
             let entrada = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
             let forma = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -345,6 +385,9 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 min_filter: wgpu::FilterMode::Linear,
                 ..wgpu::SamplerDescriptor::default()
             });
+            if vigia.falhou() {
+                GPU.with(|g| g.borrow_mut().falhou = true);
+            }
             Self { tubo, forma, amostra, laterais: HashMap::new() }
         }
     }
@@ -356,6 +399,7 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             let escala = viewport.scale_factor();
             GPU.with(|g| g.borrow_mut().escala = Some(escala));
             let Some((vista, (largura, altura))) = &self.imagem else { return };
+            let vigia = Vigia::nova(device);
             let area = Rectangle { x: bounds.x * escala, y: bounds.y * escala, width: bounds.width * escala, height: bounds.height * escala };
             let c = Geometria { largura: area.width, altura: area.height, antes_das_telas: self.antes_das_telas }.conteudo();
             let antes = if self.antes_das_telas { 1.0 } else { 0.0 };
@@ -375,6 +419,11 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&s.amostra) },
                 ],
             });
+            // Com erro, a lateral fica sem desenho neste quadro, e as próximas vão pelas faixas
+            if vigia.falhou() {
+                GPU.with(|g| g.borrow_mut().falhou = true);
+                return;
+            }
             s.laterais.insert(self.antes_das_telas, (numeros, grupo));
         }
 
