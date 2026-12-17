@@ -1,10 +1,6 @@
 //! O modo 3D da sala: o chat, as telas e as pessoas lado a lado, as laterais inclinadas como paredes, e um clique na base de
 //! um painel dá zoom nele. A ordem dos três é escolha de cada um; as telas sempre ficam com a parte maior
 
-use iced::widget::canvas;
-use iced::{Color, Point, Rectangle, mouse};
-
-use crate::app::Mensagem;
 
 /// Um dos três painéis da sala
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -182,37 +178,6 @@ pub fn fatias(g: Geometria, n: usize) -> Vec<Fatia> {
             Fatia { x, largura: passo, x_no_conteudo: g.u(meio) - passo / 2.0 / escala, escala, topo: g.topo(meio) }
         })
         .collect()
-}
-
-/// A parede de uma lateral: o trapézio que o conteúdo em perspectiva ocupa (a borda de fora maior e mais baixa)
-pub struct Parede {
-    /// A lateral fica antes das telas (a borda de dentro é a direita)
-    pub antes_das_telas: bool,
-    pub fundo: Color,
-    pub borda: Color,
-}
-
-impl canvas::Program<Mensagem> for Parede {
-    type State = ();
-
-    fn draw(&self, _: &(), renderer: &iced::Renderer, _: &iced::Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
-        let mut quadro = canvas::Frame::new(renderer, bounds.size());
-        let (l, a) = (bounds.width - 1.0, bounds.height - 1.0);
-        let altura = a * (1.0 - QUEDA);
-        let (dentro, fora) = if self.antes_das_telas { (l, 1.0) } else { (1.0, l) };
-        // Os cantos das faixas das pontas: a de dentro encolhida para o meio, a de fora descida
-        let topo_de_dentro = altura / 2.0 * (1.0 - ESCALA_DE_DENTRO);
-        let forma = canvas::Path::new(|b| {
-            b.move_to(Point::new(dentro, topo_de_dentro));
-            b.line_to(Point::new(dentro, topo_de_dentro + altura * ESCALA_DE_DENTRO));
-            b.line_to(Point::new(fora, a));
-            b.line_to(Point::new(fora, a * QUEDA));
-            b.close();
-        });
-        quadro.fill(&forma, self.fundo);
-        quadro.stroke(&forma, canvas::Stroke::default().with_color(self.borda).with_width(1.0));
-        vec![quadro.into_geometry()]
-    }
 }
 
 #[cfg(test)]

@@ -2257,9 +2257,11 @@ impl App {
         let Some(quantos) = self.grade_no_palco() else { return base };
         let telas = w - 2.0 * base;
         let (colunas, largura) = grade_que_cabe(telas - 32.0, self.altura_da_grade(), quantos);
-        // Os cartões, os vãos entre eles e a folga em volta
-        let usada = colunas as f32 * largura + 8.0 * (colunas as f32 - 1.0) + 48.0;
-        (base + (telas - usada).max(0.0) / 2.0).min(w * 0.34).max(base)
+        // Os cartões, os vãos entre eles e a margem de 16 px da grade de cada lado: as laterais encostam nela
+        let usada = colunas as f32 * largura + 8.0 * (colunas as f32 - 1.0) + 32.0;
+        // O meio nunca fica mais estreito que a barra da chamada (uns 415 px com os botões todos), senão ela corta o de sair
+        let cabe_a_barra = ((w - 440.0) / 2.0).max(base);
+        (base + (telas - usada).max(0.0) / 2.0).min(w * 0.34).min(cabe_a_barra).max(base)
     }
 
     /// Onde o vídeo do palco começa. No modo 3D, Convidar e Mais ficam na barra do título, e o vídeo sobe para o lugar deles

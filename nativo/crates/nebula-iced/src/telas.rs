@@ -1567,17 +1567,18 @@ impl App {
 
     /// Uma lateral do modo 3D: a parede inclinada, o conteúdo dentro dela e a base que dá zoom
     fn lateral_3d(&self, p: crate::tres_d::Painel, largura: f32, antes_das_telas: bool) -> Element<'_, Mensagem> {
-        let altura = (self.tamanho.height - 32.0 - 14.0 - ALTURA_DA_BASE_3D).max(120.0);
-        let parede = canvas(crate::tres_d::Parede { antes_das_telas, fundo: PANEL(), borda: LINE_STRONG() }).width(Length::Fill).height(Length::Fill);
-        let mut camadas = stack![parede].width(Length::Fill).height(Length::Fill);
-        // Durante a animação, estreita demais: só a parede
-        if largura >= 200.0 {
-            let dentro = container(self.conteudo_3d(p)).width(Length::Fill).height(Length::Fill).padding(14).clip(true);
-            // Tudo dentro da parede acompanha a inclinação e a profundidade. No modo gamer, reto: desenhar em faixas pesa mais
-            camadas = camadas.push(if self.prefs.modo_gamer { dentro.into() } else { crate::perspectiva::em_perspectiva(dentro, antes_das_telas) });
-        }
-        let (esquerda, direita) = if antes_das_telas { (12.0, 4.0) } else { (4.0, 12.0) };
-        column![Space::new().height(14), container(camadas).height(altura), self.base_3d(p)].width(largura).padding(Padding { top: 0.0, bottom: 0.0, left: esquerda, right: direita }).clip(true).into()
+        let altura = (self.tamanho.height - 32.0 - 8.0 - ALTURA_DA_BASE_3D).max(120.0);
+        // Sem parede de fundo nem folga em volta: o chat e as pessoas ocupam a lateral toda, inclinados. Durante a animação,
+        // estreita demais, fica vazia
+        let camadas: Element<'_, Mensagem> = if largura < 200.0 {
+            Space::new().into()
+        } else {
+            let dentro = container(self.conteudo_3d(p)).width(Length::Fill).height(Length::Fill).clip(true);
+            // Tudo acompanha a inclinação e a profundidade. No modo gamer, reto: pesa menos
+            if self.prefs.modo_gamer { dentro.into() } else { crate::perspectiva::em_perspectiva(dentro, antes_das_telas) }
+        };
+        let (esquerda, direita) = if antes_das_telas { (8.0, 0.0) } else { (0.0, 8.0) };
+        column![Space::new().height(8), container(camadas).width(Length::Fill).height(altura), self.base_3d(p)].width(largura).padding(Padding { top: 0.0, bottom: 0.0, left: esquerda, right: direita }).clip(true).into()
     }
 
     /// O que vai dentro de um painel do modo 3D

@@ -3267,9 +3267,9 @@ fn clicar_dentro_da_lateral_inclinada_acerta_o_botao() {
     app.tamanho = iced::Size::new(1400.0, 900.0);
     app.prefs.modo_3d = true;
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
-    // A parede das pessoas, à direita das telas: 4 px de margem do lado de dentro, 14 em cima, a base de 58 embaixo
+    // A lateral das pessoas, à direita das telas: nenhuma margem do lado de dentro e 8 do de fora, 8 em cima, a base de 58 embaixo
     let (_, x, largura) = app.faixa_3d(Painel::Pessoas);
-    let area = iced::Rectangle { x: x + 4.0, y: 32.0 + 14.0, width: largura - 16.0, height: app.tamanho.height - 32.0 - 14.0 - 58.0 };
+    let area = iced::Rectangle { x, y: 32.0 + 8.0, width: largura - 8.0, height: app.tamanho.height - 32.0 - 8.0 - 58.0 };
     // No conteúdo (reto), onde está o nome da sala; na tela, onde a faixa dele o desenha
     let alvo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Sua sala").map(|t| t.bounds()).unwrap();
     let no_conteudo = Point::new(alvo.x + alvo.width / 2.0, alvo.y + alvo.height / 2.0);
