@@ -26,15 +26,30 @@ const f = document.getElementById('f');
 const pedido = new URLSearchParams(location.search);
 const mu = { estado: -1, tempo: 0, duracao: 0, titulo: '', erro: 0, vivo: false };
 let pronto = false;
-window.comando = (func, args = []) => f.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), YT);
+// O vídeo abre mudo e só solta o som depois de receber o volume da pessoa: sem isso, o começo sai no volume do YouTube
+const mudo = !!pedido.get('m');
+let volume = pedido.has('vol') ? Math.min(100, Math.max(0, Math.round(Number(pedido.get('vol')) || 0))) : 100;
+let soltou = false;
+const postar = (func, args = []) => f.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), YT);
+const acertarVolume = () => {
+  postar('setVolume', [volume]);
+  if (!mudo && !soltou) { postar('unMute'); soltou = true; }
+};
+window.comando = (func, args = []) => {
+  if (func === 'setVolume') volume = Math.min(100, Math.max(0, Number(args[0]) || 0));
+  postar(func, args);
+};
 addEventListener('message', (e) => {
   if (e.origin !== YT || typeof e.data !== 'string') return;
   let d;
   try { d = JSON.parse(e.data); } catch { return; }
-  if (d.event === 'onReady') pronto = true;
+  if (d.event === 'onReady') { pronto = true; acertarVolume(); }
   else if (d.event === 'onError') mu.erro = Number(d.info) || 1;
   else if (d.event === 'infoDelivery' && d.info) {
     const i = d.info;
+    // O YouTube conta o volume que está usando: diferente do nosso (ou ainda mudo), acerta de novo
+    if (i.muted === true && !mudo) soltou = false;
+    if (!soltou || (typeof i.volume === 'number' && Math.abs(i.volume - volume) > 1)) acertarVolume();
     if (typeof i.playerState === 'number') mu.estado = i.playerState;
     if (typeof i.currentTime === 'number') mu.tempo = i.currentTime;
     // Live: o YouTube diz, ou a duração cresce com o vídeo já carregado (vídeo normal tem duração fixa)
@@ -49,7 +64,7 @@ addEventListener('message', (e) => {
 const id = pedido.get('v');
 if (/^[\w-]{11}$/.test(id || '')) {
   const inicio = Math.max(0, Math.floor(Number(pedido.get('t')) || 0));
-  f.src = `${YT}/embed/${id}?enablejsapi=1&autoplay=1&controls=0&disablekb=1&fs=0&rel=0&iv_load_policy=3&playsinline=1&start=${inicio}&origin=${encodeURIComponent(location.origin)}${pedido.get('m') ? '&mute=1' : ''}`;
+  f.src = `${YT}/embed/${id}?enablejsapi=1&autoplay=1&controls=0&disablekb=1&fs=0&rel=0&iv_load_policy=3&playsinline=1&start=${inicio}&origin=${encodeURIComponent(location.origin)}&mute=1`;
   let tentativas = 0;
   const escuta = setInterval(() => {
     if (pronto || ++tentativas > 40) return clearInterval(escuta);
@@ -154,8 +169,9 @@ pub fn id_do_link(texto: &str) -> Option<String> {
     id_valido(&id).then_some(id)
 }
 
-fn endereco(id: &str, inicio: f64, sem_som: bool) -> String {
-    format!("{PAGINA}?v={id}&t={}{}", inicio.max(0.0) as u64, if sem_som { "&m=1" } else { "" })
+/// O endereço da página do player: o vídeo, o ponto da sala e o volume de quem ouve (o vídeo abre mudo até recebê-lo)
+fn endereco(id: &str, inicio: f64, sem_som: bool, volume: u8) -> String {
+    format!("{PAGINA}?v={id}&t={}&vol={}{}", inicio.max(0.0) as u64, volume.min(100), if sem_som { "&m=1" } else { "" })
 }
 
 /// A janela do app pelo número do Windows, como o wry pede
@@ -197,9 +213,9 @@ impl Player {
         Some(Player { webview, _contexto: contexto })
     }
 
-    pub fn abrir(&self, id: &str, inicio: f64, sem_som: bool) {
+    pub fn abrir(&self, id: &str, inicio: f64, sem_som: bool, volume: u8) {
         if id_valido(id) {
-            let _ = self.webview.load_url(&endereco(id, inicio, sem_som));
+            let _ = self.webview.load_url(&endereco(id, inicio, sem_som, volume));
         }
     }
 
@@ -317,6 +333,7 @@ mod testes {
 
     #[test]
     fn endereco_comeca_no_ponto_da_sala() {
-        assert_eq!(endereco("M7lc1UVf-VE", 12.9, false), "https://nebula.localhost/?v=M7lc1UVf-VE&t=12");
+        assert_eq!(endereco("M7lc1UVf-VE", 12.9, false, 35), "https://nebula.localhost/?v=M7lc1UVf-VE&t=12&vol=35");
+        assert_eq!(endereco("M7lc1UVf-VE", 0.0, true, 200), "https://nebula.localhost/?v=M7lc1UVf-VE&t=0&vol=100&m=1");
     }
 }

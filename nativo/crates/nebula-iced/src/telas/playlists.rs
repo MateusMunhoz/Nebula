@@ -157,6 +157,7 @@ impl App {
         let aperta = if !ouvindo { Mensagem::Ouvir(canal.to_owned()) } else if self.musica_minimizada { Mensagem::MinimizarMusica } else { Mensagem::Ouvir(canal.to_owned()) };
         let dica_ = if !ouvindo { "Ouvir" } else if self.musica_minimizada { "Abrir a tela da música" } else { "Tocando" };
         let cartao = dica(mouse_area(container(dentro).width(172).height(97).clip(true).style(caixa(cor(0x3a3550), cor(0x3a3550), 10.0))).interaction(mouse::Interaction::Pointer).on_press(aperta), dica_.to_owned());
+        let cartao = self.com_novidade(crate::app::Novidade::Musica(canal.to_owned()), 10.0, cartao);
         let controles: Element<'_, Mensagem> = if ouvindo {
             let (desenho, dica_min) = if self.musica_minimizada { (RESTAURAR, "Abrir a tela da música") } else { (MINIMIZAR, "Minimizar, sem parar a música") };
             column![

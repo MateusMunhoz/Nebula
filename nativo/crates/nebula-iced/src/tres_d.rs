@@ -80,10 +80,13 @@ pub fn vizinho(ordem: [Painel; 3], atual: Painel, direcao: i8) -> Painel {
 }
 
 /// Quanto a borda de fora desce, em fração da altura
-pub const QUEDA: f32 = 0.03;
+pub const QUEDA: f32 = 0.015;
 /// O tamanho da borda de dentro (a mais longe) perto da de fora, que fica em 1: a profundidade. Ela encolhe para o meio da
 /// altura, como uma porta aberta vista de frente
 pub const ESCALA_DE_DENTRO: f32 = 0.82;
+/// A altura da borda de dentro perto da de fora. Encolhe menos que a largura: na conta exata sobrava 9% vazio em cima e
+/// embaixo do lado das telas, e o conteúdo é o que importa
+pub const ALTURA_DE_DENTRO: f32 = 0.92;
 /// A perspectiva de uma lateral `largura` x `altura`, como uma conta contínua: a placa de vídeo, as faixas (sem ela) e o
 /// mouse usam a mesma. A borda de fora fica em escala 1, descida de `QUEDA`; a de dentro, em `ESCALA_DE_DENTRO`, encolhida
 /// para o meio da altura. Entre as duas, a escala muda em linha reta, e cada ponto da tela tem o seu ponto do conteúdo
@@ -92,6 +95,9 @@ pub struct Geometria {
     pub largura: f32,
     pub altura: f32,
     pub antes_das_telas: bool,
+    /// A altura da borda de dentro: `ALTURA_DE_DENTRO` pela placa de vídeo; sem ela, `ESCALA_DE_DENTRO`, porque as faixas só
+    /// crescem por igual
+    pub altura_de_dentro: f32,
 }
 
 impl Geometria {
@@ -110,10 +116,15 @@ impl Geometria {
         1.0 + (ESCALA_DE_DENTRO - 1.0) * (self.ate_a_borda(x) / self.largura).clamp(0.0, 1.0)
     }
 
+    /// O tamanho na altura nesse x: 1 na borda de fora, `altura_de_dentro` na de dentro
+    pub fn escala_na_altura(&self, x: f32) -> f32 {
+        1.0 + (self.altura_de_dentro - 1.0) * (self.ate_a_borda(x) / self.largura).clamp(0.0, 1.0)
+    }
+
     /// Onde o topo do conteúdo fica nesse x
     pub fn topo(&self, x: f32) -> f32 {
         let t = (self.ate_a_borda(x) / self.largura).clamp(0.0, 1.0);
-        self.altura * QUEDA * (1.0 - t) + self.conteudo().height / 2.0 * (1.0 - self.escala(x))
+        self.altura * QUEDA * (1.0 - t) + self.conteudo().height / 2.0 * (1.0 - self.escala_na_altura(x))
     }
 
     /// O x do conteúdo que aparece nesse x da lateral. Andar um pixel na tela anda 1 / escala no conteúdo, e somar isso dá o
@@ -133,13 +144,13 @@ impl Geometria {
 
     /// Um ponto da lateral no conteúdo
     pub fn no_conteudo(&self, x: f32, y: f32) -> (f32, f32) {
-        (self.u(x), (y - self.topo(x)) / self.escala(x))
+        (self.u(x), (y - self.topo(x)) / self.escala_na_altura(x))
     }
 
     /// Um ponto do conteúdo na lateral
     pub fn na_tela(&self, u: f32, v: f32) -> (f32, f32) {
         let x = self.x_de(u);
-        (x, self.topo(x) + v * self.escala(x))
+        (x, self.topo(x) + v * self.escala_na_altura(x))
     }
 }
 
@@ -165,7 +176,8 @@ pub struct Fatia {
     pub topo: f32,
 }
 
-/// As faixas da lateral, iguais na tela, cada uma com a escala e o topo do meio dela
+/// As faixas da lateral, iguais na tela, cada uma com a escala e o topo do meio dela. A faixa só sabe crescer por igual (o
+/// iced não estica letra): a geometria delas tem `altura_de_dentro` igual a `ESCALA_DE_DENTRO`
 pub fn fatias(g: Geometria, n: usize) -> Vec<Fatia> {
     let n = n.max(1);
     let passo = g.largura / n as f32;
@@ -208,7 +220,7 @@ mod testes {
     #[test]
     fn a_perspectiva_vai_e_volta_e_a_borda_de_fora_fica_maior() {
         for antes_das_telas in [true, false] {
-            let g = Geometria { largura: 300.0, altura: 800.0, antes_das_telas };
+            let g = Geometria { largura: 300.0, altura: 800.0, antes_das_telas, altura_de_dentro: ALTURA_DE_DENTRO };
             let c = g.conteudo();
             // Os dois cantos do conteúdo caem nas bordas da lateral
             assert!(g.x_de(0.0).abs() < 0.01 && (g.x_de(c.width) - 300.0).abs() < 0.01);
@@ -219,10 +231,13 @@ mod testes {
             }
             let (fora, dentro) = if antes_das_telas { (0.0, 300.0) } else { (300.0, 0.0) };
             assert!(g.escala(fora) > 0.99 && g.escala(dentro) < 0.83, "a de fora perto, a de dentro longe");
+            let alto = |x: f32| c.height * g.escala_na_altura(x);
             // A de dentro encolhe para o meio: começa mais embaixo e acaba mais em cima que a de fora
-            assert!(g.topo(dentro) > g.topo(fora) && g.topo(dentro) + c.height * g.escala(dentro) < g.topo(fora) + c.height * g.escala(fora));
+            assert!(g.topo(dentro) > g.topo(fora) && g.topo(dentro) + alto(dentro) < g.topo(fora) + alto(fora));
             // Nada sai da lateral: embaixo, a de fora chega no fim
-            assert!(g.topo(fora) + c.height * g.escala(fora) <= 800.0 + 0.01);
+            assert!(g.topo(fora) + alto(fora) <= 800.0 + 0.01);
+            // Pouco vazio em cima e embaixo, até do lado das telas
+            assert!(g.topo(dentro) < 800.0 * 0.06 && 800.0 - (g.topo(dentro) + alto(dentro)) < 800.0 * 0.06, "{}", g.topo(dentro));
         }
     }
 
@@ -230,7 +245,7 @@ mod testes {
     fn as_faixas_seguem_a_perspectiva_e_sao_poucas() {
         for largura in [260.0, 330.0, 380.0] {
             for antes_das_telas in [true, false] {
-                let g = Geometria { largura, altura: 800.0, antes_das_telas };
+                let g = Geometria { largura, altura: 800.0, antes_das_telas, altura_de_dentro: ESCALA_DE_DENTRO };
                 let f = fatias(g, faixas_para(largura, 800.0));
                 // Poucas escalas: cada uma é um tamanho de letra a mais no atlas do iced
                 assert!(f.len() <= MAXIMO_DE_FAIXAS);

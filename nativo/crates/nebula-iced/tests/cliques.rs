@@ -3273,7 +3273,7 @@ fn clicar_dentro_da_lateral_inclinada_acerta_o_botao() {
     // No conteúdo (reto), onde está o nome da sala; na tela, onde a faixa dele o desenha
     let alvo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Sua sala").map(|t| t.bounds()).unwrap();
     let no_conteudo = Point::new(alvo.x + alvo.width / 2.0, alvo.y + alvo.height / 2.0);
-    let g = Geometria { largura: area.width, altura: area.height, antes_das_telas: false };
+    let g = Geometria { largura: area.width, altura: area.height, antes_das_telas: false, altura_de_dentro: nebula_iced::tres_d::ESCALA_DE_DENTRO };
     let (x, y) = g.na_tela(no_conteudo.x - area.x, no_conteudo.y - area.y);
     let na_tela = Point::new(area.x + x, area.y + y);
     assert!((na_tela.x - no_conteudo.x).abs() > 1.0 || (na_tela.y - no_conteudo.y).abs() > 1.0, "a perspectiva tira do lugar reto");
@@ -3417,4 +3417,40 @@ fn as_playlists_de_quem_esta_na_sala_chegam_conferidas_e_dao_para_copiar() {
     sem_ele.membros.retain(|m| m.id != outro);
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sem_ele))]);
     assert!(app.playlists_de(&outro).is_empty() && app.playlists.vendo.is_none());
+}
+
+#[test]
+fn o_que_muda_com_o_app_fora_do_foco_acende_quando_ele_volta() {
+    use nebula_iced::app::Novidade;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    sala.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Tocando".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "2".into(), fila: vec![] }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    // Com o app em foco, a pessoa está vendo: nada fica marcado
+    let mut com_foco = sala.clone();
+    com_foco.membros[3].na_voz = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(com_foco.clone()))]);
+    aplicar(&mut app, vec![Mensagem::Foco(false), Mensagem::Foco(true)]);
+    assert!(!app.novidades.tem_acesas());
+    // Fora do foco: alguém começa a transmitir, a fila ganha uma música (a minha playlist conta) e chega mensagem
+    aplicar(&mut app, vec![Mensagem::Foco(false)]);
+    let mut depois = com_foco.clone();
+    depois.membros[3].transmitindo = true;
+    depois.membros[3].canal_voz = "1".into();
+    depois.musicas[0].fila = vec![ItemDaFila { id: 9, video: "bbbbbbbbbbb".into(), titulo: "Da playlist".into(), por: "1".into() }];
+    depois.chat.push(nebula_core::protocolo::LinhaChat { id: "nova".into(), de: "2".into(), nome: "Mateus".into(), texto: "bora mais uma?".into(), quando: depois.chat.last().map_or(0, |l| l.quando) + 1_000, arquivo: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(depois))]);
+    let todas = [Novidade::Transmissao("4".into()), Novidade::Pessoa("4".into()), Novidade::Musica(String::new()), Novidade::Mensagem("nova".into())];
+    assert!(todas.iter().all(|n| app.novidades.pendente(n) && app.novidades.brilho(n, app.agora).is_none()));
+    // Voltou: acende, e passar o mouse apaga só aquele
+    aplicar(&mut app, vec![Mensagem::Foco(true)]);
+    assert!(todas.iter().all(|n| app.novidades.brilho(n, app.agora).is_some()));
+    aplicar(&mut app, vec![Mensagem::ApagarNovidade(Novidade::Mensagem("nova".into()))]);
+    assert!(app.novidades.brilho(&Novidade::Mensagem("nova".into()), app.agora).is_none());
+    assert!(app.novidades.brilho(&Novidade::Musica(String::new()), app.agora).is_some());
+    // Depois de duas voltas e o sumiço, apaga sozinho
+    let tarde = app.agora + std::time::Duration::from_secs(6);
+    aplicar(&mut app, vec![Mensagem::Quadro(tarde)]);
+    assert!(!app.novidades.tem_acesas());
 }

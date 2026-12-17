@@ -729,6 +729,7 @@ impl App {
         let arrastando = self.arrasto_chip.as_deref() == Some(id);
         let foto = stack![avatar(cor_da_pessoa(id, false), 26.0, false, false, false), pin(bolinha(online)).x(18.0).y(18.0)];
         let foto = container(com_selo(foto, n, 16.0)).padding(1).style(redonda(Color::TRANSPARENT, if arrastando { ACCENT() } else { Color::TRANSPARENT }, 15.0));
+        let foto = self.com_novidade(crate::app::Novidade::Conversa(id.to_owned()), 15.0, foto);
         let lado = |aceso: bool| container(Space::new()).width(2).height(24).style(fundo(if aceso { ACCENT() } else { Color::TRANSPARENT }));
         let marca = |direita: bool| self.arrasto_chip.is_some() && !arrastando && self.sobre_chip == Some((i, direita));
         let dentro = container(row![lado(marca(false)), foto, lado(marca(true))].spacing(1).align_y(Alignment::Center)).width(CHIP_NA_BARRA).center_x(CHIP_NA_BARRA);
@@ -2427,7 +2428,7 @@ impl App {
             if let Some((_, n)) = self.divisoria_novas.as_ref().filter(|(id, _)| *id == l.id) {
                 linhas = linhas.push(divisoria_de_novas(*n));
             }
-            linhas = linhas.push(self.linha_do_chat(l));
+            linhas = linhas.push(self.com_novidade(crate::app::Novidade::Mensagem(l.id.clone()), 6.0, self.linha_do_chat(l)));
         }
         let rolavel = rolagem(linhas).anchor_bottom().id(crate::app::CHAT_DA_SALA).on_scroll(|v| Mensagem::ChatNoFim(v.absolute_offset().y < 40.0));
         // No E.V.A, o terminal: o preto com as linhas laranja apagadas por baixo e o fio laranja em cima
@@ -2568,7 +2569,7 @@ impl App {
         if canal == self.canal_para_por() {
             let tem = self.musicas.iter().any(|m| m.canal == canal);
             linha = linha.push(botao(container(row![icone(MUSICA, MUTED(), 13.0), rotulo(if tem { "Pôr na fila" } else { "Pôr música" }, 11.5, MUTED())].spacing(5).align_y(Alignment::Center)).width(98).height(26).center_x(98).center_y(26), None, PANEL_2(), LINE_STRONG(), 13.0, Some(Mensagem::AbrirYoutube(ModoDoYoutube::Por))));
-            linha = linha.push(botao_com_dica(LISTA, MUTED(), 26.0, 14.0, "Minhas playlists", false, Mensagem::Playlist(crate::app::MsgPlaylist::Abrir)));
+            linha = linha.push(self.com_novidade(crate::app::Novidade::PlaylistsNaSala, 7.0, botao_com_dica(LISTA, MUTED(), 26.0, 14.0, "Minhas playlists", false, Mensagem::Playlist(crate::app::MsgPlaylist::Abrir))));
         }
         if !canal.is_empty() {
             linha = linha.push(botao_icone(J_FECHAR, MUTED(), 26.0, 13.0, false, Mensagem::ApagarSubsala(canal.to_owned())));
@@ -2609,7 +2610,8 @@ impl App {
     /// `data-profile` do app atual: para todos, você incluído
     fn pessoa_na_voz(&self, p: &Pessoa) -> Element<'_, Mensagem> {
         let id = p.id.clone();
-        crate::onde::ao_apertar_direito(self.linha_da_pessoa_na_voz(p), move |ponto| Mensagem::AbrirCartaoEm(id.clone(), ponto))
+        let linha = crate::onde::ao_apertar_direito(self.linha_da_pessoa_na_voz(p), move |ponto| Mensagem::AbrirCartaoEm(id.clone(), ponto));
+        self.com_novidade(crate::app::Novidade::Pessoa(p.id.clone()), 6.0, linha)
     }
 
     fn linha_da_pessoa_na_voz(&self, p: &Pessoa) -> Element<'_, Mensagem> {
@@ -2690,7 +2692,8 @@ impl App {
                     container(selo).padding(6),
                     container(container(rotulos).clip(true)).padding(Padding { top: if jogo.is_some() { 62.0 } else { 75.0 }, left: 8.0, right: 8.0, bottom: 0.0 }),
                 ];
-                mouse_area(container(dentro).width(172).height(97).clip(true).style(caixa(cor(0x534558), cor(0x534558), 10.0))).interaction(mouse::Interaction::Pointer).on_press(Mensagem::Assistir(p.id.clone())).into()
+                let cartao = mouse_area(container(dentro).width(172).height(97).clip(true).style(caixa(cor(0x534558), cor(0x534558), 10.0))).interaction(mouse::Interaction::Pointer).on_press(Mensagem::Assistir(p.id.clone()));
+                self.com_novidade(crate::app::Novidade::Transmissao(p.id.clone()), 10.0, cartao)
             })).spacing(8));
         }
         for (canal, nome, lider) in self.canais() {

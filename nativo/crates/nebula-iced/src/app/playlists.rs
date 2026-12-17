@@ -112,6 +112,7 @@ impl App {
     pub(super) fn mensagem_de_playlist(&mut self, m: MsgPlaylist) -> Task<Mensagem> {
         match m {
             MsgPlaylist::Abrir => {
+                self.novidades.apagar(&super::Novidade::PlaylistsNaSala);
                 self.menu_da_conta = false;
                 self.mais_aberto = false;
                 self.youtube = None;
@@ -367,7 +368,8 @@ impl App {
         let lista = pl::da_sala(dados);
         if lista.is_empty() {
             self.playlists.da_sala.remove(&de);
-        } else {
+        } else if self.playlists.da_sala.get(&de) != Some(&lista) {
+            self.novidades.marcar(super::Novidade::PlaylistsNaSala, self.em_foco);
             self.playlists.da_sala.insert(de, lista);
         }
     }

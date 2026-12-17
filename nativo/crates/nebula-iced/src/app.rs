@@ -26,6 +26,7 @@ use tokio::sync::mpsc;
 mod admin;
 mod apoio;
 mod playlists;
+mod novidades;
 mod celular;
 mod comando;
 pub use comando::{ComandoDeVoz, MsgComando};
@@ -37,6 +38,7 @@ mod direto;
 mod atualizacao;
 pub use atividade::Caixa as CaixaDeAtividade;
 pub use playlists::{Edicao as EdicaoDePlaylist, MsgPlaylist, Playlists};
+pub use novidades::{Novidade, Novidades};
 use atividade::Atividades;
 pub use direto::{EventoDireto, Modo as ModoDireto};
 use direto::Diretas;
@@ -681,6 +683,8 @@ pub enum Mensagem {
     AtividadeLida(crate::atividade::Leitura),
     MusicaMudou(Option<crate::atividade::Musica>),
     SinalDeAtividade(String, serde_json::Value),
+    /// O mouse passou por cima de algo que mudou com o app fora do foco: o anel apaga
+    ApagarNovidade(Novidade),
     AlternarAtividade(CaixaDeAtividade),
     /// Os jogos da Steam: procurar (`true`: de novo, sem a lista guardada), a lista, e as escolhas
     ProcurarJogosDaSteam(bool),
@@ -1119,6 +1123,8 @@ pub struct App {
     /// "Mostrar animações" desligado no Windows
     pub reduzir_movimento: bool,
     pub em_foco: bool,
+    /// O que mudou com o app fora do foco, para o anel acender quando ele voltar
+    pub novidades: Novidades,
     pub novidade: bool,
     /// A tela de boas-vindas, na primeira vez
     pub primeira_entrada: bool,
@@ -1797,6 +1803,7 @@ impl App {
             agora: Instant::now(),
             reduzir_movimento: reduzir_movimento(),
             em_foco: true,
+            novidades: Novidades::default(),
             novidade: true,
             primeira_entrada,
             novidades_abertas: false,
@@ -2618,6 +2625,10 @@ impl App {
         let eu = sala.membros.iter().find(|m| m.id == sala.eu).map(|m| m.nome.clone()).unwrap_or_default();
         let primeira_vez = self.sala.is_none();
         if primeira_vez {
+            self.novidades.esquecer();
+        }
+        self.marcar_novidades_da_sala(&sala);
+        if primeira_vez {
             self.chat_novas = 0;
             self.divisoria_novas = None;
             self.chat_no_fim = true;
@@ -2647,6 +2658,7 @@ impl App {
                 self.chegadas.insert(l.id.clone(), Instant::now());
             }
             if nova && !minha {
+                self.novidades.marcar(Novidade::Mensagem(l.id.clone()), self.em_foco);
                 som_do_chat = Some(if chamou { EventoDeSom::Mencao } else { som_do_chat.unwrap_or(EventoDeSom::Chat) });
                 if chamou {
                     self.aviso_pendente = Some(format!("{} mencionou você: {}", l.nome, l.texto.chars().take(80).collect::<String>()));
@@ -3604,6 +3616,8 @@ impl App {
             }
         }
         let posicao = musica.posicao(sala.agora());
+        // O volume máximo do Nebula também vale para a música; o player novo já abre com ele
+        let volume = if self.surdo { 0 } else { (f32::from(self.prefs.volume_da_musica) * self.prefs.teto_do_volume).round() as u8 };
         let ouvinte = &mut self.ouvinte;
         let Some(player) = &ouvinte.player else { return };
         if ouvinte.video != musica.video {
@@ -3617,7 +3631,7 @@ impl App {
             ouvinte.tentativas = 0;
             ouvinte.situacao = Situacao::default();
             self.musica_estado = "Carregando o YouTube…".into();
-            player.abrir(&musica.video, posicao, self.sem_som);
+            player.abrir(&musica.video, posicao, self.sem_som, volume);
             ouvinte.aberto_em = Some(Instant::now());
         }
         self.posicionar_player();
@@ -3642,7 +3656,7 @@ impl App {
                     ouvinte.aberto_em = None;
                 } else {
                     ouvinte.tentativas += 1;
-                    player.abrir(&musica.video, posicao, self.sem_som);
+                    player.abrir(&musica.video, posicao, self.sem_som, volume);
                     ouvinte.aberto_em = Some(Instant::now());
                 }
             }
@@ -3653,8 +3667,6 @@ impl App {
         self.musica_tempo = if agora.ao_vivo { String::new() } else { format!("{} / {}", relogio(agora.tempo), relogio(agora.duracao)) };
         self.musica_pos = agora.tempo as f32;
         self.musica_dur = agora.duracao as f32;
-        // O volume máximo do Nebula também vale para a música
-        let volume = if self.surdo { 0 } else { (f32::from(self.prefs.volume_da_musica) * self.prefs.teto_do_volume).round() as u8 };
         if ouvinte.volume != Some(volume) {
             ouvinte.volume = Some(volume);
             player.volume(volume);
@@ -3916,7 +3928,7 @@ impl App {
                 match player.flatten() {
                     Some(p) => {
                         // Escondido, o YouTube não começa a tocar
-                        p.abrir(bateria::VIDEO_DE_TESTE, 0.0, true);
+                        p.abrir(bateria::VIDEO_DE_TESTE, 0.0, true, 0);
                         p.mostrar(16.0, 44.0, 320.0, 180.0);
                         self.player_de_teste = Some(p);
                     }
@@ -3957,6 +3969,7 @@ impl App {
         if !minha {
             let nova = self.conversa.as_deref() != Some(amigo.as_str());
             if nova {
+                self.novidades.marcar(Novidade::Conversa(amigo.clone()), self.em_foco);
                 *self.nao_lidas.entry(amigo.clone()).or_default() += 1;
                 if !self.chips.contains(&amigo) {
                     self.chips.push(amigo.clone());
@@ -4258,14 +4271,21 @@ impl App {
             }
             Mensagem::FimDoRoteiro => self.roteiro = None,
             Mensagem::Tique => self.acompanhar_a_musica(),
-            Mensagem::Quadro(agora) => self.agora = agora,
+            Mensagem::Quadro(agora) => {
+                self.agora = agora;
+                self.novidades.limpar(agora);
+            }
             Mensagem::Foco(foco) => {
                 self.em_foco = foco;
                 // A pessoa pode ter mudado "Mostrar animações" com o app fora de foco
                 if foco {
                     self.reduzir_movimento = reduzir_movimento();
+                    // O que mudou enquanto isso acende agora
+                    self.agora = Instant::now();
+                    self.novidades.voltou_o_foco(self.agora);
                 }
             }
+            Mensagem::ApagarNovidade(n) => self.novidades.apagar(&n),
             Mensagem::OlharJanela => {
                 let a_vista = self.janela_a_vista();
                 self.olhar_janela(a_vista, Instant::now());
@@ -7136,7 +7156,7 @@ impl App {
         if self.atenuando() {
             lista.push(iced::time::every(Duration::from_millis(20)).map(|_| Mensagem::PassoDaAtenuacao));
         }
-        if self.animando() {
+        if self.animando() || self.novidades.tem_acesas() {
             lista.push(iced::time::every(Duration::from_millis(33)).map(Mensagem::Quadro));
         } else if self.ceu_girando() {
             // Só os planetas girando (uma volta em 50 s ou mais): 10 quadros por segundo bastam. A varredura do radar do Top Gun dá

@@ -2511,20 +2511,20 @@ impl Abertura {
     }
 }
 
-/// Pontos em volta de um quadrado de cantos redondos, começando em cima e no sentido do relógio
-fn contorno_arredondado(canto: Point, lado: f32, raio: f32, n: usize) -> Vec<Point> {
+/// Pontos em volta de um retângulo de cantos redondos, começando em cima e no sentido do relógio
+fn contorno_arredondado(canto: Point, largura: f32, altura: f32, raio: f32, n: usize) -> Vec<Point> {
     use std::f32::consts::{FRAC_PI_2, TAU};
-    let r = raio.min(lado / 2.0);
-    let reto = lado - 2.0 * r;
-    let total = 4.0 * reto + TAU * r;
+    let r = raio.min(largura / 2.0).min(altura / 2.0).max(0.0);
+    let (reto_x, reto_y) = (largura - 2.0 * r, altura - 2.0 * r);
+    let total = 2.0 * (reto_x + reto_y) + TAU * r;
     // Os quatro cantos: centro do arco e o ângulo de onde ele começa
-    let cantos = [(Point::new(canto.x + lado - r, canto.y + r), -FRAC_PI_2), (Point::new(canto.x + lado - r, canto.y + lado - r), 0.0), (Point::new(canto.x + r, canto.y + lado - r), FRAC_PI_2), (Point::new(canto.x + r, canto.y + r), std::f32::consts::PI)];
-    let lados = [(Point::new(canto.x + r, canto.y), (1.0, 0.0)), (Point::new(canto.x + lado, canto.y + r), (0.0, 1.0)), (Point::new(canto.x + lado - r, canto.y + lado), (-1.0, 0.0)), (Point::new(canto.x, canto.y + lado - r), (0.0, -1.0))];
+    let cantos = [(Point::new(canto.x + largura - r, canto.y + r), -FRAC_PI_2), (Point::new(canto.x + largura - r, canto.y + altura - r), 0.0), (Point::new(canto.x + r, canto.y + altura - r), FRAC_PI_2), (Point::new(canto.x + r, canto.y + r), std::f32::consts::PI)];
+    let lados = [(Point::new(canto.x + r, canto.y), (1.0, 0.0), reto_x), (Point::new(canto.x + largura, canto.y + r), (0.0, 1.0), reto_y), (Point::new(canto.x + largura - r, canto.y + altura), (-1.0, 0.0), reto_x), (Point::new(canto.x, canto.y + altura - r), (0.0, -1.0), reto_y)];
     (0..=n)
         .map(|i| {
             let mut d = total * i as f32 / n as f32;
             for k in 0..4 {
-                let (inicio, (dx, dy)) = lados[k];
+                let (inicio, (dx, dy), reto) = lados[k];
                 if d <= reto {
                     return Point::new(inicio.x + dx * d, inicio.y + dy * d);
                 }
@@ -2540,6 +2540,66 @@ fn contorno_arredondado(canto: Point, lado: f32, raio: f32, n: usize) -> Vec<Poi
             Point::new(canto.x + r, canto.y)
         })
         .collect()
+}
+
+/// A cor do anel da abertura no ângulo `q` (de 0 a 1, a partir de onde ele está): nada até 55%, depois roxo, coral e ciano,
+/// e some
+fn cor_no_anel(q: f32) -> Color {
+    let paradas = [(0.55, Color { a: 0.0, ..LOGO[1] }), (0.70, LOGO[1]), (0.82, LOGO[0]), (0.94, LOGO[2]), (1.0, Color { a: 0.0, ..LOGO[2] })];
+    mistura_de_paradas(q, &paradas)
+}
+
+/// O anel parado ("reduzir movimento"): as três cores em volta, sem buraco
+fn cor_no_anel_parado(q: f32) -> Color {
+    mistura_de_paradas(q, &[(0.0, LOGO[1]), (0.33, LOGO[0]), (0.66, LOGO[2]), (1.0, LOGO[1])])
+}
+
+fn mistura_de_paradas(q: f32, paradas: &[(f32, Color)]) -> Color {
+    if paradas.first().is_none_or(|p| q < p.0) {
+        return Color::TRANSPARENT;
+    }
+    for par in paradas.windows(2) {
+        let ((a, ca), (b, cb)) = (par[0], par[1]);
+        if q <= b {
+            let m = (q - a) / (b - a).max(1e-6);
+            return Color::from_rgba(ca.r + (cb.r - ca.r) * m, ca.g + (cb.g - ca.g) * m, ca.b + (cb.b - ca.b) * m, ca.a + (cb.a - ca.a) * m);
+        }
+    }
+    Color::TRANSPARENT
+}
+
+/// O anel da abertura em volta de algo que mudou com o app fora do foco (`app::novidades`): gira como o da logo e some no fim.
+/// `ciclo` vai de 0 a 1 a cada volta; `parado` ("reduzir movimento") acende as três cores em volta, sem girar
+pub struct AnelDeNovidade {
+    pub ciclo: f32,
+    pub alfa: f32,
+    pub raio: f32,
+    pub parado: bool,
+}
+
+impl canvas::Program<Mensagem> for AnelDeNovidade {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        let (w, h) = (bounds.width, bounds.height);
+        if w < 4.0 || h < 4.0 {
+            return vec![quadro.into_geometry()];
+        }
+        let centro = Point::new(w / 2.0, h / 2.0);
+        // Um ponto a cada 3 px da borda basta para a cor correr lisa
+        let n = ((w + h) * 2.0 / 3.0).clamp(48.0, 480.0) as usize;
+        let borda = contorno_arredondado(Point::new(1.0, 1.0), w - 2.0, h - 2.0, self.raio, n);
+        for par in borda.windows(2) {
+            let meio = Point::new((par[0].x + par[1].x) / 2.0, (par[0].y + par[1].y) / 2.0);
+            let angulo = (meio.x - centro.x).atan2(centro.y - meio.y) / std::f32::consts::TAU;
+            let cor = if self.parado { cor_no_anel_parado(angulo.rem_euclid(1.0)) } else { cor_no_anel((angulo - self.ciclo).rem_euclid(1.0)) };
+            if cor.a > 0.0 {
+                quadro.stroke(&canvas::Path::line(par[0], par[1]), canvas::Stroke::default().with_color(Color { a: cor.a * self.alfa, ..cor }).with_width(2.0).with_line_cap(canvas::LineCap::Round));
+            }
+        }
+        vec![quadro.into_geometry()]
+    }
 }
 
 /// Os quadros-chave de `ab-rastro` e `ab-estrela`: o valor em `x` (de 0 a 1 no ciclo), com ease-out entre eles
@@ -2582,21 +2642,7 @@ impl canvas::Program<Mensagem> for Abertura {
         // O anel na borda do card, como o conic-gradient de `.abertura-card::before`: cada pedacinho da borda pega a cor do ângulo
         // dele (nada até 55%, depois roxo, coral e ciano, e some), e o ângulo gira uma volta a cada 2,4 s
         let ciclo = (self.t / 2.4).rem_euclid(1.0);
-        let borda = contorno_arredondado(Point::new(canto.x - 1.0, canto.y - 1.0), lado + 2.0, 41.0 * escala, 240);
-        let cor_no_anel = |q: f32| -> Color {
-            let paradas = [(0.55, Color { a: 0.0, ..LOGO[1] }), (0.70, LOGO[1]), (0.82, LOGO[0]), (0.94, LOGO[2]), (1.0, Color { a: 0.0, ..LOGO[2] })];
-            if q < 0.55 {
-                return Color::TRANSPARENT;
-            }
-            for par in paradas.windows(2) {
-                let ((a, ca), (b, cb)) = (par[0], par[1]);
-                if q <= b {
-                    let m = (q - a) / (b - a);
-                    return Color::from_rgba(ca.r + (cb.r - ca.r) * m, ca.g + (cb.g - ca.g) * m, ca.b + (cb.b - ca.b) * m, ca.a + (cb.a - ca.a) * m);
-                }
-            }
-            Color::TRANSPARENT
-        };
+        let borda = contorno_arredondado(Point::new(canto.x - 1.0, canto.y - 1.0), lado + 2.0, lado + 2.0, 41.0 * escala, 240);
         for par in borda.windows(2) {
             let meio = Point::new((par[0].x + par[1].x) / 2.0, (par[0].y + par[1].y) / 2.0);
             // O ângulo como no CSS: 0 em cima, crescendo no sentido do relógio

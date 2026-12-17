@@ -306,6 +306,10 @@ Salva os últimos segundos de uma transmissão, com o som dela, num arquivo de v
 - **Som:** o som da transmissão (o jogo, a música) vai junto. A voz da call só entra com **Gravar a voz da call nos clipes** ligado (em **Configurações › Transmissão › Clipe**, desligado por padrão): aí vai o que você ouve na voz, no volume que você deu a cada um, e o seu microfone (mutado não entra). Avise quem está na call. No [modo gamer](#modo-gamer) a voz não é gravada.
 - **Qualidade:** no modo **Uma vez só** (o padrão), a mesma que chegou para você, sem perder nada. No modo **Uma por pessoa**, o app codifica o vídeo de novo só para o clipe: pela placa de vídeo no tamanho que chega ou, sem ela, pelo processador em até 720p a 30 quadros, para pesar pouco. O clipe começa no último quadro inteiro antes do tempo escolhido: pode ter alguns segundos a mais.
 - **Vídeo pausado não entra:** com o app minimizado ou coberto pelo jogo, o vídeo de quem você assiste para de chegar, e o clipe recomeça quando ele volta. Para clipar alguém enquanto joga, deixe a transmissão numa [janela flutuante](#janela-flutuante).
+### O que mudou enquanto você estava fora (app nativo)
+
+Com a janela do Nebula fora do foco (em outro programa ou no jogo), o que muda fica guardado. Quando você volta, o anel de luz da abertura (as três cores da logo correndo pela borda) acende em volta de cada parte que mudou, dá duas voltas e some; passar o mouse por cima apaga na hora. Acende em: o cartão da música, quando ela troca ou a fila ganha música (a sua playlist enchendo a fila também conta); o cartão de quem começou a transmitir; quem entrou num canal de voz; as mensagens novas do chat; o botão das playlists, quando alguém mostra playlists na sala; e a foto da conversa privada que recebeu mensagem. Com o app em foco nada acende, porque você já está vendo. Com **reduzir movimento** ligado no Windows, a borda acende parada, sem girar.
+
 ## Janela flutuante
 
 Para ver uma transmissão enquanto joga.

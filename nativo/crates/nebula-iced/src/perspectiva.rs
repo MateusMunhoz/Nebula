@@ -33,7 +33,9 @@ struct Estado {
 
 impl<M> Perspectiva<'_, M> {
     fn geometria(&self, area: Rectangle) -> Geometria {
-        Geometria { largura: area.width, altura: area.height, antes_das_telas: self.antes_das_telas }
+        // Pela placa de vídeo, a borda de dentro encolhe menos na altura; as faixas só crescem por igual
+        let altura_de_dentro = if gpu::pela_placa() { crate::tres_d::ALTURA_DE_DENTRO } else { crate::tres_d::ESCALA_DE_DENTRO };
+        Geometria { largura: area.width, altura: area.height, antes_das_telas: self.antes_das_telas, altura_de_dentro }
     }
 
     /// Da tela para o conteúdo (os dois em coordenadas da janela; o conteúdo começa no canto da lateral)
@@ -74,7 +76,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Perspectiva<'_, M> {
     }
     fn layout(&mut self, arvore: &mut Tree, r: &iced::Renderer, limites: &layout::Limits) -> layout::Node {
         let tamanho = limites.max();
-        let conteudo = Geometria { largura: tamanho.width, altura: tamanho.height, antes_das_telas: self.antes_das_telas }.conteudo();
+        let conteudo = Geometria { largura: tamanho.width, altura: tamanho.height, antes_das_telas: self.antes_das_telas, altura_de_dentro: 1.0 }.conteudo();
         let filho = self.conteudo.as_widget_mut().layout(&mut arvore.children[0], r, &layout::Limits::new(Size::ZERO, conteudo));
         layout::Node::with_children(tamanho, vec![filho])
     }
@@ -158,7 +160,7 @@ mod gpu {
     use iced_wgpu::primitive::{Pipeline, Primitive, Renderer as _};
     use iced_wgpu::wgpu;
 
-    use crate::tres_d::{ESCALA_DE_DENTRO, Geometria, QUEDA};
+    use crate::tres_d::{ALTURA_DE_DENTRO, ESCALA_DE_DENTRO, Geometria, QUEDA};
 
     /// O aparelho da janela (que o iced só mostra a quem desenha na placa), a escala da tela e o renderizador das laterais
     #[derive(Default)]
@@ -196,6 +198,14 @@ mod gpu {
         _textura: wgpu::Texture,
         vista: wgpu::TextureView,
         tamanho: (u32, u32),
+    }
+
+    /// As laterais estão sendo desenhadas pela placa de vídeo (e não pelas faixas)
+    pub fn pela_placa() -> bool {
+        GPU.with(|g| {
+            let g = g.borrow();
+            !g.falhou && g.base.is_some() && g.escala.is_some()
+        })
     }
 
     /// A janela desenha pela placa de vídeo, mas ela ainda não ficou conhecida
@@ -363,8 +373,9 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     var u = largura / (dentro - 1.0) * log(escala);
     if !antes { u = d.geo.w - u; }
     let alto = d.img.x;
-    let topo = altura * d.geo.y * (1.0 - t) + alto / 2.0 * (1.0 - escala);
-    let v = (y - topo) / escala;
+    let na_altura = 1.0 + (d.img.w - 1.0) * t;
+    let topo = altura * d.geo.y * (1.0 - t) + alto / 2.0 * (1.0 - na_altura);
+    let v = (y - topo) / na_altura;
     if u < 0.0 || v < 0.0 || u > d.geo.w || v > alto {
         return vec4<f32>(0.0);
     }
@@ -426,9 +437,9 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             let Some((vista, (largura, altura))) = &self.imagem else { return };
             let vigia = Vigia::nova(device);
             let area = Rectangle { x: bounds.x * escala, y: bounds.y * escala, width: bounds.width * escala, height: bounds.height * escala };
-            let c = Geometria { largura: area.width, altura: area.height, antes_das_telas: self.antes_das_telas }.conteudo();
+            let c = Geometria { largura: area.width, altura: area.height, antes_das_telas: self.antes_das_telas, altura_de_dentro: 1.0 }.conteudo();
             let antes = if self.antes_das_telas { 1.0 } else { 0.0 };
-            let dados = [area.x, area.y, area.width, area.height, ESCALA_DE_DENTRO, QUEDA, antes, c.width, c.height, *largura as f32, *altura as f32, 0.0];
+            let dados = [area.x, area.y, area.width, area.height, ESCALA_DE_DENTRO, QUEDA, antes, c.width, c.height, *largura as f32, *altura as f32, ALTURA_DE_DENTRO];
             let bytes: Vec<u8> = dados.iter().flat_map(|f| f.to_le_bytes()).collect();
             let numeros = match s.laterais.remove(&self.antes_das_telas) {
                 Some((b, _)) => b,
