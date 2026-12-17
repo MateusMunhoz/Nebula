@@ -3598,6 +3598,7 @@ dependencies = [
  "hmac",
  "iced",
  "iced_test",
+ "iced_wgpu",
  "image",
  "nebula-conta",
  "nebula-core",

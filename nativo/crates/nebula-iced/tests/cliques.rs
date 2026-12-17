@@ -3262,7 +3262,7 @@ fn modo_3d_tres_paineis_zoom_e_ordem() {
 
 #[test]
 fn clicar_dentro_da_lateral_inclinada_acerta_o_botao() {
-    use nebula_iced::tres_d::{Painel, faixas_para, fatias};
+    use nebula_iced::tres_d::{Geometria, Painel};
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     app.tamanho = iced::Size::new(1400.0, 900.0);
     app.prefs.modo_3d = true;
@@ -3273,10 +3273,31 @@ fn clicar_dentro_da_lateral_inclinada_acerta_o_botao() {
     // No conteúdo (reto), onde está o nome da sala; na tela, onde a faixa dele o desenha
     let alvo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Sua sala").map(|t| t.bounds()).unwrap();
     let no_conteudo = Point::new(alvo.x + alvo.width / 2.0, alvo.y + alvo.height / 2.0);
-    let (_, faixas) = fatias(area.width, area.height, false, faixas_para(area.width, area.height));
-    let f = faixas.iter().rev().find(|f| no_conteudo.x - area.x >= f.x_no_conteudo).unwrap();
-    let na_tela = Point::new(area.x + f.x + (no_conteudo.x - area.x - f.x_no_conteudo) * f.escala, area.y + f.topo + (no_conteudo.y - area.y) * f.escala);
+    let g = Geometria { largura: area.width, altura: area.height, antes_das_telas: false };
+    let (x, y) = g.na_tela(no_conteudo.x - area.x, no_conteudo.y - area.y);
+    let na_tela = Point::new(area.x + x, area.y + y);
     assert!((na_tela.x - no_conteudo.x).abs() > 1.0 || (na_tela.y - no_conteudo.y).abs() > 1.0, "a perspectiva tira do lugar reto");
     let m = clicar_em(&app, na_tela.x, na_tela.y);
     assert!(m.iter().any(|m| matches!(m, Mensagem::AlternarMenu)), "{m:?}");
+}
+
+#[test]
+fn modo_3d_as_paredes_ocupam_o_vazio_ao_lado_da_grade_e_os_botoes_sobem_para_o_titulo() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    app.prefs.modo_3d = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::EstadoDeVoz(true, false, false)]);
+    // A grade de pessoas é limitada pela altura: o que sobraria dos lados dela vai para as paredes
+    let base = (1480.0f32 * 0.24).clamp(260.0, 380.0);
+    assert!(app.lado_3d() > base + 50.0, "{}", app.lado_3d());
+    // E a grade continua do tamanho que teria com as paredes estreitas
+    let antes = nebula_iced::app::grade_que_cabe(1480.0 - 2.0 * base - 32.0, 900.0 - 32.0 - 32.0 - 84.0 - 32.0, 2);
+    assert!((app.grade_do_palco(2).1 - antes.1).abs() < 0.5, "{:?} {antes:?}", app.grade_do_palco(2));
+    // Convidar e Mais ficam na barra do título, e não por cima das telas
+    let mais = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Mais").map(|t| t.bounds()).unwrap();
+    assert!(mais.y < 32.0, "{mais:?}");
+    // Fora do modo 3D, voltam para cima do palco
+    app.prefs.modo_3d = false;
+    let mais = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Mais").map(|t| t.bounds()).unwrap();
+    assert!(mais.y > 32.0, "{mais:?}");
 }

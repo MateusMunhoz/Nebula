@@ -2249,9 +2249,39 @@ impl App {
         self.prefs.modo_3d && self.tela == Tela::Sala && !self.no_inicio && self.tamanho.width >= crate::tres_d::LARGURA_MINIMA
     }
 
-    /// A largura de cada lateral do modo 3D, aberta
+    /// A largura de cada lateral do modo 3D, aberta. Com a grade de pessoas no palco, que é limitada pela altura, o que sobraria
+    /// vazio dos lados dela vai para as laterais, até um terço da janela
     pub fn lado_3d(&self) -> f32 {
-        (self.tamanho.width * 0.24).clamp(260.0, 380.0)
+        let w = self.tamanho.width;
+        let base = (w * 0.24).clamp(260.0, 380.0);
+        let Some(quantos) = self.grade_no_palco() else { return base };
+        let telas = w - 2.0 * base;
+        let (colunas, largura) = grade_que_cabe(telas - 32.0, self.altura_da_grade(), quantos);
+        // Os cartões, os vãos entre eles e a folga em volta
+        let usada = colunas as f32 * largura + 8.0 * (colunas as f32 - 1.0) + 48.0;
+        (base + (telas - usada).max(0.0) / 2.0).min(w * 0.34).max(base)
+    }
+
+    /// Onde o vídeo do palco começa. No modo 3D, Convidar e Mais ficam na barra do título, e o vídeo sobe para o lugar deles
+    pub fn topo_dos_videos(&self) -> f32 {
+        if self.modo_3d_ativo() { TOPO_DOS_VIDEOS - 50.0 } else { TOPO_DOS_VIDEOS }
+    }
+
+    /// Quantas pessoas a grade do palco mostra, quando é ela que está no palco (sem telas assistidas nem música, na voz e com
+    /// mais alguém no meu canal), como em `palco`
+    fn grade_no_palco(&self) -> Option<usize> {
+        let videos = !self.videos.is_empty() && !self.telas_minimizadas;
+        let musica = self.ouvindo && !self.musica_minimizada;
+        let no_canal = |p: &&Pessoa| p.na_voz && p.canal == self.meu_canal;
+        if videos || musica || !self.na_voz || !self.pessoas.iter().filter(no_canal).any(|p| !p.eu) {
+            return None;
+        }
+        Some(self.pessoas.iter().filter(no_canal).count())
+    }
+
+    /// A altura que a grade de pessoas tem: a janela sem o título, as folgas, a barra da chamada e a das conversas
+    fn altura_da_grade(&self) -> f32 {
+        self.tamanho.height - 32.0 - 32.0 - 84.0 - 32.0
     }
 
     /// Quanto as laterais estão abertas (0 a 1): fecham com o zoom nas telas, animando
@@ -2304,9 +2334,9 @@ impl App {
             telas.push(MUSICA_NO_PALCO);
         }
         let destaque = telas.iter().copied().find(|id| Some(*id) == self.destaque.as_deref()).unwrap_or(primeiro.id.as_str());
-        let (x, y) = (16.0, TOPO_DOS_VIDEOS);
+        let (x, y) = (16.0, self.topo_dos_videos());
         // Embaixo ficam a barra da chamada e a das conversas: nada do app aparece em cima do vídeo
-        let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - TOPO_DOS_VIDEOS - ESPACO_DA_BARRA);
+        let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - y - ESPACO_DA_BARRA);
         let outros: Vec<&str> = telas.iter().copied().filter(|id| *id != destaque).collect();
         if outros.is_empty() {
             return vec![Lugar { id: destaque.to_owned(), x, y, largura, altura, grande: true }];
@@ -2438,16 +2468,7 @@ impl App {
 
 /// Quantas colunas e o tamanho de cada cartão do palco: o maior que cabe, em 7:5, sem rolar, como `ajustarPalcoGrade`
     pub fn grade_do_palco(&self, quantos: usize) -> (usize, f32) {
-        let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - 32.0 - 32.0 - 84.0 - 32.0);
-        let mut melhor = (1, 0.0f32);
-        for colunas in 1..=quantos.max(1) {
-            let linhas = quantos.div_ceil(colunas).max(1);
-            let w = ((largura - 8.0 * (colunas as f32 - 1.0)) / colunas as f32).min((altura - 8.0 * (linhas as f32 - 1.0)) / linhas as f32 * 7.0 / 5.0);
-            if w > melhor.1 {
-                melhor = (colunas, w);
-            }
-        }
-        melhor
+        grade_que_cabe(self.largura_do_palco() - 32.0, self.altura_da_grade(), quantos)
     }
 
     /// Onde o player fica: com transmissões no palco, no lugar da música entre elas (None se ela não coube, como com "Só esta"
@@ -7287,4 +7308,17 @@ fn ler_conta_minha(id: &str, nome: &str) -> Option<protocolo::ContaNaSala> {
 
 pub fn agora_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Quantas colunas e a largura de cada cartão: o maior em 7:5 que cabe em `largura` x `altura`, com 8 px entre eles
+pub fn grade_que_cabe(largura: f32, altura: f32, quantos: usize) -> (usize, f32) {
+    let mut melhor = (1, 0.0f32);
+    for colunas in 1..=quantos.max(1) {
+        let linhas = quantos.div_ceil(colunas).max(1);
+        let w = ((largura - 8.0 * (colunas as f32 - 1.0)) / colunas as f32).min((altura - 8.0 * (linhas as f32 - 1.0)) / linhas as f32 * 7.0 / 5.0);
+        if w > melhor.1 {
+            melhor = (colunas, w);
+        }
+    }
+    melhor
 }

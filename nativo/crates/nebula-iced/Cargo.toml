@@ -11,6 +11,8 @@ rfd = "0.17.2"
 base64 = "0.23.1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 iced = { version = "0.14.0", features = ["image", "svg", "canvas", "advanced", "tokio", "qr_code"] }
+# O motor de desenho do iced, para desenhar as laterais do modo 3D numa imagem e entortá-la na placa de vídeo
+iced_wgpu = "0.14.0"
 image_crate = { version = "0.25.10", package = "image", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 nebula-conta = { path = "../nebula-conta" }
 nebula-core = { path = "../nebula-core" }

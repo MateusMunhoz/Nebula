@@ -311,7 +311,9 @@ impl App {
             camadas = camadas.push(pin(opaque(self.menu_do_amigo_(id))).x(x).y(y));
         }
         if self.mais_aberto && self.tela == Tela::Sala {
-            camadas = camadas.push(pin(opaque(self.menu_mais())).x(self.x_do_palco() + self.largura_do_palco() - 12.0 - 270.0).y(32.0 + 12.0 + 38.0 + 8.0));
+            // No modo 3D, o Mais fica na barra do título, ao lado dos botões da janela
+            let (x, y) = if self.modo_3d_ativo() { (self.tamanho.width - 3.0 * 46.0 - 8.0 - 270.0, 32.0 + 4.0) } else { (self.x_do_palco() + self.largura_do_palco() - 12.0 - 270.0, 32.0 + 12.0 + 38.0 + 8.0) };
+            camadas = camadas.push(pin(opaque(self.menu_mais())).x(x).y(y));
         }
         if self.volume_aberto && self.tela == Tela::Sala {
             let x = self.x_do_palco() + (self.largura_do_palco() - 380.0) / 2.0;
@@ -664,12 +666,16 @@ impl App {
         }
         .height(32);
         let janela = |desenho: &'static str, aperta: Mensagem, em_cima: Color| botao(container(icone(desenho, TEXTO(), 15.0)).width(46).height(32).center_x(46).center_y(32), None, em_cima, Color::TRANSPARENT, 0.0, Some(aperta));
-        container(row![
-            mouse_area(container(marca).width(Length::Fill)).on_press(Mensagem::Arrastar).on_double_click(Mensagem::Maximizar),
+        let mut linha = row![mouse_area(container(marca).width(Length::Fill)).on_press(Mensagem::Arrastar).on_double_click(Mensagem::Maximizar)];
+        // No modo 3D, Convidar e Mais sobem para cá: o palco fica todo para as telas
+        if self.modo_3d_ativo() {
+            linha = linha.push(container(self.botoes_do_topo(true)).padding(Padding { top: 3.0, left: 0.0, right: 8.0, bottom: 0.0 }));
+        }
+        container(linha.push(row![
             janela(J_MINIMIZAR, Mensagem::Minimizar, Color { a: 0.1, ..Color::WHITE }),
             janela(J_MAXIMIZAR, Mensagem::Maximizar, Color { a: 0.1, ..Color::WHITE }),
             janela(J_FECHAR, Mensagem::FecharJanela, cor(0xC42B1C)),
-        ])
+        ]))
         .style(fundo(BG()))
         .height(32)
         .into()
@@ -1531,7 +1537,9 @@ impl App {
             let pilula = row![icone(MONITOR, ACCENT(), 16.0), rotulo(texto, 13.0, TEXTO()), botao_texto("Abrir as telas", Tipo::Primario, 30.0, 12.5, Some(RESTAURAR), Some(Mensagem::MinimizarTelas))].spacing(10).align_y(Alignment::Center);
             camadas = camadas.push(container(container(pilula).padding(Padding::from([5, 6])).padding(Padding { top: 5.0, left: 14.0, right: 6.0, bottom: 5.0 }).style(caixa(PANEL(), LINE(), 20.0))).padding(Padding { top: 62.0, left: 16.0, right: 0.0, bottom: 0.0 }));
         }
-        camadas = camadas.push(container(self.topo_da_sala()).width(Length::Fill).align_right(Length::Fill).padding(Padding { top: 12.0, left: 0.0, right: 12.0, bottom: 0.0 }));
+        if !self.modo_3d_ativo() {
+            camadas = camadas.push(container(self.topo_da_sala()).width(Length::Fill).align_right(Length::Fill).padding(Padding { top: 12.0, left: 0.0, right: 12.0, bottom: 0.0 }));
+        }
         camadas = camadas.push(container(self.pe_da_sala()).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).center_x(Length::Fill).padding(Padding { top: 0.0, left: 0.0, right: 0.0, bottom: 16.0 }));
         column![camadas, self.barra_de_conversas()].width(Length::Fill).into()
     }
@@ -1594,14 +1602,20 @@ impl App {
 
     /// Convidar, Ocultar painel e Mais, no alto à direita do palco, como `#salaTopo`
     fn topo_da_sala(&self) -> Element<'_, Mensagem> {
+        self.botoes_do_topo(false)
+    }
+
+    /// Os botões do topo da sala; `na_barra`: menores, para caber na barra do título (no modo 3D)
+    fn botoes_do_topo(&self, na_barra: bool) -> Element<'_, Mensagem> {
         // No modo gamer, só os ícones
         let gamer = self.prefs.modo_gamer;
+        let (alto, letra) = if na_barra { (26.0, 12.5) } else { (38.0, 13.0) };
         let b = |desenho: &str, texto: &'static str, aperta: Mensagem, ligado: bool| -> Element<'_, Mensagem> {
-            let mut linha = row![icone(desenho, TEXTO(), 16.0)].spacing(8).align_y(Alignment::Center);
+            let mut linha = row![icone(desenho, TEXTO(), if na_barra { 14.0 } else { 16.0 })].spacing(8).align_y(Alignment::Center);
             if !gamer {
-                linha = linha.push(rotulo(texto, 13.0, TEXTO()).font(peso(CORPO, SEMI)));
+                linha = linha.push(rotulo(texto, letra, TEXTO()).font(peso(CORPO, SEMI)));
             }
-            botao(container(linha).padding(Padding::from([0, 14])).height(38).center_y(38), Some(if ligado { PANEL_2() } else { PANEL() }), PANEL_2(), LINE(), 19.0, Some(aperta)).into()
+            botao(container(linha).padding(Padding::from([0, if na_barra { 11 } else { 14 }])).height(alto).center_y(alto), Some(if ligado { PANEL_2() } else { PANEL() }), PANEL_2(), LINE(), alto / 2.0, Some(aperta)).into()
         };
         let mut linha = row![].spacing(8);
         if !self.codigo.is_empty() || !self.endereco.is_empty() {
@@ -1611,7 +1625,7 @@ impl App {
         if !self.modo_3d_ativo() {
             linha = linha.push(b(RECOLHER, if self.painel_aberto { "Ocultar painel" } else { "Mostrar painel" }, Mensagem::AlternarPainel, false));
         }
-        linha = linha.push(com_selo(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto), self.jogos_novos_da_steam(), 24.0));
+        linha = linha.push(com_selo(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto), self.jogos_novos_da_steam(), if na_barra { 14.0 } else { 24.0 }));
         linha.into()
     }
 
