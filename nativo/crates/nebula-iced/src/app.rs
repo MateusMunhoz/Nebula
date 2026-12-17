@@ -36,7 +36,7 @@ mod atividade;
 mod direto;
 mod atualizacao;
 pub use atividade::Caixa as CaixaDeAtividade;
-pub use playlists::{DoAmigo as PlaylistsDoAmigo, Edicao as EdicaoDePlaylist, MsgPlaylist, Playlists};
+pub use playlists::{Edicao as EdicaoDePlaylist, MsgPlaylist, Playlists};
 use atividade::Atividades;
 pub use direto::{EventoDireto, Modo as ModoDireto};
 use direto::Diretas;
@@ -2062,7 +2062,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.do_amigo.is_some()
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.vendo.is_some()
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -2560,6 +2560,7 @@ impl App {
             Evento::Sinal { de, dados } if dados["side"] == "mini" => drop(s.send(Mensagem::SinalDeMiniatura(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "atv" => drop(s.send(Mensagem::SinalDeAtividade(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "atvh" => drop(s.send(Mensagem::SinalDeHistorico(de, dados))),
+            Evento::Sinal { de, dados } if dados["side"] == "pl" => drop(s.send(Mensagem::Playlist(MsgPlaylist::Sinal(de, dados)))),
             Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
             outro => {
                 let _ = s.send(Mensagem::Sala(outro));
@@ -2735,6 +2736,7 @@ impl App {
         }
         self.pedir_fotos();
         self.pedir_atividades();
+        self.pedir_playlists(entrou);
         self.conferir_meu_silencio(silencio_antes);
         self.anunciar_conta();
         self.aplicar_volumes();
@@ -3811,8 +3813,6 @@ impl App {
                 return self.avisar("Senha trocada. Entre com a nova.");
             }
             EventoConta::Feedback(resposta) => return self.feedback_respondido(resposta),
-            EventoConta::PlaylistsCompartilhadas(resposta) => return self.playlists_compartilhadas(resposta),
-            EventoConta::PlaylistsDoAmigo { amigo, resposta } => self.playlists_do_amigo_chegaram(amigo, resposta),
             EventoConta::Admin { lote, respostas } => return self.evento_do_admin(lote, respostas),
             EventoConta::Erro(texto) => self.conta_erro = texto,
             EventoConta::Aviso(texto) => return self.avisar(texto),
@@ -4786,7 +4786,7 @@ impl App {
                 if self.playlists.edicao.is_none() {
                     self.playlists.aberta = false;
                 }
-                self.playlists.do_amigo = None;
+                self.playlists.vendo = None;
                 self.mais_aberto = false;
                 self.menu_da_conta = false;
                 if self.volume_aberto {

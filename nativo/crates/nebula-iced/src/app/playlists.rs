@@ -1,11 +1,13 @@
-//! Minhas playlists: a janela de montar e salvar, tocar com um clique, mostrar no perfil e ver as dos amigos. O modelo e
+//! Minhas playlists: a janela de montar e salvar, tocar com um clique, mostrar na sala e ver as de quem está nela. O modelo e
 //! as conferências ficam em `crate::playlists`.
 //!
 //! Montar: colando links (vários de uma vez) ou escolhendo no quadro do YouTube, que fica aberto em `ModoDoYoutube::Playlist`
 //! e põe cada vídeo clicado na playlist em edição. Tocar: o `Alimentador` põe a primeira e vai enchendo a fila a cada
-//! estado novo da sala (`alimentar_fila`, chamado em `Evento::Mudou`).
+//! estado novo da sala (`alimentar_fila`, chamado em `Evento::Mudou`). Mostrar na sala: as marcadas vão por `signal` para
+//! cada um da sala, quando mudam e quando alguém pergunta (`anunciar_playlists`, `pedir_playlists`); as dos outros ficam
+//! só na memória, desta sala.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use iced::Task;
@@ -29,7 +31,7 @@ pub enum MsgPlaylist {
     /// Primeiro clique pede confirmação; o segundo apaga
     Apagar(String),
     Tocar(String),
-    NoPerfil(String),
+    NaSala(String),
     Nome(String),
     Links(String),
     /// Põe na playlist em edição os vídeos colados no campo
@@ -42,11 +44,14 @@ pub enum MsgPlaylist {
     Escolher,
     Salvar,
     Cancelar,
-    /// As playlists que um amigo mostra no perfil
-    DoAmigo(String),
-    FecharDoAmigo,
-    CopiarDoAmigo(usize),
-    TocarDoAmigo(usize),
+    /// As playlists que alguém da sala mostra (pelo número dele na sala)
+    DaPessoa(String),
+    FecharDaPessoa,
+    /// Copiar ou tocar a playlist de alguém da sala: (número dele, qual)
+    Copiar(String, usize),
+    TocarDeOutro(String, usize),
+    /// O sinal de playlists que chegou de alguém da sala
+    Sinal(String, Value),
     /// A capa de um vídeo (a miniatura do YouTube), para o cartão da música
     Capa(String, Option<Vec<u8>>),
 }
@@ -58,15 +63,9 @@ pub struct Edicao {
     pub nome: String,
     pub links: String,
     pub musicas: Vec<Musica>,
-    pub no_perfil: bool,
+    pub na_sala: bool,
     /// O quadro do YouTube está aberto escolhendo para ela: a janela volta quando ele fecha
     pub escolhendo: bool,
-}
-
-/// As playlists de um amigo: carregando, as que vieram, ou o motivo de não ter vindo
-pub struct DoAmigo {
-    pub amigo: String,
-    pub resposta: Option<Result<Vec<Playlist>, String>>,
 }
 
 /// Tudo das playlists que o app guarda
@@ -78,11 +77,16 @@ pub struct Playlists {
     /// A que pediu para apagar, esperando o segundo clique
     pub apagando: Option<String>,
     pub alimentador: Option<Alimentador>,
-    pub do_amigo: Option<DoAmigo>,
+    /// As que cada um da sala mostra, pelo número dele
+    pub da_sala: HashMap<String, Vec<Playlist>>,
+    /// De quem está aberta a janela de playlists
+    pub vendo: Option<String>,
+    /// A quem já perguntei nesta sala
+    pedidas: HashSet<String>,
     /// A miniatura de cada vídeo tocando nas salas. `None`: buscando, ou não veio
     pub capas: HashMap<String, Option<image::Handle>>,
-    /// O último corpo mandado ao perfil, para só mandar de novo quando mudar
-    perfil_enviado: Option<Value>,
+    /// O último sinal mandado à sala, para só mandar de novo quando mudar
+    enviado_na_sala: Option<Value>,
 }
 
 impl Playlists {
@@ -133,7 +137,7 @@ impl App {
             }
             MsgPlaylist::Editar(id) => {
                 if let Some(p) = self.playlists.lista.iter().find(|p| p.id == id) {
-                    self.playlists.edicao = Some(Edicao { id: Some(p.id.clone()), nome: p.nome.clone(), musicas: p.musicas.clone(), no_perfil: p.no_perfil, ..Edicao::default() });
+                    self.playlists.edicao = Some(Edicao { id: Some(p.id.clone()), nome: p.nome.clone(), musicas: p.musicas.clone(), na_sala: p.na_sala, ..Edicao::default() });
                 }
             }
             MsgPlaylist::Apagar(id) => {
@@ -149,16 +153,13 @@ impl App {
                 let Some(p) = self.playlists.lista.iter().find(|p| p.id == id).cloned() else { return Task::none() };
                 return self.tocar_playlist(&p);
             }
-            MsgPlaylist::NoPerfil(id) => {
-                if !self.logado() {
-                    return self.avisar("Entre na sua conta para mostrar playlists no perfil.");
-                }
-                let marcadas = self.playlists.lista.iter().filter(|p| p.no_perfil).count();
+            MsgPlaylist::NaSala(id) => {
+                let marcadas = self.playlists.lista.iter().filter(|p| p.na_sala).count();
                 if let Some(p) = self.playlists.lista.iter_mut().find(|p| p.id == id) {
-                    if !p.no_perfil && marcadas >= pl::MAX_NO_PERFIL {
-                        return self.avisar(format!("Dá para mostrar até {} playlists no perfil.", pl::MAX_NO_PERFIL));
+                    if !p.na_sala && marcadas >= pl::MAX_NA_SALA {
+                        return self.avisar(format!("Dá para mostrar até {} playlists na sala.", pl::MAX_NA_SALA));
                     }
-                    p.no_perfil = !p.no_perfil;
+                    p.na_sala = !p.na_sala;
                 }
                 self.guardar_playlists();
             }
@@ -233,29 +234,27 @@ impl App {
             }
             MsgPlaylist::Salvar => return self.salvar_edicao(),
             MsgPlaylist::Cancelar => self.playlists.edicao = None,
-            MsgPlaylist::DoAmigo(amigo) => {
-                self.menu_da_conta = false;
-                self.mais_aberto = false;
-                self.menu_do_amigo = None;
-                self.playlists.do_amigo = Some(DoAmigo { amigo: amigo.clone(), resposta: None });
-                self.com_a_conta(|c| c.playlists_do_amigo(&amigo));
+            MsgPlaylist::DaPessoa(id) => {
+                self.volume_de = None;
+                self.playlists.vendo = Some(id);
             }
-            MsgPlaylist::FecharDoAmigo => self.playlists.do_amigo = None,
-            MsgPlaylist::CopiarDoAmigo(i) => {
-                let Some(p) = self.playlist_do_amigo(i) else { return Task::none() };
+            MsgPlaylist::FecharDaPessoa => self.playlists.vendo = None,
+            MsgPlaylist::Copiar(pessoa, i) => {
+                let Some(p) = self.playlist_de(&pessoa, i) else { return Task::none() };
                 if self.playlists.lista.len() >= MAX_PLAYLISTS {
                     return self.avisar(format!("Dá para guardar até {MAX_PLAYLISTS} playlists. Apague uma para copiar esta."));
                 }
                 let nome = pl::nome_livre(&self.playlists.lista, &p.nome);
-                self.playlists.lista.push(Playlist { id: pl::novo_id(), nome: nome.clone(), musicas: p.musicas, no_perfil: false });
+                self.playlists.lista.push(Playlist { id: pl::novo_id(), nome: nome.clone(), musicas: p.musicas, na_sala: false });
                 self.guardar_playlists();
                 return self.avisar(format!("\"{nome}\" está nas suas playlists."));
             }
-            MsgPlaylist::TocarDoAmigo(i) => {
-                let Some(p) = self.playlist_do_amigo(i) else { return Task::none() };
-                self.playlists.do_amigo = None;
+            MsgPlaylist::TocarDeOutro(pessoa, i) => {
+                let Some(p) = self.playlist_de(&pessoa, i) else { return Task::none() };
+                self.playlists.vendo = None;
                 return self.tocar_playlist(&p);
             }
+            MsgPlaylist::Sinal(de, dados) => self.sinal_de_playlists(de, &dados),
             MsgPlaylist::Capa(video, bytes) => {
                 if self.playlists.capas.len() > 200 {
                     self.playlists.capas.clear();
@@ -266,8 +265,8 @@ impl App {
         Task::none()
     }
 
-    fn playlist_do_amigo(&self, i: usize) -> Option<Playlist> {
-        self.playlists.do_amigo.as_ref()?.resposta.as_ref()?.as_ref().ok()?.get(i).cloned()
+    fn playlist_de(&self, pessoa: &str, i: usize) -> Option<Playlist> {
+        self.playlists.da_sala.get(pessoa)?.get(i).cloned()
     }
 
     /// O quadro do YouTube de escolher para a playlist fechou: a janela da playlist volta
@@ -298,7 +297,7 @@ impl App {
         let nome = pl::limpo(&e.nome, MAX_NOME);
         let nome = if nome.is_empty() { pl::nome_livre(&self.playlists.lista, "Playlist") } else { nome };
         let id = e.id.clone().unwrap_or_else(pl::novo_id);
-        let nova = Playlist { id: id.clone(), nome, musicas: e.musicas.into_iter().take(MAX_MUSICAS).collect(), no_perfil: e.no_perfil };
+        let nova = Playlist { id: id.clone(), nome, musicas: e.musicas.into_iter().take(MAX_MUSICAS).collect(), na_sala: e.na_sala };
         let cheia = self.playlists.lista.len() >= MAX_PLAYLISTS;
         match self.playlists.lista.iter_mut().find(|p| p.id == id) {
             Some(p) => *p = nova,
@@ -310,38 +309,72 @@ impl App {
         Task::none()
     }
 
-    /// Grava `playlists.json` e, se as do perfil mudaram, manda para a RazzeAPI
+    /// Grava `playlists.json` e, se as marcadas mudaram, avisa a sala
     fn guardar_playlists(&mut self) {
         if self.lembrar && !pl::salvar(&arquivo(), &self.playlists.lista) {
             self.aviso_pendente = Some("Não deu para salvar as playlists neste PC.".to_owned());
         }
-        let corpo = pl::para_o_perfil(&self.playlists.lista);
-        let vazio = corpo["playlists"].as_array().is_none_or(Vec::is_empty);
-        // Nunca mandou e não tem nenhuma no perfil: não há o que apagar lá
-        if self.playlists.perfil_enviado.as_ref() == Some(&corpo) || (self.playlists.perfil_enviado.is_none() && vazio) || !self.logado() {
+        self.anunciar_playlists();
+    }
+
+    /// Manda as marcadas a todos da sala, se mudaram desde a última vez
+    fn anunciar_playlists(&mut self) {
+        let Some(sala) = &self.sala else { return };
+        let sinal = pl::para_a_sala(&self.playlists.lista);
+        let vazio = sinal["playlists"].as_array().is_none_or(Vec::is_empty);
+        // Nunca mandou nada nesta sala e não tem nenhuma marcada: não há o que tirar dos outros
+        if self.playlists.enviado_na_sala.as_ref() == Some(&sinal) || (self.playlists.enviado_na_sala.is_none() && vazio) {
             return;
         }
-        self.playlists.perfil_enviado = Some(corpo.clone());
-        self.com_a_conta(|c| c.compartilhar_playlists(corpo));
+        for m in sala.membros.iter().filter(|m| m.id != sala.eu) {
+            self.partes.enviar(Comando::Sinal { para: m.id.clone(), dados: sinal.clone() });
+        }
+        self.playlists.enviado_na_sala = Some(sinal);
     }
 
-    pub(super) fn playlists_compartilhadas(&mut self, resposta: Result<usize, String>) -> Task<Mensagem> {
-        match resposta {
-            Ok(0) => self.avisar("Nenhuma playlist no seu perfil agora."),
-            Ok(1) => self.avisar("1 playlist no seu perfil."),
-            Ok(n) => self.avisar(format!("{n} playlists no seu perfil.")),
-            Err(motivo) => {
-                // Mandar de novo na próxima mudança
-                self.playlists.perfil_enviado = None;
-                self.avisar(motivo)
-            }
+    /// A sala mudou: pergunta uma vez a quem chegou e esquece quem saiu. Numa sala nova, começa do zero
+    pub(super) fn pedir_playlists(&mut self, entrou: bool) {
+        if entrou {
+            self.playlists.da_sala.clear();
+            self.playlists.pedidas.clear();
+            self.playlists.vendo = None;
+            self.playlists.enviado_na_sala = None;
+        }
+        let Some(sala) = &self.sala else { return };
+        let presentes: HashSet<&str> = sala.membros.iter().map(|m| m.id.as_str()).collect();
+        self.playlists.da_sala.retain(|id, _| presentes.contains(id.as_str()));
+        self.playlists.pedidas.retain(|id| presentes.contains(id.as_str()));
+        if self.playlists.vendo.as_deref().is_some_and(|id| !presentes.contains(id)) {
+            self.playlists.vendo = None;
+        }
+        let novos: Vec<String> = sala.membros.iter().filter(|m| m.id != sala.eu && !self.playlists.pedidas.contains(&m.id)).map(|m| m.id.clone()).collect();
+        for id in novos {
+            self.playlists.pedidas.insert(id.clone());
+            self.partes.enviar(Comando::Sinal { para: id, dados: json!({ "side": "pl", "want": true }) });
         }
     }
 
-    pub(super) fn playlists_do_amigo_chegaram(&mut self, amigo: String, resposta: Result<Value, String>) {
-        if let Some(d) = self.playlists.do_amigo.as_mut().filter(|d| d.amigo == amigo) {
-            d.resposta = Some(resposta.map(|v| pl::do_servidor(&v)));
+    /// Alguém da sala perguntou pelas minhas, ou mandou as dele (conferidas e limitadas, como tudo que vem de outro PC)
+    fn sinal_de_playlists(&mut self, de: String, dados: &Value) {
+        let Some(sala) = &self.sala else { return };
+        if de == sala.eu || !sala.membros.iter().any(|m| m.id == de) {
+            return;
         }
+        if dados["want"] == true {
+            self.partes.enviar(Comando::Sinal { para: de, dados: pl::para_a_sala(&self.playlists.lista) });
+            return;
+        }
+        let lista = pl::da_sala(dados);
+        if lista.is_empty() {
+            self.playlists.da_sala.remove(&de);
+        } else {
+            self.playlists.da_sala.insert(de, lista);
+        }
+    }
+
+    /// Quantas playlists alguém da sala mostra
+    pub fn playlists_de(&self, pessoa: &str) -> &[Playlist] {
+        self.playlists.da_sala.get(pessoa).map_or(&[], Vec::as_slice)
     }
 
     /// Toca na sala: a primeira entra agora e o resto vai entrando na fila conforme abre vaga

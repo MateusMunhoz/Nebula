@@ -282,8 +282,8 @@ impl App {
         if self.playlists.aberta {
             camadas = camadas.push(janela_por_cima(self.dialogo_de_playlists()));
         }
-        if let Some(d) = &self.playlists.do_amigo {
-            camadas = camadas.push(janela_por_cima(self.dialogo_playlists_do_amigo(d)));
+        if let Some(pessoa) = &self.playlists.vendo {
+            camadas = camadas.push(janela_por_cima(self.dialogo_playlists_da_pessoa(pessoa)));
         }
         if let Some((_, nome, identificador)) = &self.convite_de_amigo {
             let corpo = column![
@@ -310,8 +310,8 @@ impl App {
             camadas = camadas.push(pin(opaque(self.menu_da_conta_())).x(self.tamanho.width - 24.0 - 260.0).y(32.0 + 56.0));
         }
         if let Some((id, ponto)) = self.menu_do_amigo.as_ref().filter(|_| self.tela != Tela::Sala || self.no_inicio) {
-            // Embaixo do amigo clicado; sem espaço embaixo, em cima dele. A altura é a do menu com 4 ou 5 itens
-            let altura = if self.sala_do_amigo(id).is_some() { 264.0 } else { 226.0 };
+            // Embaixo do amigo clicado; sem espaço embaixo, em cima dele. A altura é a do menu com 3 ou 4 itens
+            let altura = if self.sala_do_amigo(id).is_some() { 210.0 } else { 172.0 };
             let x = (ponto.x - 130.0).clamp(8.0, (self.tamanho.width - 268.0).max(8.0));
             let embaixo = ponto.y + 70.0;
             let y = if embaixo + altura <= self.tamanho.height - 8.0 { embaixo } else { (ponto.y - 60.0 - altura).max(40.0) };
@@ -1283,8 +1283,7 @@ impl App {
         coluna = coluna
             .push(item(FEEDBACK, "Mensagem".to_owned(), None, Mensagem::AbrirConversa(id.to_owned())))
             .push(item(TELEFONE, "Ligar".to_owned(), Some("Cria uma sala só para vocês"), Mensagem::Ligar(id.to_owned())))
-            .push(item(ENVELOPE, if na_sala { "Chamar para a minha sala" } else { "Abrir sala e chamar" }.to_owned(), None, Mensagem::AbrirSalaEChamar(id.to_owned())))
-            .push(item(LISTA, "Playlists".to_owned(), Some("As que aparecem no perfil"), Mensagem::Playlist(crate::app::MsgPlaylist::DoAmigo(id.to_owned()))));
+            .push(item(ENVELOPE, if na_sala { "Chamar para a minha sala" } else { "Abrir sala e chamar" }.to_owned(), None, Mensagem::AbrirSalaEChamar(id.to_owned())));
         container(coluna).width(260).style(elevado()).into()
     }
 
@@ -4231,6 +4230,12 @@ impl App {
             coluna = coluna.push(h);
         }
         coluna = coluna.push(voz);
+        // As playlists que a pessoa mostra na sala
+        let playlists = if p.eu { 0 } else { self.playlists_de(&p.id).len() };
+        if playlists > 0 {
+            let texto = if playlists == 1 { "1 playlist".to_owned() } else { format!("{playlists} playlists") };
+            coluna = coluna.push(botao_texto(format!("Ver playlists ({texto})"), Tipo::Normal, 34.0, 13.0, Some(LISTA), Some(Mensagem::Playlist(crate::app::MsgPlaylist::DaPessoa(p.id.clone())))).width(Length::Fill));
+        }
         // Mudar alguém de canal: no app atual é arrastando. Aqui é por esta lista
         if self.pode_mover && p.na_voz {
             let nomes: Vec<String> = self.canais().into_iter().map(|c| c.1).collect();
@@ -4273,7 +4278,7 @@ impl App {
         }
         let fundo_escuro = mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.35, ..Color::BLACK }))).on_press(Mensagem::FecharVolume);
         // Ao lado de onde clicou, como a miniatura do app atual; a altura é estimada pelo que o cartão mostra
-        let altura = if self.silencio_na_sala() { 470.0 } else { 380.0 } + if linhas > 0 { 24.0 + 54.0 * linhas as f32 } else { 0.0 } + if com_historico { 196.0 } else { 0.0 } + if com_fundo { 66.0 } else { 0.0 };
+        let altura = if self.silencio_na_sala() { 470.0 } else { 380.0 } + if linhas > 0 { 24.0 + 54.0 * linhas as f32 } else { 0.0 } + if com_historico { 196.0 } else { 0.0 } + if com_fundo { 66.0 } else { 0.0 } + if playlists > 0 { 48.0 } else { 0.0 };
         let lugar = crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho);
         let cartao = container(opaque(container(coluna).width(340).style(elevado()))).padding(Padding { top: lugar.y, left: lugar.x, right: 0.0, bottom: 0.0 });
         stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].into()

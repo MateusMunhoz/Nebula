@@ -3360,7 +3360,7 @@ fn montar_salvar_e_tocar_uma_playlist_com_um_clique() {
 }
 
 #[test]
-fn salvar_a_fila_e_mostrar_no_perfil_pede_a_conta() {
+fn salvar_a_fila_e_mostrar_na_sala() {
     use nebula_iced::app::MsgPlaylist;
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let mut sala = sala_cheia();
@@ -3374,34 +3374,47 @@ fn salvar_a_fila_e_mostrar_no_perfil_pede_a_conta() {
     assert_eq!(e.nome, "Fila da sala");
     assert_eq!(e.musicas.iter().map(|m| m.titulo.as_str()).collect::<Vec<_>>(), ["Tocando", "Item 7", "Item 8"]);
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Salvar)]);
+    // Mostrar na sala não pede conta
+    assert!(ve(&app, "Na sala"));
     let id = app.playlists.lista[0].id.clone();
-    // Sem conta, não vai para o perfil
-    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::NoPerfil(id))]);
-    assert!(!app.playlists.lista[0].no_perfil);
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::NaSala(id))]);
+    assert!(app.playlists.lista[0].na_sala);
 }
 
 #[test]
-fn as_playlists_de_um_amigo_chegam_conferidas_e_dao_para_copiar() {
+fn as_playlists_de_quem_esta_na_sala_chegam_conferidas_e_dao_para_copiar() {
     use nebula_iced::app::MsgPlaylist;
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
-    let beto = "0123456789abcdef0123456789abcdef".to_owned();
-    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::DoAmigo(beto.clone()))]);
-    assert!(ve(&app, "Carregando..."));
-    let resposta = serde_json::json!({ "playlists": [
-        { "name": "Do Beto", "songs": [{ "videoId": "dQw4w9WgXcQ", "title": "Boa" }, { "videoId": "<script>", "title": "ruim" }] },
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let sala = sala_cheia();
+    let outro = sala.membros.iter().find(|m| m.id != sala.eu).unwrap().id.clone();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    let sinal = serde_json::json!({ "side": "pl", "playlists": [
+        { "name": "Para jogar", "songs": [{ "videoId": "dQw4w9WgXcQ", "title": "Boa" }, { "videoId": "<script>", "title": "ruim" }] },
         { "name": "Quebrada", "songs": "x" },
     ] });
-    // A resposta de outro amigo não entra aqui
-    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::PlaylistsDoAmigo { amigo: "f".repeat(32), resposta: Ok(resposta.clone()) })]);
-    assert!(ve(&app, "Carregando..."));
-    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::PlaylistsDoAmigo { amigo: beto.clone(), resposta: Ok(resposta) })]);
-    assert!(ve(&app, "Do Beto") && ve(&app, "1 música") && !ve(&app, "Quebrada"));
-    let m = clicar(&app, "Copiar para as minhas");
+    // De quem não está na sala (ou de mim mesmo), não entra
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Sinal("99".into(), sinal.clone())), Mensagem::Playlist(MsgPlaylist::Sinal(sala.eu.clone(), sinal.clone()))]);
+    assert!(app.playlists.da_sala.is_empty());
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Sinal(outro.clone(), sinal))]);
+    assert_eq!(app.playlists_de(&outro).len(), 1);
+    assert_eq!(app.playlists_de(&outro)[0].musicas.len(), 1);
+    // Na janela, a parte Na sala
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Abrir)]);
+    assert!(ve(&app, "Para jogar") && !ve(&app, "Quebrada"));
+    let m = clicar(&app, "Copiar");
     aplicar(&mut app, m);
     assert_eq!(app.playlists.lista.len(), 1);
-    assert_eq!(app.playlists.lista[0].musicas.len(), 1);
-    assert!(!app.playlists.lista[0].no_perfil);
-    // Servidor antigo: o motivo aparece
-    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::DoAmigo(beto.clone())), Mensagem::Conta(EventoConta::PlaylistsDoAmigo { amigo: beto, resposta: Err("O servidor ainda não guarda playlists no perfil.".into()) })]);
-    assert!(ve(&app, "O servidor ainda não guarda playlists no perfil."));
+    assert!(!app.playlists.lista[0].na_sala);
+    // Pela pessoa: a janela só dela
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Fechar), Mensagem::Playlist(MsgPlaylist::DaPessoa(outro.clone()))]);
+    assert!(ve(&app, "Copiar para as minhas"));
+    // Lista vazia tira; quem sai da sala some
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Sinal(outro.clone(), serde_json::json!({ "side": "pl", "playlists": [] })))]);
+    assert!(app.playlists_de(&outro).is_empty());
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Sinal(outro.clone(), serde_json::json!({ "side": "pl", "playlists": [{ "name": "X", "songs": [{ "videoId": "dQw4w9WgXcQ" }] }] })))]);
+    let mut sem_ele = sala.clone();
+    sem_ele.membros.retain(|m| m.id != outro);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sem_ele))]);
+    assert!(app.playlists_de(&outro).is_empty() && app.playlists.vendo.is_none());
 }

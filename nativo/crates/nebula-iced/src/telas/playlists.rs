@@ -1,9 +1,9 @@
-//! Minhas playlists: a lista (tocar, editar, mostrar no perfil, apagar), a playlist sendo montada (colar links, escolher no
-//! YouTube, ordenar), as playlists de um amigo e o cartão da música no painel da direita. O estado e as ações ficam em
+//! Minhas playlists: a lista (tocar, editar, mostrar na sala, apagar, e as que os outros da sala mostram), a playlist sendo
+//! montada (colar links, escolher no YouTube, ordenar), as playlists de alguém da sala e o cartão da música no painel da direita. O estado e as ações ficam em
 //! `app/playlists.rs`.
 
 use super::*;
-use crate::app::{EdicaoDePlaylist, MsgPlaylist, PlaylistsDoAmigo};
+use crate::app::{EdicaoDePlaylist, MsgPlaylist};
 use crate::playlists::{MAX_MUSICAS, Playlist};
 use iced::widget::column;
 use nebula_core::Musica;
@@ -55,13 +55,26 @@ impl App {
         for p in &self.playlists.lista {
             let apagando = self.playlists.apagando.as_deref() == Some(p.id.as_str());
             let perfil = dica(
-                botao(row![rotulo("No perfil", 12.0, MUTED()), chave(p.no_perfil, m(MsgPlaylist::NoPerfil(p.id.clone())))].spacing(6).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 6.0, Some(m(MsgPlaylist::NoPerfil(p.id.clone())))),
-                if p.no_perfil { "Seus amigos veem esta playlist no seu perfil" } else { "Mostrar esta playlist no seu perfil para os amigos" }.to_owned(),
+                botao(row![rotulo("Na sala", 12.0, MUTED()), chave(p.na_sala, m(MsgPlaylist::NaSala(p.id.clone())))].spacing(6).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 6.0, Some(m(MsgPlaylist::NaSala(p.id.clone())))),
+                if p.na_sala { "Quem está na sala com você vê esta playlist" } else { "Mostrar esta playlist para quem está na sala com você" }.to_owned(),
             );
             let tocar: Element<'_, Mensagem> = if na_sala { botao_texto("Tocar", Tipo::Primario, 32.0, 12.5, Some(TOCAR), Some(m(MsgPlaylist::Tocar(p.id.clone())))).width(Length::Shrink).into() } else { dica(botao_texto("Tocar", Tipo::Normal, 32.0, 12.5, Some(TOCAR), None).width(Length::Shrink), "Entre numa sala para tocar".to_owned()) };
             let apagar: Element<'_, Mensagem> = if apagando { botao_texto("Apagar?", Tipo::Alerta, 32.0, 12.5, None, Some(m(MsgPlaylist::Apagar(p.id.clone())))).width(Length::Shrink).into() } else { botao_com_dica(LIXEIRA, MUTED(), 32.0, 15.0, "Apagar", false, m(MsgPlaylist::Apagar(p.id.clone()))) };
             let acoes = row![perfil, tocar, botao_com_dica(LAPIS, MUTED(), 32.0, 15.0, "Editar", false, m(MsgPlaylist::Editar(p.id.clone()))), apagar].spacing(6).align_y(Alignment::Center);
             lista = lista.push(linha_de_playlist(p, acoes.into()));
+        }
+        // As que os outros da sala mostram, com o nome de cada um
+        let mut outros: Vec<(&String, &Vec<Playlist>)> = self.playlists.da_sala.iter().collect();
+        outros.sort_by_key(|(id, _)| self.nome_da_pessoa(id));
+        if !outros.is_empty() {
+            lista = lista.push(container(text(espacado("NA SALA")).size(10).color(MUTED()).font(peso(CORPO, font_extra()))).padding(Padding { top: 10.0, left: 2.0, right: 0.0, bottom: 0.0 }));
+        }
+        for (pessoa, playlists) in outros {
+            for (i, p) in playlists.iter().enumerate() {
+                let de = rotulo(self.nome_da_pessoa(pessoa), 12.0, MUTED());
+                let acoes = row![de, botao_texto("Tocar", Tipo::Primario, 32.0, 12.5, Some(TOCAR), Some(m(MsgPlaylist::TocarDeOutro(pessoa.clone(), i)))).width(Length::Shrink), botao_texto("Copiar", Tipo::Normal, 32.0, 12.5, None, Some(m(MsgPlaylist::Copiar(pessoa.clone(), i)))).width(Length::Shrink)].spacing(8).align_y(Alignment::Center);
+                lista = lista.push(linha_de_playlist(p, acoes.into()));
+            }
         }
         coluna = coluna.push(scrollable(lista).height(Length::Shrink));
         container(coluna).padding(22).width(640).max_height((self.tamanho.height - 120.0).max(300.0)).style(elevado()).into()
@@ -105,24 +118,24 @@ impl App {
         container(coluna).padding(22).width(640).max_height((self.tamanho.height - 120.0).max(320.0)).style(elevado()).into()
     }
 
-    pub(super) fn dialogo_playlists_do_amigo<'a>(&'a self, d: &'a PlaylistsDoAmigo) -> Element<'a, Mensagem> {
-        let nome = self.nome_do_amigo(&d.amigo);
-        let mut coluna = column![cabeca(format!("Playlists de {nome}"), "As que aparecem no perfil.", m(MsgPlaylist::FecharDoAmigo))].spacing(14);
-        match &d.resposta {
-            None => coluna = coluna.push(rotulo("Carregando...", 13.0, MUTED())),
-            Some(Err(motivo)) => coluna = coluna.push(rotulo(motivo.as_str(), 13.0, AVISO())),
-            Some(Ok(lista)) if lista.is_empty() => coluna = coluna.push(rotulo(format!("{nome} não mostra nenhuma playlist no perfil."), 13.0, MUTED())),
-            Some(Ok(lista)) => {
-                let na_sala = self.sala.is_some();
-                let mut linhas = column![].spacing(8);
-                for (i, p) in lista.iter().enumerate() {
-                    let tocar: Element<'_, Mensagem> = if na_sala { botao_texto("Tocar", Tipo::Primario, 32.0, 12.5, Some(TOCAR), Some(m(MsgPlaylist::TocarDoAmigo(i)))).width(Length::Shrink).into() } else { Space::new().into() };
-                    let acoes = row![tocar, botao_texto("Copiar para as minhas", Tipo::Normal, 32.0, 12.5, None, Some(m(MsgPlaylist::CopiarDoAmigo(i)))).width(Length::Shrink)].spacing(6).align_y(Alignment::Center);
-                    linhas = linhas.push(linha_de_playlist(p, acoes.into()));
-                }
-                coluna = coluna.push(scrollable(linhas).height(Length::Shrink));
-            }
+    pub(super) fn dialogo_playlists_da_pessoa<'a>(&'a self, pessoa: &'a str) -> Element<'a, Mensagem> {
+        let nome = self.nome_da_pessoa(pessoa);
+        let mut coluna = column![cabeca(format!("Playlists de {nome}"), "As que mostra para quem está na sala.", m(MsgPlaylist::FecharDaPessoa))].spacing(14);
+        let lista = self.playlists_de(pessoa);
+        if lista.is_empty() {
+            coluna = coluna.push(rotulo(format!("{nome} não mostra nenhuma playlist agora."), 13.0, MUTED()));
         }
+        let mut linhas = column![].spacing(8);
+        for (i, p) in lista.iter().enumerate() {
+            let acoes = row![
+                botao_texto("Tocar", Tipo::Primario, 32.0, 12.5, Some(TOCAR), Some(m(MsgPlaylist::TocarDeOutro(pessoa.to_owned(), i)))).width(Length::Shrink),
+                botao_texto("Copiar para as minhas", Tipo::Normal, 32.0, 12.5, None, Some(m(MsgPlaylist::Copiar(pessoa.to_owned(), i)))).width(Length::Shrink),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center);
+            linhas = linhas.push(linha_de_playlist(p, acoes.into()));
+        }
+        coluna = coluna.push(scrollable(linhas).height(Length::Shrink));
         container(coluna).padding(22).width(560).max_height((self.tamanho.height - 120.0).max(300.0)).style(elevado()).into()
     }
 

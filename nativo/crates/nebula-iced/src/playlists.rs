@@ -2,8 +2,9 @@
 //! `playlists.json` na pasta do app, e tocadas na sala com um clique.
 //!
 //! A sala aceita uma música por vez na fila, e no máximo `FILA_POR_PESSOA` de cada um por canal: por isso o app guarda o
-//! resto da playlist e põe a próxima sempre que abre vaga (`Alimentador`). As marcadas "no perfil" vão para a RazzeAPI
-//! (`PUT /v1/me/playlists`), e os amigos as veem pelo menu do amigo. O que chega de outro PC passa por `do_servidor`.
+//! resto da playlist e põe a próxima sempre que abre vaga (`Alimentador`). As marcadas "Mostrar na sala" vão direto para
+//! quem está na mesma sala, por `signal` (`{ side: 'pl', playlists }`, que a sala só repassa); quem chega pergunta
+//! (`{ side: 'pl', want: true }`). O que chega de outro PC passa por `da_sala`.
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -16,9 +17,9 @@ pub const MAX_PLAYLISTS: usize = 30;
 pub const MAX_MUSICAS: usize = 50;
 pub const MAX_NOME: usize = 60;
 pub const MAX_TITULO: usize = 200;
-/// Quantas a RazzeAPI guarda no perfil, e o título mais curto que ela aceita
-pub const MAX_NO_PERFIL: usize = 10;
-pub const MAX_TITULO_NO_PERFIL: usize = 120;
+/// Quantas vão para a sala, e o título mais curto: a mensagem da sala tem até 256 KB
+pub const MAX_NA_SALA: usize = 10;
+pub const MAX_TITULO_NA_SALA: usize = 80;
 /// Quantas músicas de cada pessoa a sala aceita na fila de um canal (`FILA_POR_PESSOA` em `sala-protocolo.js`)
 pub const FILA_POR_PESSOA: usize = 10;
 
@@ -33,8 +34,8 @@ pub struct Playlist {
     pub id: String,
     pub nome: String,
     pub musicas: Vec<Musica>,
-    /// Aparece no meu perfil para os amigos
-    pub no_perfil: bool,
+    /// Vai para quem está na mesma sala
+    pub na_sala: bool,
 }
 
 /// Um id novo, que só precisa ser único neste PC
@@ -73,7 +74,7 @@ pub fn de_json(v: &Value) -> Vec<Playlist> {
             let nome = limpo(p["nome"].as_str()?, MAX_NOME);
             let musicas: Vec<Musica> = p["musicas"].as_array()?.iter().filter_map(|m| ler_musica(m, MAX_TITULO, "video", "titulo")).take(MAX_MUSICAS).collect();
             let id = p["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_alphanumeric())).map_or_else(novo_id, str::to_owned);
-            (!nome.is_empty() && !musicas.is_empty() && vistas.insert(id.clone())).then(|| Playlist { id, nome, musicas, no_perfil: p["noPerfil"].as_bool().unwrap_or(false) })
+            (!nome.is_empty() && !musicas.is_empty() && vistas.insert(id.clone())).then(|| Playlist { id, nome, musicas, na_sala: p["naSala"].as_bool().unwrap_or(false) })
         })
         .take(MAX_PLAYLISTS)
         .collect()
@@ -84,7 +85,7 @@ pub fn para_json(playlists: &[Playlist]) -> Value {
         "playlists": playlists.iter().map(|p| json!({
             "id": p.id,
             "nome": p.nome,
-            "noPerfil": p.no_perfil,
+            "naSala": p.na_sala,
             "musicas": p.musicas.iter().map(|m| json!({ "video": m.video, "titulo": m.titulo })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>()
     })
@@ -98,27 +99,27 @@ pub fn salvar(arquivo: &Path, playlists: &[Playlist]) -> bool {
     nebula_conta::cofre::gravar_inteiro(arquivo, &para_json(playlists).to_string())
 }
 
-/// O corpo de `PUT /v1/me/playlists`: as marcadas no perfil, nos limites da RazzeAPI
-pub fn para_o_perfil(playlists: &[Playlist]) -> Value {
+/// O sinal com as minhas playlists para a sala (`side: 'pl'`): as marcadas, nos limites
+pub fn para_a_sala(playlists: &[Playlist]) -> Value {
     let lista: Vec<Value> = playlists
         .iter()
-        .filter(|p| p.no_perfil)
-        .take(MAX_NO_PERFIL)
-        .map(|p| json!({ "name": p.nome, "songs": p.musicas.iter().take(MAX_MUSICAS).map(|m| json!({ "videoId": m.video, "title": m.titulo.chars().take(MAX_TITULO_NO_PERFIL).collect::<String>() })).collect::<Vec<_>>() }))
+        .filter(|p| p.na_sala)
+        .take(MAX_NA_SALA)
+        .map(|p| json!({ "name": p.nome, "songs": p.musicas.iter().take(MAX_MUSICAS).map(|m| json!({ "videoId": m.video, "title": m.titulo.chars().take(MAX_TITULO_NA_SALA).collect::<String>() })).collect::<Vec<_>>() }))
         .collect();
-    json!({ "playlists": lista })
+    json!({ "side": "pl", "playlists": lista })
 }
 
-/// As playlists de um amigo, como a RazzeAPI responde. Vêm de outro PC: só o que passa nas conferências, nos limites
-pub fn do_servidor(v: &Value) -> Vec<Playlist> {
+/// As playlists de alguém da sala, como `para_a_sala` manda. Vêm de outro PC: só o que passa nas conferências, nos limites
+pub fn da_sala(v: &Value) -> Vec<Playlist> {
     let Some(lista) = v["playlists"].as_array() else { return Vec::new() };
     lista
         .iter()
-        .take(MAX_NO_PERFIL)
+        .take(MAX_NA_SALA)
         .filter_map(|p| {
             let nome = limpo(p["name"].as_str()?, MAX_NOME);
-            let musicas: Vec<Musica> = p["songs"].as_array()?.iter().take(MAX_MUSICAS).filter_map(|m| ler_musica(m, MAX_TITULO_NO_PERFIL, "videoId", "title")).collect();
-            (!nome.is_empty() && !musicas.is_empty()).then(|| Playlist { id: novo_id(), nome, musicas, no_perfil: false })
+            let musicas: Vec<Musica> = p["songs"].as_array()?.iter().take(MAX_MUSICAS).filter_map(|m| ler_musica(m, MAX_TITULO_NA_SALA, "videoId", "title")).collect();
+            (!nome.is_empty() && !musicas.is_empty()).then(|| Playlist { id: novo_id(), nome, musicas, na_sala: false })
         })
         .collect()
 }
@@ -202,7 +203,7 @@ mod testes {
     }
 
     fn playlist(n: usize) -> Playlist {
-        Playlist { id: novo_id(), nome: "Para a call".into(), musicas: (0..n).map(musica).collect(), no_perfil: false }
+        Playlist { id: novo_id(), nome: "Para a call".into(), musicas: (0..n).map(musica).collect(), na_sala: false }
     }
 
     #[test]
@@ -215,7 +216,7 @@ mod testes {
     #[test]
     fn o_arquivo_vai_e_volta_e_o_que_nao_serve_fica_de_fora() {
         let mut uma = playlist(3);
-        uma.no_perfil = true;
+        uma.na_sala = true;
         let lidas = de_json(&para_json(std::slice::from_ref(&uma)));
         assert_eq!(lidas, vec![uma.clone()]);
 
@@ -237,31 +238,31 @@ mod testes {
     }
 
     #[test]
-    fn so_as_marcadas_vao_para_o_perfil_nos_limites_do_servidor() {
+    fn so_as_marcadas_vao_para_a_sala_nos_limites() {
         let mut lista: Vec<Playlist> = (0..12).map(|_| playlist(2)).collect();
         lista[0].musicas[0].titulo = "é".repeat(300);
         for p in &mut lista[..11] {
-            p.no_perfil = true;
+            p.na_sala = true;
         }
-        let corpo = para_o_perfil(&lista);
+        let corpo = para_a_sala(&lista);
         let enviadas = corpo["playlists"].as_array().unwrap();
-        assert_eq!(enviadas.len(), MAX_NO_PERFIL);
-        assert_eq!(enviadas[0]["songs"][0]["title"].as_str().unwrap().chars().count(), MAX_TITULO_NO_PERFIL);
+        assert_eq!(enviadas.len(), MAX_NA_SALA);
+        assert_eq!(enviadas[0]["songs"][0]["title"].as_str().unwrap().chars().count(), MAX_TITULO_NA_SALA);
         assert_eq!(enviadas[0]["songs"][1]["videoId"], musica(1).video);
-        assert_eq!(para_o_perfil(&[playlist(1)])["playlists"].as_array().unwrap().len(), 0);
+        assert_eq!(para_a_sala(&[playlist(1)])["playlists"].as_array().unwrap().len(), 0);
     }
 
     #[test]
-    fn as_playlists_de_um_amigo_sao_conferidas() {
+    fn as_playlists_de_quem_esta_na_sala_sao_conferidas() {
         let resposta = json!({ "playlists": [
             { "name": "Dele", "songs": [{ "videoId": "dQw4w9WgXcQ", "title": "Ok" }, { "videoId": "javascript:", "title": "ruim" }, 3] },
             { "name": "Vazia", "songs": [{ "videoId": "x" }] },
             "lixo",
         ] });
-        let lidas = do_servidor(&resposta);
+        let lidas = da_sala(&resposta);
         assert_eq!(lidas.len(), 1);
         assert_eq!(lidas[0].musicas, vec![Musica { video: "dQw4w9WgXcQ".into(), titulo: "Ok".into() }]);
-        assert!(do_servidor(&json!({})).is_empty());
+        assert!(da_sala(&json!({})).is_empty());
     }
 
     #[test]

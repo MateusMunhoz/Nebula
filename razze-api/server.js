@@ -40,13 +40,6 @@ const RESET_MAX_ATTEMPTS = 5;
 // Atividade no perfil (jogo e música): o app só manda o que a pessoa deixou ligado; some em 2 minutos sem renovar
 const ACTIVITY_TTL_MS = 2 * 60 * 1000;
 const ACTIVITY_FIELD_MAX = 80;
-// Playlists que a pessoa mostra no perfil para os amigos (o app guarda as dela no PC; aqui só as compartilhadas)
-const PLAYLISTS_MAX = 10;
-const PLAYLIST_SONGS_MAX = 50;
-const PLAYLIST_NAME_MAX = 60;
-const PLAYLIST_TITLE_MAX = 120;
-const PLAYLISTS_BODY_MAX = 192 * 1024;
-const VIDEO_ID_RE = /^[\w-]{11}$/;
 // Login com Google (docs/razze-api.md): o app abre o navegador, o Google devolve um código para o próprio PC (127.0.0.1) e o
 // servidor troca o código pelo dado da conta. O e-mail só é aceito se o Google confirmou (email_verified).
 const GOOGLE_REDIRECT_RE = /^http:\/\/127\.0\.0\.1:\d{2,5}\/callback$/;
@@ -187,7 +180,6 @@ function createApiServer(options = {}) {
   db.exec('CREATE TABLE IF NOT EXISTS email_envios (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL)');
   // Dois fatores: a chave cifrada (enabled_at NULL = ainda sendo ligada) e o último passo aceito (não vale o mesmo código duas vezes)
   db.exec('CREATE TABLE IF NOT EXISTS two_factor (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, secret_enc TEXT NOT NULL, enabled_at INTEGER, last_step INTEGER NOT NULL DEFAULT -1)');
-  db.exec('CREATE TABLE IF NOT EXISTS shared_playlists (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data TEXT NOT NULL, updated_at INTEGER NOT NULL)');
   db.exec('CREATE TABLE IF NOT EXISTS recovery_codes (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL, used_at INTEGER, PRIMARY KEY(user_id, code_hash))');
   // Contas sem identificador (de antes dele) ganham um a partir do nome de exibição, com tag sorteada
   for (const u of db.prepare('SELECT id, display_name AS nome, email FROM users WHERE handle_key IS NULL ORDER BY created_at').all()) {
@@ -207,28 +199,6 @@ function createApiServer(options = {}) {
     const text = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
     if (Array.from(text).length > BIO_MAX) throw new ApiError(400, 'invalid_input', 'A frase do perfil pode ter até ' + BIO_MAX + ' caracteres.');
     return text;
-  };
-  // As playlists compartilhadas vêm do app e vão para outros PCs: tudo conferido e limitado, e só o que é conhecido fica
-  const cleanText = (value) => String(value).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
-  const cleanPlaylists = (body) => {
-    const list = body && body.playlists;
-    if (!Array.isArray(list) || Object.keys(body).some((k) => k !== 'playlists')) throw new ApiError(400, 'invalid_input', 'Mande a lista de playlists (playlists).');
-    if (list.length > PLAYLISTS_MAX) throw new ApiError(400, 'invalid_input', 'Dá para mostrar até ' + PLAYLISTS_MAX + ' playlists no perfil.');
-    return list.map((p) => {
-      if (!p || typeof p !== 'object' || typeof p.name !== 'string' || !Array.isArray(p.songs)) throw new ApiError(400, 'invalid_input', 'Playlist inválida.');
-      const name = Array.from(cleanText(p.name)).slice(0, PLAYLIST_NAME_MAX).join('');
-      if (!name) throw new ApiError(400, 'invalid_input', 'A playlist precisa de um nome.');
-      if (!p.songs.length || p.songs.length > PLAYLIST_SONGS_MAX) throw new ApiError(400, 'invalid_input', 'Cada playlist tem de 1 a ' + PLAYLIST_SONGS_MAX + ' músicas.');
-      const songs = p.songs.map((m) => {
-        if (!m || typeof m !== 'object' || typeof m.videoId !== 'string' || !VIDEO_ID_RE.test(m.videoId)) throw new ApiError(400, 'invalid_input', 'Música da playlist inválida.');
-        return { videoId: m.videoId, title: typeof m.title === 'string' ? Array.from(cleanText(m.title)).slice(0, PLAYLIST_TITLE_MAX).join('') : '' };
-      });
-      return { name, songs };
-    });
-  };
-  const sharedPlaylists = (id) => {
-    const row = db.prepare('SELECT data FROM shared_playlists WHERE user_id = ?').get(id);
-    try { return row ? JSON.parse(row.data) : []; } catch { return []; }
   };
   const googleClientId = () => String(options.googleClientId ?? process.env.RAZZE_GOOGLE_CLIENT_ID ?? '');
   const googleClientSecret = () => String(options.googleClientSecret ?? process.env.RAZZE_GOOGLE_CLIENT_SECRET ?? '');
@@ -338,7 +308,6 @@ function createApiServer(options = {}) {
     return { sub: payload.sub, email: payload.email.trim().toLowerCase(), name: typeof payload.name === 'string' ? payload.name : '' };
   };
   const activityRate = new Map(); // userId -> { count, resetAt }: no máximo 12 envios por minuto
-  const playlistsRate = new Map(); // userId -> { count, resetAt }: no máximo 20 envios por minuto
   const cleanActivity = (value, field) => {
     if (value === undefined || value === null || value === '') return '';
     if (typeof value !== 'string') throw new ApiError(400, 'invalid_input', field + ' precisa ser um texto.');
@@ -1066,18 +1035,6 @@ function createApiServer(options = {}) {
         else db.prepare('INSERT INTO user_activity(user_id, game, artist, title, updated_at) VALUES(?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET game=excluded.game, artist=excluded.artist, title=excluded.title, updated_at=excluded.updated_at').run(userId, game, artist, title, timestamp);
         return send(res, 200, { ok: true });
       }
-      if (method === 'PUT' && pathname === '/v1/me/playlists') {
-        const timestamp = now();
-        let rate = playlistsRate.get(userId);
-        if (!rate || rate.resetAt <= timestamp) rate = { count: 0, resetAt: timestamp + 60_000 };
-        if (++rate.count > 20) throw new ApiError(429, 'rate_limited', 'Muitas atualizações de playlists. Aguarde um pouco.');
-        playlistsRate.set(userId, rate);
-        const playlists = cleanPlaylists(await readBody(req, PLAYLISTS_BODY_MAX));
-        if (!playlists.length) db.prepare('DELETE FROM shared_playlists WHERE user_id = ?').run(userId);
-        else db.prepare('INSERT INTO shared_playlists(user_id, data, updated_at) VALUES(?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at').run(userId, JSON.stringify(playlists), timestamp);
-        return send(res, 200, { ok: true, playlists: playlists.length });
-      }
-      if (method === 'GET' && pathname === '/v1/me/playlists') return send(res, 200, { playlists: sharedPlaylists(userId) });
       // Vincular o Google: pelo código do Google (abre o navegador) ou pelo ticket de um Google já confirmado (o "Entrar e
       // vincular" do cadastro). Google de outra conta: 409 com o que ela tem; move: true tira de lá (e exclui a outra conta
       // se ela só entrava por ele).
@@ -1344,7 +1301,7 @@ function createApiServer(options = {}) {
           "SELECT DISTINCT u.id, u.email, u.display_name AS displayName, " + handleSql.replace(/handle_/g, 'u.handle_') + " AS handle, u.bio AS bio, k.public_key AS dmKey FROM friend_requests f JOIN users u ON (u.id = f.sender_id AND f.receiver_id = ?) OR (u.id = f.receiver_id AND f.sender_id = ?) LEFT JOIN dm_keys k ON k.user_id = u.id WHERE f.status = 'accepted' ORDER BY u.display_name COLLATE NOCASE"
         ).all(userId, userId);
         const salas = control.salasAtuais(); // em que sala cada amigo online está (sem endereço; docs/spec/sala-do-amigo.md)
-        return send(res, 200, { friends: control.enrichUsers(rows.map((r) => ({ ...r, dmKey: r.dmKey || null, activity: activityOf(r.id), sala: salas.get(r.id) || null, playlists: sharedPlaylists(r.id).length }))) });
+        return send(res, 200, { friends: control.enrichUsers(rows.map((r) => ({ ...r, dmKey: r.dmKey || null, activity: activityOf(r.id), sala: salas.get(r.id) || null }))) });
       }
       // Chave pública das mensagens criptografadas (a privada nunca sai do PC); os amigos recebem em /v1/friends
       if (method === 'PUT' && pathname === '/v1/me/dm-key') {
@@ -1408,11 +1365,6 @@ function createApiServer(options = {}) {
         const result = db.prepare("DELETE FROM friend_requests WHERE id = ? AND sender_id = ? AND status = 'pending'").run(match[1], userId);
         if (!result.changes) throw new ApiError(404, 'request_not_found', 'Pedido enviado não encontrado ou já respondido.');
         return send(res, 200, { ok: true });
-      }
-      match = method === 'GET' ? /^\/v1\/friends\/([a-f0-9]{32})\/playlists$/.exec(pathname) : null;
-      if (match) {
-        if (match[1] === userId || !friendshipExists(userId, match[1])) throw new ApiError(403, 'not_friends', 'Só dá para ver as playlists de amigos.');
-        return send(res, 200, { playlists: sharedPlaylists(match[1]) });
       }
       match = /^\/v1\/friends\/([a-f0-9]{32})$/.exec(pathname);
       if (method === 'DELETE' && match) {
