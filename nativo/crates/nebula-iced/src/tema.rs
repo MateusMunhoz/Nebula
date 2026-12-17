@@ -1420,7 +1420,9 @@ pub fn avatar_com<'a>(foto: Option<iced::widget::image::Handle>, c: Color, lado:
         return base.into();
     }
     let selo = container(icone(icones::COROA, COROA(), 10.0)).width(15).height(15).center(15).style(redonda(PANEL(), PANEL(), 8.0));
-    iced::widget::stack![base, iced::widget::pin(selo).x(lado - 8.0).y(lado - 8.0)].width(externo + 4.0).height(externo + 4.0).into()
+    // A coroa fica no canto de baixo, por cima do anel, sem aumentar a bolinha: com e sem coroa, todas ficam do mesmo tamanho e
+    // alinhadas numa lista
+    iced::widget::stack![base, iced::widget::pin(selo).x(externo - 14.0).y(externo - 14.0)].width(externo).height(externo).into()
 }
 
 pub fn cor_da_pessoa(id: &str, eu: bool) -> Color {
