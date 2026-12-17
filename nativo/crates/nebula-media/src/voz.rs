@@ -99,6 +99,8 @@ pub(crate) struct Voz {
     sessao: Option<Sessao>,
     conexoes: HashMap<String, Conexao>,
     surdo: Arc<AtomicBool>,
+    /// Como o microfone estava antes de silenciar o fone, para voltar assim (`mutedBeforeDeafen` do voice.js)
+    mudo_antes_do_surdo: bool,
     som: Arc<Som>,
     avisos: Arc<Avisos>,
     /// Para onde vai o que o robô de eco ouviu
@@ -126,7 +128,7 @@ fn numero(id: &str) -> u32 {
 
 impl Voz {
     pub(crate) fn new(fabrica: PeerConnectionFactory, avisar: Avisar, interno: mpsc::UnboundedSender<Pedido>, som: Arc<Som>, avisos: Arc<Avisos>) -> Voz {
-        Voz { fabrica, avisar, interno, eu: String::new(), pessoas: Vec::new(), sessao: None, conexoes: HashMap::new(), surdo: Arc::default(), eco: None, so_turn: false, lider: lider::Lider::default(), avisos, som, refeito_em: HashMap::new(), medidor: None }
+        Voz { fabrica, avisar, interno, eu: String::new(), pessoas: Vec::new(), sessao: None, conexoes: HashMap::new(), surdo: Arc::default(), mudo_antes_do_surdo: false, eco: None, so_turn: false, lider: lider::Lider::default(), avisos, som, refeito_em: HashMap::new(), medidor: None }
     }
 
     fn anunciar(&self) {
@@ -233,6 +235,9 @@ impl Voz {
             self.avisos.tocar(EventoDeSom::VozSaiu);
             self.som.fechar();
         }
+        // Quem sai da voz volta a ouvir, como no app atual
+        self.surdo.store(false, Ordering::Relaxed);
+        self.mudo_antes_do_surdo = false;
         self.anunciar();
         // Fora da voz não falo para a sala, e só ouço a Líder com "Ouvir a Líder"
         self.lider_fora_da_voz();
@@ -263,6 +268,11 @@ impl Voz {
     }
 
     pub(crate) fn mudo(&mut self, mudo: bool) {
+        // Ligar o microfone com o fone silenciado liga o fone também (falar sem ouvir não faz sentido), e o microfone fica ligado
+        if !mudo && self.surdo.load(Ordering::Relaxed) && self.sessao.is_some() {
+            self.mudo_antes_do_surdo = false;
+            return self.surdo(false);
+        }
         if let Some(s) = &mut self.sessao {
             s.mudo = mudo;
             s.faixa.set_enabled(!mudo);
@@ -274,10 +284,25 @@ impl Voz {
         }
     }
 
+    /// Silenciar o fone para de tocar as vozes e desliga o microfone junto (como no Discord e no app atual); voltar a ouvir devolve o
+    /// microfone como estava
     pub(crate) fn surdo(&mut self, surdo: bool) {
-        self.surdo.store(surdo, Ordering::Relaxed);
+        let antes = self.surdo.swap(surdo, Ordering::Relaxed);
         if self.sessao.as_ref().is_some_and(|s| s.fonte == FonteVoz::Microfone) {
             self.avisos.tocar(if surdo { EventoDeSom::FoneDesligou } else { EventoDeSom::FoneLigou });
+        }
+        if let Some(s) = self.sessao.as_mut().filter(|_| antes != surdo) {
+            let mudo = if surdo {
+                self.mudo_antes_do_surdo = s.mudo;
+                true
+            } else {
+                std::mem::take(&mut self.mudo_antes_do_surdo)
+            };
+            s.mudo = mudo;
+            s.faixa.set_enabled(!mudo);
+            if s.fonte == FonteVoz::Microfone {
+                self.som.mudo(mudo);
+            }
         }
         for conexao in self.conexoes.values() {
             for faixa in conexao.faixas.lock().unwrap().iter() {
@@ -415,13 +440,15 @@ impl Voz {
             let MediaStreamTrack::Audio(faixa) = evento.track else { return };
             faixa.set_enabled(!surdo.load(Ordering::Relaxed));
             sons.lock().unwrap().push(faixa.clone());
-            let (av, de, som, eco) = (av.clone(), de.clone(), som.clone(), eco.clone());
+            let (av, de, som, eco, surdo) = (av.clone(), de.clone(), som.clone(), eco.clone(), surdo.clone());
             let tarefa = rt.spawn(async move {
                 let mut quadros = NativeAudioStream::new(faixa, TAXA as i32, 1);
                 let mut ultimo = Instant::now();
                 let mut pico = 0f32;
                 while let Some(quadro) = quadros.next().await {
-                    if let Some(som) = &som {
+                    // O som das vozes sai pelo mixer, e não pelo libwebrtc: desligar a faixa não cala; com o fone silenciado, não
+                    // entra no mixer
+                    if let Some(som) = som.as_ref().filter(|_| !surdo.load(Ordering::Relaxed)) {
                         som.empurrar(&de, &quadro.data);
                     }
                     if let Some(eco) = &eco {

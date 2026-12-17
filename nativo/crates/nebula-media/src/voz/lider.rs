@@ -218,12 +218,15 @@ impl Voz {
                 let MediaStreamTrack::Audio(faixa) = evento.track else { return };
                 faixa.set_enabled(!surdo.load(Ordering::Relaxed));
                 sons.lock().unwrap().push(faixa.clone());
-                let (av, de, som) = (av.clone(), de.clone(), som.clone());
+                let (av, de, som, surdo) = (av.clone(), de.clone(), som.clone(), surdo.clone());
                 let tarefa = rt.spawn(async move {
                     let mut quadros = NativeAudioStream::new(faixa, TAXA as i32, 1);
                     let (mut ultimo, mut pico, chave) = (Instant::now(), 0f32, no_mixer(&de));
                     while let Some(quadro) = quadros.next().await {
-                        som.empurrar(&chave, &quadro.data);
+                        // Com o fone silenciado, a Líder também não entra no mixer
+                        if !surdo.load(Ordering::Relaxed) {
+                            som.empurrar(&chave, &quadro.data);
+                        }
                         let soma: f64 = quadro.data.iter().map(|a| f64::from(*a) * f64::from(*a)).sum();
                         pico = pico.max(((soma / quadro.data.len().max(1) as f64).sqrt() / 32768.0) as f32);
                         if ultimo.elapsed() >= AVISOS_DE_NIVEL {

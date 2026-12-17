@@ -59,13 +59,17 @@ fn conversar(quando: &str, fonte: FonteVoz) {
 
     let conexao: Arc<Mutex<Option<Conexao>>> = Arc::default();
     let (envia_nivel, niveis) = channel();
+    let (envia_estado, estados) = channel();
     let c = conexao.clone();
     let midia = Arc::new(Midia::iniciar(move |evento| {
         let guarda = c.lock().unwrap();
         let Some(conexao) = guarda.as_ref() else { return };
         match evento {
             EventoMidia::Sinal { para, dados } => conexao.enviar(Comando::Sinal { para, dados }),
-            EventoMidia::AnunciarVoz { sessao, canal, mudo, surdo } => conexao.enviar(Comando::Voz { sessao, canal, mudo, surdo }),
+            EventoMidia::AnunciarVoz { sessao, canal, mudo, surdo } => {
+                let _ = envia_estado.send((mudo, surdo));
+                conexao.enviar(Comando::Voz { sessao, canal, mudo, surdo });
+            }
             EventoMidia::NivelDeVoz { de, nivel } => {
                 let _ = envia_nivel.send((de, nivel));
             }
@@ -124,7 +128,34 @@ fn conversar(quando: &str, fonte: FonteVoz) {
     let limite = Instant::now() + Duration::from_secs(20);
     while niveis.recv_timeout(limite.saturating_duration_since(Instant::now())).expect("o som não voltou depois de refazer").1 <= 0.01 {}
 
+    // Silenciar o fone desliga o microfone junto, e voltar a ouvir devolve o microfone como estava; ligar o microfone com o fone
+    // silenciado liga os dois
+    let ate_ficar = |mudo: bool, surdo: bool, oque: &str| {
+        let limite = Instant::now() + Duration::from_secs(5);
+        while estados.recv_timeout(limite.saturating_duration_since(Instant::now())).unwrap_or_else(|_| panic!("{oque}: não ficou mudo={mudo} surdo={surdo}")) != (mudo, surdo) {}
+    };
+    midia.surdo(true);
+    ate_ficar(true, true, "silenciar o fone");
+    midia.surdo(false);
+    ate_ficar(false, false, "voltar a ouvir");
+    midia.mudo(true);
+    ate_ficar(true, false, "mudo");
+    midia.surdo(true);
+    ate_ficar(true, true, "mudo e sem som");
+    midia.surdo(false);
+    ate_ficar(true, false, "o microfone continua mudo");
+    midia.mudo(false);
+    ate_ficar(false, false, "ligar o microfone");
+    midia.surdo(true);
+    ate_ficar(true, true, "sem som de novo");
+    midia.mudo(false);
+    ate_ficar(false, false, "ligar o microfone liga o fone");
+    // Sem som, as vozes do Chromium continuam medidas (a bolinha de quem fala), mas não vão para o mixer
+    midia.surdo(true);
+    ate_ficar(true, true, "sem som para sair");
+
     midia.sair_da_voz();
+    ate_ficar(false, false, "quem sai da voz volta a ouvir");
     std::thread::sleep(Duration::from_millis(300));
     if let Some(c) = conexao.lock().unwrap().as_ref() {
         c.enviar(Comando::Sair);
