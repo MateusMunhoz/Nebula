@@ -3262,7 +3262,7 @@ fn modo_3d_tres_paineis_zoom_e_ordem() {
 
 #[test]
 fn clicar_dentro_da_lateral_inclinada_acerta_o_botao() {
-    use nebula_iced::tres_d::{FAIXAS_DA_PERSPECTIVA, Painel, fatias};
+    use nebula_iced::tres_d::{Painel, faixas_para, fatias};
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     app.tamanho = iced::Size::new(1400.0, 900.0);
     app.prefs.modo_3d = true;
@@ -3273,7 +3273,7 @@ fn clicar_dentro_da_lateral_inclinada_acerta_o_botao() {
     // No conteúdo (reto), onde está o nome da sala; na tela, onde a faixa dele o desenha
     let alvo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Sua sala").map(|t| t.bounds()).unwrap();
     let no_conteudo = Point::new(alvo.x + alvo.width / 2.0, alvo.y + alvo.height / 2.0);
-    let (_, faixas) = fatias(area.width, area.height, false, FAIXAS_DA_PERSPECTIVA);
+    let (_, faixas) = fatias(area.width, area.height, false, faixas_para(area.width, area.height));
     let f = faixas.iter().rev().find(|f| no_conteudo.x - area.x >= f.x_no_conteudo).unwrap();
     let na_tela = Point::new(area.x + f.x + (no_conteudo.x - area.x - f.x_no_conteudo) * f.escala, area.y + f.topo + (no_conteudo.y - area.y) * f.escala);
     assert!((na_tela.x - no_conteudo.x).abs() > 1.0 || (na_tela.y - no_conteudo.y).abs() > 1.0, "a perspectiva tira do lugar reto");

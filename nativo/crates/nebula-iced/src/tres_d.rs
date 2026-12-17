@@ -88,8 +88,12 @@ pub const QUEDA: f32 = 0.03;
 /// O tamanho da borda de dentro (a mais longe) perto da de fora, que fica em 1: a profundidade. Ela encolhe para o meio da
 /// altura, como uma porta aberta vista de frente
 pub const ESCALA_DE_DENTRO: f32 = 0.82;
-/// Em quantas faixas verticais a lateral é desenhada: mais faixas, degraus menores e mais trabalho
-pub const FAIXAS_DA_PERSPECTIVA: usize = 40;
+/// Em quantas faixas verticais uma lateral `largura` x `altura` é desenhada: o degrau entre duas faixas vizinhas cresce
+/// com a altura, então uma faixa a cada 4 px de altura o deixa perto de meio pixel e as letras parecem inclinadas, sem
+/// serrilhado. Nunca mais estreitas que 1 px. Mais faixas, mais trabalho
+pub fn faixas_para(largura: f32, altura: f32) -> usize {
+    (altura / 4.0).clamp(60.0, 320.0).min(largura.max(1.0)).ceil() as usize
+}
 
 /// Uma faixa vertical da lateral: onde ela fica na tela e de onde vem no conteúdo
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -201,6 +205,19 @@ mod testes {
             assert!(dentro.topo > fora.topo && dentro.topo + conteudo.height * dentro.escala < fora.topo + conteudo.height * fora.escala);
             // Nada sai da lateral: embaixo, a de fora chega no fim
             assert!(fora.topo + conteudo.height * fora.escala <= 800.0 + 0.01);
+        }
+    }
+
+    #[test]
+    fn o_degrau_entre_faixas_vizinhas_fica_abaixo_de_meio_pixel() {
+        for largura in [260.0, 330.0, 380.0] {
+            let (conteudo, f) = fatias(largura, 800.0, true, faixas_para(largura, 800.0));
+            for par in f.windows(2) {
+                for y in [0.0, conteudo.height / 2.0, conteudo.height] {
+                    let degrau = (par[0].topo + y * par[0].escala - par[1].topo - y * par[1].escala).abs();
+                    assert!(degrau < 0.55, "{largura}: {degrau}");
+                }
+            }
         }
     }
 

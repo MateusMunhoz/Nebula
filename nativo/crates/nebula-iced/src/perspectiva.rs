@@ -7,7 +7,7 @@ use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, Widget, mouse, overlay, renderer};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Transformation, Vector};
 
-use crate::tres_d::{FAIXAS_DA_PERSPECTIVA, Fatia, fatias};
+use crate::tres_d::{Fatia, faixas_para, fatias};
 
 /// Desenha `conteudo` em perspectiva, ocupando todo o espaço que recebe
 pub fn em_perspectiva<'a, M: Clone + 'a>(conteudo: impl Into<Element<'a, M>>, antes_das_telas: bool) -> Element<'a, M> {
@@ -21,7 +21,7 @@ struct Perspectiva<'a, M> {
 
 impl<M> Perspectiva<'_, M> {
     fn mapa(&self, area: Rectangle) -> Vec<Fatia> {
-        fatias(area.width, area.height, self.antes_das_telas, FAIXAS_DA_PERSPECTIVA).1
+        fatias(area.width, area.height, self.antes_das_telas, faixas_para(area.width, area.height)).1
     }
 
     /// Da tela para o conteúdo (os dois em coordenadas da janela; o conteúdo começa no canto da lateral)
@@ -57,7 +57,7 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Perspectiva<'_, M> {
     }
     fn layout(&mut self, arvore: &mut Tree, r: &iced::Renderer, limites: &layout::Limits) -> layout::Node {
         let tamanho = limites.max();
-        let (conteudo, _) = fatias(tamanho.width, tamanho.height, self.antes_das_telas, FAIXAS_DA_PERSPECTIVA);
+        let (conteudo, _) = fatias(tamanho.width, tamanho.height, self.antes_das_telas, faixas_para(tamanho.width, tamanho.height));
         let filho = self.conteudo.as_widget_mut().layout(&mut arvore.children[0], r, &layout::Limits::new(Size::ZERO, conteudo));
         layout::Node::with_children(tamanho, vec![filho])
     }
@@ -68,8 +68,9 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Perspectiva<'_, M> {
         let cursor = self.cursor(area, &mapa, cursor);
         let conteudo = filho.bounds();
         for f in &mapa {
-            // Um fio a mais de largura para não aparecer emenda entre as faixas
-            let na_tela = Rectangle { x: area.x + f.x, y: area.y, width: f.largura + 0.75, height: area.height };
+            // Faixas vizinhas dividem a mesma borda (o recorte arredonda os cantos para o pixel), então não sobra emenda
+            // nem pixel desenhado duas vezes, o que deixaria a borda das letras mais grossa
+            let na_tela = Rectangle { x: area.x + f.x, y: area.y, width: f.largura, height: area.height };
             let visto = Rectangle { x: conteudo.x + f.x_no_conteudo, y: conteudo.y, width: f.largura / f.escala + 1.0, height: conteudo.height };
             r.with_layer(na_tela, |r| {
                 r.with_transformation(transformacao(area, f), |r| {
@@ -125,9 +126,9 @@ mod testes {
         let p: Perspectiva<'_, ()> = Perspectiva { conteudo: Element::new(iced::widget::Space::new()), antes_das_telas: true };
         let area = Rectangle { x: 100.0, y: 50.0, width: 300.0, height: 800.0 };
         let mapa = p.mapa(area);
-        for f in [&mapa[0], &mapa[19], &mapa[39]] {
+        for f in [&mapa[0], &mapa[mapa.len() / 2], &mapa[mapa.len() - 1]] {
             // Um ponto do conteúdo, levado para a tela pela faixa e de volta
-            let no_conteudo = Point::new(area.x + f.x_no_conteudo + 3.0, area.y + 200.0);
+            let no_conteudo = Point::new(area.x + f.x_no_conteudo + f.largura / f.escala * 0.4, area.y + 200.0);
             let na_tela = no_conteudo * transformacao(area, f);
             let volta = p.no_conteudo(area, &mapa, na_tela);
             assert!((volta.x - no_conteudo.x).abs() < 0.01 && (volta.y - no_conteudo.y).abs() < 0.01, "{volta:?} {no_conteudo:?}");
