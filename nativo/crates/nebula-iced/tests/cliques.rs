@@ -1712,6 +1712,26 @@ fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
     assert!(!app.amigos_aberto);
 }
 
+/// O botão direito no nome, na lista da voz (você e os outros) e em quem está fora dela, abre o cartão da pessoa no ponto do clique
+#[test]
+fn o_botao_direito_no_nome_abre_o_cartao() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    for (nome, id) in [("Cristian", "1"), ("Andrick", "3"), ("Naitsi", "4")] {
+        let caixa = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(nome).map(|t| t.visible_bounds()).unwrap().unwrap();
+        let ponto = Point::new(caixa.x + caixa.width / 2.0, caixa.y + caixa.height / 2.0);
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        tela.point_at(ponto);
+        let direito = iced::mouse::Button::Right;
+        let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(direito)), iced::Event::Mouse(iced::mouse::Event::ButtonReleased(direito))]);
+        let m: Vec<Mensagem> = tela.into_messages().collect();
+        assert!(matches!(&m[..], [Mensagem::AbrirCartaoEm(i, p)] if i == id && *p == ponto), "{nome}: {m:?}");
+        aplicar(&mut app, m);
+        assert_eq!((app.volume_de.as_deref(), app.cartao_em), (Some(id), Some(ponto)), "{nome}");
+        aplicar(&mut app, vec![Mensagem::FecharVolume]);
+    }
+}
+
 #[test]
 fn a_grade_mostra_a_tela_de_quem_transmite_no_lugar_da_foto() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
@@ -2005,6 +2025,11 @@ fn a_barra_de_conversas_completa() {
     // Soltar fora das conversas não faz nada
     aplicar(&mut app, vec![Mensagem::PegarChip(claudio.clone()), Mensagem::SobreChip(None), Mensagem::SoltouChip]);
     assert_eq!(app.chips, [claudio.clone(), beto.clone()]);
+    // Um clique sem mexer o mouse (nenhum SobreChip entre apertar e soltar) também abre
+    aplicar(&mut app, vec![Mensagem::MinimizarConversa, Mensagem::PegarChip(claudio.clone()), Mensagem::SoltouChip]);
+    assert_eq!(app.conversa.as_ref(), Some(&claudio), "o clique parado abre a conversa");
+    assert_eq!(app.chips, [claudio.clone(), beto.clone()]);
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone())]);
 
     // Travada, clicar fora não minimiza (e o resto do app continua clicável); Esc minimiza mesmo assim
     aplicar(&mut app, vec![Mensagem::TravarConversa, Mensagem::FecharPaineis]);

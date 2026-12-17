@@ -2491,7 +2491,14 @@ impl App {
         (coluna.into(), linhas)
     }
 
+    /// Uma pessoa na lista da voz. O botão direito abre o cartão dela no ponto do clique (volume, foto, perfil), como o
+    /// `data-profile` do app atual: para todos, você incluído
     fn pessoa_na_voz(&self, p: &Pessoa) -> Element<'_, Mensagem> {
+        let id = p.id.clone();
+        crate::onde::ao_apertar_direito(self.linha_da_pessoa_na_voz(p), move |ponto| Mensagem::AbrirCartaoEm(id.clone(), ponto))
+    }
+
+    fn linha_da_pessoa_na_voz(&self, p: &Pessoa) -> Element<'_, Mensagem> {
         let (nome, linhas) = self.nome_com_atividade(p, CORPO, None);
         let mut linha = row![Space::new().width(6), avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando, false, p.host), nome].spacing(8).align_y(Alignment::Center).height(if linhas > 1 { 44 } else { 34 });
         if p.falando && !p.mudo {
@@ -2737,7 +2744,10 @@ impl App {
         let mut lista = column![container(rotulo("Fora da voz", 12.0, MUTED())).padding(Padding { top: 8.0, left: 0.0, right: 0.0, bottom: 2.0 })].spacing(2).padding(Padding::from([0, 14]));
         for p in fora {
             let (nome, linhas) = self.nome_com_atividade(p, CORPO, Some(p.detalhe.clone()));
-            lista = lista.push(row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, false, false, p.host), container(nome).width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(if linhas > 2 { 54 } else { 40 }));
+            let linha = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, false, false, p.host), container(nome).width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(if linhas > 2 { 54 } else { 40 });
+            // O botão direito abre o cartão, como na voz
+            let id = p.id.clone();
+            lista = lista.push(crate::onde::ao_apertar_direito(linha, move |ponto| Mensagem::AbrirCartaoEm(id.clone(), ponto)));
         }
         column![container(self.secao_voz()).height(Length::Fill), linha_fina(), container(rolagem(lista)).max_height(160)].into()
     }

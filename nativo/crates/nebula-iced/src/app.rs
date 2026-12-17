@@ -6419,8 +6419,10 @@ impl App {
                 }
             }
             Mensagem::PegarChip(id) => {
+                // O mouse começa em cima dela: um clique sem mexer o mouse abre a conversa. Antes, sem um movimento, o app não sabia
+                // onde o mouse estava e o clique não fazia nada
+                self.sobre_chip = self.chips.iter().position(|c| *c == id).map(|i| (i, false));
                 self.arrasto_chip = Some(id);
-                self.sobre_chip = None;
             }
             Mensagem::SobreChip(onde) => {
                 if self.arrasto_chip.is_some() {
