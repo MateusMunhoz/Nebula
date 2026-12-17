@@ -83,6 +83,8 @@ static INICIO_DAS_ANIMACOES: std::sync::LazyLock<Instant> = std::sync::LazyLock:
 const ENTRADA_DO_AVISO: Duration = Duration::from_millis(180);
 /// A coluna da direita, com Pessoas e Chat
 pub const LARGURA_DO_PAINEL: f32 = 380.0;
+/// Quanto dura o zoom do modo 3D, em segundos
+const DURACAO_DO_ZOOM: f32 = 0.25;
 /// O pé do palco: a barra da chamada (62 px e as folgas) e a barra das conversas
 pub const ESPACO_DA_BARRA: f32 = 84.0 + 32.0;
 const AVISO_MS: u64 = 4000;
@@ -603,6 +605,16 @@ pub enum Mensagem {
     AlternarIgualarTelas,
     /// Ler o medidor de cada voz e cada tela, com o painel de volume ou o cartão da pessoa aberto
     MedirSom,
+    /// Liga e desliga o modo 3D da sala
+    AlternarModo3D,
+    /// O clique na base de um painel do modo 3D: zoom nele, ou de volta aos três
+    Zoom3D(crate::tres_d::Painel),
+    /// Um quadro da animação do zoom
+    Animar3D,
+    /// Põe o painel na vaga (0 a 2, da esquerda para a direita)
+    OrdemDoPainel(usize, crate::tres_d::Painel),
+    /// Arrastaram o fundo da sala para o lado: -1 o painel de antes, 1 o seguinte
+    ArrastouParaOLado(i8),
     AlternarTeste,
     ApertarParaFalar(bool),
     EscolherTecla,
@@ -1378,6 +1390,10 @@ pub struct App {
     pub volume_aberto: bool,
     /// O que se ouve agora de cada voz (pelo id na sala) e de cada tela (pelo id de quem transmite), de 0 a 1
     pub niveis_do_som: (HashMap<String, f32>, HashMap<String, f32>),
+    /// O modo 3D com zoom num painel
+    pub zoom_3d: Option<crate::tres_d::Painel>,
+    /// A animação das laterais do modo 3D: quando começou e de quanto (0 a 1) elas saíram
+    pub animacao_3d: Option<(Instant, f32)>,
     pub falando_no_mudo: bool,
     pub mudo_ignorado: bool,
     /// A sessão de voz em que o silêncio da sala já desligou o meu microfone, e o que ele desligou
@@ -1966,6 +1982,8 @@ impl App {
             editando_nome: false,
             volume_aberto: false,
             niveis_do_som: Default::default(),
+            zoom_3d: None,
+            animacao_3d: None,
             falando_no_mudo: false,
             mudo_ignorado: false,
             silencio_aplicado: None,
@@ -2027,7 +2045,9 @@ impl App {
 
     /// Com um painel aberto, o vídeo e o player são outras janelas e cobririam ele, então saem da frente
     pub fn cobre_palco(&self) -> bool {
-        self.tem_painel() || self.no_inicio || self.chamada.is_some()
+        // No modo 3D com zoom no chat ou nas pessoas, as telas não aparecem
+        let zoom_fora_das_telas = self.modo_3d_ativo() && matches!(self.zoom_3d, Some(crate::tres_d::Painel::Chat | crate::tres_d::Painel::Pessoas));
+        self.tem_painel() || self.no_inicio || self.chamada.is_some() || zoom_fora_das_telas
     }
 
     /// Algo aberto por cima da tela, que um clique fora fecha
@@ -2213,7 +2233,58 @@ impl App {
     }
 
     pub fn largura_do_palco(&self) -> f32 {
+        if self.modo_3d_ativo() {
+            return self.faixa_3d(crate::tres_d::Painel::Telas).2;
+        }
         self.tamanho.width - if self.painel_aberto { LARGURA_DO_PAINEL } else { 0.0 }
+    }
+
+    /// Onde o palco começa na janela: no layout normal, na beirada; no modo 3D, depois do que estiver à esquerda dele
+    pub fn x_do_palco(&self) -> f32 {
+        if self.modo_3d_ativo() { self.faixa_3d(crate::tres_d::Painel::Telas).1 } else { 0.0 }
+    }
+
+    /// O modo 3D vale agora: ligado, na sala e com a janela larga o bastante
+    pub fn modo_3d_ativo(&self) -> bool {
+        self.prefs.modo_3d && self.tela == Tela::Sala && !self.no_inicio && self.tamanho.width >= crate::tres_d::LARGURA_MINIMA
+    }
+
+    /// A largura de cada lateral do modo 3D, aberta
+    pub fn lado_3d(&self) -> f32 {
+        (self.tamanho.width * 0.24).clamp(260.0, 380.0)
+    }
+
+    /// Quanto as laterais estão abertas (0 a 1): fecham com o zoom nas telas, animando
+    pub fn abertura_3d(&self) -> f32 {
+        let alvo = if self.zoom_3d == Some(crate::tres_d::Painel::Telas) { 0.0 } else { 1.0 };
+        let Some((desde, de)) = self.animacao_3d else { return alvo };
+        let p = (desde.elapsed().as_secs_f32() / DURACAO_DO_ZOOM).min(1.0);
+        de + (alvo - de) * (1.0 - (1.0 - p).powi(3))
+    }
+
+    /// A faixa do painel no modo 3D: (painel, x, largura)
+    pub fn faixa_3d(&self, painel: crate::tres_d::Painel) -> (crate::tres_d::Painel, f32, f32) {
+        crate::tres_d::faixas(self.prefs.ordem_dos_paineis, self.tamanho.width, self.lado_3d() * self.abertura_3d()).into_iter().find(|f| f.0 == painel).unwrap_or((painel, 0.0, 0.0))
+    }
+
+    /// O painel do layout normal que está à vista, para arrastar para o lado: sem o painel, as telas; com uma aba só, ela
+    fn painel_a_vista(&self) -> crate::tres_d::Painel {
+        use crate::tres_d::Painel;
+        match (self.painel_aberto, self.aba_chat, self.aba_voz) {
+            (true, true, false) => Painel::Chat,
+            (true, false, true) => Painel::Pessoas,
+            _ => Painel::Telas,
+        }
+    }
+
+    /// Muda o zoom do modo 3D, animando as laterais quando elas abrem ou fecham
+    fn zoom_3d_em(&mut self, zoom: Option<crate::tres_d::Painel>) {
+        let antes = self.abertura_3d();
+        self.zoom_3d = zoom;
+        let depois = if zoom == Some(crate::tres_d::Painel::Telas) { 0.0 } else { 1.0 };
+        self.animacao_3d = ((antes - depois).abs() > 0.01 && self.pode_animar()).then(|| (Instant::now(), antes));
+        self.atualizar_janelas();
+        self.acompanhar_a_musica();
     }
 
     /// Onde cada vídeo fica. Com duas ou mais telas, uma fica grande à esquerda e as outras numa coluna ao lado, como o app atual.
@@ -2398,7 +2469,8 @@ impl App {
         if !self.ouvindo || self.em_flutuante(MUSICA_NA_FLUTUANTE) {
             return;
         }
-        let lugar = self.lugar_da_musica().filter(|_| !self.cobre_palco() && !self.musica_minimizada);
+        let dx = self.x_do_palco();
+        let lugar = self.lugar_da_musica().filter(|_| !self.cobre_palco() && !self.musica_minimizada).map(|(x, y, l, a)| (x + dx, y, l, a));
         let ouvinte = &mut self.ouvinte;
         let Some(player) = &ouvinte.player else { return };
         match lugar {
@@ -2947,6 +3019,9 @@ impl App {
 
     /// O chat da sala está aberto: na sala, com o painel e a aba do chat, sem o mapa por cima
     pub fn chat_aberto(&self) -> bool {
+        if self.modo_3d_ativo() {
+            return matches!(self.zoom_3d, None | Some(crate::tres_d::Painel::Chat));
+        }
         self.tela == Tela::Sala && self.painel_aberto && self.aba_chat && !(self.aba_voz && self.mapa_em_foco())
     }
 
@@ -3354,6 +3429,8 @@ impl App {
         self.acertar_a_musica_flutuante();
         self.posicionar_player();
         let e = self.escala;
+        // Os lugares são do palco; as janelas de vídeo, da janela do app
+        let dx = self.x_do_palco();
         let lugares = self.lugares();
         let cobre = self.cobre_palco();
         let superficies = self.partes.superficies.lock().unwrap();
@@ -3386,7 +3463,7 @@ impl App {
             if let Some(l) = lugar {
                 self.midia.area_do_video(&video.id, (l.largura * e) as u32, (l.altura * e) as u32);
             }
-            let agora = lugar.filter(|_| video.tem_quadro && !cobre).map(|l| ((l.x * e) as i32, (l.y * e) as i32, (l.largura * e) as i32, (l.altura * e) as i32));
+            let agora = lugar.filter(|_| video.tem_quadro && !cobre).map(|l| (((l.x + dx) * e) as i32, (l.y * e) as i32, (l.largura * e) as i32, (l.altura * e) as i32));
             if agora == self.lugares_mostrados.get(&video.id).copied() {
                 continue;
             }
@@ -3410,7 +3487,7 @@ impl App {
             let tem_quadro = self.partes.com_quadro.lock().unwrap().contains(voce);
             let agora = self.lugar_da_voce().filter(|_| tem_quadro && !cobre && self.minha_camera_no_canto && !self.voce_minimizada).map(|(x, y, l, a)| {
                 self.midia.area_do_video(voce, (l * e) as u32, (a * e) as u32);
-                ((x * e) as i32, (y * e) as i32, (l * e) as i32, (a * e) as i32)
+                (((x + dx) * e) as i32, (y * e) as i32, (l * e) as i32, (a * e) as i32)
             });
             if agora != self.lugares_mostrados.get(voce).copied() {
                 match agora {
@@ -3435,7 +3512,7 @@ impl App {
                 // Em foco, a câmera fica com o lugar grande
                 let c = if em_foco { l.clone() } else { canto_de(l) };
                 self.midia.area_do_video(&canto, (c.largura * e) as u32, (c.altura * e) as u32);
-                ((c.x * e) as i32, (c.y * e) as i32, (c.largura * e) as i32, (c.altura * e) as i32)
+                (((c.x + dx) * e) as i32, (c.y * e) as i32, (c.largura * e) as i32, (c.altura * e) as i32)
             });
             if agora == self.lugares_mostrados.get(&canto).copied() {
                 continue;
@@ -5127,6 +5204,50 @@ impl App {
                 self.salvar_voz();
             }
             Mensagem::MedirSom => self.niveis_do_som = self.midia.niveis_do_som(),
+            Mensagem::AlternarModo3D => {
+                self.prefs.modo_3d = !self.prefs.modo_3d;
+                self.zoom_3d = None;
+                self.animacao_3d = None;
+                self.mais_aberto = false;
+                self.salvar_voz();
+                self.atualizar_janelas();
+                self.acompanhar_a_musica();
+            }
+            Mensagem::Zoom3D(painel) => self.zoom_3d_em(if self.zoom_3d == Some(painel) { None } else { Some(painel) }),
+            Mensagem::Animar3D => {
+                if self.animacao_3d.is_some_and(|(desde, _)| desde.elapsed().as_secs_f32() >= DURACAO_DO_ZOOM) {
+                    self.animacao_3d = None;
+                }
+                self.atualizar_janelas();
+            }
+            Mensagem::OrdemDoPainel(vaga, painel) => {
+                self.prefs.ordem_dos_paineis = crate::tres_d::por_na_vaga(self.prefs.ordem_dos_paineis, vaga, painel);
+                self.salvar_voz();
+                self.atualizar_janelas();
+            }
+            Mensagem::ArrastouParaOLado(direcao) => {
+                // Arrastando outra coisa (a miniatura Você, uma conversa, a divisória), não é troca de painel
+                if self.tela != Tela::Sala || self.no_inicio || self.arrastando_voce.is_some() || self.arrasto_chip.is_some() || self.arrastando_divisoria {
+                    return Task::none();
+                }
+                let ordem = self.prefs.ordem_dos_paineis;
+                if self.modo_3d_ativo() {
+                    // No 3D, arrastar só anda com o zoom ligado: de um painel para o vizinho
+                    if let Some(atual) = self.zoom_3d {
+                        self.zoom_3d_em(Some(crate::tres_d::vizinho(ordem, atual, direcao)));
+                    }
+                    return Task::none();
+                }
+                use crate::tres_d::Painel;
+                match crate::tres_d::vizinho(ordem, self.painel_a_vista(), direcao) {
+                    Painel::Telas => self.painel_aberto = false,
+                    Painel::Chat => (self.painel_aberto, self.aba_chat, self.aba_voz, self.aba_pessoas) = (true, true, false, false),
+                    Painel::Pessoas => (self.painel_aberto, self.aba_chat, self.aba_voz, self.aba_pessoas) = (true, false, true, false),
+                }
+                self.menu_aberto = false;
+                self.atualizar_janelas();
+                self.acompanhar_a_musica();
+            }
             Mensagem::AlternarTeste => {
                 self.testando = !self.testando;
                 self.midia.testar_microfone(self.testando);
@@ -5442,7 +5563,7 @@ impl App {
             Mensagem::SoltarVoce => {
                 if let Some(p) = self.arrastando_voce.take() {
                     let (meio_x, meio_y) = (self.largura_do_palco() / 2.0, (32.0 + self.tamanho.height - ESPACO_DA_BARRA) / 2.0);
-                    let canto = format!("{}{}", if p.y < meio_y { 't' } else { 'b' }, if p.x < meio_x { 'l' } else { 'r' });
+                    let canto = format!("{}{}", if p.y < meio_y { 't' } else { 'b' }, if p.x - self.x_do_palco() < meio_x { 'l' } else { 'r' });
                     self.mudar_canto_da_voce(canto);
                 }
             }
@@ -6881,6 +7002,10 @@ impl App {
         // Os relógios só rodam quando servem: cada tique recalcula a tela
         if self.ouvindo {
             lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::Tique));
+        }
+        // O zoom do modo 3D, quadro a quadro, só enquanto anima
+        if self.animacao_3d.is_some() {
+            lista.push(iced::time::every(Duration::from_millis(16)).map(|_| Mensagem::Animar3D));
         }
         // O medidor atrás de cada volume, só com eles à vista
         if self.sala.is_some() && (self.volume_aberto || self.volume_de.is_some()) {

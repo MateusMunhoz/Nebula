@@ -3173,3 +3173,110 @@ fn o_volume_maximo_a_roda_e_o_igualar() {
     aplicar(&mut app, vec![Mensagem::AlternarIgualarVozes]);
     assert!(!app.prefs.igualar_vozes && app.prefs.igualar_telas);
 }
+
+/// Aperta em `de`, arrasta até `ate` e solta: as mensagens que saíram
+fn arrastar(app: &App, de: Point, ate: Point) -> Vec<Mensagem> {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(de);
+    let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left))]);
+    tela.point_at(ate);
+    let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: ate }), iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))]);
+    tela.into_messages().collect()
+}
+
+#[test]
+fn arrastar_o_fundo_troca_entre_chat_telas_e_pessoas_sem_pegar_os_botoes() {
+    use nebula_iced::tres_d::Painel;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // O gesto no fundo do palco, para a esquerda: o seguinte
+    let m = arrastar(&app, Point::new(300.0, 52.0), Point::new(140.0, 56.0));
+    assert!(m.iter().any(|m| matches!(m, Mensagem::ArrastouParaOLado(1))), "{m:?}");
+    // Começar num botão (o Mais do topo) não troca de painel
+    let mais = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Mais").map(|t| t.visible_bounds()).unwrap().unwrap();
+    let de = Point::new(mais.x + mais.width / 2.0, mais.y + mais.height / 2.0);
+    let m = arrastar(&app, de, Point::new(de.x - 200.0, de.y));
+    assert!(!m.iter().any(|m| matches!(m, Mensagem::ArrastouParaOLado(_))), "{m:?}");
+    // Na ordem Chat, Telas, Pessoas: com as duas abas, conta como as telas
+    assert_eq!(app.prefs.ordem_dos_paineis, [Painel::Chat, Painel::Telas, Painel::Pessoas]);
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(1)]);
+    assert!(app.painel_aberto && app.aba_voz && !app.aba_chat, "pessoas");
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(1)]);
+    assert!(app.painel_aberto && app.aba_voz && !app.aba_chat, "na ponta, fica");
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(-1)]);
+    assert!(!app.painel_aberto, "telas: o painel some");
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(-1)]);
+    assert!(app.painel_aberto && app.aba_chat && !app.aba_voz, "chat");
+    // Arrastando a miniatura Você, não troca
+    app.arrastando_voce = Some(Point::new(10.0, 10.0));
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(1)]);
+    assert!(app.aba_chat && !app.aba_voz);
+}
+
+#[test]
+fn modo_3d_tres_paineis_zoom_e_ordem() {
+    use nebula_iced::tres_d::Painel;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1400.0, 900.0);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    assert!(!app.modo_3d_ativo());
+    // Ligar pelo menu Mais
+    aplicar(&mut app, vec![Mensagem::AlternarMais]);
+    let m = clicar(&app, "Modo 3D");
+    assert!(matches!(m[..], [Mensagem::AlternarModo3D]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.prefs.modo_3d && app.modo_3d_ativo());
+    let lado = app.lado_3d();
+    assert_eq!((app.x_do_palco(), app.largura_do_palco()), (lado, 1400.0 - 2.0 * lado));
+    assert!(ve(&app, "Pessoas na sala"), "a base das pessoas");
+    assert!(!ve(&app, "Ocultar painel"));
+    assert!(app.chat_aberto(), "o chat está à vista na lateral");
+    // A base do chat dá zoom nele; as telas ficam cobertas
+    let m = clicar(&app, "Chat");
+    assert!(matches!(m[..], [Mensagem::Zoom3D(Painel::Chat)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.cobre_palco() && app.chat_aberto() && ve(&app, "Voltar aos 3 painéis"));
+    // Arrastar com zoom anda para o vizinho
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(1)]);
+    assert_eq!(app.zoom_3d, Some(Painel::Telas));
+    // As laterais fecham animando, em 250 ms
+    assert!(app.animacao_3d.is_some() || !app.pode_animar());
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    aplicar(&mut app, vec![Mensagem::Animar3D]);
+    assert!(app.animacao_3d.is_none());
+    assert!(!app.cobre_palco() && !app.chat_aberto());
+    assert_eq!((app.x_do_palco(), app.largura_do_palco()), (0.0, 1400.0), "só as telas: a janela toda");
+    // O botão da barra (só o ícone, nessa largura) volta aos três
+    aplicar(&mut app, vec![Mensagem::Zoom3D(Painel::Telas)]);
+    assert_eq!(app.zoom_3d, None);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    aplicar(&mut app, vec![Mensagem::Animar3D]);
+    // As telas na esquerda: o palco começa na beirada, e continua com a parte maior
+    aplicar(&mut app, vec![Mensagem::OrdemDoPainel(0, Painel::Telas)]);
+    assert_eq!(app.prefs.ordem_dos_paineis, [Painel::Telas, Painel::Chat, Painel::Pessoas]);
+    assert_eq!((app.x_do_palco(), app.largura_do_palco()), (0.0, 1400.0 - 2.0 * lado));
+    // Janela estreita: volta ao layout normal
+    app.tamanho = iced::Size::new(1000.0, 900.0);
+    assert!(!app.modo_3d_ativo() && ve(&app, "Ocultar painel"));
+}
+
+#[test]
+fn clicar_dentro_da_lateral_inclinada_acerta_o_botao() {
+    use nebula_iced::tres_d::{FAIXAS_DA_PERSPECTIVA, Painel, fatias};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1400.0, 900.0);
+    app.prefs.modo_3d = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // A parede das pessoas, à direita das telas: 4 px de margem do lado de dentro, 14 em cima, a base de 58 embaixo
+    let (_, x, largura) = app.faixa_3d(Painel::Pessoas);
+    let area = iced::Rectangle { x: x + 4.0, y: 32.0 + 14.0, width: largura - 16.0, height: app.tamanho.height - 32.0 - 14.0 - 58.0 };
+    // No conteúdo (reto), onde está o nome da sala; na tela, onde a faixa dele o desenha
+    let alvo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Sua sala").map(|t| t.bounds()).unwrap();
+    let no_conteudo = Point::new(alvo.x + alvo.width / 2.0, alvo.y + alvo.height / 2.0);
+    let (_, faixas) = fatias(area.width, area.height, false, FAIXAS_DA_PERSPECTIVA);
+    let f = faixas.iter().rev().find(|f| no_conteudo.x - area.x >= f.x_no_conteudo).unwrap();
+    let na_tela = Point::new(area.x + f.x + (no_conteudo.x - area.x - f.x_no_conteudo) * f.escala, area.y + f.topo + (no_conteudo.y - area.y) * f.escala);
+    assert!((na_tela.x - no_conteudo.x).abs() > 1.0 || (na_tela.y - no_conteudo.y).abs() > 1.0, "a perspectiva tira do lugar reto");
+    let m = clicar_em(&app, na_tela.x, na_tela.y);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::AlternarMenu)), "{m:?}");
+}

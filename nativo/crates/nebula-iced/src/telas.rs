@@ -16,6 +16,9 @@ use crate::app::{MsgAtualizacao, OrigemDaAtualizacao};
 use crate::tema::icones::*;
 use crate::tema::*;
 use crate::astro::{astro, fraca};
+
+/// A altura da base embaixo de cada painel do modo 3D
+const ALTURA_DA_BASE_3D: f32 = 58.0;
 use crate::renascenca::{CINZEL, CINZEL_FORTE, GARAMOND, OURO, OURO_CLARO, OURO_ESCURO};
 use crate::arasaka::{CantoCortado, FUNDO_DO_TERMINAL, Listras as ListrasDeMonitor, TEXTO_DO_TERMINAL, TelaDoTerminal, emblema};
 use crate::eva::{AMBAR as AMBAR_DO_TERMINAL, CHAKRA_FORTE, Chanfro, LinhasDoTerminal, Listras, MINCHO, ROXO_CLARO, TERMINAL, cabeca};
@@ -229,7 +232,9 @@ impl App {
         }
         let corpo: Element<'_, Mensagem> = match self.tela {
             Tela::Sala if self.no_inicio => self.inicio(),
-            Tela::Sala => row![self.palco(), self.painel()].height(Length::Fill).into(),
+            // Arrastar o fundo para o lado troca de painel (no 3D, com zoom, anda para o vizinho)
+            Tela::Sala if self.modo_3d_ativo() => crate::onde::arrastar_para_o_lado(self.sala_3d(), Mensagem::ArrastouParaOLado),
+            Tela::Sala => crate::onde::arrastar_para_o_lado(row![self.palco(), self.painel()].height(Length::Fill), Mensagem::ArrastouParaOLado),
             Tela::Entrar => self.formulario(),
             Tela::Conectando if self.no_formulario => self.formulario(),
             _ => self.inicio(),
@@ -306,10 +311,10 @@ impl App {
             camadas = camadas.push(pin(opaque(self.menu_do_amigo_(id))).x(x).y(y));
         }
         if self.mais_aberto && self.tela == Tela::Sala {
-            camadas = camadas.push(pin(opaque(self.menu_mais())).x(self.largura_do_palco() - 12.0 - 270.0).y(32.0 + 12.0 + 38.0 + 8.0));
+            camadas = camadas.push(pin(opaque(self.menu_mais())).x(self.x_do_palco() + self.largura_do_palco() - 12.0 - 270.0).y(32.0 + 12.0 + 38.0 + 8.0));
         }
         if self.volume_aberto && self.tela == Tela::Sala {
-            let x = (self.largura_do_palco() - 380.0) / 2.0;
+            let x = self.x_do_palco() + (self.largura_do_palco() - 380.0) / 2.0;
             camadas = camadas.push(container(opaque(self.painel_de_volume())).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(Padding { top: 0.0, left: x.max(8.0), right: 0.0, bottom: 32.0 + 16.0 + 62.0 + 14.0 }));
         }
         if let Some(aba) = self.configuracoes {
@@ -346,7 +351,15 @@ impl App {
             camadas = camadas.push(opaque(menu));
         }
         if self.menu_aberto {
-            camadas = camadas.push(pin(opaque(self.menu_da_sala())).x(self.largura_do_palco() + 4.0).y(80.0));
+            // No modo 3D, embaixo do nome da sala do painel das pessoas, onde ele estiver
+            let x = if !self.modo_3d_ativo() {
+                self.largura_do_palco() + 4.0
+            } else if self.zoom_3d == Some(crate::tres_d::Painel::Pessoas) {
+                20.0
+            } else {
+                self.faixa_3d(crate::tres_d::Painel::Pessoas).1 + 16.0
+            };
+            camadas = camadas.push(pin(opaque(self.menu_da_sala())).x(x).y(80.0));
         }
         if self.conta_aberta {
             camadas = camadas.push(pin(opaque(self.painel_conta())).x(self.tamanho.width - 10.0 - 340.0).y(40.0));
@@ -1523,6 +1536,62 @@ impl App {
         column![camadas, self.barra_de_conversas()].width(Length::Fill).into()
     }
 
+    /// O modo 3D: as três faixas na ordem escolhida, as laterais inclinadas. Com zoom no chat ou nas pessoas, só ele, reto
+    fn sala_3d(&self) -> Element<'_, Mensagem> {
+        use crate::tres_d::Painel;
+        if let Some(p @ (Painel::Chat | Painel::Pessoas)) = self.zoom_3d {
+            let corpo = container(self.conteudo_3d(p)).width(Length::Fill).height(Length::Fill).padding(12).clip(true).style(caixa(PANEL(), LINE(), 14.0));
+            return column![corpo, self.base_3d(p)].padding(Padding { top: 14.0, left: 16.0, right: 16.0, bottom: 0.0 }).width(Length::Fill).height(Length::Fill).into();
+        }
+        let faixas = crate::tres_d::faixas(self.prefs.ordem_dos_paineis, self.tamanho.width, self.lado_3d() * self.abertura_3d());
+        let mut linha = row![].height(Length::Fill);
+        let mut antes_das_telas = true;
+        for (p, _, largura) in faixas {
+            if p == Painel::Telas {
+                antes_das_telas = false;
+                linha = linha.push(container(self.palco()).width(largura).height(Length::Fill));
+            } else if largura >= 1.0 {
+                linha = linha.push(self.lateral_3d(p, largura, antes_das_telas));
+            }
+        }
+        linha.into()
+    }
+
+    /// Uma lateral do modo 3D: a parede inclinada, o conteúdo dentro dela e a base que dá zoom
+    fn lateral_3d(&self, p: crate::tres_d::Painel, largura: f32, antes_das_telas: bool) -> Element<'_, Mensagem> {
+        let altura = (self.tamanho.height - 32.0 - 14.0 - ALTURA_DA_BASE_3D).max(120.0);
+        let parede = canvas(crate::tres_d::Parede { antes_das_telas, fundo: PANEL(), borda: LINE_STRONG() }).width(Length::Fill).height(Length::Fill);
+        let mut camadas = stack![parede].width(Length::Fill).height(Length::Fill);
+        // Durante a animação, estreita demais: só a parede
+        if largura >= 200.0 {
+            let dentro = container(self.conteudo_3d(p)).width(Length::Fill).height(Length::Fill).padding(14).clip(true);
+            // Tudo dentro da parede acompanha a inclinação e a profundidade. No modo gamer, reto: desenhar em faixas pesa mais
+            camadas = camadas.push(if self.prefs.modo_gamer { dentro.into() } else { crate::perspectiva::em_perspectiva(dentro, antes_das_telas) });
+        }
+        let (esquerda, direita) = if antes_das_telas { (12.0, 4.0) } else { (4.0, 12.0) };
+        column![Space::new().height(14), container(camadas).height(altura), self.base_3d(p)].width(largura).padding(Padding { top: 0.0, bottom: 0.0, left: esquerda, right: direita }).clip(true).into()
+    }
+
+    /// O que vai dentro de um painel do modo 3D
+    fn conteudo_3d(&self, p: crate::tres_d::Painel) -> Element<'_, Mensagem> {
+        match p {
+            crate::tres_d::Painel::Chat => self.secao_chat(),
+            // Quem está em cada canal de voz, e quem está na sala fora da voz, como a aba Pessoas
+            _ => {
+                let nome_da_sala = if desenho() != Desenho::Estelar { row![letreiro("Sua sala")] } else { row![estrela(ACCENT(), 11.0), rotulo("Sua sala", 15.0, TEXTO()).font(peso(CORPO, BOLD))] };
+                let cabeca = container(botao(nome_da_sala.push(icone(SETA, TEXTO(), 15.0)).spacing(7).align_y(Alignment::Center), None, Color::TRANSPARENT, Color::TRANSPARENT, 8.0, Some(Mensagem::AlternarMenu))).id(alvos::MENU_DA_SALA);
+                column![container(cabeca).height(40).center_y(40), container(self.secao_pessoas_e_voz()).height(Length::Fill)].into()
+            }
+        }
+    }
+
+    /// A base embaixo de um painel do modo 3D: o clique dá zoom nele, ou volta aos três
+    fn base_3d(&self, p: crate::tres_d::Painel) -> Element<'_, Mensagem> {
+        let no_zoom = self.zoom_3d == Some(p);
+        let botao_ = botao_texto(if no_zoom { "Voltar aos 3 painéis" } else { p.nome() }, Tipo::Normal, 36.0, 13.0, Some(if no_zoom { RESTAURAR } else { TELA_CHEIA }), Some(Mensagem::Zoom3D(p)));
+        container(botao_).width(Length::Fill).height(ALTURA_DA_BASE_3D).center_x(Length::Fill).center_y(ALTURA_DA_BASE_3D).into()
+    }
+
     /// Convidar, Ocultar painel e Mais, no alto à direita do palco, como `#salaTopo`
     fn topo_da_sala(&self) -> Element<'_, Mensagem> {
         // No modo gamer, só os ícones
@@ -1538,7 +1607,10 @@ impl App {
         if !self.codigo.is_empty() || !self.endereco.is_empty() {
             linha = linha.push(container(b(LINK, "Convidar", Mensagem::Convidar, false)).id(alvos::CONVIDAR));
         }
-        linha = linha.push(b(RECOLHER, if self.painel_aberto { "Ocultar painel" } else { "Mostrar painel" }, Mensagem::AlternarPainel, false));
+        // No modo 3D não há o painel de lado: o chat e as pessoas têm os deles
+        if !self.modo_3d_ativo() {
+            linha = linha.push(b(RECOLHER, if self.painel_aberto { "Ocultar painel" } else { "Mostrar painel" }, Mensagem::AlternarPainel, false));
+        }
         linha = linha.push(com_selo(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto), self.jogos_novos_da_steam(), 24.0));
         linha.into()
     }
@@ -1637,6 +1709,11 @@ impl App {
             // Só o ícone (o nome aparece com o mouse em cima): a barra já é larga
             itens.push(Item::Pronto(dica(botao(container(icone(CAMERA, if acesa { ACCENT() } else { TEXTO() }, 18.0)).width(44).height(44).center(44), Some(if acesa { Color { a: 0.14, ..ACCENT() } } else { PANEL_2() }), PANEL_3(), LINE(), 22.0, Some(Mensagem::TransmitirCamera)), if acesa { "Desligar a câmera (para de transmitir)".to_owned() } else { "Ligar a câmera".to_owned() }), 44.0));
         }
+        // No modo 3D, a barra é a base das telas: o zoom nelas fica aqui
+        if self.modo_3d_ativo() {
+            let so_telas = self.zoom_3d == Some(crate::tres_d::Painel::Telas);
+            itens.push(botao_(if so_telas { RESTAURAR } else { TELA_CHEIA }, if so_telas { "Voltar aos 3 painéis" } else { "Só as telas" }, if so_telas { Jeito::Destaque } else { Jeito::Normal }, Mensagem::Zoom3D(crate::tres_d::Painel::Telas)));
+        }
         itens.push(botao_(ALTO_FALANTE, "Volume", if self.volume_aberto { Jeito::Destaque } else { Jeito::Normal }, Mensagem::AlternarVolumeDaSala));
         match self.destaque.clone().filter(|_| !self.videos.is_empty()) {
             Some(id) => itens.push(botao_(J_FECHAR, "Fechar tela", Jeito::Destaque, Mensagem::PararDeAssistir(id))),
@@ -1728,6 +1805,7 @@ impl App {
         let separador = || container(linha_fina()).padding(Padding::from([4, 6]));
         let coluna = column![
             item(INICIO, "Ir para o Início", Some("Sem sair da sala"), TEXTO(), Mensagem::IrParaInicio),
+            item(SOBREPOSTO, "Modo 3D", Some(if self.prefs.modo_3d { "Ligado: clique para voltar ao layout normal" } else { "Chat, telas e pessoas lado a lado" }), if self.prefs.modo_3d { ACCENT() } else { TEXTO() }, Mensagem::AlternarModo3D),
             item(GAMER, "Modo gamer", Some(if self.prefs.modo_gamer { "Ligado: clique para desligar" } else { "Deixa o app mais leve durante o jogo" }), if self.prefs.modo_gamer { ACCENT() } else { TEXTO() }, Mensagem::AlternarModoGamer),
             separador(),
             item(ESTRELA_PERFIL, "Seu perfil", None, TEXTO(), Mensagem::AlternarConta),
@@ -3402,6 +3480,25 @@ impl App {
             .spacing(12)
             .align_y(Alignment::Center),
         );
+        // O layout da sala: o modo 3D e a ordem dos três painéis
+        let ordem = self.prefs.ordem_dos_paineis;
+        let nomes: Vec<String> = crate::tres_d::Painel::TODOS.iter().map(|p| p.nome().to_owned()).collect();
+        let vaga = |i: usize, titulo_: &'static str| -> Element<'_, Mensagem> {
+            let escolher = move |nome: String| crate::tres_d::Painel::do_nome(&nome).map_or(Mensagem::Nada, |p| Mensagem::OrdemDoPainel(i, p));
+            column![rotulo(titulo_, 12.0, MUTED()), lista(nomes.clone(), Some(ordem[i].nome().to_owned()), escolher)].spacing(4).width(Length::Fill).into()
+        };
+        let layout_da_sala = column![
+            row![
+                column![rotulo("Modo 3D", 14.0, TEXTO()), rotulo("O chat, as telas e as pessoas na sala lado a lado. Clique na base de um painel para dar zoom nele.", 12.0, MUTED())].spacing(2).width(Length::Fill),
+                chave(self.prefs.modo_3d, Mensagem::AlternarModo3D)
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center),
+            rotulo("Ordem dos painéis", 13.0, TEXTO()),
+            row![vaga(0, "Esquerda"), vaga(1, "Meio"), vaga(2, "Direita")].spacing(10),
+            rotulo("As telas ficam sempre com a parte maior. No layout normal, arraste o fundo da sala para o lado (ou use Shift+roda) para trocar entre eles nessa ordem. Com a janela mais estreita que 1100 px, o modo 3D volta ao layout normal.", 12.0, MUTED()),
+        ]
+        .spacing(8);
         let tudo = column![
             bandeja,
             linha_fina(),
@@ -3415,6 +3512,9 @@ impl App {
             rotulo("Em cinza: calculada a partir das cores principais. Escolha uma cor para usar a sua; apague o código para voltar ao automático.", 12.0, MUTED()),
             iced::widget::Row::from_iter(automaticas).spacing(16).wrap().vertical_spacing(10.0),
             botao_texto("Restaurar cores padrão", Tipo::Normal, 32.0, 12.5, None, Some(Mensagem::EscolherTemaDeCores("grafiteaco".to_owned()))).width(190),
+            linha_fina(),
+            text("Layout da sala").size(15).color(TEXTO()).font(peso(TITULO, SEMI)),
+            layout_da_sala,
         ]
         .spacing(14)
         .padding(Padding { top: 0.0, left: 0.0, right: 10.0, bottom: 0.0 });
