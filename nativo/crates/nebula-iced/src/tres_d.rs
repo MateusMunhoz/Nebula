@@ -147,11 +147,13 @@ impl Geometria {
     }
 }
 
-/// Sem placa de vídeo (nos testes, ou se ela falhar), a lateral é desenhada em faixas verticais, cada uma numa escala. O
-/// degrau entre duas faixas vizinhas cresce com a altura: uma faixa a cada 4 px de altura o deixa perto de meio pixel. Nunca
-/// mais estreitas que 1 px
-pub fn faixas_para(largura: f32, altura: f32) -> usize {
-    (altura / 4.0).clamp(60.0, 320.0).min(largura.max(1.0)).ceil() as usize
+/// Sem placa de vídeo (nos testes, ou se ela falhar), a lateral é desenhada em faixas verticais, cada uma numa escala. Poucas:
+/// cada escala é um tamanho de letra a mais no atlas de letras do iced, e centenas delas o enchem, e aí o iced fecha o app.
+/// Fica um degrau visível entre as faixas, que é o preço de não ter a placa de vídeo
+pub const MAXIMO_DE_FAIXAS: usize = 40;
+
+pub fn faixas_para(largura: f32, _altura: f32) -> usize {
+    MAXIMO_DE_FAIXAS.min(largura.max(1.0) as usize).max(1)
 }
 
 /// Uma faixa vertical da lateral: onde ela fica na tela e de onde vem no conteúdo
@@ -260,22 +262,24 @@ mod testes {
     }
 
     #[test]
-    fn as_faixas_seguem_a_perspectiva_e_o_degrau_fica_abaixo_de_meio_pixel() {
+    fn as_faixas_seguem_a_perspectiva_e_sao_poucas() {
         for largura in [260.0, 330.0, 380.0] {
             for antes_das_telas in [true, false] {
                 let g = Geometria { largura, altura: 800.0, antes_das_telas };
                 let f = fatias(g, faixas_para(largura, 800.0));
+                // Poucas escalas: cada uma é um tamanho de letra a mais no atlas do iced
+                assert!(f.len() <= MAXIMO_DE_FAIXAS);
                 let fim = f.last().unwrap();
                 assert!((fim.x + fim.largura - largura).abs() < 0.01, "sem sobra nem falta");
                 let c = g.conteudo();
                 for par in f.windows(2) {
                     for y in [0.0, c.height / 2.0, c.height] {
                         let degrau = (par[0].topo + y * par[0].escala - par[1].topo - y * par[1].escala).abs();
-                        assert!(degrau < 0.55, "{largura}: {degrau}");
+                        assert!(degrau < 3.0, "{largura}: {degrau}");
                     }
                     // Onde uma faixa acaba, a outra começa, no conteúdo também
                     let fim_da_primeira = par[0].x_no_conteudo + par[0].largura / par[0].escala;
-                    assert!((fim_da_primeira - par[1].x_no_conteudo).abs() < 0.1, "{fim_da_primeira} {}", par[1].x_no_conteudo);
+                    assert!((fim_da_primeira - par[1].x_no_conteudo).abs() < 0.5, "{fim_da_primeira} {}", par[1].x_no_conteudo);
                 }
             }
         }

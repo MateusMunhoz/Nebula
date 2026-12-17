@@ -85,7 +85,8 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Perspectiva<'_, M> {
         let conteudo = filho.bounds();
         let estado = arvore.state.downcast_ref::<Estado>();
         let desenhar = |r: &mut iced::Renderer| self.conteudo.as_widget().draw(&arvore.children[0], r, tema, estilo, filho, cursor, &conteudo);
-        if gpu::desenhar(r, &estado.imagem, area, conteudo, self.antes_das_telas, desenhar) {
+        // Nos primeiros quadros, enquanto a placa de vídeo não fica conhecida, a lateral fica vazia em vez de ir pelas faixas
+        if gpu::desenhar(r, &estado.imagem, area, conteudo, self.antes_das_telas, desenhar) || gpu::esperando(r) {
             return;
         }
         let g = self.geometria(area);
@@ -166,6 +167,24 @@ mod gpu {
         escala: Option<f32>,
         fora: Option<iced::Renderer>,
         falhou: bool,
+        /// Quadros desenhados sem o aparelho aparecer, para avisar uma vez se ele nunca aparecer
+        sem_aparelho: u32,
+    }
+
+    /// Desiste da placa de vídeo para as laterais (vão pelas faixas) e anota o porquê em `avisos.txt`, na pasta do app
+    fn desistir(g: &mut Gpu, motivo: &str) {
+        g.falhou = true;
+        anotar(motivo);
+    }
+
+    fn anotar(motivo: &str) {
+        let arquivo = crate::preferencias::pasta_do_app().join("avisos.txt");
+        let mut texto = std::fs::read_to_string(&arquivo).unwrap_or_default();
+        if texto.len() > 32 * 1024 {
+            texto.clear();
+        }
+        texto.push_str(&format!("--- modo 3D sem a placa de vídeo (versão {}): {motivo}\n", env!("CARGO_PKG_VERSION")));
+        let _ = std::fs::write(&arquivo, texto);
     }
 
     thread_local! {
@@ -184,7 +203,7 @@ mod gpu {
         matches!(r, iced::Renderer::Primary(_))
             && GPU.with(|g| {
                 let g = g.borrow();
-                !g.falhou && (g.base.is_none() || g.escala.is_none())
+                !g.falhou && g.sem_aparelho < 300 && (g.base.is_none() || g.escala.is_none())
             })
     }
 
@@ -198,6 +217,12 @@ mod gpu {
             if g.falhou {
                 return None;
             }
+            if g.base.is_none() {
+                g.sem_aparelho += 1;
+                if g.sem_aparelho == 300 {
+                    anotar("o aparelho da placa de vídeo não apareceu depois de 300 quadros");
+                }
+            }
             let (device, queue, formato) = g.base.clone()?;
             let escala = g.escala?;
             // Qualquer reclamação do wgpu daqui em diante fica presa aqui, em vez de fechar o app: aí as paredes voltam às faixas
@@ -205,7 +230,7 @@ mod gpu {
             if g.fora.is_none() {
                 g.fora = criar_renderizador(&device, &queue, formato);
                 if g.fora.is_none() {
-                    g.falhou = true;
+                    desistir(&mut g, "não deu para criar o renderizador das laterais (nenhum adaptador)");
                     return None;
                 }
             }
@@ -221,8 +246,8 @@ mod gpu {
             if let iced::Renderer::Primary(w) = fora {
                 w.present(Some(Color::TRANSPARENT), formato, &imagem.vista, &Viewport::with_physical_size(Size::new(tamanho.0, tamanho.1), escala));
             }
-            if vigia.falhou() {
-                g.falhou = true;
+            if let Some(motivo) = vigia.falhou() {
+                desistir(&mut g, &format!("ao desenhar a imagem da lateral: {motivo}"));
                 return None;
             }
             Some((imagem.vista.clone(), imagem.tamanho))
@@ -246,16 +271,16 @@ mod gpu {
             Vigia { device, aberta: true }
         }
 
-        fn fechar(&mut self) -> bool {
+        fn fechar(&mut self) -> Option<String> {
             if !std::mem::replace(&mut self.aberta, false) {
-                return false;
+                return None;
             }
             let memoria = iced::futures::executor::block_on(self.device.pop_error_scope());
             let validacao = iced::futures::executor::block_on(self.device.pop_error_scope());
-            memoria.is_some() || validacao.is_some()
+            memoria.or(validacao).map(|e| e.to_string())
         }
 
-        fn falhou(mut self) -> bool {
+        fn falhou(mut self) -> Option<String> {
             self.fechar()
         }
     }
@@ -385,8 +410,8 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 min_filter: wgpu::FilterMode::Linear,
                 ..wgpu::SamplerDescriptor::default()
             });
-            if vigia.falhou() {
-                GPU.with(|g| g.borrow_mut().falhou = true);
+            if let Some(motivo) = vigia.falhou() {
+                GPU.with(|g| desistir(&mut g.borrow_mut(), &format!("ao criar o sombreador: {motivo}")));
             }
             Self { tubo, forma, amostra, laterais: HashMap::new() }
         }
@@ -420,8 +445,8 @@ fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                 ],
             });
             // Com erro, a lateral fica sem desenho neste quadro, e as próximas vão pelas faixas
-            if vigia.falhou() {
-                GPU.with(|g| g.borrow_mut().falhou = true);
+            if let Some(motivo) = vigia.falhou() {
+                GPU.with(|g| desistir(&mut g.borrow_mut(), &format!("ao preparar a lateral: {motivo}")));
                 return;
             }
             s.laterais.insert(self.antes_das_telas, (numeros, grupo));
