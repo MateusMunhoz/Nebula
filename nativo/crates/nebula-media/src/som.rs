@@ -36,7 +36,7 @@ const FECHAR_S: f32 = 0.04;
 const MEDIDOR_A_CADA_MS: u64 = 100;
 const TESTE: &str = "__teste";
 /// O som de uma tela fica na mistura com esse prefixo, e o volume das vozes não mexe nele
-const TELA: &str = "tela:";
+pub(crate) const TELA: &str = "tela:";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ruido {
@@ -75,6 +75,46 @@ impl Default for AjustesDeVoz {
 struct Entrada {
     fila: VecDeque<(f32, f32)>,
     tocando: bool,
+    /// O pico do que se ouve dela (depois do volume e do teto), caindo devagar: o medidor atrás do volume
+    pico: f32,
+    /// Igualar o volume: o bloco de 10 ms sendo medido (soma dos quadrados e quantas amostras)
+    bloco: (f32, u32),
+    /// O volume médio dela quando tem som, em dB (None: ainda não mediu)
+    media_db: Option<f32>,
+    /// Quanto o igualar soma ou tira dela agora, em dB
+    auto_db: f32,
+}
+
+/// Igualar o volume: o nível que cada voz e cada tela busca, em dB da escala cheia, e o quanto pode subir ou descer
+const ALVO_DB: f32 = -24.0;
+const CORRECAO_MAX_DB: f32 = 12.0;
+/// Bloco mais baixo que isso é silêncio (ou chiado): não conta na média, e o igualar não sobe o silêncio
+const SILENCIO_DB: f32 = -50.0;
+/// A média anda 1% por bloco de 10 ms com som (uns 1 s de fala para chegar), e a correção 2% por bloco: sem pulos
+const PASSO_DA_MEDIA: f32 = 0.01;
+const PASSO_DA_CORRECAO: f32 = 0.02;
+/// O medidor cai uns 20 dB por segundo
+const QUEDA_DO_PICO: f32 = 0.999_952;
+const AMOSTRAS_DO_BLOCO: u32 = TAXA / 100;
+
+impl Entrada {
+    /// Mede a amostra (antes de qualquer volume) e, no fim de cada bloco de 10 ms com som, anda a média e a correção
+    fn medir(&mut self, amostra: f32) {
+        self.bloco.0 += amostra * amostra;
+        self.bloco.1 += 1;
+        if self.bloco.1 < AMOSTRAS_DO_BLOCO {
+            return;
+        }
+        let db = 10.0 * (self.bloco.0 / self.bloco.1 as f32).max(1e-12).log10();
+        self.bloco = (0.0, 0);
+        if db < SILENCIO_DB {
+            return;
+        }
+        let media = self.media_db.map_or(db, |m| m + (db - m) * PASSO_DA_MEDIA);
+        self.media_db = Some(media);
+        let desejado = (ALVO_DB - media).clamp(-CORRECAO_MAX_DB, CORRECAO_MAX_DB);
+        self.auto_db += (desejado - self.auto_db) * PASSO_DA_CORRECAO;
+    }
 }
 
 /// O que vai para o alto-falante
@@ -83,6 +123,11 @@ struct Mistura {
     /// Volume de cada pessoa, de 0 a 2. Quem não está aqui fica em 1
     ganhos: HashMap<String, f32>,
     todas: f32,
+    /// O volume máximo do Nebula (de 0 a 1): multiplica tudo que sai, para quem deixa o Windows no máximo
+    teto: f32,
+    /// Igualar o volume das vozes e o das telas, cada uma no seu nível médio
+    igualar_vozes: bool,
+    igualar_telas: bool,
     toques: VecDeque<f32>,
     /// Tudo que saiu, para o cancelamento de eco
     reversa: VecDeque<f32>,
@@ -96,7 +141,7 @@ const MAX_VOZ_OUVIDA: usize = TAXA as usize / 10;
 
 impl Default for Mistura {
     fn default() -> Self {
-        Mistura { entradas: HashMap::new(), ganhos: HashMap::new(), todas: 1.0, toques: VecDeque::new(), reversa: VecDeque::new(), voz_ouvida: None }
+        Mistura { entradas: HashMap::new(), ganhos: HashMap::new(), todas: 1.0, teto: 1.0, igualar_vozes: false, igualar_telas: false, toques: VecDeque::new(), reversa: VecDeque::new(), voz_ouvida: None }
     }
 }
 
@@ -127,26 +172,34 @@ impl Mistura {
                 continue;
             };
             // Quem testa o microfone se ouve sem nenhum volume. As telas começam em zero, e as vozes em 100%
-            let ganho = if id == TESTE {
+            let tela = id.starts_with(TELA);
+            let mut ganho = if id == TESTE {
                 1.0
-            } else if id.starts_with(TELA) {
+            } else if tela {
                 self.ganhos.get(id).copied().unwrap_or(0.0)
             } else {
                 self.ganhos.get(id).copied().unwrap_or(1.0) * self.todas
             };
-            esquerda += e * ganho;
-            direita += d * ganho;
-            if id != TESTE && !id.starts_with(TELA) {
+            entrada.medir((e + d) / 2.0);
+            if id != TESTE && if tela { self.igualar_telas } else { self.igualar_vozes } {
+                ganho *= 10f32.powf(entrada.auto_db / 20.0);
+            }
+            if id != TESTE && !tela {
                 so_vozes_e += e * ganho;
                 so_vozes_d += d * ganho;
             }
+            // O teto vale para o alto-falante, e não para a voz do clipe
+            ganho *= self.teto;
+            esquerda += e * ganho;
+            direita += d * ganho;
+            entrada.pico = (entrada.pico * QUEDA_DO_PICO).max((e * ganho).abs().max((d * ganho).abs()));
         }
         if let Some(fila) = self.voz_ouvida.as_mut() {
             fila.push_back((so_vozes_e, so_vozes_d));
             let sobra = fila.len().saturating_sub(MAX_VOZ_OUVIDA);
             fila.drain(..sobra);
         }
-        let toque = self.toques.pop_front().unwrap_or(0.0);
+        let toque = self.toques.pop_front().unwrap_or(0.0) * self.teto;
         let saida = ((esquerda + toque).clamp(-1.0, 1.0), (direita + toque).clamp(-1.0, 1.0));
         self.reversa.push_back((saida.0 + saida.1) / 2.0);
         if self.reversa.len() > TAXA as usize {
@@ -830,6 +883,21 @@ impl Som {
         self.mistura.lock().unwrap().ganhos.insert(id.to_owned(), ganho.clamp(0.0, 2.0));
     }
 
+    /// O volume máximo do Nebula, de 0 a 1
+    pub(crate) fn teto(&self, ganho: f32) {
+        self.mistura.lock().unwrap().teto = ganho.clamp(0.0, 1.0);
+    }
+
+    pub(crate) fn igualar(&self, vozes: bool, telas: bool) {
+        let mut m = self.mistura.lock().unwrap();
+        (m.igualar_vozes, m.igualar_telas) = (vozes, telas);
+    }
+
+    /// O que se ouve de cada voz (pelo id) e de cada tela (`tela:` + id) agora, de 0 a 1: o medidor atrás do volume
+    pub(crate) fn niveis(&self) -> HashMap<String, f32> {
+        self.mistura.lock().unwrap().entradas.iter().filter(|(id, _)| id.as_str() != TESTE).map(|(id, e)| (id.clone(), e.pico)).collect()
+    }
+
     pub(crate) fn empurrar(&self, id: &str, amostras: &[i16]) {
         self.mistura.lock().unwrap().empurrar(id, amostras.iter().map(|a| f32::from(*a) / 32768.0));
     }
@@ -1115,6 +1183,70 @@ mod testes {
         m.empurrar("b", std::iter::repeat_n(0.1, FOLGA));
         // a: 0,4 × 1,5 × 0,5 = 0,3. b: 0,1 × 1 × 0,5 = 0,05
         assert!((m.proxima().0 - 0.35).abs() < 1e-5);
+    }
+
+    /// Um seno com a amplitude dada
+    fn seno(amplitude: f32, n: usize) -> impl Iterator<Item = f32> {
+        (0..n).map(move |i| amplitude * (i as f32 * 0.1).sin())
+    }
+
+    /// Cada fonte manda 10 ms por vez, e a mistura toca esses 10 ms, como na vida real. Devolve o maior valor que saiu
+    fn falar(m: &mut Mistura, fontes: &[(&str, f32)], segundos: f32) -> f32 {
+        let mut pico = 0f32;
+        for _ in 0..(segundos * 100.0) as usize {
+            for (id, amplitude) in fontes {
+                if id.starts_with(TELA) {
+                    m.empurrar_pares(id, seno(*amplitude, 480).map(|a| (a, a)));
+                } else {
+                    m.empurrar(id, seno(*amplitude, 480));
+                }
+            }
+            for _ in 0..480 {
+                pico = pico.max(m.proxima().0.abs());
+            }
+        }
+        pico
+    }
+
+    #[test]
+    fn o_teto_abaixa_tudo_que_sai_menos_a_voz_do_clipe() {
+        let mut m = Mistura { teto: 0.25, ..Mistura::default() };
+        m.voz_ouvida = Some(VecDeque::new());
+        m.empurrar("a", std::iter::repeat_n(0.4, FOLGA));
+        m.toques.push_back(0.4);
+        assert!((m.proxima().0 - 0.2).abs() < 1e-5, "(0,4 + 0,4) × 0,25");
+        assert_eq!(m.voz_ouvida.as_ref().unwrap().front().copied(), Some((0.4, 0.4)), "o clipe grava a voz inteira");
+        assert!((m.entradas["a"].pico - 0.1).abs() < 1e-5, "o medidor mostra o que se ouve");
+    }
+
+    #[test]
+    fn igualar_aproxima_a_voz_baixa_e_a_alta_sem_subir_o_silencio() {
+        let mut m = Mistura { igualar_vozes: true, ..Mistura::default() };
+        // 4 s de fala: um fala baixo (uns −40 dB), outro alto (uns −12 dB)
+        falar(&mut m, &[("baixo", 0.014), ("alto", 0.35)], 4.0);
+        let (baixo, alto) = (m.entradas["baixo"].auto_db, m.entradas["alto"].auto_db);
+        assert!(baixo > 8.0 && alto < -8.0, "o baixo sobe e o alto desce: {baixo} {alto}");
+        assert!(baixo <= CORRECAO_MAX_DB + 0.01 && alto >= -CORRECAO_MAX_DB - 0.01, "até 12 dB");
+        // Silêncio não muda a correção nem a média
+        let antes = m.entradas["baixo"].auto_db;
+        falar(&mut m, &[("baixo", 0.0001)], 1.0);
+        assert!((m.entradas["baixo"].auto_db - antes).abs() < 0.01, "o silêncio não sobe");
+        // Desligado, ninguém é corrigido
+        m.igualar_vozes = false;
+        let pico = falar(&mut m, &[("baixo", 0.014)], 0.5);
+        assert!(pico < 0.0141, "sem igualar, o que entra sai: {pico}");
+    }
+
+    #[test]
+    fn igualar_as_telas_e_separado_das_vozes() {
+        let mut m = Mistura { igualar_telas: true, ..Mistura::default() };
+        let tela = format!("{TELA}1");
+        m.ganhos.insert(tela.clone(), 1.0);
+        falar(&mut m, &[(&tela, 0.5), ("a", 0.5)], 4.0);
+        assert!(m.entradas[&tela].auto_db < -5.0, "a tela alta desce");
+        assert!(m.entradas["a"].auto_db < -5.0, "a voz também é medida");
+        let pico = falar(&mut m, &[("a", 0.5)], 0.5);
+        assert!(pico > 0.49, "mas sem o igualar das vozes, o volume dela não muda: {pico}");
     }
 
     #[test]

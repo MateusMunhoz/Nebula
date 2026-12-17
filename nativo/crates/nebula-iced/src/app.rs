@@ -593,6 +593,16 @@ pub enum Mensagem {
     LimiteDb(f32),
     VolumeDasVozes(f32),
     SalvarVoz,
+    /// A mensagem de um volume, e depois guardar (a roda do mouse e o clique duplo não têm "soltar")
+    Salvando(Box<Mensagem>),
+    /// O volume máximo do Nebula, de 0 a 1
+    TetoDoVolume(f32),
+    /// Tocar a voz de exemplo com o volume máximo de agora
+    TestarVolume,
+    AlternarIgualarVozes,
+    AlternarIgualarTelas,
+    /// Ler o medidor de cada voz e cada tela, com o painel de volume ou o cartão da pessoa aberto
+    MedirSom,
     AlternarTeste,
     ApertarParaFalar(bool),
     EscolherTecla,
@@ -1366,6 +1376,8 @@ pub struct App {
     pub menu_da_conta: bool,
     pub editando_nome: bool,
     pub volume_aberto: bool,
+    /// O que se ouve agora de cada voz (pelo id na sala) e de cada tela (pelo id de quem transmite), de 0 a 1
+    pub niveis_do_som: (HashMap<String, f32>, HashMap<String, f32>),
     pub falando_no_mudo: bool,
     pub mudo_ignorado: bool,
     /// A sessão de voz em que o silêncio da sala já desligou o meu microfone, e o que ele desligou
@@ -1728,6 +1740,8 @@ impl App {
         let convite_ao_abrir = if opcoes.sem_som { None } else { convite_da_linha_de_comando(std::env::args()) };
         let amigo_pendente = if opcoes.sem_som { None } else { amigo_da_linha_de_comando(std::env::args()) };
         midia.ajustes_de_voz(prefs.voz.clone());
+        midia.teto_do_volume(prefs.teto_do_volume);
+        midia.igualar_volume(prefs.igualar_vozes, prefs.igualar_telas);
         midia.lembrar_ruidos(prefs.ruidos.clone());
         midia.segundos_do_clipe(prefs.segundos_do_clipe);
         midia.voz_no_clipe(prefs.voz_no_clipe && !prefs.modo_gamer);
@@ -1951,6 +1965,7 @@ impl App {
             menu_da_conta: false,
             editando_nome: false,
             volume_aberto: false,
+            niveis_do_som: Default::default(),
             falando_no_mudo: false,
             mudo_ignorado: false,
             silencio_aplicado: None,
@@ -2751,6 +2766,8 @@ impl App {
 
     fn aplicar_voz(&self) {
         self.midia.ajustes_de_voz(self.prefs.voz.clone());
+        self.midia.teto_do_volume(self.prefs.teto_do_volume);
+        self.midia.igualar_volume(self.prefs.igualar_vozes, self.prefs.igualar_telas);
         // Os avisos saem no mesmo alto-falante da voz
         self.midia.avisos().ajustar(nebula_media::avisos::AjustesDeSom { saida: self.prefs.voz.saida.clone(), ..self.prefs.sons.clone() });
     }
@@ -3522,7 +3539,8 @@ impl App {
         self.musica_tempo = if agora.ao_vivo { String::new() } else { format!("{} / {}", relogio(agora.tempo), relogio(agora.duracao)) };
         self.musica_pos = agora.tempo as f32;
         self.musica_dur = agora.duracao as f32;
-        let volume = if self.surdo { 0 } else { self.prefs.volume_da_musica };
+        // O volume máximo do Nebula também vale para a música
+        let volume = if self.surdo { 0 } else { (f32::from(self.prefs.volume_da_musica) * self.prefs.teto_do_volume).round() as u8 };
         if ouvinte.volume != Some(volume) {
             ouvinte.volume = Some(volume);
             player.volume(volume);
@@ -5087,6 +5105,28 @@ impl App {
                 self.aplicar_voz();
             }
             Mensagem::SalvarVoz => self.salvar_voz(),
+            Mensagem::Salvando(mensagem) => {
+                let tarefa = self.tratar(*mensagem);
+                self.salvar_voz();
+                return tarefa;
+            }
+            Mensagem::TetoDoVolume(teto) => {
+                self.prefs.teto_do_volume = teto.clamp(0.0, 1.0);
+                self.aplicar_voz();
+                self.ouvinte.volume = None; // a música também fica abaixo dele, no próximo tique
+            }
+            Mensagem::TestarVolume => self.midia.testar_volume(),
+            Mensagem::AlternarIgualarVozes => {
+                self.prefs.igualar_vozes = !self.prefs.igualar_vozes;
+                self.aplicar_voz();
+                self.salvar_voz();
+            }
+            Mensagem::AlternarIgualarTelas => {
+                self.prefs.igualar_telas = !self.prefs.igualar_telas;
+                self.aplicar_voz();
+                self.salvar_voz();
+            }
+            Mensagem::MedirSom => self.niveis_do_som = self.midia.niveis_do_som(),
             Mensagem::AlternarTeste => {
                 self.testando = !self.testando;
                 self.midia.testar_microfone(self.testando);
@@ -6841,6 +6881,10 @@ impl App {
         // Os relógios só rodam quando servem: cada tique recalcula a tela
         if self.ouvindo {
             lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::Tique));
+        }
+        // O medidor atrás de cada volume, só com eles à vista
+        if self.sala.is_some() && (self.volume_aberto || self.volume_de.is_some()) {
+            lista.push(iced::time::every(Duration::from_millis(100)).map(|_| Mensagem::MedirSom));
         }
         // As miniaturas de quem transmite: a cada 8 s (no modo gamer, 30 s, como `MINI_CADA_MS_GAMER`), só com os cartões à vista
         // e o app em foco

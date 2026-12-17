@@ -3152,3 +3152,24 @@ fn a_versao_nova_pelo_inicio() {
     aplicar(&mut app, msg(A::Aberto(Err("Não deu para abrir o instalador: acesso negado".into()))));
     assert!(!app.atualizacao.abrindo && ve(&app, "Não deu para abrir o instalador: acesso negado") && ve(&app, "Tentar de novo"));
 }
+
+#[test]
+fn o_volume_maximo_a_roda_e_o_igualar() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AlternarVolumeDaSala]);
+    assert!(ve(&app, "Volume máximo do Nebula") && ve(&app, "Volume das vozes"));
+    // O volume máximo: o número em dB, e o Testar toca a voz de exemplo
+    aplicar(&mut app, vec![Mensagem::TetoDoVolume(0.25)]);
+    assert_eq!(app.prefs.teto_do_volume, 0.25);
+    assert!(ve(&app, "\u{2212}12 dB"));
+    let m = clicar(&app, "Testar");
+    assert!(matches!(m[..], [Mensagem::TestarVolume]), "{m:?}");
+    // A roda e o clique duplo mandam o volume novo e guardam
+    aplicar(&mut app, vec![Mensagem::Salvando(Box::new(Mensagem::VolumeDe("2".into(), 50.0)))]);
+    assert!((app.volume_guardado("Mateus") - 0.5).abs() < 1e-6);
+    assert!(ve(&app, "\u{2212}6 dB"));
+    // Igualar começa ligado, e desliga sozinho para vozes e telas
+    assert!(app.prefs.igualar_vozes && app.prefs.igualar_telas);
+    aplicar(&mut app, vec![Mensagem::AlternarIgualarVozes]);
+    assert!(!app.prefs.igualar_vozes && app.prefs.igualar_telas);
+}

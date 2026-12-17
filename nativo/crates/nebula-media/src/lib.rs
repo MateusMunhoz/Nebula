@@ -441,6 +441,35 @@ impl Midia {
         self.som.ajustar(ajustes);
     }
 
+    /// O volume máximo do Nebula, de 0 a 1: multiplica as vozes, as telas e os sons do app. Para quem deixa o Windows alto
+    pub fn teto_do_volume(&self, ganho: f32) {
+        self.som.teto(ganho);
+        self.avisos.teto(ganho);
+    }
+
+    /// Igualar o volume: cada voz (e cada tela) vai aos poucos para o mesmo nível médio, até 12 dB para cima ou para baixo
+    pub fn igualar_volume(&self, vozes: bool, telas: bool) {
+        self.som.igualar(vozes, telas);
+    }
+
+    /// O que se ouve agora de cada voz (pelo id na sala) e de cada tela (pelo id de quem transmite), de 0 a 1, já com o volume
+    /// e o teto: o medidor atrás de cada volume
+    pub fn niveis_do_som(&self) -> (HashMap<String, f32>, HashMap<String, f32>) {
+        let (mut vozes, mut telas) = (HashMap::new(), HashMap::new());
+        for (id, nivel) in self.som.niveis() {
+            match id.strip_prefix(som::TELA) {
+                Some(tela) => telas.insert(tela.to_owned(), nivel),
+                None => vozes.insert(id, nivel),
+            };
+        }
+        (vozes, telas)
+    }
+
+    /// Uma voz de exemplo ("Radio check."), com o teto de agora: para achar o volume máximo confortável
+    pub fn testar_volume(&self) {
+        self.avisos.previa("radioCheck", 1.0);
+    }
+
     /// Modo Líder: o canal da subsala Líder ('' sem ela) e quem tem a palavra, a cada mudança da sala
     pub fn lider(&self, canal: &str, palavra: Vec<String>) {
         let _ = self.pedidos.send(Pedido::Lider { canal: canal.to_owned(), palavra });

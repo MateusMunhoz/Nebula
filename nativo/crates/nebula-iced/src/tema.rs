@@ -1195,6 +1195,74 @@ pub fn deslizante<'a>(faixa: std::ops::RangeInclusive<f32>, valor: f32, muda: im
     })
 }
 
+/// Quantos dB o controle de volume anda do quase mudo até o máximo: cada passo do deslizante muda o mesmo tanto em qualquer ponto
+pub const FAIXA_DO_VOLUME_DB: f32 = 48.0;
+
+/// A posição do controle de volume (0 a 100) para um ganho de 0 a `maximo`: em decibéis, como o ouvido percebe. Zero é mudo
+pub fn posicao_do_volume(ganho: f32, maximo: f32) -> f32 {
+    if ganho <= 0.0 || maximo <= 0.0 {
+        return 0.0;
+    }
+    (100.0 * (1.0 + 20.0 * (ganho / maximo).log10() / FAIXA_DO_VOLUME_DB)).clamp(0.5, 100.0)
+}
+
+/// O ganho de uma posição do controle de volume: o contrário de `posicao_do_volume`
+pub fn ganho_do_volume(posicao: f32, maximo: f32) -> f32 {
+    if posicao <= 0.0 {
+        return 0.0;
+    }
+    maximo * 10f32.powf((posicao.min(100.0) / 100.0 - 1.0) * FAIXA_DO_VOLUME_DB / 20.0)
+}
+
+/// O volume em texto: "0 dB" é o som como chega, "−6 dB" a metade do volume percebido... e "mudo"
+pub fn texto_do_volume(ganho: f32) -> String {
+    if ganho <= 0.0 {
+        return "mudo".to_owned();
+    }
+    let db = (20.0 * ganho.log10()).round();
+    if db > 0.0 {
+        format!("+{db:.0} dB")
+    } else if db < 0.0 {
+        format!("\u{2212}{:.0} dB", -db)
+    } else {
+        "0 dB".to_owned()
+    }
+}
+
+/// O controle de volume: o deslizante em dB, a roda do mouse anda 1 dB, Ctrl+clique volta ao `padrao`. Com `nivel` (o pico que se
+/// ouve dessa fonte agora, de 0 a 1), um medidor fino embaixo mostra o som chegando. `muda` recebe o ganho novo
+pub fn controle_de_volume<'a>(ganho: f32, maximo: f32, padrao: f32, nivel: Option<f32>, muda: impl Fn(f32) -> Mensagem + Clone + 'a) -> Element<'a, Mensagem> {
+    let posicao = posicao_do_volume(ganho, maximo);
+    let no_deslizante = muda.clone();
+    let deslizante = deslizante(0.0..=100.0, posicao, move |p| no_deslizante(ganho_do_volume(p, maximo)), Mensagem::SalvarVoz).default(posicao_do_volume(padrao, maximo));
+    let mut coluna = column![deslizante].spacing(1);
+    if let Some(nivel) = nivel {
+        let cheio = (posicao_do_volume(nivel, 1.0) * 10.0).round() as u16;
+        let barra: Element<'a, Mensagem> = if cheio == 0 {
+            Space::new().width(Length::Fill).height(3).into()
+        } else {
+            row![
+                container(Space::new().height(3)).width(Length::FillPortion(cheio)).style(caixa(Color { a: 0.6, ..ACCENT() }, Color::TRANSPARENT, 2.0)),
+                Space::new().width(Length::FillPortion(1000 - cheio.min(999))),
+            ]
+            .into()
+        };
+        coluna = coluna.push(container(barra).padding(Padding { top: 0.0, bottom: 0.0, left: 7.0, right: 7.0 }));
+    }
+    iced::widget::mouse_area(coluna)
+        .on_scroll(move |d| {
+            let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = d;
+            let passo = 100.0 / FAIXA_DO_VOLUME_DB * y.signum();
+            Mensagem::Salvando(Box::new(muda(ganho_do_volume((posicao + passo).clamp(0.0, 100.0), maximo))))
+        })
+        .into()
+}
+
+/// O valor do volume ao lado do controle; clique duplo volta ao `padrao`
+pub fn valor_do_volume<'a>(ganho: f32, padrao: f32, cor: Color, muda: impl Fn(f32) -> Mensagem + 'a) -> Element<'a, Mensagem> {
+    iced::widget::mouse_area(rotulo(texto_do_volume(ganho), 12.0, cor)).on_double_click(Mensagem::Salvando(Box::new(muda(padrao)))).into()
+}
+
 /// A lista de escolher uma opção
 pub fn lista<'a>(opcoes: Vec<String>, escolhida: Option<String>, muda: impl Fn(String) -> Mensagem + 'a) -> Element<'a, Mensagem> {
     pick_list(opcoes, escolhida, muda)
@@ -2710,5 +2778,35 @@ mod testes_do_ceu {
         for (p, _, _) in &antes[0].planetas {
             assert!(area.contains(*p));
         }
+    }
+}
+
+#[cfg(test)]
+mod testes_do_volume {
+    use super::*;
+
+    #[test]
+    fn o_controle_anda_em_decibeis_e_volta_ao_mesmo_ganho() {
+        assert_eq!(posicao_do_volume(1.0, 1.0), 100.0);
+        assert_eq!(posicao_do_volume(0.0, 2.0), 0.0);
+        assert_eq!(ganho_do_volume(0.0, 1.0), 0.0, "o começo é mudo");
+        // Metade do curso é −24 dB, e não −6 dB como no deslizante linear
+        assert!((ganho_do_volume(50.0, 1.0) - 10f32.powf(-24.0 / 20.0)).abs() < 1e-6);
+        // As vozes vão até 200%: o 100% de hoje fica em 87,5
+        assert!((posicao_do_volume(1.0, 2.0) - 87.46).abs() < 0.05);
+        for g in [0.01, 0.07, 0.3, 1.0, 1.7] {
+            assert!((ganho_do_volume(posicao_do_volume(g, 2.0), 2.0) - g).abs() < 1e-4, "{g}");
+        }
+        // Cada passo é igual em qualquer ponto: 0,48 dB
+        let passo = |p: f32| 20.0 * (ganho_do_volume(p + 1.0, 1.0) / ganho_do_volume(p, 1.0)).log10();
+        assert!((passo(5.0) - passo(90.0)).abs() < 1e-3 && (passo(5.0) - 0.48).abs() < 1e-3);
+    }
+
+    #[test]
+    fn o_volume_em_texto() {
+        assert_eq!(texto_do_volume(1.0), "0 dB");
+        assert_eq!(texto_do_volume(2.0), "+6 dB");
+        assert_eq!(texto_do_volume(0.25), "\u{2212}12 dB");
+        assert_eq!(texto_do_volume(0.0), "mudo");
     }
 }

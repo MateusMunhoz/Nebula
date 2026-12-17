@@ -237,11 +237,13 @@ pub struct Avisos {
     ajustes: Mutex<AjustesDeSom>,
     ultimo: Mutex<HashMap<EventoDeSom, Instant>>,
     ultima_fala: Mutex<HashMap<&'static str, usize>>,
+    /// O volume máximo do Nebula, de 0 a 1
+    teto: Mutex<f32>,
 }
 
 impl Default for Avisos {
     fn default() -> Self {
-        Avisos { ajustes: Mutex::new(AjustesDeSom::default()), ultimo: Mutex::default(), ultima_fala: Mutex::default() }
+        Avisos { ajustes: Mutex::new(AjustesDeSom::default()), ultimo: Mutex::default(), ultima_fala: Mutex::default(), teto: Mutex::new(1.0) }
     }
 }
 
@@ -289,7 +291,13 @@ impl Avisos {
         }
     }
 
+    /// O volume máximo do Nebula também vale para os sons do app
+    pub fn teto(&self, ganho: f32) {
+        *self.teto.lock().unwrap() = ganho.clamp(0.0, 1.0);
+    }
+
     fn tocar_som(&self, som: &'static Som, volume: f32, saida: Option<String>) {
+        let volume = volume * *self.teto.lock().unwrap();
         let dados = match som.fonte {
             Fonte::Notas(notas) => Some((sintetizar(notas, volume, TAXA_DOS_AVISOS), TAXA_DOS_AVISOS)),
             Fonte::Arquivo(bytes) => decodificar(bytes).map(|(a, t)| (a.into_iter().map(|x| x * volume).collect(), t)),

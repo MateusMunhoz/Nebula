@@ -1751,7 +1751,16 @@ impl App {
         }
         let mut coluna = column![
             row![text("Volume").size(18).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 32.0, 15.0, false, Mensagem::AlternarVolumeDaSala)].align_y(Alignment::Center),
-            bloco(column![row![rotulo("Volume das vozes", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), rotulo(format!("{:.0}%", voz.volume_das_vozes * 100.0), 12.0, MUTED())], deslizante(0.0..=200.0, voz.volume_das_vozes * 100.0, Mensagem::VolumeDasVozes, Mensagem::SalvarVoz)].spacing(8).into()),
+            bloco(
+                column![
+                    row![rotulo("Volume máximo do Nebula", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), valor_do_volume(self.prefs.teto_do_volume, 1.0, MUTED(), Mensagem::TetoDoVolume)],
+                    row![container(controle_de_volume(self.prefs.teto_do_volume, 1.0, 1.0, None, Mensagem::TetoDoVolume)).width(Length::Fill), botao_texto("Testar", Tipo::Normal, 26.0, 12.0, None, Some(Mensagem::TestarVolume))].spacing(10).align_y(Alignment::Center),
+                    rotulo("Com o Windows alto, abaixe até a voz de teste ficar confortável. Todo som do Nebula fica abaixo disso.", 12.0, MUTED()),
+                ]
+                .spacing(8)
+                .into()
+            ),
+            bloco(column![row![rotulo("Volume das vozes", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), valor_do_volume(voz.volume_das_vozes, 1.0, MUTED(), |g| Mensagem::VolumeDasVozes(g * 100.0))], controle_de_volume(voz.volume_das_vozes, 2.0, 1.0, None, |g| Mensagem::VolumeDasVozes(g * 100.0))].spacing(8).into()),
         ]
         .spacing(14);
         let kicker = |t: &'static str| rotulo(t, 12.0, MUTED()).font(peso(CORPO, SEMI));
@@ -1760,8 +1769,10 @@ impl App {
             coluna = coluna.push(kicker("Som da tela"));
             for v in telas {
                 let nome = v.nome.clone();
-                let volume = self.volume_de_tela(&v.nome) * 100.0;
-                coluna = coluna.push(column![row![rotulo(format!("Tela de {}", v.nome), 13.0, TEXTO()).width(Length::Fill), rotulo(format!("{volume:.0}%"), 12.0, MUTED())], deslizante(0.0..=100.0, volume, move |x| Mensagem::VolumeDaTela(nome.clone(), x), Mensagem::SalvarVoz)].spacing(6));
+                let volume = self.volume_de_tela(&v.nome);
+                let nivel = self.niveis_do_som.1.get(&v.id).copied().unwrap_or(0.0);
+                let do_valor = nome.clone();
+                coluna = coluna.push(column![row![rotulo(format!("Tela de {}", v.nome), 13.0, TEXTO()).width(Length::Fill), valor_do_volume(volume, 1.0, MUTED(), move |g| Mensagem::VolumeDaTela(do_valor.clone(), g * 100.0))], controle_de_volume(volume, 1.0, 1.0, Some(nivel), move |g| Mensagem::VolumeDaTela(nome.clone(), g * 100.0))].spacing(6));
             }
         }
         coluna = coluna.push(kicker("Pessoas na sala"));
@@ -1772,11 +1783,12 @@ impl App {
         for p in outros {
             let id = p.id.clone();
             let silenciado = self.silenciado_por_mim(&p.nome);
-            let volume = self.volume_guardado(&p.nome) * 100.0;
-            let valor = if silenciado { "Mudo".to_owned() } else { format!("{volume:.0}%") };
+            let volume = self.volume_guardado(&p.nome);
+            let nivel = self.niveis_do_som.0.get(&p.id).copied().unwrap_or(0.0);
+            let valor = if silenciado { "Mudo".to_owned() } else { texto_do_volume(volume) };
             coluna = coluna.push(column![
                 row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando, false, false), rotulo(p.nome.clone(), 13.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)).width(Length::Fill), rotulo(valor, 12.0, if silenciado { AVISO() } else { MUTED() })].spacing(8).align_y(Alignment::Center),
-                deslizante(0.0..=200.0, volume, move |x| Mensagem::VolumeDe(id.clone(), x), Mensagem::SalvarVoz),
+                controle_de_volume(volume, 2.0, 1.0, Some(nivel), move |g| Mensagem::VolumeDe(id.clone(), g * 100.0)),
             ]
             .spacing(6));
         }
@@ -1884,7 +1896,7 @@ impl App {
         } else if com_som {
             let nome = v.nome.clone();
             barra = barra.push(botao_icone(if volume > 0.0 { ALTO_FALANTE } else { SEM_SOM }, TEXTO(), 32.0, 16.0, false, Mensagem::AlternarSomDaTela(v.nome.clone())));
-            barra = barra.push(container(deslizante(0.0..=100.0, volume * 100.0, move |x| Mensagem::VolumeDaTela(nome.clone(), x), Mensagem::SalvarVoz)).width(110));
+            barra = barra.push(container(controle_de_volume(volume, 1.0, 1.0, None, move |g| Mensagem::VolumeDaTela(nome.clone(), g * 100.0))).width(110));
         } else {
             barra = barra.push(rotulo("sem som", 12.0, MUTED()));
         }
@@ -1928,7 +1940,7 @@ impl App {
         } else {
             Space::new().height(20).into()
         };
-        let volume = container(deslizante(0.0..=100.0, f32::from(self.prefs.volume_da_musica), Mensagem::VolumeDaMusica, Mensagem::SalvarVoz)).width(90);
+        let volume = container(controle_de_volume(f32::from(self.prefs.volume_da_musica) / 100.0, 1.0, 0.6, None, |g| Mensagem::VolumeDaMusica((g * 100.0).round()))).width(90);
         let controles = row![
             botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO(), 36.0, 17.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
             botao_com_dica(PROXIMA, TEXTO(), 36.0, 17.0, "Próxima", true, Mensagem::Proxima),
@@ -2050,7 +2062,7 @@ impl App {
         } else {
             Space::new().width(Length::Fill).into()
         };
-        let volume = container(deslizante(0.0..=100.0, f32::from(self.prefs.volume_da_musica), Mensagem::VolumeDaMusica, Mensagem::SalvarVoz)).width(80);
+        let volume = container(controle_de_volume(f32::from(self.prefs.volume_da_musica) / 100.0, 1.0, 0.6, None, |g| Mensagem::VolumeDaMusica((g * 100.0).round()))).width(80);
         // O título em cima, como o nome de quem transmite (Convidar e Mais ficam por cima do fim dele)
         let nome = row![icone(MUSICA, ACCENT(), 16.0), rotulo(titulo, 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)].spacing(8).align_y(Alignment::Center).height(36);
         let controles = row![
@@ -2676,13 +2688,10 @@ impl App {
             // Os controles ficam embaixo do texto: o painel é estreito
             let mut linha = row![].spacing(8).align_y(Alignment::Center);
             if ouvindo && !dentro {
-                let volume = f32::from(self.prefs.volume_da_lider);
+                let volume = f32::from(self.prefs.volume_da_lider) / 100.0;
                 // A roda do mouse também muda, como `onWheelVolumeLider`
-                let roda = mouse_area(deslizante(0.0..=100.0, volume, Mensagem::VolumeDaLider, Mensagem::SalvarVoz)).on_scroll(|d| {
-                    let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = d;
-                    Mensagem::RodaNaLider(y.signum())
-                });
-                linha = linha.push(dica(container(roda).width(Length::Fill), format!("Volume da Líder: {volume:.0}%")));
+                let roda = controle_de_volume(volume, 1.0, 1.0, None, |g| Mensagem::VolumeDaLider((g * 100.0).round()));
+                linha = linha.push(dica(container(roda).width(Length::Fill), format!("Volume da Líder: {}", texto_do_volume(volume))));
             }
             if !dentro && !self.na_voz {
                 let (nome, dica_ouvir) = if self.ouvindo_lider { ("Parar", "Parar de ouvir a Líder") } else { ("Ouvir", "Ouvir a Líder sem entrar na voz (sem microfone)") };
@@ -3270,7 +3279,7 @@ impl App {
         let nomes: Vec<String> = std::iter::once("Sem som".to_owned()).chain(SONS.iter().map(|s| s.nome.to_owned())).collect();
         let id_de = |nome: &str| SONS.iter().find(|s| s.nome == nome).map_or(String::new(), |s| s.id.to_owned());
         let mut linhas = column![
-            row![rotulo("Volume geral", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(180), deslizante(0.0..=100.0, f32::from(sons.geral), Mensagem::VolumeGeralDosSons, Mensagem::SalvarVoz), rotulo(format!("{}%", sons.geral), 12.0, MUTED()).width(40)].spacing(12).align_y(Alignment::Center),
+            row![rotulo("Volume geral", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(180), controle_de_volume(f32::from(sons.geral) / 100.0, 1.0, 1.0, None, |g| Mensagem::VolumeGeralDosSons((g * 100.0).round())), container(valor_do_volume(f32::from(sons.geral) / 100.0, 1.0, MUTED(), |g| Mensagem::VolumeGeralDosSons((g * 100.0).round()))).width(52)].spacing(12).align_y(Alignment::Center),
             row![rotulo("Silenciar o chat", 13.0, TEXTO()).width(Length::Fill), chave(sons.chat_mudo, Mensagem::AlternarChatMudo)].align_y(Alignment::Center),
             row![column![rotulo("Sons da sala", 13.0, TEXTO()), rotulo("Alguém entrou ou saiu da sala, mesmo fora da voz", 12.0, MUTED())].width(Length::Fill), chave(sons.sala_gente, Mensagem::AlternarSonsDaSala)].align_y(Alignment::Center),
             linha_fina(),
@@ -3284,7 +3293,7 @@ impl App {
             linhas = linhas.push(row![
                 rotulo(evento.nome(), 13.0, TEXTO()).width(180),
                 container(lista(nomes.clone(), Some(atual), move |nome| Mensagem::EscolherSom(evento, id_de(&nome)))).width(Length::Fill),
-                container(deslizante(0.0..=100.0, volume, move |v| Mensagem::VolumeDoSom(evento, v), Mensagem::SalvarVoz)).width(110),
+                container(controle_de_volume(volume / 100.0, 1.0, 1.0, None, move |g| Mensagem::VolumeDoSom(evento, (g * 100.0).round()))).width(110),
                 botao_com_dica(TOCAR, TEXTO(), 32.0, 14.0, "Ouvir", false, Mensagem::OuvirSom(evento)),
             ]
             .spacing(10)
@@ -3658,8 +3667,18 @@ impl App {
             ligavel("Cancelamento de eco", voz.eco, Mensagem::AlternarEco),
             sensibilidade,
             linha_fina(),
-            column![row![secao("Volume das vozes").width(Length::Fill), rotulo(format!("{:.0}%", voz.volume_das_vozes * 100.0), 12.0, MUTED())], deslizante(0.0..=200.0, voz.volume_das_vozes * 100.0, Mensagem::VolumeDasVozes, Mensagem::SalvarVoz)].spacing(8),
+            column![row![secao("Volume das vozes").width(Length::Fill), valor_do_volume(voz.volume_das_vozes, 1.0, MUTED(), |g| Mensagem::VolumeDasVozes(g * 100.0))], controle_de_volume(voz.volume_das_vozes, 2.0, 1.0, None, |g| Mensagem::VolumeDasVozes(g * 100.0))].spacing(8),
             como_falar,
+            linha_fina(),
+            column![
+                row![secao("Volume máximo do Nebula").width(Length::Fill), valor_do_volume(self.prefs.teto_do_volume, 1.0, MUTED(), Mensagem::TetoDoVolume)],
+                row![container(controle_de_volume(self.prefs.teto_do_volume, 1.0, 1.0, None, Mensagem::TetoDoVolume)).width(Length::Fill), botao_texto("Testar som", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::TestarVolume))].spacing(12).align_y(Alignment::Center),
+                dica("Com o volume do Windows alto, abaixe aqui até a voz de teste ficar confortável. Vozes, transmissões, música e sons do Nebula ficam todos abaixo disso."),
+            ]
+            .spacing(8),
+            ligavel("Igualar o volume das vozes", self.prefs.igualar_vozes, Mensagem::AlternarIgualarVozes),
+            ligavel("Igualar o volume das transmissões", self.prefs.igualar_telas, Mensagem::AlternarIgualarTelas),
+            dica("Quem fala baixo sobe e quem fala alto desce, aos poucos, até 12 dB. O volume que você deu a cada um continua valendo por cima."),
             linha_fina(),
             column![
                 row![secao("Atenuação").width(Length::Fill), rotulo(if self.prefs.atenuacao == 0 { "Desligada".to_owned() } else { format!("{}%", self.prefs.atenuacao) }, 12.0, MUTED())],
@@ -4061,7 +4080,7 @@ impl App {
     /// O volume de uma pessoa. Só muda o que você ouve
     fn cartao_de_volume(&self) -> Element<'_, Mensagem> {
         let Some(p) = self.pessoa_do_volume() else { return Space::new().into() };
-        let volume = self.volume_guardado(&p.nome) * 100.0;
+        let volume = self.volume_guardado(&p.nome);
         let silenciado = self.silenciado_por_mim(&p.nome);
         let mudou = self.volume_mudou(&p.nome);
         // O fundo do perfil atrás do nome, como a caixinha do app atual; escurecido, para o nome ler em cima
@@ -4081,7 +4100,7 @@ impl App {
             None => cabeca.into(),
         };
         let voz = row![
-            column![row![rotulo("Voz", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), rotulo(format!("{volume:.0}%"), 12.0, MUTED())], deslizante(0.0..=200.0, volume, Mensagem::VolumeDaPessoa, Mensagem::SalvarVoz)].spacing(8).width(Length::Fill),
+            column![row![rotulo("Voz", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), valor_do_volume(volume, 1.0, MUTED(), |g| Mensagem::VolumeDaPessoa(g * 100.0))], controle_de_volume(volume, 2.0, 1.0, Some(self.niveis_do_som.0.get(&p.id).copied().unwrap_or(0.0)), |g| Mensagem::VolumeDaPessoa(g * 100.0))].spacing(8).width(Length::Fill),
             botao_redondo(if silenciado { SEM_SOM } else { ALTO_FALANTE }, TEXTO(), true, silenciado, Mensagem::SilenciarPessoa),
         ]
         .spacing(12)
@@ -4331,8 +4350,8 @@ impl App {
             let nome = v.nome.clone();
             let linha = row![
                 botao_icone(if volume > 0.0 { ALTO_FALANTE } else { SEM_SOM }, TEXTO(), 30.0, 16.0, false, Mensagem::AlternarSomDaTela(v.nome.clone())),
-                deslizante(0.0..=100.0, volume * 100.0, move |x| Mensagem::VolumeDaTela(nome.clone(), x), Mensagem::SalvarVoz),
-                rotulo(format!("{:.0}%", volume * 100.0), 12.0, MUTED()).width(36),
+                controle_de_volume(volume, 1.0, 1.0, None, move |g| Mensagem::VolumeDaTela(nome.clone(), g * 100.0)),
+                rotulo(texto_do_volume(volume), 12.0, MUTED()).width(48),
             ]
             .spacing(8)
             .align_y(Alignment::Center);
