@@ -252,6 +252,8 @@ pub struct EstadoDaConta {
     pub recebidos: Vec<PedidoDeAmizade>,
     pub enviados: Vec<PedidoDeAmizade>,
     pub salas: Vec<SalaDeAmigo>,
+    /// As salas que a própria conta anunciou de outro aparelho (o celular); a API antiga não manda
+    pub minhas: Vec<SalaDeAmigo>,
     /// Meus links de amigo ainda válidos (preenchido ao abrir o painel Amigos)
     pub links: Vec<LinkAtivo>,
 }
@@ -1414,6 +1416,7 @@ impl Servico {
                 self.estado.recebidos = lista(&pedidos["incoming"], ler_pedido);
                 self.estado.enviados = lista(&pedidos["outgoing"], ler_pedido);
                 self.estado.salas = lista(&salas["internet"], ler_sala);
+                self.estado.minhas = lista(&salas["minhas"], ler_sala);
                 (self.avisar)(EventoConta::Mudou(self.estado.clone()));
             }
             Err(e) if e.status == 401 || ["account_disabled", "account_pending"].contains(&e.codigo.as_str()) => {

@@ -1171,6 +1171,13 @@ impl App {
             cartoes.push(cartao_de_sala("Exemplo".to_owned(), 3, true, Mensagem::EntrarNoExemplo, true));
         }
         salas = salas.push(iced::widget::Row::from_iter(cartoes).spacing(14).wrap());
+        // As suas salas abertas em outro aparelho (o celular), menos a em que este PC já está
+        let aqui = |s: &nebula_conta::SalaDeAmigo| self.sala.as_ref().is_some_and(|m| m.codigo == s.codigo) && self.servidor == s.servidor;
+        let minhas: Vec<Element<'_, Mensagem>> = self.conta.minhas.iter().enumerate().filter(|(_, s)| !aqui(s)).take(6).map(|(i, s)| cartao_de_sala(s.host.clone(), s.pessoas, false, Mensagem::EntrarNaMinhaSala(i), false)).collect();
+        if !minhas.is_empty() {
+            let suas = column![text("Suas salas em outro aparelho").size(20).color(TEXTO()).font(peso(TITULO, BOLD)), iced::widget::Row::from_iter(minhas).spacing(14).wrap()].spacing(14).width(Length::Fill);
+            coluna = coluna.push(suas);
+        }
         coluna = coluna.push(salas);
 
         if self.logado() {

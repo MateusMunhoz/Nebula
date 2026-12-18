@@ -909,6 +909,8 @@ pub enum Mensagem {
     CancelarPedido(String),
     RemoverAmigo(String),
     EntrarNaSalaDoAmigo(usize),
+    /// Entrar numa sala minha aberta em outro aparelho (índice em `conta.minhas`)
+    EntrarNaMinhaSala(usize),
     /// O clique num amigo online do Início: abre (ou fecha) o menu dele
     MenuDoAmigo(String),
     /// "Abrir sala e chamar": cria uma sala e manda o convite ao amigo assim que entrar
@@ -6789,9 +6791,14 @@ impl App {
             Mensagem::AceitarPedido(id) => self.com_a_conta(|c| c.aceitar(&id)),
             Mensagem::CancelarPedido(id) => self.com_a_conta(|c| c.cancelar(&id)),
             Mensagem::RemoverAmigo(id) => self.com_a_conta(|c| c.remover(&id)),
-            Mensagem::EntrarNaSalaDoAmigo(i) => {
+            Mensagem::EntrarNaSalaDoAmigo(_) | Mensagem::EntrarNaMinhaSala(_) => {
                 self.menu_do_amigo = None;
-                let Some(sala) = self.conta.salas.get(i).cloned() else { return Task::none() };
+                let sala = match mensagem {
+                    Mensagem::EntrarNaSalaDoAmigo(i) => self.conta.salas.get(i).cloned(),
+                    Mensagem::EntrarNaMinhaSala(i) => self.conta.minhas.get(i).cloned(),
+                    _ => None,
+                };
+                let Some(sala) = sala else { return Task::none() };
                 // Já numa sala (vendo o Início), pergunta antes de sair dela
                 let config = Config { url: sala.servidor, nome: self.nome.trim().to_owned(), senha: String::new(), sala: Some(sala.codigo), criar: false, passe: sala.passe };
                 return self.entrar_em(Entrada { config, senha: String::new(), voz: false, chamar: None, convidar: None });

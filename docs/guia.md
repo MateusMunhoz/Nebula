@@ -504,7 +504,7 @@ Uma coluna só, no meio da janela (docs/spec/redesenho-simples.md):
   botões grandes: **Criar sala** (o principal: abre na hora, com senha gerada; sem conta, só com o código) e **Entrar com código**. Embaixo deles,
   **Opções** (a tela com a senha e quem pode entrar) e **Como entrar numa sala?**: uma caixa, por cima da saudação,
   com "Como você quer entrar?" e os quatro passos a passo em cartões, dois a dois.
-- **Embaixo,** as **Salas dos seus amigos** em cartões lado a lado, cada um com **Entrar**. Sem conta, no lugar delas fica
+- **Embaixo,** as **Suas salas em outro aparelho** (a sala que você abriu no celular, com a mesma conta, entra daqui sem senha; só aparece se houver) e as **Salas dos seus amigos** em cartões lado a lado, cada um com **Entrar**. Sem conta, no lugar delas fica
   o cartão **Crie sua conta grátis**, com as vantagens (amigos e as salas deles, entrar com um clique, salas com senha, mensagens privadas), **Criar conta** e **Já tenho conta**. Depois vêm os **Amigos online** (com conta) e o
   **Novo na versão** (depois de atualizar).
 - Numa sala, pelo Início, a faixa de cima mostra a sala com **Voltar para a sala**.

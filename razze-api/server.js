@@ -1011,7 +1011,9 @@ function createApiServer(options = {}) {
       if (method === 'DELETE' && pathname === '/v1/presence') { control.offline(req); return send(res, 200, { ok: true }); }
       if (method === 'GET' && pathname === '/v1/rooms') {
         const networkId = new URL(req.url, 'http://localhost').searchParams.get('networkId');
-        return send(res, 200, { rooms: control.rooms(userId, networkId), internet: control.friendRooms(userId) });
+        // minhas: as salas que a sua conta anunciou de outro aparelho (PC e celular se veem)
+        const sessionHash = hash(String(req.headers.authorization || '').replace(/^Bearer /, ''));
+        return send(res, 200, { rooms: control.rooms(userId, networkId), internet: control.friendRooms(userId), minhas: control.minhasSalas(userId, sessionHash) });
       }
       if (method === 'GET' && pathname === '/v1/me') return send(res, 200, { user: publicUser(userId) });
       if (method === 'PATCH' && pathname === '/v1/me') {

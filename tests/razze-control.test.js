@@ -343,3 +343,30 @@ test('sala do modo Internet anunciada por vários membros: uma só, com o host e
     assert.equal((await req('presence/heartbeat', 'POST', { internetRoom: { ...sala, pessoas: 2, passe, host } }, beto.accessToken)).status, 400);
   }
 });
+test('suas salas: a sala que a conta anunciou de outro aparelho aparece em minhas; a do próprio aparelho e a dos outros não', async t => {
+  const { req, register, advance } = await fixture(t);
+  const pc = await register('Ana'), outra = await register('Bia');
+  const celular = await req('auth/login', 'POST', { email: pc.user.email, password: 'correct-password-123' });
+  const passe = 'y'.repeat(43);
+  const sala = { servidor: 'ws://203.0.113.5:8765', codigo: 'ABC234', pessoas: 2, passe, host: 'Ana' };
+  assert.equal((await req('presence/heartbeat', 'POST', { internetRoom: sala }, celular.accessToken)).status, 200);
+  // O PC vê a sala do celular, com o passe para entrar sem senha
+  const doPc = await req('rooms', 'GET', undefined, pc.accessToken);
+  assert.equal(doPc.minhas.length, 1);
+  assert.deepEqual({ ...doPc.minhas[0], lastSeen: undefined }, { servidor: sala.servidor, codigo: 'ABC234', pessoas: 2, passe, host: 'Ana', lastSeen: undefined });
+  assert.equal(doPc.internet.length, 0); // não vira "sala de amigo"
+  // O próprio celular não vê a sala dele; outra conta não vê as suas
+  assert.equal((await req('rooms', 'GET', undefined, celular.accessToken)).minhas.length, 0);
+  assert.equal((await req('rooms', 'GET', undefined, outra.accessToken)).minhas.length, 0);
+  // Os dois na mesma sala: aparece uma vez só para um terceiro aparelho
+  const terceiro = await req('auth/login', 'POST', { email: pc.user.email, password: 'correct-password-123' });
+  await req('presence/heartbeat', 'POST', { internetRoom: { ...sala, pessoas: 3 } }, pc.accessToken);
+  assert.equal((await req('rooms', 'GET', undefined, terceiro.accessToken)).minhas.length, 1);
+  // Saiu da sala ou o aparelho sumiu: some
+  await req('presence/heartbeat', 'POST', {}, celular.accessToken);
+  await req('presence/heartbeat', 'POST', {}, pc.accessToken);
+  assert.equal((await req('rooms', 'GET', undefined, terceiro.accessToken)).minhas.length, 0);
+  await req('presence/heartbeat', 'POST', { internetRoom: sala }, celular.accessToken);
+  advance(71000);
+  assert.equal((await req('rooms', 'GET', undefined, pc.accessToken)).minhas.length, 0);
+});
