@@ -122,6 +122,22 @@ function createControl({ db, options, now, hash, requireUser, readBody, send, Ap
     }
     return [...listed.values()].map(({ hostAnunciado, ...sala }) => sala);
   }
+  // As salas do modo Internet que a própria conta anunciou de outro aparelho (o PC vê a sala criada no celular e o
+  // celular a do PC). A do aparelho que pergunta fica de fora; a mesma sala anunciada por dois aparelhos aparece uma vez
+  function minhasSalas(userId, sessionHash) {
+    const cutoff = now() - settings().presenceTimeoutSeconds * 1000;
+    const rows = db.prepare(`SELECT p.internet_room AS sala, p.last_seen AS lastSeen FROM live_presence p
+      JOIN sessions s ON s.token_hash = p.session_hash
+      WHERE p.user_id = ? AND p.session_hash != ? AND p.last_seen > ? AND s.expires_at > ? AND p.internet_room IS NOT NULL
+      ORDER BY p.last_seen DESC`).all(userId, sessionHash, cutoff, now());
+    const listed = new Map();
+    for (const row of rows) {
+      const r = JSON.parse(row.sala);
+      const key = r.servidor + '#' + r.codigo;
+      if (!listed.has(key)) listed.set(key, { servidor: r.servidor, codigo: r.codigo, pessoas: r.pessoas, passe: r.passe || null, host: r.host || '', lastSeen: row.lastSeen });
+    }
+    return [...listed.values()];
+  }
   function enrichUsers(rows) {
     const online = new Map(presence().map(p => [p.userId, p.lastSeen]));
     return rows.map(r => ({ ...r, online: online.has(r.id), lastSeen: online.get(r.id) || null }));
@@ -237,6 +253,7 @@ function createControl({ db, options, now, hash, requireUser, readBody, send, Ap
     invites: 'SELECT network_id, created_by, created_at, expires_at, max_uses, uses FROM invites',
     server_settings: 'SELECT * FROM server_settings', audit_log: 'SELECT * FROM audit_log',
     live_presence: 'SELECT user_id, last_seen FROM live_presence',
+    dm_devices: "SELECT user_id, device_id, substr(public_key, 1, 8) || '…' AS chave, nome, plataforma, created_at, seen_at FROM dm_devices",
     feedback: 'SELECT id, user_id, tipo, status, respostas, tecnico, contato, imagem IS NOT NULL AS tem_imagem, created_at FROM feedback',
   };
   // Números do painel. Só contagens: nada de e-mail, mensagem ou nome de sala.
@@ -514,7 +531,7 @@ function createControl({ db, options, now, hash, requireUser, readBody, send, Ap
     res.end(fs.readFileSync(path.join(__dirname, 'admin', file)));
     return true;
   }
-  return { settings, heartbeat, offline, rooms, friendRooms, salasAtuais, enrichUsers, enrichNetworks, handleAdmin, serveAdmin, measure };
+  return { settings, heartbeat, offline, rooms, friendRooms, minhasSalas, salasAtuais, enrichUsers, enrichNetworks, handleAdmin, serveAdmin, measure };
 }
 
 // Até SESSOES_POR_APARELHO sessões por conta em cada tipo de aparelho (pc, android). Passou, cai a usada há mais tempo:

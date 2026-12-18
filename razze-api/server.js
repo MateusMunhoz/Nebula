@@ -25,6 +25,15 @@ const DM_MAX_TEXT = 2000;
 // Mensagem criptografada de ponta a ponta (e2e1:<base64url>): 2000 caracteres viram até ~8200 depois de cifrados
 const DM_MAX_E2E = 9000;
 const DM_E2E_RE = /^e2e1:[A-Za-z0-9_-]+$/;
+// Cifrada para vários aparelhos (docs/spec/mensagens-varios-aparelhos.md): a chave da mensagem vai embrulhada para cada
+// aparelho de quem recebe e de quem manda; com 20 destinos, 2000 caracteres cabem em 12000
+const DM_MAX_E2E2 = 12000;
+const DM_E2E2_RE = /^e2e2:[A-Za-z0-9_-]+$/;
+// Aparelhos das mensagens: até 10 por conta; some sozinho depois de 180 dias sem aparecer
+const DM_DEVICE_RE = /^[a-f0-9]{16}$/;
+const DM_DEVICES_MAX = 10;
+const DM_DEVICE_KEEP_MS = 180 * 24 * 60 * 60 * 1000;
+const DM_PLATAFORMAS = new Set(['windows', 'linux', 'android']);
 const DM_KEY_RE = /^[A-Za-z0-9+/]{43}=$/; // chave pública X25519 (32 bytes, base64)
 const DM_PAGE = 200;
 // Convite de amigo por link (docs/spec/convite-por-link.md): vale 7 dias e 1 pessoa, no máximo 5 ativos por conta
@@ -125,6 +134,8 @@ function createApiServer(options = {}) {
     "CREATE INDEX IF NOT EXISTS idx_dm_created ON direct_messages(created_at)",
     // Chave pública das mensagens criptografadas: uma por conta (a do PC que publicou por último)
     "CREATE TABLE IF NOT EXISTS dm_keys (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, public_key TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+    // Uma chave por aparelho (PC, celular, outro PC): cada mensagem é cifrada para todos os aparelhos das duas contas
+    "CREATE TABLE IF NOT EXISTS dm_devices (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, device_id TEXT NOT NULL, public_key TEXT NOT NULL UNIQUE, nome TEXT NOT NULL, plataforma TEXT NOT NULL, created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY (user_id, device_id))",
     // Links de amigo: só o hash do segredo e o do código curto ficam no banco
     "CREATE TABLE IF NOT EXISTS friend_links (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, token_hash TEXT NOT NULL UNIQUE, code_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL, max_uses INTEGER NOT NULL, uses INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE INDEX IF NOT EXISTS idx_friend_links_user ON friend_links(user_id)",
@@ -539,6 +550,15 @@ function createApiServer(options = {}) {
       throw new ApiError(400, 'invalid_input', field + ' precisa ter de ' + min + ' a ' + max + ' caracteres.');
     }
     return value.trim();
+  };
+  // Os aparelhos de mensagens de cada conta (para cifrar para todos); só id, chave, nome e plataforma
+  const aparelhosDe = (ids) => {
+    const mapa = new Map();
+    if (!ids.length) return mapa;
+    const lista = db.prepare('SELECT user_id AS userId, device_id AS id, public_key AS publicKey, nome, plataforma FROM dm_devices WHERE seen_at >= ? AND user_id IN (' + ids.map(() => '?').join(',') + ') ORDER BY created_at')
+      .all(now() - DM_DEVICE_KEEP_MS, ...ids);
+    for (const { userId: dono, ...d } of lista) mapa.set(dono, [...(mapa.get(dono) || []), d]);
+    return mapa;
   };
   const friendshipExists = (a, b) => !!db.prepare(
     "SELECT 1 AS yes FROM friend_requests WHERE status = 'accepted' AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))"
@@ -1011,7 +1031,9 @@ function createApiServer(options = {}) {
       if (method === 'DELETE' && pathname === '/v1/presence') { control.offline(req); return send(res, 200, { ok: true }); }
       if (method === 'GET' && pathname === '/v1/rooms') {
         const networkId = new URL(req.url, 'http://localhost').searchParams.get('networkId');
-        return send(res, 200, { rooms: control.rooms(userId, networkId), internet: control.friendRooms(userId) });
+        // minhas: as salas que a sua conta anunciou de outro aparelho (PC e celular se veem)
+        const sessionHash = hash(String(req.headers.authorization || '').replace(/^Bearer /, ''));
+        return send(res, 200, { rooms: control.rooms(userId, networkId), internet: control.friendRooms(userId), minhas: control.minhasSalas(userId, sessionHash) });
       }
       if (method === 'GET' && pathname === '/v1/me') return send(res, 200, { user: publicUser(userId) });
       if (method === 'PATCH' && pathname === '/v1/me') {
@@ -1301,7 +1323,44 @@ function createApiServer(options = {}) {
           "SELECT DISTINCT u.id, u.email, u.display_name AS displayName, " + handleSql.replace(/handle_/g, 'u.handle_') + " AS handle, u.bio AS bio, k.public_key AS dmKey FROM friend_requests f JOIN users u ON (u.id = f.sender_id AND f.receiver_id = ?) OR (u.id = f.receiver_id AND f.sender_id = ?) LEFT JOIN dm_keys k ON k.user_id = u.id WHERE f.status = 'accepted' ORDER BY u.display_name COLLATE NOCASE"
         ).all(userId, userId);
         const salas = control.salasAtuais(); // em que sala cada amigo online está (sem endereço; docs/spec/sala-do-amigo.md)
-        return send(res, 200, { friends: control.enrichUsers(rows.map((r) => ({ ...r, dmKey: r.dmKey || null, activity: activityOf(r.id), sala: salas.get(r.id) || null }))) });
+        const aparelhos = aparelhosDe(rows.map((r) => r.id));
+        return send(res, 200, { friends: control.enrichUsers(rows.map((r) => ({ ...r, dmKey: r.dmKey || null, dmKeys: aparelhos.get(r.id) || [], activity: activityOf(r.id), sala: salas.get(r.id) || null }))) });
+      }
+      // Aparelhos das mensagens: cada um registra a própria chave pública (a privada nunca sai dele)
+      const rotaAparelho = /^\/v1\/me\/dm-devices\/([^/]+)$/.exec(pathname);
+      if (method === 'PUT' && rotaAparelho) {
+        const deviceId = rotaAparelho[1];
+        if (!DM_DEVICE_RE.test(deviceId)) throw new ApiError(400, 'invalid_input', 'Aparelho inválido.');
+        const body = await readBody(req);
+        const key = String(body.publicKey || '');
+        if (!DM_KEY_RE.test(key) || Buffer.from(key, 'base64').length !== 32) throw new ApiError(400, 'invalid_input', 'Chave pública inválida.');
+        const nome = String(body.nome || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40);
+        const plataforma = String(body.plataforma || '');
+        if (!nome || !DM_PLATAFORMAS.has(plataforma)) throw new ApiError(400, 'invalid_input', 'Nome ou plataforma do aparelho inválidos.');
+        const timestamp = now();
+        db.prepare('DELETE FROM dm_devices WHERE seen_at < ?').run(timestamp - DM_DEVICE_KEEP_MS);
+        const dona = db.prepare('SELECT user_id AS userId, device_id AS deviceId FROM dm_devices WHERE public_key = ?').get(key);
+        if (dona && (dona.userId !== userId || dona.deviceId !== deviceId)) throw new ApiError(409, 'key_in_use', 'Esta chave já é de outro aparelho.');
+        const existe = db.prepare('SELECT 1 FROM dm_devices WHERE user_id = ? AND device_id = ?').get(userId, deviceId);
+        if (!existe && db.prepare('SELECT COUNT(*) AS n FROM dm_devices WHERE user_id = ?').get(userId).n >= DM_DEVICES_MAX) {
+          throw new ApiError(409, 'too_many_devices', 'Sua conta já tem 10 aparelhos de mensagens. Remova um em Conta › Aparelhos.');
+        }
+        db.prepare('INSERT INTO dm_devices(user_id, device_id, public_key, nome, plataforma, created_at, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, device_id) DO UPDATE SET public_key = excluded.public_key, nome = excluded.nome, plataforma = excluded.plataforma, seen_at = excluded.seen_at')
+          .run(userId, deviceId, key, nome, plataforma, timestamp, timestamp);
+        return send(res, 200, { ok: true });
+      }
+      if (method === 'GET' && pathname === '/v1/me/dm-devices') {
+        const devices = db.prepare('SELECT device_id AS id, public_key AS publicKey, nome, plataforma, created_at AS createdAt, seen_at AS seenAt FROM dm_devices WHERE user_id = ? AND seen_at >= ? ORDER BY created_at')
+          .all(userId, now() - DM_DEVICE_KEEP_MS);
+        return send(res, 200, { devices });
+      }
+      if (method === 'DELETE' && rotaAparelho) {
+        const deviceId = rotaAparelho[1];
+        if (!DM_DEVICE_RE.test(deviceId)) throw new ApiError(400, 'invalid_input', 'Aparelho inválido.');
+        const apagou = db.prepare('DELETE FROM dm_devices WHERE user_id = ? AND device_id = ?').run(userId, deviceId).changes;
+        if (!apagou) throw new ApiError(404, 'not_found', 'Aparelho não encontrado.');
+        db.prepare("INSERT INTO audit_log(actor, action, target, detail, created_at) VALUES(?, 'dm.device.remove', ?, ?, ?)").run(userId, userId, JSON.stringify({ device: deviceId }), now());
+        return send(res, 200, { ok: true });
       }
       // Chave pública das mensagens criptografadas (a privada nunca sai do PC); os amigos recebem em /v1/friends
       if (method === 'PUT' && pathname === '/v1/me/dm-key') {
@@ -1434,9 +1493,11 @@ function createApiServer(options = {}) {
         const body = await readBody(req);
         const to = String(body.to || '');
         if (!/^[a-f0-9]{32}$/.test(to)) throw new ApiError(400, 'invalid_input', 'Destinatário inválido.');
-        if (to === userId || !friendshipExists(userId, to)) throw new ApiError(403, 'not_friends', 'Só dá para mandar mensagem para amigos.');
+        const e2e2 = typeof body.text === 'string' && DM_E2E2_RE.test(body.text);
+        // Para si mesmo (as anotações entre os seus aparelhos): só cifrada para vários aparelhos
+        if (to === userId ? !e2e2 : !friendshipExists(userId, to)) throw new ApiError(403, 'not_friends', 'Só dá para mandar mensagem para amigos.');
         const e2e = typeof body.text === 'string' && DM_E2E_RE.test(body.text);
-        const text = assertText(body.text, 'Mensagem', 1, e2e ? DM_MAX_E2E : DM_MAX_TEXT);
+        const text = assertText(body.text, 'Mensagem', 1, e2e2 ? DM_MAX_E2E2 : e2e ? DM_MAX_E2E : DM_MAX_TEXT);
         const timestamp = now();
         let rate = dmRate.get(userId);
         if (!rate || rate.resetAt <= timestamp) rate = { count: 0, resetAt: timestamp + 10_000 };
@@ -1463,26 +1524,36 @@ function createApiServer(options = {}) {
         if (!/^[a-f0-9]{32}$/.test(to)) throw new ApiError(400, 'invalid_input', 'Destinatário inválido.');
         if (to === userId || !friendshipExists(userId, to)) throw new ApiError(403, 'not_friends', 'Só dá para mandar sinal para amigos.');
         if (typeof body.text !== 'string' || !DM_E2E_RE.test(body.text) || body.text.length > SIGNAL_MAX) throw new ApiError(400, 'invalid_input', 'Sinal inválido.');
+        // Para um aparelho só (o amigo pode estar no PC e no celular); sem toDevice, vai para qualquer um (apps antigos)
+        const toDevice = body.toDevice == null ? null : String(body.toDevice);
+        const fromDevice = body.fromDevice == null ? null : String(body.fromDevice);
+        if ((toDevice !== null && !DM_DEVICE_RE.test(toDevice)) || (fromDevice !== null && !DM_DEVICE_RE.test(fromDevice))) throw new ApiError(400, 'invalid_input', 'Aparelho inválido.');
         const timestamp = now();
         let rate = signalRate.get(userId);
         if (!rate || rate.resetAt <= timestamp) rate = { count: 0, resetAt: timestamp + 10_000 };
-        if (rate.count >= 30) throw new ApiError(429, 'rate_limited', 'Muitos sinais seguidos. Espere alguns segundos.');
+        if (rate.count >= 60) throw new ApiError(429, 'rate_limited', 'Muitos sinais seguidos. Espere alguns segundos.');
         rate.count++;
         signalRate.set(userId, rate);
         if (signalRate.size > 10_000) for (const [key, item] of signalRate) if (item.resetAt <= timestamp) signalRate.delete(key);
         const queue = (signals.get(to) || []).filter((x) => x.createdAt > timestamp - SIGNAL_TTL_MS);
         if (queue.length >= SIGNAL_QUEUE) queue.shift();
         const id = newId();
-        queue.push({ id, from: userId, text: body.text, createdAt: timestamp });
+        queue.push({ id, from: userId, text: body.text, createdAt: timestamp, toDevice, fromDevice });
         signals.set(to, queue);
         if (signals.size > 10_000) for (const [key, list] of signals) if (!list.some((x) => x.createdAt > timestamp - SIGNAL_TTL_MS)) signals.delete(key);
         return send(res, 201, { id });
       }
       if (method === 'GET' && pathname === '/v1/signals') {
         const timestamp = now();
-        const queue = (signals.get(userId) || []).filter((x) => x.createdAt > timestamp - SIGNAL_TTL_MS && friendshipExists(userId, x.from));
-        signals.delete(userId);
-        return send(res, 200, { signals: queue.map(({ id, from, text, createdAt }) => ({ id, from, to: userId, text, createdAt })) });
+        // ?device=<id>: entrega e apaga só os deste aparelho e os sem destino; os dos outros aparelhos ficam na fila
+        const device = new URL(req.url, 'http://localhost').searchParams.get('device');
+        if (device !== null && !DM_DEVICE_RE.test(device)) throw new ApiError(400, 'invalid_input', 'Aparelho inválido.');
+        const vivos = (signals.get(userId) || []).filter((x) => x.createdAt > timestamp - SIGNAL_TTL_MS);
+        const meu = (x) => x.toDevice === null || x.toDevice === undefined || device === null || x.toDevice === device;
+        const queue = vivos.filter((x) => meu(x) && friendshipExists(userId, x.from));
+        const restam = vivos.filter((x) => !meu(x));
+        if (restam.length) signals.set(userId, restam); else signals.delete(userId);
+        return send(res, 200, { signals: queue.map(({ id, from, text, createdAt, toDevice, fromDevice }) => ({ id, from, to: userId, text, createdAt, toDevice: toDevice || null, fromDevice: fromDevice || null })) });
       }
 
       if (method === 'GET' && pathname === '/v1/networks') {
