@@ -162,8 +162,6 @@ fn dia_legivel(dia: chrono::NaiveDate) -> String {
 const LARGURA_DO_BALAO: f32 = 340.0;
 /// A lista dos roteiros, embaixo do "Como entrar numa sala?"
 const LARGURA_DA_LISTA: f32 = 600.0;
-/// A faixa em volta do player onde o brilho da música aparece (o player cobre o meio)
-const MARGEM_DO_BRILHO: f32 = 13.0;
 /// A altura de cada item da fila: fixa, para o arraste saber em que metade do item o mouse está
 const ALTURA_NA_FILA: f32 = 48.0;
 
@@ -2082,22 +2080,7 @@ impl App {
         let altura = altura - pilula;
         let reserva = container(dentro).width(largura).height(altura).center_x(largura).center_y(altura).style(caixa(if na_flutuante { PANEL_2() } else { Color::BLACK }, if na_flutuante { LINE() } else { Color::BLACK }, 10.0));
         let titulo = column![container(rotulo(titulo, 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)).height(36).center_y(36).clip(true), Space::new().height(pilula)];
-        let coluna = column![titulo, reserva, barra, controles].spacing(10).padding(Padding { top: 4.0, left: 16.0, right: 16.0, bottom: 8.0 });
-        // Tocando, o brilho em volta do player: ele começa 50 px abaixo do topo (o título, a pílula e o espaço) e a 16 da borda
-        match self.brilho_da_musica(largura, altura) {
-            Some(brilho) => stack![coluna, pin(brilho).x(16.0 - MARGEM_DO_BRILHO).y(50.0 + pilula - MARGEM_DO_BRILHO)].into(),
-            None => coluna.into(),
-        }
-    }
-
-    /// O brilho em volta do player de `largura` x `altura`, com a música tocando e o player à vista (não na janela flutuante)
-    fn brilho_da_musica(&self, largura: f32, altura: f32) -> Option<Element<'_, Mensagem>> {
-        if !self.musica_brilhando() {
-            return None;
-        }
-        let m = MARGEM_DO_BRILHO;
-        let brilho = crate::tema::BrilhoDaMusica { t: self.segundos(), margem: m, raio: 10.0, parado: !self.pode_animar() };
-        Some(canvas(brilho).width(largura + 2.0 * m).height(altura + 2.0 * m).into())
+        column![titulo, reserva, barra, controles].spacing(10).padding(Padding { top: 4.0, left: 16.0, right: 16.0, bottom: 8.0 }).into()
     }
 
     /// O que está tocando e o que vem depois
@@ -2164,10 +2147,7 @@ impl App {
         // Na grande, o player deixa embaixo o espaço dos controles
         let altura = if lugar.grande { lugar.altura - CONTROLES_DA_MUSICA } else { lugar.altura };
         let reserva = container(dentro).width(lugar.largura).height(altura).center_x(lugar.largura).center_y(altura).style(caixa(if na_flutuante { PANEL_2() } else { Color::BLACK }, LINE(), 10.0));
-        let mut camadas = camadas.push(pin(reserva).x(lugar.x).y(lugar.y - y0));
-        if let Some(brilho) = self.brilho_da_musica(lugar.largura, altura) {
-            camadas = camadas.push(pin(brilho).x(lugar.x - MARGEM_DO_BRILHO).y(lugar.y - y0 - MARGEM_DO_BRILHO));
-        }
+        let camadas = camadas.push(pin(reserva).x(lugar.x).y(lugar.y - y0));
         if !lugar.grande {
             let nome = botao(rotulo(titulo, 12.0, TEXTO()).wrapping(text::Wrapping::None), None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(Mensagem::Destacar(MUSICA_NO_PALCO.into()))).width(Length::Fill);
             let faixa = row![icone(MUSICA, ACCENT(), 13.0), nome, botao_icone(MINIMIZAR, MUTED(), 26.0, 13.0, false, Mensagem::MinimizarMusica)].spacing(4).align_y(Alignment::Center).height(32);

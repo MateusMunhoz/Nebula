@@ -2602,53 +2602,6 @@ impl canvas::Program<Mensagem> for AnelDeNovidade {
     }
 }
 
-/// Em volta da tela da música tocando: o anel da abertura girando devagar e um brilho nas cores da logo que pulsa. Fica na
-/// faixa de `margem` px por fora do retângulo do meio, porque o player é outra janela, por cima do app, e cobre o meio.
-/// `t` em segundos; `parado` ("reduzir movimento", modo gamer, app sem foco): o anel nas três cores, sem girar nem pulsar
-pub struct BrilhoDaMusica {
-    pub t: f32,
-    pub margem: f32,
-    pub raio: f32,
-    pub parado: bool,
-}
-
-impl canvas::Program<Mensagem> for BrilhoDaMusica {
-    type State = ();
-
-    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
-        let mut quadro = canvas::Frame::new(renderer, bounds.size());
-        let m = self.margem;
-        let (w, h) = (bounds.width - 2.0 * m, bounds.height - 2.0 * m);
-        if w < 8.0 || h < 8.0 {
-            return vec![quadro.into_geometry()];
-        }
-        // O brilho: contornos cada vez mais largos e mais apagados, numa cor que passa pelas três da logo
-        let fase = if self.parado { 0.0 } else { (self.t / 9.0).rem_euclid(1.0) };
-        let cor = cor_no_anel_parado(fase);
-        let pulso = if self.parado { 0.6 } else { 0.55 + 0.45 * (self.t * std::f32::consts::TAU / 3.2).sin() };
-        for i in 1..=5 {
-            let d = i as f32 * (m - 2.0) / 5.0;
-            let caixa = canvas::Path::rounded_rectangle(Point::new(m - d, m - d), iced::Size::new(w + 2.0 * d, h + 2.0 * d), (self.raio + d).into());
-            let alfa = 0.5 * pulso * (1.0 - (i as f32 - 1.0) / 5.0);
-            quadro.stroke(&caixa, canvas::Stroke::default().with_color(Color { a: alfa, ..cor }).with_width((m - 2.0) / 5.0 + 0.5));
-        }
-        // O anel: uma volta a cada 4 s, colado na borda do player
-        let centro = Point::new(bounds.width / 2.0, bounds.height / 2.0);
-        let n = ((w + h) * 2.0 / 4.0).clamp(80.0, 600.0) as usize;
-        let borda = contorno_arredondado(Point::new(m - 2.0, m - 2.0), w + 4.0, h + 4.0, self.raio + 2.0, n);
-        let ciclo = (self.t / 4.0).rem_euclid(1.0);
-        for par in borda.windows(2) {
-            let meio = Point::new((par[0].x + par[1].x) / 2.0, (par[0].y + par[1].y) / 2.0);
-            let angulo = (meio.x - centro.x).atan2(centro.y - meio.y) / std::f32::consts::TAU;
-            let cor = if self.parado { Color { a: 0.7, ..cor_no_anel_parado(angulo.rem_euclid(1.0)) } } else { cor_no_anel((angulo - ciclo).rem_euclid(1.0)) };
-            if cor.a > 0.0 {
-                quadro.stroke(&canvas::Path::line(par[0], par[1]), canvas::Stroke::default().with_color(cor).with_width(2.5).with_line_cap(canvas::LineCap::Round));
-            }
-        }
-        vec![quadro.into_geometry()]
-    }
-}
-
 /// Os quadros-chave de `ab-rastro` e `ab-estrela`: o valor em `x` (de 0 a 1 no ciclo), com ease-out entre eles
 fn quadros(x: f32, chaves: &[(f32, f32)]) -> f32 {
     let x = x.rem_euclid(1.0);

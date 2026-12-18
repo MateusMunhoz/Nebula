@@ -6820,11 +6820,6 @@ impl App {
     }
 
     /// Pode animar: com o app em foco, as animações do Windows ligadas e fora do modo gamer
-    /// A música tocando no player à vista (no palco ou entre as telas): o brilho em volta dele acende
-    pub fn musica_brilhando(&self) -> bool {
-        self.ouvindo && self.musica.as_ref().is_some_and(|m| m.tocando) && !self.musica_minimizada && !self.em_flutuante(MUSICA_NA_FLUTUANTE) && !self.cobre_palco() && self.musica_estado.is_empty()
-    }
-
     pub fn pode_animar(&self) -> bool {
         self.em_foco && !self.reduzir_movimento && !self.prefs.modo_gamer
     }
@@ -7164,9 +7159,6 @@ impl App {
         }
         if self.animando() || self.novidades.tem_acesas() {
             lista.push(iced::time::every(Duration::from_millis(33)).map(Mensagem::Quadro));
-        } else if self.musica_brilhando() && self.pode_animar() {
-            // O brilho da música gira devagar: 20 quadros por segundo bastam, e só com o app em foco
-            lista.push(iced::time::every(Duration::from_millis(50)).map(Mensagem::Quadro));
         } else if self.ceu_girando() {
             // Só os planetas girando (uma volta em 50 s ou mais): 10 quadros por segundo bastam. A varredura do radar do Top Gun dá
             // uma volta em 6 s: 20 quadros
