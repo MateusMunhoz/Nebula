@@ -963,6 +963,9 @@ impl App {
             if m.chave_mudou {
                 linhas = linhas.push(rotulo(format!("A chave de segurança de {nome} mudou. Se não foi troca de PC, confirme por outro meio."), 12.0, AMBAR()));
             }
+            if m.aparelho_novo {
+                linhas = linhas.push(rotulo(format!("{nome} entrou num aparelho novo."), 12.0, MUTED()));
+            }
             linhas = linhas.push(self.corpo_da_mensagem(m, minha, &nome));
         }
         let pode = !self.texto_da_conversa().trim().is_empty();
@@ -4024,6 +4027,14 @@ impl App {
     fn seguranca_da_conta(&self) -> Element<'_, Mensagem> {
         let Some(u) = &self.conta.usuario else { return Space::new().into() };
         let mut coluna = column![linha_fina(), rotulo("Segurança da conta", 15.0, TEXTO()).font(peso(CORPO, SEMI))].spacing(12);
+        // A linha de um aparelho: o nome dele (vem do servidor) no lugar do título fixo
+        let linha_de_aparelho = |titulo: String, estado: String, botoes: Vec<Element<'static, Mensagem>>| -> Element<'static, Mensagem> {
+            let mut l = row![column![rotulo(titulo, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(estado, 12.0, MUTED())].spacing(2).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+            for b in botoes {
+                l = l.push(b);
+            }
+            l.into()
+        };
         let linha = |titulo: &'static str, estado: String, cor: Color, botoes: Vec<Element<'static, Mensagem>>| -> Element<'static, Mensagem> {
             let mut l = row![column![rotulo(titulo, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(estado, 12.0, cor)].spacing(2).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
             for b in botoes {
@@ -4070,6 +4081,30 @@ impl App {
         };
         let estado = if u.dois_fatores { "Ligada: entrar com senha pede o código do app autenticador" } else { "Desligada" };
         coluna = coluna.push(linha("Verificação em dois fatores", estado.to_owned(), if u.dois_fatores { OK() } else { MUTED() }, botoes));
+
+        // Aparelhos das mensagens: cada um tem a sua chave; remover para de mandar as mensagens novas para ele
+        if self.conta.aparelhos.is_empty() {
+            coluna = coluna.push(linha("Aparelhos das mensagens", "Os PCs e celulares que abrem as suas mensagens".to_owned(), MUTED(), vec![pequeno("Ver aparelhos", Mensagem::ListarAparelhos)]));
+        } else {
+            for a in &self.conta.aparelhos {
+                let tipo = match a.plataforma.as_str() {
+                    "android" => "Celular Android",
+                    "linux" => "PC com Linux",
+                    _ => "PC com Windows",
+                };
+                let visto = Local.timestamp_millis_opt(a.visto).single().map_or_else(String::new, |q| format!(" · visto em {}", q.format("%d/%m/%Y")));
+                let estado = format!("{tipo}{}", if a.este { " · este aparelho".to_owned() } else { visto });
+                let botoes = if a.este {
+                    Vec::new()
+                } else if self.aparelho_a_remover.as_deref() == Some(a.id.as_str()) {
+                    vec![botao_texto("Confirmar: não recebe mais", Tipo::Alerta, 32.0, 12.0, None, Some(Mensagem::RemoverAparelho(a.id.clone()))).width(210).into()]
+                } else {
+                    vec![pequeno("Remover", Mensagem::RemoverAparelho(a.id.clone()))]
+                };
+                coluna = coluna.push(linha_de_aparelho(a.nome.clone(), estado, botoes));
+            }
+            coluna = coluna.push(rotulo("Remover só vale para as mensagens novas: o que o aparelho já baixou continua nele.", 12.0, MUTED()));
+        }
 
         // Só para administradores (o servidor confere em toda chamada)
         if u.admin {
@@ -4811,6 +4846,13 @@ impl App {
         // O que o passo a passo acende aqui: a conversa do convite e o Convidar do primeiro amigo online
         let do_convite = self.convite_do_passo().map(|(id, _)| id);
         let mut convidar_aceso = false;
+        // As anotações: uma conversa com a própria conta, que abre em todos os seus aparelhos
+        if !eu.is_empty() && (busca.is_empty() || "voce anotacoes".contains(busca.as_str())) {
+            let ult = ultima(eu);
+            let abaixo = ult.map_or_else(|| "Só você vê, no PC e no celular".to_owned(), previa);
+            let dados = row![avatar(cor_da_pessoa(eu, false), 22.0, false, false, false), column![rotulo("Você (anotações)", 14.0, TEXTO()), rotulo(abaixo, 12.0, MUTED()).wrapping(text::Wrapping::None)].width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(44);
+            lista = lista.push(botao(container(dados).clip(true), None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirConversa(eu.to_owned()))).width(Length::Fill));
+        }
         for a in amigos {
             // Na sala, o que está jogando ou ouvindo (a atividade da RazzeAPI), ou só Online, como `hub.js`
             let situacao = match &a.atividade {

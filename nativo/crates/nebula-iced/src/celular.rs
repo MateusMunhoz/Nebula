@@ -379,6 +379,7 @@ fn mensagem_de_json(v: &Value) -> Option<MensagemDireta> {
         trancada: marca("locked"),
         sem_criptografia: marca("plain"),
         chave_mudou: marca("keyChanged"),
+        aparelho_novo: false,
         direto: marca("direto"),
         arquivo: v.get("file").and_then(ArquivoDireto::de_json),
     })

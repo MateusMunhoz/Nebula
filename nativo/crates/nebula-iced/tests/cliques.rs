@@ -377,7 +377,7 @@ fn mensagens_diretas_na_janela() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let (eu, beto) = ("a".repeat(32), "b".repeat(32));
     let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), frase: "oi".into(), ..Usuario::default() };
-    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, atividade: None };
+    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() }))]);
     assert_eq!(app.campo_frase, "oi");
 
@@ -564,7 +564,7 @@ fn adicionar_como_amigo_a_partir_da_sala() {
     let m = clicar(&app, "Adicionar como amigo");
     assert!(matches!(m[..], [Mensagem::AdicionarDaSala]), "{m:?}");
     // Já amigos: aparece Amigos, sem o botão
-    app.conta.amigos.push(Amigo { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into(), identificador: "mateus#0420".into(), online: true, sala: String::new(), chave: None, atividade: None });
+    app.conta.amigos.push(Amigo { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into(), identificador: "mateus#0420".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None });
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     assert!(tela.find("Amigos").is_ok());
     assert!(tela.click("Adicionar como amigo").is_err());
@@ -1642,7 +1642,7 @@ fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let (eu, beto) = ("a".repeat(32), "b".repeat(32));
     let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
-    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, atividade: None };
+    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
     aplicar(&mut app, vec![Mensagem::Nome("Ana".into()), Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo.clone()], ..EstadoDaConta::default() }))]);
     let convite = texto_de_convite("ws://127.0.0.1:1", "ABC234", Some(&"p".repeat(43)), 3);
     let agora = chrono::Local::now().timestamp_millis();
@@ -2005,7 +2005,7 @@ fn a_barra_de_conversas_completa() {
     let ids: Vec<String> = (0..12).map(|i| format!("{:032x}", 0xb0 + i)).collect();
     let (beto, claudio) = (ids[0].clone(), ids[1].clone());
     let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
-    let amigos: Vec<Amigo> = ids.iter().enumerate().map(|(i, id)| Amigo { id: id.clone(), nome: match i { 0 => "Beto".into(), 1 => "Cláudio".into(), _ => format!("Amigo {i}") }, identificador: format!("a#{i}"), online: i == 0, sala: String::new(), chave: None, atividade: None }).collect();
+    let amigos: Vec<Amigo> = ids.iter().enumerate().map(|(i, id)| Amigo { id: id.clone(), nome: match i { 0 => "Beto".into(), 1 => "Cláudio".into(), _ => format!("Amigo {i}") }, identificador: format!("a#{i}"), online: i == 0, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None }).collect();
     let conta = EstadoDaConta { usuario: Some(usuario), amigos, ..EstadoDaConta::default() };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta.clone()))]);
     // Sem conversa nenhuma, a dica no lugar
@@ -2099,7 +2099,7 @@ fn a_conexao_direta_na_janela_da_conversa() {
     // Eu tenho a id maior: o Beto oferece
     let (eu, beto) = ("f".repeat(32), "b".repeat(32));
     let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
-    let amigo = |online: bool| Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0001".into(), online, sala: String::new(), chave: None, atividade: None };
+    let amigo = |online: bool| Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0001".into(), online, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
     let conta = |online: bool| EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo(online)], ..EstadoDaConta::default() };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta(true))), Mensagem::AbrirConversa(beto.clone())]);
     assert!(ve(&app, "online · pelo servidor") && ve(&app, "A conexão direta não deu: arquivos não vão por enquanto."));
@@ -2204,7 +2204,7 @@ fn a_atividade_na_privacidade_na_sala_e_nos_amigos() {
     let (eu, beto) = ("a".repeat(32), "b".repeat(32));
     let usuario = Usuario { id: eu, nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
     let atividade = AtividadeDoAmigo { jogo: "Valorant".into(), ..AtividadeDoAmigo::default() };
-    let amigo = Amigo { id: beto, nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, atividade: Some(atividade) };
+    let amigo = Amigo { id: beto, nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: Some(atividade) };
     aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() }))]);
     assert!(ve(&app, "Valorant") && !ve(&app, "Jogando Valorant"), "no Início, só o nome do jogo");
     aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
@@ -2707,7 +2707,7 @@ fn backup_no_celular_pelas_configuracoes() {
     app.celular.so_neste_pc = true;
     let (eu, ana) = ("e".repeat(32), "a".repeat(32));
     let usuario = Usuario { id: eu.clone(), nome: "Cris".into(), identificador: "cris#0001".into(), ..Usuario::default() };
-    let amiga = Amigo { id: ana.clone(), nome: "Ana".into(), identificador: "ana#0002".into(), online: false, sala: String::new(), chave: None, atividade: None };
+    let amiga = Amigo { id: ana.clone(), nome: "Ana".into(), identificador: "ana#0002".into(), online: false, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amiga], ..EstadoDaConta::default() }))]);
     let mensagem = |id: &str, quando: i64, texto: &str| MensagemDireta { id: id.into(), seq: 1, de: ana.clone(), texto: texto.into(), quando, ..MensagemDireta::default() };
     app.conversas.insert(ana.clone(), vec![mensagem("m1", 1000, "oi")]);

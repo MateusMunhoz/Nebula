@@ -908,6 +908,10 @@ pub enum Mensagem {
     AceitarPedido(String),
     CancelarPedido(String),
     RemoverAmigo(String),
+    /// Conta › Aparelhos: buscar a lista no servidor
+    ListarAparelhos,
+    /// O primeiro clique pede confirmação; o segundo remove
+    RemoverAparelho(String),
     EntrarNaSalaDoAmigo(usize),
     /// Entrar numa sala minha aberta em outro aparelho (índice em `conta.minhas`)
     EntrarNaMinhaSala(usize),
@@ -1484,6 +1488,8 @@ pub struct App {
     pub lista_do_passo_a_passo: Option<Point>,
     /// Sala de chamada: não aparece para os amigos
     sala_escondida: bool,
+    /// O aparelho de mensagens esperando o segundo clique em Remover
+    pub aparelho_a_remover: Option<String>,
     midia: Arc<Midia>,
     partes: Compartilhado,
     saida: mpsc::UnboundedSender<Mensagem>,
@@ -2051,6 +2057,7 @@ impl App {
             passo_a_passo: None,
             lista_do_passo_a_passo: None,
             sala_escondida: false,
+            aparelho_a_remover: None,
             midia,
             partes,
             saida,
@@ -2245,6 +2252,9 @@ impl App {
     }
 
     pub fn nome_do_amigo(&self, id: &str) -> String {
+        if self.conta.usuario.as_ref().is_some_and(|u| u.id == id) {
+            return "Você (anotações)".to_owned();
+        }
         self.conta.amigos.iter().find(|a| a.id == id).map_or_else(|| "Esse amigo".to_owned(), |a| a.nome.clone())
     }
 
@@ -6791,6 +6801,15 @@ impl App {
             Mensagem::AceitarPedido(id) => self.com_a_conta(|c| c.aceitar(&id)),
             Mensagem::CancelarPedido(id) => self.com_a_conta(|c| c.cancelar(&id)),
             Mensagem::RemoverAmigo(id) => self.com_a_conta(|c| c.remover(&id)),
+            Mensagem::ListarAparelhos => self.com_a_conta(|c| c.listar_aparelhos()),
+            Mensagem::RemoverAparelho(id) => {
+                if self.aparelho_a_remover.as_deref() == Some(id.as_str()) {
+                    self.aparelho_a_remover = None;
+                    self.com_a_conta(|c| c.remover_aparelho(&id));
+                } else {
+                    self.aparelho_a_remover = Some(id);
+                }
+            }
             Mensagem::EntrarNaSalaDoAmigo(_) | Mensagem::EntrarNaMinhaSala(_) => {
                 self.menu_do_amigo = None;
                 let sala = match mensagem {

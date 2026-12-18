@@ -1,0 +1,35 @@
+{
+  "casos": [
+    {
+      "abrem": [
+        "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+        "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+        "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ="
+      ],
+      "carga": "e2e2:AqTgkpK2UcJ4uXcsVp9fqbsT2Qa0araMnfncK0QJ-KIJCAgICAgICAgICAgICAgICAUFBQUFBQUFBQUFBQTPpXDGU70hKxAQEBAQEBAQEBAQEH701pHQPr3-NU79lpxW_HU0s-1vr5kqS536EuduLgV9Gn64uV8O2k4eezlTZ6M80D10NZ44qIpCERERERERERERERERQ4VbMmmPcHbvNyRG5URec07iZ6zbFGQZoRQ0tJ5bbJenLik8rDq_0n8yXpbYTPRhGpLyOFLckI0SEhISEhISEhISEhJ-OF_3HR7xep1Fr7SLFaTGEYIkkwMoSCOHkgJjvuCOAsY41LuKkYhCd4kAiHR6W-SZQo-LIMJelRMTExMTExMTExMTE5WlvCKsJuFrgHsGirDE3s5ii91syLBry3BIH1bUFacI_vB-vbLGuNsMLRHADKcFc62dRInx-RBAwAE4BOof7Md3Izpmwf6gG40ZmqooQu6lv8AzIW03MTNr",
+      "chave": "0707070707070707070707070707070707070707070707070707070707070707",
+      "de": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "destinos": [
+        "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+        "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
+        "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+        "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ="
+      ],
+      "iv": "050505050505050505050505",
+      "ivs": [
+        "101010101010101010101010",
+        "111111111111111111111111",
+        "121212121212121212121212",
+        "131313131313131313131313"
+      ],
+      "nota": "Chaves privadas X25519 em base64; aleatórios em hex. Quem manda é ANA, quem recebe é BETO (ids de 32 hex).",
+      "para": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "privadaDeFora": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=",
+      "privadaDeQuemManda": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+      "sal": "08080808080808080808080808080808",
+      "texto": "Olá dos vetores e2e2 ✨"
+    }
+  ],
+  "formato": "e2e2 (docs/spec/mensagens-varios-aparelhos.md)"
+}

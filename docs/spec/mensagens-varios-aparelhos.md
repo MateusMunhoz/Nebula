@@ -1,6 +1,6 @@
 # Mensagens criptografadas em vários aparelhos
 
-Status: Em andamento. Etapa 1 (RazzeAPI) feita em 18/12/2026; faltam o PC nativo, o app antigo e o Android. Proposta de 07/10/2026. Mexe na RazzeAPI, em `main/mensagens-cripto.js` e no IPC: precisa de plano aprovado
+Status: Em andamento. Etapa 1 (RazzeAPI) e etapa 2 (PC nativo, `nativo/crates/nebula-conta`) feitas em 18/12/2026; faltam o app antigo e o Android. Vetores de teste do formato: `tests/fixtures/e2e2-vetores.json`. Proposta de 07/10/2026. Mexe na RazzeAPI, em `main/mensagens-cripto.js` e no IPC: precisa de plano aprovado
 (`AGENTS.md`). Base: [mensagens-criptografadas.md](mensagens-criptografadas.md) e
 [mensagens-conexao-direta.md](mensagens-conexao-direta.md). Motivo imediato: o app de Android (repositório
 `nebula_app_android`, `docs/spec/00-proposta.md`).
@@ -109,6 +109,9 @@ e2e2: + base64url(
   - Chave do embrulho: `HKDF-SHA256(ECDH(privada deste aparelho, pública do destino), sal, "telap2p-dm-v2|<de>|<para>|<impressão>")`.
   - A chave do embrulho cifra `K` com AES-256-GCM.
   - **Impressão** = os 8 primeiros bytes do SHA-256 da chave pública do destino.
+  - No `info` do HKDF a impressão vai em hexadecimal minúsculo (16 caracteres). O embrulho é AES-256-GCM sem dado
+    autenticado próprio: a lista inteira já entra no dado autenticado do corpo.
+  - `n` conta destinos sem repetição; o próprio aparelho que manda vai na lista.
 - **Abrir:**
   1. Achar a minha impressão na lista. Não está: `locked`, "não foi para este aparelho".
   2. Desembrulhar `K` com `ECDH(minha privada, pública de quem manda)`.

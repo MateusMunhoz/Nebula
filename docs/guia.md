@@ -651,6 +651,13 @@ Conversa com um amigo (conta), dentro ou fora da sala.
     [nome] mudou". Se não foi isso, confirme com ele por outro meio.
   - **"Não dá para abrir aqui":** a mensagem foi cifrada para outro PC da sua conta (ou para este PC antes de uma
     reinstalação). Cada PC só lê o que chegou para a chave dele.
+  - **Vários aparelhos (app nativo):** com o servidor e o amigo atualizados, cada mensagem vai cifrada para todos os
+    aparelhos dele e todos os seus, e abre em qualquer um. Quando o amigo entra num aparelho novo, a conversa avisa
+    "[nome] entrou num aparelho novo". **Configurações › Conta › Aparelhos das mensagens** lista os seus PCs e celulares;
+    **Remover** (com confirmação) para de mandar as mensagens novas para aquele aparelho. Amigo no app antigo continua
+    recebendo como antes, só num PC.
+  - **Você (anotações):** no topo da lista de conversas, uma conversa com você mesmo. O que você escreve abre em todos os
+    seus aparelhos e o servidor não lê. Precisa do servidor Razze atualizado.
   - **"sem criptografia":** marca as mensagens de antes, que o servidor ainda guarda por até 30 dias. Um convite ou uma chamada
     nelas fica só como texto, sem **Entrar** nem **Atender**: sem a criptografia, não dá para saber quem escreveu.
 - **Clicar fora** da janelinha minimiza a conversa. O **alfinete** no chip trava a janela aberta (clique de novo

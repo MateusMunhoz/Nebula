@@ -302,7 +302,8 @@ fn mensagens_cifradas_de_ponta_a_ponta() {
     let no_servidor = olhar.get("/v1/messages?after=0").unwrap();
     let lista = no_servidor["messages"].as_array().unwrap();
     assert_eq!(lista.len(), 5);
-    assert!(lista.iter().all(|m| m["text"].as_str().unwrap().starts_with("e2e1:")), "{no_servidor}");
+    // Os dois com o servidor novo: tudo cifrado para os aparelhos das duas contas (e2e2)
+    assert!(lista.iter().all(|m| m["text"].as_str().unwrap().starts_with("e2e2:")), "{no_servidor}");
     assert!(!no_servidor.to_string().contains("tudo"));
 }
 
@@ -463,4 +464,43 @@ fn base64_de(bytes: &[u8]) -> String {
         }
     }
     s
+}
+
+#[test]
+fn anotacoes_e_mensagens_abrem_nos_dois_pcs_da_conta() {
+    let api = abrir();
+    let (ana, ana_eventos, beto, beto_eventos, id_da_ana, id_do_beto, _) = amigos(&api);
+    let (outro_pc, outro_eventos, _) = entrar(&api, "ana", "ana-outro-pc");
+    // Os dois PCs da Ana aparecem como aparelhos (cada um se registra ao ler as mensagens)
+    let limite = Instant::now() + ESPERA;
+    let lista = loop {
+        ana.listar_aparelhos();
+        let e = esperar(&ana_eventos, |_| true);
+        if e.aparelhos.len() == 2 || Instant::now() > limite {
+            break e.aparelhos;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    assert_eq!(lista.len(), 2, "{lista:?}");
+    assert_eq!(lista.iter().filter(|a| a.este).count(), 1);
+
+    // Anotação para si: sai de um PC e abre no outro; o servidor só vê e2e2
+    ana.enviar(&id_da_ana, "comprar pão 🥖");
+    assert_eq!(mensagem(&ana_eventos).1.texto, "comprar pão 🥖");
+    let (conversa, nota) = mensagem(&outro_eventos);
+    assert_eq!((conversa.as_str(), nota.texto.as_str()), (id_da_ana.as_str(), "comprar pão 🥖"));
+    assert!(!nota.trancada);
+
+    // O Beto manda para a Ana: abre nos dois PCs dela, e a resposta de um aparece aberta no outro
+    beto.atualizar();
+    esperar(&beto_eventos, |e| e.amigos.first().is_some_and(|a| a.aparelhos.len() == 2));
+    beto.enviar(&id_da_ana, "oi nos dois");
+    mensagem(&beto_eventos);
+    assert_eq!(mensagem(&ana_eventos).1.texto, "oi nos dois");
+    assert_eq!(mensagem(&outro_eventos).1.texto, "oi nos dois");
+    outro_pc.enviar(&id_do_beto, "respondi do outro PC");
+    mensagem(&outro_eventos);
+    let (_, vista) = mensagem(&ana_eventos);
+    assert_eq!((vista.texto.as_str(), vista.trancada), ("respondi do outro PC", false));
+    assert_eq!(mensagem(&beto_eventos).1.texto, "respondi do outro PC");
 }

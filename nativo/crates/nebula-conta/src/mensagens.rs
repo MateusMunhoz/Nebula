@@ -28,6 +28,15 @@ const GUARDADAS: usize = 10000;
 pub const MAX_TEXTO: usize = 2000;
 /// O que o servidor aceita depois de cifrar
 const MAX_CIFRADA: usize = 9000;
+/// Cifrada para vários aparelhos (docs/spec/mensagens-varios-aparelhos.md): o mesmo formato do app de PC e do Android
+const PREFIXO_V2: &str = "e2e2:";
+const MAX_CIFRADA_V2: usize = 12000;
+/// [versão 2][pública de quem manda 32][sal 16][iv do corpo 12][n 1]
+const CABECALHO_V2: usize = 1 + 32 + 16 + 12 + 1;
+/// [impressão 8][iv 12][chave embrulhada 32 + tag 16]
+const EMBRULHO: usize = 8 + 12 + 32 + TAG;
+/// Destinos numa mensagem: os aparelhos do amigo e os meus (10 + 10)
+pub const MAX_DESTINOS: usize = 20;
 
 /// Para que serve a mensagem. Muda a chave: um sinal não abre como mensagem, nem o contrário
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,7 +92,97 @@ impl Par {
 
 /// Cabe no servidor depois de cifrada? Letras com acento e emoji ocupam mais
 pub fn cabe(carga: &str) -> bool {
-    carga.len() <= MAX_CIFRADA
+    carga.len() <= if carga.starts_with(PREFIXO_V2) { MAX_CIFRADA_V2 } else { MAX_CIFRADA }
+}
+
+/// Os 8 primeiros bytes do SHA-256 da pública: como cada aparelho se acha na lista de destinos
+pub fn impressao(publica: &[u8; 32]) -> [u8; 8] {
+    use sha2::Digest;
+    let soma = Sha256::digest(publica);
+    let mut saida = [0u8; 8];
+    saida.copy_from_slice(&soma[..8]);
+    saida
+}
+
+fn hexa(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+impl Par {
+    /// A chave que embrulha a chave da mensagem para um aparelho: ECDH com ele, o sal e as contas no "info"
+    fn embrulho(&self, dele: &[u8; 32], sal: &[u8], de: &str, para: &str, marca: &[u8; 8]) -> Option<[u8; 32]> {
+        let comum = self.segredo.diffie_hellman(&PublicKey::from(*dele));
+        if !comum.was_contributory() {
+            return None;
+        }
+        let mut chave = [0u8; 32];
+        let info = format!("telap2p-dm-v2|{de}|{para}|{}", hexa(marca));
+        Hkdf::<Sha256>::new(Some(sal), comum.as_bytes()).expand(info.as_bytes(), &mut chave).ok()?;
+        Some(chave)
+    }
+}
+
+/// Cifra uma vez para vários aparelhos: os do amigo e os meus (este incluído, para a enviada abrir aqui). Repetidos contam uma vez
+pub fn selar_v2(par: &Par, destinos: &[[u8; 32]], de: &str, para: &str, texto: &str) -> Option<String> {
+    selar_v2_com(par, destinos, de, para, texto, aleatorio(), aleatorio(), aleatorio(), &mut || aleatorio())
+}
+
+fn selar_v2_com(par: &Par, destinos: &[[u8; 32]], de: &str, para: &str, texto: &str, chave: [u8; 32], sal: [u8; 16], iv: [u8; 12], ivs: &mut dyn FnMut() -> [u8; 12]) -> Option<String> {
+    let mut unicos: Vec<[u8; 32]> = Vec::new();
+    for d in destinos {
+        if !unicos.contains(d) {
+            unicos.push(*d);
+        }
+    }
+    if unicos.is_empty() || unicos.len() > MAX_DESTINOS {
+        return None;
+    }
+    let mut cabeca = Vec::with_capacity(CABECALHO_V2 + unicos.len() * EMBRULHO);
+    cabeca.push(2);
+    cabeca.extend_from_slice(&par.publica);
+    cabeca.extend_from_slice(&sal);
+    cabeca.extend_from_slice(&iv);
+    cabeca.push(unicos.len() as u8);
+    for d in &unicos {
+        let marca = impressao(d);
+        let iv_dele = ivs();
+        let embrulho = par.embrulho(d, &sal, de, para, &marca)?;
+        let fechada = Aes256Gcm::new_from_slice(&embrulho).ok()?.encrypt(&Nonce::try_from(iv_dele.as_slice()).ok()?, chave.as_slice()).ok()?;
+        cabeca.extend_from_slice(&marca);
+        cabeca.extend_from_slice(&iv_dele);
+        cabeca.extend_from_slice(&fechada);
+    }
+    let corpo = Aes256Gcm::new_from_slice(&chave).ok()?.encrypt(&Nonce::try_from(iv.as_slice()).ok()?, Payload { msg: texto.as_bytes(), aad: &cabeca }).ok()?;
+    cabeca.extend_from_slice(&corpo);
+    Some(format!("{PREFIXO_V2}{}", URL_SAFE_NO_PAD.encode(cabeca)))
+}
+
+/// Abre uma `e2e2`: acha a minha impressão, desembrulha a chave com a pública de quem mandou e abre o corpo. Só depois disso a
+/// pública de quem mandou vale alguma coisa
+fn abrir_v2(par: &Par, de: &str, para: &str, base: &str) -> Aberta {
+    let Ok(bytes) = URL_SAFE_NO_PAD.decode(base) else { return Aberta::Trancada };
+    if bytes.len() < CABECALHO_V2 + EMBRULHO + TAG || bytes[0] != 2 {
+        return Aberta::Trancada;
+    }
+    let n = bytes[CABECALHO_V2 - 1] as usize;
+    let fim_da_lista = CABECALHO_V2 + n * EMBRULHO;
+    if n == 0 || n > MAX_DESTINOS || bytes.len() < fim_da_lista + TAG {
+        return Aberta::Trancada;
+    }
+    let Ok(remetente) = <[u8; 32]>::try_from(&bytes[1..33]) else { return Aberta::Trancada };
+    let (sal, iv) = (&bytes[33..49], &bytes[49..61]);
+    let minha = impressao(&par.publica);
+    let Some(item) = (0..n).map(|i| &bytes[CABECALHO_V2 + i * EMBRULHO..CABECALHO_V2 + (i + 1) * EMBRULHO]).find(|e| e[..8] == minha) else { return Aberta::Trancada };
+    let aberto = (|| {
+        let embrulho = par.embrulho(&remetente, sal, de, para, &minha)?;
+        let chave = Aes256Gcm::new_from_slice(&embrulho).ok()?.decrypt(&Nonce::try_from(&item[8..20]).ok()?, &item[20..]).ok()?;
+        let cifra = Aes256Gcm::new_from_slice(&chave).ok()?;
+        cifra.decrypt(&Nonce::try_from(iv).ok()?, Payload { msg: &bytes[fim_da_lista..], aad: &bytes[..fim_da_lista] }).ok()
+    })();
+    match aberto.and_then(|t| String::from_utf8(t).ok()) {
+        Some(texto) => Aberta::Texto { texto, remetente },
+        None => Aberta::Trancada,
+    }
 }
 
 /// Cifra para o amigo. `de` e `para` são os ids das contas
@@ -113,6 +212,9 @@ pub enum Aberta {
 
 /// Abre uma mensagem em que eu sou quem recebe ou quem mandou
 pub fn abrir(par: &Par, eu: &str, de: &str, para: &str, carga: &str, tipo: Tipo) -> Aberta {
+    if let Some(base) = carga.strip_prefix(PREFIXO_V2) {
+        return if tipo == Tipo::Mensagem { abrir_v2(par, de, para, base) } else { Aberta::Trancada };
+    }
     let Some(base) = carga.strip_prefix(PREFIXO) else { return Aberta::NaoCifrada };
     let Ok(bytes) = URL_SAFE_NO_PAD.decode(base) else { return Aberta::Trancada };
     if bytes.len() < CABECALHO + TAG || bytes[0] != 1 {
@@ -153,6 +255,14 @@ pub struct Chaveiro {
     arquivo: PathBuf,
     pub par: Par,
     amigos: HashMap<String, String>,
+    /// O id deste aparelho na conta (16 hex), criado uma vez
+    aparelho: String,
+    /// As públicas dos aparelhos de cada amigo que este PC já viu abrir uma mensagem
+    aparelhos: HashMap<String, Vec<String>>,
+}
+
+fn id_de_aparelho(texto: &str) -> bool {
+    texto.len() == 16 && texto.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 impl Chaveiro {
@@ -163,11 +273,17 @@ impl Chaveiro {
             let privada = v["privada"].as_str().and_then(cofre::abrir_texto).and_then(|t| STANDARD.decode(t).ok()).and_then(|b| <[u8; 32]>::try_from(b).ok());
             if let Some(privada) = privada {
                 let amigos = v["amigos"].as_object().map(|o| o.iter().filter_map(|(k, x)| x.as_str().filter(|c| ler_publica(c).is_some()).map(|c| (k.clone(), c.to_owned()))).collect()).unwrap_or_default();
-                return Chaveiro { arquivo, par: Par::de_bytes(privada), amigos };
+                let aparelhos = v["aparelhos"].as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), x.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|c| c.as_str().filter(|c| ler_publica(c).is_some()).map(str::to_owned)).take(MAX_DESTINOS).collect())).collect()).unwrap_or_default();
+                let guardado = v["aparelho"].as_str().filter(|a| id_de_aparelho(a)).map(str::to_owned);
+                let chaveiro = Chaveiro { arquivo, par: Par::de_bytes(privada), amigos, aparelho: guardado.clone().unwrap_or_else(|| hexa(&aleatorio::<8>())), aparelhos };
+                if guardado.is_none() {
+                    chaveiro.salvar(); // de antes dos aparelhos: ganha o id agora, com a mesma chave
+                }
+                return chaveiro;
             }
         }
         // Primeira vez, ou o arquivo não abre mais neste usuário do Windows: chave nova
-        let chaveiro = Chaveiro { arquivo, par: Par::novo(), amigos: HashMap::new() };
+        let chaveiro = Chaveiro { arquivo, par: Par::novo(), amigos: HashMap::new(), aparelho: hexa(&aleatorio::<8>()), aparelhos: HashMap::new() };
         chaveiro.salvar();
         chaveiro
     }
@@ -175,7 +291,7 @@ impl Chaveiro {
     fn salvar(&self) {
         let privada = STANDARD.encode(self.par.segredo.to_bytes());
         let Some(fechada) = cofre::fechar_texto(&privada) else { return };
-        let dados = json!({ "publica": STANDARD.encode(self.par.publica), "privada": fechada, "amigos": self.amigos });
+        let dados = json!({ "publica": STANDARD.encode(self.par.publica), "privada": fechada, "amigos": self.amigos, "aparelho": self.aparelho, "aparelhos": self.aparelhos });
         cofre::gravar_inteiro(&self.arquivo, &dados.to_string());
     }
 
@@ -185,6 +301,28 @@ impl Chaveiro {
 
     pub fn fixada(&self, amigo: &str) -> Option<&str> {
         self.amigos.get(amigo).map(String::as_str)
+    }
+
+    /// O id deste aparelho na conta
+    pub fn aparelho(&self) -> &str {
+        &self.aparelho
+    }
+
+    /// Guarda um aparelho do amigo que abriu uma mensagem. Devolve se é novo para quem já tinha outro (o aviso); o primeiro
+    /// aparelho, e a chave antiga já fixada, não avisam
+    pub fn conhecer(&mut self, amigo: &str, chave: &str) -> bool {
+        let antiga = self.amigos.get(amigo).map(String::as_str);
+        let lista = self.aparelhos.entry(amigo.to_owned()).or_default();
+        if lista.iter().any(|c| c == chave) || antiga == Some(chave) {
+            return false;
+        }
+        let avisa = !lista.is_empty() || antiga.is_some();
+        if lista.len() >= MAX_DESTINOS {
+            lista.remove(0);
+        }
+        lista.push(chave.to_owned());
+        self.salvar();
+        avisa
     }
 
     /// Fixa a chave do amigo na primeira vez. Devolve se ela mudou desde então
@@ -266,6 +404,8 @@ pub struct MensagemDireta {
     pub sem_criptografia: bool,
     /// A chave do amigo mudou nesta mensagem
     pub chave_mudou: bool,
+    /// Veio de um aparelho do amigo que este PC ainda não conhecia (o aviso de aparelho novo)
+    pub aparelho_novo: bool,
     /// Foi pela conexão direta, sem passar pelo servidor
     pub direto: bool,
     pub arquivo: Option<ArquivoDireto>,
@@ -274,6 +414,9 @@ pub struct MensagemDireta {
 impl MensagemDireta {
     fn em_json(&self) -> Value {
         let mut v = json!({ "id": self.id, "seq": self.seq, "de": self.de, "texto": self.texto, "quando": self.quando, "trancada": self.trancada, "semCriptografia": self.sem_criptografia, "chaveMudou": self.chave_mudou });
+        if self.aparelho_novo {
+            v["aparelhoNovo"] = json!(true);
+        }
         if self.direto {
             v["direto"] = json!(true);
         }
@@ -293,6 +436,7 @@ impl MensagemDireta {
             trancada: v["trancada"].as_bool().unwrap_or(false),
             sem_criptografia: v["semCriptografia"].as_bool().unwrap_or(false),
             chave_mudou: v["chaveMudou"].as_bool().unwrap_or(false),
+            aparelho_novo: v["aparelhoNovo"].as_bool().unwrap_or(false),
             direto: v["direto"].as_bool().unwrap_or(false),
             arquivo: v.get("arquivo").and_then(ArquivoDireto::de_json),
         })
@@ -523,6 +667,130 @@ mod testes {
 
     const ANA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const BETO: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    #[test]
+    fn e2e2_abre_em_cada_aparelho_e_em_quem_nao_esta_na_lista_nao() {
+        let (ana_pc, beto_pc, beto_cel, estranho) = (Par::novo(), Par::novo(), Par::novo(), Par::novo());
+        let ana_cel = Par::novo();
+        let destinos = [beto_pc.publica, beto_cel.publica, ana_pc.publica, ana_cel.publica, ana_pc.publica];
+        let carga = selar_v2(&ana_pc, &destinos, ANA, BETO, "oi nos dois", ).unwrap();
+        assert!(carga.starts_with("e2e2:") && cabe(&carga));
+        for (par, eu) in [(&beto_pc, BETO), (&beto_cel, BETO), (&ana_pc, ANA), (&ana_cel, ANA)] {
+            assert_eq!(abrir(par, eu, ANA, BETO, &carga, Tipo::Mensagem), Aberta::Texto { texto: "oi nos dois".into(), remetente: ana_pc.publica });
+        }
+        assert_eq!(abrir(&estranho, BETO, ANA, BETO, &carga, Tipo::Mensagem), Aberta::Trancada);
+        // Como sinal não abre; com as contas trocadas também não
+        assert_eq!(abrir(&beto_pc, BETO, ANA, BETO, &carga, Tipo::Sinal), Aberta::Trancada);
+        assert_eq!(abrir(&beto_pc, BETO, BETO, ANA, &carga, Tipo::Mensagem), Aberta::Trancada);
+    }
+
+    #[test]
+    fn e2e2_mexida_ou_fora_do_limite_nao_abre() {
+        let (ana, beto) = (Par::novo(), Par::novo());
+        let carga = selar_v2(&ana, &[beto.publica, ana.publica], ANA, BETO, "segredo").unwrap();
+        let bytes = URL_SAFE_NO_PAD.decode(carga.strip_prefix("e2e2:").unwrap()).unwrap();
+        // Um byte mexido em cada parte: remetente, sal, lista, corpo
+        for i in [5, 40, CABECALHO_V2 + 3, CABECALHO_V2 + EMBRULHO + 30, bytes.len() - 1] {
+            let mut b = bytes.clone();
+            b[i] ^= 1;
+            assert_eq!(abrir(&beto, BETO, ANA, BETO, &format!("e2e2:{}", URL_SAFE_NO_PAD.encode(&b)), Tipo::Mensagem), Aberta::Trancada, "byte {i}");
+        }
+        for n in [0u8, 21, 200] {
+            let mut b = bytes.clone();
+            b[CABECALHO_V2 - 1] = n;
+            assert_eq!(abrir(&beto, BETO, ANA, BETO, &format!("e2e2:{}", URL_SAFE_NO_PAD.encode(&b)), Tipo::Mensagem), Aberta::Trancada);
+        }
+        // 20 destinos cabem; 21 não sai
+        let muitos: Vec<[u8; 32]> = (0..20).map(|_| Par::novo().publica).collect();
+        assert!(selar_v2(&ana, &muitos, ANA, BETO, &"a".repeat(2000)).is_some_and(|c| cabe(&c)));
+        let demais: Vec<[u8; 32]> = (0..21).map(|_| Par::novo().publica).collect();
+        assert!(selar_v2(&ana, &demais, ANA, BETO, "x").is_none());
+        assert!(selar_v2(&ana, &[], ANA, BETO, "x").is_none());
+    }
+
+    #[test]
+    fn anotacao_para_si_abre_nos_meus_aparelhos() {
+        let (pc, cel) = (Par::novo(), Par::novo());
+        let carga = selar_v2(&cel, &[pc.publica, cel.publica], ANA, ANA, "lembrar do pão").unwrap();
+        assert_eq!(abrir(&pc, ANA, ANA, ANA, &carga, Tipo::Mensagem), Aberta::Texto { texto: "lembrar do pão".into(), remetente: cel.publica });
+    }
+
+    /// Os vetores que o Android (e o app antigo) usam para cifrar e abrir igual: `tests/fixtures/e2e2-vetores.json`
+    #[test]
+    fn os_vetores_de_teste_abrem() {
+        let texto = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures/e2e2-vetores.json")).expect("falta o arquivo de vetores");
+        let v: Value = serde_json::from_str(&texto).unwrap();
+        for caso in v["casos"].as_array().unwrap() {
+            let chave_de = |t: &str| Par::de_bytes(STANDARD.decode(t).unwrap().try_into().unwrap());
+            let par = |k: &str| chave_de(caso[k].as_str().unwrap());
+            let (de, para, carga) = (caso["de"].as_str().unwrap(), caso["para"].as_str().unwrap(), caso["carga"].as_str().unwrap());
+            for chave in caso["abrem"].as_array().unwrap() {
+                let quem = chave_de(chave.as_str().unwrap());
+                let eu = if quem.publica == par("privadaDeQuemManda").publica { de } else { para };
+                assert_eq!(abrir(&quem, eu, de, para, carga, Tipo::Mensagem), Aberta::Texto { texto: caso["texto"].as_str().unwrap().into(), remetente: par("privadaDeQuemManda").publica });
+            }
+            let fora = par("privadaDeFora");
+            assert_eq!(abrir(&fora, para, de, para, carga, Tipo::Mensagem), Aberta::Trancada);
+            // Refazer com os mesmos aleatórios dá a mesma carga, byte a byte
+            let destinos: Vec<[u8; 32]> = caso["destinos"].as_array().unwrap().iter().map(|k| chave_de(k.as_str().unwrap()).publica).collect();
+            let b = |k: &str| hex_para_bytes(caso[k].as_str().unwrap());
+            let mut ivs = caso["ivs"].as_array().unwrap().iter().map(|x| <[u8; 12]>::try_from(hex_para_bytes(x.as_str().unwrap())).unwrap()).collect::<Vec<_>>().into_iter();
+            let refeita = selar_v2_com(&par("privadaDeQuemManda"), &destinos, de, para, caso["texto"].as_str().unwrap(), b("chave").try_into().unwrap(), b("sal").try_into().unwrap(), b("iv").try_into().unwrap(), &mut || ivs.next().unwrap());
+            assert_eq!(refeita.as_deref(), Some(carga));
+        }
+    }
+
+    fn hex_para_bytes(t: &str) -> Vec<u8> {
+        (0..t.len()).step_by(2).map(|i| u8::from_str_radix(&t[i..i + 2], 16).unwrap()).collect()
+    }
+
+    /// Gera os vetores (rodar à mão: cargo test -p nebula-conta gerar_vetores -- --ignored)
+    #[test]
+    #[ignore]
+    fn gerar_vetores() {
+        let k = |n: u8| [n; 32];
+        let (quem, pc, cel, meu_cel, fora) = (k(1), k(2), k(3), k(4), k(9));
+        let destinos = [pc, cel, quem, meu_cel];
+        let (chave, sal, iv) = ([7u8; 32], [8u8; 16], [5u8; 12]);
+        let ivs: Vec<[u8; 12]> = (0..4).map(|i| [0x10 + i as u8; 12]).collect();
+        let mut fila = ivs.clone().into_iter();
+        let texto = "Olá dos vetores e2e2 ✨";
+        let publicas: Vec<[u8; 32]> = destinos.iter().map(|d| Par::de_bytes(*d).publica).collect();
+        let carga = selar_v2_com(&Par::de_bytes(quem), &publicas, ANA, BETO, texto, chave, sal, iv, &mut || fila.next().unwrap()).unwrap();
+        let b64 = |x: &[u8; 32]| STANDARD.encode(x);
+        let caso = json!({
+            "nota": "Chaves privadas X25519 em base64; aleatórios em hex. Quem manda é ANA, quem recebe é BETO (ids de 32 hex).",
+            "de": ANA, "para": BETO, "texto": texto,
+            "privadaDeQuemManda": b64(&quem), "privadaDeFora": b64(&fora),
+            "destinos": destinos.iter().map(b64).collect::<Vec<_>>(),
+            "abrem": [b64(&pc), b64(&cel), b64(&quem), b64(&meu_cel)],
+            "chave": hexa(&chave), "sal": hexa(&sal), "iv": hexa(&iv), "ivs": ivs.iter().map(|x| hexa(x)).collect::<Vec<_>>(),
+            "carga": carga,
+        });
+        let pasta = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures");
+        std::fs::create_dir_all(pasta).unwrap();
+        std::fs::write(format!("{pasta}/e2e2-vetores.json"), serde_json::to_string_pretty(&json!({ "formato": "e2e2 (docs/spec/mensagens-varios-aparelhos.md)", "casos": [caso] })).unwrap() + "\n").unwrap();
+    }
+
+    #[test]
+    fn chaveiro_guarda_o_aparelho_e_avisa_aparelho_novo_do_amigo() {
+        let pasta = std::env::temp_dir().join(format!("nebula-aparelhos-{}", hexa(&aleatorio::<6>())));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let mut c = Chaveiro::abrir(&pasta);
+        let id = c.aparelho().to_owned();
+        assert!(id_de_aparelho(&id));
+        let (k1, k2) = (publica_em_base64(&Par::novo().publica), publica_em_base64(&Par::novo().publica));
+        assert!(!c.conhecer(BETO, &k1), "o primeiro aparelho não avisa");
+        assert!(!c.conhecer(BETO, &k1));
+        assert!(c.conhecer(BETO, &k2), "o segundo avisa");
+        // A chave antiga já fixada conta como conhecida
+        c.fixar(ANA, &k1);
+        assert!(!c.conhecer(ANA, &k1));
+        let de_novo = Chaveiro::abrir(&pasta);
+        assert_eq!(de_novo.aparelho(), id);
+        assert_eq!(de_novo.par.publica, c.par.publica);
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
 
     #[test]
     fn os_dois_lados_abrem() {
