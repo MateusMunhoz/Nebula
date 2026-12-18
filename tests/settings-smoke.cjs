@@ -55,8 +55,9 @@ app.whenReady().then(async()=>{
       // O painel da sala tem abas (docs/spec/sala-nova.md): começa na Voz; clicar em Chat abre os dois lado a lado
       await check('Voz e transmissão à vista; Chat abre ao lado da voz',`(() => { const antes = !$('voicePane').hidden && !$('streamArea').hidden; clicarAbaSala('chat'); return antes && !$('chatTab').hidden && !$('voicePane').hidden && !$('streamArea').hidden; })()`);
       await check('Entrada inicial avisa uma vez; histórico silencioso',`testPlayed.length===1`);
-      await run(`onRoomMessage({type:'member-joined',id:'bia',name:'Bia'});onRoomMessage({type:'member-joined',id:'bia',name:'Bia'});onRoomMessage({type:'member-left',id:'bia'});onRoomMessage({type:'member-left',id:'bia'});onChatMessage({id:'new',from:'self',name:'Eu',ts:Date.now(),text:'teste'});onChatMessage({id:'new',from:'self',name:'Eu',ts:Date.now(),text:'teste'});`);
-      await check('Entrada, saída e mensagem sem duplicatas',`testPlayed.length===4`);
+      // Alguém entrou/saiu só toca com a opção ligada (salaGente, desligada por padrão: só a voz faz som)
+      await run(`appPreferences.sounds.salaGente=true;onRoomMessage({type:'member-joined',id:'bia',name:'Bia'});onRoomMessage({type:'member-joined',id:'bia',name:'Bia'});onRoomMessage({type:'member-left',id:'bia'});onRoomMessage({type:'member-left',id:'bia'});onChatMessage({id:'new',from:'self',name:'Eu',ts:Date.now(),text:'teste'});onChatMessage({id:'new',from:'self',name:'Eu',ts:Date.now(),text:'teste'});`);
+      await check('Entrada, saída e mensagem sem duplicatas',`(() => { appPreferences.sounds.salaGente=false; return testPlayed.length===4; })()`);
       await run(`$('muteChatSound').click();onChatMessage({id:'muted',from:'ana',name:'Ana',ts:Date.now(),text:'silêncio'});`);
       await check('Silêncio do chat preserva outros sons',`testPlayed.length===4`);
       await run(`$('preview-chat').click()`);
@@ -64,7 +65,9 @@ app.whenReady().then(async()=>{
       await run(`onRoomMessage({type:'voice-state',id:'ana',session:'s0',muted:false});onRoomMessage({type:'voice-state',id:'ana',session:'',muted:false});`);
       await check('Fora da voz, a voz dos outros não toca',`testPlayed.length===5`);
       await run(`voice.session='eu';onRoomMessage({type:'voice-state',id:'ana',session:'session1',muted:false});onRoomMessage({type:'voice-state',id:'ana',session:'session1',muted:true});onRoomMessage({type:'voice-state',id:'ana',session:'session2',muted:false});onRoomMessage({type:'voice-state',id:'ana',session:'',muted:false});`);
-      await check('Na voz: entrada e saída tocam (Suave), mute e reconexão não',`testPlayed.length===7 && testPlayed[5]==='synth:660' && testPlayed[6]==='synth:880'`);
+      // Confere o som escolhido (o padrão muda de tempos em tempos), não um tom fixo
+      await check('Na voz: entrada e saída tocam (o som escolhido), mute e reconexão não',`(() => { const nota = (k) => 'synth:' + AppPreferences.sounds.find((x) => x.id === appPreferences.sounds[k]).synth[0][0];
+        return testPlayed.length===7 && testPlayed[5]===nota('voiceJoin') && testPlayed[6]===nota('voiceLeave'); })()`);
       await run(`voice.muted=true;renderVoice();voice.muted=false;renderVoice();voice.session='';renderVoice();`);
       await check('Mutar e desmutar o seu microfone tocam',`testPlayed.length===9 && testPlayed[7]==='synth:659' && testPlayed[8]==='synth:523'`);
       await run(`$('volume-voiceJoin').value=35;$('volume-voiceJoin').dispatchEvent(new Event('input'));$('sound-voiceLeave').value='wood';$('sound-voiceLeave').dispatchEvent(new Event('change'));`);
