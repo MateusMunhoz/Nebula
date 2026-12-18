@@ -1,6 +1,6 @@
 # Mensagens criptografadas em vários aparelhos
 
-Status: Em andamento. Etapa 1 (RazzeAPI) e etapa 2 (PC nativo, `nativo/crates/nebula-conta`) feitas em 18/12/2026; faltam o app antigo e o Android. Vetores de teste do formato: `tests/fixtures/e2e2-vetores.json`. Proposta de 07/10/2026. Mexe na RazzeAPI, em `main/mensagens-cripto.js` e no IPC: precisa de plano aprovado
+Status: Em andamento. Etapa 1 (RazzeAPI) e etapa 2 (PC nativo, `nativo/crates/nebula-conta`) e etapa 4 (Android, repositório `nebula_app_android`) feitas em 18/12/2026; falta o app antigo (Electron). Vetores de teste do formato: `tests/fixtures/e2e2-vetores.json`. Proposta de 07/10/2026. Mexe na RazzeAPI, em `main/mensagens-cripto.js` e no IPC: precisa de plano aprovado
 (`AGENTS.md`). Base: [mensagens-criptografadas.md](mensagens-criptografadas.md) e
 [mensagens-conexao-direta.md](mensagens-conexao-direta.md). Motivo imediato: o app de Android (repositório
 `nebula_app_android`, `docs/spec/00-proposta.md`).
