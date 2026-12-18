@@ -65,6 +65,7 @@
       "styles-renascenca.css",
       "styles-topgun.css",
       "styles-cloud.css",
+      "styles-hook.css",
       "styles-abertura.css",
       "renderer/**",
       "assets/audio/**",
