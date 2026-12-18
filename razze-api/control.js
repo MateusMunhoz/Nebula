@@ -253,6 +253,7 @@ function createControl({ db, options, now, hash, requireUser, readBody, send, Ap
     invites: 'SELECT network_id, created_by, created_at, expires_at, max_uses, uses FROM invites',
     server_settings: 'SELECT * FROM server_settings', audit_log: 'SELECT * FROM audit_log',
     live_presence: 'SELECT user_id, last_seen FROM live_presence',
+    dm_devices: "SELECT user_id, device_id, substr(public_key, 1, 8) || '…' AS chave, nome, plataforma, created_at, seen_at FROM dm_devices",
     feedback: 'SELECT id, user_id, tipo, status, respostas, tecnico, contato, imagem IS NOT NULL AS tem_imagem, created_at FROM feedback',
   };
   // Números do painel. Só contagens: nada de e-mail, mensagem ou nome de sala.

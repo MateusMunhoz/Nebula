@@ -1,6 +1,6 @@
 # Mensagens criptografadas em vários aparelhos
 
-Status: Proposta (07/10/2026). Mexe na RazzeAPI, em `main/mensagens-cripto.js` e no IPC: precisa de plano aprovado
+Status: Em andamento. Etapa 1 (RazzeAPI) feita em 18/12/2026; faltam o PC nativo, o app antigo e o Android. Proposta de 07/10/2026. Mexe na RazzeAPI, em `main/mensagens-cripto.js` e no IPC: precisa de plano aprovado
 (`AGENTS.md`). Base: [mensagens-criptografadas.md](mensagens-criptografadas.md) e
 [mensagens-conexao-direta.md](mensagens-conexao-direta.md). Motivo imediato: o app de Android (repositório
 `nebula_app_android`, `docs/spec/00-proposta.md`).
@@ -27,6 +27,11 @@ conversas, e o servidor continua sem conseguir ler.
   - Grupos.
   - Recifrar o que já está no servidor.
   - Verificar chaves por código de segurança.
+
+## Mensagem para si mesmo (anotações)
+- A conversa **Você (anotações)** é uma conversa com a própria conta: `POST /v1/messages` com `to` igual a quem manda.
+- O servidor só aceita isso em `e2e2`, cifrada para os aparelhos da própria conta. Assim ela abre no PC e no celular,
+  e o servidor não lê.
 
 ## Comportamento esperado
 1. **Atualizar o app de PC** não muda nada para a pessoa:
