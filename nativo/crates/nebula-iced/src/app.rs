@@ -4169,6 +4169,7 @@ impl App {
             Mensagem::Numero(h) => {
                 self.hwnd = h;
                 self.aplicar_prioridade();
+                arredondar_os_cantos(h);
                 // Aberto por um link de convite: entra assim que a janela existe
                 if let Some(convite) = self.convite_ao_abrir.take() {
                     return self.entrar_pelo_convite(convite);
@@ -6819,6 +6820,11 @@ impl App {
     }
 
     /// Pode animar: com o app em foco, as animações do Windows ligadas e fora do modo gamer
+    /// A música tocando no player à vista (no palco ou entre as telas): o brilho em volta dele acende
+    pub fn musica_brilhando(&self) -> bool {
+        self.ouvindo && self.musica.as_ref().is_some_and(|m| m.tocando) && !self.musica_minimizada && !self.em_flutuante(MUSICA_NA_FLUTUANTE) && !self.cobre_palco() && self.musica_estado.is_empty()
+    }
+
     pub fn pode_animar(&self) -> bool {
         self.em_foco && !self.reduzir_movimento && !self.prefs.modo_gamer
     }
@@ -7158,6 +7164,9 @@ impl App {
         }
         if self.animando() || self.novidades.tem_acesas() {
             lista.push(iced::time::every(Duration::from_millis(33)).map(Mensagem::Quadro));
+        } else if self.musica_brilhando() && self.pode_animar() {
+            // O brilho da música gira devagar: 20 quadros por segundo bastam, e só com o app em foco
+            lista.push(iced::time::every(Duration::from_millis(50)).map(Mensagem::Quadro));
         } else if self.ceu_girando() {
             // Só os planetas girando (uma volta em 50 s ou mais): 10 quadros por segundo bastam. A varredura do radar do Top Gun dá
             // uma volta em 6 s: 20 quadros
@@ -7338,6 +7347,17 @@ pub fn cor_da_moldura(falando: bool, travadas: bool) -> Option<bool> {
     } else {
         None
     }
+}
+
+/// Os cantos redondos do Windows 11 na janela sem moldura (no Windows 10 o pedido é ignorado)
+fn arredondar_os_cantos(hwnd: u64) {
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+    if hwnd == 0 {
+        return;
+    }
+    let preferencia = DWMWCP_ROUND;
+    // Segurança: a janela é a do app, viva enquanto ele existe; o valor é um inteiro de 4 bytes, como o Windows pede
+    unsafe { DwmSetWindowAttribute(hwnd as usize as _, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const preferencia).cast(), std::mem::size_of_val(&preferencia) as u32) };
 }
 
 #[cfg(test)]

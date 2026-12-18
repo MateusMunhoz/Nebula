@@ -462,6 +462,8 @@ ninguém do próprio grupo.
 
 ### Música junto (YouTube)
 
+- **Brilho (app nativo):** enquanto a música toca, a tela dela ganha em volta o anel da abertura girando devagar e um brilho nas cores da logo que pulsa. Pausada, minimizada ou na janela flutuante, some. Com o app fora do foco, no modo gamer ou com reduzir movimento, fica parado.
+
 Uma música por canal (Voz geral ou subsala), que todo mundo ouve junto, no mesmo ponto.
 
 - **Pôr:** no cabeçalho do canal em que você está (fora da voz, a Voz geral), clique em **Pôr música** (a pílula tracejada no canto do nome). Abre o YouTube dentro do app: procure pela busca dele e clique no vídeo; a música entra sozinha, sem copiar e colar, e a tela da música abre para você. Navegar pelo YouTube (canais, playlists) não escolhe nada, só o clique num vídeo (ou Short). A página do YouTube fica muda, sem conta (o **Fazer login** não abre) e não sai do YouTube; vídeo que não deixa tocar fora do YouTube é avisado antes de entrar. **Colar link**, no alto do quadro, aceita o link (`youtube.com/watch`, `youtu.be`, `shorts` ou `music.youtube.com`), como antes. **Esc** ou o **X** fecham; **F6** alterna entre o alto do quadro e a página. **Trocar**, na tela da música, abre o mesmo quadro.
