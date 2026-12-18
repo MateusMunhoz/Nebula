@@ -50,10 +50,10 @@ app.whenReady().then(async () => {
     await run(`enterRoom({ id: '1', features: ['chat', 'voice', 'handoff'], members: [{ id: '2', name: 'Ana', sharing: true, version: '1.9.2' }], chat: [{ id: '1', from: '2', name: 'Ana', ts: Date.now(), text: 'oi' }] }, false, '127.0.0.1', 8765)`);
     await sleep(300);
     check('Entra na sala de mentira: lista e chat', await run(`!$('room').hidden && document.querySelectorAll('#members .member').length === 2 && $('chatList').querySelectorAll('.msg').length === 1`));
-    check('Coluna do perfil: na sala mostra quem transmite, as fotos do pé são só de quem está na voz e trocam de pessoa, recolher devolve o espaço e clicar em alguém abre de novo', await run(`(() => {
+    check('Coluna do perfil: na sala mostra quem transmite, as fotos do pé são só de quem está na voz e trocam de pessoa, fechar esconde e clicar em alguém abre de novo', await run(`(() => {
       const corpo = $('perfilFixoCorpo');
       setPerfilFixoAberto(true); // começa recolhida (redesenho simples); aqui, aberta
-      const on = !$('perfilFixo').hidden && document.body.classList.contains('com-perfil-fixo') && corpo.dataset.for === '2'
+      const on = !$('perfilFixo').hidden && corpo.dataset.for === '2' // a miniatura flutua: não tira espaço das telas
         && !!corpo.querySelector('.sky-page-banner') && !corpo.querySelector('#skyFocusName') && !$('perfilFixoLista').hidden;
       const ninguem = !$('perfilFixoLista').querySelector('[data-person]'); // fora da voz não entra
       voice.members.set('2', { session: 'teste', channel: '' });
@@ -71,11 +71,11 @@ app.whenReady().then(async () => {
     check('Barra da chamada: na sala fica sempre à vista; fora da voz, com Entrar na voz, Volume e Sair', await run(`(() => { callbarAcordar();
       return $('callbar').classList.contains('on') && !$('cbVoz').hidden && $('cbGrupoVoz').hidden
         && ['cbVoz', 'cbShare', 'cbVolume', 'cbSair'].every((id) => $(id).getClientRects().length > 0 && !!$(id).querySelector('.cb-rotulo')); })()`));
-    check('Volume: abre com as vozes e cada pessoa, e fecha com Esc', await run(`(() => {
+    check('Volume: abre com as vozes e cada pessoa, e fecha com Esc (mesmo com a miniatura do perfil aberta, que continua)', await run(`(() => {
       $('cbVolume').click();
       const aberto = !$('volumePainel').hidden && $('vpPessoas').querySelectorAll('.vp-pessoa').length === 1 && !!$('vpGeral').querySelector('input[type=range]');
       $('volumePainel').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      return aberto && $('volumePainel').hidden; })()`));
+      return aberto && $('volumePainel').hidden && !$('perfilFixo').hidden; })()`));
     check('Barra da chamada: na voz aparece, com microfone, fone, transmitir e sair, e esses somem do painel; ao vivo, o monitor vira parar', await run(`(() => {
       const antes = voice.session; voice.session = 'teste';
       $('voiceMute').hidden = $('voiceDeafen').hidden = false;
