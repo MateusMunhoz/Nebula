@@ -158,9 +158,11 @@ function setupPerfilFixo() {
     fila = true;
     requestAnimationFrame(() => { fila = false; syncPerfilFixo(); posicionarPerfilFixo(); });
   });
-  // A miniatura fecha com Esc e com um clique fora dela (no cartão da pessoa, não: ele pode ter acabado de abrir ela)
+  // A miniatura fecha com Esc e com um clique fora dela (no cartão da pessoa, não: ele pode ter acabado de abrir ela).
+  // Esc dentro de outro painel aberto (o Volume, um menu, uma janela) é dele: fecha ele, não a miniatura
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || $('perfilFixo').hidden) return;
+    if (e.target.closest?.('[role=dialog], .menu-pop, .modal') && !e.target.closest('#perfilFixo')) return;
     e.stopPropagation();
     fecharPerfilFixo();
   }, true);
