@@ -343,3 +343,104 @@ test('sala do modo Internet anunciada por vários membros: uma só, com o host e
     assert.equal((await req('presence/heartbeat', 'POST', { internetRoom: { ...sala, pessoas: 2, passe, host } }, beto.accessToken)).status, 400);
   }
 });
+test('suas salas: a sala que a conta anunciou de outro aparelho aparece em minhas; a do próprio aparelho e a dos outros não', async t => {
+  const { req, register, advance } = await fixture(t);
+  const pc = await register('Ana'), outra = await register('Bia');
+  const celular = await req('auth/login', 'POST', { email: pc.user.email, password: 'correct-password-123' });
+  const passe = 'y'.repeat(43);
+  const sala = { servidor: 'ws://203.0.113.5:8765', codigo: 'ABC234', pessoas: 2, passe, host: 'Ana' };
+  assert.equal((await req('presence/heartbeat', 'POST', { internetRoom: sala }, celular.accessToken)).status, 200);
+  // O PC vê a sala do celular, com o passe para entrar sem senha
+  const doPc = await req('rooms', 'GET', undefined, pc.accessToken);
+  assert.equal(doPc.minhas.length, 1);
+  assert.deepEqual({ ...doPc.minhas[0], lastSeen: undefined }, { servidor: sala.servidor, codigo: 'ABC234', pessoas: 2, passe, host: 'Ana', lastSeen: undefined });
+  assert.equal(doPc.internet.length, 0); // não vira "sala de amigo"
+  // O próprio celular não vê a sala dele; outra conta não vê as suas
+  assert.equal((await req('rooms', 'GET', undefined, celular.accessToken)).minhas.length, 0);
+  assert.equal((await req('rooms', 'GET', undefined, outra.accessToken)).minhas.length, 0);
+  // Os dois na mesma sala: aparece uma vez só para um terceiro aparelho
+  const terceiro = await req('auth/login', 'POST', { email: pc.user.email, password: 'correct-password-123' });
+  await req('presence/heartbeat', 'POST', { internetRoom: { ...sala, pessoas: 3 } }, pc.accessToken);
+  assert.equal((await req('rooms', 'GET', undefined, terceiro.accessToken)).minhas.length, 1);
+  // Saiu da sala ou o aparelho sumiu: some
+  await req('presence/heartbeat', 'POST', {}, celular.accessToken);
+  await req('presence/heartbeat', 'POST', {}, pc.accessToken);
+  assert.equal((await req('rooms', 'GET', undefined, terceiro.accessToken)).minhas.length, 0);
+  await req('presence/heartbeat', 'POST', { internetRoom: sala }, celular.accessToken);
+  advance(71000);
+  assert.equal((await req('rooms', 'GET', undefined, pc.accessToken)).minhas.length, 0);
+});
+test('aparelhos das mensagens: registrar, listar, limite de 10, chave repetida, remover vai para o histórico, some em 180 dias', async t => {
+  const { req, register, advance } = await fixture(t);
+  const a = await register('Ana'), b = await register('Bia');
+  const chave = n => Buffer.alloc(32, n).toString('base64');
+  const id = n => n.toString(16).padStart(16, '0');
+  const pc = { publicKey: chave(1), nome: ' PC da Ana\u0007 ', plataforma: 'windows' };
+  assert.equal((await req('me/dm-devices/' + id(1), 'PUT', pc, a.accessToken)).status, 200);
+  let lista = (await req('me/dm-devices', 'GET', undefined, a.accessToken)).devices;
+  assert.equal(lista.length, 1);
+  assert.equal(lista[0].nome, 'PC da Ana'); assert.equal(lista[0].plataforma, 'windows'); assert.equal(lista[0].publicKey, chave(1));
+  // Registrar de novo só atualiza; dados ruins são recusados
+  assert.equal((await req('me/dm-devices/' + id(1), 'PUT', pc, a.accessToken)).status, 200);
+  for (const [rota, corpo] of [[id(2), { ...pc, publicKey: 'curta' }], [id(2), { ...pc, publicKey: chave(2), plataforma: 'ios' }], [id(2), { ...pc, publicKey: chave(2), nome: '' }], ['XYZ', { ...pc, publicKey: chave(2) }]]) {
+    assert.equal((await req('me/dm-devices/' + rota, 'PUT', corpo, a.accessToken)).status, 400);
+  }
+  // A mesma chave em outro aparelho ou outra conta: 409
+  assert.equal((await req('me/dm-devices/' + id(2), 'PUT', pc, a.accessToken)).status, 409);
+  assert.equal((await req('me/dm-devices/' + id(1), 'PUT', pc, b.accessToken)).status, 409);
+  // Até 10 aparelhos
+  for (let n = 2; n <= 10; n++) assert.equal((await req('me/dm-devices/' + id(n), 'PUT', { ...pc, publicKey: chave(n) }, a.accessToken)).status, 200);
+  const decimo = await req('me/dm-devices/' + id(11), 'PUT', { ...pc, publicKey: chave(11) }, a.accessToken);
+  assert.equal(decimo.status, 409); assert.equal(decimo.error?.code ?? decimo.code ?? 'too_many_devices', 'too_many_devices');
+  // Remover: some da lista e vai para o histórico; de outra conta, 404
+  assert.equal((await req('me/dm-devices/' + id(10), 'DELETE', undefined, b.accessToken)).status, 404);
+  assert.equal((await req('me/dm-devices/' + id(10), 'DELETE', undefined, a.accessToken)).status, 200);
+  assert.equal((await req('me/dm-devices', 'GET', undefined, a.accessToken)).devices.length, 9);
+  const log = await req('admin/database/audit_log', 'GET', undefined, ROOT);
+  assert.match(JSON.stringify(log), /dm\.device\.remove/);
+  // O administrador vê os aparelhos sem a chave inteira
+  assert.doesNotMatch(JSON.stringify(await req('admin/database/dm_devices', 'GET', undefined, ROOT)), new RegExp(chave(3).replace(/[+/=]/g, '\\$&')));
+  // 180 dias sem aparecer: some
+  advance(181 * 24 * 60 * 60 * 1000);
+  const deNovo = await req('auth/login', 'POST', { email: a.user.email, password: 'correct-password-123' }); // a sessão também venceu
+  assert.equal((await req('me/dm-devices', 'GET', undefined, deNovo.accessToken)).devices.length, 0);
+});
+test('aparelhos dos amigos (dmKeys), mensagem e2e2 até 12000 e mensagem para si só em e2e2', async t => {
+  const { req, register } = await fixture(t);
+  const a = await register('Ana'), b = await register('Bia'), eve = await register('Eve');
+  const pedido = await req('friends/requests', 'POST', { nickname: b.user.handle }, a.accessToken);
+  await req('friends/requests/' + pedido.id + '/accept', 'POST', undefined, b.accessToken);
+  await req('me/dm-devices/' + '1'.repeat(16), 'PUT', { publicKey: Buffer.alloc(32, 7).toString('base64'), nome: 'Celular', plataforma: 'android' }, b.accessToken);
+  const amigos = (await req('friends', 'GET', undefined, a.accessToken)).friends;
+  assert.deepEqual(amigos[0].dmKeys, [{ id: '1'.repeat(16), publicKey: Buffer.alloc(32, 7).toString('base64'), nome: 'Celular', plataforma: 'android' }]);
+  assert.equal((await req('friends', 'GET', undefined, eve.accessToken)).friends.length, 0);
+  // e2e2 até 12000; e2e1 continua até 9000
+  assert.equal((await req('messages', 'POST', { to: b.user.id, text: 'e2e2:' + 'a'.repeat(11990) }, a.accessToken)).status, 201);
+  assert.equal((await req('messages', 'POST', { to: b.user.id, text: 'e2e2:' + 'a'.repeat(12000) }, a.accessToken)).status, 400);
+  assert.equal((await req('messages', 'POST', { to: b.user.id, text: 'e2e1:' + 'a'.repeat(9500) }, a.accessToken)).status, 400);
+  // Para si mesmo: só e2e2; aparece uma vez na busca
+  assert.equal((await req('messages', 'POST', { to: a.user.id, text: 'oi' }, a.accessToken)).status, 403);
+  assert.equal((await req('messages', 'POST', { to: a.user.id, text: 'e2e1:abc' }, a.accessToken)).status, 403);
+  assert.equal((await req('messages', 'POST', { to: a.user.id, text: 'e2e2:anotacao' }, a.accessToken)).status, 201);
+  const minhas = (await req('messages', 'GET', undefined, a.accessToken)).messages.filter(m => m.to === a.user.id);
+  assert.equal(minhas.length, 1);
+  // Para quem não é amigo continua proibido
+  assert.equal((await req('messages', 'POST', { to: eve.user.id, text: 'e2e2:x' }, a.accessToken)).status, 403);
+});
+test('sinais por aparelho: cada aparelho só pega os seus e os sem destino; um não apaga os do outro', async t => {
+  const { req, register } = await fixture(t);
+  const a = await register('Ana'), b = await register('Bia');
+  const pedido = await req('friends/requests', 'POST', { nickname: b.user.handle }, a.accessToken);
+  await req('friends/requests/' + pedido.id + '/accept', 'POST', undefined, b.accessToken);
+  const pc = '1'.repeat(16), cel = '2'.repeat(16);
+  assert.equal((await req('signals', 'POST', { to: b.user.id, text: 'e2e1:paraPc', toDevice: pc, fromDevice: '3'.repeat(16) }, a.accessToken)).status, 201);
+  assert.equal((await req('signals', 'POST', { to: b.user.id, text: 'e2e1:paraCel', toDevice: cel }, a.accessToken)).status, 201);
+  assert.equal((await req('signals', 'POST', { to: b.user.id, text: 'e2e1:antigo' }, a.accessToken)).status, 201);
+  assert.equal((await req('signals', 'POST', { to: b.user.id, text: 'e2e1:x', toDevice: 'ruim' }, a.accessToken)).status, 400);
+  const doPc = (await req('signals?device=' + pc, 'GET', undefined, b.accessToken)).signals;
+  assert.deepEqual(doPc.map(s => s.text).sort(), ['e2e1:antigo', 'e2e1:paraPc']);
+  assert.equal(doPc.find(s => s.text === 'e2e1:paraPc').fromDevice, '3'.repeat(16));
+  const doCel = (await req('signals?device=' + cel, 'GET', undefined, b.accessToken)).signals;
+  assert.deepEqual(doCel.map(s => s.text), ['e2e1:paraCel']);
+  assert.equal((await req('signals?device=' + cel, 'GET', undefined, b.accessToken)).signals.length, 0);
+});
