@@ -2771,7 +2771,7 @@ fn backup_no_celular_pelas_configuracoes() {
     let outro = Preferencias { tema_de_cores: "constelacao".into(), nome: "Bia".into(), mensagens_no_backup: true, ..Preferencias::default() };
     let conversa = cel::ConversaDoBackup { amigo: ana.clone(), nome: "Ana".into(), mensagens: vec![mensagem("m2", 2000, "voltei")] };
     let (item, _, _) = cel::mensagens_do_backup(&eu, &[conversa], cel::MENSAGENS_MAX);
-    let de_outro_pc = cel::cifrar(&cel::juntar(&outro, Some(item)), "segredo1", "0.0.1").unwrap();
+    let de_outro_pc = cel::cifrar(&cel::juntar(&outro, Some(item), &cel::Extras::default()), "segredo1", "0.0.1").unwrap();
     aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Recebido(de_outro_pc.clone()))));
     assert!(ve(&app, "Senha do arquivo") && ve(&app, "A mesma senha que você escolheu ao guardar.") && !ve(&app, "Repita a senha"));
     let m = clicar(&app, "Abrir");

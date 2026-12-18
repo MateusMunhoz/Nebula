@@ -90,6 +90,17 @@ pub fn mime_de(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// Confere o fundo que veio do backup, como `fundo` de `renderer/celular-modelo.js`: GIF ou WebP de até 1 MB, com o hash certo e
+/// que abre como imagem
+pub fn conferir(hash: &str, mime: &str, dados: &str) -> Option<MeuFundo> {
+    if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) || dados.len() > MAX.div_ceil(3) * 4 || !base64_puro(dados) {
+        return None;
+    }
+    let bytes = STANDARD.decode(dados).ok()?;
+    let certo = mime_de(&bytes).filter(|m| *m == mime)?;
+    (bytes.len() <= MAX && hash_de(&bytes) == hash && figura(&bytes).is_some()).then(|| MeuFundo { hash: hash.to_owned(), mime: certo, bytes })
+}
+
 fn base64_puro(texto: &str) -> bool {
     let corpo = texto.trim_end_matches('=');
     texto.len() - corpo.len() <= 2 && corpo.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
@@ -160,6 +171,11 @@ impl Fundos {
 
     pub fn tem_meu(&self) -> bool {
         self.meu.is_some()
+    }
+
+    /// O meu fundo como está no arquivo, para o backup
+    pub fn meu_arquivo(&self) -> Option<&MeuFundo> {
+        self.meu.as_ref().map(|m| &m.0)
     }
 
     pub fn meu(&self) -> Option<&Figura> {

@@ -83,6 +83,19 @@ pub fn conferir(hash: &str, dados: &str) -> Option<Vec<u8>> {
     (largura <= LADO_MAXIMO && altura <= LADO_MAXIMO).then_some(bytes)
 }
 
+/// Confere a foto inteira que veio do backup: até 170 KB, o hash e se abre como uma imagem de até 1024 px
+pub fn conferir_inteira(hash: &str, dados: &str) -> Option<Vec<u8>> {
+    if !hash_valido(hash) || dados.len() > MAX_INTEIRA.div_ceil(3) * 4 {
+        return None;
+    }
+    let bytes = STANDARD.decode(dados).ok()?;
+    if bytes.len() > MAX_INTEIRA || hash_de(&bytes) != hash {
+        return None;
+    }
+    let (largura, altura) = image_crate::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    (largura <= LADO_INTEIRA && altura <= LADO_INTEIRA).then_some(bytes)
+}
+
 /// A minha foto a partir de qualquer imagem: GIF pequeno vai como é; o resto vira o quadrado do meio, 128 x 128, em JPEG (sem metadados)
 pub fn preparar(caminho: &Path) -> Result<MinhaFoto, String> {
     let bytes = std::fs::read(caminho).map_err(|_| "Não deu para ler a imagem.".to_owned())?;

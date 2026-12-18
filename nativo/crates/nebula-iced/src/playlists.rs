@@ -91,6 +91,23 @@ pub fn para_json(playlists: &[Playlist]) -> Value {
     })
 }
 
+/// Junta as playlists do backup às daqui: a de mesmo id fica como veio, as novas entram no fim, até o limite. As que passam de
+/// `MAX_NA_SALA` marcadas deixam de aparecer na sala
+pub fn juntar(aqui: &mut Vec<Playlist>, chegaram: Vec<Playlist>) {
+    for p in chegaram {
+        match aqui.iter_mut().find(|x| x.id == p.id) {
+            Some(x) => *x = p,
+            None => aqui.push(p),
+        }
+    }
+    aqui.truncate(MAX_PLAYLISTS);
+    let mut marcadas = 0;
+    for p in aqui.iter_mut().filter(|p| p.na_sala) {
+        marcadas += 1;
+        p.na_sala = marcadas <= MAX_NA_SALA;
+    }
+}
+
 pub fn ler(arquivo: &Path) -> Vec<Playlist> {
     std::fs::read_to_string(arquivo).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).map(|v| de_json(&v)).unwrap_or_default()
 }
@@ -312,5 +329,29 @@ mod testes {
         let mut a = Alimentador::novo("".into(), &playlist(3));
         assert_eq!(a.proximo(false, 0, false), Passo::Tocar(musica(0)));
         assert_eq!(a.proximo(true, 0, false), Passo::Parar);
+    }
+}
+
+#[cfg(test)]
+mod testes_do_juntar {
+    use super::*;
+
+    fn lista(id: &str, na_sala: bool) -> Playlist {
+        Playlist { id: id.into(), nome: id.into(), musicas: vec![Musica { video: "dQw4w9WgXcQ".into(), titulo: String::new() }], na_sala }
+    }
+
+    #[test]
+    fn as_do_backup_se_juntam_sem_passar_dos_limites() {
+        let mut aqui = vec![lista("a", false), lista("b", true)];
+        let mut nova_a = lista("a", true);
+        nova_a.nome = "A nova".into();
+        juntar(&mut aqui, vec![nova_a, lista("c", true)]);
+        assert_eq!(aqui.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert_eq!(aqui[0].nome, "A nova");
+        // Muitas: fica no limite, e só as primeiras marcadas aparecem na sala
+        let muitas: Vec<Playlist> = (0..MAX_PLAYLISTS + 5).map(|i| lista(&format!("x{i}"), true)).collect();
+        juntar(&mut aqui, muitas);
+        assert_eq!(aqui.len(), MAX_PLAYLISTS);
+        assert_eq!(aqui.iter().filter(|p| p.na_sala).count(), MAX_NA_SALA);
     }
 }

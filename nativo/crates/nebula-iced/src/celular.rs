@@ -2,8 +2,9 @@
 //! trazer e a cifra (PBKDF2 + AES-GCM, a mesma da WebCrypto do app atual). O arquivo é o mesmo nos dois apps: o `.tp2p` guardado
 //! pelo app atual abre aqui e o contrário também. O que um app não usa fica de fora no outro, e o resumo avisa.
 //!
-//! Nunca vão no arquivo: a conta, as chaves, a sala, os caches e o que só vale neste PC (a câmera e o ruído medido de cada
-//! microfone). Opcional: o texto das mensagens privadas da conta, no item `mensagens`. A página do celular e o servidor da rede
+//! Vão também a foto e o fundo do perfil (conferidos pelo hash ao trazer) e as playlists. Nunca vão no arquivo: a conta, as
+//! chaves (a da Anthropic, do comando de voz, inclusive), a sala, os caches, os modelos de voz baixados e o ruído medido de cada
+//! microfone. Opcional: o texto das mensagens privadas da conta, no item `mensagens`. A página do celular e o servidor da rede
 //! local ficam em `celular/servidor.rs`.
 
 pub mod servidor;
@@ -22,6 +23,9 @@ use nebula_media::Ruido;
 use serde_json::{Map, Value, json};
 use sha2::Sha256;
 
+use crate::fotos::MinhaFoto;
+use crate::fundos::MeuFundo;
+use crate::playlists::Playlist;
 use crate::preferencias::{Preferencias, id_de_conta};
 use crate::tema::{CoresDoTema, PERSONALIZADO, TEMAS_DE_CORES, TEMAS_ESPECIAIS, cores_de_json, cores_pelo_id, tema_especial};
 
@@ -37,6 +41,18 @@ pub const SENHA_MIN: usize = 6;
 pub const SENHA_MAX: usize = 200;
 /// Senhas erradas seguidas antes de descartar o arquivo recebido
 pub const ERROS_MAX: u32 = 5;
+/// As preferências só deste app que vão no item `nativo`, com as chaves do arquivo de preferências (`Preferencias::em_json`):
+/// ao trazer, passam pela mesma conferência de quando o app abre
+const PREFERENCIAS_DO_NATIVO: [&str; 12] = ["tetoDoVolume", "igualarVozes", "igualarTelas", "ordemDosPaineis", "fecharNaBandeja", "modoGamer", "comandoVoz", "comandoVozModelo", "comandoVozConfirmar", "camera", "atividadeSteam", "atividadeHist"];
+
+/// O que vai no arquivo além das preferências: a foto, o fundo e as playlists
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Extras<'a> {
+    pub foto: Option<&'a MinhaFoto>,
+    pub inteira: Option<&'a MinhaFoto>,
+    pub fundo: Option<&'a MeuFundo>,
+    pub playlists: &'a [Playlist],
+}
 
 /// O que deu errado ao abrir o arquivo
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -186,17 +202,6 @@ fn cores_do_tema(c: &CoresDoTema) -> Value {
     crate::tema::cores_em_json(c)
 }
 
-/// O material e as bordas de cada tema pronto, como em `themes` do app atual
-fn aparencia_do_tema(id: &str) -> Value {
-    let (vidro, nivel, borda) = match id {
-        "meianoite" => ("liquid", 55, "liquid"),
-        "neon" => ("clear", 70, "clear"),
-        "grafite" => ("liquid", 45, "solid"),
-        _ => ("opaque", 70, "solid"),
-    };
-    json!({ "glass": vidro, "level": nivel, "border": borda })
-}
-
 /// Qual tema pronto tem estas cores, como `currentTheme`, ou qual tema especial (as cores que ele traz). Sem `colors`, o app
 /// atual usa as do padrão
 fn tema_das_cores(cores: &Value) -> Option<&'static str> {
@@ -229,18 +234,19 @@ fn nome_do_ruido(r: Ruido) -> &'static str {
 
 /// Os itens do arquivo, cada um como texto (como no `localStorage` do app atual), com as chaves do app atual. O que só existe
 /// aqui vai no item `nativo`
-pub fn juntar(p: &Preferencias, mensagens: Option<String>) -> Map<String, Value> {
+pub fn juntar(p: &Preferencias, mensagens: Option<String>, extras: &Extras) -> Map<String, Value> {
     let mut itens = Map::new();
     let mut por = |k: &str, v: String| {
         itens.insert(k.to_owned(), Value::String(v));
     };
-    let (id, cores) = match &p.cores_proprias {
+    let (_, cores) = match &p.cores_proprias {
         Some(c) if p.tema_de_cores == PERSONALIZADO => ("grafiteaco", c),
         _ => cores_pelo_id(&p.tema_de_cores).map_or(("grafiteaco", &TEMAS_DE_CORES[0].cores), |c| (p.tema_de_cores.as_str(), c)),
     };
     let preferencias = json!({
         "colors": cores_do_tema(cores),
-        "appearance": aparencia_do_tema(id),
+        // A aparência como está (o tema pronto traz a dele, e ela pode ter sido mudada depois)
+        "appearance": json!({ "glass": p.aparencia.material.chave(), "level": p.aparencia.nivel, "border": p.aparencia.bordas.chave() }),
         "nameFont": p.fonte_do_nome,
         "sounds": crate::preferencias::sons_em_json(&p.sons),
         "mensagens": { "retencao": if p.mensagens_30_dias { "30" } else { "sempre" }, "backup": p.mensagens_no_backup },
@@ -297,7 +303,23 @@ pub fn juntar(p: &Preferencias, mensagens: Option<String>) -> Map<String, Value>
         "outrosCanaisPodem": p.outros_canais_podem,
         "atividade": { "jogo": p.atividade_jogo, "musica": p.atividade_musica, "tarefa": p.atividade_tarefa, "historico": p.atividade_historico },
     });
+    let mut nativo = nativo;
+    let todas = p.em_json();
+    nativo["preferencias"] = Value::Object(PREFERENCIAS_DO_NATIVO.iter().filter_map(|k| Some(((*k).to_owned(), todas.get(*k)?.clone()))).collect());
     por("nativo", nativo.to_string());
+    // A foto, a inteira e o fundo como o app atual guarda: { hash, data } em base64 (o fundo com o mime)
+    if let Some(f) = extras.foto {
+        por("fotoPerfil", json!({ "hash": f.hash, "data": STANDARD.encode(&f.bytes) }).to_string());
+        if let Some(i) = extras.inteira {
+            por("fotoPerfilInteira", json!({ "hash": i.hash, "data": STANDARD.encode(&i.bytes) }).to_string());
+        }
+    }
+    if let Some(f) = extras.fundo {
+        por("fundoPerfil", json!({ "hash": f.hash, "mime": f.mime, "data": STANDARD.encode(&f.bytes) }).to_string());
+    }
+    if !extras.playlists.is_empty() {
+        por("playlists", crate::playlists::para_json(extras.playlists).to_string());
+    }
     if let Some(m) = mensagens {
         por("mensagens", m);
     }
@@ -453,6 +475,15 @@ fn ler_preferencias(o: &Value, lido: &mut Lido) -> Option<Value> {
     if let Some(f) = o.get("nameFont").and_then(Value::as_str) {
         r["nameFont"] = json!(crate::fonte_do_nome::limpar(f));
     }
+    // A aparência (material, transparência e bordas): só com as três partes conhecidas
+    if let Some(a) = o.get("appearance") {
+        let material = a["glass"].as_str().and_then(crate::tema::Material::de);
+        let bordas = a["border"].as_str().and_then(crate::tema::Bordas::de);
+        if let (Some(m), Some(b)) = (material, bordas) {
+            let nivel = a["level"].as_u64().filter(|n| *n <= 100).map_or(m.nivel_inicial(), |n| n as u8);
+            r["aparencia"] = json!({ "glass": m.chave(), "level": nivel, "border": b.chave() });
+        }
+    }
     if o.get("sounds").is_some_and(Value::is_object) {
         r["sounds"] = o["sounds"].clone();
     }
@@ -573,6 +604,11 @@ fn ler_nativo(o: &Value) -> Option<Value> {
         }
         r.insert("atividade".into(), Value::Object(at));
     }
+    // Só as chaves da lista; os valores passam pela conferência das preferências ao aplicar
+    if let Some(prefs) = o.get("preferencias").and_then(Value::as_object) {
+        let so_as_da_lista: Map<String, Value> = prefs.iter().filter(|(k, _)| PREFERENCIAS_DO_NATIVO.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+        r.insert("preferencias".into(), Value::Object(so_as_da_lista));
+    }
     Some(Value::Object(r))
 }
 
@@ -597,6 +633,11 @@ pub fn ler(itens: &Map<String, Value>) -> Lido {
             "atalhos" => json_de(v).and_then(|o| ler_atalhos(&o)),
             "nativo" => json_de(v).and_then(|o| ler_nativo(&o)),
             "mensagens" => json_de(v).filter(|o| mensagens_do_arquivo(o).is_some()),
+            // As imagens só entram com o hash certo e se abrem como imagem
+            "fotoPerfil" => json_de(v).filter(|o| foto_do_item(o, crate::fotos::conferir).is_some()),
+            "fotoPerfilInteira" => json_de(v).filter(|o| foto_do_item(o, crate::fotos::conferir_inteira).is_some()),
+            "fundoPerfil" => json_de(v).filter(|o| fundo_do_item(o).is_some()),
+            "playlists" => json_de(v).map(|o| crate::playlists::de_json(&o)).filter(|l| !l.is_empty()).map(|l| crate::playlists::para_json(&l)),
             _ => None,
         };
         match limpo {
@@ -646,12 +687,50 @@ pub fn resumo(lido: &Lido) -> Vec<String> {
     if i.contains_key("nativo") {
         linhas.push("Volume da Líder, clipes e atividade".to_owned());
     }
+    if i.get("nativo").is_some_and(|n| n["preferencias"].as_object().is_some_and(|p| !p.is_empty())) {
+        linhas.push("Volume máximo, painéis, modo gamer e comando de voz".to_owned());
+    }
+    match (i.contains_key("fotoPerfil"), i.contains_key("fundoPerfil")) {
+        (true, true) => linhas.push("Foto e fundo do perfil".to_owned()),
+        (true, false) => linhas.push("Foto de perfil".to_owned()),
+        (false, true) => linhas.push("Fundo do perfil".to_owned()),
+        (false, false) => {}
+    }
+    match i.get("playlists").map_or(0, |p| p["playlists"].as_array().map_or(0, Vec::len)) {
+        0 => {}
+        1 => linhas.push("1 playlist".to_owned()),
+        n => linhas.push(format!("{n} playlists")),
+    }
     match i.get("mensagens").and_then(mensagens_do_arquivo).map_or(0, |(_, c)| c.len()) {
         0 => {}
         1 => linhas.push("Mensagens privadas: 1 conversa".to_owned()),
         n => linhas.push(format!("Mensagens privadas: {n} conversas")),
     }
     linhas
+}
+
+fn foto_do_item(o: &Value, conferir: fn(&str, &str) -> Option<Vec<u8>>) -> Option<MinhaFoto> {
+    let hash = o["hash"].as_str()?;
+    conferir(hash, o["data"].as_str()?).map(|bytes| MinhaFoto { hash: hash.to_owned(), bytes })
+}
+
+fn fundo_do_item(o: &Value) -> Option<MeuFundo> {
+    crate::fundos::conferir(o["hash"].as_str()?, o["mime"].as_str()?, o["data"].as_str()?)
+}
+
+/// A foto do arquivo (e a inteira, se veio), já conferidas. A inteira sem a foto não vale
+pub fn foto(lido: &Lido) -> Option<(MinhaFoto, Option<MinhaFoto>)> {
+    let foto = foto_do_item(lido.itens.get("fotoPerfil")?, crate::fotos::conferir)?;
+    let inteira = lido.itens.get("fotoPerfilInteira").and_then(|o| foto_do_item(o, crate::fotos::conferir_inteira));
+    Some((foto, inteira))
+}
+
+pub fn fundo(lido: &Lido) -> Option<MeuFundo> {
+    fundo_do_item(lido.itens.get("fundoPerfil")?)
+}
+
+pub fn playlists(lido: &Lido) -> Option<Vec<Playlist>> {
+    lido.itens.get("playlists").map(crate::playlists::de_json).filter(|l| !l.is_empty())
 }
 
 /// A conta das mensagens do arquivo e as conversas, se ele trouxer
@@ -678,6 +757,13 @@ pub fn aplicar(lido: &Lido, p: &mut Preferencias) {
         }
         if let Some(f) = a["nameFont"].as_str() {
             p.fonte_do_nome = f.to_owned();
+        }
+        if let Some(ap) = a.get("aparencia") {
+            let material = ap["glass"].as_str().and_then(crate::tema::Material::de);
+            let bordas = ap["border"].as_str().and_then(crate::tema::Bordas::de);
+            if let (Some(material), Some(bordas)) = (material, bordas) {
+                p.aparencia = crate::tema::Aparencia { material, nivel: ap["level"].as_u64().map_or(material.nivel_inicial(), |n| n.min(100) as u8), bordas };
+            }
         }
         if a.get("sounds").is_some() {
             p.sons = crate::preferencias::ler_sons(&a["sounds"]);
@@ -813,6 +899,24 @@ pub fn aplicar(lido: &Lido, p: &mut Preferencias) {
         if !p.atividade_historico {
             p.atividade_hist = crate::atividade::Historico::default();
         }
+        // As outras preferências daqui: as do arquivo por cima das de agora, e tudo pela conferência de quando o app abre
+        if let Some(prefs) = n["preferencias"].as_object().filter(|o| !o.is_empty()) {
+            let mut junto = p.em_json();
+            for (k, v) in prefs {
+                junto[k.as_str()] = v.clone();
+            }
+            let novo = Preferencias::de_json(&junto);
+            p.teto_do_volume = novo.teto_do_volume;
+            p.igualar_vozes = novo.igualar_vozes;
+            p.igualar_telas = novo.igualar_telas;
+            p.ordem_dos_paineis = novo.ordem_dos_paineis;
+            p.fechar_na_bandeja = novo.fechar_na_bandeja;
+            p.modo_gamer = novo.modo_gamer;
+            p.comando_voz = novo.comando_voz;
+            p.camera = novo.camera;
+            p.atividade_steam = novo.atividade_steam;
+            p.atividade_hist = novo.atividade_hist;
+        }
     }
 }
 
@@ -897,7 +1001,7 @@ mod testes {
         p.fracao_da_voz = Some(0.4);
         p.canto_da_voce = "tl".into();
         p.atividade_musica = false;
-        let lido = ler(&juntar(&p, None));
+        let lido = ler(&juntar(&p, None, &Extras::default()));
         assert!(lido.fora.is_empty() && !lido.cores_personalizadas, "{:?}", lido.fora);
         let mut depois = Preferencias::default();
         depois.atalhos.insert("clip".into(), "F9".into());
@@ -905,13 +1009,13 @@ mod testes {
         // O atalho que não existia no arquivo sai: todas as ações vão, as sem atalho vazias
         assert_eq!(depois.atalhos.get("clip"), None);
         assert_eq!(depois, p);
-        assert_eq!(resumo(&lido), ["Aparência: tema Padrão, cores Meia-noite", "Sons de aviso", "Nome: Cris", "Microfone e voz", "Volume de 3 pessoas", "Opções de transmissão", "Atalhos de teclado", "Volume da Líder, clipes e atividade"]);
+        assert_eq!(resumo(&lido), ["Aparência: tema Padrão, cores Meia-noite", "Sons de aviso", "Nome: Cris", "Microfone e voz", "Volume de 3 pessoas", "Opções de transmissão", "Atalhos de teclado", "Volume da Líder, clipes e atividade", "Volume máximo, painéis, modo gamer e comando de voz"]);
     }
 
     #[test]
     fn o_tema_especial_vai_e_volta() {
         let p = Preferencias { tema: "cloud".into(), tema_de_cores: "cloud".into(), ..Preferencias::default() };
-        let itens = juntar(&p, None);
+        let itens = juntar(&p, None, &Extras::default());
         assert_eq!(itens["tema"], "cloud");
         let lido = ler(&itens);
         assert!(lido.fora.is_empty() && !lido.cores_personalizadas, "{:?}", lido.fora);
@@ -921,7 +1025,7 @@ mod testes {
         aplicar(&lido, &mut depois);
         assert_eq!((depois.tema.as_str(), depois.tema_de_cores.as_str(), depois.tema_de_cores_antes.as_deref()), ("cloud", "cloud", Some("neon")));
         // Um arquivo no Padrão com cores que não são de um tema pronto: o desenho volta ao Padrão com as cores do arquivo
-        let mut itens = juntar(&Preferencias::default(), None);
+        let mut itens = juntar(&Preferencias::default(), None, &Extras::default());
         itens.insert("appPreferences.v1".into(), json!(json!({ "colors": { "main": "#123456" } }).to_string()));
         aplicar(&ler(&itens), &mut depois);
         assert_eq!((depois.tema.as_str(), depois.tema_de_cores.as_str()), ("", PERSONALIZADO));
@@ -974,7 +1078,7 @@ mod testes {
         assert_eq!((c.fundo, c.painel, c.destaque, c.ao_vivo, c.aviso, c.texto), (0x123456, 0x13161B, 0xFF00AA, Some(0xFF0000), None, None));
         assert_eq!(resumo(&lido), ["Aparência: tema Padrão, cores personalizadas"]);
         // E voltam no arquivo do jeito que o app atual lê
-        let de_volta = juntar(&p, None);
+        let de_volta = juntar(&p, None, &Extras::default());
         let cores: Value = serde_json::from_str::<Value>(de_volta["appPreferences.v1"].as_str().unwrap()).unwrap()["colors"].clone();
         assert_eq!((cores["main"].as_str(), cores["detail1"].as_str(), cores["live"].as_str(), cores["warn"].as_str()), (Some("#123456"), Some("#FF00AA"), Some("#FF0000"), Some("")));
     }
@@ -1029,5 +1133,79 @@ mod testes {
     fn texto_longo_e_cortado_como_no_javascript() {
         assert_eq!(texto_da_mensagem(&"😀".repeat(1500)).chars().count(), 1000);
         assert_eq!(texto_da_mensagem("abc"), "abc");
+    }
+}
+
+#[cfg(test)]
+mod testes_dos_extras {
+    use super::*;
+    use crate::playlists::Musica;
+
+    fn jpeg(lado: u32) -> MinhaFoto {
+        let img = image_crate::RgbImage::from_fn(lado, lado, |x, y| image_crate::Rgb([x as u8, y as u8, 90]));
+        let mut bytes = Vec::new();
+        image_crate::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 80).encode_image(&img).unwrap();
+        MinhaFoto { hash: crate::fotos::hash_de(&bytes), bytes }
+    }
+
+    fn gif() -> MeuFundo {
+        let mut bytes = Vec::new();
+        {
+            let mut enc = image_crate::codecs::gif::GifEncoder::new(&mut bytes);
+            let quadro = image_crate::RgbaImage::from_pixel(40, 20, image_crate::Rgba([200, 40, 90, 255]));
+            enc.encode_frame(image_crate::Frame::new(quadro)).unwrap();
+        }
+        MeuFundo { hash: crate::fundos::hash_de(&bytes), mime: "image/gif", bytes }
+    }
+
+    fn playlist(id: &str, na_sala: bool) -> Playlist {
+        Playlist { id: id.into(), nome: format!("Lista {id}"), musicas: vec![Musica { video: "dQw4w9WgXcQ".into(), titulo: "Uma".into() }], na_sala }
+    }
+
+    #[test]
+    fn foto_fundo_playlists_e_ajustes_vao_e_voltam() {
+        let (foto, inteira, fundo) = (jpeg(128), jpeg(600), gif());
+        let listas = [playlist("a1", true), playlist("b2", false)];
+        let p = Preferencias {
+            teto_do_volume: 0.4,
+            modo_gamer: true,
+            fechar_na_bandeja: true,
+            igualar_vozes: false,
+            ordem_dos_paineis: [crate::tres_d::Painel::Telas, crate::tres_d::Painel::Pessoas, crate::tres_d::Painel::Chat],
+            aparencia: crate::tema::Aparencia { material: crate::tema::Material::Liquido, nivel: 33, bordas: crate::tema::Bordas::Transparente },
+            ..Preferencias::default()
+        };
+        let itens = juntar(&p, None, &Extras { foto: Some(&foto), inteira: Some(&inteira), fundo: Some(&fundo), playlists: &listas });
+        let lido = ler(&itens);
+        assert!(lido.fora.is_empty(), "{:?}", lido.fora);
+        assert_eq!(super::foto(&lido), Some((foto.clone(), Some(inteira.clone()))));
+        assert_eq!(super::fundo(&lido), Some(fundo.clone()));
+        assert_eq!(playlists(&lido).unwrap(), listas.to_vec());
+        let linhas = resumo(&lido);
+        assert!(linhas.contains(&"Foto e fundo do perfil".to_owned()) && linhas.contains(&"2 playlists".to_owned()), "{linhas:?}");
+        let mut aqui = Preferencias::default();
+        aplicar(&lido, &mut aqui);
+        assert!((aqui.teto_do_volume - 0.4).abs() < 1e-6 && aqui.modo_gamer && aqui.fechar_na_bandeja && !aqui.igualar_vozes);
+        assert_eq!(aqui.ordem_dos_paineis, p.ordem_dos_paineis);
+        assert_eq!(aqui.aparencia, p.aparencia);
+    }
+
+    #[test]
+    fn imagem_com_hash_errado_ou_estragada_fica_de_fora() {
+        let foto = jpeg(128);
+        let mut errada = foto.clone();
+        errada.hash = "0".repeat(64);
+        let itens = juntar(&Preferencias::default(), None, &Extras { foto: Some(&errada), ..Extras::default() });
+        let lido = ler(&itens);
+        assert!(lido.fora.contains(&"fotoPerfil".to_owned()) && super::foto(&lido).is_none());
+        // O fundo tem de ser GIF ou WebP de verdade, com o mime certo
+        let mut itens = Map::new();
+        itens.insert("fundoPerfil".into(), json!(json!({ "hash": foto.hash, "mime": "image/gif", "data": STANDARD.encode(&foto.bytes) }).to_string()));
+        assert_eq!(ler(&itens).fora, ["fundoPerfil"]);
+        // Chave do nativo fora da lista não entra
+        let mut itens = Map::new();
+        itens.insert("nativo".into(), json!(json!({ "preferencias": { "modoGamer": true, "chaveAnthropic": "x" } }).to_string()));
+        let lido = ler(&itens);
+        assert_eq!(lido.itens["nativo"]["preferencias"], json!({ "modoGamer": true }));
     }
 }

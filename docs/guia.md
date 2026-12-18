@@ -886,6 +886,11 @@ no celular, e nada passa pela internet: o celular precisa estar no mesmo Wi-Fi d
 - **O que vai:** tema e cores, nome, foto e fundo do perfil, microfone e voz, o volume de cada amigo, painéis, opções de transmissão e
   os atalhos de teclado. **Não vai:** a conta (entre nela de novo; os amigos voltam sozinhos), as mensagens
   diretas e o endereço das salas.
+- **No app nativo vão também:** as playlists (se juntam às deste PC; a que já existe aqui fica como está no arquivo), a aparência
+  como você deixou (material, transparência e bordas), o volume máximo, igualar vozes e telas, a ordem dos painéis, fechar na
+  bandeja, o modo gamer, as escolhas do comando de voz, a câmera, os jogos da Steam escolhidos e o histórico de atividade. A foto e o
+  fundo do arquivo trocam os deste PC. O modelo de voz baixado não vai (ligar o comando de voz baixa de novo), nem a chave da
+  Anthropic dos pedidos livres.
 - O código vale por 5 minutos e serve uma vez. Sem câmera, digite no navegador do celular o endereço que aparece ao
   lado do QR. Se a página não abrir, confira se o celular está no mesmo Wi-Fi e se o Windows deixa o Nebula
   receber conexões na rede privada.

@@ -311,7 +311,7 @@ impl App {
     }
 
     /// Grava `playlists.json` e, se as marcadas mudaram, avisa a sala
-    fn guardar_playlists(&mut self) {
+    pub(super) fn guardar_playlists(&mut self) {
         if self.lembrar && !pl::salvar(&arquivo(), &self.playlists.lista) {
             self.aviso_pendente = Some("Não deu para salvar as playlists neste PC.".to_owned());
         }

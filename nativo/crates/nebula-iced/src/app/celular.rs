@@ -287,7 +287,8 @@ impl App {
                 None => aviso = " As mensagens privadas não foram: entre na sua conta para levá-las.".to_owned(),
             }
         }
-        (cel::juntar(&self.prefs, item), aviso)
+        let extras = cel::Extras { foto: self.fotos.minha.as_ref(), inteira: self.fotos.inteira.as_ref(), fundo: self.fundos.meu_arquivo(), playlists: &self.playlists.lista };
+        (cel::juntar(&self.prefs, item, &extras), aviso)
     }
 
     /// O que o celular fez, como `onCelular`
@@ -376,6 +377,30 @@ impl App {
         }
         self.aplicar_voz();
         self.registrar_atalhos();
+        // Modo gamer, volume máximo e voz no clipe valem na hora, como ao mudar cada um
+        self.aplicar_cores();
+        self.aplicar_prioridade();
+        self.midia.voz_no_clipe(self.prefs.voz_no_clipe && !self.prefs.modo_gamer);
+        self.ouvinte.volume = None;
+        // O comando de voz só fica ligado se o modelo já está neste PC; senão, ligar de novo baixa
+        if self.prefs.comando_voz.ligado && !self.comando.estado.pronto(self.prefs.comando_voz.modelo) {
+            self.prefs.comando_voz.ligado = false;
+        }
+        self.sincronizar_comando();
+        // A foto e o fundo do arquivo: o recorte guardado era da imagem de antes
+        let pasta = super::pasta_dos_dados(self.lembrar);
+        if let Some((foto, inteira)) = cel::foto(&pronto.lido) {
+            crate::recorte::apagar(&pasta, crate::recorte::Para::Foto);
+            self.fotos.usar_minha(Some(foto), inteira);
+        }
+        if let Some(fundo) = cel::fundo(&pronto.lido) {
+            crate::recorte::apagar(&pasta, crate::recorte::Para::Fundo);
+            self.fundos.usar_meu(Some(fundo));
+        }
+        if let Some(lista) = cel::playlists(&pronto.lido) {
+            crate::playlists::juntar(&mut self.playlists.lista, lista);
+            self.guardar_playlists();
+        }
         if self.prefs.mensagens_30_dias != trinta_antes {
             let dias = if self.prefs.mensagens_30_dias { 30 } else { 0 };
             self.com_a_conta(|c| c.prazo(dias));

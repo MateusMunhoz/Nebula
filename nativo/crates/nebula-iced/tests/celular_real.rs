@@ -65,7 +65,7 @@ fn o_arquivo_daqui_abre_no_app_atual() {
     let (eu, ana) = ("e".repeat(32), "a".repeat(32));
     let conversa = cel::ConversaDoBackup { amigo: ana.clone(), nome: "Ana".into(), mensagens: vec![MensagemDireta { id: "m1".into(), seq: 3, de: ana, texto: "oi".into(), quando: 1000, ..MensagemDireta::default() }] };
     let (item, _, _) = cel::mensagens_do_backup(&eu, &[conversa], cel::MENSAGENS_MAX);
-    let arquivo = cel::cifrar(&cel::juntar(&p, Some(item)), SENHA, "0.0.1").unwrap();
+    let arquivo = cel::cifrar(&cel::juntar(&p, Some(item), &cel::Extras::default()), SENHA, "0.0.1").unwrap();
     let r = app_atual(&json!({ "fazer": "abrir", "senha": SENHA, "arquivo": arquivo }));
     // Só o que é deste app fica de fora lá
     assert_eq!(r["fora"], json!(["nativo"]));

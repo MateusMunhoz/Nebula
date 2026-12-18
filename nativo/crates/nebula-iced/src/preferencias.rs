@@ -175,6 +175,11 @@ impl Preferencias {
     pub fn ler(pasta: &Path) -> Preferencias {
         let Ok(texto) = std::fs::read_to_string(pasta.join(ARQUIVO)) else { return Preferencias::default() };
         let Ok(v) = serde_json::from_str::<Value>(&texto) else { return Preferencias::default() };
+        Preferencias::de_json(&v)
+    }
+
+    /// As preferências de um JSON no formato do arquivo. Tudo é conferido: o que não serve fica no padrão
+    pub fn de_json(v: &Value) -> Preferencias {
         let padrao = AjustesDeVoz::default();
         let nome = |chave: &str| v[chave].as_str().filter(|s| !s.is_empty() && s.len() <= 256).map(str::to_owned);
         let voz = AjustesDeVoz {
@@ -274,7 +279,8 @@ impl Preferencias {
         Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, tema, tema_de_cores_antes, cores_proprias, obra_renascenca, foto_topgun, sons_antes, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, teto_do_volume, igualar_vozes, igualar_telas, modo_3d, ordem_dos_paineis, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, fechar_na_bandeja, modo_gamer, prioridade, comando_voz, pedidos_livres: crate::pedidos_livres::Preferencia::ler(&v), aparencia, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
     }
 
-    pub fn salvar(&self, pasta: &Path) {
+    /// As preferências no formato do arquivo
+    pub fn em_json(&self) -> Value {
         let v = &self.voz;
         let mut silenciados: Vec<&String> = self.silenciados.iter().collect();
         silenciados.sort();
@@ -347,6 +353,11 @@ impl Preferencias {
         let ultimos = |ids: &[String]| ids[ids.len().saturating_sub(crate::atividade::STEAM_MAX)..].to_vec();
         texto["steamAvisados"] = json!(ultimos(&self.steam_avisados));
         texto["steamVistos"] = json!(ultimos(&self.steam_vistos));
+        texto
+    }
+
+    pub fn salvar(&self, pasta: &Path) {
+        let texto = self.em_json();
         let _ = std::fs::create_dir_all(pasta);
         let _ = std::fs::write(pasta.join(ARQUIVO), texto.to_string());
     }
