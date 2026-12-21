@@ -1,71 +1,99 @@
-//! Minhas playlists: a janela de montar e salvar, tocar com um clique, mostrar na sala e ver as de quem está nela. O modelo e
-//! as conferências ficam em `crate::playlists`.
+//! A janela Música: o que toca no canal, um campo só para adicionar (link ou nome), as minhas playlists e as de quem está na
+//! sala. O modelo e as conferências ficam em `crate::playlists`.
 //!
-//! Montar: colando links (vários de uma vez) ou escolhendo no quadro do YouTube, que fica aberto em `ModoDoYoutube::Playlist`
-//! e põe cada vídeo clicado na playlist em edição. Tocar: o `Alimentador` põe a primeira e vai enchendo a fila a cada
-//! estado novo da sala (`alimentar_fila`, chamado em `Evento::Mudou`). Mostrar na sala: as marcadas vão por `signal` para
-//! cada um da sala, quando mudam e quando alguém pergunta (`anunciar_playlists`, `pedir_playlists`); as dos outros ficam
-//! só na memória, desta sala.
+//! Montar: a playlist aberta (`escolhida`) muda na hora, sem Salvar. Links entram direto; um nome abre o quadro do YouTube já com
+//! a busca (`ModoDoYoutube::Playlist` põe cada vídeo clicado nela). Tocar: **Tocar agora** troca a música do canal e **Pôr na
+//! fila** entra depois dela; o `Alimentador` vai enchendo a fila a cada estado novo da sala (`alimentar_fila`, chamado em
+//! `Evento::Mudou`). Mostrar na sala: as marcadas vão por `signal` para cada um da sala, quando mudam e quando alguém pergunta
+//! (`anunciar_playlists`, `pedir_playlists`); as dos outros ficam só na memória, desta sala.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use iced::Task;
-use iced::widget::image;
+use iced::widget::{image, operation::focus};
 use nebula_core::{Comando, protocolo};
 use serde_json::{Value, json};
 
-use super::{App, Mensagem, ModoDoYoutube, em_thread, titulo_do_video};
+use super::{App, CAMPO_DA_MUSICA, CAMPO_DA_PLAYLIST, DESFAZER_MS, Mensagem, ModoDoYoutube, em_thread, esperar, para_onde_na_fila, titulo_do_video};
 use crate::player::id_valido;
-use crate::playlists::{self as pl, Alimentador, MAX_MUSICAS, MAX_NOME, MAX_PLAYLISTS, MAX_TITULO, Musica, Passo, Playlist};
+use crate::playlists::{self as pl, Alimentador, MAX_MUSICAS, MAX_NOME, MAX_PLAYLISTS, MAX_TITULO, Musica, Passo, Playlist, quantas};
 use crate::preferencias::pasta_do_app;
+
+/// Uma playlist da janela: minha (pelo id) ou de alguém da sala (o número dele, qual)
+#[derive(Clone, Debug, PartialEq)]
+pub enum Qual {
+    Minha(String),
+    De(String, usize),
+}
 
 #[derive(Clone, Debug)]
 pub enum MsgPlaylist {
     Abrir,
     Fechar,
+    /// Abre uma playlist da lista
+    Escolher(Qual),
+    /// Na janela estreita, da playlist para a lista
+    Voltar,
     Nova,
     /// A música do canal e a fila dela viram uma playlist nova
     SalvarFila,
-    Editar(String),
+    /// O menu de três pontos da playlist aberta
+    Opcoes,
+    Renomear,
+    Nome(String),
+    NomePronto,
     /// Primeiro clique pede confirmação; o segundo apaga
     Apagar(String),
-    Tocar(String),
     NaSala(String),
-    Nome(String),
-    Links(String),
-    /// Põe na playlist em edição os vídeos colados no campo
-    PorLinks,
-    /// O título de um vídeo colado chegou do YouTube
-    Titulo(String, String),
+    /// Toca a playlist aberta. Se vai trocar o que os outros ouvem, o primeiro clique avisa
+    TocarAgora,
+    PorNaFila,
+    /// Uma música só da playlist aberta
+    PorUmaNaFila(usize),
+    /// O campo de cima: links ou o nome de uma música, para o canal
+    Procura(String),
+    Procurar,
+    /// Os links do campo de cima, já com os títulos
+    Prontas(Vec<Musica>),
+    /// O campo da playlist aberta: links ou o nome de uma música
+    Adicionar(String),
+    AdicionarPronto,
+    /// Os títulos dos vídeos colados chegaram do YouTube
+    Titulos(Vec<(String, String)>),
     Mover(usize, i32),
     Tirar(usize),
-    /// Abre o quadro do YouTube para escolher vídeos para a playlist
-    Escolher,
-    Salvar,
-    Cancelar,
+    Desfazer,
+    FimDoDesfazer(u32),
+    /// Arrastar pelo puxador: pegou, está em cima de um item (na metade de baixo?), soltou
+    Pegar(usize),
+    Sobre(Option<(usize, bool)>),
+    Soltou,
+    /// O mouse entrou numa música (mostra Subir e Descer) ou saiu dela
+    Entrou(usize),
+    Saiu(usize),
+    /// Salvar uma música numa playlist: abre a escolha, e a playlist escolhida (`None`: uma nova)
+    Guardar(Musica),
+    GuardarEm(Option<String>),
+    FecharGuardar,
     /// As playlists que alguém da sala mostra (pelo número dele na sala)
     DaPessoa(String),
-    FecharDaPessoa,
-    /// Copiar ou tocar a playlist de alguém da sala: (número dele, qual)
+    /// Copiar a playlist de alguém da sala: (número dele, qual)
     Copiar(String, usize),
-    TocarDeOutro(String, usize),
     /// O sinal de playlists que chegou de alguém da sala
     Sinal(String, Value),
-    /// A capa de um vídeo (a miniatura do YouTube), para o cartão da música
-    Capa(String, Option<Vec<u8>>),
+    /// Passou um tempo sem mexer: a sala recebe as marcadas
+    Anunciar(u32),
+    /// As capas dos vídeos (a miniatura do YouTube)
+    Capas(Vec<(String, Option<Vec<u8>>)>),
 }
 
-/// A playlist sendo montada: nova (`id` None) ou uma que já existe
-#[derive(Clone, Debug, Default)]
-pub struct Edicao {
-    pub id: Option<String>,
-    pub nome: String,
-    pub links: String,
-    pub musicas: Vec<Musica>,
-    pub na_sala: bool,
-    /// O quadro do YouTube está aberto escolhendo para ela: a janela volta quando ele fecha
-    pub escolhendo: bool,
+/// A música que saiu da playlist, para o Desfazer
+#[derive(Clone, Debug)]
+pub struct Tirada {
+    pub playlist: String,
+    pub musica: Musica,
+    pub pos: usize,
 }
 
 /// Tudo das playlists que o app guarda
@@ -73,21 +101,43 @@ pub struct Edicao {
 pub struct Playlists {
     pub lista: Vec<Playlist>,
     pub aberta: bool,
-    pub edicao: Option<Edicao>,
+    /// A playlist aberta na janela
+    pub escolhida: Option<Qual>,
+    /// O nome sendo escrito
+    pub renomeando: Option<String>,
+    pub opcoes: bool,
     /// A que pediu para apagar, esperando o segundo clique
     pub apagando: Option<String>,
+    /// **Tocar agora** vai trocar o que os outros ouvem: esperando o segundo clique
+    pub trocando: bool,
+    pub procura: String,
+    pub adicionar: String,
+    /// O quadro do YouTube foi aberto pela janela: ela volta quando ele fecha
+    pub escolhendo: bool,
+    /// A música esperando a escolha da playlist onde salvar
+    pub guardando: Option<Musica>,
+    pub desfazer: Option<Tirada>,
+    desfazer_n: u32,
+    pub arrasto: Option<usize>,
+    pub sobre: Option<(usize, bool)>,
+    /// A música com o mouse em cima
+    pub passando: Option<usize>,
     pub alimentador: Option<Alimentador>,
     /// As que cada um da sala mostra, pelo número dele
     pub da_sala: HashMap<String, Vec<Playlist>>,
-    /// De quem está aberta a janela de playlists
-    pub vendo: Option<String>,
     /// A quem já perguntei nesta sala
     pedidas: HashSet<String>,
-    /// A miniatura de cada vídeo tocando nas salas. `None`: buscando, ou não veio
+    /// A miniatura dos vídeos à vista. `None`: buscando, ou não veio
     pub capas: HashMap<String, Option<image::Handle>>,
     /// O último sinal mandado à sala, para só mandar de novo quando mudar
     enviado_na_sala: Option<Value>,
+    anunciar_n: u32,
 }
+
+/// Quanto espera sem mudança para mandar as marcadas à sala: montando, cada clique muda a playlist
+const ANUNCIAR_MS: u64 = 1200;
+/// Quantas capas ficam na memória
+const MAX_CAPAS: usize = 400;
 
 impl Playlists {
     pub fn carregar() -> Playlists {
@@ -97,6 +147,23 @@ impl Playlists {
 
 fn arquivo() -> std::path::PathBuf {
     pasta_do_app().join("playlists.json")
+}
+
+/// O id das dos outros é sorteado ao chegar: comparar só o que veio
+fn mesmas(a: &[Playlist], b: &[Playlist]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.nome == b.nome && a.musicas == b.musicas)
+}
+
+/// Reparte os vídeos em até 6 threads, e cada uma devolve os dela de uma vez
+fn repartir<T: Send + 'static>(videos: Vec<String>, buscar: fn(&str) -> T, pronto: fn(Vec<(String, T)>) -> MsgPlaylist) -> Vec<Task<Mensagem>> {
+    let por_thread = videos.len().div_ceil(6).max(1);
+    videos
+        .chunks(por_thread)
+        .map(|parte| {
+            let parte = parte.to_vec();
+            em_thread(move || parte.into_iter().map(|v| { let r = buscar(&v); (v, r) }).collect::<Vec<_>>(), move |r| Mensagem::Playlist(pronto(r)))
+        })
+        .collect()
 }
 
 /// A capa de um vídeo do YouTube (320x180). O id já foi conferido: só ele entra no endereço
@@ -110,37 +177,57 @@ fn capa_do_video(video: &str) -> Option<Vec<u8>> {
 
 impl App {
     pub(super) fn mensagem_de_playlist(&mut self, m: MsgPlaylist) -> Task<Mensagem> {
-        match m {
-            MsgPlaylist::Abrir => {
-                self.novidades.apagar(&super::Novidade::PlaylistsNaSala);
-                self.menu_da_conta = false;
-                self.mais_aberto = false;
-                self.youtube = None;
-                self.playlists.aberta = true;
-            }
-            MsgPlaylist::Fechar => {
-                self.playlists.aberta = false;
-                self.playlists.edicao = None;
+        use MsgPlaylist as M;
+        // O que chega sozinho não mexe no que a pessoa está fazendo. O resto larga o que esperava um segundo clique
+        let sozinha = matches!(m, M::Capas(_) | M::Titulos(_) | M::Sinal(..) | M::Anunciar(_) | M::FimDoDesfazer(_) | M::Entrou(_) | M::Saiu(_) | M::Sobre(_) | M::Prontas(_));
+        let mut tarefas = Vec::new();
+        if !sozinha {
+            if !matches!(m, M::Apagar(_)) {
                 self.playlists.apagando = None;
             }
+            if !matches!(m, M::TocarAgora) {
+                self.playlists.trocando = false;
+            }
+            if !matches!(m, M::Nome(_)) {
+                tarefas.push(self.concluir_nome());
+            }
+        }
+        tarefas.push(self.tratar_playlist(m));
+        if !sozinha {
+            tarefas.push(self.pedir_capas());
+        }
+        Task::batch(tarefas)
+    }
+
+    fn tratar_playlist(&mut self, m: MsgPlaylist) -> Task<Mensagem> {
+        match m {
+            MsgPlaylist::Abrir => {
+                self.abrir_a_musica();
+                return focus(CAMPO_DA_MUSICA);
+            }
+            MsgPlaylist::Fechar => self.fechar_a_musica(),
+            MsgPlaylist::Escolher(qual) => self.escolher_playlist(Some(qual)),
+            MsgPlaylist::Voltar => self.escolher_playlist(None),
             MsgPlaylist::Nova => {
-                if self.playlists.lista.len() >= MAX_PLAYLISTS {
-                    return self.avisar(format!("Dá para guardar até {MAX_PLAYLISTS} playlists. Apague uma para criar outra."));
+                if let Err(aviso) = self.criar_playlist("Playlist", Vec::new()) {
+                    return self.avisar(aviso);
                 }
-                self.playlists.edicao = Some(Edicao { nome: pl::nome_livre(&self.playlists.lista, "Playlist"), ..Edicao::default() });
+                return Task::batch([self.renomear(), self.guardar_e_anunciar()]);
             }
             MsgPlaylist::SalvarFila => {
                 let canal = self.canal_para_por();
                 let Some(m) = self.musicas.iter().find(|m| m.canal == canal) else { return self.avisar("O canal está sem música para salvar.") };
                 let musicas = std::iter::once((&m.video, &m.titulo)).chain(m.fila.iter().map(|i| (&i.video, &i.titulo))).map(|(v, t)| Musica { video: v.clone(), titulo: pl::limpo(t, MAX_TITULO) }).take(MAX_MUSICAS).collect();
-                self.playlists.aberta = true;
-                self.playlists.edicao = Some(Edicao { nome: pl::nome_livre(&self.playlists.lista, "Fila da sala"), musicas, ..Edicao::default() });
-            }
-            MsgPlaylist::Editar(id) => {
-                if let Some(p) = self.playlists.lista.iter().find(|p| p.id == id) {
-                    self.playlists.edicao = Some(Edicao { id: Some(p.id.clone()), nome: p.nome.clone(), musicas: p.musicas.clone(), na_sala: p.na_sala, ..Edicao::default() });
+                if let Err(aviso) = self.criar_playlist("Fila da sala", musicas) {
+                    return self.avisar(aviso);
                 }
+                return Task::batch([self.renomear(), self.guardar_e_anunciar()]);
             }
+            MsgPlaylist::Opcoes => self.playlists.opcoes = !self.playlists.opcoes,
+            MsgPlaylist::Renomear => return self.renomear(),
+            MsgPlaylist::Nome(nome) => self.playlists.renomeando = Some(nome.chars().take(MAX_NOME).collect()),
+            // O nome já foi guardado em `mensagem_de_playlist`
+            MsgPlaylist::NomePronto => {}
             MsgPlaylist::Apagar(id) => {
                 if self.playlists.apagando.as_deref() != Some(id.as_str()) {
                     self.playlists.apagando = Some(id);
@@ -148,11 +235,8 @@ impl App {
                 }
                 self.playlists.apagando = None;
                 self.playlists.lista.retain(|p| p.id != id);
-                self.guardar_playlists();
-            }
-            MsgPlaylist::Tocar(id) => {
-                let Some(p) = self.playlists.lista.iter().find(|p| p.id == id).cloned() else { return Task::none() };
-                return self.tocar_playlist(&p);
+                self.conferir_escolhida();
+                return self.guardar_e_anunciar();
             }
             MsgPlaylist::NaSala(id) => {
                 let marcadas = self.playlists.lista.iter().filter(|p| p.na_sala).count();
@@ -162,152 +246,350 @@ impl App {
                     }
                     p.na_sala = !p.na_sala;
                 }
-                self.guardar_playlists();
+                return self.guardar_e_anunciar();
             }
-            MsgPlaylist::Nome(nome) => {
-                if let Some(e) = &mut self.playlists.edicao {
-                    e.nome = nome.chars().take(MAX_NOME).collect();
-                }
+            MsgPlaylist::TocarAgora => return self.tocar_agora(),
+            MsgPlaylist::PorNaFila => {
+                let Some(p) = self.playlist_aberta().cloned() else { return Task::none() };
+                return self.por_na_fila(&p.nome, p.musicas);
             }
-            MsgPlaylist::Links(texto) => {
-                if let Some(e) = &mut self.playlists.edicao {
-                    e.links = texto.chars().take(20_000).collect();
-                }
+            MsgPlaylist::PorUmaNaFila(i) => {
+                let Some(m) = self.playlist_aberta().and_then(|p| p.musicas.get(i)).cloned() else { return Task::none() };
+                return self.por_na_fila("", vec![m]);
             }
-            MsgPlaylist::PorLinks => {
-                let Some(e) = &mut self.playlists.edicao else { return Task::none() };
-                let videos = pl::videos_do_texto(&e.links);
-                if videos.is_empty() {
-                    return self.avisar("Não achei links do YouTube no que foi colado.");
-                }
-                e.links.clear();
-                let cabem = MAX_MUSICAS.saturating_sub(e.musicas.len());
-                let sobrou = videos.len() > cabem;
-                let novos: Vec<String> = videos.into_iter().take(cabem).collect();
-                e.musicas.extend(novos.iter().map(|v| Musica { video: v.clone(), titulo: String::new() }));
-                let mut tarefas: Vec<Task<Mensagem>> = Vec::new();
-                // O título vem do YouTube; nos testes, fica sem
-                if !self.sem_som {
-                    for video in novos {
-                        let id = video.clone();
-                        tarefas.push(em_thread(move || titulo_do_video(&id).unwrap_or_default(), move |titulo| Mensagem::Playlist(MsgPlaylist::Titulo(video, titulo))));
+            MsgPlaylist::Procura(texto) => self.playlists.procura = texto.chars().take(20_000).collect(),
+            MsgPlaylist::Procurar => return self.procurar(),
+            MsgPlaylist::Prontas(musicas) => return self.por_na_fila("", musicas),
+            MsgPlaylist::Adicionar(texto) => self.playlists.adicionar = texto.chars().take(20_000).collect(),
+            MsgPlaylist::AdicionarPronto => return self.adicionar_na_aberta(),
+            MsgPlaylist::Titulos(titulos) => {
+                let mut mudou = false;
+                for (video, titulo) in titulos {
+                    let titulo = pl::limpo(&titulo, MAX_TITULO);
+                    for m in self.playlists.lista.iter_mut().flat_map(|p| &mut p.musicas).filter(|m| m.video == video && m.titulo.is_empty() && !titulo.is_empty()) {
+                        m.titulo.clone_from(&titulo);
+                        mudou = true;
                     }
                 }
-                if sobrou {
-                    tarefas.push(self.avisar(format!("Uma playlist tem até {MAX_MUSICAS} músicas: o resto ficou de fora.")));
-                }
-                return Task::batch(tarefas);
-            }
-            MsgPlaylist::Titulo(video, titulo) => {
-                if let Some(e) = &mut self.playlists.edicao {
-                    for m in e.musicas.iter_mut().filter(|m| m.video == video && m.titulo.is_empty()) {
-                        m.titulo = pl::limpo(&titulo, MAX_TITULO);
-                    }
+                if mudou {
+                    return self.guardar_e_anunciar();
                 }
             }
             MsgPlaylist::Mover(i, passo) => {
-                if let Some(e) = &mut self.playlists.edicao {
-                    let destino = i as i64 + passo as i64;
-                    if i < e.musicas.len() && destino >= 0 && (destino as usize) < e.musicas.len() {
-                        e.musicas.swap(i, destino as usize);
-                    }
-                }
+                let Ok(para) = usize::try_from(i as i64 + i64::from(passo)) else { return Task::none() };
+                return self.mover_na_aberta(i, para);
             }
             MsgPlaylist::Tirar(i) => {
-                if let Some(e) = self.playlists.edicao.as_mut().filter(|e| i < e.musicas.len()) {
-                    e.musicas.remove(i);
+                let Some(p) = self.minha_aberta().filter(|p| i < p.musicas.len()) else { return Task::none() };
+                let tirada = Tirada { playlist: p.id.clone(), musica: p.musicas.remove(i), pos: i };
+                self.playlists.desfazer = Some(tirada);
+                self.playlists.passando = None;
+                self.playlists.desfazer_n += 1;
+                let n = self.playlists.desfazer_n;
+                return Task::batch([self.guardar_e_anunciar(), esperar(DESFAZER_MS, Mensagem::Playlist(MsgPlaylist::FimDoDesfazer(n)))]);
+            }
+            MsgPlaylist::Desfazer => {
+                let Some(t) = self.playlists.desfazer.take() else { return Task::none() };
+                let Some(p) = self.playlists.lista.iter_mut().find(|p| p.id == t.playlist && p.musicas.len() < MAX_MUSICAS) else { return Task::none() };
+                p.musicas.insert(t.pos.min(p.musicas.len()), t.musica);
+                return self.guardar_e_anunciar();
+            }
+            MsgPlaylist::FimDoDesfazer(n) => {
+                if n == self.playlists.desfazer_n {
+                    self.playlists.desfazer = None;
                 }
             }
-            MsgPlaylist::Escolher => {
-                let Some(e) = &mut self.playlists.edicao else { return Task::none() };
-                if e.musicas.len() >= MAX_MUSICAS {
-                    return self.avisar(format!("Uma playlist tem até {MAX_MUSICAS} músicas."));
-                }
-                e.escolhendo = true;
-                self.playlists.aberta = false;
-                self.abrir_youtube(ModoDoYoutube::Playlist);
-                // Sem o WebView2 não há quadro: a janela volta, e fica o colar link
-                if self.youtube.is_none() {
-                    self.pondo_musica = false;
-                    self.voltar_da_escolha();
-                    return self.avisar("O YouTube não abriu aqui. Cole os links no campo da playlist.");
+            MsgPlaylist::Pegar(i) => {
+                self.playlists.arrasto = Some(i);
+                self.playlists.sobre = None;
+            }
+            MsgPlaylist::Sobre(onde) => {
+                if self.playlists.arrasto.is_some() {
+                    self.playlists.sobre = onde;
                 }
             }
-            MsgPlaylist::Salvar => return self.salvar_edicao(),
-            MsgPlaylist::Cancelar => self.playlists.edicao = None,
+            MsgPlaylist::Soltou => {
+                let (Some(de), Some((sobre, baixo))) = (self.playlists.arrasto.take(), self.playlists.sobre.take()) else { return Task::none() };
+                if let Some(para) = para_onde_na_fila(de, sobre, baixo) {
+                    return self.mover_na_aberta(de, para);
+                }
+            }
+            MsgPlaylist::Entrou(i) => self.playlists.passando = Some(i),
+            MsgPlaylist::Saiu(i) => {
+                if self.playlists.passando == Some(i) {
+                    self.playlists.passando = None;
+                }
+            }
+            MsgPlaylist::Guardar(m) => {
+                let m = Musica { video: m.video, titulo: pl::limpo(&m.titulo, MAX_TITULO) };
+                if id_valido(&m.video) {
+                    self.playlists.guardando = Some(m);
+                }
+            }
+            MsgPlaylist::GuardarEm(onde) => return self.guardar_em(onde),
+            MsgPlaylist::FecharGuardar => self.playlists.guardando = None,
             MsgPlaylist::DaPessoa(id) => {
                 self.volume_de = None;
-                self.playlists.vendo = Some(id);
-            }
-            MsgPlaylist::FecharDaPessoa => self.playlists.vendo = None,
-            MsgPlaylist::Copiar(pessoa, i) => {
-                let Some(p) = self.playlist_de(&pessoa, i) else { return Task::none() };
-                if self.playlists.lista.len() >= MAX_PLAYLISTS {
-                    return self.avisar(format!("Dá para guardar até {MAX_PLAYLISTS} playlists. Apague uma para copiar esta."));
+                self.abrir_a_musica();
+                if !self.playlists_de(&id).is_empty() {
+                    self.escolher_playlist(Some(Qual::De(id, 0)));
                 }
-                let nome = pl::nome_livre(&self.playlists.lista, &p.nome);
-                self.playlists.lista.push(Playlist { id: pl::novo_id(), nome: nome.clone(), musicas: p.musicas, na_sala: false });
-                self.guardar_playlists();
-                return self.avisar(format!("\"{nome}\" está nas suas playlists."));
             }
-            MsgPlaylist::TocarDeOutro(pessoa, i) => {
-                let Some(p) = self.playlist_de(&pessoa, i) else { return Task::none() };
-                self.playlists.vendo = None;
-                return self.tocar_playlist(&p);
+            MsgPlaylist::Copiar(pessoa, i) => {
+                let Some(p) = self.playlists_de(&pessoa).get(i).cloned() else { return Task::none() };
+                if let Err(aviso) = self.criar_playlist(&p.nome, p.musicas) {
+                    return self.avisar(aviso);
+                }
+                let nome = self.playlist_aberta().map(|p| p.nome.clone()).unwrap_or_default();
+                return Task::batch([self.guardar_e_anunciar(), self.avisar(format!("\"{nome}\" está nas suas playlists."))]);
             }
             MsgPlaylist::Sinal(de, dados) => self.sinal_de_playlists(de, &dados),
-            MsgPlaylist::Capa(video, bytes) => {
-                if self.playlists.capas.len() > 200 {
-                    self.playlists.capas.clear();
+            MsgPlaylist::Anunciar(n) => {
+                if n == self.playlists.anunciar_n {
+                    self.anunciar_playlists();
                 }
-                self.playlists.capas.insert(video, bytes.map(image::Handle::from_bytes));
+            }
+            MsgPlaylist::Capas(chegaram) => {
+                if self.playlists.capas.len() > MAX_CAPAS {
+                    let a_vista: HashSet<String> = self.capas_a_vista().into_iter().collect();
+                    self.playlists.capas.retain(|v, _| a_vista.contains(v));
+                }
+                self.playlists.capas.extend(chegaram.into_iter().map(|(v, bytes)| (v, bytes.map(image::Handle::from_bytes))));
             }
         }
         Task::none()
     }
 
-    fn playlist_de(&self, pessoa: &str, i: usize) -> Option<Playlist> {
-        self.playlists.da_sala.get(pessoa)?.get(i).cloned()
-    }
-
-    /// O quadro do YouTube de escolher para a playlist fechou: a janela da playlist volta
-    pub(super) fn voltar_da_escolha(&mut self) {
-        if let Some(e) = self.playlists.edicao.as_mut().filter(|e| e.escolhendo) {
-            e.escolhendo = false;
-            self.playlists.aberta = true;
+    fn abrir_a_musica(&mut self) {
+        self.novidades.apagar(&super::Novidade::PlaylistsNaSala);
+        self.menu_da_conta = false;
+        self.mais_aberto = false;
+        self.fila_aberta = false;
+        self.youtube = None;
+        self.playlists.escolhendo = false;
+        self.playlists.aberta = true;
+        self.conferir_escolhida();
+        // Com as duas partes à vista, a da direita não começa vazia
+        if self.playlists.escolhida.is_none() && !self.musica_estreita() {
+            self.playlists.escolhida = self.playlists.lista.first().map(|p| Qual::Minha(p.id.clone()));
         }
     }
 
-    /// Um vídeo escolhido no quadro do YouTube entra na playlist em edição. Devolve o aviso para o quadro
-    pub(super) fn por_na_playlist(&mut self, video: String, titulo: String) -> String {
-        let Some(e) = &mut self.playlists.edicao else { return "Nenhuma playlist aberta.".to_owned() };
-        if e.musicas.len() >= MAX_MUSICAS {
-            return format!("A playlist já tem {MAX_MUSICAS} músicas.");
+    pub(super) fn fechar_a_musica(&mut self) {
+        // Já grava, e quem está na sala recebe agora, sem esperar a pessoa parar de mexer
+        drop(self.concluir_nome());
+        self.anunciar_playlists();
+        let p = &mut self.playlists;
+        p.aberta = false;
+        p.guardando = None;
+        p.apagando = None;
+        p.trocando = false;
+        p.opcoes = false;
+        p.desfazer = None;
+        p.arrasto = None;
+        p.sobre = None;
+        p.passando = None;
+    }
+
+    /// A janela é pequena para a lista e a playlist lado a lado: aparece uma de cada vez
+    pub fn musica_estreita(&self) -> bool {
+        self.tamanho.width < 1000.0
+    }
+
+    fn escolher_playlist(&mut self, qual: Option<Qual>) {
+        let p = &mut self.playlists;
+        p.escolhida = qual;
+        p.opcoes = false;
+        p.desfazer = None;
+        p.passando = None;
+        p.adicionar.clear();
+        self.conferir_escolhida();
+    }
+
+    /// A playlist aberta sumiu (apagada, ou o dono saiu da sala): a janela volta para a lista
+    fn conferir_escolhida(&mut self) {
+        if self.playlist_aberta().is_none() {
+            self.playlists.escolhida = None;
+            self.playlists.opcoes = false;
+        }
+    }
+
+    pub fn playlist_aberta(&self) -> Option<&Playlist> {
+        match self.playlists.escolhida.as_ref()? {
+            Qual::Minha(id) => self.playlists.lista.iter().find(|p| p.id == *id),
+            Qual::De(pessoa, i) => self.playlists_de(pessoa).get(*i),
+        }
+    }
+
+    /// A aberta, se é minha: só essa muda
+    fn minha_aberta(&mut self) -> Option<&mut Playlist> {
+        let Some(Qual::Minha(id)) = &self.playlists.escolhida else { return None };
+        self.playlists.lista.iter_mut().find(|p| p.id == *id)
+    }
+
+    /// Cria e abre uma playlist minha, com um nome que ainda não existe
+    fn criar_playlist(&mut self, nome: &str, musicas: Vec<Musica>) -> Result<(), String> {
+        if self.playlists.lista.len() >= MAX_PLAYLISTS {
+            return Err(format!("Dá para guardar até {MAX_PLAYLISTS} playlists. Apague uma para criar outra."));
+        }
+        let id = pl::novo_id();
+        let nome = pl::nome_livre(&self.playlists.lista, nome);
+        self.playlists.lista.push(Playlist { id: id.clone(), nome, musicas, na_sala: false });
+        self.escolher_playlist(Some(Qual::Minha(id)));
+        Ok(())
+    }
+
+    fn renomear(&mut self) -> Task<Mensagem> {
+        let Some(nome) = self.minha_aberta().map(|p| p.nome.clone()) else { return Task::none() };
+        self.playlists.renomeando = Some(nome);
+        self.playlists.opcoes = false;
+        Task::batch([focus(CAMPO_DA_PLAYLIST), iced::widget::operation::select_all(CAMPO_DA_PLAYLIST)])
+    }
+
+    /// Guarda o nome que estava sendo escrito. Em branco, fica o que era
+    fn concluir_nome(&mut self) -> Task<Mensagem> {
+        let Some(nome) = self.playlists.renomeando.take().map(|n| pl::limpo(&n, MAX_NOME)) else { return Task::none() };
+        match self.minha_aberta() {
+            Some(p) if !nome.is_empty() && p.nome != nome => p.nome = nome,
+            _ => return Task::none(),
+        }
+        self.guardar_e_anunciar()
+    }
+
+    fn mover_na_aberta(&mut self, de: usize, para: usize) -> Task<Mensagem> {
+        let Some(p) = self.minha_aberta().filter(|p| de < p.musicas.len() && para < p.musicas.len()) else { return Task::none() };
+        let m = p.musicas.remove(de);
+        p.musicas.insert(para, m);
+        // O lugar guardado no Desfazer já não é o mesmo
+        self.playlists.desfazer = None;
+        self.guardar_e_anunciar()
+    }
+
+    /// O campo de cima: links entram no canal; um nome abre o YouTube já com a busca; vazio, o começo do YouTube
+    fn procurar(&mut self) -> Task<Mensagem> {
+        if let Err(aviso) = self.pode_por_musica() {
+            return self.avisar(aviso);
+        }
+        let texto = self.playlists.procura.trim().to_owned();
+        let videos = pl::links_do_texto(&texto);
+        if videos.is_empty() {
+            if pl::parece_link(&texto) {
+                return self.avisar("Não achei um vídeo do YouTube nesse link.");
+            }
+            return self.buscar_no_youtube(ModoDoYoutube::Por, &texto);
+        }
+        self.playlists.procura.clear();
+        let videos: Vec<String> = videos.into_iter().take(MAX_MUSICAS).collect();
+        // O título vem do YouTube antes de entrar na fila, porque ninguém ouviu a música ainda. Nos testes, fica sem
+        let sem_som = self.sem_som;
+        let com_titulo = move |video: String| Musica { titulo: if sem_som { String::new() } else { pl::limpo(&titulo_do_video(&video).unwrap_or_default(), MAX_TITULO) }, video };
+        if sem_som {
+            return self.por_na_fila("", videos.into_iter().map(com_titulo).collect());
+        }
+        em_thread(move || videos.into_iter().map(com_titulo).collect::<Vec<_>>(), |m| Mensagem::Playlist(MsgPlaylist::Prontas(m)))
+    }
+
+    /// O campo da playlist: links entram nela; um nome abre o YouTube já com a busca
+    fn adicionar_na_aberta(&mut self) -> Task<Mensagem> {
+        let texto = self.playlists.adicionar.trim().to_owned();
+        let Some(p) = self.minha_aberta() else { return Task::none() };
+        let cabem = MAX_MUSICAS.saturating_sub(p.musicas.len());
+        if cabem == 0 {
+            return self.avisar(format!("Uma playlist tem até {MAX_MUSICAS} músicas."));
+        }
+        let videos = pl::links_do_texto(&texto);
+        if videos.is_empty() {
+            if pl::parece_link(&texto) {
+                return self.avisar("Não achei um vídeo do YouTube nesse link.");
+            }
+            return self.buscar_no_youtube(ModoDoYoutube::Playlist, &texto);
+        }
+        let sobrou = videos.len() > cabem;
+        let novos: Vec<String> = videos.into_iter().take(cabem).collect();
+        p.musicas.extend(novos.iter().map(|v| Musica { video: v.clone(), titulo: String::new() }));
+        self.playlists.adicionar.clear();
+        let mut tarefas = vec![self.guardar_e_anunciar()];
+        // O título vem do YouTube; nos testes, fica sem
+        if !self.sem_som {
+            tarefas.extend(repartir(novos, |v| titulo_do_video(v).unwrap_or_default(), MsgPlaylist::Titulos));
+        }
+        if sobrou {
+            tarefas.push(self.avisar(format!("Uma playlist tem até {MAX_MUSICAS} músicas: o resto ficou de fora.")));
+        }
+        Task::batch(tarefas)
+    }
+
+    /// Abre o quadro do YouTube no lugar da janela, que volta quando ele fecha
+    fn buscar_no_youtube(&mut self, modo: ModoDoYoutube, busca: &str) -> Task<Mensagem> {
+        self.abrir_youtube(modo, Some(busca));
+        // Sem o WebView2 não há quadro: fica o colar link
+        if self.youtube.is_none() {
+            self.pondo_musica = false;
+            return self.avisar("O YouTube não abriu aqui. Cole o link da música no campo.");
+        }
+        self.playlists.procura.clear();
+        self.playlists.adicionar.clear();
+        self.playlists.aberta = false;
+        self.playlists.escolhendo = true;
+        Task::none()
+    }
+
+    /// O quadro do YouTube aberto pela janela fechou: ela volta. Diz se voltou
+    pub(super) fn voltar_da_escolha(&mut self) -> bool {
+        let volta = std::mem::take(&mut self.playlists.escolhendo);
+        if volta {
+            self.playlists.aberta = true;
+        }
+        volta
+    }
+
+    /// Um vídeo escolhido no quadro do YouTube entra na playlist aberta. Devolve o aviso para o quadro
+    pub(super) fn por_na_playlist(&mut self, video: String, titulo: String) -> (String, Task<Mensagem>) {
+        let Some(p) = self.minha_aberta() else { return ("Nenhuma playlist aberta.".to_owned(), Task::none()) };
+        if p.musicas.len() >= MAX_MUSICAS {
+            return (format!("A playlist já tem {MAX_MUSICAS} músicas."), Task::none());
         }
         let titulo = pl::limpo(&titulo, MAX_TITULO);
         let aviso = if titulo.is_empty() { "Foi para a playlist.".to_owned() } else { format!("Na playlist: {titulo}") };
-        e.musicas.push(Musica { video, titulo });
-        aviso
+        p.musicas.push(Musica { video, titulo });
+        (aviso, Task::batch([self.guardar_e_anunciar(), self.pedir_capas()]))
     }
 
-    fn salvar_edicao(&mut self) -> Task<Mensagem> {
-        let Some(e) = self.playlists.edicao.clone() else { return Task::none() };
-        if e.musicas.is_empty() {
-            return self.avisar("Ponha pelo menos uma música na playlist.");
-        }
-        let nome = pl::limpo(&e.nome, MAX_NOME);
-        let nome = if nome.is_empty() { pl::nome_livre(&self.playlists.lista, "Playlist") } else { nome };
-        let id = e.id.clone().unwrap_or_else(pl::novo_id);
-        let nova = Playlist { id: id.clone(), nome, musicas: e.musicas.into_iter().take(MAX_MUSICAS).collect(), na_sala: e.na_sala };
-        let cheia = self.playlists.lista.len() >= MAX_PLAYLISTS;
-        match self.playlists.lista.iter_mut().find(|p| p.id == id) {
-            Some(p) => *p = nova,
-            None if cheia => return self.avisar(format!("Dá para guardar até {MAX_PLAYLISTS} playlists.")),
-            None => self.playlists.lista.push(nova),
-        }
-        self.playlists.edicao = None;
-        self.guardar_playlists();
-        Task::none()
+    /// A música escolhida em **Salvar na playlist** entra numa playlist minha, ou numa nova
+    fn guardar_em(&mut self, onde: Option<String>) -> Task<Mensagem> {
+        let Some(m) = self.playlists.guardando.take() else { return Task::none() };
+        let nome = match onde {
+            Some(id) => {
+                let Some(p) = self.playlists.lista.iter_mut().find(|p| p.id == id) else { return Task::none() };
+                let nome = p.nome.clone();
+                if p.musicas.iter().any(|x| x.video == m.video) {
+                    return self.avisar(format!("Essa música já está em \"{nome}\"."));
+                }
+                if p.musicas.len() >= MAX_MUSICAS {
+                    return self.avisar(format!("\"{nome}\" já tem {MAX_MUSICAS} músicas."));
+                }
+                p.musicas.push(m);
+                nome
+            }
+            None => {
+                if let Err(aviso) = self.criar_playlist("Minhas músicas", vec![m]) {
+                    return self.avisar(aviso);
+                }
+                self.playlist_aberta().map(|p| p.nome.clone()).unwrap_or_default()
+            }
+        };
+        Task::batch([self.guardar_e_anunciar(), self.avisar(format!("Salva em \"{nome}\"."))])
+    }
+
+    /// Grava já, e avisa a sala quando a pessoa parar de mexer
+    fn guardar_e_anunciar(&mut self) -> Task<Mensagem> {
+        self.playlists.anunciar_n += 1;
+        let depois = esperar(ANUNCIAR_MS, Mensagem::Playlist(MsgPlaylist::Anunciar(self.playlists.anunciar_n)));
+        if self.gravar_playlists() { depois } else { Task::batch([depois, self.avisar("Não deu para salvar as playlists neste PC.")]) }
+    }
+
+    fn gravar_playlists(&self) -> bool {
+        !self.lembrar || pl::salvar(&arquivo(), &self.playlists.lista)
     }
 
     /// Grava `playlists.json` e, se as marcadas mudaram, avisa a sala
@@ -338,21 +620,18 @@ impl App {
         if entrou {
             self.playlists.da_sala.clear();
             self.playlists.pedidas.clear();
-            self.playlists.vendo = None;
             self.playlists.enviado_na_sala = None;
         }
         let Some(sala) = &self.sala else { return };
         let presentes: HashSet<&str> = sala.membros.iter().map(|m| m.id.as_str()).collect();
         self.playlists.da_sala.retain(|id, _| presentes.contains(id.as_str()));
         self.playlists.pedidas.retain(|id| presentes.contains(id.as_str()));
-        if self.playlists.vendo.as_deref().is_some_and(|id| !presentes.contains(id)) {
-            self.playlists.vendo = None;
-        }
         let novos: Vec<String> = sala.membros.iter().filter(|m| m.id != sala.eu && !self.playlists.pedidas.contains(&m.id)).map(|m| m.id.clone()).collect();
         for id in novos {
             self.playlists.pedidas.insert(id.clone());
             self.partes.enviar(Comando::Sinal { para: id, dados: json!({ "side": "pl", "want": true }) });
         }
+        self.conferir_escolhida();
     }
 
     /// Alguém da sala perguntou pelas minhas, ou mandou as dele (conferidas e limitadas, como tudo que vem de outro PC)
@@ -366,9 +645,17 @@ impl App {
             return;
         }
         let lista = pl::da_sala(dados);
+        // A dele que está aberta continua sendo a mesma, pelo nome, se ele mudou a ordem
+        let aberta = match &self.playlists.escolhida {
+            Some(Qual::De(p, i)) if *p == de => self.playlists_de(p).get(*i).map(|p| p.nome.clone()),
+            _ => None,
+        };
+        if let Some(nome) = aberta {
+            self.playlists.escolhida = lista.iter().position(|p| p.nome == nome).map(|i| Qual::De(de.clone(), i));
+        }
         if lista.is_empty() {
             self.playlists.da_sala.remove(&de);
-        } else if self.playlists.da_sala.get(&de) != Some(&lista) {
+        } else if self.playlists.da_sala.get(&de).is_none_or(|antes| !mesmas(antes, &lista)) {
             self.novidades.marcar(super::Novidade::PlaylistsNaSala, self.em_foco);
             self.playlists.da_sala.insert(de, lista);
         }
@@ -379,20 +666,86 @@ impl App {
         self.playlists.da_sala.get(pessoa).map_or(&[], Vec::as_slice)
     }
 
-    /// Toca na sala: a primeira entra agora e o resto vai entrando na fila conforme abre vaga
-    fn tocar_playlist(&mut self, p: &Playlist) -> Task<Mensagem> {
+    fn pode_por_musica(&self) -> Result<(), &'static str> {
         if self.sala.is_none() {
-            return self.avisar("Entre numa sala para tocar a playlist.");
+            return Err("Entre numa sala para tocar música.");
+        }
+        if !self.sala_tem_musica() {
+            return Err("Esta sala não tem música: quem criou precisa atualizar o app.");
+        }
+        Ok(())
+    }
+
+    /// A música do canal onde entra o que eu ponho
+    pub fn musica_do_meu_canal(&self) -> Option<&nebula_core::Musica> {
+        let canal = self.canal_para_por();
+        self.musicas.iter().find(|m| m.canal == canal)
+    }
+
+    /// Toca a playlist aberta já. Com música no canal, troca a atual, e o resto entra no fim da fila
+    fn tocar_agora(&mut self) -> Task<Mensagem> {
+        let confirmado = std::mem::take(&mut self.playlists.trocando);
+        if let Err(aviso) = self.pode_por_musica() {
+            return self.avisar(aviso);
+        }
+        let Some(p) = self.playlist_aberta().filter(|p| !p.musicas.is_empty()).cloned() else { return Task::none() };
+        let canal = self.canal_para_por();
+        let na_fila = self.musica_do_meu_canal().map(|m| m.fila.len());
+        let sozinho = self.sala.as_ref().is_some_and(|s| s.membros.len() <= 1);
+        if na_fila.is_some() && !confirmado && !sozinho {
+            self.playlists.trocando = true;
+            return Task::none();
+        }
+        self.ouvir_ao_chegar = Some(canal.clone());
+        self.fechar_a_musica();
+        let Some(na_fila) = na_fila else {
+            self.playlists.alimentador = Some(Alimentador::novo(canal, &p));
+            self.alimentar_fila();
+            return self.avisar(format!("Tocando \"{}\".", p.nome));
+        };
+        let primeira = &p.musicas[0];
+        self.partes.enviar(Comando::Musica(protocolo::musica_controle(&canal, "trocar", json!({ "videoId": primeira.video, "title": primeira.titulo }))));
+        self.playlists.alimentador = Some(Alimentador::depois_da_troca(canal, &p));
+        let resto = if na_fila > 0 && p.musicas.len() > 1 { " O resto entra depois do que já estava na fila." } else { "" };
+        self.avisar(format!("Tocando \"{}\".{resto}", p.nome))
+    }
+
+    /// Põe as músicas no fim da fila; sem música no canal, a primeira já toca. Se uma playlist ainda está enchendo a fila,
+    /// estas vão depois dela
+    fn por_na_fila(&mut self, nome: &str, musicas: Vec<Musica>) -> Task<Mensagem> {
+        if let Err(aviso) = self.pode_por_musica() {
+            return self.avisar(aviso);
+        }
+        if musicas.is_empty() {
+            return Task::none();
         }
         let canal = self.canal_para_por();
-        if !self.musicas.iter().any(|m| m.canal == canal) {
-            self.ouvir_ao_chegar = Some(canal.clone());
+        let tem_musica = self.musica_do_meu_canal().is_some();
+        if tem_musica && !self.sala.as_ref().is_some_and(|s| s.tem_recurso("fila")) {
+            return self.avisar("Esta sala não tem fila: quem criou precisa atualizar o app.");
         }
-        self.playlists.alimentador = Some(Alimentador::novo(canal, p));
-        self.playlists.aberta = false;
-        self.playlists.edicao = None;
-        self.alimentar_fila();
-        self.avisar(format!("Tocando \"{}\".", p.nome))
+        let aviso = match (tem_musica, &musicas[..]) {
+            (true, [m]) if !m.titulo.is_empty() => format!("Na fila: {}", m.titulo),
+            (true, [_]) => "1 música foi para a fila.".to_owned(),
+            (true, todas) => format!("{} foram para a fila.", quantas(todas.len())),
+            (false, _) if !nome.is_empty() => format!("Tocando \"{nome}\"."),
+            (false, [m, ..]) if !m.titulo.is_empty() => format!("Tocando: {}", m.titulo),
+            (false, _) => "Tocando a música.".to_owned(),
+        };
+        if !tem_musica {
+            self.ouvir_ao_chegar = Some(canal.clone());
+            self.fechar_a_musica();
+        }
+        let novas = Playlist { id: String::new(), nome: nome.to_owned(), musicas, na_sala: false };
+        match self.playlists.alimentador.as_mut().filter(|a| a.canal == canal) {
+            Some(a) => a.restantes.extend(novas.musicas),
+            None => self.playlists.alimentador = Some(Alimentador::novo(canal, &novas)),
+        }
+        // Esperando a resposta da sala, a próxima sai quando ela chegar
+        if self.playlists.alimentador.as_ref().is_some_and(|a| !a.esperando) {
+            self.alimentar_fila();
+        }
+        self.avisar(aviso)
     }
 
     /// O estado da sala mudou: se uma playlist está tocando, põe a próxima quando dá
@@ -418,16 +771,26 @@ impl App {
         }
     }
 
-    /// Busca a capa das músicas novas nas salas, para o cartão. Nos testes, sem rede
+    /// Os vídeos com a capa à vista: os que tocam nas salas e, com a janela Música ou a fila abertas, os das listas delas
+    fn capas_a_vista(&self) -> Vec<String> {
+        let mut videos: Vec<&String> = self.musicas.iter().map(|m| &m.video).collect();
+        if self.playlists.aberta || self.playlists.guardando.is_some() {
+            videos.extend(self.playlists.lista.iter().chain(self.playlists.da_sala.values().flatten()).filter_map(|p| p.musicas.first()).map(|m| &m.video));
+            videos.extend(self.playlist_aberta().iter().flat_map(|p| &p.musicas).map(|m| &m.video));
+        }
+        let mut vistos = HashSet::new();
+        videos.into_iter().filter(|v| id_valido(v) && vistos.insert(*v)).cloned().collect()
+    }
+
+    /// Busca as capas que faltam. Nos testes, sem rede
     pub(super) fn pedir_capas(&mut self) -> Task<Mensagem> {
         if self.sem_som {
             return Task::none();
         }
-        let novos: Vec<String> = self.musicas.iter().map(|m| m.video.clone()).filter(|v| id_valido(v) && !self.playlists.capas.contains_key(v)).collect();
-        Task::batch(novos.into_iter().map(|video| {
-            self.playlists.capas.insert(video.clone(), None);
-            let id = video.clone();
-            em_thread(move || capa_do_video(&id), move |bytes| Mensagem::Playlist(MsgPlaylist::Capa(video, bytes)))
-        }))
+        let novos: Vec<String> = self.capas_a_vista().into_iter().filter(|v| !self.playlists.capas.contains_key(v)).collect();
+        for v in &novos {
+            self.playlists.capas.insert(v.clone(), None);
+        }
+        Task::batch(repartir(novos, capa_do_video, MsgPlaylist::Capas))
     }
 }

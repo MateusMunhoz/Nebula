@@ -37,7 +37,7 @@ mod atividade;
 mod direto;
 mod atualizacao;
 pub use atividade::Caixa as CaixaDeAtividade;
-pub use playlists::{Edicao as EdicaoDePlaylist, MsgPlaylist, Playlists};
+pub use playlists::{MsgPlaylist, Playlists, Qual, Tirada};
 pub use novidades::{Novidade, Novidades};
 use atividade::Atividades;
 pub use direto::{EventoDireto, Modo as ModoDireto};
@@ -62,6 +62,9 @@ pub const CONTROLES_DA_MUSICA: f32 = 46.0;
 pub const PILULA_DAS_TELAS: f32 = 56.0;
 /// O campo de escrever da conversa aberta, para o foco ir para ele ao abrir
 pub const CAMPO_DA_CONVERSA: &str = "campo-da-conversa";
+/// Os campos da janela Música: o de cima (link ou nome) e o do nome da playlist
+pub const CAMPO_DA_MUSICA: &str = "campo-da-musica";
+pub const CAMPO_DA_PLAYLIST: &str = "campo-da-playlist";
 /// As larguras na barra de conversas: o envelope, cada conversa e o "+N", como `DM_W_CHIP` e `DM_W_MORE`
 pub const ENVELOPE_NA_BARRA: f32 = 32.0;
 pub const CHIP_NA_BARRA: f32 = 34.0;
@@ -2078,7 +2081,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.vendo.is_some()
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -2092,7 +2095,7 @@ impl App {
         let nome = self.nome_do_canal(&canal);
         match p.modo {
             ModoDoYoutube::Trocar => format!("Clique num vídeo para trocar a música de {nome}"),
-            ModoDoYoutube::Playlist => "Clique nos vídeos para pôr na playlist".to_owned(),
+            ModoDoYoutube::Playlist => "Clique nos vídeos para adicionar à playlist".to_owned(),
             ModoDoYoutube::Por if self.vai_para_a_fila() => format!("Clique num vídeo para pôr na fila de {nome}"),
             ModoDoYoutube::Por => format!("Clique num vídeo para tocar em {nome}"),
         }
@@ -3850,15 +3853,16 @@ impl App {
         Task::none()
     }
 
-    fn abrir_youtube(&mut self, modo: ModoDoYoutube) {
+    fn abrir_youtube(&mut self, modo: ModoDoYoutube, busca: Option<&str>) {
         self.fila_aberta = false;
+        self.playlists.escolhendo = false;
         self.pondo_musica = false;
         self.link_musica.clear();
         self.resposta_do_youtube = None;
         let s = self.saida.clone();
         let area = self.area_do_youtube();
         let escolhedor = self.pronta().then(|| {
-            Escolhedor::criar(self.hwnd, area, move |e| {
+            Escolhedor::criar(self.hwnd, area, busca, move |e| {
                 let _ = s.send(Mensagem::DoYoutube(e));
             })
         });
@@ -3902,8 +3906,8 @@ impl App {
         };
         if p.modo == ModoDoYoutube::Playlist {
             p.escolhedor.voltar();
-            let aviso = self.por_na_playlist(id, titulo);
-            return self.avisar_no_youtube(aviso);
+            let (aviso, tarefa) = self.por_na_playlist(id, titulo);
+            return Task::batch([self.avisar_no_youtube(aviso), tarefa]);
         }
         if p.modo == ModoDoYoutube::Trocar {
             self.youtube = None;
@@ -3916,7 +3920,9 @@ impl App {
             let aviso = self.avisar_no_youtube(if titulo.is_empty() { "Foi para a fila.".to_owned() } else { format!("Na fila: {titulo}") });
             return Task::batch([aviso, Task::done(Mensagem::PorVideo(id, titulo))]);
         }
+        // Vai tocar agora: a tela da música abre, e a janela Música não volta por cima dela
         self.youtube = None;
+        self.playlists.escolhendo = false;
         self.ouvir_ao_chegar = Some(self.canal_para_por());
         Task::done(Mensagem::PorVideo(id, titulo))
     }
@@ -4510,6 +4516,7 @@ impl App {
                     self.musicas.clear();
                     self.fila_aberta = false;
                     self.youtube = None;
+                    self.playlists.escolhendo = false;
                     self.ouvir_ao_chegar = None;
                     self.pessoas.clear();
                     self.chat.clear();
@@ -4808,6 +4815,10 @@ impl App {
             }
             Mensagem::AlternarMenu => self.menu_aberto = !self.menu_aberto,
             Mensagem::FecharPaineis => {
+                // Escolhendo onde salvar uma música: fecha só isso
+                if self.playlists.guardando.take().is_some() {
+                    return Task::none();
+                }
                 self.menu_do_amigo = None;
                 self.lista_do_passo_a_passo = None;
                 self.conta_aberta = false;
@@ -4826,12 +4837,10 @@ impl App {
                 self.apoio_aberto = false;
                 self.feedback_aberto = false;
                 self.youtube = None;
-                self.voltar_da_escolha();
-                // Montando uma playlist, um clique fora não joga fora o que foi feito
-                if self.playlists.edicao.is_none() {
-                    self.playlists.aberta = false;
+                // Do quadro do YouTube aberto por ela, volta para a janela Música
+                if !self.voltar_da_escolha() {
+                    self.fechar_a_musica();
                 }
-                self.playlists.vendo = None;
                 self.mais_aberto = false;
                 self.menu_da_conta = false;
                 if self.volume_aberto {
@@ -6483,7 +6492,7 @@ impl App {
             }
             Mensagem::Player(situacao) => self.ouvinte.situacao = situacao,
             Mensagem::Conta(evento) => return self.mudar_conta(evento),
-            Mensagem::AbrirYoutube(modo) => self.abrir_youtube(modo),
+            Mensagem::AbrirYoutube(modo) => self.abrir_youtube(modo, None),
             Mensagem::FecharYoutube => {
                 self.youtube = None;
                 self.voltar_da_escolha();
@@ -7185,6 +7194,9 @@ impl App {
         if self.arrasto_fila.is_some() {
             lista.push(iced::event::listen_with(soltar_na_fila));
         }
+        if self.playlists.arrasto.is_some() {
+            lista.push(iced::event::listen_with(soltar_na_playlist));
+        }
         if self.arrasto_chip.is_some() {
             lista.push(iced::event::listen_with(soltar_chip));
         }
@@ -7237,6 +7249,10 @@ fn soltar_chip(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Op
 /// Soltou o botão em qualquer lugar: termina o arraste de um item da fila
 fn soltar_na_fila(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
     matches!(evento, iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))).then_some(Mensagem::SoltouNaFila)
+}
+
+fn soltar_na_playlist(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
+    matches!(evento, iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))).then_some(Mensagem::Playlist(MsgPlaylist::Soltou))
 }
 
 /// Soltou o botão em qualquer lugar: termina o arraste de alguém da voz

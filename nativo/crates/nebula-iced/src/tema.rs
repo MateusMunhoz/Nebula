@@ -908,6 +908,8 @@ pub mod icones {
     pub const MAIS_OPCOES: &str = "M5 12h.01M12 12h.01M19 12h.01";
     pub const ESTRELA_PERFIL: &str = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0";
     pub const NOVIDADE: &str = "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z";
+    /// O marcador de "Salvar na playlist"
+    pub const SALVAR: &str = "M6 3h12v18l-6-4.5L6 21z";
     pub const TOCAR: &str = "M7 4v16l13-8z";
     pub const PAUSAR: &str = "M8 5v14M16 5v14";
     pub const PROXIMA: &str = "M5 5l11 7-11 7zM19 5v14";
