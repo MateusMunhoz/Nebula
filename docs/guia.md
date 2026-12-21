@@ -918,4 +918,8 @@ O Nebula fica com um ícone na bandeja do Windows (perto do relógio), na cor do
 - **Enquanto atualiza:** o card da logo animada da abertura cobre o app, com a etapa ("Etapa 1 de 3 · Baixando", "Conferindo", "Abrindo a versão nova"), uma barra e quanto já baixou ("4,2 de 9,8 MB"). Fica até o app reiniciar; se der erro, some e volta o aviso de sempre. Com "reduzir movimento", a logo fica parada e a barra continua.
 - **Obrigatória:** quando a versão nova é obrigatória, o Início mostra "Atualize para a 1.20.8" com só **Atualizar agora**. Numa sala nada aparece; a tela vem ao voltar para o Início.
 - **Na mão:** **Procurar atualização**, no rodapé do Início ou no menu do ícone da bandeja.
+- **No app nativo:** ele procura ao abrir e a cada 30 minutos, e instala sozinho do mesmo jeito: logo ao abrir, ou parado há 10
+  min sem foco, nunca numa sala, com uma chamada tocando ou com jogo aberto. Se você estava em outra coisa, ele volta minimizado.
+  O cartão do Início mostra o andamento; **Depois** esconde o cartão e segura a versão até você fechar e abrir o app. Se a
+  instalação sozinha falhar, ele não insiste: fica o botão **Atualizar e reiniciar**. Só vale para o app instalado pelo instalador.
 - **Novidades:** depois de atualizar, o cartão **Novo na versão** aparece no pé da coluna da direita, com o primeiro item. **Ver todas as novidades** abre a lista; o X fecha, e ele não volta até a próxima versão. Para ver de novo, ou ver as versões anteriores, clique em **Novidades** no rodapé. A lista mostra só o que muda para quem usa o app: o que é da equipe (documentação, testes, servidores) fica de fora, e uma versão só com isso não aparece.

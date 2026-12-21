@@ -17,15 +17,46 @@ use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NOSOUND, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NIN_BALLOONUSERCLICK, NIN_SELECT, NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindowLongPtrW, HICON, HWND_MESSAGE, IDI_APPLICATION,
-    LoadIconW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetWindowLongPtrW, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_NULL, WNDCLASSW,
+    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindowLongPtrW, HICON, HWND_MESSAGE, ICON_BIG, ICON_SMALL, IDI_APPLICATION, IMAGE_ICON,
+    LR_SHARED, LoadIconW, LoadImageW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SM_CXICON, SM_CXSMICON, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_NULL, WM_SETICON, WNDCLASSW,
 };
+use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow, GetSystemMetricsForDpi};
 
 const AVISO_DO_ICONE: u32 = WM_APP + 1;
 /// Pede para registrar de novo os atalhos da lista
 const TROCAR_ATALHOS: u32 = WM_APP + 2;
 const ID_DO_ICONE: u32 = 1;
+
+/// O ícone do .exe (build.rs) no tamanho certo: o .ico tem um desenho para cada um, e reduzir o grande apaga os traços. Nulo se
+/// este .exe não tem ícone (os testes)
+fn icone_do_exe(lado: i32) -> HICON {
+    // Segurança: só carrega um recurso deste .exe; com LR_SHARED, quem libera é o Windows
+    unsafe { LoadImageW(GetModuleHandleW(std::ptr::null()), 1 as _, IMAGE_ICON, lado, lado, LR_SHARED) as HICON }
+}
+
+/// O ícone do app na janela, na barra de tarefas e no Alt+Tab, cada um no seu tamanho. Com `do_app` falso (um tema com ícone
+/// próprio), tira o grande: a barra de tarefas passa a usar o que o tema pôs na janela
+pub fn icone_na_janela(hwnd: u64, do_app: bool) {
+    if hwnd == 0 {
+        return;
+    }
+    // Segurança: mensagens para a janela deste app, mandadas da thread dela
+    unsafe {
+        let janela = hwnd as HWND;
+        if !do_app {
+            SendMessageW(janela, WM_SETICON, ICON_BIG as WPARAM, 0);
+            return;
+        }
+        let dpi = GetDpiForWindow(janela).max(96);
+        for (qual, medida) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
+            let icone = icone_do_exe(GetSystemMetricsForDpi(medida, dpi));
+            if !icone.is_null() {
+                SendMessageW(janela, WM_SETICON, qual as WPARAM, icone as LPARAM);
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventoBandeja {
@@ -226,7 +257,7 @@ impl Bandeja {
                     return;
                 }
                 // O ícone do .exe (build.rs). Sem ele, o padrão do Windows
-                let mut icone = LoadIconW(modulo, 1 as _);
+                let mut icone = icone_do_exe(GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem().max(96)));
                 if icone.is_null() {
                     icone = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
                 }

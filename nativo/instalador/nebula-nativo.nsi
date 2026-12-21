@@ -101,6 +101,9 @@ Section "Nebula Nativo"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${CHAVE}" "EstimatedSize" $0
 
+  ; O Explorer guarda os ícones: sem este aviso, os atalhos podem ficar com o da versão anterior (SHCNE_ASSOCCHANGED)
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+
   ; A atualização pelo app pede para abrir a versão nova no fim
   ${GetParameters} $0
   ClearErrors

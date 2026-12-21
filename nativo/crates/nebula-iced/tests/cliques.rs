@@ -3154,6 +3154,59 @@ fn a_versao_nova_pelo_inicio() {
 }
 
 #[test]
+fn a_versao_nova_instala_sozinha_so_quando_nao_atrapalha() {
+    use nebula_iced::app::{MsgAtualizacao as A, OrigemDaAtualizacao as O};
+    use nebula_iced::atualizacao::{Novidade, Versao};
+    let novo = || {
+        let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+        app.primeira_entrada = false;
+        app.atualizacao.instalado = Some(std::env::temp_dir());
+        let n = Novidade { versao: Versao(9, 0, 0), pagina: "https://github.com/x".into(), url: "https://github.com/x".into(), tamanho: 1000, sha256: "0".repeat(64) };
+        aplicar(&mut app, vec![Mensagem::Atualizacao(A::Procurado(O::Sozinho, Ok(Some(n))))]);
+        app
+    };
+    let liberar = |app: &mut App, pode: bool| aplicar(app, vec![Mensagem::Atualizacao(A::Liberado(pode))]);
+
+    // Acabou de abrir, no Início: baixa sozinho. Com jogo aberto (ou depois de uma tentativa que falhou), não
+    let mut app = novo();
+    liberar(&mut app, false);
+    assert!(app.atualizacao.baixando.is_none() && ve(&app, "Atualizar e reiniciar"));
+    liberar(&mut app, true);
+    assert!(app.atualizacao.sozinho && app.atualizacao.baixando.is_some() && ve(&app, "Atualizando sozinho. O app reinicia no fim."));
+    // Entrou numa sala no meio do download: não reinicia
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::Atualizacao(A::Baixado(Ok(std::env::temp_dir().join("x.exe"))))]);
+    assert!(!app.atualizacao.abrindo && app.atualizacao.baixando.is_none());
+    // E, na sala, nem começa
+    liberar(&mut app, true);
+    assert!(app.atualizacao.baixando.is_none());
+
+    // Continuou no Início: abre o instalador
+    let mut app = novo();
+    liberar(&mut app, true);
+    aplicar(&mut app, vec![Mensagem::Atualizacao(A::Baixado(Ok(std::env::temp_dir().join("x.exe"))))]);
+    assert!(app.atualizacao.abrindo);
+
+    // Deu erro: fica no botão, sem insistir, mesmo que ache de novo a mesma versão
+    let mut app = novo();
+    liberar(&mut app, true);
+    aplicar(&mut app, vec![Mensagem::Atualizacao(A::Baixado(Err("O download caiu no meio.".into())))]);
+    let n = app.atualizacao.novidade.clone();
+    aplicar(&mut app, vec![Mensagem::Atualizacao(A::Procurado(O::Sozinho, Ok(n)))]);
+    liberar(&mut app, true);
+    assert!(app.atualizacao.baixando.is_none() && ve(&app, "Tentar de novo"));
+
+    // "Depois" esconde o cartão e não instala sozinho; procurar na mão traz de volta
+    let mut app = novo();
+    let m = clicar(&app, "Depois");
+    aplicar(&mut app, m);
+    liberar(&mut app, true);
+    assert!(app.atualizacao.baixando.is_none() && !ve(&app, "Nova versão disponível"));
+    let n = app.atualizacao.novidade.clone();
+    aplicar(&mut app, vec![Mensagem::Atualizacao(A::Procurado(O::Inicio, Ok(n)))]);
+    assert!(ve(&app, "Nova versão disponível"));
+}
+
+#[test]
 fn o_volume_maximo_a_roda_e_o_igualar() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AlternarVolumeDaSala]);

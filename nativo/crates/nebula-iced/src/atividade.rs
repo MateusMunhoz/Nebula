@@ -1083,6 +1083,12 @@ impl Leitor {
 
 // ---------- O que o Windows diz ----------
 
+/// Há um jogo aberto agora (pela Steam ou pelo .exe)? Não depende do que a pessoa escolheu mostrar: serve só para a atualização
+/// não reiniciar o app no meio dele
+pub fn algum_jogo_aberto() -> bool {
+    !registro_steam().1.is_empty() || jogo_aberto(&processos().into_iter().map(|(_, n)| n).collect()).is_some()
+}
+
 fn texto_de(w: &[u16]) -> String {
     let fim = w.iter().position(|c| *c == 0).unwrap_or(w.len());
     String::from_utf16_lossy(&w[..fim])

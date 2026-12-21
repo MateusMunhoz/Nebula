@@ -734,6 +734,11 @@ pub fn palco_do_cloud() -> svg::Handle {
     guardado(&PALCO, || svg::Handle::from_memory(include_bytes!("../recursos/cloud-palco.svg").as_slice()))
 }
 
+/// Os temas com o ícone do app (o do .exe); os outros desenham o próprio
+pub fn icone_do_app() -> bool {
+    matches!(desenho(), Desenho::Estelar | Desenho::DuSol | Desenho::DiLuna | Desenho::Renascenca)
+}
+
 /// O ícone da janela, como `applyAppIcon`: no Cloud, a nuvem no quadrado preto (`drawCloudIcon`); no Top Gun, as asas de piloto
 /// (`drawTopGunIcon`); no E.V.A, a cabeça do EVA-01 (`drawEvaIcon`); no Arasaka, o emblema na cor de destaque
 /// (`drawArasakaIcon`); no Padrão, o do app

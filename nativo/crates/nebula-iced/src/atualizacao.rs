@@ -178,6 +178,34 @@ pub fn limpar(pasta: &Path, atual: Versao) {
     }
 }
 
+/// A última versão que o app tentou instalar sozinho. Se ele abre e continua atrás dela, a instalação falhou: aí fica só o botão,
+/// para não fechar o app toda vez que ele abre
+const TENTATIVA: &str = "tentativa.txt";
+/// O app reiniciou sozinho com a pessoa em outra coisa: a versão nova abre minimizada
+const QUIETO: &str = "abrir-minimizado";
+/// Um aviso mais velho que isto é de uma instalação que não terminou
+const QUIETO_VALE: Duration = Duration::from_secs(5 * 60);
+
+pub fn ja_tentou(pasta: &Path, versao: Versao) -> bool {
+    std::fs::read_to_string(pasta.join("atualizacoes").join(TENTATIVA)).ok().and_then(|t| Versao::ler(t.trim())) == Some(versao)
+}
+
+/// Antes de instalar sozinho. Sem conseguir gravar, não instala: poderia tentar para sempre
+pub fn marcar_tentativa(pasta: &Path, versao: Versao, minimizado: bool) -> Result<(), String> {
+    let pasta = pasta.join("atualizacoes");
+    let gravar = |nome: &str, texto: &str| std::fs::write(pasta.join(nome), texto).map_err(|e| format!("Não deu para preparar a atualização: {e}"));
+    std::fs::create_dir_all(&pasta).map_err(|e| format!("Não deu para preparar a atualização: {e}"))?;
+    gravar(TENTATIVA, &versao.to_string())?;
+    if minimizado { gravar(QUIETO, "") } else { Ok(()) }
+}
+
+/// Esta abertura veio de uma atualização com a pessoa fora do app? Vale uma vez só
+pub fn abrir_minimizado(pasta: &Path) -> bool {
+    let aviso = pasta.join("atualizacoes").join(QUIETO);
+    let recente = std::fs::metadata(&aviso).and_then(|m| m.modified()).is_ok_and(|m| m.elapsed().is_ok_and(|e| e < QUIETO_VALE));
+    std::fs::remove_file(&aviso).is_ok() && recente
+}
+
 /// A pasta onde o app foi instalado, se ele veio do instalador. Rodando pelo código (cargo), não há
 pub fn pasta_instalada() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -235,6 +263,21 @@ mod testes {
         assert!(conferir(manifesto.replace("\"tamanho\":5", "\"tamanho\":6").as_bytes(), assinatura, Versao(0, 2, 0), &chave).is_err());
         // Nem com a chave do boot.js, que é outra
         assert!(conferir(manifesto.as_bytes(), assinatura, Versao(0, 2, 0), &chave_publica().unwrap()).is_err());
+    }
+
+    #[test]
+    fn a_tentativa_sozinha_vale_uma_vez_por_versao() {
+        let pasta = std::env::temp_dir().join(format!("nebula-tentativa-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        assert!(!ja_tentou(&pasta, Versao(0, 2, 0)) && !abrir_minimizado(&pasta));
+        marcar_tentativa(&pasta, Versao(0, 2, 0), false).unwrap();
+        assert!(ja_tentou(&pasta, Versao(0, 2, 0)) && !ja_tentou(&pasta, Versao(0, 2, 1)) && !abrir_minimizado(&pasta));
+        marcar_tentativa(&pasta, Versao(0, 2, 1), true).unwrap();
+        // A limpeza das versões velhas não apaga a marca
+        limpar(&pasta, Versao(0, 2, 0));
+        assert!(ja_tentou(&pasta, Versao(0, 2, 1)));
+        assert!(abrir_minimizado(&pasta) && !abrir_minimizado(&pasta), "vale uma vez");
+        let _ = std::fs::remove_dir_all(&pasta);
     }
 
     fn par() -> Ed25519KeyPair {

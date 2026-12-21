@@ -1022,13 +1022,13 @@ impl App {
     /// A versão nova no topo do Início, como o cartão do app atual (`hv*` em `renderer/atualizacao.js`)
     fn cartao_da_atualizacao(&self) -> Option<Element<'_, Mensagem>> {
         let a = &self.atualizacao;
-        let n = a.novidade.as_ref()?;
+        let n = a.novidade.as_ref().filter(|n| a.adiada != Some(n.versao))?;
         let atualizar = Some(Mensagem::Atualizacao(MsgAtualizacao::Atualizar));
         let (botao_, aviso) = if a.abrindo {
             (botao_texto("Reiniciando…", Tipo::Primario, 40.0, 14.0, None, None), "Abrindo a versão nova…".to_owned())
         } else if let Some((feito, total)) = a.baixando {
             let pct = (feito * 100).checked_div(total).unwrap_or(0).min(100);
-            (botao_texto(format!("Baixando… {pct}%"), Tipo::Primario, 40.0, 14.0, None, None), "Baixando a versão nova do GitHub…".to_owned())
+            (botao_texto(format!("Baixando… {pct}%"), Tipo::Primario, 40.0, 14.0, None, None), (if a.sozinho { "Atualizando sozinho. O app reinicia no fim." } else { "Baixando a versão nova do GitHub…" }).to_owned())
         } else if a.instalado.is_none() {
             (botao_texto("Abrir no GitHub", Tipo::Primario, 40.0, 14.0, None, atualizar), "Este app não veio do instalador: baixe a versão nova na página do GitHub.".to_owned())
         } else if !a.erro.is_empty() {
@@ -1040,7 +1040,7 @@ impl App {
             rotulo("Nova versão disponível", 12.0, ACCENT()).font(peso(CORPO, SEMI)),
             rotulo(format!("Nebula nativo {}", n.versao), 18.0, TEXTO()).font(peso(CORPO, SEMI)),
             rotulo(format!("Você está na {}", env!("CARGO_PKG_VERSION")), 13.0, MUTED()),
-            link("Ver o que mudou no GitHub", 13.0, ACCENT(), Mensagem::Atualizacao(MsgAtualizacao::VerNoGithub)),
+            row![link("Ver o que mudou no GitHub", 13.0, ACCENT(), Mensagem::Atualizacao(MsgAtualizacao::VerNoGithub))].push((!a.abrindo && a.baixando.is_none()).then(|| link("Depois", 13.0, MUTED(), Mensagem::Atualizacao(MsgAtualizacao::Depois)))).spacing(16),
             rotulo(aviso, 12.5, if a.erro.is_empty() { TEXTO_2() } else { DANGER() }),
         ]
         .spacing(4)

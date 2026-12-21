@@ -2869,6 +2869,12 @@ impl App {
 
     /// O ícone da janela do desenho de agora, como `applyAppIcon`
     pub(crate) fn trocar_icone(&self) -> Task<Mensagem> {
+        let do_app = crate::tema::icone_do_app();
+        crate::bandeja::icone_na_janela(self.hwnd, do_app);
+        // Com o do app e a janela já aberta, o de cima basta: ele tem um desenho para cada tamanho
+        if do_app && self.hwnd != 0 {
+            return Task::none();
+        }
         match (self.id, crate::tema::icone_da_janela()) {
             (Some(id), Some(icone)) => window::set_icon(id, icone),
             _ => Task::none(),
@@ -4162,8 +4168,10 @@ impl App {
                 self.id = Some(id);
                 // Os jogos novos da Steam e a versão nova (só o app instalado procura), depois que o app abriu
                 let icone = if crate::tema::desenho() == crate::tema::Desenho::Estelar { Task::none() } else { self.trocar_icone() };
-                let versao_nova = esperar(8000, Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Sozinho)));
-                return Task::batch([window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero), esperar(5000, Mensagem::ProcurarNovosDaSteam), icone, versao_nova]);
+                let versao_nova = esperar(1500, Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Sozinho)));
+                // Atualizou sozinho com a pessoa em outra coisa: volta minimizado, sem tomar o foco
+                let quieto = if self.atualizacao.instalado.is_some() && crate::atualizacao::abrir_minimizado(&pasta_do_app()) { window::minimize(id, true) } else { Task::none() };
+                return Task::batch([quieto, window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero), esperar(5000, Mensagem::ProcurarNovosDaSteam), icone, versao_nova]);
             }
             Mensagem::Tamanho(tamanho) => {
                 self.tamanho = tamanho;
@@ -4182,6 +4190,9 @@ impl App {
                 self.hwnd = h;
                 self.aplicar_prioridade();
                 arredondar_os_cantos(h);
+                if crate::tema::icone_do_app() {
+                    crate::bandeja::icone_na_janela(h, true);
+                }
                 // Aberto por um link de convite: entra assim que a janela existe
                 if let Some(convite) = self.convite_ao_abrir.take() {
                     return self.entrar_pelo_convite(convite);
@@ -4290,6 +4301,7 @@ impl App {
             }
             Mensagem::Foco(foco) => {
                 self.em_foco = foco;
+                self.atualizacao.mudou_o_foco(foco);
                 // A pessoa pode ter mudado "Mostrar animações" com o app fora de foco
                 if foco {
                     self.reduzir_movimento = reduzir_movimento();
@@ -7104,6 +7116,10 @@ impl App {
         // Os relógios só rodam quando servem: cada tique recalcula a tela
         if self.ouvindo {
             lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::Tique));
+        }
+        // A versão nova: só o app instalado se atualiza
+        if self.atualizacao.instalado.is_some() {
+            lista.push(iced::time::every(atualizacao::CONFERIR_CADA).map(|_| Mensagem::Atualizacao(MsgAtualizacao::Conferir)));
         }
         // O zoom do modo 3D, quadro a quadro, só enquanto anima
         if self.animacao_3d.is_some() {

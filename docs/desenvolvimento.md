@@ -339,7 +339,10 @@ node nativo/publicar.cjs
 Isso compila em release, gera o `dist\nativo\Nebula-Nativo-Instalador.exe`, assina o manifesto (`nativo.json` e `nativo.sig`) e manda
 o commit da versão, a tag e a pré-release. A versão é a do `nativo/Cargo.toml` se ela ainda não foi publicada; senão, a seguinte.
 Opções: `node nativo/publicar.cjs 0.2.0`, `--notas "o que mudou"` e `--sem-github` (só gera e assina, para testar o instalador).
-O app nativo instalado acha a versão nova sozinho, confere a assinatura e se atualiza pelo instalador.
+O app nativo instalado acha a versão nova sozinho, confere a assinatura e se atualiza pelo instalador, também sem clique (as regras
+estão em `app/atualizacao.rs`). Em `%LOCALAPPDATA%\Nebula-nativo\atualizacoes`, `tentativa.txt` guarda a última versão que ele tentou
+instalar sozinho: se o app abre e continua atrás dela, fica só o botão.
+O ícone do Windows é o `recursos/icone.ico`, com um desenho para cada tamanho (nos pequenos, o N em traço cheio).
 
 A chave foi criada uma vez com `node publicar.js --gerar-chave`, que grava a parte pública no `boot.js`. **Não rode de novo:** uma chave nova faria os apps dos amigos recusarem as suas atualizações.
 
