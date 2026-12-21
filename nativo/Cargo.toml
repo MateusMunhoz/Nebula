@@ -3,6 +3,6 @@ resolver = "3"
 members = ["crates/nebula-conta", "crates/nebula-core", "crates/nebula-iced", "crates/nebula-media"]
 
 [workspace.package]
-version = "0.1.13"
+version = "0.1.14"
 edition = "2024"
 publish = false
