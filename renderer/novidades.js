@@ -3,6 +3,35 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.30",
+    "date": "2026-12-16",
+    "items": [
+      "Música: player compacto (barra fina com a miniatura, o título e os botões), além do player flutuante",
+      "Música: player flutuante arrastável (o vídeo pequeno, controles e volume, fora do palco); Abrir clipe põe grande; sem a miniatura do canto",
+      "Música: anterior/tocar/próxima no meio quando pausa (cobre o YouTube), tocar no botão principal de cada tema, ouvir pelo cartão, música no Volume; Copiar convite para quem não é amigo",
+      "Música como player (anterior, tocar, próxima em todo lugar, clique, roda, botão direito, modo rádio), /musica pelo nome, Convidar no menu da sala com convite direto, topo das telas numa linha só",
+      "Música e palco: controles acima da barra, música na coluna clicável e visível, faixa da tela livre do topo da sala"
+    ]
+  },
+  {
+    "version": "1.20.29",
+    "date": "2026-12-15",
+    "items": [
+      "Tema Hook: cinco cenas, cada uma com a sua luz, ícones da chama, lamparina e foice"
+    ]
+  },
+  {
+    "version": "1.20.28",
+    "date": "2026-12-14",
+    "items": [
+      "Web (/ver): entrar sem senha e prévia da tela de quem transmite",
+      "Desempenho no Mac (CPU e RAM) e diagnóstico da transmissão",
+      "Céu da Lista desligado por padrão e prévia da tela com opção de privacidade",
+      "Pessoas: entrar na voz explicado e AO VIVO na linha; Renascença: duas transmissões lado a lado; Transmitir: Avançado não cobre o Som do PC",
+      "Transmitir: janela responsiva e janela do app no tamanho da tela"
+    ]
+  },
+  {
     "version": "1.20.27",
     "date": "2026-12-14",
     "items": [
@@ -72,37 +101,6 @@ const NOVIDADES = [
     "items": [
       "fix(ui): volume da transmissão sempre à vista e fonte mínima de 12 px",
       "feat(config): Configurações em sete grupos"
-    ]
-  },
-  {
-    "version": "1.20.20",
-    "date": "2026-11-14",
-    "items": [
-      "feat(transmitir): webcam como fonte e câmera no canto da tela",
-      "fix(voz): liberar microfone ou áudio por outra pessoa volta a ligar",
-      "test(ios): teste do WebKit espera as 162 chaves da ponte (ytEscolher*)",
-      "chore(ios): MARKETING_VERSION na versão do desktop (1.20.19)",
-      "ci(linux): AppImage gerado no GitHub Actions a cada Release"
-    ]
-  },
-  {
-    "version": "1.20.19",
-    "date": "2026-11-14",
-    "items": [
-      "fix(ui): miniatura nas linhas da voz, foco da lista e tela de mensagens fecha ao entrar na sala",
-      "chore(dev): npm run demo, sala e amigos falsos para testar a interface sozinho",
-      "feat(ui): miniatura do perfil, mensagens em tela inteira e ícones do silenciar"
-    ]
-  },
-  {
-    "version": "1.20.18",
-    "date": "2026-11-13",
-    "items": [
-      "feat(sala): silenciar e ensurdecer para a sala",
-      "chore(ios): MARKETING_VERSION na versão do desktop (1.20.17)",
-      "test(carga): coluna do perfil cabe na tela de 1024 do runner Windows",
-      "ci(mac): trocar runner macos-14 aposentado por macos-15",
-      "fix(mac): botões da janela não cobrem a logo; spec de usabilidade e silenciar para a sala"
     ]
   }
 ];

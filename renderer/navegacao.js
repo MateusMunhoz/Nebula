@@ -160,7 +160,7 @@ function syncWorkspace() {
   $('workspaceContext').textContent = inRoom ? 'Na sala' : 'Início';
   $('dockHome').hidden = !inRoom; // no menu, o Voltar para a sala fica no lugar do Início (renderHomeCall)
   $('dockAddr').hidden = !inCall || !state.roomAddr;
-  if (typeof renderSalaTopo === 'function' && $('salaConvidar').innerHTML) renderSalaTopo();
+  if (typeof renderSalaTopo === 'function' && $('salaPainel').innerHTML) renderSalaTopo();
   $('leaveBtn').hidden = !inCall;
   $('navVoice').setAttribute('aria-pressed', String(workspaceViews.voice || pessoas)); // a lista de todos é parte de Pessoas
   $('navChat').setAttribute('aria-pressed', String(workspaceViews.chat));
@@ -224,10 +224,98 @@ function setRoomMenuOpen(open) {
     const antigos = state.muteRoomOn ? [...state.members.values()].filter((m) => !m.muteRoom).length : 0;
     $('roomSilencioAntigos').hidden = !antigos;
     $('roomSilencioAntigos').textContent = antigos === 1 ? '1 pessoa numa versão que não respeita o silenciar para a sala.' : `${antigos} pessoas numa versão que não respeita o silenciar para a sala.`;
+    renderRoomConvidar();
+    renderConviteCopiar();
     menu.querySelector('button, input')?.focus();
   }
 }
+// Convidar, no menu da sala (o código e o Copiar ficam em cima): o convite vai direto nas mensagens do amigo, com o
+// passe da sala, e ele toca em Entrar (salas-amigos.js: convidarPorMensagem). Online primeiro; quem já está nesta sala
+// não aparece. Sem conta (ou sem amigos), a seção some e fica só o código
+const roomConvidados = { sala: '', enviados: new Set() };
+function renderRoomConvidar() {
+  const box = $('roomConvidar'), lista = $('roomConvidarLista');
+  const logado = typeof razzeUser !== 'undefined' && !!razzeUser && typeof friendsData === 'object' && typeof convidarPorMensagem === 'function';
+  const sala = state.cloud ? `${state.cloud.url}#${state.cloud.code}` : state.roomAddr || '';
+  if (roomConvidados.sala !== sala) { roomConvidados.sala = sala; roomConvidados.enviados.clear(); } // outra sala: os convites recomeçam
+  const aqui = (f) => typeof textoSalaDoAmigo === 'function' && textoSalaDoAmigo(f).startsWith('Na sua sala');
+  const amigos = logado ? friendsData.friends.filter((f) => !aqui(f)) : [];
+  amigos.sort((x, y) => Number(!!y.online) - Number(!!x.online) || String(x.displayName).localeCompare(String(y.displayName), 'pt-BR'));
+  box.hidden = !amigos.length || !conviteDaSala(true);
+  if (box.hidden) { lista.replaceChildren(); return; }
+  lista.replaceChildren(...amigos.map((f) => {
+    const li = document.createElement('li');
+    li.className = 'room-convidar-amigo' + (f.online ? ' on' : '');
+    const nome = document.createElement('span');
+    nome.className = 'room-convidar-nome';
+    nome.textContent = f.displayName;
+    const estado = document.createElement('span');
+    estado.className = 'room-convidar-estado';
+    estado.textContent = f.online ? 'Online' : 'Offline';
+    const info = document.createElement('span');
+    info.className = 'room-convidar-info';
+    info.append(nome, estado);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn small room-convidar-btn';
+    const enviado = roomConvidados.enviados.has(f.id);
+    b.textContent = enviado ? 'Enviado' : 'Convidar';
+    b.disabled = enviado;
+    b.title = enviado ? `Convite enviado para ${f.displayName}` : `Mandar o convite para ${f.displayName} nas mensagens${f.online ? '' : ' (vê quando abrir o app)'}`;
+    b.onclick = async () => {
+      b.disabled = true;
+      b.textContent = 'Enviando…';
+      let ok = true;
+      await convidarPorMensagem(f, (texto) => { ok = !/^Não foi possível|^Entre numa sala/.test(texto); toast(texto, ok ? undefined : 'error'); });
+      if (ok) roomConvidados.enviados.add(f.id);
+      b.textContent = ok ? 'Enviado' : 'Convidar';
+      b.disabled = ok;
+    };
+    li.append(hubAvatar(f.displayName), info, b); // a foto dos amigos fora da sala o app não tem: a inicial na cor da pessoa, como em Amigos
+    return li;
+  }));
+}
+// Convidar quem não é seu amigo, ou nem tem o app: um texto pronto para colar onde quiser (WhatsApp, Discord), com o
+// link que entra direto, como o convite das mensagens (com o passe da sala, sem senha). Vale enquanto a sala existir;
+// Mudar a senha ou desligar "Amigos de quem está na sala podem entrar" cancela. Sem passe, a senha vai escrita
+const NEBULA_BAIXAR = 'https://github.com/MateusMunhoz/AmostradinhoScreenShare/releases/latest';
+function textoConviteSala() {
+  const cv = conviteDaSala();
+  if (!cv) return '';
+  const semSenha = cv.modo === 'internet' ? !!cv.passe : !cv.senha;
+  return [
+    `${getName()} te chamou para a sala no Nebula.`,
+    `Ainda não tem o app? Baixe em ${NEBULA_BAIXAR} e abra.`,
+    'No Nebula, cole esta mensagem (ou só o link) no campo Entrar, no Início, e você entra na sala.',
+    ...(semSenha || !state.password ? [] : [`Senha da sala: ${state.password}`]),
+    `telap2p://sala?d=${b64url(JSON.stringify(cv))}`, // por último: o campo Entrar acha o link no fim do texto
+  ].join('\n');
+}
+function renderConviteCopiar() {
+  const cv = state.myId ? conviteDaSala() : null;
+  $('roomConviteCopiar').hidden = !cv;
+  $('roomConviteDica').hidden = !cv;
+  if (!cv) return;
+  const semSenha = cv.modo === 'internet' ? !!cv.passe : !cv.senha;
+  $('roomConviteCopiar').title = 'Copiar um convite pronto para mandar a quem não é seu amigo';
+  $('roomConviteDica').textContent = semSenha
+    ? 'Para quem não é seu amigo: um link que entra direto, sem senha. Vale enquanto a sala existir; Mudar a senha cancela.'
+    : 'Para quem não é seu amigo: o link da sala, com a senha escrita junto.';
+}
+async function copiarConviteSala() {
+  const texto = textoConviteSala();
+  if (!texto) return toast('Entre numa sala primeiro para convidar.', 'error');
+  try {
+    await copiar(texto);
+    $('roomConviteCopiar').replaceChildren(rotuloMenu('Convite copiado'));
+    setTimeout(() => { setIcon($('roomConviteCopiar'), 'link', 'Copiar convite'); cbRotulo($('roomConviteCopiar'), 'Copiar convite'); }, 1800);
+    toast('Convite copiado. Cole para quem você quiser: é só a pessoa colar no campo Entrar do Nebula.');
+  } catch { toast('Não foi possível copiar.', 'error'); }
+}
 function setupRoomHead() {
+  setIcon($('roomConviteCopiar'), 'link', 'Copiar convite');
+  cbRotulo($('roomConviteCopiar'), 'Copiar convite');
+  $('roomConviteCopiar').onclick = copiarConviteSala;
   $('roomMenuBtn').onclick = () => setRoomMenuOpen($('roomMenu').hidden);
   $('roomMenuLeave').onclick = () => { setRoomMenuOpen(false); $('leaveBtn').click(); };
   $('openStatsRoom').addEventListener('click', () => setRoomMenuOpen(false));
@@ -385,9 +473,9 @@ function renderCallbar() {
 }
 // A tela que o "Fechar tela" fecha: a grande (ou a destacada), senão a primeira aberta
 function telaParaSair() {
-  if (!state.in.size || state.minimizado) return null;
-  for (const id of [state.focus, state.main]) if (id && state.in.has(id)) return id;
-  return state.in.keys().next().value || null;
+  if (!telasNoPalco() || state.minimizado) return null; // a música do player flutuante fecha no X dela
+  for (const id of [state.focus, state.main]) if (id && noPalco(id)) return id;
+  return stageIds()[0] || null;
 }
 // O nome do botão, à vista, depois do ícone (o setIcon põe o ícone e a dica)
 function cbRotulo(btn, texto) {
@@ -505,6 +593,29 @@ function renderVolumePainel() {
   const definirVozes = (n) => { voiceCfg.vozes = n; for (const id of mixer.nodes.keys()) mixer.apply(id); };
   geral.append(vpSlider('Volume das vozes', voiceCfg.vozes, 200, definirVozes, (n) => setVozes(n),
     { ligado: voiceCfg.vozes === 0, alternar: () => alternarMudoDe('vozes', voiceCfg.vozes, (n) => { definirVozes(n); setVozes(n); }) }));
+  // A música que você ouve (só para você): o mesmo volume da tela da música. Sem ouvir, com música no seu canal: Ouvir
+  const ouvida = typeof listenedMusic === 'function' ? listenedMusic() : null;
+  if (ouvida?.e) {
+    const t = ouvida.link.tile;
+    const mudo = t.video.muted || Number(t.vol.value) === 0;
+    const mexer = (n) => { t.vol.value = String(n); t.vol.dispatchEvent(new Event('input')); };
+    geral.append(vpSlider(`Música: ${t.name || musicTitle(ouvida.e)}`, Number(t.vol.value), 100, mexer, () => t.vol.dispatchEvent(new Event('change')),
+      { ligado: mudo, alternar: () => t.el.querySelector('.tile-mute')?.click() }));
+  } else if (typeof myVoiceChannel === 'function' && state.musicas?.has(myVoiceChannel())) {
+    const ch = myVoiceChannel(), e = state.musicas.get(ch);
+    const linha = document.createElement('div');
+    linha.className = 'vp-musica-ouvir';
+    const txt = document.createElement('span');
+    txt.textContent = `Música: ${musicTitle(e)}`;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'link-btn';
+    b.textContent = 'Ouvir';
+    b.title = 'Ouvir junto (no player flutuante), para mexer no volume daqui';
+    b.onclick = () => { musicaOuvir(ch); renderVolumePainel(); };
+    linha.append(txt, b);
+    geral.append(linha);
+  }
   const outros = [...state.members.keys()].filter((id) => id !== state.myId);
   // Som das telas
   const telas = $('vpTelas');
@@ -597,20 +708,50 @@ function renderSalaTopo() {
   setIcon($('salaPainel'), aberto ? 'panelClose' : 'panelOpen', aberto ? 'Ocultar o painel da sala' : 'Mostrar o painel da sala');
   cbRotulo($('salaPainel'), aberto ? 'Ocultar painel' : 'Mostrar painel');
   $('salaPainel').setAttribute('aria-pressed', String(aberto));
-  // Convidar: o do antigo botão da barrinha (copia o código ou o endereço), à vista no topo
-  $('salaConvidar').hidden = $('dockAddr').hidden;
-  $('salaConvidar').title = $('dockAddr').title;
 }
 function setupSalaTopo() {
   $('salaPainel').onclick = () => { setPainelSala({ recolhido: !painelSala.recolhido }); renderSalaTopo(); };
-  setIcon($('salaConvidar'), 'link', 'Convidar');
-  cbRotulo($('salaConvidar'), 'Convidar');
-  $('salaConvidar').onclick = () => $('dockAddr').click();
   setIcon($('salaMais'), 'more', 'Mais opções');
   cbRotulo($('salaMais'), 'Mais');
   ligarMenu($('salaMais'), $('salaMaisMenu'), itensDoMais);
   renderSalaTopo();
+  // A largura do topo vai para o CSS (--sala-topo-w): a faixa de cima da tela assistida (nome, volume, cortar,
+  // flutuante, minimizar) deixa esse espaço livre e não fica escondida embaixo do Convidar · Ocultar painel · Mais
+  const area = $('salaTopo').closest('.stage-area');
+  if (area && typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => {
+      area.style.setProperty('--sala-topo-w', `${Math.ceil($('salaTopo').offsetWidth)}px`);
+      marcarTelasSobTopo();
+    });
+    ro.observe($('salaTopo'));
+    ro.observe($('tiles'));
+  }
 }
+// A linha de cima de cada tela grande: os botões dela (flutuante, tela cheia, X) ficam na faixa do nome, à direita.
+// A tela que fica embaixo do topo da sala (Ocultar painel · Mais) põe os botões à esquerda dele, e o topo desce para
+// a mesma linha: uma fileira só, sem um botão em cima do outro. O resto da faixa (nome, volume, minimizar) para antes
+function marcarTelasSobTopo() {
+  const topo = $('salaTopo'), area = topo.closest('.stage-area');
+  if (!area) return;
+  const a = area.getBoundingClientRect(), topoW = topo.offsetWidth;
+  const minimizado = $('tiles').classList.contains('minimizado');
+  let linha = null;
+  for (const el of $('tiles').querySelectorAll(':scope > .tile')) {
+    const r = el.getBoundingClientRect();
+    const grande = !minimizado && !el.hidden && !el.classList.contains('small') && !el.classList.contains('flutuante') && r.width > 0;
+    if (!grande) { el.classList.remove('sob-topo'); el.style.removeProperty('--topo-direita'); el.style.removeProperty('--reserva-topo'); continue; }
+    const sob = topoW > 0 && document.fullscreenElement !== el && a.right - r.right < 48 && r.top - a.top < 72;
+    el.classList.toggle('sob-topo', sob);
+    if (sob && (!linha || r.top < linha.top)) linha = r;
+    const tt = el.querySelector(':scope > .tile-topo');
+    const direita = sob ? Math.max(8, Math.round(r.right - (a.right - 12 - topoW)) + 6) : 8;
+    el.style.setProperty('--topo-direita', `${direita}px`);
+    el.style.setProperty('--reserva-topo', `${direita + (tt ? tt.offsetWidth + 10 : 0) + 6}px`);
+  }
+  if (linha) topo.style.setProperty('--sala-topo-cima', `${Math.max(4, Math.round(linha.top - a.top) + 4)}px`);
+  else topo.style.removeProperty('--sala-topo-cima');
+}
+document.addEventListener('fullscreenchange', () => requestAnimationFrame(marcarTelasSobTopo));
 
 // Barrinha sem espaço (janela baixa, fonte larga): marca para o CSS apertar
 function fitNav() {
@@ -703,19 +844,16 @@ function renderVoicePane() {
   const sharing = (id) => !!state.members.get(id)?.sharing;
   const map = voiceMapOn();
   $('voicePane').classList.toggle('voice-map', map);
-  // Quem transmite vem em cima, em cartões com a miniatura da tela (assistir.js: pedirMiniaturas); na lista embaixo,
-  // a linha dessas pessoas fica enxuta, sem o Assistir e o "Transmitindo" (o cartão já diz)
-  const live = map ? [] : [...state.members.keys()].filter(sharing);
-  // O seu cartão também, transmitindo: quem transmite vê que está ao vivo e abre a própria tela dali
-  const cartoes = !map && state.sharing && state.myId ? [state.myId, ...live] : live;
-  if (live.length) pedirMiniaturas(live);
-  if (cartoes.length) list.append(voiceLiveCards(cartoes));
+  // Quem transmite não tem mais cartões com miniatura aqui (o palco já mostra as telas, e assistindo elas se repetiam):
+  // na linha da pessoa, o AO VIVO chamativo assiste (membros.js: memberRow)
+  // Fora da voz (redesenho, Proposta A): um cartão no topo diz o que é estar na voz e tem o botão de entrar
+  if (!active && voice.supported && !voice.pending) list.append(vozConvite());
   if (map) { /* no mapa, os canais e as pessoas estão no céu */ }
   else if (channels) renderVoiceChannels(list);
   else {
     if (active) list.append(memberRow(null, getName(), state.sharing));
     for (const id of ids) list.append(memberRow(id, nameOf(id), sharing(id)));
-    if (!active && !ids.length) list.append(emptyVoiceSlot(() => $('voiceJoin').click(), 'Entrar na voz')); // subsalas.js
+    if (!active && !ids.length && !voice.supported) list.append(emptyVoiceSlot(() => $('voiceJoin').click(), 'Entrar na voz')); // subsalas.js; com voz, o cartão de cima convida
   }
   renderVoiceSky(); // o céu (pequeno, em cima da lista) ou o mapa (no lugar da lista): renderer/ceu-voz.js
   // Todo mundo que está na sala e fora da voz (o "Ver todos na sala" saiu: a aba Pessoas mostra a sala inteira)
@@ -723,62 +861,32 @@ function renderVoicePane() {
   if (!active) outside.unshift(null);
   if (outside.length) {
     const head = document.createElement('li');
-    head.className = 'members-sub';
-    head.textContent = 'Fora da voz';
+    head.className = 'members-sub fora-da-voz';
+    const tit = document.createElement('span');
+    tit.textContent = `Fora da voz · ${outside.length}`;
+    const dica = document.createElement('small');
+    dica.textContent = 'Veem as telas e o chat, mas não falam nem ouvem a voz';
+    head.append(tit, dica);
     list.append(head);
     for (const id of outside) list.append(id ? memberRow(id, nameOf(id), sharing(id)) : memberRow(null, getName(), !!state.sharing));
   }
-  // A linha de quem está ao vivo continua com o botão Assistir (com o nome) e o "Ao vivo": o cartão de cima é a
-  // miniatura, a linha é onde a pessoa está na voz
 }
-// Os cartões de quem transmite: a miniatura (ou a foto da pessoa na cor dela, enquanto não chega), o selo (Ao vivo,
-// Assistindo, Em pausa), o nome e o jogo. Clicar assiste; assistindo, para; em pausa (outra em destaque), volta para ela
-function voiceLiveCards(ids) {
+// O cartão de quem está fora da voz (Proposta A do redesenho): o que é a voz, numa frase, e o botão de entrar (o mesmo
+// Entrar na voz da barra da chamada)
+function vozConvite() {
   const li = document.createElement('li');
-  li.className = 'voz-telas-li';
-  const head = document.createElement('span');
-  head.className = 'voz-telas-tit';
-  head.textContent = `Transmitindo · ${ids.length}`;
-  const grade = document.createElement('div');
-  grade.className = 'voz-telas';
-  for (const id of ids) {
-    const eu = id === state.myId;
-    const name = eu ? 'Você' : nameOf(id);
-    const watching = state.in.has(id);
-    const paused = watching && state.focus && state.focus !== id;
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'voz-tela' + (watching ? ' assistindo' : '');
-    b.dataset.person = id;
-    b.style.setProperty('--person', personColor(id));
-    const m = eu ? { url: $('liveThumb').hidden ? '' : $('liveThumb').src } : minis.get(id);
-    if (m?.url) { const img = document.createElement('img'); img.className = 'voz-tela-img'; img.src = m.url; img.alt = ''; b.append(img); }
-    else { const img = document.createElement('img'); img.className = 'voz-tela-img'; img.alt = ''; img.hidden = true; b.append(img, avatar(name, id)); }
-    const selo = document.createElement('span');
-    selo.className = 'voz-tela-selo' + (paused ? ' pausa' : watching ? ' vendo' : '');
-    selo.textContent = eu ? 'Você ao vivo' : paused ? 'Em pausa' : watching ? 'Assistindo' : 'Ao vivo';
-    const rot = document.createElement('span');
-    rot.className = 'voz-tela-rot';
-    const nome = document.createElement('strong');
-    nome.textContent = name;
-    rot.append(nome);
-    const jogo = atvDe(id)?.jogo;
-    if (jogo) { const j = document.createElement('span'); j.textContent = jogo; rot.append(j); }
-    // A ação à vista, só o ícone (o nome vai na dica); antes, só aparecia com o mouse
-    const play = document.createElement('span');
-    play.className = 'voz-tela-play' + (watching && !paused ? ' parar' : '');
-    play.innerHTML = watching && !paused ? ICON.monitorStop : ICON.play;
-    b.append(selo, rot, play);
-    const fechada = !eu && !watching && !canWatch(id);
-    const acao = eu ? (watching ? 'Tirar a sua tela da sala' : 'Ver a sua própria transmissão')
-      : fechada ? closedShareText(id) : paused ? `Voltar para a tela de ${name}` : watching ? `Parar de assistir ${name}` : `Assistir ${name}`;
-    b.title = acao;
-    b.setAttribute('aria-label', acao + (jogo ? `, jogando ${jogo}` : ''));
-    b.disabled = fechada;
-    b.onclick = () => (eu ? toggleSelfView() : paused ? setFocus(id) : watching ? stopWatching(id) : watch(id));
-    grade.append(b);
-  }
-  li.append(head, grade);
+  li.className = 'voz-convite';
+  const tit = document.createElement('strong');
+  tit.textContent = 'Você ainda não está na voz';
+  const txt = document.createElement('span');
+  txt.textContent = 'Entre para falar e ouvir. As telas e o chat você já vê.';
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn primary voz-convite-btn';
+  b.id = 'vozConviteEntrar';
+  b.textContent = 'Entrar na voz';
+  b.onclick = () => $('voiceJoin').click();
+  li.append(tit, txt, b);
   return li;
 }
 // ---------- Divisória entre o chat e a voz ----------

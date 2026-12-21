@@ -54,8 +54,8 @@ run('Passo a passo guiado', 240000, async () => {
     await A.shot('tour-menu-da-sala.png');
     await clicarAcao(A, 'Entendi');
     await noPasso(A, 'host:7'); // sem conta, o Convidar da aba Amigos (host:6) fica de fora
-    check('Entendi fecha o menu e acende o Convidar do topo da sala', (await passo(A)) === 'host:7' && await A.eval(`$('roomMenu').hidden`) && await anelEm(A, '#salaConvidar'));
-    await A.eval(`$('salaConvidar').click()`);
+    check('Entendi fecha o menu e acende o nome da sala (onde fica o Convidar)', (await passo(A)) === 'host:7' && await A.eval(`$('roomMenu').hidden`) && await anelEm(A, '#roomMenuBtn'));
+    await A.eval(`$('roomMenuBtn').click()`);
     await sleep(400);
     check('Fim: ficar na sala ou encerrar', (await passo(A)) === 'fim:Sua sala está aberta');
     await A.shot('tour-fim-host.png');

@@ -33,9 +33,21 @@ Regras específicas de cada parte carregam sozinhas de `.claude/rules/` quando v
 
 ## Proibido para agentes
 - Publicar: `npm run publicar`, `node publicar.js` (inclui `--gerar-chave`), `node nativo/publicar.cjs`. Só um humano publica.
-- `git push`, `git tag`, `gh release`. Commit só quando pedirem.
+- `git push`, `git tag`, `gh release`. Subir e publicar é do humano. Commits: só no fluxo abaixo.
 - Ler ou copiar a chave de assinatura (`~/.tela-p2p/`), `razze-api/.env`, `razze-api/data/`.
 - Mudar a chave pública do `boot.js`: os apps de todos passariam a recusar as atualizações.
+
+## Fluxo de git (combinado com o Andrick)
+- Toda tarefa nova ganha um branch a partir da `main` atualizada: `feat/…` (coisa nova), `fix/…` (correção),
+  `tema/…`, `docs/…`. Nunca trabalhar direto na `main`.
+- Commit a cada passo que funciona, com `npm test` passando antes, e mensagem em português dizendo o que mudou para
+  quem usa o app.
+- Todo commit sai no nome do Andrick, como autor e como quem fez o commit: `Andrick <andrickneer@gmail.com>`
+  (`git -c user.name=Andrick -c user.email=andrickneer@gmail.com commit …`). Sem linha de coautoria.
+- Terminou: diga o branch e como testar (`git log main..<branch>`, `git diff main`, `npm run dev`). Só depois que
+  o Andrick aprovar, faça o merge do branch na `main` e apague o branch.
+- `git push`, `npm run publicar` e tags continuam sendo do Andrick (ver Proibido).
+- Não reescrever o que já está no GitHub (rebase, amend ou force em commit que já subiu).
 
 ## Invariantes (quebrar isso quebra o app de quem atualiza)
 1. Arquivo novo que o app usa em tempo de execução entra em `PACK_FILES` (`publicar.js`) **e** em `build.files`

@@ -26,7 +26,7 @@ run('Sala: cabeçalho, abas e Seu sinal', 120000, async () => {
     await A.eval(`$('roomHeadTitle').textContent === 'Sua sala' && !$('roomHead').textContent.includes('pessoas') && !!$('roomMenuRede').textContent`)
     && await B.eval(`$('roomHeadTitle').textContent === 'Sala de Ana'`));
   // Redesenho simples (docs/spec/redesenho-simples.md): sem a barrinha; Convidar no topo das telas e Sair na barra da chamada
-  check('Convidar no topo das telas e Sair na barra da chamada, à vista', await B.eval(`${dentro('salaConvidar', 'salaTopo')} && ${dentro('cbSair', 'callbar')} && $('workspaceNav').getClientRects().length === 0`));
+  check('Convidar no menu da sala (fora do topo das telas) e Sair na barra da chamada, à vista', await B.eval(`!$('salaConvidar') && $('roomMenu').contains($('roomConvidar')) && ${dentro('cbSair', 'callbar')} && $('workspaceNav').getClientRects().length === 0`));
   check('O nome da sala fica no topo do painel, em cima das abas, e o palco começa no topo',
     await B.eval(`${dentro('roomMenuBtn', 'workspacePanes')} && $('roomHead').getBoundingClientRect().bottom <= $('paneTabs').getBoundingClientRect().top + 1
       && $('streamArea').getBoundingClientRect().top - $('workspacePanes').getBoundingClientRect().top < 20`));

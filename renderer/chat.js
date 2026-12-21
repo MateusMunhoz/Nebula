@@ -152,6 +152,7 @@ function appendMessage(m, live) {
     li.append(when, line);
     $('chatList').append(li);
     chat.lastMsg = null;
+    aparaChat();
     return;
   }
   const mine = m.from === state.myId;
@@ -192,6 +193,24 @@ function appendMessage(m, live) {
   $('chatList').append(li);
   chat.lastMsg = { from: m.from, ts: m.ts };
   if (m.text) void previaYoutubeNoChat(body, m.text);
+  aparaChat();
+}
+// A lista do chat guarda as últimas CHAT_MAX_LINHAS na tela (a conversa da sala já guarda só 100): numa sala aberta o
+// dia inteiro, as mais antigas saem, e o arquivo recebido nelas (que ficava inteiro na memória, até 200 MB cada) é
+// solto junto. Os que você mandou continuam guardados para quem ainda for baixar
+const CHAT_MAX_LINHAS = 300;
+function aparaChat() {
+  const l = $('chatList');
+  while (l.childElementCount > CHAT_MAX_LINHAS) {
+    const velha = l.firstElementChild;
+    for (const x of velha.querySelectorAll('img[src^="blob:"], a[href^="blob:"]')) {
+      const url = x.src || x.href;
+      const i = chat.urls.indexOf(url);
+      if (i >= 0) { chat.urls.splice(i, 1); URL.revokeObjectURL(url); }
+    }
+    for (const [id, parts] of chat.cards) if (velha.contains(parts.card)) chat.cards.delete(id);
+    velha.remove();
+  }
 }
 
 // Link do YouTube na mensagem: embaixo dela, a capa, o título e o canal (o processo principal busca: main/youtube-previa.js).
@@ -807,11 +826,15 @@ $('chatInput').addEventListener('keydown', (e) => {
 }, true);
 
 // ---------- Comandos do chat ----------
-// "/musica <link do YouTube>" (ou /tocar, /música): enquanto escreve, mostra a prévia do vídeo (o próprio player do
-// YouTube, parado: capa e título) e onde vai tocar; Enter põe (ou troca) a música do seu canal, como o botão do
-// painel de voz. Só "/" mostra os comandos. Texto que começa com "/" sem ser comando vai como mensagem normal.
-const CHAT_COMMANDS = [{ name: 'musica', aliases: ['música', 'tocar'], usage: '/musica <link do YouTube>', about: 'Toca no seu canal de voz, todos ouvem junto' }];
-const chatCmd = { videoId: '', ready: null, complete: null };
+// "/musica <nome ou link do YouTube>" (ou /tocar, /música): com o nome, busca no YouTube (a mesma busca do comando de
+// voz, no processo principal) e fica com o primeiro resultado; enquanto escreve, mostra a prévia do vídeo (o próprio
+// player do YouTube, parado: capa e título), o link para copiar, o Escolher no YouTube e onde vai tocar; Enter põe
+// (ou troca, ou põe na fila) a música do seu canal, como o botão do painel de voz. Playlist: só colando o link.
+// Só "/" mostra os comandos. Texto que começa com "/" sem ser comando vai como mensagem normal.
+const CHAT_COMMANDS = [{ name: 'musica', aliases: ['música', 'tocar'], usage: '/musica <nome ou link>', about: 'Busca no YouTube e toca no seu canal de voz, todos ouvem junto' }];
+const chatCmd = { videoId: '', ready: null, complete: null, busca: '', achado: null, procurando: false, timer: 0, enterNaChegada: false };
+const CHAT_BUSCA_MS = 450; // espera parar de digitar antes de buscar
+const chatBuscas = new Map(); // busca -> { videoId, title } ou { erro }: digitar de novo a mesma não busca outra vez
 function chatCommandOf(text) {
   const m = /^\/(\S*)(?:\s+([\s\S]*))?$/.exec(text);
   if (!m) return null;
@@ -851,9 +874,11 @@ function renderChatCommand() {
   const line = (text, cls = '') => { const p = document.createElement('p'); p.className = `chat-cmd-line ${cls}`; p.textContent = text; return p; };
   const videoId = parseYouTube(c.arg);
   const fail = (text, cls) => { box.replaceChildren(line(text, cls)); chatCmd.videoId = ''; };
+  const pareceLink = /^(https?:\/\/|www\.|m\.|music\.|youtu)/i.test(c.arg) || /youtube\.com|youtu\.be/i.test(c.arg);
   if (!state.musicaOn) fail('Esta sala não tem música: quem criou precisa atualizar o app.', 'warn');
-  else if (!c.arg) fail('Cole o link de um vídeo do YouTube depois do comando.');
-  else if (!videoId) fail('Não reconheci esse link do YouTube.', 'warn');
+  else if (!c.arg) fail('Escreva o nome da música (ou cole o link do YouTube) depois do comando.');
+  else if (!videoId && pareceLink) fail('Não reconheci esse link do YouTube.', 'warn');
+  else if (!videoId) return renderChatBusca(c.arg, box, line, ch, playing);
   else {
     // A prévia é o player do YouTube parado (sem clique): mostra a capa e o título do vídeo
     if (chatCmd.videoId !== videoId || !box.querySelector('iframe')) {
@@ -873,6 +898,82 @@ function renderChatCommand() {
   }
   box.hidden = false;
 }
+// Com o nome: busca (esperando parar de digitar) e mostra o primeiro resultado, como um link colado
+function renderChatBusca(busca, box, line, ch, playing) {
+  const chave = busca.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 100);
+  box.hidden = false;
+  if (chave.length < 2) { box.replaceChildren(line('Escreva um pouco mais do nome da música.')); chatCmd.videoId = ''; return; }
+  const achado = chatBuscas.get(chave);
+  if (!achado) {
+    chatCmd.videoId = '';
+    box.replaceChildren(line(`Procurando "${busca}" no YouTube…`), chatBuscaAcoes(null, ch));
+    if (chatCmd.busca !== chave) {
+      chatCmd.busca = chave;
+      clearTimeout(chatCmd.timer);
+      chatCmd.timer = setTimeout(async () => {
+        const r = await window.api.vozCmdYoutube(chave).catch(() => null);
+        chatBuscas.set(chave, r?.ok ? { videoId: r.videoId, title: r.title } : { erro: r?.erro || 'Sem conexão com o YouTube.' });
+        while (chatBuscas.size > 50) chatBuscas.delete(chatBuscas.keys().next().value);
+        if (chatCmd.busca !== chave) return;
+        chatCmd.busca = '';
+        renderChatCommand();
+        if (chatCmd.enterNaChegada) { chatCmd.enterNaChegada = false; if (chatCmd.ready) runChatCommand(); }
+      }, CHAT_BUSCA_MS);
+    }
+    return;
+  }
+  if (achado.erro) {
+    chatCmd.videoId = '';
+    box.replaceChildren(line(achado.erro.replace(/Ponha pelo link \(a nota musical no painel de voz\)\./, 'Tente outro nome, cole o link ou escolha no YouTube.'), 'warn'), chatBuscaAcoes(null, ch));
+    return;
+  }
+  // Achou: a prévia do vídeo (o player parado), o título, o link para copiar e o Escolher no YouTube
+  if (chatCmd.videoId !== achado.videoId || !box.querySelector('iframe')) {
+    const frame = document.createElement('iframe');
+    frame.className = 'chat-cmd-preview';
+    frame.title = 'Prévia do vídeo';
+    frame.src = `${YT_ORIGIN}/embed/${achado.videoId}?controls=0&disablekb=1&fs=0&rel=0&iv_load_policy=3&playsinline=1`;
+    frame.setAttribute('allow', 'encrypted-media');
+    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+    frame.tabIndex = -1;
+    box.replaceChildren(frame);
+    chatCmd.videoId = achado.videoId;
+  } else box.querySelectorAll(':scope > :not(iframe)').forEach((x) => x.remove());
+  box.append(line(achado.title, 'chat-cmd-achado'), chatBuscaAcoes(achado, ch),
+    line(playing && state.filaOn ? `Enter para pôr na fila de ${channelName(ch)} (${playing.fila.length + 1}ª)`
+      : playing ? `Enter para trocar a música de ${channelName(ch)}` : `Enter para tocar em ${channelName(ch)}`, 'go'));
+  chatCmd.ready = { ch, videoId: achado.videoId, playing, title: achado.title };
+}
+// Copiar o link (do que achou) e Escolher no YouTube (o YouTube dentro do app, como o botão do painel de voz)
+function chatBuscaAcoes(achado, ch) {
+  const row = document.createElement('div');
+  row.className = 'chat-cmd-acoes';
+  const botao = (texto, titulo, acao) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn small';
+    b.textContent = texto;
+    b.title = titulo;
+    b.onmousedown = (e) => e.preventDefault(); // o foco fica no campo
+    b.onclick = acao;
+    return b;
+  };
+  if (achado) {
+    row.append(botao('Copiar link', 'Copiar o link do vídeo do YouTube', async () => {
+      try { await copiar(`https://www.youtube.com/watch?v=${achado.videoId}`); toast('Link do vídeo copiado.'); } catch { toast('Não foi possível copiar.', 'error'); }
+    }));
+  }
+  if (typeof escolherMusica === 'function') {
+    const playing = state.musicas.get(ch);
+    row.append(botao('Escolher no YouTube', 'Abrir o YouTube dentro do app e escolher o vídeo', (e) => {
+      escolherMusica(ch, e.currentTarget, playing ? (state.filaOn ? 'fila' : 'trocar') : 'por');
+      $('chatInput').value = '';
+      fitChatInput();
+      renderChatCommand();
+    }));
+  }
+  return row;
+}
 function completeChatCommand(o) {
   const t = $('chatInput');
   t.value = `/${o.name} `;
@@ -883,10 +984,12 @@ function completeChatCommand(o) {
 }
 function runChatCommand() {
   const r = chatCmd.ready;
-  if (!r) return;
+  // Ainda buscando o nome: toca quando o resultado chegar
+  if (!r) { if (chatCmd.busca) chatCmd.enterNaChegada = true; return; }
+  chatCmd.enterNaChegada = false;
   if (r.playing && state.filaOn) porNaFila(r.ch, r.videoId).then((x) => toast(x.erro || x.texto, x.erro ? 'error' : undefined));
-  else if (r.playing) musicCtl(r.playing, 'trocar', { videoId: r.videoId });
-  else { musica.wantOpen = r.ch; send({ type: 'musica-set', videoId: r.videoId }); }
+  else if (r.playing) musicCtl(r.playing, 'trocar', { videoId: r.videoId, ...(r.title ? { title: r.title } : {}) });
+  else { musica.wantOpen = r.ch; send({ type: 'musica-set', videoId: r.videoId, ...(r.title ? { title: r.title } : {}) }); }
   $('chatInput').value = '';
   fitChatInput();
   renderChatCommand();

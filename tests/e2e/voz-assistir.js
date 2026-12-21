@@ -23,12 +23,12 @@ run('Assistir pelo painel Voz', 90000, async () => {
   await joinRoom(B, { name: 'Bia', addr: '127.0.0.1:18831' });
   await B.eval(`setPainelSala({ aba: 'voz', juntos: false, recolhido: false })`);
   await B.waitFor(`!!${ROW(anaId)}`, 5000);
-  check('Ana transmite fora da voz: aparece em "Fora da voz"', await B.eval(`$('voicePaneMembers').querySelector('.members-sub')?.textContent === 'Fora da voz'`));
-  check('O cartão "Transmitindo" da Ana em cima, com o Assistir (ícone), e a linha dela também tem o Assistir', await B.eval(`$('voicePaneMembers').querySelector('.voz-tela[data-person="${anaId}"]')?.title === 'Assistir Ana' && !!$('voicePaneMembers').querySelector('.voz-tela[data-person="${anaId}"] .voz-tela-play svg') && ${BTN(anaId)}?.getAttribute('aria-label') === 'Assistir Ana'`));
+  check('Ana transmite fora da voz: aparece em "Fora da voz · N", com o que isso quer dizer', await B.eval(`(() => { const h = $('voicePaneMembers').querySelector('.members-sub.fora-da-voz'); return !!h && h.firstChild.textContent.startsWith('Fora da voz · ') && h.querySelector('small').textContent.includes('não falam'); })()`));
+  check('Sem os cartões com miniatura no painel; a linha da Ana tem o AO VIVO, que assiste', await B.eval(`!$('voicePaneMembers').querySelector('.voz-tela') && ${BTN(anaId)}?.textContent === 'Ao vivo' && ${BTN(anaId)}.getAttribute('aria-label') === 'Ana está ao vivo. Clique para assistir'`));
   check('Fora da voz, a Ana não aparece na grade do palco (ela é da chamada de quem está na voz)', await B.eval(`!${CARD(anaId)}`));
   await B.eval(`${BTN(anaId)}.click()`);
   await B.waitFor(`state.in.size === 1 && [...state.in.values()][0].tile.video.videoWidth > 0`, 20000);
-  check('Clicar começa a assistir, e o botão vira Parar', await B.eval(`${BTN(anaId)}?.getAttribute('aria-label') === 'Parar de assistir Ana'`));
+  check('Clicar começa a assistir, e o selo vira Assistindo (clicar para)', await B.eval(`${BTN(anaId)}?.getAttribute('aria-label') === 'Parar de assistir Ana' && ${BTN(anaId)}.textContent === 'Assistindo'`));
 
   await A.eval(TONE);
   await A.eval(`$('voiceJoin').click()`);
@@ -38,7 +38,7 @@ run('Assistir pelo painel Voz', 90000, async () => {
   check('Ana entra na voz: ela vai para a lista da voz, ainda com o Parar', await B.eval(`(() => { const sub = $('voicePaneMembers').querySelector('.members-sub'); return (!sub || !!(${ROW(anaId)}.compareDocumentPosition(sub) & Node.DOCUMENT_POSITION_FOLLOWING)) && ${BTN(anaId)}?.getAttribute('aria-label') === 'Parar de assistir Ana'; })()`));
   await B.eval(`${BTN(anaId)}.click()`);
   await sleep(500);
-  check('Parar tira a tela e volta o Assistir', await B.eval(`state.in.size === 0 && ${BTN(anaId)}?.getAttribute('aria-label') === 'Assistir Ana'`));
+  check('Parar tira a tela e volta o Assistir', await B.eval(`state.in.size === 0 && ${BTN(anaId)}?.getAttribute('aria-label') === 'Ana está ao vivo. Clique para assistir'`));
   await B.waitFor(`${CARD(anaId)}?.querySelector('img.pg-tela')?.src.startsWith('blob:')`, 10000);
   check('Na Voz geral, a Ana entra na grade do palco, e a miniatura da tela chega pela sala', await B.eval(`${CARD(anaId)}.querySelector('img.pg-tela').naturalWidth === 320`));
   await B.shot('voz-assistir.png');

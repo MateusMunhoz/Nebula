@@ -108,11 +108,17 @@ const ClipMp4 = (() => {
       return true;
     }
     // Tira do começo enquanto houver outro quadro-chave ainda antes do início da janela (ou passar do limite)
+    // Sem outro quadro-chave (quem transmite só manda quando pedem, e o pedido pode não ser atendido), não dava para
+    // cortar o começo e o buffer crescia sem fim: 20 min a 10 Mbit/s eram 1,4 GB. Passou do limite ou do dobro da
+    // janela sem quadro-chave novo: joga tudo fora e espera o próximo (o clipe fica curto até ele chegar)
     trim() {
       const from = this.frames[this.frames.length - 1].ts - this.seconds * 1e6;
       for (;;) {
         const next = this.frames.findIndex((f, i) => i > 0 && f.key);
-        if (next < 0) break;
+        if (next < 0) {
+          if (this.bytes > this.maxBytes || this.frames[0].ts < from - this.seconds * 1e6) { this.reset(); this.broken = true; }
+          break;
+        }
         if (this.frames[next].ts > from && this.bytes <= this.maxBytes) break;
         for (const f of this.frames.splice(0, next)) this.bytes -= f.data.length;
       }

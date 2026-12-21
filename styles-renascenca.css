@@ -90,7 +90,9 @@
     var(--rn-folha-bl) bottom left / 64px 64px no-repeat, var(--rn-folha-br) bottom right / 64px 64px no-repeat;
   filter: drop-shadow(0 1px 1px rgba(10, 6, 2, .7));
 }
-:root[data-skin="renascenca"] :is(.home-card, .tile) { position: relative; }
+/* Só o cartão do Início: a .tile já tem posição (relative, ou absolute na grade do palco, .tiles.flow em palco.js), e
+   forçar relative aqui empilhava as telas uma embaixo da outra: com duas transmissões, a segunda saía da tela */
+:root[data-skin="renascenca"] .home-card { position: relative; }
 :root[data-skin="renascenca"] .home-card { background: rgba(31, 22, 14, .88); }
 /* Transmissões: folhas menores, para o vídeo perder pouco */
 :root[data-skin="renascenca"] .tile::before { background-size: 40px 40px; inset: 2px; }

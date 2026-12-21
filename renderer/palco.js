@@ -21,11 +21,15 @@ const palco = {
 const STAGE_GAP = 12, TILE_BAR = 42; // TILE_BAR: altura da faixa do nome (.tile-name em styles.css)
 
 // Ids na ordem do palco: os que já tinham lugar, depois os novos
+// A música no player flutuante (musica.js: setMusicaFlutuante) não é tela do palco: fica fora da grade, do destaque,
+// da ordem e das contas de quantas telas há
+const noPalco = (id) => state.in.has(id) && !state.in.get(id).flutuante;
 function stageIds() {
-  palco.order = palco.order.filter((id) => state.in.has(id));
-  for (const id of state.in.keys()) if (!palco.order.includes(id)) palco.order.push(id);
+  palco.order = palco.order.filter(noPalco);
+  for (const id of state.in.keys()) if (!palco.order.includes(id) && noPalco(id)) palco.order.push(id);
   return palco.order;
 }
+function telasNoPalco() { return stageIds().length; }
 
 function setStageLayout(layout) {
   palco.layout = layout === 'spotlight' ? 'spotlight' : 'grid';
@@ -199,7 +203,7 @@ function placeSplitter() {
 // Depois de renderFocus: arruma a grade (ou a divisa) e o seletor de layout
 function layoutStage() {
   const tiles = $('tiles');
-  const many = state.in.size > 1 && !state.focus && !state.minimizado;
+  const many = telasNoPalco() > 1 && !state.focus && !state.minimizado;
   $('stageLayout').hidden = !many;
   for (const b of $('stageLayout').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.layout === palco.layout));
   if (!tiles.classList.contains('column')) layoutGrid();
@@ -207,7 +211,7 @@ function layoutStage() {
     tiles.classList.remove('flow');
     palco.strip = [];
     renderStripBar();
-    for (const [, l] of state.in) Object.assign(l.tile.el.style, { left: '', top: '', width: '', height: '' });
+    for (const id of stageIds()) Object.assign(state.in.get(id).tile.el.style, { left: '', top: '', width: '', height: '' });
   }
   placeSplitter();
 }
@@ -268,7 +272,7 @@ function setupTileDrag(id, el) {
     moveTile(id, delta);
   });
   handle.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('button, input, [data-profile]') || state.in.size < 2 || state.focus) return; // botões e o volume da faixa não arrastam
+    if (e.button !== 0 || e.target.closest('button, input, [data-profile]') || telasNoPalco() < 2 || state.focus || !noPalco(id)) return; // botões e o volume da faixa não arrastam
     palco.drag = { id, el, x: e.clientX, y: e.clientY, on: false, target: null };
     try { handle.setPointerCapture(e.pointerId); } catch {}
   });
@@ -346,7 +350,7 @@ function setupStage() {
     setSide(palco.side + step, true);
   });
   // Só reage quando o tamanho muda de verdade (janela, painel lateral); nada roda parado
-  new ResizeObserver(() => { if (state.in.size && !state.minimizado) layoutStage(); }).observe($('tiles'));
+  new ResizeObserver(() => { if (telasNoPalco() && !state.minimizado) layoutStage(); }).observe($('tiles'));
   setupStrip();
   setIcon($('stageScroll').querySelector('[data-dir="-1"]'), 'prev', 'Telas anteriores');
   setIcon($('stageScroll').querySelector('[data-dir="1"]'), 'next', 'Mais telas');

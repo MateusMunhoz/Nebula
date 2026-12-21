@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="styles-renascenca.css">
   <link rel="stylesheet" href="styles-topgun.css">
   <link rel="stylesheet" href="styles-cloud.css">
+  <link rel="stylesheet" href="styles-hook.css">
   <link rel="stylesheet" href="styles-abertura.css">
 </head>
 <body>
@@ -187,11 +188,22 @@
             <p class="room-menu-rede">Conexão <strong id="roomMenuRede"></strong></p>
             <div id="roomAddress"></div>
             <div id="roomSenha" class="addr room-senha" hidden></div>
+            <!-- Convidar quem não é seu amigo (ou nem tem o app): copia um texto pronto, com o link que entra direto (renderer/navegacao.js: copiarConviteSala) -->
+            <div class="room-convite-copiar">
+              <button id="roomConviteCopiar" type="button" class="btn small primary"></button>
+              <span id="roomConviteDica" class="room-convite-dica"></span>
+            </div>
             <!-- Só o host, no modo Internet (renderer/salas-amigos.js: renderAmigosMembros) -->
             <label class="check-line room-amigos" id="roomAmigosAberta" hidden><input type="checkbox" id="roomAmigosAbertaOn"><span>Amigos de quem está na sala podem entrar</span></label>
             <p id="noRadmin" class="warn" hidden>Nenhum IP da Radmin VPN (26.x.x.x) encontrado. Ligue a Radmin e entre na rede.</p>
             <!-- Silenciar para a sala: quem está numa versão que não respeita (renderer/navegacao.js: setRoomMenuOpen) -->
             <p id="roomSilencioAntigos" class="warn" hidden></p>
+          </div>
+          <!-- Convidar: o convite vai direto nas mensagens do amigo, ele toca em Entrar (renderer/navegacao.js: renderRoomConvidar) -->
+          <div id="roomConvidar" class="room-convidar" hidden>
+            <p class="room-convidar-titulo">Convidar amigos</p>
+            <p class="room-convidar-dica">O convite chega nas mensagens; a pessoa toca em Entrar, sem código nem senha.</p>
+            <ul id="roomConvidarLista" class="room-convidar-lista"></ul>
           </div>
           <div class="room-menu-itens">
             <button id="openStatsRoom" type="button" class="room-menu-item"></button>
@@ -760,9 +772,8 @@
             </div>
             <!-- Botão direito numa tela assistida (renderer/assistir.js: abrirMenuTela) -->
             <div id="telaMenu" class="menu-pop tela-menu" role="menu" aria-label="Tela" hidden></div>
-            <!-- Topo da sala: esconder ou mostrar o painel da direita e o "Mais" (o que antes ficava na barrinha) -->
+            <!-- Topo da sala: esconder ou mostrar o painel da direita e o "Mais" (o que antes ficava na barrinha). O Convidar fica no menu da sala -->
             <div id="salaTopo" class="sala-topo" role="group" aria-label="Sala">
-              <button id="salaConvidar" type="button" class="btn sala-topo-btn sala-convidar" hidden></button>
               <button id="salaPainel" type="button" class="btn sala-topo-btn"></button>
               <span class="cb-pop-wrap">
                 <button id="salaMais" type="button" class="btn sala-topo-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="salaMaisMenu"></button>
@@ -788,7 +799,7 @@
               <button id="mutadoLigar" class="btn small" type="button">Ligar microfone</button>
               <button id="mutadoFechar" class="btn icon" type="button" title="Esconder até desligar o microfone de novo" aria-label="Esconder aviso"></button>
             </div>
-            <div id="shareDialog" class="modal" hidden>
+            <div id="shareDialog" class="modal global" hidden>
               <div class="dialog share" role="dialog" aria-modal="true" aria-labelledby="shareTitle">
                 <div class="share-head">
                   <div class="share-title">
@@ -921,7 +932,7 @@
                   <!-- Os dois botões andam juntos: sem espaço, descem os dois para a linha de baixo, à direita -->
                   <div class="share-actions">
                     <button class="btn ghost" id="cancelShare" type="button">Cancelar</button>
-                    <button class="btn live" id="startBtn" type="button" disabled>Iniciar transmissão</button>
+                    <button class="btn live" id="startBtn" type="button" disabled>Transmitir</button>
                   </div>
                 </div>
               </div>
@@ -1345,6 +1356,7 @@
         <!-- À vista só o essencial; o resto (vídeo, quadros, codificador e a tabela de processos) fica em Mais detalhes -->
         <div class="stat-cards">
           <div class="stat-card"><span class="stat-label">Processador</span><strong id="stCpu">–</strong><span id="stCpuAvg" class="stat-avg"></span><span id="stCpuPC" class="stat-sub" hidden></span><svg id="stCpuChart" class="spark" viewBox="0 0 600 60" preserveAspectRatio="none" role="img"></svg></div>
+          <div class="stat-card"><span class="stat-label">Memória (RAM)</span><strong id="stRam">–</strong><span id="stRamAvg" class="stat-avg"></span><svg id="stRamChart" class="spark" viewBox="0 0 600 60" preserveAspectRatio="none" role="img"></svg></div>
           <div class="stat-card"><span class="stat-label">Placa de vídeo</span><strong id="stGpu">–</strong><span id="stGpuAvg" class="stat-avg"></span><span id="stGpuPC" class="stat-sub" hidden></span><svg id="stGpuChart" class="spark" viewBox="0 0 600 60" preserveAspectRatio="none" role="img"></svg></div>
           <div class="stat-card"><span class="stat-label">Enviando</span><strong id="stUp">–</strong><span id="stUpAvg" class="stat-avg"></span><svg id="stUpChart" class="spark" viewBox="0 0 600 60" preserveAspectRatio="none" role="img"></svg></div>
           <div class="stat-card"><span class="stat-label">Recebendo</span><strong id="stDown">–</strong><span id="stDownAvg" class="stat-avg"></span><svg id="stDownChart" class="spark" viewBox="0 0 600 60" preserveAspectRatio="none" role="img"></svg></div>
@@ -1362,7 +1374,7 @@
           <div class="stat-scroll">
             <table class="stat-table">
               <thead>
-                <tr><th>Processo</th><th>Processador</th><th>Placa 3D</th><th>Codif. vídeo</th><th>Decodif. vídeo</th><th>Memória de vídeo</th></tr>
+                <tr><th>Processo</th><th>Processador</th><th>Memória</th><th>Placa 3D</th><th>Codif. vídeo</th><th>Decodif. vídeo</th><th>Memória de vídeo</th></tr>
               </thead>
               <tbody id="stRows"></tbody>
             </table>
@@ -1392,6 +1404,11 @@
             <div class="switch-linha">
               <span class="switch-linha-texto"><span id="atvTarefaLabel">O que estou fazendo no PC</span><span class="hint" id="atvTarefaHint">Codando, desenhando, editando vídeo… pelo programa da frente; nunca o arquivo nem o projeto</span></span>
               <label class="switch"><input type="checkbox" id="atvTarefa" role="switch" aria-labelledby="atvTarefaLabel" aria-describedby="atvTarefaHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+            <!-- A prévia da sua tela na grade do palco de quem não assiste (transmitir.js: responderMiniatura) -->
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="previaTelaLabel">Prévia da minha tela enquanto transmito</span><span class="hint" id="previaTelaHint">Quem está na sala vê uma imagem pequena da sua tela antes de clicar em assistir. Desligado, vê só a sua foto e o AO VIVO.</span></span>
+              <label class="switch"><input type="checkbox" id="previaTela" role="switch" aria-labelledby="previaTelaLabel" aria-describedby="previaTelaHint"><span class="track" aria-hidden="true"></span></label>
             </div>
             <div class="switch-linha">
               <span class="switch-linha-texto"><span id="atvHistLabel">Últimos 3 jogos e 3 músicas no perfil</span><span class="hint" id="atvHistHint">Desligar apaga o que está guardado.</span></span>

@@ -129,7 +129,7 @@ const AppPreferences = (() => {
     return { body, display, console: font?.chat && family ? body : 'Tahoma, Verdana, sans-serif' };
   }
   const defaults = { colors: { main: '#0B0D10', secondary: '#13161B', detail1: '#7FA3C7', detail2: '#39FF9F', text: '#D7DCE3', live: '', speaking: '', warn: '#D9A66C', line: '#232932' },
-    appearance: { glass: 'opaque', level: glassLevel.clear, border: 'solid', ambient: true, voiceSky: true, mirror: false, paneWidth: 0 },
+    appearance: { glass: 'opaque', level: glassLevel.clear, border: 'solid', ambient: true, voiceSky: false, mirror: false, paneWidth: 0 },
     font: { family: 'system', custom: '', chat: false }, nameFont: '',
     // salaGente: tocar Alguém entrou/saiu para quem só entra na sala, sem a voz (desligado: só a voz faz som)
     sounds: { enter: 'sinoBoasVindas', join: 'portaToque', leave: 'whoosh', chat: 'wood', voiceJoin: 'bolhaSubindo', voiceLeave: 'bolhaDescendo', salaGente: false,
@@ -189,6 +189,11 @@ const AppPreferences = (() => {
     // nos avisos (styles-cloud.css). Sem sons próprios: ficam os que a pessoa escolheu
     { id: 'cloud', label: 'Cloud', note: 'Noite preta com nuvens vermelhas, cantos retos e enfeites em japonês.',
       colors: { main: '#050304', secondary: '#0E0809', detail1: '#D1122B', detail2: '#E8E2D0', warn: '#E0873A', text: '#E6DCD8', line: '#3A1218' }, appearance: { glass: 'opaque', border: 'solid' } },
+    // Hook: noite espectral. Uma das cinco cenas do tema no fundo (a cada vez que o app abre, outra), a luz fria de fogo-fátuo
+    // nas bordas, capitulares (Cinzel) e os ícones da chama de alma, da lamparina e da foice. Verde-alma no destaque
+    // (você/ao vivo), ciano-fantasma em quem fala e âmbar nos avisos (styles-hook.css)
+    { id: 'hook', label: 'Hook', note: 'Noite espectral: uma cena diferente a cada vez que o app abre, luz fria de fogo-fátuo, letreiros em capitulares e os ícones da chama, da lamparina e da foice.',
+      colors: { main: '#060B09', secondary: '#0B1411', detail1: '#1FF09E', detail2: '#5EF2D6', warn: '#FFB547', text: '#EBF7F2', line: '#233830' }, appearance: { glass: 'opaque', border: 'solid' } },
   ];
   const cleanSkin = (id) => skins.some((k) => k.id && k.id === id) ? id : '';
   // Preferências com o tema aplicado (o resto, como fontes e sons, fica como está)

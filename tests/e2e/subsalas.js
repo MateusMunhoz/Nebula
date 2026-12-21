@@ -61,6 +61,8 @@ run('Subsalas: arrastar pessoas e controles da voz fixos', 200000, async () => {
   const A = await openApp('subA', 9491, { fake: true });
   await createRoom(A, { name: 'Ana', port: 18811 });
   const B = await openApp('subB', 9492, { fake: true });
+  // O céu em cima da Lista vem desligado (Aparência): este teste arrasta pelo céu, então liga nos dois
+  for (const app of [A, B]) await app.eval(`(() => { appPreferences.appearance.voiceSky = true; saveAppPreferences(); renderVoicePane(); })()`);
   await joinRoom(B, { name: 'Bia', addr: '127.0.0.1:18811' });
   const [anaId, biaId] = [await A.eval('state.myId'), await B.eval('state.myId')];
   await A.eval(`setVoiceView('lista')`); // o perfil de teste pode ter ficado no Mapa

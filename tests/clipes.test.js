@@ -136,3 +136,23 @@ test('mixPcm: soma no tempo certo, mono nos dois lados, outra taxa e limite em -
   const [l2] = ClipMp4.mixPcm([lento], { from: 2000, sampleRate: 1000, frames: 6 });
   assert.deepEqual([...l2].map((x) => +x.toFixed(2)), [0.2, 0.2, 0.3, 0.3, 0, 0]);
 });
+
+test('ClipBuffer sem quadro-chave novo não cresce sem fim (passou do dobro da janela: recomeça no próximo)', () => {
+  const b = new ClipMp4.ClipBuffer({ seconds: 31, maxBytes: 400 * 1024 * 1024 });
+  const frame = (key, ts) => ({ key, ts, data: new Uint8Array(key ? [0, 0, 0, 1, 0x65, 1, 2, 3] : 42000), at: ts });
+  let ts = 0;
+  b.push(frame(true, ts));
+  for (let i = 1; i <= 30 * 60 * 5; i++) { ts += 33333; b.push(frame(false, ts)); } // 5 min a ~10 Mbit/s
+  assert.ok(b.duration() <= 62 + 1, `guardou ${b.duration()} s`);
+  assert.ok(b.bytes < 100 * 1024 * 1024, `guardou ${b.bytes} bytes`);
+  assert.equal(b.push(frame(false, ts + 33333)), false); // até o próximo quadro-chave, nada entra
+  assert.equal(b.push(frame(true, ts + 66666)), true);
+});
+
+test('ClipBuffer passa do limite de bytes sem quadro-chave novo: recomeça', () => {
+  const b = new ClipMp4.ClipBuffer({ seconds: 600, maxBytes: 1024 * 1024 });
+  let ts = 0;
+  b.push({ key: true, ts, data: new Uint8Array([0, 0, 0, 1, 0x65]), at: 0 });
+  for (let i = 0; i < 40; i++) { ts += 33333; b.push({ key: false, ts, data: new Uint8Array(50000), at: ts }); }
+  assert.ok(b.bytes <= 1024 * 1024);
+});

@@ -44,5 +44,5 @@ prototipo-ui/
 dist-*/
 .aider*
 
-# App nativo em Rust (docs/spec/app-nativo-rust.md)
+# Cache da compilação do app nativo (Rust): vários GB, nunca vai para o Git, em qualquer branch
 nativo/target/

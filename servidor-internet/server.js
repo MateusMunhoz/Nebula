@@ -192,6 +192,15 @@ const WEB_FILES = {
 };
 // Convidado (docs/spec/convidado-web.md): hello { role: 'convidado' } entra pelo navegador como membro VISÍVEL ("Nome (convidado)"),
 // ouve e fala na voz e assiste à tela, mas não transmite, não escreve, não mexe na sala e nunca vira host.
+// A prévia da tela pela página /ver (espectador e convidado): só o pedido { side: 'mini', want }, para quem transmite com
+// a transmissão aberta; o app responde direto (renderer/transmitir.js: responderMiniatura, que respeita a opção "Prévia
+// da minha tela" de quem transmite e o limite de um pedido a cada 8 s por pessoa)
+function pedirMiniatura(id, alvo, d) {
+  if (!alvo.sharing || alvo.shareInfo?.open === false) return;
+  const want = d?.want === true || (typeof d?.want === 'string' && /^[0-9a-f]{64}$/.test(d.want)) ? d.want : null;
+  if (want === null) return;
+  send(alvo.ws, { type: 'signal', from: id, data: { side: 'mini', want } });
+}
 const ehPessoa = (m) => !m.espectador && !m.convidado; // quem conta para o host, para o limite de 50 e para manter a sala aberta
 
 // O que a sala espalha e o convidado recebe (lista branca: chat, perfis, música, passe e o resto não chegam) e em versão enxuta
@@ -216,7 +225,7 @@ function ipReal(remoto, xff, trustProxy) {
   }
   return direto;
 }
-const WEB_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ws: wss:; media-src blob: mediastream:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const WEB_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ws: wss:; media-src blob: mediastream:; img-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 // O que um espectador recebe do que a sala espalha (e em versão enxuta); o resto não chega a ele
 function paraEspectador(msg) {
@@ -394,7 +403,9 @@ function createInternetServer(options = {}) {
       if (me?.espectador) { // espectador só pede para assistir a quem transmite (aberta); o resto é ignorado
         const alvo = typeof msg.to === 'string' ? room.members.get(msg.to) : null;
         const d = msg.data;
-        if (msg.type !== 'signal' || !alvo || alvo.espectador || !d || typeof d !== 'object' || d.side !== 'viewer') return;
+        if (msg.type !== 'signal' || !alvo || alvo.espectador || !d || typeof d !== 'object') return;
+        if (d.side === 'mini') return pedirMiniatura(id, alvo, d); // a prévia da tela, como os apps pedem
+        if (d.side !== 'viewer') return;
         // Parar de assistir passa sempre (a transmissão pode ter parado ou fechado); o resto só com a transmissão aberta
         if (d.unsubscribe === true) me.alvos.delete(msg.to);
         else if (!alvo.sharing || alvo.shareInfo?.open === false) return;
@@ -404,6 +415,7 @@ function createInternetServer(options = {}) {
       if (me?.convidado) { // convidado só fala na voz e assiste à tela; o resto é ignorado, sem resposta
         if (msg.type === 'voice-state') return handleMemberMessage(salaCtx(), id, me, msg);
         const side = msg.type === 'signal' ? msg.data?.side : '';
+        if (side === 'mini') { const alvo = typeof msg.to === 'string' ? room.members.get(msg.to) : null; return alvo && alvo !== me && ehPessoa(alvo) ? pedirMiniatura(id, alvo, msg.data) : undefined; }
         if (side !== 'voice' && side !== 'viewer') return;
         if (side === 'voice') return handleMemberMessage(salaCtx(), id, me, msg);
         const alvo = typeof msg.to === 'string' ? room.members.get(msg.to) : null;

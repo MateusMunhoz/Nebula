@@ -1,0 +1,216 @@
+/* Tema Hook: só vale com o tema escolhido na aba Tema (html[data-skin="hook"]).
+   Noite espectral: no fundo, uma das cinco cenas do tema (arte do Andrick, em assets/temas/hook-cena-*.webp; a cada vez
+   que o app abre, a próxima, em data-cena, por renderer/configuracoes.js), escurecida para ler. Por cima, o desenho do
+   app como nos outros temas: os mesmos botões e cartões, com a luz fria de fogo-fátuo (verde-alma e ciano-fantasma)
+   saindo das bordas, letreiros em capitulares (Cinzel) e o texto em Space Grotesk, as duas no app.
+   Os ícones do tema (desenhados aqui, como máscara): a chama de alma (o símbolo), a lamparina (Criar sala) e a foice de
+   ceifador (Entrar com código). O nome fica na barra de título e ao lado do símbolo no saguão; a cena em uso fica escrita no canto, como a obra na Renascença.
+   As cores vêm do tema (preferencias-modelo.js › skins); aqui fica só o desenho. Nada anima sozinho: a chama só
+   tremula quando o mouse passa no botão, e nem isso no modo gamer ou com "reduzir movimento". */
+@font-face { font-family: "Cinzel Hook"; font-weight: 600; font-display: swap; src: url(assets/fontes/cinzel-600.woff2) format("woff2"); }
+@font-face { font-family: "Cinzel Hook"; font-weight: 700; font-display: swap; src: url(assets/fontes/cinzel-700.woff2) format("woff2"); }
+@font-face { font-family: "Space Grotesk Hook"; font-weight: 400; font-display: swap; src: url(assets/fontes/space-grotesk-400.woff2) format("woff2"); }
+@font-face { font-family: "Space Grotesk Hook"; font-weight: 500; font-display: swap; src: url(assets/fontes/space-grotesk-500.woff2) format("woff2"); }
+@font-face { font-family: "Space Grotesk Hook"; font-weight: 700; font-display: swap; src: url(assets/fontes/space-grotesk-700.woff2) format("woff2"); }
+
+:root[data-skin="hook"] {
+  --hk-caps: "Cinzel Hook", "Trajan Pro", "Times New Roman", serif;
+  --hk-soul: #1FF09E;        /* verde-alma: o fogo */
+  --hk-jade: #00C978;
+  --hk-ghost: #5EF2D6;       /* ciano-fantasma */
+  --hk-iron: #8FA89E;        /* ferro velho */
+  --hk-ink: #04120C;
+  --hk-soul-rgb: 31, 240, 158;
+  --hk-jade-rgb: 0, 201, 120;
+  --hk-bg-rgb: 6, 11, 9;
+  --hk-panel-rgb: 11, 20, 17;
+  --hk-fogo: linear-gradient(180deg, #E8FFF6 0%, var(--hk-ghost) 22%, var(--hk-soul) 55%, var(--hk-jade) 100%);
+  --hk-glow: 0 0 0 1px rgba(var(--hk-soul-rgb), .45), 0 0 18px rgba(var(--hk-soul-rgb), .35), 0 0 42px rgba(var(--hk-jade-rgb), .18);
+  /* Os ícones (máscaras: a cor vem de quem usa) */
+  --hk-chama: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='black' d='M12 1.5c.6 3 3.8 5 5.2 8.6 1.6 4.2-.6 9.4-5.2 10.4-4.8.6-8-3.1-7.6-7.4.3-2.9 2.2-4.4 3-6.4.6 1.6.4 3.1 1.4 4.2.2-3.6 1.6-6.6 3.2-9.4Zm.2 11.2c-.9 1.6-2.6 2.6-2.4 4.6.2 1.4 1.2 2.2 2.4 2.2 1.6 0 2.7-1.4 2.4-3.1-.2-1.4-1.6-2.3-2.4-3.7Z'/></svg>");
+  --hk-lamparina: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='M8.5 4.5a3.5 3.5 0 0 1 7 0'/><path d='M8 7h8l-1 2H9Z'/><path d='M8.5 9c-1.3 1.8-1.3 6.2 0 8h7c1.3-1.8 1.3-6.2 0-8'/><path d='M7 17h10v2.5H7Z'/><path d='M12 11.2c.9 1.1 1.6 1.9 1.6 3a1.6 1.6 0 0 1-3.2 0c0-1.1.7-1.9 1.6-3Z' fill='black'/></svg>");
+  --hk-foice: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'><path d='M6 22 15 3'/><path d='M14.2 4.6C17.8 3.2 21.4 4 23 6.6 19.6 5.8 16.6 6.4 13.4 8.2'/><path d='M8.6 16.5l2.4 1.2M7.4 19.1l2.2 1'/></svg>");
+  --radius: 8px;
+  --radius-lg: 12px;
+}
+:root[data-skin="hook"] ::selection { background: var(--hk-soul); color: var(--hk-ink); }
+
+
+/* ---------- Cada cena tem a sua luz: os botões, os destaques e os painéis mudam de cor junto com o fundo ----------
+   As cores do app vêm do tema por estilo em linha (configuracoes.js › applyAppTheme), então a troca por cena usa
+   !important só nestas variáveis. I Névoa: verde-alma (o padrão, acima). II Brasa: fogo laranja escuro.
+   III Lua vermelha: verde claro com vermelho. IV Abismo: roxo, verde e azul. V Floresta: o mesmo trio, invertido. */
+:root[data-skin="hook"][data-cena="2"] {
+  --hk-soul: #E8701E; --hk-ghost: #FFB264; --hk-jade: #A8420C; --hk-ink: #160903;
+  --hk-soul-rgb: 232, 112, 30; --hk-jade-rgb: 168, 66, 12; --hk-bg-rgb: 12, 7, 4; --hk-panel-rgb: 22, 13, 8;
+  --primary: #E8701E !important; --primary-hover: #F2853A !important; --primary-ink: #160903 !important;
+  --accent: #FF9A45 !important; --accent-ink: #160903 !important; --accent-soft: rgba(232, 112, 30, .16) !important;
+  --live: #FF9A45 !important; --live-fill: #E8701E !important; --live-ink: #160903 !important;
+  --ok: #FFC266 !important; --ok-soft: rgba(255, 194, 102, .16) !important;
+  --bg: #0C0704 !important; --panel: #160D08 !important; --panel-2: #1E120B !important; --panel-3: #28180F !important; --line: #3A2414 !important;
+}
+:root[data-skin="hook"][data-cena="3"] {
+  --hk-soul: #8CFFC4; --hk-ghost: #FF5A6B; --hk-jade: #3FD98A; --hk-ink: #04120C;
+  --hk-soul-rgb: 140, 255, 196; --hk-jade-rgb: 255, 90, 107; --hk-bg-rgb: 14, 6, 8; --hk-panel-rgb: 24, 11, 14;
+  --primary: #8CFFC4 !important; --primary-hover: #A8FFD3 !important; --primary-ink: #04120C !important;
+  --accent: #8CFFC4 !important; --accent-ink: #04120C !important; --accent-soft: rgba(140, 255, 196, .14) !important;
+  --live: #8CFFC4 !important; --live-fill: #8CFFC4 !important; --live-ink: #04120C !important;
+  --ok: #FF7A88 !important; --ok-soft: rgba(255, 122, 136, .16) !important;
+  --bg: #0E0608 !important; --panel: #180B0E !important; --panel-2: #211014 !important; --panel-3: #2C151A !important; --line: #46202A !important;
+}
+:root[data-skin="hook"][data-cena="4"] {
+  --hk-soul: #A77BFF; --hk-ghost: #5FA8FF; --hk-jade: #3EE6A0; --hk-ink: #0B0618;
+  --hk-soul-rgb: 167, 123, 255; --hk-jade-rgb: 62, 230, 160; --hk-bg-rgb: 7, 6, 15; --hk-panel-rgb: 14, 12, 28;
+  --primary: #A77BFF !important; --primary-hover: #B994FF !important; --primary-ink: #0B0618 !important;
+  --accent: #A77BFF !important; --accent-ink: #0B0618 !important; --accent-soft: rgba(167, 123, 255, .16) !important;
+  --live: #A77BFF !important; --live-fill: #A77BFF !important; --live-ink: #0B0618 !important;
+  --ok: #3EE6A0 !important; --ok-soft: rgba(62, 230, 160, .14) !important;
+  --bg: #07060F !important; --panel: #0E0C1C !important; --panel-2: #141126 !important; --panel-3: #1B1732 !important; --line: #2A2450 !important;
+}
+:root[data-skin="hook"][data-cena="5"] {
+  --hk-soul: #5FD4FF; --hk-ghost: #3EE6A0; --hk-jade: #B07BFF; --hk-ink: #031018;
+  --hk-soul-rgb: 95, 212, 255; --hk-jade-rgb: 176, 123, 255; --hk-bg-rgb: 5, 10, 16; --hk-panel-rgb: 10, 20, 32;
+  --primary: #5FD4FF !important; --primary-hover: #82DEFF !important; --primary-ink: #031018 !important;
+  --accent: #5FD4FF !important; --accent-ink: #031018 !important; --accent-soft: rgba(95, 212, 255, .15) !important;
+  --live: #5FD4FF !important; --live-fill: #5FD4FF !important; --live-ink: #031018 !important;
+  --ok: #C09BFF !important; --ok-soft: rgba(192, 155, 255, .16) !important;
+  --bg: #050A10 !important; --panel: #0A1420 !important; --panel-2: #0F1B2A !important; --panel-3: #152335 !important; --line: #1F3448 !important;
+}
+
+/* ---------- O fundo: a cena e, por cima, a névoa escura no meio (onde ficam o saguão e as telas) ---------- */
+:root[data-skin="hook"] body::before, :root[data-skin="hook"] body::after {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+}
+:root[data-skin="hook"] body::before { background: rgb(var(--hk-bg-rgb)) var(--hk-cena, url(assets/temas/hook-cena-1.webp)) center / cover no-repeat; }
+:root[data-skin="hook"][data-cena="2"] body::before { --hk-cena: url(assets/temas/hook-cena-2.webp); }
+:root[data-skin="hook"][data-cena="3"] body::before { --hk-cena: url(assets/temas/hook-cena-3.webp); }
+:root[data-skin="hook"][data-cena="4"] body::before { --hk-cena: url(assets/temas/hook-cena-4.webp); }
+:root[data-skin="hook"][data-cena="5"] body::before { --hk-cena: url(assets/temas/hook-cena-5.webp); }
+:root[data-skin="hook"] body::after {
+  background: radial-gradient(ellipse 48% 66% at 50% 50%, rgba(var(--hk-bg-rgb), .62), rgba(var(--hk-bg-rgb), .18) 78%, rgba(var(--hk-bg-rgb), .32) 100%);
+}
+:root[data-skin="hook"] body.workspace-in-room::after { background: rgba(var(--hk-bg-rgb), .55); }
+
+/* ---------- Painéis: um fio de fogo-fátuo em cima e o ferro velho em volta ---------- */
+:root[data-skin="hook"] :is(.workspace-pane, .seu-sinal, .pane-tabs, .room-menu, .panel, .home-card, .dialog, .sky-focus.sky-pop, .rail-music-menu, .home-friends, .home-news, .home-signin) {
+  box-shadow: inset 0 1px 0 rgba(var(--hk-soul-rgb), .38), 0 0 0 1px rgba(143, 168, 158, .14), 0 12px 32px rgba(0, 0, 0, .45);
+}
+:root[data-skin="hook"] :is(.home-friends, .home-news, .home-signin) { background: rgba(var(--hk-panel-rgb), .9); }
+:root[data-skin="hook"] .home-screen .sessions .session, :root[data-skin="hook"] .home-screen .last-room { background: rgba(var(--hk-panel-rgb), .9); }
+:root[data-skin="hook"] .home-screen :is(.sessions-title, .sessions-empty) { text-shadow: 0 0 10px #000, 0 1px 3px #000, 0 0 2px #000; }
+/* No Início, o título das salas fica em cor cheia (o degradê some em cima da cena) */
+:root[data-skin="hook"] .home-screen .sessions-title { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: var(--hk-soul); }
+:root[data-skin="hook"] .home-screen .sessions-empty { color: #D5E6DE; }
+:root[data-skin="hook"] :is(.pane-head h2, .chat-title, .stream-pane-head h2, .dialog h2, .settings-section h3, .sessions-title, .home-news-title) {
+  font-family: var(--hk-caps); font-weight: 700; letter-spacing: .06em;
+  background: var(--hk-fogo); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+:root[data-skin="hook"] :is(.btn.primary, .btn.live) {
+  background: var(--hk-soul); border-color: var(--hk-ghost); color: var(--hk-ink); font-weight: 700; box-shadow: var(--hk-glow);
+}
+:root[data-skin="hook"] .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+:root[data-skin="hook"] .workspace-tab[aria-pressed=true], :root[data-skin="hook"] .workspace-tab[aria-expanded=true] {
+  color: var(--hk-soul); background: rgba(var(--hk-soul-rgb), .1); box-shadow: inset 2px 0 0 var(--hk-soul);
+}
+:root[data-skin="hook"] .hub-section { color: var(--hk-soul); letter-spacing: .2em; }
+:root[data-skin="hook"] .toast::before { content: ""; display: inline-block; width: 13px; height: 13px; margin-right: 8px; vertical-align: -2px; background: var(--hk-soul); -webkit-mask: var(--hk-chama) center / contain no-repeat; mask: var(--hk-chama) center / contain no-repeat; }
+:root[data-skin="hook"] ::-webkit-scrollbar-thumb { background-color: rgba(var(--hk-soul-rgb), .38) !important; }
+
+/* ---------- O nome, como no Di'Luna ---------- */
+:root[data-skin="hook"] .titlebar svg, :root[data-skin="hook"] .brand-mark svg { display: none; }
+:root[data-skin="hook"] :is(.titlebar, .brand-mark) .brand-n { position: static; width: auto; height: auto; overflow: visible; clip-path: none; } /* sem o N de constelação: o N em texto */
+:root[data-skin="hook"] :is(.titlebar, .brand-mark) .brand-name { font-family: inherit; margin-left: 0; transform: none; }
+:root[data-skin="hook"] .titlebar::before, :root[data-skin="hook"] .brand-mark::before {
+  content: ""; flex: none; width: 16px; height: 16px; background: var(--hk-fogo);
+  -webkit-mask: var(--hk-chama) center / contain no-repeat; mask: var(--hk-chama) center / contain no-repeat;
+}
+:root[data-skin="hook"] .brand-mark::before { width: 28px; height: 28px; filter: drop-shadow(0 0 6px rgba(var(--hk-soul-rgb), .7)); }
+:root[data-skin="hook"] .brand-mark { text-shadow: 0 0 10px #000, 0 0 3px #000; }
+:root[data-skin="hook"] .titlebar span { text-transform: uppercase; letter-spacing: .3em; font-size: 12px; color: #EBF7F2; }
+:root[data-skin="hook"] .titlebar .brand-name::after { content: " // HOOK"; color: var(--hk-soul); }
+:root[data-skin="hook"] .titlebar::after {
+  content: "LUZ FRIA  ·  NÉVOA ALTA  ·  SEM LUA"; position: absolute; right: 160px; font: 400 11px/1 var(--font-console);
+  letter-spacing: .25em; color: var(--hk-ghost); opacity: .8;
+}
+:root[data-skin="hook"] .brand-mark::after {
+  content: "// HOOK"; margin-left: 6px; font: 700 13px/1 var(--hk-caps); letter-spacing: .25em; color: var(--hk-soul);
+}
+:root[data-skin="hook"] .home-main { position: relative; z-index: 1; }
+
+/* O "Bom dia": capitulares com o fogo frio e um halo de alma atrás */
+:root[data-skin="hook"] .home-title { font-family: var(--hk-caps); font-weight: 700; letter-spacing: .04em; }
+:root[data-skin="hook"] .home-screen .home-title {
+  background: var(--hk-fogo); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 16px rgba(var(--hk-soul-rgb), .45)) drop-shadow(0 2px 2px #000);
+}
+:root[data-skin="hook"] .home-screen .home-sub { text-shadow: 0 0 8px #000, 0 0 2px #000; }
+
+/* As duas ações com os ícones do tema: a lamparina acesa (Criar sala) e a foice (Entrar com código) */
+:root[data-skin="hook"] .home-screen .home-acao-btn svg { display: none; }
+:root[data-skin="hook"] .home-screen .home-acao-btn::before {
+  content: ""; flex: none; width: 22px; height: 22px; background: currentColor;
+  -webkit-mask: var(--hk-lamparina) center / contain no-repeat; mask: var(--hk-lamparina) center / contain no-repeat;
+}
+:root[data-skin="hook"] .home-screen .home-entrar::before { -webkit-mask-image: var(--hk-foice); mask-image: var(--hk-foice); color: var(--hk-soul); background: var(--hk-soul); }
+:root[data-skin="hook"] .home-screen .home-criar { background: var(--hk-soul); color: var(--hk-ink); border: 1px solid var(--hk-ghost); box-shadow: var(--hk-glow); font-weight: 700; }
+:root[data-skin="hook"] .home-screen .home-criar:hover { background: var(--hk-soul); filter: brightness(1.1); }
+:root[data-skin="hook"] .home-screen .home-entrar { border: 1px solid rgba(var(--hk-soul-rgb), .7); background: rgba(var(--hk-panel-rgb), .92); box-shadow: inset 0 0 0 1px rgba(143, 168, 158, .15), 0 0 16px rgba(0, 0, 0, .5); }
+:root[data-skin="hook"] .home-screen .home-entrar:hover { border-color: var(--hk-soul); box-shadow: 0 0 18px rgba(var(--hk-soul-rgb), .3); }
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-skin="hook"]:not([data-gamer="on"]) .home-screen .home-criar:hover::before { animation: hk-tremula .9s steps(6) infinite; }
+}
+@keyframes hk-tremula { 0%, 100% { opacity: 1; transform: none; } 33% { opacity: .82; transform: scaleY(1.06); } 66% { opacity: .94; transform: scaleY(.97); } }
+
+/* O "Conectado" vira uma chama acesa */
+:root[data-skin="hook"] .home-rede-icone, :root[data-skin="hook"] .home-rede .dot { display: none; }
+
+/* ---------- A cena em uso, escrita no canto como a obra na Renascença ---------- */
+:root[data-skin="hook"] { --hk-label: "Cena I — Névoa\A Pântano verde, lamparina acesa"; }
+:root[data-skin="hook"][data-cena="2"] { --hk-label: "Cena II — Brasa\A Desfiladeiro, fogo laranja"; }
+:root[data-skin="hook"][data-cena="3"] { --hk-label: "Cena III — Lua vermelha\A Templo, chamas azuis"; }
+:root[data-skin="hook"][data-cena="4"] { --hk-label: "Cena IV — Abismo\A Céu aberto, luz violeta"; }
+:root[data-skin="hook"][data-cena="5"] { --hk-label: "Cena V — Floresta\A Ruínas, pétalas e vaga-lumes"; }
+:root[data-skin="hook"] .home-screen::after {
+  content: var(--hk-label); white-space: pre; pointer-events: none; z-index: 1; text-align: right;
+  position: fixed; right: 26px; bottom: 60px; padding: 14px 2px 0; color: #EBF7F2;
+  font: 600 13px/1.5 var(--hk-caps); letter-spacing: .08em;
+  background: linear-gradient(270deg, var(--hk-soul), transparent) top right / 120px 1px no-repeat;
+  text-shadow: 0 0 10px #000, 0 1px 3px #000, 0 0 2px #000;
+}
+@media (max-height: 640px), (max-width: 980px) { :root[data-skin="hook"] .home-screen::after { display: none; } }
+
+/* ---------- Sala ---------- */
+:root[data-skin="hook"] .empty-stage {
+  position: relative; overflow: hidden; align-content: end; padding-bottom: 58px; border-style: solid; border-color: rgba(var(--hk-soul-rgb), .22);
+  background: transparent;
+}
+:root[data-skin="hook"] .empty-stage::after {
+  content: "HOOK  ·  LUZ FRIA  //  ESPERANDO A PRIMEIRA TELA";
+  position: absolute; left: 22px; right: 22px; bottom: 16px; pointer-events: none; text-align: left;
+  font: 400 11px/1 var(--font-console); letter-spacing: .2em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-shadow: 0 0 6px #000, 0 0 2px #000;
+}
+:root[data-skin="hook"] .empty-stage p { position: relative; z-index: 1; color: var(--text); text-shadow: 0 0 6px #000, 0 0 2px #000; }
+:root[data-skin="hook"] .tile.speaking::after { border-color: var(--hk-soul); box-shadow: 0 0 18px rgba(var(--hk-soul-rgb), .45); }
+:root[data-skin="hook"] .callbar .cb-voz { background: var(--hk-soul); color: var(--hk-ink); box-shadow: var(--hk-glow); }
+:root[data-skin="hook"] .callbar .cb-voz:hover { background: var(--hk-soul); filter: brightness(1.1); }
+:root[data-skin="hook"] .voz-convite { border-color: rgba(var(--hk-soul-rgb), .6); background: rgba(var(--hk-soul-rgb), .07); }
+:root[data-skin="hook"] .voz-convite strong { font-family: var(--hk-caps); letter-spacing: .04em; color: var(--hk-soul); }
+
+/* Céu da voz: o mesmo desenho, sobre a névoa */
+:root[data-skin="hook"] .voice-sky { background: radial-gradient(ellipse 70% 120% at 50% 100%, rgba(var(--hk-soul-rgb), .14), transparent 70%), #060B09; }
+
+/* ---------- Prévia na aba Tema (vale sempre, com as cores fixas do tema) ---------- */
+.skin-preview[data-preview=hook] {
+  background: linear-gradient(rgba(6, 11, 9, .2), rgba(6, 11, 9, .5)), url(assets/temas/hook-cena-1.webp) center / cover;
+  border-color: #233830;
+}
+.skin-preview[data-preview=hook]::after {
+  content: "Hook"; position: absolute; right: 16px; top: 50%; translate: 0 -50%; font: 700 30px/1 "Cinzel Hook", "Times New Roman", serif; letter-spacing: .08em;
+  background: linear-gradient(180deg, #E8FFF6, #5EF2D6 30%, #1FF09E 60%, #00C978); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 8px rgba(var(--hk-soul-rgb), .5));
+}
+
+/* ---------- Interface espelhada: a cena troca de lado ---------- */
+:root[data-skin="hook"][data-mirror="on"] .home-screen::after { right: auto; left: 26px; text-align: left; background: linear-gradient(90deg, var(--hk-soul), transparent) top left / 120px 1px no-repeat; }
+:root[data-skin="hook"][data-gamer="on"] .home-screen .home-title { filter: none; }

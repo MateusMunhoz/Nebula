@@ -1,6 +1,6 @@
 {
   "name": "tela-p2p",
-  "version": "1.20.27",
+  "version": "1.20.30",
   "description": "Configurações e Personalização de Layout",
   "main": "boot.js",
   "scripts": {
@@ -65,6 +65,7 @@
       "styles-renascenca.css",
       "styles-topgun.css",
       "styles-cloud.css",
+      "styles-hook.css",
       "styles-abertura.css",
       "renderer/**",
       "assets/audio/**",

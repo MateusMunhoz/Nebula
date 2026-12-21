@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, desktopCapturer, session, globalShortcut, shell, clipboard, nativeImage, safeStorage } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, desktopCapturer, session, globalShortcut, shell, clipboard, nativeImage, safeStorage, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -192,6 +192,7 @@ function setWindowIcon(png) {
   const img = nativeImage.createFromDataURL(png);
   if (img.isEmpty()) return false;
   win.setIcon(img);
+  if (process.platform === 'darwin') app.dock?.setIcon(img); // no Mac, o ícone do Dock (rodando pelo npm run dev)
   // Com a janela ativa (é quando se troca o tema) o Windows não redesenha o botão da barra de tarefas: recria o botão
   if (process.platform === 'win32' && win.isVisible() && !win.isMinimized()) { win.setSkipTaskbar(true); win.setSkipTaskbar(false); }
   bandeja.setTrayIcon(img);
@@ -258,12 +259,40 @@ const DEVTOOLS = !app.isPackaged;
 const DEV_LOCAL = process.argv.includes('--local');
 if (!DEVTOOLS) app.on('web-contents-created', (_e, wc) => wc.on('devtools-opened', () => wc.closeDevTools()));
 
+// Tamanho da janela ao abrir: o da última vez (janela.json na pasta de dados), se ainda cabe na tela; senão, uma parte
+// da área útil da tela (sem a barra de tarefas ou o Dock), entre 1200×780 e 1600×1000. Antes era sempre 1200×780: numa
+// tela maior sobrava espaço e a pessoa aumentava na mão; o mínimo (820×560) continua o mesmo
+const JANELA_MIN = { width: 820, height: 560 };
+const janelaArquivo = () => path.join(app.getPath('userData'), 'janela.json');
+function tamanhoInicialDaJanela() {
+  const area = screen.getPrimaryDisplay().workAreaSize;
+  const cabe = (w, h) => ({ width: Math.max(JANELA_MIN.width, Math.min(w, area.width)), height: Math.max(JANELA_MIN.height, Math.min(h, area.height)) });
+  try {
+    const s = JSON.parse(fs.readFileSync(janelaArquivo(), 'utf8'));
+    if (Number.isFinite(s.width) && Number.isFinite(s.height)) return { ...cabe(Math.round(s.width), Math.round(s.height)), maximizada: s.maximizada === true };
+  } catch {}
+  return { ...cabe(Math.min(1600, Math.max(1200, Math.round(area.width * 0.85))), Math.min(1000, Math.max(780, Math.round(area.height * 0.88)))), maximizada: false };
+}
+function lembrarTamanhoDaJanela(win) {
+  let timer = 0;
+  const salvar = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+      const { width, height } = win.getNormalBounds(); // maximizada: guarda o tamanho de antes, para quando sair de maximizar
+      try { fs.writeFileSync(janelaArquivo(), JSON.stringify({ width, height, maximizada: win.isMaximized() })); } catch {}
+    }, 600);
+  };
+  for (const ev of ['resize', 'maximize', 'unmaximize']) win.on(ev, salvar);
+}
+
 function createWindow() {
+  const inicial = tamanhoInicialDaJanela();
   const win = new BrowserWindow({
-    width: 1200,
-    height: 780,
-    minWidth: 820,
-    minHeight: 560,
+    width: inicial.width,
+    height: inicial.height,
+    minWidth: JANELA_MIN.width,
+    minHeight: JANELA_MIN.height,
     backgroundColor: '#0B0D10', // o fundo do tema Padrão: a janela não pisca antes da abertura
     autoHideMenuBar: true,
     // Barra de título no tema: a página desenha a barra (titlebar em index.html) e o Windows só os botões
@@ -327,6 +356,8 @@ function createWindow() {
     protectFromCapture(child);
   });
   bandeja.hideOnClose(win);
+  if (inicial.maximizada) win.maximize();
+  lembrarTamanhoDaJanela(win);
   // A página do app recarregou: o escolhedor do YouTube (que é dela) fecha junto
   win.webContents.on('did-navigate', () => escolhedorYt.fechar());
   win.on('closed', () => {
@@ -338,6 +369,8 @@ function createWindow() {
 }
 
 if (hasSingleInstance) app.whenReady().then(() => {
+  // No Mac, pelo npm run dev, o Dock mostrava o ícone genérico até a página mandar o dela: já começa com o N
+  if (process.platform === 'darwin') { try { app.dock?.setIcon(path.join(__dirname, 'assets', 'icone', 'tela-p2p.png')); } catch {} }
   const portableExe = process.env.PORTABLE_EXECUTABLE_FILE;
   if (process.platform === 'win32' && app.isPackaged && portableExe) app.setAsDefaultProtocolClient('telap2p', portableExe);
   else app.setAsDefaultProtocolClient('telap2p');

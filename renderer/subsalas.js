@@ -275,7 +275,8 @@ function channelHead(ch, sub) {
   icon.innerHTML = here ? ICON.ondas : ICON.ondasParadas;
   icon.setAttribute('aria-hidden', 'true');
   const name = document.createElement('strong');
-  name.textContent = channelName(ch);
+  // Sem subsalas, o canal único é só "Na voz" (redesenho, Proposta A): "Voz geral" só faz sentido ao lado de outras
+  name.textContent = !ch && !state.subsalas.length ? 'Na voz' : channelName(ch);
   li.append(icon, name);
   const n = voiceIdsIn(ch).length;
   let conta = null;

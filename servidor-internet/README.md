@@ -127,7 +127,11 @@ clicam em Entrar na lista precisam digitar a senha. Atualize para eles entrarem 
 ## Assistir pelo navegador (`/ver`)
 
 O mesmo servidor entrega a página `http://IP_DA_VPS:8765/ver` (arquivos de `web/`, lidos na subida; atualizou, reinicie o
-serviço). No celular, sem instalar nada: código + senha da sala, e a tela de quem transmite aparece (só vídeo, sem som).
+serviço). No celular, sem instalar nada: o código da sala (e a senha, se ela tiver: a sala de quem usa o app sem conta só tem
+o código), e a tela de quem transmite aparece. Cada transmissão vem num cartão com a **prévia da tela** (a mesma imagem
+pequena dos cartões do palco no app: `{ side: 'mini', want }`, que o servidor deixa passar só como pedido, para quem
+transmite com a transmissão aberta; quem transmite pode desligar a prévia nas configurações do app). A CSP da página
+libera `img-src blob:` para essa imagem.
 
 - Link de convite: `/ver#ABC234` (o código depois do `#`, 6 caracteres dos códigos da sala) preenche o código e põe o foco na
   senha. O `#` fica no navegador: não chega ao servidor nem aos logs. A senha nunca vai no link.

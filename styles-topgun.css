@@ -154,12 +154,15 @@
 :root[data-skin="topgun"][data-foto="hurricane"] { --tg-placa: "Hawker HurricaneA Desenho: Wikimedia Commons (CC0)"; }
 :root[data-skin="topgun"][data-foto="mustang"] { --tg-placa: "P-51 Mustang (Mk III)A Desenho: Wikimedia Commons (CC0)"; }
 :root[data-skin="topgun"][data-foto="lancaster"] { --tg-placa: "Avro LancasterA Desenho: UK Ministry of Aircraft Production, 1943"; }
+/* A placa do desenho: no fundo, como a assinatura da obra na Renascença. Sem caixa e atrás do conteúdo do Início
+   (que fica por cima ao rolar), só o texto em fósforo com o traço vermelho */
 :root[data-skin="topgun"] .home-screen::after {
-  content: var(--tg-placa); white-space: pre; pointer-events: none; z-index: 1; text-align: left;
+  content: var(--tg-placa); white-space: pre; pointer-events: none; z-index: 0; text-align: left;
   position: fixed; left: 54px; bottom: 64px;
-  padding: 8px 14px 9px; border: 1px solid var(--tg-green-dim); border-left: 3px solid var(--tg-red); border-radius: 0;
-  font: 400 11px/1.55 var(--tg-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--tg-green); text-shadow: var(--tg-glow);
-  background: rgba(1, 6, 3, .9); box-shadow: 0 0 0 3px #0B0E0C, 0 0 0 4px #262C27;
+  padding: 2px 0 2px 12px; border: 0; border-left: 2px solid var(--tg-red); border-radius: 0;
+  font: 400 11px/1.55 var(--tg-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--tg-green);
+  text-shadow: var(--tg-glow), 0 0 8px #000, 0 1px 3px #000;
+  background: none; box-shadow: none; opacity: .85;
 }
 :root[data-skin="topgun"] .home-main { position: relative; z-index: 1; }
 @media (max-width: 1100px) {

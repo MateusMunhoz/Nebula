@@ -101,7 +101,7 @@ function renderShareSummary() {
   $('shareSummaryMore').textContent = more ? `${soundText()} · ${encodeText()}` : ''; // o som primeiro: se cortar, corta a codificação
   $('shareSummary').title = [$('shareSummaryText').textContent, $('shareSummaryMore').textContent].filter(Boolean).join(' · '); // texto inteiro, se não couber
   $('startBtn').disabled = !src || same;
-  if (!$('startBtn').dataset.busy) $('startBtn').textContent = state.shareSwitching ? 'Trocar para esta' : 'Começar a transmitir';
+  if (!$('startBtn').dataset.busy) $('startBtn').textContent = state.shareSwitching ? 'Trocar para esta' : 'Transmitir';
   const open = $('advToggle').getAttribute('aria-expanded') === 'true';
   $('advSummary').textContent = open ? '' : encodeText();
 }
@@ -110,6 +110,8 @@ function setAdvanced(open) {
   $('advToggle').setAttribute('aria-expanded', String(open));
   $('advPanel').hidden = !open;
   renderShareSummary();
+  // Abriu: rola só o necessário para a primeira opção aparecer (o resto da coluna continua no lugar, para cima)
+  if (open) requestAnimationFrame(() => $('advPanel').firstElementChild?.scrollIntoView({ block: 'nearest' }));
 }
 
 function closeShareDialog() {
@@ -638,11 +640,11 @@ async function startSharing(soCamera = false) {
     stopOnceEncoder();
     stopAppAudio();
     state.systemLoopback = false;
-    setBusy(btn, false, 'Começar a transmitir');
+    setBusy(btn, false, 'Transmitir');
     return toast(`Não foi possível capturar a ${camSrc ? 'câmera' : 'tela'}: ${err.message}`, 'error');
   }
   // Saiu da sala enquanto a captura abria: nada fica ligado (a câmera, principalmente)
-  if (!state.ws) { stopTracks(); stopOnceEncoder(); stopAppAudio(); audioTrack?.stop(); state.systemLoopback = false; return setBusy(btn, false, 'Começar a transmitir'); }
+  if (!state.ws) { stopTracks(); stopOnceEncoder(); stopAppAudio(); audioTrack?.stop(); state.systemLoopback = false; return setBusy(btn, false, 'Transmitir'); }
   if (audioTrack) state.stream.addTrack(audioTrack);
   state.systemLoopback = loopback;
 
@@ -654,7 +656,7 @@ async function startSharing(soCamera = false) {
     }
   }
   // Saiu da sala enquanto o codificador iniciava: o stopSharing do leaveRoom rodou antes de haver transmissão
-  if (!state.ws) { stopTracks(); stopOnceEncoder(); return setBusy(btn, false, 'Começar a transmitir'); }
+  if (!state.ws) { stopTracks(); stopOnceEncoder(); return setBusy(btn, false, 'Transmitir'); }
 
   state.sharing = true;
   void appSounds.play('shareStart'); // começou a transmitir
@@ -668,7 +670,7 @@ async function startSharing(soCamera = false) {
   renderShareBox();
   renderMembers();
   syncCaptureExclude(); // o Mapa de conexões já estava aberto
-  setBusy(btn, false, 'Começar a transmitir');
+  setBusy(btn, false, 'Transmitir');
   if (corner !== null) void setCam(true, corner);
   if (camSrc && !state.focus) void watchSelf(); // quem liga a câmera já se vê (fecha no X do quadro); com uma tela em destaque, não toma o lugar dela
 }
@@ -1061,6 +1063,12 @@ function startOutStats() {
     for (const link of links) {
       let report;
       try { report = await link.pc.getStats(); } catch { continue; }
+      // Como chega em cada pessoa (o que ela devolve: perda e ping), para saber se o problema é de uma pessoa ou de todas
+      const rede = redeDoLink(report);
+      report.forEach((r) => {
+        if (r.type !== 'remote-inbound-rtp' || r.kind !== 'video') return;
+        link.chegada = { perda: typeof r.fractionLost === 'number' ? Math.max(0, r.fractionLost * 100) : null, pingMs: typeof r.roundTripTime === 'number' ? Math.round(r.roundTripTime * 1000) : rede.pingMs, relay: rede.relay, envioMbps: rede.envioMbps };
+      });
       report.forEach((r) => {
         if (r.type === 'media-source' && r.kind === 'video' && r.trackIdentifier !== cam.track?.id) captureFps = Math.max(captureFps, r.framesPerSecond || 0);
         if (r.type !== 'outbound-rtp' || r.kind !== 'video' || isCamStat(link, r)) return;
@@ -1075,7 +1083,11 @@ function startOutStats() {
         link.lastTs = r.timestamp;
       });
     }
-    Object.assign(perf.live, { captureFps, sentFps, upMbps: mbps });
+    // O motivo do WebRTC oscila (e começa em "bandwidth" enquanto a conexão ainda está medindo a rede): o diagnóstico
+    // só culpa a internet ou o processador quando isso dura (8 das últimas 10 medidas, uns 20 s)
+    perf.limites = (perf.limites || []).concat(limit).slice(-10);
+    const dura = (x) => perf.limites.length >= 10 && perf.limites.filter((l) => l === x).length >= 8;
+    Object.assign(perf.live, { captureFps, sentFps, upMbps: mbps, limite: dura('cpu') ? 'cpu' : dura('bandwidth') ? 'bandwidth' : 'none' });
     sendShareInfo(hw); // a placa de vídeo só aparece depois das primeiras medidas
     if (document.hidden) {
       away.samples.push({ captureFps, sentFps, mbps, limit }); // ninguém está vendo o painel agora
@@ -1101,7 +1113,8 @@ function startOutStats() {
 function stopOutStats() {
   clearInterval(state.outStatsTimer);
   state.outStatsTimer = null;
-  Object.assign(perf.live, { captureFps: null, sentFps: null, upMbps: 0 });
+  Object.assign(perf.live, { captureFps: null, sentFps: null, upMbps: 0, limite: 'none' });
+  perf.limites = [];
   $('encoderInfo').textContent = '';
   $('awayInfo').textContent = '';
   away.samples = [];
@@ -1154,11 +1167,14 @@ function renderWatchers() {
   $('liveText').setAttribute('aria-label', $('liveText').title);
 }
 
-// ---------- Miniatura da tela (os cartões "Transmitindo" do painel da voz) ----------
+// ---------- Miniatura da tela (a prévia nos cartões da grade do palco) ----------
 // Quem está na sala pede pela sala ({ side: 'mini', want }) e recebe { side: 'mini', hash, data }: um JPEG pequeno da
 // minha tela, feito na hora do pedido se o último tem mais de 15 s. Só para quem pode assistir (mayWatchMe), no máximo
 // um a cada 8 s para cada pessoa. O servidor da sala só repassa o sinal, como a foto de perfil (fotos.js)
-const MINI_W = 320, MINI_H = 180, MINI_MAX = 40 * 1024, MINI_IDADE = 15000, MINI_INTERVALO = 8000;
+const MINI_W = 320, MINI_H = 180, MINI_MAX = 40 * 1024, MINI_IDADE = 8000, MINI_INTERVALO = 8000; // 8 s: o ritmo de quem pede (assistir.js)
+// Configurações › Conta e privacidade › Prévia da minha tela: desligada, ninguém recebe a imagem (só a foto e o AO VIVO)
+let PREVIA_DA_TELA = load('previaTela', '1') !== '0';
+function setPreviaDaTela(on) { PREVIA_DA_TELA = on; save('previaTela', on ? '1' : '0'); if (!on) zerarMiniatura(); }
 const mini = { data: '', hash: '', em: 0, fazendo: null, respondido: new Map() };
 function zerarMiniatura() { Object.assign(mini, { data: '', hash: '', em: 0, fazendo: null }); mini.respondido.clear(); }
 // Um quadro da tela: da faixa de vídeo da captura; no NVENC (sem faixa no Chromium), da miniatura da fonte (get-sources)
@@ -1194,7 +1210,7 @@ async function fazerMiniatura() {
   }
 }
 async function responderMiniatura(from, data) {
-  if (!state.sharing || !mayWatchMe(from)) return;
+  if (!state.sharing || !mayWatchMe(from) || !PREVIA_DA_TELA) return;
   const ultima = mini.respondido.get(from) || 0;
   if (Date.now() - ultima < MINI_INTERVALO) return;
   mini.respondido.set(from, Date.now());

@@ -170,9 +170,17 @@ function createTile(id, name) {
   pipNote.append(pipIcon, pipTitle, pipText, pipActions, pipHint);
   const body = document.createElement('div');
   body.className = 'tile-body';
-  const ambient = document.createElement('canvas');
+  // Luz ambiente: uma segunda cópia do mesmo vídeo, atrás, esticada e desfocada pelo CSS. Não lê quadro nenhum: antes
+  // um canvas copiava o vídeo duas vezes por segundo, e cada tela aberta (e cada uma que já tinha sido fechada) ia
+  // segurando quadros na memória, centenas de MB por minuto
+  const ambient = document.createElement('video');
   ambient.className = 'tile-ambient';
-  ambient.width = 32; ambient.height = 18;
+  ambient.muted = true;
+  ambient.playsInline = true;
+  ambient.autoplay = true;
+  ambient.disablePictureInPicture = true;
+  ambient.setAttribute('aria-hidden', 'true');
+  ambient.tabIndex = -1;
   ambient.hidden = true;
   // A câmera de quem transmite, num quadrinho no canto (transmitir.js › Câmera)
   const cam = document.createElement('video');
@@ -191,17 +199,17 @@ function createTile(id, name) {
   camTroca.onclick = (e) => { e.stopPropagation(); camTroca.setAttribute('aria-pressed', String(el.classList.toggle('cam-foco'))); };
   camTroca.ondblclick = (e) => e.stopPropagation(); // dois cliques aqui não são tela cheia
   body.append(ambient, video, cam, camTroca, overlay, pipNote);
-  // Luz ambiente (Aparência): nas barras pretas, as cores do vídeo, desfocadas. Um quadro de 32 x 18 duas vezes
-  // por segundo, e só quando o vídeo não enche o quadro; o desfoque fica por conta do CSS (.tile-ambient).
-  const ambientCtx = ambient.getContext('2d', { alpha: false });
+  // Luz ambiente (Aparência): nas barras pretas, as cores do vídeo, desfocadas; só quando o vídeo não enche o quadro.
+  // Confere duas vezes por segundo se liga ou desliga; ligada, a cópia segue o mesmo stream do vídeo (sem copiar quadros)
   const ambientTimer = setInterval(() => {
-    if (!el.isConnected) return clearInterval(ambientTimer);
+    if (!el.isConnected) { ambient.srcObject = null; return clearInterval(ambientTimer); } // fechou: solta o stream
     const vw = video.videoWidth, vh = video.videoHeight, bw = body.clientWidth, bh = body.clientHeight;
     const bars = vw && vh && bw && bh && Math.abs((vw / vh) / (bw / bh) - 1) > 0.02;
     const want = appPreferences.appearance.ambient && !gamerOn(); // o modo gamer desliga a luz ambiente (modo-gamer.js)
-    const on = want && bars && !video.paused && pipNote.hidden && !document.hidden;
-    if (!on) { ambient.hidden = !(want && bars && pipNote.hidden); return; }
-    try { ambientCtx.drawImage(video, 0, 0, ambient.width, ambient.height); ambient.hidden = false; } catch { ambient.hidden = true; }
+    const on = want && bars && !video.paused && pipNote.hidden && !document.hidden && !!video.srcObject;
+    const fonte = on ? video.srcObject : null;
+    if (ambient.srcObject !== fonte) ambient.srcObject = fonte;
+    ambient.hidden = !on;
   }, 500);
   el.append(label, body, topo);
   // Roda do mouse em cima da tela: som dessa transmissão (a sua própria não tem som)
@@ -477,9 +485,13 @@ function stopWatching(id, notify = true) {
   link.tile.el.remove();
   state.in.delete(id);
   if (link.self) renderCamVoce(); // fechou o seu quadro com a câmera ligada: a miniatura assume
-  if (link.music) { renderNavMusic(); send({ type: 'musica-ouvindo', ch: id.slice('musica:'.length), on: false }); } // parou de ouvir: o botão de música da barrinha some
+  if (link.music) {
+    renderNavMusic();
+    send({ type: 'musica-ouvindo', ch: id.slice('musica:'.length), on: false }); // parou de ouvir: o botão de música da barrinha some
+    if (!musica.fimSozinho) musica.radio.delete(id.slice('musica:'.length)); // você fechou: sai do modo rádio (musica.js)
+  }
   if (state.focus === id) state.focus = null; // quem estava em destaque saiu: as outras voltam
-  if (!state.in.size) state.minimizado = false;
+  if (!telasNoPalco()) state.minimizado = false;
   renderFocus();
   renderMembers();
   updateStage();
@@ -500,7 +512,9 @@ function setFocus(id) {
 // mostra os cartões de quem está na sala (membros.js). Voltar: a pílula em cima, o cartão de quem você assiste ou
 // abrir outra tela. id: a tela que fica grande ao voltar
 function setMinimizado(on, id = null) {
-  state.minimizado = !!on && state.in.size > 0;
+  state.minimizado = !!on && telasNoPalco() > 0;
+  // Minimizando com a música grande no palco, ela vai para o player flutuante (musica.js)
+  if (state.minimizado) for (const [id, l] of state.in) if (l.music && !l.flutuante) musicaPorFlutuante(id, true);
   if (state.minimizado && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (!state.minimizado && id && state.in.has(id)) { if (state.focus) state.focus = id; else state.main = id; }
   // Destaque: minimizado, nada fica pausado (o som de todas as telas continua); ao voltar, o destaque volta
@@ -517,12 +531,13 @@ function setMain(id) {
 }
 
 function renderFocus() {
-  if (state.focus && (!state.in.has(state.focus) || state.in.size < 2)) state.focus = null;
-  if (!state.in.has(state.main)) state.main = stageIds()[0] || null;
+  const n = telasNoPalco();
+  if (state.focus && (!noPalco(state.focus) || n < 2)) state.focus = null;
+  if (!noPalco(state.main)) state.main = stageIds()[0] || null;
   queueMicrotask(renderCallbar); // "Fechar tela" ou "Sair" no fim da barra (navegacao.js)
   queueMicrotask(telasMudaram); // telas abriram ou fecharam: os controles aparecem e voltam a contar
   const focus = state.focus;
-  const column = !focus && state.in.size > 1 && palco.layout === 'spotlight';
+  const column = !focus && n > 1 && palco.layout === 'spotlight';
   const tiles = $('tiles');
   tiles.classList.toggle('focused', !!focus);
   tiles.classList.toggle('column', column);
@@ -530,7 +545,7 @@ function renderFocus() {
   // Destaque: linhas vazias em cima e embaixo deixam a coluna centralizada ao lado da tela grande.
   // Grade: colunas e linhas vêm de layoutGrid (palco.js).
   tiles.style.gridTemplateColumns = '';
-  tiles.style.gridTemplateRows = column ? `minmax(0, 1fr) repeat(${state.in.size - 1}, auto) minmax(0, 1fr)` : '';
+  tiles.style.gridTemplateRows = column ? `minmax(0, 1fr) repeat(${n - 1}, auto) minmax(0, 1fr)` : '';
   let row = 2;
   for (const id of stageIds()) {
     const t = state.in.get(id).tile;
@@ -544,13 +559,14 @@ function renderFocus() {
     t.el.title = small ? `Pôr ${t.name} em destaque` : '';
     t.el.hidden = paused;
     setTilePaused(t, paused);
-    t.focusBtn.hidden = state.in.size < 2;
+    t.focusBtn.hidden = n < 2;
     if (id === focus) setIcon(t.focusBtn, 'grid', 'Mostrar todas');
     else setIcon(t.focusBtn, 'focus', `Destacar ${t.name} (as outras pausam)`);
   }
   layoutStage();
   renderPausedStrip();
   syncIncomingVideo();
+  requestAnimationFrame(marcarTelasSobTopo); // navegacao.js: a faixa da tela embaixo do Convidar · Ocultar painel · Mais
 }
 
 // O som da transmissão pausada fica mudo; ao voltar, fica como a pessoa tinha deixado
@@ -579,7 +595,7 @@ function renderPausedStrip() {
   label.textContent = 'Em pausa';
   strip.append(label);
   for (const [id, link] of state.in) {
-    if (id === state.focus) continue;
+    if (id === state.focus || link.flutuante) continue; // a música do player flutuante não está no palco
     const btn = document.createElement('button');
     btn.className = 'paused-item';
     btn.type = 'button';
@@ -608,6 +624,7 @@ function renderMinimizadoStrip(strip) {
   label.textContent = 'Minimizado';
   strip.append(label);
   for (const [id, link] of state.in) {
+    if (link.flutuante) continue;
     const btn = document.createElement('button');
     btn.className = 'paused-item';
     btn.type = 'button';
@@ -651,6 +668,7 @@ function ensureStats() {
       }
       let report;
       try { report = await link.pc.getStats(); } catch { continue; }
+      const rede = redeDoLink(report); // ping e se passa pelo servidor TURN (diagnóstico nas Estatísticas)
       report.forEach((r) => {
         if (r.type !== 'inbound-rtp' || r.kind !== 'video' || isCamStat(link, r)) return;
         const mbps = link.lastTs ? ((r.bytesReceived - link.lastBytes) * 8) / (r.timestamp - link.lastTs) / 1000 : 0;
@@ -658,15 +676,35 @@ function ensureStats() {
         link.lastTs = r.timestamp;
         total += mbps;
         const got = (r.packetsReceived || 0) + (r.packetsLost || 0);
+        // Perda e travadas nos últimos segundos (os contadores do WebRTC são desde o começo da conexão)
+        const antes = link.rxAntes || { lost: r.packetsLost || 0, got, freezes: r.freezeCount || 0 };
+        const dGot = got - antes.got, dLost = (r.packetsLost || 0) - antes.lost;
+        link.rxAntes = { lost: r.packetsLost || 0, got, freezes: r.freezeCount || 0 };
+        link.rxTravadas = (link.rxTravadas || []).concat((r.freezeCount || 0) - antes.freezes).slice(-30); // por segundo, últimos 30 s
         link.rx = {
           codec: codecName(report, r.codecId), width: r.frameWidth, height: r.frameHeight, fps: r.framesPerSecond || 0, mbps,
           lost: got ? (100 * (r.packetsLost || 0)) / got : null, decoder: null, once: false,
+          perdaAgora: dGot > 0 ? (100 * Math.max(0, dLost)) / dGot : 0, jitterMs: typeof r.jitter === 'number' ? Math.round(r.jitter * 1000) : null,
+          travadas30s: link.rxTravadas.reduce((a, b) => a + b, 0), pingMs: rede.pingMs, relay: rede.relay,
         };
       });
     }
     perf.live.downMbps = total;
     if (paint) $('downloadInfo').textContent = `Baixando ${total.toFixed(1)} Mbps no total`;
   }, 1000);
+}
+
+// O par de candidatos em uso: o ping (ida e volta) e se a conexão passa pelo servidor TURN (relay) em vez de direta
+function redeDoLink(report) {
+  let par = null;
+  report.forEach((r) => { if (r.type === 'transport' && r.selectedCandidatePairId) par = report.get(r.selectedCandidatePairId); });
+  if (!par) report.forEach((r) => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') par = r; });
+  const local = par && report.get(par.localCandidateId), remoto = par && report.get(par.remoteCandidateId);
+  return {
+    pingMs: typeof par?.currentRoundTripTime === 'number' ? Math.round(par.currentRoundTripTime * 1000) : null,
+    relay: local?.candidateType === 'relay' || remoto?.candidateType === 'relay',
+    envioMbps: typeof par?.availableOutgoingBitrate === 'number' ? par.availableOutgoingBitrate / 1e6 : null,
+  };
 }
 
 function stopStats() {
@@ -773,9 +811,6 @@ async function receberMiniatura(from, data) {
   m.url = URL.createObjectURL(blob);
   m.hash = data.hash;
   palcoMiniatura(from, m.url); // troca só a imagem do cartão no palco vazio, sem redesenhar (membros.js)
-  // e a do cartão em cima da lista da voz (navegacao.js: voiceLiveCards)
-  const img = $('voicePaneMembers').querySelector(`.voz-tela[data-person="${CSS.escape(from)}"] img.voz-tela-img`);
-  if (img) { img.src = m.url; img.hidden = false; img.parentElement.querySelector(':scope > .avatar')?.remove(); }
 }
 
 // Assistindo, como no Discord: a barra da chamada, o topo da sala e os botões da tela aparecem quando o mouse mexe
@@ -783,7 +818,7 @@ async function receberMiniatura(from, data) {
 // menu aberto (Volume, Mais, botão direito) ou o foco do teclado num botão, ficam à vista.
 const CONTROLES_OCIOSO_MS = 3000; // como no Discord
 const controles = { timer: 0, dentro: false, teclado: false, telas: '' };
-function assistindoTela() { return state.in.size > 0 && !state.minimizado && !$('room').hidden; }
+function assistindoTela() { return telasNoPalco() > 0 && !state.minimizado && !$('room').hidden; }
 function controlesPresos() {
   const area = $('streamArea');
   // O foco só segura quando veio do teclado (Tab): depois de um clique o botão continua com o foco e a barra não sumiria

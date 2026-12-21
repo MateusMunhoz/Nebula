@@ -427,7 +427,7 @@ async function executarComandoVoz(c, texto) {
     }
     case 'clipe': {
       const id = c.id || clipTargetId();
-      if (!id || !clipReady(id)) return avisoComandoVoz(`Nada para clipar${c.id ? ` de ${nome}` : ''} agora. Abra uma transmissão (ou transmita) e espere uns segundos.`, true);
+      if (!id || !clipReady(id)) return avisoComandoVoz(`Nada para clipar${c.id ? ` de ${nome}` : ''} agora. Abra a transmissão de alguém e espere uns segundos (a sua própria tela não tem clipe).`, true);
       void saveClip(id); // o aviso com "Mostrar na pasta" vem dele
       return avisoComandoVoz(`Salvando o clipe de ${id === state.myId ? 'você' : nameOf(id)}.`);
     }
