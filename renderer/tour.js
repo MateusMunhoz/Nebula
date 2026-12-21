@@ -25,7 +25,7 @@ const tourSalaReal = () => (tourNaInternet() ? sessoes.amigos.find((s) => !ehMin
 function tourConviteReal() {
   if (!tourLogado() || typeof dm !== 'object' || !dm.account) return null;
   for (const c of dm.convs.values()) {
-    const cv = c.last && c.last.from !== dm.account && !c.last.locked ? lerConvite(c.last.text) : null;
+    const cv = c.last && c.last.from !== dm.account ? conviteDaMensagem(c.last) : null;
     if (cv && !cv.chamada) return c.id;
   }
   return null;

@@ -313,6 +313,10 @@ Salva os últimos segundos de uma transmissão, com o som dela, num arquivo de v
 - **Som:** o som da transmissão (o jogo, a música) vai junto. A voz da call só entra com **Gravar a voz da call nos clipes** ligado (em **Configurações › Transmissão › Clipe**, desligado por padrão): aí vai o que você ouve na voz, no volume que você deu a cada um, e o seu microfone (mutado não entra). Avise quem está na call. No [modo gamer](#modo-gamer) a voz não é gravada.
 - **Qualidade:** no modo **Uma vez só** (o padrão), a mesma que chegou para você, sem perder nada. No modo **Uma por pessoa**, o app codifica o vídeo de novo só para o clipe: pela placa de vídeo no tamanho que chega ou, sem ela, pelo processador em até 720p a 30 quadros, para pesar pouco. O clipe começa no último quadro inteiro antes do tempo escolhido: pode ter alguns segundos a mais.
 - **Vídeo pausado não entra:** com o app minimizado ou coberto pelo jogo, o vídeo de quem você assiste para de chegar, e o clipe recomeça quando ele volta. Para clipar alguém enquanto joga, deixe a transmissão numa [janela flutuante](#janela-flutuante).
+### O que mudou enquanto você estava fora (app nativo)
+
+Com a janela do Nebula fora do foco (em outro programa ou no jogo), o que muda fica guardado. Quando você volta, o anel de luz da abertura (as três cores da logo correndo pela borda) acende em volta de cada parte que mudou, dá duas voltas e some; passar o mouse por cima apaga na hora. Acende em: o cartão da música, quando ela troca ou a fila ganha música (a sua playlist enchendo a fila também conta); o cartão de quem começou a transmitir; quem entrou num canal de voz; as mensagens novas do chat; o botão das playlists, quando alguém mostra playlists na sala; e a foto da conversa privada que recebeu mensagem. Com o app em foco nada acende, porque você já está vendo. Com **reduzir movimento** ligado no Windows, a borda acende parada, sem girar.
+
 ## Janela flutuante
 
 Para ver uma transmissão enquanto joga.
@@ -476,6 +480,8 @@ Uma música por canal (Voz geral ou subsala), que todo mundo ouve junto, no mesm
 - **Botão direito na música:** volume, anterior · tocar · próxima, Fila, Copiar o link do vídeo, legendas, janela flutuante, Minimizar, tela cheia e Parar de ouvir.
 - **Modo rádio:** a música acabou sem nada na fila (a sala tira ela) com você ouvindo: você continua na escuta do canal por 15 minutos, e a próxima que alguém puser abre sozinha, como estava (no player flutuante ou grande no palco). Fechar a música (X, Sair da música, Parar de ouvir) ou sair da sala tira do modo rádio.
 - **Player flutuante:** ouvir (a pílula do canal, **Ouvir** no cartão do palco, dar play nele, `/musica`) abre a música num player flutuante, por cima do palco, sem ocupar o lugar das transmissões: o vídeo pequeno em cima (o YouTube pede o player à vista), o título em até duas linhas, o volume, o progresso, anterior · tocar · próxima e a fila. Arraste para onde quiser: ele gruda no canto mais perto (embaixo, acima da barra da chamada) e lembra. Clicar no vídeo pausa ou toca; dois cliques, ou o botão de expandir, abrem o clipe grande no palco, como uma tela; o minimizar dela (ou minimizar as telas) volta para o player. Com o mouse em cima: **Abrir clipe** e o **X** (parar de ouvir). **Trocar** e **Parar a música** ficam no botão direito. **Compacto** (o botão de encolher, no pé do player, ou o botão direito): vira uma barra fina, só com a miniatura do vídeo (o YouTube pede o player à vista), o título e anterior · tocar · próxima, o tamanho e o **X**; o volume fica na roda do mouse e no botão direito; o botão de expandir volta ao player maior, e a escolha fica salva. Ouvindo, o cartão do palco sai (ele aparece só para quem ainda não ouve).
+- **Minhas playlists (app nativo):** no **Mais** da sala (ou no ícone de lista ao lado do **Pôr música**). **Nova playlist**: dê um nome e cole links do YouTube (vários de uma vez, separados por espaço ou linha) ou use **Escolher no YouTube**, que abre o quadro do YouTube e põe na playlist cada vídeo clicado; as setas mudam a ordem e o **X** tira. **Salvar a fila atual** transforma a música do canal e a fila dela numa playlist. Até 30 playlists, com 50 músicas cada, guardadas neste PC (`playlists.json`). **Tocar** põe a primeira no seu canal e as outras na fila; como a sala aceita 10 suas na fila de cada canal, o app põe a próxima sozinho sempre que abre vaga, e para se alguém parar a música. **Apagar** pede um segundo clique. **Na sala** mostra a playlist para quem está na mesma sala (até 10, sem precisar de conta): ela vai direto de um PC para o outro, a sala só repassa, e quem chega depois recebe também. As dos outros aparecem em **NA SALA**, embaixo das suas, e no cartão da pessoa (botão direito no nome), em **Ver playlists**, com **Tocar** e **Copiar**; ficam só enquanto vocês estão na mesma sala. Quem está num app antigo não vê.
+- **Cartão da música (app nativo):** no painel da direita, a música de cada canal aparece como um cartão do tamanho dos de transmissão, com a capa do vídeo, o selo **TOCANDO** (ou **PAUSADA**) e o título. Clicar ouve junto (ouvindo, com a tela minimizada, traz a tela de volta). Ao lado ficam pausar, próxima, minimizar e parar de ouvir, e quantas estão na fila.
 - **Música esquecida sai sozinha:** pausada por mais de 4 minutos, ou 1 minuto sem ninguém no canal dela e sem ninguém ouvindo (tocando ou não), a sala tira a música, com a fila.
 - **Controles de todos:** tocar e pausar, o ponto da música, **Próxima**, **Trocar** e **Parar a música** valem para todo mundo. **Trocar** muda só a atual (a fila continua); **Parar a música** para e limpa a fila (a confirmação diz quantas). Só quem está naquele canal (ou quem pôs a música) controla.
 - **Só seus:** o volume (fica salvo neste PC) e o **X**, que para de ouvir sem parar para os outros.
@@ -510,7 +516,7 @@ Uma coluna só, no meio da janela (docs/spec/redesenho-simples.md):
   botões grandes: **Criar sala** (o principal: abre na hora, com senha gerada; sem conta, só com o código) e **Entrar com código**. Embaixo deles,
   **Opções** (a tela com a senha e quem pode entrar) e **Como entrar numa sala?**: uma caixa, por cima da saudação,
   com "Como você quer entrar?" e os quatro passos a passo em cartões, dois a dois.
-- **Embaixo,** as **Salas dos seus amigos** em cartões lado a lado, cada um com **Entrar**. Sem conta, no lugar delas fica
+- **Embaixo,** as **Suas salas em outro aparelho** (a sala que você abriu no celular, com a mesma conta, entra daqui sem senha; só aparece se houver) e as **Salas dos seus amigos** em cartões lado a lado, cada um com **Entrar**. Sem conta, no lugar delas fica
   o cartão **Crie sua conta grátis**, com as vantagens (amigos e as salas deles, entrar com um clique, salas com senha, mensagens privadas), **Criar conta** e **Já tenho conta**. Depois vêm os **Amigos online** (com conta) e o
   **Novo na versão** (depois de atualizar).
 - Numa sala, pelo Início, a faixa de cima mostra a sala com **Voltar para a sala**.
@@ -657,7 +663,15 @@ Conversa com um amigo (conta), dentro ou fora da sala.
     [nome] mudou". Se não foi isso, confirme com ele por outro meio.
   - **"Não dá para abrir aqui":** a mensagem foi cifrada para outro PC da sua conta (ou para este PC antes de uma
     reinstalação). Cada PC só lê o que chegou para a chave dele.
-  - **"sem criptografia":** marca as mensagens de antes, que o servidor ainda guarda por até 30 dias.
+  - **Vários aparelhos (app nativo):** com o servidor e o amigo atualizados, cada mensagem vai cifrada para todos os
+    aparelhos dele e todos os seus, e abre em qualquer um. Quando o amigo entra num aparelho novo, a conversa avisa
+    "[nome] entrou num aparelho novo". **Configurações › Conta › Aparelhos das mensagens** lista os seus PCs e celulares;
+    **Remover** (com confirmação) para de mandar as mensagens novas para aquele aparelho. Amigo no app antigo continua
+    recebendo como antes, só num PC.
+  - **Você (anotações):** no topo da lista de conversas, uma conversa com você mesmo. O que você escreve abre em todos os
+    seus aparelhos e o servidor não lê. Precisa do servidor Razze atualizado.
+  - **"sem criptografia":** marca as mensagens de antes, que o servidor ainda guarda por até 30 dias. Um convite ou uma chamada
+    nelas fica só como texto, sem **Entrar** nem **Atender**: sem a criptografia, não dá para saber quem escreveu.
 - **Clicar fora** da janelinha minimiza a conversa. O **alfinete** no chip trava a janela aberta (clique de novo
   para destravar). A escolha fica salva.
 - **Tela inteira:** as setinhas no chip da conversa aberta abrem as mensagens por cima do palco, como no Discord: as
@@ -895,6 +909,11 @@ no celular, e nada passa pela internet: o celular precisa estar no mesmo Wi-Fi d
 - **O que vai:** tema e cores, nome, foto e fundo do perfil, microfone e voz, o volume de cada amigo, painéis, opções de transmissão e
   os atalhos de teclado. **Não vai:** a conta (entre nela de novo; os amigos voltam sozinhos), as mensagens
   diretas e o endereço das salas.
+- **No app nativo vão também:** as playlists (se juntam às deste PC; a que já existe aqui fica como está no arquivo), a aparência
+  como você deixou (material, transparência e bordas), o volume máximo, igualar vozes e telas, a ordem dos painéis, fechar na
+  bandeja, o modo gamer, as escolhas do comando de voz, a câmera, os jogos da Steam escolhidos e o histórico de atividade. A foto e o
+  fundo do arquivo trocam os deste PC. O modelo de voz baixado não vai (ligar o comando de voz baixa de novo), nem a chave da
+  Anthropic dos pedidos livres.
 - O código vale por 5 minutos e serve uma vez. Sem câmera, digite no navegador do celular o endereço que aparece ao
   lado do QR. Se a página não abrir, confira se o celular está no mesmo Wi-Fi e se o Windows deixa o Nebula
   receber conexões na rede privada.
@@ -915,4 +934,8 @@ O Nebula fica com um ícone na bandeja do Windows (perto do relógio), na cor do
 - **Enquanto atualiza:** o card da logo animada da abertura cobre o app, com a etapa ("Etapa 1 de 3 · Baixando", "Conferindo", "Abrindo a versão nova"), uma barra e quanto já baixou ("4,2 de 9,8 MB"). Fica até o app reiniciar; se der erro, some e volta o aviso de sempre. Com "reduzir movimento", a logo fica parada e a barra continua.
 - **Obrigatória:** quando a versão nova é obrigatória, o Início mostra "Atualize para a 1.20.8" com só **Atualizar agora**. Numa sala nada aparece; a tela vem ao voltar para o Início.
 - **Na mão:** **Procurar atualização**, no rodapé do Início ou no menu do ícone da bandeja.
+- **No app nativo:** ele procura ao abrir e a cada 30 minutos, e instala sozinho do mesmo jeito: logo ao abrir, ou parado há 10
+  min sem foco, nunca numa sala, com uma chamada tocando ou com jogo aberto. Se você estava em outra coisa, ele volta minimizado.
+  O cartão do Início mostra o andamento; **Depois** esconde o cartão e segura a versão até você fechar e abrir o app. Se a
+  instalação sozinha falhar, ele não insiste: fica o botão **Atualizar e reiniciar**. Só vale para o app instalado pelo instalador.
 - **Novidades:** depois de atualizar, o cartão **Novo na versão** aparece no pé da coluna da direita, com o primeiro item. **Ver todas as novidades** abre a lista; o X fecha, e ele não volta até a próxima versão. Para ver de novo, ou ver as versões anteriores, clique em **Novidades** no rodapé. A lista mostra só o que muda para quem usa o app: o que é da equipe (documentação, testes, servidores) fica de fora, e uma versão só com isso não aparece.

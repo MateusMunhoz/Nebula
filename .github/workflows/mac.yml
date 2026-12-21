@@ -16,6 +16,8 @@ permissions:
 jobs:
   dmg:
     name: Gerar .dmg (Apple Silicon)
+    # As pré-releases do app nativo (nativo/publicar.cjs) não são do app Electron
+    if: ${{ !startsWith(github.event.release.tag_name || inputs.tag, 'nativo-v') }}
     runs-on: macos-15
     timeout-minutes: 30
     env:

@@ -268,6 +268,12 @@ function lerConvite(text) {
   return { modo: cv.modo, endereco: cv.endereco, senha: !!cv.senha, pessoas, rede, ...chamadaInfo };
 }
 
+// O convite de uma mensagem direta. Só vale o que abriu pela criptografia: mensagem sem criptografia pode ter sido escrita
+// pelo próprio servidor, com o nome de um amigo, e nela o convite fica só como texto
+function conviteDaMensagem(m) {
+  return m && !m.locked && !m.plain ? lerConvite(m.text) : null;
+}
+
 // Convidar (envelope › Amigos; e "Chamar para minha sala" no Início, que avisa por toast): manda o convite como
 // mensagem direta
 async function convidarPorMensagem(f, avisar = friendsStatus) {

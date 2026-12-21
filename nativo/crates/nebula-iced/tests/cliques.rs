@@ -1,0 +1,3509 @@
+//! Clica nos botões com eventos de mouse de verdade, sem abrir janela. O primeiro clique tem que valer: no protótipo em
+//! Slint, a área de foco do teclado ficou por cima do botão e engolia esse clique, sem erro nenhum.
+
+use iced::{Point, Settings};
+use iced_test::Simulator;
+use iced_test::simulator::click;
+use nebula_conta::mensagens::{ArquivoDireto, MensagemDireta, texto_de_chamada, texto_de_convite};
+use nebula_conta::{Amigo, AtividadeDoAmigo, EstadoDaConta, EventoConta, Usuario};
+use nebula_iced::app::CaixaDeAtividade;
+use nebula_iced::atividade::{JogoDaSteam, Leitura, Musica as Faixa};
+use nebula_core::{Evento, ItemDaFila, Musica};
+use nebula_iced::app::{Aba, App, EstadoArquivo, Etapa, EventoDireto, Fonte, Mensagem, ModoDireto, ModoDoYoutube, Opcoes, Tela, Video, link_seguro};
+use nebula_iced::exemplo::sala_cheia;
+use nebula_iced::pedidos_livres::{Contexto, PessoaDoContexto, Provedor, Resposta};
+use nebula_iced::tema::espacado;
+use nebula_iced::testes::{EventoTeste, Situacao, Teste, relatorio};
+use nebula_media::avisos::EventoDeSom;
+use nebula_media::{FonteTela, Ruido};
+
+fn clicar(app: &App, alvo: &str) -> Vec<Mensagem> {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.click(alvo).unwrap_or_else(|e| panic!("não achou {alvo}: {e:?}"));
+    tela.into_messages().collect()
+}
+
+/// Um clique no céu da voz, sem o aviso de onde foi (que abre o cartão da pessoa no lugar certo)
+fn no_ceu(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
+    clicar_em(app, x, y).into_iter().filter(|m| !matches!(m, Mensagem::Apertou(_))).collect()
+}
+
+fn clicar_em(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(Point::new(x, y));
+    let _ = tela.simulate(click());
+    tela.into_messages().collect()
+}
+
+/// Algo que só aparece rolando a lista: os cartões de baixo da aba Tema, o fim da aba Conta
+fn clicar_no_tema(app: &App, nome: &str) -> Vec<Mensagem> {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    if tela.click(nome).is_ok() {
+        return tela.into_messages().collect();
+    }
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(Point::new(app.tamanho.width / 2.0 + 150.0, app.tamanho.height / 2.0));
+    let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -30.0 } })]);
+    tela.click(nome).unwrap_or_else(|e| panic!("não achou {nome} nem rolando: {e:?}"));
+    tela.into_messages().collect()
+}
+
+fn aplicar(app: &mut App, mensagens: Vec<Mensagem>) {
+    for m in mensagens {
+        let _ = app.update(m);
+    }
+}
+
+#[test]
+fn o_primeiro_clique_vale() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+
+    // As opções de criar: senha curta não passa
+    let m = clicar(&app, "Opções");
+    assert!(matches!(m[..], [Mensagem::AlternarOpcoes]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::AlternarOpcoes, Mensagem::SenhaDaSala("abc".into())]);
+    let m = clicar(&app, "Criar sala");
+    assert!(m.is_empty(), "senha de 3 letras não cria: {m:?}");
+    aplicar(&mut app, vec![Mensagem::SenhaDaSala(String::new()), Mensagem::AlternarOpcoes]);
+
+    // Início
+    let m = clicar(&app, "Criar sala");
+    assert!(matches!(m[..], [Mensagem::Criar]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.aviso.is_some(), "Criar sala sem nome tinha que avisar");
+    assert_eq!(app.tela, Tela::Inicio);
+
+    let m = clicar(&app, "Entrar com código");
+    assert!(matches!(m[..], [Mensagem::IrEntrar]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.tela, Tela::Entrar);
+
+    // Formulário: sem nome o botão fica desligado
+    assert!(clicar(&app, "Entrar").is_empty());
+    app.nome = "Rust".into();
+    let m = clicar(&app, "Entrar");
+    assert!(matches!(m[..], [Mensagem::Entrar]), "{m:?}");
+    let m = clicar(&app, "Voltar");
+    assert!(matches!(m[..], [Mensagem::Voltar]), "{m:?}");
+
+    // Sala, fora da voz
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    assert_eq!(app.tela, Tela::Sala);
+    let m = clicar(&app, "Entrar na voz");
+    assert!(matches!(m[..], [Mensagem::AlternarVoz]), "{m:?}");
+    let m = clicar(&app, "Transmitir minha tela");
+    assert!(matches!(m[..], [Mensagem::AbrirTransmitir]), "{m:?}");
+    let m = clicar(&app, "Transmitindo");
+    assert!(matches!(&m[..], [Mensagem::Assistir(id)] if id == "2"), "{m:?}");
+    let m = clicar(&app, "Pôr música");
+    assert!(matches!(m[..], [Mensagem::AbrirYoutube(ModoDoYoutube::Por)]), "{m:?}");
+
+    // O canal inteiro entra na voz: a linha, o mapa e o "Ninguém aqui"
+    let m = clicar(&app, "Voz geral");
+    assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c.is_empty()), "o clique na linha do canal não valeu: {m:?}");
+    let m = no_ceu(&app, 897.0, 190.0);
+    assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c.is_empty()), "o clique no sol da Voz geral não valeu: {m:?}");
+    let m = no_ceu(&app, 1097.0, 190.0);
+    assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "o clique no sol da subsala não valeu: {m:?}");
+    let m = clicar(&app, "Subsala_1");
+    assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "{m:?}");
+    // Sem ninguém transmitindo e no mapa, o botão aparece sem rolar
+    let mut calma = sala_cheia();
+    calma.membros[1].transmitindo = false;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(calma)), Mensagem::VerMapa(true)]);
+    let m = clicar(&app, "Nova subsala");
+    assert!(matches!(m[..], [Mensagem::NovaSubsala]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::VerMapa(false), Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
+    let mut vazia = sala_cheia();
+    vazia.membros.iter_mut().for_each(|p| p.na_voz = false);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(vazia))]);
+    let m = clicar(&app, "Ninguém aqui");
+    assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c.is_empty()), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
+
+    // Na voz: a barra da chamada troca para microfone, fone e sair da voz (numa janela larga, onde os nomes cabem)
+    app.tamanho = iced::Size::new(1400.0, 718.0);
+    aplicar(&mut app, vec![Mensagem::EstadoDeVoz(true, false, false)]);
+    let m = clicar(&app, "Microfone");
+    assert!(matches!(m[..], [Mensagem::Mudo]), "o clique no microfone não valeu: {m:?}");
+    let m = clicar(&app, "Fone");
+    assert!(matches!(m[..], [Mensagem::Surdo]), "o clique no fone não valeu: {m:?}");
+    let m = clicar(&app, "Sair da voz");
+    assert!(matches!(m[..], [Mensagem::AlternarVoz]), "o clique em sair da voz não valeu: {m:?}");
+    let m = clicar(&app, "Volume");
+    assert!(matches!(m[..], [Mensagem::AlternarVolumeDaSala]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(clicar(&app, "Volume das vozes").is_empty(), "o painel Volume abriu");
+    aplicar(&mut app, vec![Mensagem::AlternarVolumeDaSala]);
+    app.tamanho = iced::Size::new(1186.0, 718.0);
+
+    // Já no canal, clicar nele não faz nada
+    assert!(clicar(&app, "Voz geral").is_empty());
+    assert!(no_ceu(&app, 897.0, 190.0).is_empty());
+    let m = no_ceu(&app, 1097.0, 190.0);
+    assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "na voz, o outro sol muda de canal: {m:?}");
+
+    // Os ajustes da voz: sem abrir microfone nenhum
+    aplicar(&mut app, vec![Mensagem::AbrirAjustesDeVoz]);
+    let m = clicar(&app, "Básica");
+    assert!(matches!(m[..], [Mensagem::EscolherRuido(Ruido::Basico)]), "{m:?}");
+    let m = clicar(&app, "Ouvir minha voz");
+    assert!(matches!(m[..], [Mensagem::AlternarTeste]), "{m:?}");
+    let m = clicar(&app, "Apertar para falar");
+    assert!(matches!(m[..], [Mensagem::ApertarParaFalar(true)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.escolhendo_tecla, "sem tecla escolhida, pede uma");
+    aplicar(&mut app, vec![Mensagem::FecharAjustesDeVoz]);
+    assert!(!app.escolhendo_tecla);
+
+    // O volume de uma pessoa: fica pelo nome, multiplica as vozes e não mexe em mais ninguém
+    let m = clicar(&app, "Andrick");
+    // Apertar também começa um arraste (soltar no mesmo canal não muda nada)
+    assert!(matches!(&m[..], [Mensagem::SegurouPessoa(..), Mensagem::Apertou(_), Mensagem::AbrirVolume(id)] if id == "3"), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.cartao_em.is_some_and(|p| p.y > 400.0), "o cartão nasce no ponto do clique");
+    assert!(clicar(&app, "Só para você").is_empty(), "clique no cartão não fecha ele");
+    aplicar(&mut app, vec![Mensagem::VolumeDaPessoa(150.0)]);
+    assert_eq!(app.volume_guardado("Andrick"), 1.5);
+    assert_eq!(app.volume_guardado("Mateus"), 1.0);
+    let m = clicar(&app, "Voltar a 100%");
+    assert!(matches!(m[..], [Mensagem::VoltarVolume]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.volume_guardado("Andrick"), 1.0);
+    let m = clicar_em(&app, 40.0, 300.0);
+    assert!(matches!(m[..], [Mensagem::FecharVolume]), "clique fora fecha o cartão: {m:?}");
+    aplicar(&mut app, m);
+
+    // O diálogo de transmitir: sem fonte, Iniciar fica desligado
+    app.escolhendo_tela = true;
+    aplicar(&mut app, vec![Mensagem::FontesProntas(Vec::new())]);
+    assert!(clicar(&app, "Iniciar transmissão").is_empty());
+    let tela = |id, titulo: &str, janela| Fonte { fonte: FonteTela { id, titulo: titulo.into(), janela, camera: None }, miniatura: None };
+    aplicar(&mut app, vec![Mensagem::FontesProntas(vec![tela(1, "Tela 1", false), tela(2, "Bloco de notas", true)])]);
+    assert_eq!(app.fonte, Some(1), "a primeira tela já vem escolhida");
+    let m = clicar(&app, "Iniciar transmissão");
+    assert!(matches!(m[..], [Mensagem::Transmitir]), "{m:?}");
+    let m = clicar(&app, "Janelas");
+    assert!(matches!(m[..], [Mensagem::AbaDeFontes(true)]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Bloco de notas");
+    assert!(matches!(m[..], [Mensagem::EscolherFonte(2)]), "{m:?}");
+    let m = clicar(&app, "Máxima");
+    assert!(matches!(m[..], [Mensagem::EscolherQualidade(3)]), "{m:?}");
+    // O som do PC: o Discord já vem marcado, os apps tocando som aparecem, Discord e Spotify primeiro
+    use nebula_media::som_do_pc::AppComSom;
+    assert!(ve(&app, "Procurando apps que estão tocando som…"));
+    let app_ = |exe: &str, nome: &str| AppComSom { exe: exe.into(), nome: nome.into() };
+    aplicar(&mut app, vec![Mensagem::AppsComSom(vec![app_("chrome.exe", "Google Chrome"), app_("Spotify.exe", "Spotify")])]);
+    assert_eq!(app.apps_para_ignorar().iter().map(|a| a.nome.as_str()).collect::<Vec<_>>(), vec!["Discord", "Spotify", "Google Chrome"]);
+    let m = clicar(&app, "Spotify");
+    assert!(matches!(&m[..], [Mensagem::IgnorarApp(e)] if e == "Spotify.exe"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.apps_ignorados, vec!["Discord.exe", "Spotify.exe"]);
+    aplicar(&mut app, vec![Mensagem::IgnorarApp("discord.exe".into())]);
+    assert_eq!(app.prefs.apps_ignorados, vec!["Spotify.exe"], "clicar de novo desmarca");
+    let m = clicar(&app, "Som do PC");
+    aplicar(&mut app, vec![Mensagem::AlternarSomDoPc]);
+    assert!(!app.prefs.som_do_pc && !ve(&app, "Ignorar o som destes apps"), "sem som, a lista some: {m:?}");
+    aplicar(&mut app, vec![Mensagem::AlternarSomDoPc]);
+    let m = clicar(&app, "Cancelar");
+    assert!(matches!(m[..], [Mensagem::FecharTransmitir]), "{m:?}");
+    aplicar(&mut app, m);
+
+    // Transmitindo: o pé troca para a pílula, com quantos assistem e o parar (na voz e transmitindo, a barra só cabe com os
+    // nomes numa janela bem larga)
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true), Mensagem::Espectadores(vec!["2".into()])]);
+    app.tamanho = iced::Size::new(1600.0, 718.0);
+    let m = clicar(&app, "Parar de transmitir");
+    assert!(matches!(m[..], [Mensagem::PararDeTransmitir]), "o clique em parar não valeu: {m:?}");
+    app.tamanho = iced::Size::new(1186.0, 718.0);
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(false)]);
+
+    // Várias telas: a grande à esquerda, e as outras numa coluna ao lado
+    let video = |id: &str, nome: &str| Video { id: id.into(), nome: nome.into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 2 };
+    app.videos = vec![video("2", "Mateus"), video("3", "Andrick")];
+    app.destaque = Some("2".into());
+    let lugares = app.lugares();
+    assert_eq!(lugares.len(), 2);
+    assert!(lugares[0].grande && !lugares[1].grande && lugares[0].id == "2");
+    assert!(lugares[1].x >= lugares[0].x + lugares[0].largura, "a coluna fica ao lado");
+    let pequena = &lugares[1];
+    let m = clicar_em(&app, pequena.x + 50.0, pequena.y + 50.0);
+    assert!(matches!(&m[..], [Mensagem::Destacar(id)] if id == "3"), "clicar na pequena destaca: {m:?}");
+    aplicar(&mut app, vec![Mensagem::SoEsta]);
+    assert_eq!(app.lugares().len(), 1, "só esta deixa uma tela");
+    let tela = &app.lugares()[0];
+    let pilula = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Em pausa").map(|t| t.visible_bounds()).unwrap().unwrap();
+    assert!(pilula.y >= tela.y + tela.altura, "nada aparece em cima do vídeo: a pílula fica embaixo dele");
+    assert!(pilula.y + pilula.height <= app.tamanho.height - 32.0, "a pílula cabe no palco");
+    let m = clicar(&app, "Andrick");
+    assert!(matches!(&m[..], [Mensagem::Destacar(id)] if id == "3"), "a pílula de pausa troca a tela: {m:?}");
+    aplicar(&mut app, vec![Mensagem::SoEsta]);
+    app.tela_cheia = true;
+    let cheia = app.lugares();
+    assert_eq!(cheia.len(), 1);
+    assert_eq!((cheia[0].largura, cheia[0].altura), (app.tamanho.width, app.tamanho.height));
+    app.tela_cheia = false;
+    assert_eq!(app.volume_de_tela("Mateus"), 0.0, "toda tela começa sem som");
+    aplicar(&mut app, vec![Mensagem::AlternarSomDaTela("Mateus".into())]);
+    assert_eq!(app.volume_de_tela("Mateus"), 1.0, "o alto-falante liga em 100%");
+    aplicar(&mut app, vec![Mensagem::RodaNaTela("Mateus".into(), -1.0)]);
+    assert!((app.volume_de_tela("Mateus") - 0.95).abs() < 1e-5, "a roda muda de 5 em 5%");
+    app.videos.clear();
+    app.destaque = None;
+
+    // O chat: arquivo, menção e o que sai para o navegador
+    aplicar(&mut app, vec![Mensagem::Aba("chat"), Mensagem::Aba("voz")]);
+    assert!(!app.aba_voz && app.aba_chat, "só o chat");
+    let m = clicar(&app, "Baixar");
+    assert!(matches!(&m[..], [Mensagem::BaixarArquivo(de, a)] if de == "3" && a.nome == "relatorio-da-call.pdf"), "{m:?}");
+    assert!(app.chat.iter().any(|l| l.me_chamou), "a menção a você aparece destacada");
+    assert!(app.chat[1].agrupada && !app.chat[2].agrupada, "mensagens seguidas ficam juntas");
+    app.chat_texto = iced::widget::text_editor::Content::with_text("oi @Ma");
+    assert_eq!(app.sugestoes_de_mencao(), ["Mateus"]);
+    let m = clicar(&app, "@Mateus");
+    assert!(matches!(&m[..], [Mensagem::Mencionar(n)] if n == "Mateus"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.chat_texto.text().trim_end(), "oi @Mateus");
+    app.chat_texto = iced::widget::text_editor::Content::new();
+    for ruim in ["javascript:alert(1)", "file:///c:/x", "calc.exe", "https://a b", "ms-settings:"] {
+        assert!(!link_seguro(ruim), "{ruim}");
+    }
+    assert!(link_seguro("https://youtu.be/abc?x=1") && link_seguro("HTTP://a.com"));
+    aplicar(&mut app, vec![Mensagem::Aba("voz"), Mensagem::Aba("chat")]);
+
+    // Música por canal: cada canal tem a sua, e a nova entra no canal de quem põe
+    let mut com_musica = sala_cheia();
+    com_musica.membros[1].transmitindo = false;
+    com_musica.musicas = vec![Musica { canal: "1".into(), video: "aaaaaaaaaaa".into(), titulo: "Tocando na subsala".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "3".into(), fila: Vec::new() }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(com_musica))]);
+    assert_eq!(app.canal_para_por(), "", "na Voz geral");
+    assert!(app.musica.is_none(), "a música da subsala não é a do meu canal");
+    // A música é um cartão, como uma transmissão: clicar nele ouve (passar por cima do canal só acende o canal)
+    let titulo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Tocando na subsala").map(|t| t.visible_bounds()).unwrap().unwrap();
+    let m: Vec<Mensagem> = clicar_em(&app, titulo.x + 10.0, titulo.y + titulo.height / 2.0).into_iter().filter(|m| !matches!(m, Mensagem::SobreCanal(_))).collect();
+    assert!(matches!(&m[..], [Mensagem::Ouvir(c)] if c == "1"), "dá para ouvir a música de outro canal: {m:?}");
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
+
+    // Modo gamer pelo Mais: o topo e a barra só com os ícones, sem o Mapa nem o céu em cima da lista; desligar devolve tudo
+    // (numa janela larga: na voz, os nomes da barra não cabem no tamanho em que o app abre)
+    app.tamanho = iced::Size::new(1400.0, 718.0);
+    assert!(ve(&app, "Convidar") && ve(&app, "Transmitir minha tela"));
+    aplicar(&mut app, vec![Mensagem::VerMapa(true), Mensagem::AlternarMais]);
+    let m = clicar(&app, "Modo gamer");
+    assert!(matches!(m[..], [Mensagem::AlternarModoGamer]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.prefs.modo_gamer && !app.ver_mapa && !app.mais_aberto && !app.pode_animar());
+    assert!(!ve(&app, "Convidar") && !ve(&app, "Transmitir minha tela"));
+    aplicar(&mut app, vec![Mensagem::VerMapa(true)]);
+    assert!(!app.ver_mapa, "o Mapa não abre no modo gamer");
+    aplicar(&mut app, vec![Mensagem::AlternarMais]);
+    assert!(ve(&app, "Ligado: clique para desligar"));
+    aplicar(&mut app, vec![Mensagem::AlternarModoGamer]);
+    assert!(!app.prefs.modo_gamer && ve(&app, "Convidar") && ve(&app, "Transmitir minha tela"));
+    app.tamanho = iced::Size::new(1186.0, 718.0);
+
+    // O Início sem sair da sala, e o que só o host faz
+    let m = clicar(&app, "Mais");
+    assert!(matches!(m[..], [Mensagem::AlternarMais]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Ir para o Início");
+    assert!(matches!(m[..], [Mensagem::IrParaInicio]), "o clique no Início não valeu: {m:?}");
+    aplicar(&mut app, m);
+    assert!(app.no_inicio && app.tela == Tela::Sala, "continua na sala");
+    let m = clicar(&app, "Voltar para a sala");
+    assert!(matches!(m[..], [Mensagem::VoltarParaSala]), "{m:?}");
+    aplicar(&mut app, m);
+    app.senha = "senha-boa".into();
+    aplicar(&mut app, vec![Mensagem::AlternarMenu]);
+    assert!(app.sou_host());
+    let m = clicar(&app, "Mudar a senha");
+    assert!(matches!(m[..], [Mensagem::AlternarMudarSenha]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::AlternarMenu]);
+    app.senha.clear();
+
+    // Por cima da sala: o fundo que fecha o painel não pode engolir o clique dentro dele
+    let m = clicar(&app, "Sua sala");
+    assert!(matches!(m[..], [Mensagem::AlternarMenu]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Sair da sala");
+    assert!(matches!(m[..], [Mensagem::Sair]), "{m:?}");
+    let m = clicar_em(&app, 100.0, 300.0);
+    assert!(matches!(m[..], [Mensagem::FecharPaineis]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.menu_aberto);
+
+    aplicar(&mut app, vec![Mensagem::AlternarConta]);
+    let m = clicar(&app, "Entrar com Google");
+    assert!(matches!(m[..], [Mensagem::ContaGoogle]), "{m:?}");
+}
+
+fn ve(app: &App, texto: &str) -> bool {
+    Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).is_ok()
+}
+
+#[test]
+fn criar_conta_e_esqueci_a_senha_abrem_pelo_painel() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // No formulário, o cartão Criar conta do Início não aparece: só o do painel
+    app.tela = Tela::Entrar;
+    aplicar(&mut app, vec![Mensagem::AlternarConta]);
+    let m = clicar(&app, "Criar conta");
+    assert!(matches!(m[..], [Mensagem::IrParaEtapa(Etapa::Criar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(clicar(&app, "Criar conta").is_empty(), "sem preencher não cria");
+    aplicar(&mut app, vec![Mensagem::CampoLogin("a@b.c".into()), Mensagem::CampoNovoNome("Ana".into()), Mensagem::CampoIdentificador("ana".into()), Mensagem::CampoSenha("curta".into())]);
+    assert!(clicar(&app, "Criar conta").is_empty(), "senha curta não cria");
+    aplicar(&mut app, vec![Mensagem::CampoSenha("senha-de-teste".into())]);
+    assert!(matches!(clicar(&app, "Criar conta")[..], [Mensagem::ContaCriar]));
+
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::PedeConfirmacao { email: "a@b.c".into() })]);
+    assert!(ve(&app, "Mandamos um código para a@b.c. Ele vale 15 minutos."));
+    assert!(matches!(clicar(&app, "Mandar outro código")[..], [Mensagem::ContaReenviar]));
+
+    // O Voltar do formulário vem antes do Voltar do painel
+    aplicar(&mut app, vec![Mensagem::IrParaEtapa(Etapa::Login)]);
+    let m = clicar(&app, "Esqueci a senha");
+    aplicar(&mut app, m);
+    assert!(matches!(clicar(&app, "Mandar o código")[..], [Mensagem::ContaEsqueci]));
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::PedeCodigoDaSenha { dois_fatores: true })]);
+    assert!(ve(&app, "Código do app autenticador"), "conta com 2FA pede os dois códigos");
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::SenhaRedefinida)]);
+    assert!(ve(&app, "Entrar com Google"), "volta para o login");
+}
+
+#[test]
+fn mensagens_diretas_na_janela() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let (eu, beto) = ("a".repeat(32), "b".repeat(32));
+    let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), frase: "oi".into(), ..Usuario::default() };
+    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() }))]);
+    assert_eq!(app.campo_frase, "oi");
+
+    let agora = chrono::Local::now().timestamp_millis();
+    let dele = |n: u64, texto: String, quando: i64| MensagemDireta { id: n.to_string(), seq: n, de: "b".repeat(32), texto, quando, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() };
+    let chegou = |mensagem| Mensagem::Conta(EventoConta::Mensagem { amigo: "b".repeat(32), mensagem });
+
+    // Chegou com a conversa fechada: conta como não lida e a conversa vai para a barra
+    aplicar(&mut app, vec![chegou(dele(1, "oi Ana".into(), agora))]);
+    assert_eq!((app.nao_lidas.get(&beto), app.chips.len()), (Some(&1), 1));
+    assert!(app.chamada.is_none());
+    // O amigo online do Início abre o menu dele, embaixo do clique; Mensagem abre a conversa
+    let m = clicar(&app, "Beto");
+    assert!(matches!(&m[..], [Mensagem::Apertou(_), Mensagem::MenuDoAmigo(id)] if *id == beto), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Abrir sala e chamar"), "fora de sala, chamar abre uma sala");
+    let m = clicar(&app, "Mensagem");
+    assert!(matches!(&m[..], [Mensagem::AbrirConversa(id)] if *id == beto), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.menu_do_amigo.is_none(), "o menu fecha ao escolher");
+    assert!(app.nao_lidas.is_empty());
+    assert_eq!(app.conversas[&beto].len(), 1);
+    assert!(ve(&app, "Beto"), "a janela abriu");
+
+    // Com a conversa aberta, nada de não lidas. Cada tipo de mensagem aparece do seu jeito
+    let mut trancada = dele(2, String::new(), agora);
+    trancada.trancada = true;
+    let mut antiga = dele(3, "de antes".into(), agora);
+    antiga.sem_criptografia = true;
+    let mut chave = dele(4, "troquei de PC".into(), agora);
+    chave.chave_mudou = true;
+    aplicar(&mut app, vec![chegou(trancada), chegou(antiga), chegou(chave)]);
+    assert!(app.nao_lidas.is_empty());
+    assert!(ve(&app, "Não dá para abrir aqui: foi cifrada para outro PC da sua conta."));
+    assert!(ve(&app, "sem criptografia"));
+    assert!(ve(&app, "A chave de segurança de Beto mudou. Se não foi troca de PC, confirme por outro meio."));
+
+    // O convite vira um cartão, e só entra com o clique
+    let convite = texto_de_convite("ws://127.0.0.1:1", "ABC234", Some(&"p".repeat(43)), 3);
+    aplicar(&mut app, vec![chegou(dele(5, convite, agora))]);
+    assert!(ve(&app, "Convite para a sala de Beto"));
+    assert_eq!(app.tela, Tela::Inicio);
+    assert!(matches!(&clicar(&app, "Entrar")[..], [Mensagem::EntrarPeloConvite(c)] if c.codigo == "ABC234"));
+
+    // Enviar: não sai vazio, e se não sair o texto volta para o campo
+    assert_eq!(app.texto_da_conversa(), "");
+    aplicar(&mut app, vec![Mensagem::CampoConversa("volta".into()), Mensagem::EnviarConversa]);
+    assert_eq!(app.texto_da_conversa(), "");
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::NaoEnviou { amigo: beto.clone(), texto: "volta".into(), motivo: "Beto precisa atualizar o Nebula.".into() })]);
+    assert_eq!(app.texto_da_conversa(), "volta");
+    assert!(ve(&app, "Beto precisa atualizar o Nebula."));
+
+    // Clicar fora minimiza: a conversa continua na barra
+    aplicar(&mut app, vec![Mensagem::FecharPaineis]);
+    assert!(app.conversa.is_none() && app.chips.len() == 1);
+
+    // Chamada de agora toca. A que esperou o app abrir fica só na conversa
+    let chamada = texto_de_chamada("ws://127.0.0.1:1", "ABC234", "K7P-4MX-Q2R");
+    aplicar(&mut app, vec![chegou(dele(6, chamada.clone(), agora - 3 * 60 * 1000))]);
+    assert!(app.chamada.is_none(), "chamada velha não toca");
+    aplicar(&mut app, vec![chegou(dele(7, chamada, agora))]);
+    assert!(ve(&app, "Beto está te ligando"));
+    assert!(matches!(&clicar(&app, "Atender")[..], [Mensagem::EntrarPeloConvite(c)] if c.chave.as_deref() == Some("K7P-4MX-Q2R")));
+    let m = clicar(&app, "Recusar");
+    aplicar(&mut app, m);
+    assert!(app.chamada.is_none());
+
+    // Sem criptografia não dá para saber quem escreveu: não toca e não vira cartão
+    let mut falsa = dele(8, texto_de_chamada("ws://servidor-de-alguem:1", "ABC234", "K7P-4MX-Q2R"), agora);
+    falsa.sem_criptografia = true;
+    aplicar(&mut app, vec![chegou(falsa), Mensagem::AbrirConversa(beto.clone())]);
+    assert!(app.chamada.is_none(), "mensagem sem criptografia não pode tocar");
+    assert_eq!(app.tela, Tela::Inicio);
+
+    // Sair da conta leva tudo junto
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta::default()))]);
+    assert!(app.conversas.is_empty() && app.chips.is_empty());
+}
+
+#[test]
+fn a_aba_testes_abre_pela_engrenagem_e_mostra_cada_resultado() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::AbrirTestes]);
+    assert!(ve(&app, "Testes") && ve(&app, "Voz pelo TURN"));
+    assert!(matches!(clicar(&app, "Rodar tudo")[..], [Mensagem::RodarTestes(None)]));
+    assert!(matches!(clicar(&app, "Copiar relatório")[..], [Mensagem::CopiarRelatorio]));
+
+    // Um resultado de cada: a pergunta troca o Rodar por Sim e Não
+    let mudou = |t, s| Mensagem::EventoDeTeste(EventoTeste::Mudou(t, s));
+    aplicar(&mut app, vec![
+        mudou(Teste::Saida, Situacao::Pergunta("Você ouviu um tom?".into())),
+        mudou(Teste::Voz, Situacao::Passou("Conectou em 200 ms.".into())),
+        mudou(Teste::Turn, Situacao::Falhou("A voz não passou pelo TURN.".into())),
+        mudou(Teste::Conta, Situacao::Pulado("Entre na sua conta para testar.".into())),
+    ]);
+    assert!(ve(&app, "Você ouviu um tom?") && ve(&app, "Conectou em 200 ms.") && ve(&app, "A voz não passou pelo TURN."));
+    assert!(matches!(clicar(&app, "Sim")[..], [Mensagem::ResponderTeste(true)]));
+    assert!(matches!(clicar(&app, "Não")[..], [Mensagem::ResponderTeste(false)]));
+    let texto = relatorio(&app.resultados);
+    assert!(texto.contains("FALHOU · Voz pelo TURN") && texto.contains("PULADO · Conta"), "{texto}");
+
+    // Clicar fora fecha, e a resposta sem rodada nenhuma não faz nada
+    aplicar(&mut app, vec![Mensagem::ResponderTeste(true), Mensagem::FecharPaineis]);
+    assert!(!app.testes_abertos && !app.testes_rodando());
+}
+
+#[test]
+fn primeira_entrada_novidades_e_configuracoes() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.primeira_entrada = true;
+    assert!(clicar(&app, "Começar").is_empty(), "sem nome não começa");
+    aplicar(&mut app, vec![Mensagem::Nome("Ana".into())]);
+    let m = clicar(&app, "Começar");
+    assert!(matches!(m[..], [Mensagem::Comecar]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.primeira_entrada && app.prefs.nome == "Ana");
+
+    let m = clicar(&app, "Novidades");
+    assert!(matches!(m[..], [Mensagem::AbrirNovidades]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Bandeja do Windows"));
+    aplicar(&mut app, vec![Mensagem::FecharPaineis, Mensagem::AbrirConfiguracoes(Aba::Sons)]);
+    assert!(ve(&app, "Volume geral") && ve(&app, "Te mencionaram"));
+    let m = clicar(&app, "Cores");
+    assert!(matches!(m[..], [Mensagem::AbrirConfiguracoes(Aba::Cores)]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Neon");
+    assert!(matches!(&m[..], [Mensagem::EscolherTemaDeCores(id)] if id == "neon"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.tema_de_cores, "neon");
+    aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("grafiteaco".into()), Mensagem::FecharConfiguracoes]);
+    assert!(app.configuracoes.is_none());
+}
+
+#[test]
+fn o_link_de_convite_ao_abrir_o_app() {
+    let link = nebula_conta::mensagens::texto_de_convite("wss://sala.exemplo:8765", "ABC234", None, 2);
+    let so_o_link = link.lines().last().unwrap().to_owned();
+    let c = nebula_iced::app::convite_da_linha_de_comando(["nebula.exe".to_owned(), so_o_link].into_iter()).unwrap();
+    assert_eq!(c.codigo, "ABC234");
+    assert!(nebula_iced::app::convite_da_linha_de_comando(["--x".to_owned(), "telap2p://amigo/abc".to_owned()].into_iter()).is_none());
+}
+
+
+#[test]
+fn silenciar_para_a_sala_pelo_cartao_da_pessoa() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.push("mute-room".into());
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::AbrirVolume("2".into())]);
+    let m = clicar(&app, "Silenciar para a sala");
+    assert!(matches!(m[..], [Mensagem::SilenciarParaSala(false)]), "{m:?}");
+    let m = clicar(&app, "Ensurdecer");
+    assert!(matches!(m[..], [Mensagem::SilenciarParaSala(true)]), "{m:?}");
+
+    // O servidor diz que o Mateus está silenciado: o cartão mostra quem fez e o Liberar
+    sala.silencio = vec![nebula_core::protocolo::Silencio { ids: vec!["2".into()], por: "Andrick".into(), surdo: false }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.silencio_de("2").is_some());
+    let m = clicar(&app, "Liberar microfone");
+    assert!(matches!(m[..], [Mensagem::LiberarParaSala]), "{m:?}");
+
+    // Sem o recurso no servidor, os botões nem aparecem
+    sala.recursos.retain(|r| r != "mute-room");
+    sala.silencio.clear();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala))]);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.click("Silenciar para a sala").is_err());
+}
+
+#[test]
+fn adicionar_como_amigo_a_partir_da_sala() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.membros[1].conta = Some(nebula_core::protocolo::ContaNaSala { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into() });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::AbrirVolume("2".into())]);
+    // Sem conta, só o nome da conta dele aparece
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.find("conta Mateus Conta").is_ok());
+    assert!(tela.click("Adicionar como amigo").is_err());
+    drop(tela);
+    // Com conta, o botão aparece
+    app.conta = EstadoDaConta { usuario: Some(Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), frase: String::new(), ..Usuario::default() }), ..EstadoDaConta::default() };
+    let m = clicar(&app, "Adicionar como amigo");
+    assert!(matches!(m[..], [Mensagem::AdicionarDaSala]), "{m:?}");
+    // Já amigos: aparece Amigos, sem o botão
+    app.conta.amigos.push(Amigo { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into(), identificador: "mateus#0420".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None });
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.find("Amigos").is_ok());
+    assert!(tela.click("Adicionar como amigo").is_err());
+}
+
+#[test]
+fn seguranca_da_conta_e_convite_de_amigo() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let usuario = Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), email: "cris@exemplo.com".into(), tem_senha: true, ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), ..EstadoDaConta::default() })), Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+    // Ligar os dois fatores pede a senha antes
+    let m = clicar(&app, "Ligar");
+    assert!(matches!(m[..], [Mensagem::AbrirSeguranca(_)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Sua senha, para confirmar"));
+    // A chave chega: o QR e a chave aparecem, e o código do app liga
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::ChaveDoisFatores { segredo: "JBSWY3DPEHPK3PXP".into(), endereco: "otpauth://totp/Nebula:x?secret=JBSWY3DPEHPK3PXP".into() })]);
+    assert!(ve(&app, "JBSWY3DPEHPK3PXP"));
+    // Os códigos aparecem uma vez; Pronto fecha
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::CodigosDeRecuperacao(vec!["aaaa-bbbb".into(); 10]))]);
+    assert!(ve(&app, "Guarde os códigos de recuperação"));
+    let m = clicar(&app, "Pronto");
+    aplicar(&mut app, m);
+    assert!(app.protecao.is_none() && ve(&app, "Segurança da conta"));
+
+    // Vincular um Google que já é de outra conta: o que ela tem, a senha e o Mover (laranja, porque exclui a outra)
+    let outra = nebula_conta::GoogleDeOutra { mensagem: "Esse Google é da conta ana#0001.".into(), identificador: "ana#0001".into(), amigos: 1, mensagens: 4, redes: 0, excluir: true, bloqueio: String::new() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::GoogleDeOutra(outra.clone()))]);
+    assert!(ve(&app, "Mover o Google para esta conta?") && ve(&app, "Sua senha, para confirmar"));
+    assert!(ve(&app, "Esse Google entra na conta ana#0001 (1 amigo, 4 mensagens). Ela só entra por esse Google: ao mover, a conta ana#0001 é excluída. Amizades e mensagens dela não passam para esta conta."));
+    assert!(clicar(&app, "Mover e excluir a outra").is_empty(), "sem a senha, apagado");
+    aplicar(&mut app, vec![Mensagem::SegSenha("senha-123".into())]);
+    let m = clicar(&app, "Mover e excluir a outra");
+    assert!(matches!(m[..], [Mensagem::ConfirmarSeguranca]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.protecao.is_none(), "o pedido vai e o formulário fecha");
+    // Com bloqueio, só o motivo
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::GoogleDeOutra(nebula_conta::GoogleDeOutra { bloqueio: "É uma conta de administrador. Peça a outro administrador.".into(), mensagem: "É uma conta de administrador. Peça a outro administrador.".into(), ..outra }))]);
+    assert!(ve(&app, "Esse Google é de outra conta") && !ve(&app, "Sua senha, para confirmar"));
+    let m = clicar(&app, "Entendi");
+    aplicar(&mut app, m);
+    assert!(app.protecao.is_none());
+
+    // Convite de amigo por link: pergunta antes de aceitar
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Conta(EventoConta::ConviteDeAmigo { token: "ABCD-EFGH-JK".into(), nome: "Lia".into(), identificador: "lia#0007".into() })]);
+    assert!(ve(&app, "Lia quer ser seu amigo"));
+    let m = clicar(&app, "Agora não");
+    assert!(matches!(m[..], [Mensagem::RecusarConviteDeAmigo]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.convite_de_amigo.is_none());
+}
+
+#[test]
+fn o_desempenho_mede_na_sala_e_mostra_as_medias() {
+    use nebula_iced::desempenho::Amostra;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // Fora da sala, nada a medir
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Desempenho)]);
+    assert!(!app.desempenho.ligado() && ve(&app, "As medidas começam quando você entra numa sala."));
+    // Na sala, mede; com poucas medidas, "Coletando"
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    assert!(app.desempenho.ligado());
+    // As medidas de verdade param, para as de mentira não se misturarem com elas
+    app.desempenho.desligar();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    {
+        let mut h = app.desempenho.historico.lock().unwrap();
+        h.amostras.clear();
+        h.nucleos = 8;
+        h.tem_gpu = true;
+        for i in 0..5 {
+            h.guardar(Amostra {
+                cpu: 2.0 + f64::from(i),
+                cpu_pc: 40.0,
+                gpu: Some(12.0),
+                gpu_pc: Some(60.0),
+                codifica: Some(0.0),
+                codifica_pc: Some(0.0),
+                decodifica: Some(3.0),
+                decodifica_pc: Some(3.0),
+                enviando: Some(0.0),
+                recebendo: Some(2.5),
+                ..Amostra::default()
+            });
+        }
+        h.processos = vec![nebula_iced::desempenho::Processo { nome: "Principal (tela, voz e rede)".into(), cpu: 3.4, gpu: 12.0, memoria_mb: 150.0, ..Default::default() }];
+    }
+    assert!(ve(&app, "Coletando há 5 s.") && ve(&app, "Média 30 s: 4,0% · mín. 2,0% · pico 6,0%") && ve(&app, "PC inteiro, média 30 s: 40%"));
+    assert!(ve(&app, "Placa de vídeo") && ve(&app, "12%") && ve(&app, "PC inteiro, média 30 s: 60%"));
+    // A rede e os quadros: sem transmitir, os quadros ficam vazios; a tabela por processo e o codificador em uso
+    assert!(ve(&app, "Recebendo") && ve(&app, "2,5 Mbps") && ve(&app, "Só enquanto você transmite"));
+    assert!(ve(&app, "Principal (tela, voz e rede)") && ve(&app, "150 MB") && ve(&app, "3,4%"));
+    assert!(ve(&app, "Sem vídeo agora. Transmita ou assista uma tela para ver qual codificador está em uso."));
+    // Assistindo o Mateus: o que chega aparece no "Em uso agora" e na aba Transmissão
+    app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 2 });
+    let chegando = nebula_media::VideoChegando { de: "2".into(), largura: 1920, altura: 1080, fps: 60.0, codec: "H.264".into(), decodificador: "FFmpeg".into(), placa: Some(false), pacotes: 990, perdidos: 10, bytes: 1 };
+    aplicar(&mut app, vec![Mensagem::Estatisticas(nebula_media::Estatisticas { chegando: vec![chegando], ..Default::default() })]);
+    assert!(ve(&app, "Assistindo: H.264 com FFmpeg (processador), 1920×1080."));
+    aplicar(&mut app, vec![Mensagem::AbaDasEstatisticas(true)]);
+    assert!(ve(&app, "Mateus") && ve(&app, "Você está assistindo") && ve(&app, "1920×1080, 60 fps") && ve(&app, "H.264, decodificando pelo processador") && ve(&app, "1,0%"));
+    assert!(ve(&app, "A configuração não chegou: quem transmite ou o host está numa versão antiga do app."));
+    // Com a configuração de quem transmite (shareInfo)
+    let mut sala = sala_cheia();
+    sala.membros.iter_mut().find(|m| m.id == "2").unwrap().info_da_tela = nebula_core::InfoDaTela { qualidade: "1080p60".into(), uma_vez: true, motor: "NVENC direto".into(), placa: Some(true) };
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala))]);
+    assert!(ve(&app, "1080p a 60 fps") && ve(&app, "Uma vez só para todos, NVENC direto, placa de vídeo") && ve(&app, "Junto com a tela"));
+    // Eu transmitindo para uma pessoa: o meu cartão vem primeiro
+    app.transmitindo = true;
+    app.espectadores = vec!["3".into()];
+    let saindo = nebula_media::VideoSaindo { para: "3".into(), largura: 1920, altura: 1080, fps: 60.0, codec: "H.264".into(), codificador: "OpenH264".into(), placa: Some(false), ..Default::default() };
+    aplicar(&mut app, vec![Mensagem::Estatisticas(nebula_media::Estatisticas { saindo: vec![saindo], ..Default::default() })]);
+    assert!(ve(&app, "1 pessoa assistindo") && ve(&app, "Uma por pessoa, processador") && ve(&app, "60 fps, 0,0 Mbps"));
+    aplicar(&mut app, vec![Mensagem::AbaDasEstatisticas(false)]);
+    {
+        let mut h = app.desempenho.historico.lock().unwrap();
+        for _ in 0..40 {
+            h.guardar(Amostra { cpu: 5.0, cpu_pc: 50.0, ..Amostra::default() });
+        }
+    }
+    // Com 30 s, as médias; sem a placa de vídeo nas últimas medidas, o cartão fica sem média
+    assert!(ve(&app, "Médias dos últimos 30 s. Processador em % do PC inteiro (8 núcleos). O gráfico mostra até 10 minutos."));
+}
+
+#[test]
+fn o_video_pausa_com_a_janela_fora_da_vista() {
+    use std::time::{Duration, Instant};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 2 });
+    // Minimizada por menos de 3 s, nada muda; a partir de 3 s, o vídeo para (o som continua)
+    let t0 = Instant::now();
+    app.olhar_janela(false, t0);
+    app.olhar_janela(false, t0 + Duration::from_millis(2900));
+    assert!(!app.video_escondido);
+    app.olhar_janela(false, t0 + Duration::from_secs(3));
+    assert!(app.video_escondido);
+    // De volta, o vídeo volta na hora; escondida de novo, conta do zero
+    app.olhar_janela(true, t0 + Duration::from_secs(10));
+    assert!(!app.video_escondido);
+    app.olhar_janela(false, t0 + Duration::from_secs(11));
+    app.olhar_janela(false, t0 + Duration::from_secs(12));
+    assert!(!app.video_escondido, "escondida há só 1 s");
+    // Pausado, o relógio segue mesmo sem telas, até a janela voltar
+    app.olhar_janela(false, t0 + Duration::from_secs(14));
+    app.videos.clear();
+    assert!(app.video_escondido);
+    aplicar(&mut app, vec![Mensagem::OlharJanela]);
+    assert!(!app.video_escondido, "sem janela (nos testes), ela está à vista");
+}
+
+#[test]
+fn a_atenuacao_abaixa_as_telas_enquanto_alguem_fala() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 2 });
+    for p in &mut app.pessoas {
+        p.falando = false;
+    }
+    // Desligada: ninguém falando e nada a fazer
+    assert!(!app.atenuando());
+    aplicar(&mut app, vec![Mensagem::Atenuacao(60)]);
+    assert!(!app.atenuando(), "sem ninguém falando, o relógio não roda");
+    // Alguém na voz fala: abaixa rápido até 40%
+    let outro = app.pessoas.iter().position(|p| p.na_voz && !p.eu).expect("alguém na voz");
+    app.pessoas[outro].falando = true;
+    assert!(app.atenuando());
+    aplicar(&mut app, vec![Mensagem::PassoDaAtenuacao; 2]);
+    assert!((app.atenuado - 0.76).abs() < 0.001, "abaixa 12% por passo: {}", app.atenuado);
+    aplicar(&mut app, vec![Mensagem::PassoDaAtenuacao; 5]);
+    assert!((app.atenuado - 0.4).abs() < 0.001);
+    // Parou de falar: segura meio segundo, depois volta devagar
+    app.pessoas[outro].falando = false;
+    aplicar(&mut app, vec![Mensagem::PassoDaAtenuacao]);
+    assert!((app.atenuado - 0.4).abs() < 0.001, "segura depois do silêncio");
+    std::thread::sleep(std::time::Duration::from_millis(550));
+    aplicar(&mut app, vec![Mensagem::PassoDaAtenuacao]);
+    assert!((app.atenuado - 0.435).abs() < 0.001, "volta 3,5% por passo: {}", app.atenuado);
+    aplicar(&mut app, vec![Mensagem::PassoDaAtenuacao; 20]);
+    assert_eq!(app.atenuado, 1.0);
+    assert!(!app.atenuando());
+    // Eu falando só abaixa se escolhido
+    let eu = app.pessoas.iter().position(|p| p.eu).unwrap();
+    app.pessoas[eu].na_voz = true;
+    app.pessoas[eu].falando = true;
+    assert!(!app.atenuando());
+    aplicar(&mut app, vec![Mensagem::AlternarAtenuarQuandoEuFalo]);
+    assert!(app.atenuando());
+}
+
+#[test]
+fn escolher_os_atalhos_nas_configuracoes() {
+    use iced::keyboard::{Modifiers, key::Code, key::Physical};
+    use nebula_iced::atalhos::Acao;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Atalhos)]);
+    // A prioridade do app começa Acima do normal; Alta troca (sem janela, o Windows não é chamado)
+    assert_eq!(app.prefs.prioridade, "above");
+    let m = clicar(&app, "Alta");
+    assert!(matches!(m[..], [Mensagem::EscolherPrioridade("high")]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.prioridade, "high");
+    // Todos começam desligados
+    assert!(app.prefs.atalhos.is_empty());
+    assert!(ve(&app, "Desligado"));
+    let m = clicar(&app, "Trocar");
+    assert!(matches!(m[..], [Mensagem::TrocarAtalho(Acao::Mudo)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Aperte a tecla… (Esc cancela)"));
+    // Só o Shift não vale; Ctrl+Alt+K vale
+    aplicar(&mut app, vec![Mensagem::TeclaDoAtalho(Physical::Code(Code::ShiftLeft), Modifiers::SHIFT)]);
+    assert_eq!(app.trocando_atalho, Some(Acao::Mudo));
+    aplicar(&mut app, vec![Mensagem::TeclaDoAtalho(Physical::Code(Code::KeyK), Modifiers::CTRL | Modifiers::ALT)]);
+    assert_eq!(app.prefs.atalhos.get("mute").map(String::as_str), Some("Ctrl+Alt+K"));
+    assert!(app.trocando_atalho.is_none());
+    // Uma tecla sozinha ganha o aviso; a mesma combinação sai da outra ação
+    aplicar(&mut app, vec![Mensagem::TrocarAtalho(Acao::Surdo), Mensagem::TeclaDoAtalho(Physical::Code(Code::F9), Modifiers::empty())]);
+    assert!(ve(&app, "Uma tecla sozinha fica só para o Nebula enquanto você está numa sala."));
+    aplicar(&mut app, vec![Mensagem::TrocarAtalho(Acao::Surdo), Mensagem::TeclaDoAtalho(Physical::Code(Code::KeyK), Modifiers::CTRL | Modifiers::ALT)]);
+    assert_eq!(app.prefs.atalhos.get("deafen").map(String::as_str), Some("Ctrl+Alt+K"));
+    assert!(!app.prefs.atalhos.contains_key("mute"));
+    // Esc desiste, e Usar os sugeridos liga todos
+    aplicar(&mut app, vec![Mensagem::TrocarAtalho(Acao::Mudo), Mensagem::TeclaDoAtalho(Physical::Code(Code::Escape), Modifiers::empty())]);
+    assert!(app.trocando_atalho.is_none() && !app.prefs.atalhos.contains_key("mute"));
+    let m = clicar(&app, "Usar os atalhos sugeridos");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.atalhos.get("mute").map(String::as_str), Some("Ctrl+Shift+M"));
+    assert_eq!(app.prefs.atalhos.get("deafen").map(String::as_str), Some("Ctrl+Shift+D"));
+}
+
+#[test]
+fn o_comando_de_voz_liga_nos_extras_e_faz_o_pedido() {
+    use nebula_iced::app::MsgComando;
+    use nebula_iced::comando_voz::Confirmacao;
+    use nebula_iced::whisper::{Estado, Modelo, NAO_CONFERE};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // Desligado: nada dele aparece fora de Recursos extras
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Atalhos)]);
+    assert!(!ve(&app, "Comando de voz (segure e fale)"));
+    let m = clicar(&app, "Recursos extras");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Comando de voz") && ve(&app, "Leve · 60 MB"));
+    assert!(ve(&app, "Ligar baixa o reconhecimento de fala (Whisper, feito para rodar no processador) uma vez só: uns 70 MB com o Leve, 200 MB com o Preciso. Depois funciona sem internet."));
+    // O modelo e a confirmação mudam sem baixar nada (desligado)
+    let m = clicar(&app, "Preciso · 190 MB");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Nenhuma");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.comando_voz.modelo, app.prefs.comando_voz.confirmar), (Modelo::Preciso, Confirmacao::Nada));
+    assert!(app.comando.baixando.is_none());
+
+    // Pedidos livres: os campos de cada um só aparecem com ele escolhido; a chave só entra, nunca volta para a tela
+    assert!(ve(&app, "Pedidos livres") && !ve(&app, "Endereço do servidor") && !ve(&app, "Testar"));
+    let m = clicar(&app, "Local");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Endereço do servidor") && ve(&app, "Testar"));
+    let m = clicar(&app, "Nuvem");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Chave da API da Anthropic") && ve(&app, "Claude Opus 5.5: entende mais.") && !ve(&app, "Apagar"));
+    let m = clicar(&app, "Haiku 4.5");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.pedidos_livres.modelo_nuvem, nebula_iced::pedidos_livres::ModeloNuvem::Haiku);
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::ChaveDigitada("abc".into())), Mensagem::Comando(MsgComando::GuardarChave)]);
+    assert!(ve(&app, "Isso não parece uma chave da API da Anthropic (começa com sk-ant-).") && app.comando.chave_digitada.is_empty() && !app.comando.tem_chave);
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::ChaveDigitada(format!("sk-ant-api03-{}", "c".repeat(40)))), Mensagem::Comando(MsgComando::GuardarChave)]);
+    assert!(app.comando.tem_chave && ve(&app, "Chave guardada.") && ve(&app, "Chave guardada (digite outra para trocar)"));
+    let m = clicar(&app, "Apagar");
+    aplicar(&mut app, m);
+    assert!(!app.comando.tem_chave && ve(&app, "Chave apagada."));
+    let m = clicar(&app, "Desligado");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.pedidos_livres.provedor, Provedor::Desligado);
+
+    // Já baixado: ligar não baixa de novo, e a tecla sugerida vem junto
+    app.comando.estado = Estado { programa: true, modelos: vec![Modelo::Preciso] };
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Alternar)]);
+    assert!(app.prefs.comando_voz.ligado && app.comando.baixando.is_none());
+    assert_eq!(app.prefs.atalhos.get("voiceCmd").map(String::as_str), Some("Ctrl+Shift+V"));
+    assert!(ve(&app, "Pronto. Numa sala, segure Ctrl+Shift+V e fale.") && ve(&app, "Apagar o download"));
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Atalhos)]);
+    assert!(ve(&app, "Comando de voz (segure e fale)"));
+    // Fora de uma sala a tecla não vale: a voz não recebe as teclas, e apertar só avisa
+    assert!(app.prefs.voz.tecla_do_comando.is_empty());
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Tecla(true)), Mensagem::Comando(MsgComando::Tecla(false))]);
+    assert_eq!(app.aviso.as_deref(), Some("Entre numa sala para usar o comando de voz."));
+    assert!(app.comando.selo.is_empty());
+
+    // Na sala, a voz recebe Ctrl, Shift e V: enquanto estiverem apertadas, a call não ouve
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    assert_eq!(app.prefs.voz.tecla_do_comando, vec![0x11, 0x10, 0x56]);
+    let ouvir = |app: &mut App, texto: &str| {
+        aplicar(app, vec![Mensagem::Comando(MsgComando::Ouvido(Ok(texto.to_owned())))]);
+        app.aviso.clone().unwrap_or_default()
+    };
+    assert_eq!(ouvir(&mut app, "assistir o Ricardo"), "Não achei ricardo na sala.");
+    assert_eq!(ouvir(&mut app, "assistir o Andrick"), "Andrick não está transmitindo.");
+    assert_eq!(app.comando.ultimo, "assistir o Andrick");
+    app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    assert_eq!(ouvir(&mut app, "abre a live do Matheus"), "Você já está assistindo Mateus.");
+    assert_eq!(ouvir(&mut app, "liga o som da live do Mateus"), "Som da live de Mateus: 70%.");
+    assert_eq!(ouvir(&mut app, "abaixa o som da live do Mateus"), "Som da live de Mateus: 45%.");
+    assert!((app.volume_de_tela("Mateus") - 0.45).abs() < 0.001);
+    assert_eq!(ouvir(&mut app, "abaixa o Andrick"), "Voz de Andrick: 70%.");
+    assert_eq!(ouvir(&mut app, "silencia o Andrick"), "Andrick silenciado para você.");
+    assert!(app.silenciado_por_mim("Andrick"));
+    assert_eq!(ouvir(&mut app, "mutar"), "Você não está na voz.");
+    assert_eq!(ouvir(&mut app, "ir para a subsala 7"), "Não existe a Subsala_7.");
+    assert_eq!(ouvir(&mut app, "para a minha live"), "Você não está transmitindo.");
+    assert_eq!(ouvir(&mut app, "Sim."), "Nada para confirmar agora.");
+    assert_eq!(ouvir(&mut app, "tirar o Mateus da janela flutuante"), "Mateus não está na janela flutuante.");
+    assert_eq!(ouvir(&mut app, "parar de assistir o Mateus"), "Parou de assistir Mateus.");
+    assert!(app.videos.is_empty());
+    assert_eq!(ouvir(&mut app, "fecha todas"), "Você não está assistindo ninguém.");
+    assert_eq!(ouvir(&mut app, "qual é a previsão do tempo"), "Não entendi. Ouvi: \"qual é a previsão do tempo\". Para pedir do seu jeito, ligue Pedidos livres em Recursos extras.");
+    assert_eq!(ouvir(&mut app, ""), "Não ouvi nada. Segure a tecla enquanto fala.");
+
+    // Pedidos livres: Local fica pronto na hora; o que as regras não entendem, ou um pedido com várias coisas, vai para o modelo
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Provedor(Provedor::Local))]);
+    assert!(app.pedidos_livres_prontos());
+    ouvir(&mut app, "qual é a previsão do tempo");
+    assert_eq!(app.comando.selo, "Pensando…");
+    // O modelo escolheu duas ações: cada uma é conferida e feita, e os avisos se juntam num só
+    let ctx = Contexto { pessoas: vec![PessoaDoContexto { nome: "Mateus".into(), transmitindo: true, ..Default::default() }], ..Default::default() }.limpo();
+    let resposta = Resposta { acoes: vec![("parar_todas".into(), serde_json::json!({})), ("assistir".into(), serde_json::json!({ "pessoa": "Ricardo" }))], texto: String::new() };
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Entendido("fecha tudo e abre o Ricardo".into(), Box::new(ctx.clone()), Ok(resposta)))]);
+    assert_eq!(app.aviso.as_deref(), Some("Você não está assistindo ninguém. Pessoa fora da sala: Ricardo"));
+    assert!(app.comando.selo.is_empty());
+    // Sem ação: a frase do modelo; erro: o aviso dele
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Entendido("x".into(), Box::new(ctx.clone()), Ok(Resposta { acoes: vec![], texto: "Não dá para ver o tempo.".into() })))]);
+    assert_eq!(app.aviso.as_deref(), Some("Não dá para ver o tempo."));
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Entendido("x".into(), Box::new(ctx), Err("O modelo local demorou demais para responder.".into())))]);
+    assert_eq!(app.aviso.as_deref(), Some("O modelo local demorou demais para responder."));
+    // Pedido com várias coisas vai para o modelo mesmo quando as regras entenderiam uma parte
+    ouvir(&mut app, "fecha todas e me leva pra subsala 2");
+    assert_eq!(app.comando.selo, "Pensando…");
+    app.comando.selo = "";
+    // Na nuvem, sem chave guardada, as regras continuam sozinhas e o aviso sugere o jeito de falar
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Provedor(Provedor::Nuvem))]);
+    assert!(!app.pedidos_livres_prontos());
+    assert_eq!(ouvir(&mut app, "qual é a previsão do tempo"), "Não entendi. Ouvi: \"qual é a previsão do tempo\". Tente: \"assistir o Fulano\".");
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Provedor(Provedor::Desligado))]);
+
+    // O Whisper no disco não confere: volta a pedir o download, e a tecla para de valer
+    aplicar(&mut app, vec![Mensagem::Comando(MsgComando::Ouvido(Err(NAO_CONFERE.to_owned())))]);
+    assert_eq!(app.aviso.as_deref(), Some(NAO_CONFERE));
+    assert!(!app.comando_pronto() && app.prefs.voz.tecla_do_comando.is_empty());
+
+    // Apagar o download desliga
+    app.comando.estado = Estado { programa: true, modelos: vec![Modelo::Preciso] };
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Extras)]);
+    let m = clicar(&app, "Apagar o download");
+    aplicar(&mut app, m);
+    assert!(!app.prefs.comando_voz.ligado && app.comando.estado == Estado::default());
+    assert!(ve(&app, "Download apagado. Ligar baixa de novo."));
+}
+
+#[test]
+fn som_caiu_sem_nada_aberto_nao_fica_tentando() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::SomCaiu]);
+    assert!(!app.religando_som, "sem voz nem tela aberta, não há o que religar");
+}
+
+#[test]
+fn modo_lider_no_painel_de_voz() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.push("lider".into());
+    sala.subsalas[0].lider = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    // Fora da voz, com o Andrick na Líder: a linha da Líder com o Ouvir e o Pedir
+    assert!(ve(&app, "Líder na sala"));
+    let m = clicar(&app, "Ouvir");
+    assert!(matches!(m[..], [Mensagem::OuvirLider]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.ouvindo_lider && ve(&app, "Ouvindo a Líder") && ve(&app, "Parar"));
+    // A roda no volume da Líder anda de 5 em 5
+    aplicar(&mut app, vec![Mensagem::RodaNaLider(-1.0), Mensagem::RodaNaLider(-1.0)]);
+    assert_eq!(app.prefs.volume_da_lider, 90);
+    aplicar(&mut app, vec![Mensagem::RodaNaLider(1.0), Mensagem::RodaNaLider(1.0), Mensagem::RodaNaLider(1.0)]);
+    assert_eq!(app.prefs.volume_da_lider, 100);
+    let m = clicar(&app, "Pedir");
+    assert!(matches!(m[..], [Mensagem::LiderMao]), "{m:?}");
+    // A Nova Líder aparece (desligada com uma Líder aberta: o botão fica sem ação)
+    assert!(ve(&app, "Nova Líder"));
+
+    // O pedido foi para o servidor: a linha mostra e troca o botão por Cancelar
+    sala.lider_pedidos = vec!["1".into()];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(ve(&app, "Pedido enviado"));
+    let m = clicar(&app, "Cancelar");
+    assert!(matches!(m[..], [Mensagem::LiderMao]), "{m:?}");
+
+    // Eu na Líder, transmitindo: decido os pedidos do Mateus e tiro a palavra do Naitsi
+    sala.membros[0].canal_voz = "1".into();
+    sala.membros[0].sessao_voz = "s1".into();
+    sala.lider_pedidos = vec!["2".into()];
+    sala.lider_palavra = vec!["4".into()];
+    app.na_voz = true;
+    app.transmitindo = true;
+    app.tamanho.height = 1400.0; // a lista inteira da voz cabe sem rolar
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.decide_na_lider() && ve(&app, "Você fala para a sala toda") && ve(&app, "Pedidos") && ve(&app, "Com a palavra"));
+    assert!(ve(&app, "Líder · ao vivo"), "eu transmito na Líder");
+    // Quem está num app sem o Modo Líder, fora dela, não ouve: a linha diz quantos
+    let mut com_antigo = sala.clone();
+    com_antigo.membros[1].conhece_lider = false;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(com_antigo))]);
+    assert!(ve(&app, "Você fala para a sala toda · 1 não ouve (app antigo)"));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    // Aceitar e Recusar são o ✓ e o ✕ ao lado do nome (o nome do botão só aparece com o mouse em cima)
+    let m = clicar(&app, "Tirar");
+    assert!(matches!(&m[..], [Mensagem::LiderTirar(id)] if id == "4"), "{m:?}");
+
+    // Sem transmitir, só vejo quantos pedidos esperam
+    app.transmitindo = false;
+    assert!(ve(&app, "1 pedido para falar esperando quem transmite"));
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.click("Tirar").is_err() && !ve(&app, "Pedidos"));
+    drop(tela);
+
+    // Nos ajustes da Voz, o atraso de cada pessoa do meu canal (o Andrick, na Líder comigo): medindo, depois a medida
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Voz)]);
+    assert!(ve(&app, "Voz: atraso de cada pessoa até você") && ve(&app, "Andrick — medindo…"));
+    assert!(!ve(&app, "Mateus — medindo…"), "o Mateus está em outro canal");
+    let lento = nebula_iced::app::AtrasoDaVoz { ms: 380, buffer: 320, rtt: Some(120), perda: 2, turn: true };
+    aplicar(&mut app, vec![Mensagem::AtrasoDaVoz("3".into(), lento)]);
+    assert!(lento.lento() && ve(&app, "Andrick — 380 ms (espera 320 ms, rede 120 ms ida e volta, 2% perdido, pelo servidor TURN)"));
+    let bom = nebula_iced::app::AtrasoDaVoz { ms: 90, buffer: 90, rtt: None, perda: 0, turn: false };
+    aplicar(&mut app, vec![Mensagem::AtrasoDaVoz("3".into(), bom)]);
+    assert!(!bom.lento() && ve(&app, "Andrick — 90 ms (espera 90 ms)"));
+    // Fora da voz, a lista some e esquece as medidas
+    aplicar(&mut app, vec![Mensagem::EstadoDeVoz(false, false, false)]);
+    assert!(app.atrasos_da_voz.is_empty() && !ve(&app, "Voz: atraso de cada pessoa até você"));
+}
+
+#[test]
+fn arrastar_alguem_para_outro_canal() {
+    use iced::mouse;
+    use iced_test::core::Event;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho.height = 1400.0;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    assert!(app.pode_arrastar("3"), "o Andrick está na voz e o servidor deixa mover");
+    let centro = |texto: &str| {
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        let alvo = tela.find(texto).unwrap_or_else(|e| panic!("não achou {texto}: {e:?}"));
+        iced_test::core::Rectangle::center(&iced_test::selector::Bounded::bounds(&alvo))
+    };
+    // O Andrick está na Subsala_1 (e só aparece na lista da voz)
+    let (mateus, subsala) = (centro("Andrick"), centro("Voz geral"));
+
+    // Aperta no Andrick (Subsala_1): começa o arraste, sem tirar o clique da linha
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(mateus);
+    let _ = tela.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    assert!(m.iter().any(|x| matches!(x, Mensagem::SegurouPessoa(id, canal) if id == "3" && canal == "1")), "{m:?}");
+    aplicar(&mut app, m);
+
+    // Passa pela Voz geral: ela vira o alvo
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(mateus);
+    let _ = tela.simulate([Event::Mouse(mouse::Event::CursorMoved { position: mateus })]);
+    tela.point_at(subsala);
+    let _ = tela.simulate([Event::Mouse(mouse::Event::CursorMoved { position: subsala })]);
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    assert!(m.iter().any(|x| matches!(x, Mensagem::SobreCanal(c) if c.is_empty())), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.sobre_canal.as_deref(), Some(""));
+
+    // Soltou: o arraste acaba (o pedido vai para a sala)
+    aplicar(&mut app, vec![Mensagem::SoltouPessoa]);
+    assert!(app.arrasto_voz.is_none());
+
+    // Soltar no mesmo canal é só o clique: nada muda
+    aplicar(&mut app, vec![Mensagem::SegurouPessoa("3".into(), "1".into()), Mensagem::SobreCanal("1".into()), Mensagem::SoltouPessoa]);
+    assert!(app.arrasto_voz.is_none());
+    // Quem não está na voz não se arrasta
+    assert!(!app.pode_arrastar("4"));
+}
+
+#[test]
+fn o_volume_fica_pela_conta_da_pessoa() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    let conta = "0123456789abcdef0123456789abcdef";
+    sala.membros[1].conta = Some(nebula_core::protocolo::ContaNaSala { id: conta.into(), nome: "Mateus Munhoz".into() });
+    // O de antes, guardado pelo nome, ainda vale
+    app.prefs.volumes.insert("Mateus".into(), 0.4);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    assert_eq!(app.volume_guardado("Mateus"), 0.4);
+    // Mudar passa para a conta
+    aplicar(&mut app, vec![Mensagem::VolumeDe("2".into(), 150.0)]);
+    let chave = format!("razze:{conta}");
+    assert_eq!(app.prefs.volumes.get(&chave), Some(&1.5));
+    assert!(!app.prefs.volumes.contains_key("Mateus"));
+    // Ele troca o nome na sala: o volume continua
+    sala.membros[1].nome = "Mateuzinho".into();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert_eq!(app.volume_guardado("Mateuzinho"), 1.5);
+    assert!(app.volume_mudou("Mateuzinho"));
+    // Silenciar e o som da tela também vão pela conta
+    aplicar(&mut app, vec![Mensagem::AbrirVolume("2".into()), Mensagem::SilenciarPessoa, Mensagem::VolumeDaTela("Mateuzinho".into(), 70.0)]);
+    assert!(app.prefs.silenciados.contains(&chave) && app.silenciado_por_mim("Mateuzinho"));
+    assert_eq!(app.prefs.volumes_de_tela.get(&chave), Some(&0.7));
+    // Sem conta, segue pelo nome
+    aplicar(&mut app, vec![Mensagem::VolumeDe("3".into(), 50.0)]);
+    assert_eq!(app.prefs.volumes.get("Andrick"), Some(&0.5));
+}
+
+#[test]
+fn o_ceu_nota_quem_chega_sai_muda_e_transmite() {
+    use nebula_iced::tema::EventoDoCeu as E;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let sala = sala_cheia();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::VerMapa(true)]);
+    assert!(app.ceu_eventos.is_empty(), "na primeira vez nada acontece");
+    // Mateus (Voz geral) muda para a Subsala_1; Andrick sai da voz; Naitsi entra e transmite; nasce a Subsala_2
+    let mut depois = sala.clone();
+    let mateus = depois.membros.iter().position(|m| m.id == "2").unwrap();
+    depois.membros[mateus].canal_voz = "1".into();
+    let andrick = depois.membros.iter().position(|m| m.id == "3").unwrap();
+    depois.membros[andrick].na_voz = false;
+    depois.membros[andrick].sessao_voz.clear();
+    let naitsi = depois.membros.iter().position(|m| m.id == "4").unwrap();
+    depois.membros[naitsi].na_voz = true;
+    depois.membros[naitsi].sessao_voz = "s4".into();
+    depois.membros[naitsi].transmitindo = true;
+    depois.subsalas.push(nebula_core::protocolo::Subsala { id: "2".into(), lider: false });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(depois))]);
+    let tem = |f: &dyn Fn(&E) -> bool| app.ceu_eventos.iter().any(|(e, _, _)| f(e));
+    assert!(tem(&|e| matches!(e, E::Mudou { id, .. } if id == "2")), "{:?}", app.ceu_eventos);
+    assert!(tem(&|e| matches!(e, E::Saiu { id, .. } if id == "3")));
+    assert!(tem(&|e| matches!(e, E::Entrou(id) if id == "4")));
+    assert!(tem(&|e| matches!(e, E::Transmitiu(id) if id == "4")));
+    assert!(tem(&|e| matches!(e, E::Nasceu(c) if c == "2")));
+    assert!(app.animando() || !app.pode_animar());
+    // E a tela desenha os eventos sem quebrar
+    let _ = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    // Sair da sala apaga tudo
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Terminou("Você saiu da sala.".into()))]);
+    assert!(app.ceu_eventos.is_empty() && app.ceu_antes.is_none());
+}
+
+#[test]
+fn o_sol_do_mapa_abre_o_balao_do_canal() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::VerMapa(true), Mensagem::AbrirSol("1".into())]);
+    // Subsala_1: o Andrick, com o nome do canal que é o Entrar
+    assert!(ve(&app, "Subsala_1") && ve(&app, "Andrick") && ve(&app, "1 na voz"));
+    let m = clicar(&app, "1 na voz");
+    assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "{m:?}");
+    // A Voz geral mostra quem transmite, com o olho de Assistir
+    aplicar(&mut app, vec![Mensagem::AbrirSol(String::new())]);
+    assert!(ve(&app, "2 na voz · 1 ao vivo") && ve(&app, "AO VIVO"), "a Voz geral, com quem transmite");
+    aplicar(&mut app, vec![Mensagem::FecharSol]);
+    assert!(app.sol_aberto.is_none());
+    // Clicar de novo no mesmo sol fecha
+    aplicar(&mut app, vec![Mensagem::AbrirSol("1".into()), Mensagem::AbrirSol("1".into())]);
+    assert!(app.sol_aberto.is_none());
+}
+
+#[test]
+fn o_mapa_grande_abre_por_cima_do_chat_e_fixa() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::VerMapa(true)]);
+    if !app.aba_chat {
+        aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    }
+    if !app.aba_voz {
+        aplicar(&mut app, vec![Mensagem::Aba("voz")]);
+    }
+    assert!(app.mapa_grande_cabe() && ve(&app, "Fixar") && !ve(&app, "Chat escondido enquanto você olha o mapa"));
+    // O mouse parado no céu: um relógio velho não abre, o da vez abre
+    aplicar(&mut app, vec![Mensagem::MouseNoMapa]);
+    let vez = app.mapa_vez;
+    aplicar(&mut app, vec![Mensagem::AbrirMapaGrande(vez + 7)]);
+    assert!(!app.mapa_em_foco());
+    aplicar(&mut app, vec![Mensagem::AbrirMapaGrande(vez)]);
+    assert!(app.mapa_em_foco() && ve(&app, "Chat escondido enquanto você olha o mapa"));
+    // Sair da voz fecha; voltar antes do relógio, não
+    aplicar(&mut app, vec![Mensagem::MouseSaiuDaVoz]);
+    let velha = app.mapa_vez;
+    aplicar(&mut app, vec![Mensagem::MouseNaVoz, Mensagem::FecharMapaGrande(velha)]);
+    assert!(app.mapa_em_foco(), "voltou à voz antes de fechar");
+    aplicar(&mut app, vec![Mensagem::MouseSaiuDaVoz]);
+    let vez = app.mapa_vez;
+    aplicar(&mut app, vec![Mensagem::FecharMapaGrande(vez)]);
+    assert!(!app.mapa_em_foco());
+    // Fixado, fica; a faixa do chat solta e só abre de novo depois de sair e voltar
+    aplicar(&mut app, vec![Mensagem::FixarMapa]);
+    assert!(app.mapa_em_foco());
+    let m = clicar(&app, "Chat escondido enquanto você olha o mapa");
+    aplicar(&mut app, m);
+    assert!(!app.mapa_em_foco() && !app.prefs.mapa_fixo);
+    aplicar(&mut app, vec![Mensagem::MouseNoMapa]);
+    assert!(app.mapa_bloqueado, "bloqueado até o mouse sair da voz");
+    aplicar(&mut app, vec![Mensagem::MouseSaiuDaVoz]);
+    assert!(!app.mapa_bloqueado);
+    // Na Lista não há Mapa grande
+    aplicar(&mut app, vec![Mensagem::FixarMapa, Mensagem::VerMapa(false)]);
+    assert!(!app.mapa_em_foco() && !ve(&app, "Fixar"));
+}
+
+#[test]
+fn a_abertura_fica_dois_segundos_e_some() {
+    use std::time::{Duration, Instant};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    assert!(app.abertura().is_none(), "nos testes, sem abertura");
+    aplicar(&mut app, vec![Mensagem::Abrindo]);
+    let comeco = app.abertura.unwrap();
+    aplicar(&mut app, vec![Mensagem::Quadro(comeco + Duration::from_millis(1500))]);
+    assert_eq!(app.abertura().map(|a| a.1), Some(0.0), "inteira até 2 s");
+    aplicar(&mut app, vec![Mensagem::Quadro(comeco + Duration::from_millis(2300))]);
+    assert!(app.abertura().is_some_and(|a| a.1 > 0.0 && a.1 < 1.0), "saindo");
+    aplicar(&mut app, vec![Mensagem::Quadro(comeco + Duration::from_millis(2700)), Mensagem::Quadro(Instant::now() + Duration::from_secs(3))]);
+    assert!(app.abertura().is_none());
+}
+
+#[test]
+fn transmissao_fechada_so_para_o_mesmo_canal() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    // O Mateus transmite só para a Voz geral, e eu estou nela
+    sala.membros[1].tela_aberta = false;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    assert!(app.posso_assistir("2"));
+    // Na subsala, não dá: o Assistir avisa em vez de abrir
+    sala.membros[0].canal_voz = "1".into();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(!app.posso_assistir("2"));
+    aplicar(&mut app, vec![Mensagem::Assistir("2".into())]);
+    assert!(app.videos.is_empty() && app.aviso.as_deref() == Some("Mateus deixou a transmissão só para quem está em Voz geral."), "{:?}", app.aviso);
+    // A minha transmissão: começa como está na janela, e no ar o globo vira cadeado
+    aplicar(&mut app, vec![Mensagem::AlternarOutrosCanais]);
+    assert!(!app.prefs.outros_canais_podem);
+    app.transmissao_aberta = false;
+    // Numa janela larga, onde os nomes da barra cabem
+    app.tamanho = iced::Size::new(1400.0, 718.0);
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true)]);
+    assert!(ve(&app, "Parar de transmitir"));
+    aplicar(&mut app, vec![Mensagem::AlternarQuemAssiste]);
+    assert!(app.transmissao_aberta && app.aviso.as_deref() == Some("Transmissão aberta: qualquer um da sala pode assistir."));
+    aplicar(&mut app, vec![Mensagem::AlternarQuemAssiste]);
+    assert!(!app.transmissao_aberta && app.aviso.as_deref() == Some("Agora só quem está em Subsala_1 pode assistir."), "{:?}", app.aviso);
+    // O olho com quem assiste
+    aplicar(&mut app, vec![Mensagem::Espectadores(vec!["3".into()])]);
+    assert!(ve(&app, "1"));
+}
+
+#[test]
+fn minimizar_as_telas_e_me_ver() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // Sem janela de verdade não há vídeo: a tela entra direto na lista
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    assert_eq!(app.lugares().len(), 1);
+    aplicar(&mut app, vec![Mensagem::MinimizarTelas]);
+    assert!(app.telas_minimizadas && app.lugares().is_empty() && ve(&app, "Assistindo Mateus (vídeo pausado)"));
+    let m = clicar(&app, "Abrir as telas");
+    assert!(matches!(m[..], [Mensagem::MinimizarTelas]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.telas_minimizadas && app.lugares().len() == 1);
+    // Me ver só existe transmitindo
+    aplicar(&mut app, vec![Mensagem::MeVer]);
+    assert_eq!(app.videos.len(), 1);
+    app.tamanho = iced::Size::new(1400.0, 718.0);
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true)]);
+    assert!(ve(&app, "Parar de transmitir"));
+}
+
+#[test]
+fn os_controles_da_tela_ficam_abaixo_dos_botoes_do_topo() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    // O X da barra da tela, no fim dela à direita: antes ficava atrás do Mais e o clique abria o menu
+    let l = app.lugares()[0].clone();
+    let m = clicar_em(&app, l.x + l.largura - 16.0, l.y - 28.0);
+    assert!(matches!(&m[..], [Mensagem::PararDeAssistir(id)] if id == "2"), "{m:?}");
+    // E o Mais continua no lugar dele, acima
+    let m = clicar(&app, "Mais");
+    assert!(matches!(m[..], [Mensagem::AlternarMais]), "{m:?}");
+}
+
+#[test]
+fn a_barra_da_chamada_fica_so_com_icones_quando_os_nomes_nao_cabem() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // Fora da voz e sem transmitir, os nomes cabem no tamanho em que o app abre
+    assert!(ve(&app, "Entrar na voz") && ve(&app, "Transmitir minha tela") && ve(&app, "Volume"));
+    // Transmitindo, a barra tem mais botões: no mesmo tamanho, só os ícones
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true)]);
+    assert!(app.transmitindo);
+    assert!(!ve(&app, "Parar de transmitir") && !ve(&app, "Volume") && !ve(&app, "Entrar na voz"), "os nomes não cabem e somem");
+    // Numa janela larga, os nomes voltam
+    app.tamanho = iced::Size::new(1400.0, 718.0);
+    assert!(ve(&app, "Parar de transmitir") && ve(&app, "Trocar") && ve(&app, "Volume"));
+    // Fechar o painel também abre espaço
+    app.tamanho = iced::Size::new(1186.0, 718.0);
+    aplicar(&mut app, vec![Mensagem::AlternarPainel]);
+    assert!(!app.painel_aberto && ve(&app, "Parar de transmitir"));
+}
+
+#[test]
+fn o_botao_direito_na_tela_abre_o_menu_dela() {
+    use iced::mouse;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.membros[1].som_da_tela = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala))]);
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    aplicar(&mut app, vec![Mensagem::VolumeDaTela("Mateus".into(), 100.0)]);
+    // O botão direito no meio do vídeo avisa de quem é e onde foi
+    let l = app.lugares()[0].clone();
+    let (x, y) = (l.x + l.largura / 2.0, l.y + l.altura / 2.0);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(iced::Point::new(x, y));
+    let _ = tela.simulate([iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)), iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right))]);
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    assert!(m.iter().any(|m| matches!(m, Mensagem::MenuDaTela(id, p) if id == "2" && (p.x - x).abs() < 1.0)), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.menu_da_tela.is_some() && app.cobre_palco());
+    assert!(ve(&app, "Mateus") && ve(&app, "Sair da transmissão"), "sair");
+    assert!(ve(&app, "Tela cheia"), "tela cheia");
+    assert!(ve(&app, "Silenciar a transmissão"), "silenciar");
+    let m = clicar(&app, "Silenciar a transmissão");
+    assert!(matches!(&m[..], [Mensagem::AlternarSomDaTela(n)] if n == "Mateus"), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Voltar o som da transmissão"));
+    // Esc fecha o menu, e o vídeo volta
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.menu_da_tela.is_none() && !app.cobre_palco());
+    // Sair da transmissão pelo menu
+    aplicar(&mut app, vec![Mensagem::MenuDaTela("2".into(), iced::Point::new(x, y))]);
+    let m = clicar(&app, "Sair da transmissão");
+    assert!(matches!(&m[..], [Mensagem::PararDeAssistir(id)] if id == "2"), "{m:?}");
+}
+
+#[test]
+fn a_camera_e_uma_fonte_e_tem_botao_na_barra() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // Sem câmera no PC, avisa
+    aplicar(&mut app, vec![Mensagem::CamerasDoPc(Vec::new())]);
+    assert_eq!(app.aviso.as_deref(), Some("Nenhuma câmera encontrada neste PC."));
+    // No diálogo, a aba Câmera mostra só as câmeras
+    app.escolhendo_tela = true;
+    let fonte = |id, titulo: &str, camera: Option<&str>| Fonte { fonte: FonteTela { id, titulo: titulo.into(), janela: false, camera: camera.map(str::to_owned) }, miniatura: None };
+    aplicar(&mut app, vec![Mensagem::FontesProntas(vec![fonte(1, "Tela 1", None), fonte(1 << 63 | 7, "Webcam HD", Some("\\\\?\\usb#webcam"))])]);
+    assert!(!ve(&app, "Webcam HD"), "a câmera não aparece na aba Telas");
+    let m = clicar(&app, "Câmera");
+    assert!(matches!(m[..], [Mensagem::AbaDeCameras]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Webcam HD"), "a câmera aparece");
+    // "Tela 1" continua só no resumo do pé (é a escolhida); clicar nele não escolhe nada
+    assert!(!matches!(clicar(&app, "Tela 1")[..], [Mensagem::EscolherFonte(1)]), "a tela não tem cartão na aba Câmera");
+    let m = clicar(&app, "Webcam HD");
+    assert!(matches!(m[..], [Mensagem::EscolherFonte(id)] if id == 1 << 63 | 7), "{m:?}");
+    // Transmitindo a tela, ligar só a câmera avisa
+    app.escolhendo_tela = false;
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true), Mensagem::TransmitirCamera]);
+    assert_eq!(app.aviso.as_deref(), Some("Pare a transmissão da tela para ligar só a câmera."));
+    app.transmitindo_camera = true;
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(false)]);
+    assert!(!app.transmitindo_camera);
+}
+
+#[test]
+fn a_camera_no_canto_liga_desliga_e_avisa_quando_cai() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // Sem transmitir, o botão não existe e a mensagem não faz nada
+    aplicar(&mut app, vec![Mensagem::AlternarCameraNoCanto]);
+    assert!(!app.minha_camera_no_canto);
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true)]);
+    // Sem câmera no PC, avisa
+    aplicar(&mut app, vec![Mensagem::CamerasParaOCanto(Vec::new())]);
+    assert_eq!(app.aviso.as_deref(), Some("Nenhuma câmera encontrada neste PC."));
+    // A mídia confirma que ligou; depois cai sozinha, com o motivo
+    aplicar(&mut app, vec![Mensagem::MinhaCameraNoCanto(true, None)]);
+    assert!(app.minha_camera_no_canto);
+    aplicar(&mut app, vec![Mensagem::MinhaCameraNoCanto(false, Some("A câmera foi desconectada.".into()))]);
+    assert!(!app.minha_camera_no_canto && app.aviso.as_deref() == Some("A câmera desligou: A câmera foi desconectada."));
+    // Parar de transmitir apaga a câmera no canto
+    aplicar(&mut app, vec![Mensagem::MinhaCameraNoCanto(true, None), Mensagem::TelaAnunciada(false)]);
+    assert!(!app.minha_camera_no_canto);
+}
+
+#[test]
+fn a_camera_de_quem_assisto_esconde_e_troca_de_lugar() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    // Sem janela de verdade a câmera não abre: marca como ligada direto
+    app.cameras_no_canto.insert("2".into());
+    assert!(app.camera_a_vista("2"));
+    let grande = app.lugares()[0].clone();
+    let canto = nebula_iced::app::canto_de(&grande);
+    assert!(canto.largura < grande.largura / 3.0 && canto.x + canto.largura <= grande.x + grande.largura);
+    aplicar(&mut app, vec![Mensagem::TrocarCameraDeLugar("2".into())]);
+    assert!(app.cameras_em_foco.contains("2"));
+    // Esconder tira o foco: a tela volta a ser a grande
+    aplicar(&mut app, vec![Mensagem::EsconderCamera("2".into())]);
+    assert!(!app.camera_a_vista("2") && !app.cameras_em_foco.contains("2"));
+    aplicar(&mut app, vec![Mensagem::EsconderCamera("2".into())]);
+    assert!(app.camera_a_vista("2"));
+    // Parar de assistir esquece tudo
+    aplicar(&mut app, vec![Mensagem::TrocarCameraDeLugar("2".into()), Mensagem::PararDeAssistir("2".into())]);
+    assert!(app.cameras_no_canto.is_empty() && app.cameras_em_foco.is_empty());
+}
+
+#[test]
+fn a_miniatura_voce_muda_de_canto_e_fica_grande() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::TelaAnunciada(true), Mensagem::MinhaCameraNoCanto(true, None)]);
+    app.prefs.canto_da_voce = "br".into();
+    let (x0, y0, l0, _) = app.lugar_da_voce().unwrap();
+    assert!(x0 > app.largura_do_palco() / 2.0 && y0 > app.tamanho.height / 2.0, "começa embaixo à direita");
+    // Alt + seta para cima e para a esquerda
+    aplicar(&mut app, vec![Mensagem::MoverVoce(0, -1), Mensagem::MoverVoce(-1, 0)]);
+    assert_eq!(app.prefs.canto_da_voce, "tl");
+    let (x, y, _, _) = app.lugar_da_voce().unwrap();
+    assert!(x < 40.0 && y < app.tamanho.height / 2.0);
+    // Arrastar e soltar perto do canto de baixo à direita: gruda nele
+    let destino = Point::new(app.largura_do_palco() - 30.0, app.tamanho.height - 200.0);
+    aplicar(&mut app, vec![Mensagem::PegarVoce(Point::new(x + 10.0, y + 10.0)), Mensagem::ArrastarVoce(destino), Mensagem::SoltarVoce]);
+    assert_eq!(app.prefs.canto_da_voce, "br");
+    assert!(app.arrastando_voce.is_none());
+    // Ver grande ocupa o palco, e Alt + setas não mexe nela enquanto isso
+    aplicar(&mut app, vec![Mensagem::VoceGrande, Mensagem::MoverVoce(-1, 0)]);
+    let (_, _, l, _) = app.lugar_da_voce().unwrap();
+    assert!(app.voce_grande && l > l0 * 2.0 && app.prefs.canto_da_voce == "br");
+    // Minimizar sai do grande
+    aplicar(&mut app, vec![Mensagem::MinimizarVoce]);
+    assert!(app.voce_minimizada && !app.voce_grande);
+}
+
+#[test]
+fn com_varias_cameras_o_app_pergunta_qual_usar() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.prefs.camera = String::new();
+    let cam = |n: u64, nome: &str| nebula_media::FonteTela { id: (1 << 63) | n, titulo: nome.into(), janela: false, camera: Some(format!("\\\\?\\usb#{n}")) };
+    let duas = vec![cam(1, "Câmera da mesa"), cam(2, "Câmera do notebook")];
+    // Pelo botão da barra: várias e nenhuma guardada, pergunta
+    aplicar(&mut app, vec![Mensagem::CamerasDoPc(duas.clone())]);
+    assert!(app.menu_de_cameras.is_some() && ve(&app, "Qual câmera usar") && ve(&app, "Câmera do notebook"));
+    assert!(app.cobre_palco(), "o menu esconde os vídeos, que ficariam por cima dele");
+    let m = clicar(&app, "Câmera do notebook");
+    aplicar(&mut app, m);
+    assert!(app.menu_de_cameras.is_none(), "menu"); assert!(app.transmitindo_camera, "transmitindo"); assert_eq!(app.prefs.camera, "\\\\?\\usb#2");
+    // Guardada: vai direto, sem perguntar
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(false), Mensagem::CamerasDoPc(duas.clone())]);
+    assert!(app.menu_de_cameras.is_none() && app.transmitindo_camera);
+    // Trocar a câmera do canto: só transmitindo uma tela, e sempre pergunta; Esc fecha
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(false), Mensagem::TelaAnunciada(true)]);
+    app.transmitindo_camera = false;
+    aplicar(&mut app, vec![Mensagem::CamerasParaTrocar(duas.clone())]);
+    assert!(matches!(app.menu_de_cameras, Some((_, true))));
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.menu_de_cameras.is_none());
+    // Uma só: vai direto
+    app.prefs.camera = String::new();
+    aplicar(&mut app, vec![Mensagem::CamerasParaOCanto(vec![cam(3, "Única")])]);
+    assert!(app.menu_de_cameras.is_none() && app.prefs.camera == "\\\\?\\usb#3");
+}
+
+#[test]
+fn codificar_uma_vez_so_depende_do_nvenc() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.escolhendo_tela = true;
+    app.prefs.uma_vez = true;
+    // Sem NVENC, a chave fica apagada e não liga
+    aplicar(&mut app, vec![Mensagem::NvencSondado(Err("placa sem NVENC".into())), Mensagem::AlternarUmaVez]);
+    assert!(ve(&app, "Codificar uma vez só (sem NVENC)"));
+    assert!(app.prefs.uma_vez, "a escolha guardada não muda sem NVENC");
+    // Com NVENC, liga e desliga
+    aplicar(&mut app, vec![Mensagem::NvencSondado(Ok("RTX 3060".into()))]);
+    assert!(ve(&app, "Codificar uma vez só"));
+    aplicar(&mut app, vec![Mensagem::AlternarUmaVez]);
+    assert!(!app.prefs.uma_vez);
+    aplicar(&mut app, vec![Mensagem::AlternarUmaVez]);
+    // O NVENC não abriu na hora: avisa e segue com uma por pessoa
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true), Mensagem::Codificacao(false, Some("a captura foi recusada".into()))]);
+    assert!(!app.codificando_no_nvenc && app.aviso.as_deref().is_some_and(|a| a.starts_with("O NVENC não abriu (a captura foi recusada)")));
+    aplicar(&mut app, vec![Mensagem::Codificacao(true, None), Mensagem::TelaAnunciada(false)]);
+    assert!(!app.codificando_no_nvenc);
+}
+
+#[test]
+fn a_moldura_da_janela_flutuante_fica_verde_quando_a_pessoa_fala() {
+    use nebula_iced::app::cor_da_moldura;
+    assert_eq!(cor_da_moldura(true, true), Some(true), "falando, verde mesmo travada");
+    assert_eq!(cor_da_moldura(true, false), Some(true));
+    assert_eq!(cor_da_moldura(false, false), Some(false), "no ajuste, a cor de destaque");
+    assert_eq!(cor_da_moldura(false, true), None, "travada e calada, sem moldura");
+}
+
+/// Onde está o alvo do passo a passo na tela (o que a medida da janela de verdade traria)
+fn onde_esta(app: &App, alvo: &'static str) -> iced::Rectangle {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.find(iced::widget::Id::new(alvo)).unwrap_or_else(|e| panic!("não achou {alvo}: {e:?}")).bounds()
+}
+
+#[test]
+fn o_passo_a_passo_do_codigo_acende_o_alvo_e_so_ele_recebe_clique() {
+    use nebula_iced::passo_a_passo::{Fim, Roteiro, alvos};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Nome("Ana".into()), Mensagem::Endereco("ws://127.0.0.1:1".into())]);
+    // O link do Início abre a lista dos roteiros
+    let m = clicar(&app, "Como entrar numa sala?");
+    assert!(matches!(&m[..], [Mensagem::Apertou(_), Mensagem::AbrirListaDoPassoAPasso]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Entrar com código e senha");
+    assert!(matches!(&m[..], [Mensagem::ComecarPassoAPasso(Roteiro::Codigo)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.lista_do_passo_a_passo.is_none());
+
+    // Medido o alvo, o balão aparece e só o alvo recebe clique
+    let r = onde_esta(&app, alvos::ENTRAR_COM_CODIGO);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 1 de 4") && ve(&app, "Entrar numa sala"));
+    assert!(clicar_em(&app, 40.0, 300.0).is_empty(), "o escuro não responde");
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::IrEntrar]), "o alvo responde: {m:?}");
+    aplicar(&mut app, m);
+
+    // Abriu o formulário: o passo segue sozinho. Os campos com o exemplo, e Continuar
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 1);
+    let r = onde_esta(&app, alvos::CODIGO_E_SENHA);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(clicar(&app, "Continuar").is_empty(), "sem código, não segue");
+    assert!(!app.pode_voltar(), "voltar ao passo de ação não aparece");
+    let m = clicar(&app, "Preencher exemplo");
+    aplicar(&mut app, m);
+    assert_eq!((app.codigo.as_str(), app.senha.as_str()), (nebula_iced::passo_a_passo::CODIGO_DE_EXEMPLO, nebula_iced::passo_a_passo::SENHA_DE_EXEMPLO));
+    let m = clicar(&app, "Continuar");
+    aplicar(&mut app, m);
+    let r = onde_esta(&app, alvos::ENTRAR);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Entrar (ensaio)"));
+    // Daqui dá para voltar aos campos, que se explicam sozinhos (o Voltar do formulário, no escuro, não responde)
+    assert!(app.pode_voltar());
+    aplicar(&mut app, vec![Mensagem::PassoAnterior]);
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 1);
+    aplicar(&mut app, vec![Mensagem::PassoSeguinte]);
+
+    // O Entrar com o exemplo termina o ensaio, sem conectar
+    let r = onde_esta(&app, alvos::ENTRAR);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::Entrar]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.tela, Tela::Entrar, "o ensaio não entra");
+    assert!(matches!(app.passo_a_passo.as_ref().unwrap().fim, Some(Fim::Pronto { .. })));
+    assert!(app.codigo.is_empty() && app.senha.is_empty(), "o exemplo sai dos campos");
+    assert!(ve(&app, "Esse é o caminho"));
+    let m = clicar(&app, "Fechar");
+    aplicar(&mut app, m);
+    assert!(app.passo_a_passo.is_none());
+
+    // Esc fecha em qualquer passo
+    aplicar(&mut app, vec![Mensagem::ComecarPassoAPasso(Roteiro::Criar), Mensagem::SairDaTelaCheia]);
+    assert!(app.passo_a_passo.is_none());
+}
+
+#[test]
+fn o_passo_a_passo_do_host_e_o_alvo_que_some() {
+    use nebula_iced::passo_a_passo::{Fim, Roteiro, alvos};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Nome("Ana".into()), Mensagem::ComecarPassoAPasso(Roteiro::Criar)]);
+    let r = onde_esta(&app, alvos::OPCOES);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::AlternarOpcoes]), "{m:?}");
+    aplicar(&mut app, m);
+    // As opções abertas: a senha e a chave dos amigos só se explicam
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 1);
+    let r = onde_esta(&app, alvos::SENHA_DA_SALA);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    let m = clicar(&app, "Entendi");
+    aplicar(&mut app, m);
+    let r = onde_esta(&app, alvos::AMIGOS_AO_CRIAR);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Quem pode entrar sem senha"));
+    let m = clicar(&app, "Entendi");
+    aplicar(&mut app, m);
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 3);
+    let r = onde_esta(&app, alvos::CRIAR);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Isso abre uma sala de verdade. Ela fecha quando todo mundo sair, e no fim do passo a passo dá para encerrar."));
+
+    // A pessoa fecha as opções: o alvo some e, depois de um tempo, o balão oferece Recomeçar
+    aplicar(&mut app, vec![Mensagem::AlternarOpcoes, Mensagem::AlvoMedido(None)]);
+    assert!(app.passo_a_passo.as_ref().unwrap().fim.is_none(), "um instante sem o alvo ainda não é sumiço");
+    std::thread::sleep(std::time::Duration::from_millis(1600));
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(None)]);
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().fim, Some(Fim::Sumiu));
+    assert!(ve(&app, "O passo saiu da tela"));
+    let m = clicar(&app, "Recomeçar");
+    aplicar(&mut app, m);
+    let p = app.passo_a_passo.as_ref().unwrap();
+    assert!(p.fim.is_none() && p.i == 0, "recomeça do primeiro passo");
+}
+
+#[test]
+fn o_passo_a_passo_sem_conta_mostra_a_sala_e_o_convite_de_exemplo() {
+    use nebula_iced::passo_a_passo::{Fim, Roteiro, alvos};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Nome("Ana".into())]);
+    // A lista do Início tem os 4 roteiros
+    let m = clicar(&app, "Como entrar numa sala?");
+    aplicar(&mut app, m);
+    for r in Roteiro::TODOS {
+        assert!(ve(&app, r.titulo()), "{r:?} na lista");
+    }
+    let m = clicar(&app, "Entrar pela lista de amigos");
+    assert!(matches!(&m[..], [Mensagem::ComecarPassoAPasso(Roteiro::Amigos)]), "{m:?}");
+    aplicar(&mut app, m);
+
+    // Sem conta: o primeiro passo abre a conta, e dá para pular e ver com um exemplo
+    assert!(app.conta_aberta, "o passo abre a conta");
+    let r = onde_esta(&app, alvos::CONTA);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 1 de 3") && ve(&app, "Entre na sua conta"));
+    let m = clicar(&app, "Pular e ver com um exemplo");
+    aplicar(&mut app, m);
+    assert!(!app.conta_aberta, "a conta fecha ao seguir");
+    // Sem amigo numa sala, a lista ganha o cartão de exemplo, marcado
+    assert!(ve(&app, "Sala de Exemplo") && ve(&app, "EXEMPLO"));
+    let r = onde_esta(&app, alvos::SALA_DO_AMIGO);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 2 de 3") && ve(&app, "A sala do amigo aparece aqui"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::EntrarNoExemplo]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.tela, Tela::Inicio, "o exemplo não vai a servidor nenhum");
+    assert!(matches!(app.passo_a_passo.as_ref().unwrap().fim, Some(Fim::Pronto { .. })));
+    assert!(ve(&app, "Assim se entra pela lista"));
+    let m = clicar(&app, "Fechar");
+    aplicar(&mut app, m);
+    assert!(!ve(&app, "Sala de Exemplo"), "o exemplo sai da lista");
+
+    // O convite, sem nenhum nas mensagens: o cartão de exemplo vai no balão, no meio da janela
+    aplicar(&mut app, vec![Mensagem::ComecarPassoAPasso(Roteiro::Convite)]);
+    assert!(ve(&app, "Passo 1 de 2") && ve(&app, "O convite chega assim") && ve(&app, "Convite para a sala de Exemplo"));
+    let m = clicar(&app, "Entrar");
+    assert!(matches!(&m[..], [Mensagem::EntrarNoExemplo]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Assim se entra por um convite"));
+    aplicar(&mut app, vec![Mensagem::SairDoPassoAPasso]);
+
+    // Configurações › Ajuda tem os mesmos roteiros: escolher um fecha as configurações e começa
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Ajuda)]);
+    assert!(ve(&app, "Passo a passo"));
+    let m = clicar(&app, "Criar sala e chamar os amigos");
+    assert!(matches!(&m[..], [Mensagem::ComecarPassoAPasso(Roteiro::Criar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.configuracoes.is_none());
+    assert_eq!(app.passo_a_passo.as_ref().map(|p| (p.roteiro, p.i)), Some((Roteiro::Criar, 0)));
+    // Numa sala, o passo a passo diz que começa no Início
+    aplicar(&mut app, vec![Mensagem::SairDoPassoAPasso, Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::ComecarPassoAPasso(Roteiro::Codigo)]);
+    assert!(ve(&app, "O passo a passo começa no Início"));
+}
+
+#[test]
+fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
+    use nebula_iced::passo_a_passo::{PassoAPasso, Roteiro, alvos};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let (eu, beto) = ("a".repeat(32), "b".repeat(32));
+    let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
+    aplicar(&mut app, vec![Mensagem::Nome("Ana".into()), Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo.clone()], ..EstadoDaConta::default() }))]);
+    let convite = texto_de_convite("ws://127.0.0.1:1", "ABC234", Some(&"p".repeat(43)), 3);
+    let agora = chrono::Local::now().timestamp_millis();
+    let mensagem = MensagemDireta { id: "1".into(), seq: 1, de: beto.clone(), texto: convite, quando: agora, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem })]);
+    assert!(app.convite_do_passo().is_some());
+
+    // O convite de verdade: o envelope, a conversa de quem convidou e o Entrar do cartão
+    aplicar(&mut app, vec![Mensagem::ComecarPassoAPasso(Roteiro::Convite)]);
+    let r = onde_esta(&app, alvos::ENVELOPE);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 1 de 4") && ve(&app, "Você tem um convite"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::AlternarAmigos]), "{m:?}");
+    aplicar(&mut app, m);
+    let r = onde_esta(&app, alvos::CONVERSA_DO_CONVITE);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "A conversa do convite"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::AbrirConversa(id)] if *id == beto), "{m:?}");
+    aplicar(&mut app, m);
+    let r = onde_esta(&app, alvos::CARTAO_DO_CONVITE);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 3 de 4") && ve(&app, "O cartão do convite"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::EntrarPeloConvite(c)] if c.codigo == "ABC234"), "o Entrar de verdade: {m:?}");
+    aplicar(&mut app, vec![Mensagem::SairDoPassoAPasso, Mensagem::MinimizarConversa]);
+
+    // A sala de um amigo de verdade: a conta e o amigo já existem, então o roteiro vai direto ao cartão dela
+    let sala = nebula_conta::SalaDeAmigo { servidor: "ws://127.0.0.1:1".into(), codigo: "XYZ789".into(), passe: Some("p".repeat(43)), host: "Beto".into(), pessoas: 2, amigos: vec![beto.clone()] };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo.clone()], salas: vec![sala], ..EstadoDaConta::default() }))]);
+    aplicar(&mut app, vec![Mensagem::ComecarPassoAPasso(Roteiro::Amigos)]);
+    assert!(!ve(&app, "Sala de Exemplo"), "com sala de verdade, nada de exemplo");
+    let r = onde_esta(&app, alvos::SALA_DO_AMIGO);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Passo 1 de 2") && ve(&app, "A sala de Beto"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::EntrarNaSalaDoAmigo(0)]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::SairDoPassoAPasso]);
+
+    // Com conta e sem amigos: o passo de adicionar abre o envelope no campo do identificador
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), ..EstadoDaConta::default() })), Mensagem::ComecarPassoAPasso(Roteiro::Amigos)]);
+    assert!(app.amigos_aberto);
+    let r = onde_esta(&app, alvos::ADICIONAR_AMIGO);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Adicione um amigo"));
+    let m = clicar(&app, "Entendi");
+    aplicar(&mut app, m);
+    assert!(!app.amigos_aberto && ve(&app, "Sala de Exemplo"));
+    aplicar(&mut app, vec![Mensagem::SairDoPassoAPasso]);
+
+    // Na sala, o host com um amigo online: o Convidar do envelope acende, e clicar nele segue
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() })), Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    let mut p = PassoAPasso::novo(Roteiro::Criar);
+    p.i = 5;
+    app.passo_a_passo = Some(p);
+    aplicar(&mut app, vec![Mensagem::PassoSeguinte]);
+    assert!(app.amigos_aberto && !app.menu_aberto, "o envelope abre e o menu da sala fecha");
+    let r = onde_esta(&app, alvos::CONVIDAR_AMIGO);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(ve(&app, "Convidar um amigo"));
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::ConvidarAmigo(id)] if *id == beto), "{m:?}");
+    aplicar(&mut app, m);
+    let p = app.passo_a_passo.as_ref().unwrap();
+    assert_eq!(app.passos(Roteiro::Criar)[p.i].alvo, Some(alvos::CONVIDAR), "convidou: segue para o Convidar de cima");
+    assert!(!app.amigos_aberto);
+}
+
+/// O botão direito no nome, na lista da voz (você e os outros) e em quem está fora dela, abre o cartão da pessoa no ponto do clique
+#[test]
+fn o_botao_direito_no_nome_abre_o_cartao() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    for (nome, id) in [("Cristian", "1"), ("Andrick", "3"), ("Naitsi", "4")] {
+        let caixa = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(nome).map(|t| t.visible_bounds()).unwrap().unwrap();
+        let ponto = Point::new(caixa.x + caixa.width / 2.0, caixa.y + caixa.height / 2.0);
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        tela.point_at(ponto);
+        let direito = iced::mouse::Button::Right;
+        let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(direito)), iced::Event::Mouse(iced::mouse::Event::ButtonReleased(direito))]);
+        let m: Vec<Mensagem> = tela.into_messages().collect();
+        assert!(matches!(&m[..], [Mensagem::AbrirCartaoEm(i, p)] if i == id && *p == ponto), "{nome}: {m:?}");
+        aplicar(&mut app, m);
+        assert_eq!((app.volume_de.as_deref(), app.cartao_em), (Some(id), Some(ponto)), "{nome}");
+        aplicar(&mut app, vec![Mensagem::FecharVolume]);
+    }
+}
+
+#[test]
+fn a_grade_mostra_a_tela_de_quem_transmite_no_lugar_da_foto() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::EstadoDeVoz(true, false, false)]);
+    // Mateus transmite e está na voz comigo: a grade, com o selo Ao vivo no cartão dele
+    assert!(ve(&app, "Ao vivo") && !ve(&app, "Assistindo"));
+    let m = clicar(&app, "Ao vivo");
+    assert!(matches!(&m[..], [Mensagem::Assistir(id)] if id == "2"), "clicar no cartão assiste: {m:?}");
+    // O botão direito no cartão abre o cartão da pessoa no ponto do clique, como no `.pg-cartao` do app atual
+    let selo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Ao vivo").map(|t| t.visible_bounds()).unwrap().unwrap();
+    let ponto = Point::new(selo.x + 40.0, selo.y + 60.0);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(ponto);
+    let botao_direito = iced::mouse::Button::Right;
+    let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(botao_direito)), iced::Event::Mouse(iced::mouse::Event::ButtonReleased(botao_direito))]);
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    assert!(matches!(&m[..], [Mensagem::AbrirCartaoEm(id, p)] if id == "2" && *p == ponto), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.volume_de.as_deref(), app.cartao_em), (Some("2"), Some(ponto)));
+    aplicar(&mut app, vec![Mensagem::FecharVolume]);
+    // A miniatura que chegou vai no cartão (o monitor sai)
+    let agora = std::time::Instant::now();
+    let _ = app.miniaturas.pedidos(&["2".to_owned()], agora);
+    let rgba: Vec<u8> = (0..640 * 360).flat_map(|i| [(i % 640 / 3) as u8, 90, 160, 255]).collect();
+    let minha = nebula_iced::miniaturas::fazer(&nebula_media::Quadro { largura: 640, altura: 360, rgba }).unwrap();
+    assert!(app.miniaturas.receber("2", &minha.hash, &minha.base64, agora));
+    assert!(app.miniaturas.imagem("2").is_some());
+    // Já assistindo, com as telas minimizadas: Assistindo, e o clique traz a tela de volta
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    aplicar(&mut app, vec![Mensagem::MinimizarTelas]);
+    assert!(ve(&app, "Assistindo"));
+    let m = clicar(&app, "Assistindo");
+    assert!(matches!(&m[..], [Mensagem::Assistir(id)] if id == "2"), "{m:?}");
+    // Assistir de quem já assisto pede o destaque, que tira as telas de minimizadas
+    let tarefa_destaque = vec![Mensagem::Destacar("2".into())];
+    aplicar(&mut app, tarefa_destaque);
+    assert!(!app.telas_minimizadas, "voltou para a tela");
+    // Eu transmitindo: o meu cartão também ganha o selo (e não é clicável: é a minha tela)
+    app.videos.clear();
+    app.telas_minimizadas = false;
+    // (a sala devolve que eu transmito, como o servidor faz depois do anúncio)
+    let mut sala = sala_cheia();
+    sala.membros[0].transmitindo = true;
+    aplicar(&mut app, vec![Mensagem::TelaAnunciada(true), Mensagem::Sala(Evento::Mudou(sala))]);
+    // Conta os selos: o seletor nunca diz que achou, só soma
+    let mut selos = 0;
+    {
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        let _ = tela.find(|c: iced_test::selector::Candidate<'_>| {
+            if matches!(c, iced_test::selector::Candidate::Text { content, .. } if content == "Ao vivo") {
+                selos += 1;
+            }
+            None::<()>
+        });
+    }
+    assert_eq!(selos, 2, "Mateus e eu");
+}
+
+/// Escreve no campo do chat, como colar
+fn escrever_no_chat(app: &mut App, texto: &str) {
+    use iced::widget::text_editor::{Action, Edit};
+    aplicar(app, vec![Mensagem::EditarChat(Action::Edit(Edit::Paste(std::sync::Arc::new(texto.to_owned()))))]);
+}
+
+#[test]
+fn o_chat_conta_as_novas_e_mostra_a_previa_do_youtube() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let chega = |sala: &mut nebula_core::Sala, id: &str, texto: &str| sala.chat.push(nebula_core::LinhaChat { id: id.into(), de: "2".into(), nome: "Mateus".into(), texto: texto.into(), quando: agora, arquivo: None });
+    // O histórico não conta como novo
+    assert_eq!(app.chat_novas, 0);
+    // Com o chat fechado, a mensagem do Mateus conta como nova
+    chega(&mut sala, "n1", "olha esse https://youtu.be/dQw4w9WgXcQ");
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert_eq!(app.chat_novas, 1);
+    // Abrir o chat: lidas, e a linha "1 mensagem nova" fica antes dela
+    aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    assert!(app.chat_aberto());
+    assert_eq!(app.chat_novas, 0);
+    assert!(ve(&app, "1 mensagem nova"));
+    // A prévia (nos testes, sem internet, a resposta vem daqui): o título, o canal e Tocar na voz
+    assert!(app.previas.de("dQw4w9WgXcQ").is_none() && !ve(&app, "Tocar na voz"));
+    let mut jpeg = Vec::new();
+    image_crate::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 70).encode(&[120u8; 320 * 180 * 3], 320, 180, image_crate::ExtendedColorType::Rgb8).unwrap();
+    assert!(nebula_iced::previa::capa_valida(&jpeg));
+    let previa = nebula_iced::previa::Previa { id: "dQw4w9WgXcQ".into(), titulo: "Um vídeo de teste".into(), canal: "Canal de teste".into(), capa: Some(iced::widget::image::Handle::from_bytes(jpeg)) };
+    aplicar(&mut app, vec![Mensagem::PreviaChegou("dQw4w9WgXcQ".into(), Some(previa))]);
+    assert!(ve(&app, "Um vídeo de teste") && ve(&app, "Canal de teste"));
+    let m = clicar(&app, "Tocar na voz");
+    assert!(matches!(&m[..], [Mensagem::TocarNaVoz(v)] if v == "dQw4w9WgXcQ"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.link_musica, "dQw4w9WgXcQ", "vai para o Pôr música, que põe ou entra na fila");
+    // Rolado para cima, chegam duas: contam, com a linha nova e o botão que desce até elas
+    aplicar(&mut app, vec![Mensagem::ChatNoFim(false)]);
+    chega(&mut sala, "n2", "mais uma");
+    chega(&mut sala, "n3", "e outra");
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert_eq!(app.chat_novas, 2);
+    assert!(ve(&app, "2 mensagens novas") && !ve(&app, "1 mensagem nova"));
+    let m = clicar(&app, "Ir para as mensagens novas");
+    assert!(matches!(m[..], [Mensagem::IrParaNovas]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.chat_novas == 0 && !ve(&app, "Ir para as mensagens novas"));
+    // O mapa na frente do chat também esconde: a faixa conta as novas
+    aplicar(&mut app, vec![Mensagem::FixarMapa]);
+    if app.mapa_em_foco() {
+        chega(&mut sala, "n4", "com o mapa");
+        aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+        assert!(app.chat_novas == 1 && ve(&app, "1 nova"));
+        aplicar(&mut app, vec![Mensagem::FixarMapa]);
+        assert_eq!(app.chat_novas, 0, "voltou ao chat");
+    }
+    // Desligada em Privacidade, a prévia some
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(nebula_iced::app::Aba::Privacidade)]);
+    let m = clicar(&app, "Prévia dos vídeos do YouTube");
+    let _ = m;
+    aplicar(&mut app, vec![Mensagem::AlternarPreviaYoutube, Mensagem::FecharConfiguracoes]);
+    assert!(!app.prefs.previa_youtube && !ve(&app, "Um vídeo de teste"));
+}
+
+#[test]
+fn a_barra_no_chat_mostra_os_comandos() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::Aba("chat")]);
+    // Só "/": a lista, e Enter completa
+    escrever_no_chat(&mut app, "/");
+    assert!(ve(&app, "/musica <link do YouTube>") && ve(&app, "Toca no seu canal de voz, todos ouvem junto"));
+    let m = clicar(&app, "/musica <link do YouTube>");
+    assert!(matches!(m[..], [Mensagem::CompletarComando]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.chat_texto.text().trim_end_matches('\n'), "/musica ");
+    assert!(ve(&app, "Cole o link de um vídeo do YouTube depois do comando."));
+    // O link errado avisa, e Enter não manda nada
+    escrever_no_chat(&mut app, "isso não é link");
+    assert!(ve(&app, "Não reconheci esse link do YouTube."));
+    aplicar(&mut app, vec![Mensagem::EnviarChat]);
+    assert!(app.chat_texto.text().starts_with("/musica isso"), "Enter do comando com link errado não envia");
+    // Com o link: onde vai tocar
+    app.chat_texto = iced::widget::text_editor::Content::with_text("/tocar https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    assert!(ve(&app, "Enter para tocar em Voz geral"), "o apelido /tocar também vale");
+    aplicar(&mut app, vec![Mensagem::EnviarChat]);
+    assert!(app.chat_texto.text().trim().is_empty() && app.link_musica == "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    // Barra sem ser comando vai como mensagem, sem a caixa
+    escrever_no_chat(&mut app, "/shrug");
+    assert!(!ve(&app, "/musica <link do YouTube>"));
+    // Sala sem música (servidor antigo): o comando avisa
+    let mut antiga = sala_cheia();
+    antiga.recursos.clear();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(antiga))]);
+    app.chat_texto = iced::widget::text_editor::Content::with_text("/musica ");
+    assert!(ve(&app, "Esta sala não tem música: quem criou precisa atualizar o app."));
+}
+
+#[test]
+fn o_arquivo_vai_sem_os_metadados_e_avisa_o_que_nao_deu() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::Aba("chat")]);
+    let pasta = std::env::temp_dir().join(format!("nebula-cliques-envio-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    // Uma foto com data no nome e um documento quebrado: a foto vai como "foto.png", o documento não vai e diz por quê
+    let foto = pasta.join("IMG_20260927_153012.png");
+    image_crate::RgbaImage::from_pixel(4, 4, image_crate::Rgba([1, 2, 3, 255])).save(&foto).unwrap();
+    let quebrado = pasta.join("planilha.xlsx");
+    std::fs::write(&quebrado, b"PK\x03\x04 sem indice").unwrap();
+    let prontos: Vec<_> = [&foto, &quebrado].iter().enumerate().map(|(i, c)| nebula_iced::envio::preparar(c, &pasta.join(format!("envio-{i}")))).collect();
+    assert_eq!(prontos[0].as_ref().unwrap().file_name().unwrap(), "foto.png");
+    aplicar(&mut app, vec![Mensagem::AnexosPreparados("olha".into(), prontos)]);
+    assert!(ve(&app, "Não deu para tirar os metadados de planilha.xlsx (arquivo fora do padrão), então ele não foi enviado. Para mandar assim mesmo, compacte num .zip."));
+    assert!(app.estados.values().any(|e| matches!(e, EstadoArquivo::Pronto(c) if c.ends_with(std::path::Path::new("envio-0").join("foto.png")))), "{:?}", app.estados);
+    // Fora da sala, o que ficou pronto depois não vai
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Terminou("acabou".into()))]);
+    let antes = app.estados.len();
+    aplicar(&mut app, vec![Mensagem::AnexosPreparados(String::new(), vec![Ok(foto.clone())])]);
+    assert_eq!(app.estados.len(), antes);
+    let _ = std::fs::remove_dir_all(&pasta);
+}
+
+#[test]
+fn tirar_da_fila_tem_desfazer_e_a_fila_se_arrasta_pelo_puxador() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    let item = |id: u32, titulo: &str| ItemDaFila { id, video: format!("vid{id:08}"), titulo: titulo.into(), por: "2".into() };
+    sala.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Tocando".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "2".into(), fila: vec![item(7, "Primeira"), item(8, "Segunda"), item(9, "Terceira")] }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::AlternarFila]);
+    assert!(ve(&app, "Segunda"));
+    // Tirar a segunda: a sala tira, e a linha "Tirou Segunda · Desfazer" fica no lugar dela
+    aplicar(&mut app, vec![Mensagem::FilaTirar(8)]);
+    sala.musicas[0].fila.remove(1);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(ve(&app, "Tirou Segunda") && ve(&app, "Desfazer"));
+    assert_eq!(app.fila_desfazer.as_ref().map(|d| (d.video.as_str(), d.pos)), Some(("vid00000008", 1)));
+    let m = clicar(&app, "Desfazer");
+    assert!(matches!(m[..], [Mensagem::DesfazerTirar]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.fila_desfazer.is_none() && !ve(&app, "Tirou Segunda"));
+    // Depois de 5 s a linha some sozinha; um aviso velho não apaga um Desfazer novo
+    aplicar(&mut app, vec![Mensagem::FilaTirar(9)]);
+    aplicar(&mut app, vec![Mensagem::FimDoDesfazer(1)]);
+    assert!(app.fila_desfazer.is_some(), "o fim do primeiro não vale para o segundo");
+    aplicar(&mut app, vec![Mensagem::FimDoDesfazer(2)]);
+    assert!(app.fila_desfazer.is_none());
+    // Arrastar: pegar a primeira e soltar na metade de baixo da última
+    aplicar(&mut app, vec![Mensagem::PegarNaFila(7), Mensagem::SobreNaFila(Some((1, true)))]);
+    assert_eq!(app.sobre_na_fila, Some((1, true)));
+    // Saiu da lista e soltou: nada muda
+    aplicar(&mut app, vec![Mensagem::SobreNaFila(None)]);
+    assert_eq!(app.sobre_na_fila, None);
+    aplicar(&mut app, vec![Mensagem::SobreNaFila(Some((1, true)))]);
+    aplicar(&mut app, vec![Mensagem::SoltouNaFila]);
+    assert!(app.arrasto_fila.is_none() && app.sobre_na_fila.is_none());
+    // Sem arrastar, passar o mouse não marca nada; fechar a fila esquece o Desfazer
+    aplicar(&mut app, vec![Mensagem::SobreNaFila(Some((0, false))), Mensagem::FilaTirar(7), Mensagem::AlternarFila]);
+    assert!(app.sobre_na_fila.is_none() && app.fila_desfazer.is_none());
+    // Para onde cada soltura leva, como o ondrop do app atual
+    use nebula_iced::app::para_onde_na_fila;
+    assert_eq!(para_onde_na_fila(0, 2, true), Some(2), "a primeira solta embaixo da última vira a última");
+    assert_eq!(para_onde_na_fila(0, 2, false), Some(1), "em cima da última fica antes dela");
+    assert_eq!(para_onde_na_fila(2, 0, false), Some(0));
+    assert_eq!(para_onde_na_fila(1, 1, true), None, "em cima dela mesma não muda");
+    assert_eq!(para_onde_na_fila(1, 2, false), None, "logo antes da seguinte é o mesmo lugar");
+}
+
+#[test]
+fn a_musica_fica_no_palco_ao_lado_das_transmissoes() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    sala.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Trilha da partida".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "2".into(), fila: Vec::new() }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala))]);
+    // Sem janela de verdade não há vídeo nem player: a tela e a música entram direto
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    app.ouvindo = true;
+    // A transmissão grande, a música na coluna ao lado, com o título embaixo
+    let lugares = app.lugares();
+    assert_eq!(lugares.iter().map(|l| (l.id.as_str(), l.grande)).collect::<Vec<_>>(), vec![("2", true), ("musica", false)]);
+    let pequena = lugares.iter().find(|l| l.id == "musica").map(|l| (l.x, l.y, l.largura, l.altura));
+    assert_eq!(app.lugar_da_musica(), pequena, "o player vai para o lugar dela");
+    let m = clicar(&app, "Trilha da partida");
+    assert!(matches!(&m[..], [Mensagem::Destacar(id)] if id == "musica"), "{m:?}");
+    aplicar(&mut app, m);
+    // Agora ela é a grande, com a barra dos controles em cima, e a transmissão vai para o lado
+    let lugares = app.lugares();
+    assert_eq!(lugares.iter().map(|l| (l.id.as_str(), l.grande)).collect::<Vec<_>>(), vec![("musica", true), ("2", false)]);
+    assert!(ve(&app, "Trilha da partida") && ve(&app, "Mateus"));
+    // Minimizada, sai do palco e o player fica fora da tela; com as telas minimizadas, a música fica com o palco
+    app.musica_minimizada = true;
+    assert_eq!(app.lugares().len(), 1);
+    assert_eq!(app.lugar_da_musica(), None);
+    app.musica_minimizada = false;
+    aplicar(&mut app, vec![Mensagem::MinimizarTelas]);
+    assert!(app.lugar_da_musica().is_some_and(|(x, y, _, _)| (x, y) == (16.0, 82.0 + nebula_iced::app::PILULA_DAS_TELAS)), "o palco da música, abaixo da pílula das telas");
+    assert!(ve(&app, "Abrir as telas"));
+    // Sem transmissão, a música ocupa o palco todo, como antes
+    aplicar(&mut app, vec![Mensagem::MinimizarTelas]);
+    app.videos.clear();
+    assert!(app.lugares().is_empty() && app.lugar_da_musica().is_some_and(|(_, y, _, _)| y == 82.0));
+}
+
+#[test]
+fn a_barra_de_conversas_completa() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let eu = "a".repeat(32);
+    let ids: Vec<String> = (0..12).map(|i| format!("{:032x}", 0xb0 + i)).collect();
+    let (beto, claudio) = (ids[0].clone(), ids[1].clone());
+    let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigos: Vec<Amigo> = ids.iter().enumerate().map(|(i, id)| Amigo { id: id.clone(), nome: match i { 0 => "Beto".into(), 1 => "Cláudio".into(), _ => format!("Amigo {i}") }, identificador: format!("a#{i}"), online: i == 0, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None }).collect();
+    let conta = EstadoDaConta { usuario: Some(usuario), amigos, ..EstadoDaConta::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta.clone()))]);
+    // Sem conversa nenhuma, a dica no lugar
+    assert!(ve(&app, "Clique no envelope para abrir uma conversa privada"));
+    let agora = chrono::Local::now().timestamp_millis();
+    let de = |id: &String, n: u64, texto: &str| Mensagem::Conta(EventoConta::Mensagem { amigo: id.clone(), mensagem: MensagemDireta { id: n.to_string(), seq: n, de: id.clone(), texto: texto.into(), quando: agora + n as i64, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() } });
+    aplicar(&mut app, vec![de(&beto, 1, "oi"), de(&claudio, 2, "bora jogar?")]);
+    assert_eq!(app.chips, [beto.clone(), claudio.clone()]);
+    assert_eq!(app.prefs.barras[&eu].nao_lidas.len(), 2, "a barra e as não lidas ficam guardadas por conta");
+
+    // Arrastar o Cláudio para antes do Beto; apertar e soltar no mesmo lugar abre
+    aplicar(&mut app, vec![Mensagem::PegarChip(claudio.clone()), Mensagem::SobreChip(Some((0, false))), Mensagem::SoltouChip]);
+    assert_eq!(app.chips, [claudio.clone(), beto.clone()]);
+    assert!(app.conversa.is_none() && app.arrasto_chip.is_none());
+    aplicar(&mut app, vec![Mensagem::PegarChip(beto.clone()), Mensagem::SobreChip(Some((1, true))), Mensagem::SoltouChip]);
+    assert_eq!(app.conversa.as_ref(), Some(&beto), "foi um clique");
+    // Soltar fora das conversas não faz nada
+    aplicar(&mut app, vec![Mensagem::PegarChip(claudio.clone()), Mensagem::SobreChip(None), Mensagem::SoltouChip]);
+    assert_eq!(app.chips, [claudio.clone(), beto.clone()]);
+    // Um clique sem mexer o mouse (nenhum SobreChip entre apertar e soltar) também abre
+    aplicar(&mut app, vec![Mensagem::MinimizarConversa, Mensagem::PegarChip(claudio.clone()), Mensagem::SoltouChip]);
+    assert_eq!(app.conversa.as_ref(), Some(&claudio), "o clique parado abre a conversa");
+    assert_eq!(app.chips, [claudio.clone(), beto.clone()]);
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone())]);
+
+    // Travada, clicar fora não minimiza (e o resto do app continua clicável); Esc minimiza mesmo assim
+    aplicar(&mut app, vec![Mensagem::TravarConversa, Mensagem::FecharPaineis]);
+    assert_eq!(app.conversa.as_ref(), Some(&beto));
+    assert!(!app.tem_painel(), "a travada não cobre o app");
+    assert!(app.prefs.barras[&eu].conversas.contains(&(beto.clone(), true, true)));
+    // Alt+← com ela aberta: anda para a esquerda
+    aplicar(&mut app, vec![Mensagem::MoverVoce(-1, 0)]);
+    assert_eq!(app.chips, [beto.clone(), claudio.clone()]);
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.conversa.is_none());
+
+    // Shift+Enter: o texto vai com as linhas, sem espaço nas pontas
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone()), Mensagem::CampoConversa("  linha 1\nlinha 2  ".into())]);
+    assert_eq!(app.texto_da_conversa(), "  linha 1\nlinha 2  ");
+    aplicar(&mut app, vec![Mensagem::EnviarConversa]);
+    assert_eq!(app.texto_da_conversa(), "");
+    // O "+" do trilho minimiza e abre o envelope, mesmo travada
+    aplicar(&mut app, vec![Mensagem::OutraConversa]);
+    assert!(app.conversa.is_none() && app.amigos_aberto);
+
+    // A busca acha sem acento; sem ninguém, avisa
+    aplicar(&mut app, vec![Mensagem::BuscarAmigo("claudio".into())]);
+    assert!(ve(&app, "Cláudio") && !ve(&app, &espacado("HOJE")), "buscando, sem os grupos");
+    aplicar(&mut app, vec![Mensagem::BuscarAmigo("zzz".into())]);
+    assert!(ve(&app, "Ninguém com “zzz”."));
+    aplicar(&mut app, vec![Mensagem::BuscarAmigo(String::new())]);
+    assert!(ve(&app, &espacado("HOJE")) && ve(&app, &espacado("AMIGOS")), "os grupos pela data da última mensagem");
+    aplicar(&mut app, vec![Mensagem::FecharPaineis]);
+
+    // Numa janela estreita, o que não cabe vai para o "+N"; abrir uma de lá traz para a barra
+    for (i, id) in ids.iter().enumerate().skip(2) {
+        aplicar(&mut app, vec![de(id, 10 + i as u64, "oi")]);
+    }
+    let tamanho = app.tamanho;
+    app.tamanho = iced::Size::new(400.0, 700.0);
+    let cabem = app.chips_que_cabem();
+    assert!(cabem < 12, "{cabem}");
+    assert!(ve(&app, &format!("+{}", 12 - cabem)));
+    aplicar(&mut app, vec![Mensagem::AlternarMaisConversas]);
+    assert!(app.mais_conversas && ve(&app, "Amigo 11"));
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(ids[11].clone())]);
+    assert_eq!(app.chips.iter().position(|c| *c == ids[11]), Some(cabem - 1));
+    assert!(!app.mais_conversas);
+    app.tamanho = tamanho;
+
+    // A barra volta como estava ao entrar de novo na conta
+    let antes = (app.chips.clone(), app.conversa.clone(), app.travadas.clone());
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta::default()))]);
+    assert!(app.chips.is_empty());
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta))]);
+    assert_eq!((app.chips.clone(), app.conversa.clone(), app.travadas.clone()), antes);
+
+    // O prazo do histórico, nas Configurações › Privacidade
+    app.tamanho.height = 1100.0; // a Privacidade inteira cabe, sem rolar
+    aplicar(&mut app, vec![Mensagem::FecharPaineis, Mensagem::AbrirConfiguracoes(Aba::Privacidade)]);
+    assert!(ve(&app, "Tudo fica neste PC, protegido, até você apagar (até 10 mil mensagens por conversa)."));
+    let m = clicar(&app, "Apagar depois de 30 dias");
+    assert!(matches!(m[..], [Mensagem::PrazoDasMensagens(true)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.prefs.mensagens_30_dias && ve(&app, "Mensagens guardadas com mais de 30 dias saem deste PC sozinhas."));
+}
+
+#[test]
+fn a_conexao_direta_na_janela_da_conversa() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // Eu tenho a id maior: o Beto oferece
+    let (eu, beto) = ("f".repeat(32), "b".repeat(32));
+    let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigo = |online: bool| Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0001".into(), online, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
+    let conta = |online: bool| EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo(online)], ..EstadoDaConta::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta(true))), Mensagem::AbrirConversa(beto.clone())]);
+    assert!(ve(&app, "online · pelo servidor") && ve(&app, "A conexão direta não deu: arquivos não vão por enquanto."));
+
+    // A oferta do Beto: conectando, sem o aviso dos arquivos. O "v=0" não é uma SDP: a mídia recusa antes de chegar ao libwebrtc
+    // (`sdp_plausivel`), que abortava o processo com ela
+    let sessao = "1".repeat(32);
+    let oferta = serde_json::json!({ "t": "oferta", "sdp": "v=0", "s": sessao }).to_string();
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Sinais(vec![(beto.clone(), oferta.clone())]))]);
+    assert_eq!(app.modo_direto(&beto), ModoDireto::Conectando);
+    assert!(ve(&app, "online · conectando…") && !ve(&app, "A conexão direta não deu: arquivos não vão por enquanto."));
+    // Sinal de quem não é amigo, ou de outra sessão, não mexe em nada
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Sinais(vec![("c".repeat(32), oferta)])), Mensagem::Direto(EventoDireto::Aberto { amigo: beto.clone(), sessao: "2".repeat(32) })]);
+    assert!(app.diretas.conexoes.len() == 1 && app.modo_direto(&beto) == ModoDireto::Conectando);
+    aplicar(&mut app, vec![Mensagem::Direto(EventoDireto::Aberto { amigo: beto.clone(), sessao: sessao.clone() })]);
+    assert!(ve(&app, "online · conexão direta"));
+
+    // Os arquivos na conversa: o do Beto com Baixar, o meu enviado
+    let arquivo = ArquivoDireto { id: "2".repeat(32), nome: "relatorio.pdf".into(), tamanho: 300_000, mime: String::new() };
+    let com_arquivo = |id: &str, de: &str, a: &ArquivoDireto| Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem: MensagemDireta { id: id.into(), de: de.into(), quando: chrono::Local::now().timestamp_millis(), direto: true, arquivo: Some(a.clone()), ..Default::default() } });
+    let meu = ArquivoDireto { id: "3".repeat(32), nome: "foto da viagem.zip".into(), tamanho: 3 * 1_048_576, mime: String::new() };
+    aplicar(&mut app, vec![com_arquivo(&"4".repeat(32), &beto, &arquivo), com_arquivo(&"5".repeat(32), &eu, &meu)]);
+    assert!(ve(&app, "relatorio.pdf") && ve(&app, "292 KB") && ve(&app, "Baixar"));
+    assert!(ve(&app, "foto da viagem.zip") && ve(&app, "3.0 MB · enviado"));
+    // Sem o canal de verdade, o pedido não sai
+    aplicar(&mut app, vec![Mensagem::BaixarDireto(beto.clone(), arquivo.clone())]);
+    assert!(ve(&app, "292 KB · o download falhou, tente de novo") && ve(&app, "Baixar"));
+    // Pronto: recebido, com o Salvar
+    app.diretas.arquivos.insert(arquivo.id.clone(), EstadoArquivo::Baixando(150_000));
+    assert!(ve(&app, "146 KB de 292 KB · 50%") && ve(&app, "Cancelar"));
+    app.diretas.arquivos.insert(arquivo.id.clone(), EstadoArquivo::Pronto(std::env::temp_dir().join("x")));
+    assert!(ve(&app, "292 KB · recebido") && ve(&app, "Salvar"));
+
+    // Caiu: pelo servidor, e o aviso volta; o Beto offline, outro aviso; a RazzeAPI sem os sinais, outro
+    aplicar(&mut app, vec![Mensagem::Direto(EventoDireto::Caiu { amigo: beto.clone(), sessao: sessao.clone() })]);
+    assert!(ve(&app, "online · pelo servidor") && ve(&app, "A conexão direta não deu: arquivos não vão por enquanto."));
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta(false)))]);
+    assert!(ve(&app, "offline · pelo servidor") && ve(&app, "Arquivos só vão com vocês dois online."));
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::SemSinais)]);
+    assert!(ve(&app, "O servidor ainda não tem a conexão direta: arquivos não vão."));
+    // Clipe sem a conexão: o aviso no lugar do seletor
+    aplicar(&mut app, vec![Mensagem::AnexarNaConversa]);
+    assert!(ve(&app, "Arquivos só vão pela conexão direta, e ela não está ligada com Beto."));
+
+    // A cópia direta que foi pelo servidor sai da conversa; fechar a conversa fecha a conexão
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Tirou { amigo: beto.clone(), id: "5".repeat(32) })]);
+    assert!(!ve(&app, "foto da viagem.zip"));
+    aplicar(&mut app, vec![Mensagem::FecharConversa(beto.clone())]);
+    assert!(app.diretas.conexoes.is_empty());
+}
+
+#[test]
+fn a_atividade_na_privacidade_na_sala_e_nos_amigos() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho.height = 1100.0; // a Privacidade inteira cabe, sem rolar
+    let musica = Faixa { artista: "Artista".into(), faixa: "Faixa".into(), spotify: true, ..Faixa::default() };
+    let leitura = Leitura { jogo: "Hades".into(), musica: Some(musica.clone()), tarefa: "Codando no VS Code".into(), tarefa_desde: 1, ..Leitura::default() };
+
+    // Privacidade: as três caixinhas e a prévia do que os amigos veem
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Privacidade)]);
+    assert!(ve(&app, "O que os amigos veem") && ve(&app, "Jogo que estou jogando") && ve(&app, "Música que estou ouvindo") && ve(&app, "Jogos da Steam"));
+    aplicar(&mut app, vec![Mensagem::AtividadeLida(leitura.clone())]);
+    assert!(ve(&app, "Aparece agora: Jogando Hades · Ouvindo Artista — Faixa"), "a tarefa está desligada e o jogo tem prioridade");
+    // Pausada não aparece para os amigos; sem jogo, a tarefa ligada aparece
+    aplicar(&mut app, vec![Mensagem::AlternarAtividade(CaixaDeAtividade::Tarefa), Mensagem::AtividadeLida(Leitura { jogo: String::new(), musica: Some(Faixa { pausada: true, ..musica.clone() }), ..leitura.clone() })]);
+    assert!(app.prefs.atividade_tarefa && ve(&app, "Aparece agora: Codando no VS Code"));
+    // Desligar a música tira ela, mesmo que a leitura traga
+    aplicar(&mut app, vec![Mensagem::AlternarAtividade(CaixaDeAtividade::Musica), Mensagem::AtividadeLida(Leitura { jogo: String::new(), ..leitura.clone() })]);
+    assert!(!app.prefs.atividade_musica && ve(&app, "Aparece agora: Codando no VS Code") && app.atividade.minha.as_ref().is_some_and(|a| a.musica.is_none()));
+    // Tudo desligado: nada vai
+    aplicar(&mut app, vec![Mensagem::AlternarAtividade(CaixaDeAtividade::Tarefa), Mensagem::AlternarAtividade(CaixaDeAtividade::Jogo)]);
+    assert!(ve(&app, "Nada aparece no seu perfil.") && app.atividade.minha.is_none());
+    aplicar(&mut app, vec![Mensagem::AlternarAtividade(CaixaDeAtividade::Jogo), Mensagem::AlternarAtividade(CaixaDeAtividade::Musica)]);
+
+    // Os jogos da Steam: os novos esperam a escolha
+    let jogo = |id: &str, nome: &str| JogoDaSteam { id: id.into(), nome: nome.into(), pasta: Default::default(), imagem: String::new() };
+    aplicar(&mut app, vec![Mensagem::JogosDaSteam(vec![jogo("570", "Dota 2"), jogo("620", "Portal 2")])]);
+    assert!(ve(&app, "Novos encontrados: escolha quais mostrar") && ve(&app, "2 jogos novos para escolher."));
+    let m = clicar(&app, "Portal 2");
+    assert!(matches!(&m[..], [Mensagem::MarcarNovoDaSteam(id, true)] if id == "620"), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Mostrar os marcados");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.atividade_steam, std::collections::HashMap::from([("620".to_owned(), true), ("570".to_owned(), false)]));
+    assert!(ve(&app, "Seus jogos") && !ve(&app, "Novos encontrados: escolha quais mostrar"));
+    // Os escolhidos mudam na hora
+    let m = clicar(&app, "Desmarcar todos");
+    aplicar(&mut app, m);
+    assert!(app.prefs.atividade_steam.values().all(|v| !v));
+    let m = clicar(&app, "Dota 2");
+    assert!(matches!(&m[..], [Mensagem::MarcarJogoDaSteam(id, true)] if id == "570"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.atividade_steam.get("570"), Some(&true));
+    // Jogo novo aparece depois: ele espera a escolha, os outros ficam como estavam
+    aplicar(&mut app, vec![Mensagem::JogosDaSteam(vec![jogo("570", "Dota 2"), jogo("620", "Portal 2"), jogo("1145360", "Hades")])]);
+    assert!(ve(&app, "1 jogo novo para escolher."));
+    let m = clicar(&app, "Não mostrar nenhum");
+    aplicar(&mut app, m);
+    assert_eq!(app.prefs.atividade_steam.get("1145360"), Some(&false));
+
+    // Os amigos: o jogo no Início e "Jogando" no painel
+    let (eu, beto) = ("a".repeat(32), "b".repeat(32));
+    let usuario = Usuario { id: eu, nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let atividade = AtividadeDoAmigo { jogo: "Valorant".into(), ..AtividadeDoAmigo::default() };
+    let amigo = Amigo { id: beto, nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: Some(atividade) };
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() }))]);
+    assert!(ve(&app, "Valorant") && !ve(&app, "Jogando Valorant"), "no Início, só o nome do jogo");
+    aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+    assert!(ve(&app, "Jogando Valorant"), "no painel, como a lista de amigos do app atual");
+    aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+
+    // Na sala: a de cada um embaixo do nome; de quem não está na sala, nada
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    aplicar(
+        &mut app,
+        vec![
+            Mensagem::SinalDeAtividade("2".into(), serde_json::json!({ "side": "atv", "jogo": "Valorant" })),
+            Mensagem::SinalDeAtividade("4".into(), serde_json::json!({ "side": "atv", "artista": "Banda", "faixa": "A música", "spotify": true })),
+            Mensagem::SinalDeAtividade("9".into(), serde_json::json!({ "side": "atv", "jogo": "Intruso" })),
+            Mensagem::SinalDeAtividade("3".into(), serde_json::json!({ "side": "atv", "jogo": "Hades\u{7}\nII", "jogoImagem": "data:image/svg+xml;base64,AAAA" })),
+        ],
+    );
+    assert!(ve(&app, "Jogando Valorant") && ve(&app, "Banda") && ve(&app, "Jogando Hades II"));
+    assert!(!ve(&app, "Jogando Intruso") && app.atividade.da_sala.get("3").is_some_and(|a| a.jogo_imagem.is_empty()), "imagem que não é JPEG nem PNG fica de fora");
+    // A minha aparece na minha linha
+    aplicar(&mut app, vec![Mensagem::AtividadeLida(Leitura { jogo: "Portal 2".into(), ..Leitura::default() })]);
+    assert!(ve(&app, "Jogando Portal 2"));
+    // A música que muda chega na hora, sem esperar a leitura, e o jogo fica
+    aplicar(&mut app, vec![Mensagem::MusicaMudou(Some(musica))]);
+    assert!(ve(&app, "Artista") && app.atividade.minha.as_ref().is_some_and(|a| a.jogo == "Portal 2"));
+    // Vazia apaga; saiu da sala, esquece todas
+    aplicar(&mut app, vec![Mensagem::SinalDeAtividade("2".into(), serde_json::json!({ "side": "atv" }))]);
+    assert!(!ve(&app, "Jogando Valorant") && app.atividade.da_sala.len() == 2);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Terminou(String::new()))]);
+    assert!(app.atividade.da_sala.is_empty());
+}
+
+#[test]
+fn o_historico_no_cartao_e_os_jogos_novos_da_steam() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let agora = nebula_iced::atividade::agora_ms();
+    let faixa = Faixa { artista: "Banda".into(), faixa: "Faixa".into(), ..Faixa::default() };
+
+    // O jogo que abre e fecha e a música que começa a tocar entram no meu histórico; pausada não entra de novo
+    aplicar(&mut app, vec![Mensagem::AtividadeLida(Leitura { jogo: "Hades".into(), ..Leitura::default() }), Mensagem::AtividadeLida(Leitura::default())]);
+    aplicar(&mut app, vec![Mensagem::MusicaMudou(Some(faixa.clone())), Mensagem::MusicaMudou(Some(Faixa { pausada: true, ..faixa.clone() }))]);
+    let h = &app.prefs.atividade_hist;
+    assert_eq!(h.jogos.iter().map(|j| j.nome.as_str()).collect::<Vec<_>>(), ["Hades"]);
+    assert_eq!(h.musicas.iter().map(|m| (m.artista.as_str(), m.faixa.as_str())).collect::<Vec<_>>(), [("Banda", "Faixa")]);
+
+    // O meu cartão: a música de agora (pausada) e, no mosaico, só o que não está aparecendo agora
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AbrirVolume("1".into())]);
+    assert!(ve(&app, "Pausada") && ve(&app, "Faixa") && ve(&app, "Atividade") && ve(&app, "Hades"));
+    let m = clicar(&app, "Faixa");
+    assert!(matches!(&m[..], [Mensagem::AbrirLink(url)] if url == "https://open.spotify.com/search/Faixa%20Banda"), "a música abre no Spotify: {m:?}");
+
+    // O cartão de outra pessoa: pergunta ao abrir, e só vale a resposta de quem perguntei, de quem está na sala
+    let dele = serde_json::json!({ "side": "atvh", "jogos": [{ "nome": "Celeste", "em": agora - 2 * 86_400_000 }], "musicas": [{ "artista": "Outra Banda", "faixa": "Outra", "em": agora }] });
+    aplicar(&mut app, vec![Mensagem::SinalDeHistorico("2".into(), dele.clone())]);
+    assert!(app.atividade.historicos.is_empty(), "não perguntei");
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::AbrirVolume("2".into()), Mensagem::SinalDeHistorico("2".into(), dele.clone()), Mensagem::SinalDeHistorico("9".into(), dele)]);
+    assert_eq!(app.atividade.historicos.keys().collect::<Vec<_>>(), ["2"]);
+    assert!(ve(&app, "Celeste") && ve(&app, "Outra") && ve(&app, "Outra Banda"));
+    let m = clicar(&app, "Outra");
+    assert!(matches!(&m[..], [Mensagem::AbrirLink(url)] if url.ends_with("/Outra%20Outra%20Banda")), "{m:?}");
+    // Quem transmite (o Mateus): o jogo dele embaixo do nome, no cartão do painel
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::SinalDeAtividade("2".into(), serde_json::json!({ "side": "atv", "jogo": "Portal" }))]);
+    assert!(ve(&app, "Portal") && ve(&app, "Jogando Portal"));
+    // Desligar o histórico apaga o meu; saiu da sala, esquece o dos outros
+    aplicar(&mut app, vec![Mensagem::AlternarAtividade(CaixaDeAtividade::Historico)]);
+    assert!(!app.prefs.atividade_historico && app.prefs.atividade_hist.vazio());
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::AbrirVolume("1".into())]);
+    assert!(!ve(&app, "Hades"));
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::Sala(Evento::Terminou(String::new()))]);
+    assert!(app.atividade.historicos.is_empty());
+
+    // Jogos novos da Steam: fora da sala, o aviso uma vez por jogo, e a bolinha até ver
+    let jogo = |id: &str, nome: &str| JogoDaSteam { id: id.into(), nome: nome.into(), pasta: Default::default(), imagem: String::new() };
+    let lista = vec![jogo("620", "Portal 2"), jogo("570", "Dota 2"), jogo("400", "Portal")];
+    aplicar(&mut app, vec![Mensagem::NovosDaSteam(lista.clone())]);
+    assert!(ve(&app, "Achamos Portal 2, Dota 2 e mais 1 na sua Steam. Escolha quais mostrar no seu perfil."));
+    assert_eq!((app.atividade.steam_pendentes.len(), app.prefs.steam_avisados.len()), (3, 3));
+    let m = clicar(&app, "Agora não");
+    aplicar(&mut app, m);
+    assert!(app.atividade.steam_pendentes.is_empty() && !ve(&app, "Agora não"));
+    // Procurar de novo não avisa os mesmos; o novo ganha o aviso, e Escolher leva à Privacidade, onde ele é visto
+    let mut com_hades = lista.clone();
+    com_hades.push(jogo("1145360", "Hades"));
+    aplicar(&mut app, vec![Mensagem::NovosDaSteam(com_hades.clone())]);
+    assert!(ve(&app, "Achamos Hades na sua Steam. Quer mostrar no seu perfil quando jogar?") && app.atividade.steam_pendentes == ["1145360"]);
+    aplicar(&mut app, vec![Mensagem::AlternarMenuDaConta]);
+    assert!(ve(&app, "1 jogo novo da Steam para escolher"), "o item Configurações diz o que a bolinha conta");
+    aplicar(&mut app, vec![Mensagem::AlternarMenuDaConta]);
+    let m = clicar(&app, "Escolher");
+    assert!(matches!(&m[..], [Mensagem::AcaoDoAviso]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.configuracoes, Some(Aba::Privacidade));
+    aplicar(&mut app, vec![Mensagem::JogosDaSteam(com_hades.clone())]);
+    assert!(app.atividade.steam_pendentes.is_empty() && app.prefs.steam_vistos.contains(&"1145360".to_owned()));
+    // Na sala: só a bolinha, sem aviso; o Mais leva direto à Privacidade
+    com_hades.push(jogo("999", "Novo"));
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::NovosDaSteam(com_hades)]);
+    assert!(!ve(&app, "Achamos Novo na sua Steam. Quer mostrar no seu perfil quando jogar?") && app.atividade.steam_pendentes == ["999"]);
+    aplicar(&mut app, vec![Mensagem::AlternarMais]);
+    let m = clicar(&app, "Configurações");
+    assert!(matches!(&m[..], [Mensagem::AbrirConfiguracoes(Aba::Privacidade)]), "{m:?}");
+}
+
+#[test]
+fn apoiar_com_pix_e_mandar_feedback() {
+    use nebula_iced::apoio::{CampoFeedback, TipoFeedback};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho.height = 900.0;
+
+    // O Apoiar do topo do Início abre o Pix; o valor muda o código e o QR
+    let m = clicar(&app, "Apoiar");
+    assert!(matches!(m[..], [Mensagem::AbrirApoio]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.apoio_aberto && ve(&app, "Apoie o Nebula") && ve(&app, "Você escolhe o valor no banco"));
+    let sem_valor = app.apoio.as_ref().unwrap().codigo.clone();
+    let m = clicar(&app, "R$ 20");
+    assert!(matches!(m[..], [Mensagem::ValorDoApoio(20)]), "{m:?}");
+    aplicar(&mut app, m);
+    let codigo = app.apoio.as_ref().unwrap().codigo.clone();
+    assert!(codigo != sem_valor && codigo.contains("540520.00") && app.apoio.as_ref().unwrap().qr.is_some());
+    assert!(ve(&app, "R$ 20,00") && ve(&app, &codigo));
+    let m = clicar(&app, "Copiar código Pix");
+    assert!(matches!(m[..], [Mensagem::CopiarPix]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.aviso.as_deref(), Some("Pix copia e cola copiado. Cole no app do seu banco."));
+    let m = clicar(&app, "Copiar chave");
+    assert!(matches!(m[..], [Mensagem::CopiarChavePix]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.aviso.as_deref(), Some("Chave Pix copiada."));
+    // Esc fecha; abrir de novo mostra o valor de antes
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(!app.apoio_aberto && !ve(&app, "Apoie o Nebula"));
+    aplicar(&mut app, vec![Mensagem::AbrirApoio]);
+    assert!(ve(&app, "R$ 20,00"));
+    // Clicar fora (o fundo) fecha
+    aplicar(&mut app, vec![Mensagem::FecharPaineis]);
+    assert!(!app.apoio_aberto);
+
+    // Feedback pelo menu da conta. Sem conta, o aviso e o Enviar apagado
+    aplicar(&mut app, vec![Mensagem::AlternarMenuDaConta]);
+    let m = clicar(&app, "Feedback e bugs");
+    assert!(matches!(m[..], [Mensagem::AbrirFeedback]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.feedback_aberto && !app.menu_da_conta && ve(&app, "Entre na sua conta (Seu perfil › Conta) para mandar feedback."));
+    assert!(clicar(&app, "Enviar").is_empty(), "sem conta, o Enviar não faz nada");
+
+    // Com a conta: o que falta aparece embaixo
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), ..EstadoDaConta::default() }))]);
+    assert!(!ve(&app, "Entre na sua conta (Seu perfil › Conta) para mandar feedback."));
+    let m = clicar(&app, "Enviar");
+    assert!(matches!(m[..], [Mensagem::EnviarFeedback]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Escolha onde aconteceu.") && app.feedback.falta == Some(CampoFeedback::Area));
+    let m = clicar(&app, "Voz");
+    assert!(matches!(m[..], [Mensagem::EscolhaDoFeedback(CampoFeedback::Area, "voz")]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!ve(&app, "Escolha onde aconteceu."), "escolher limpa o aviso");
+    let m = clicar(&app, "Às vezes");
+    aplicar(&mut app, m);
+    aplicar(&mut app, vec![Mensagem::EnviarFeedback]);
+    assert!(ve(&app, "Conte em poucas palavras o que deu errado."));
+    aplicar(&mut app, vec![Mensagem::TextoDoFeedback(CampoFeedback::Titulo, "O áudio sumiu".into())]);
+    // O print: pronto, aparece; Tirar tira
+    let print = nebula_iced::apoio::print_colado(64, 48, vec![90; 64 * 48 * 4]).unwrap();
+    aplicar(&mut app, vec![Mensagem::PrintPronto(Ok(print))]);
+    assert!(ve(&app, "Print anexado") && app.feedback.print.is_some());
+    let m = clicar(&app, "Tirar");
+    assert!(matches!(m[..], [Mensagem::TirarPrint]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.feedback.print.is_none() && ve(&app, "Cole com Ctrl+V, arraste aqui ou clique para escolher"));
+    aplicar(&mut app, vec![Mensagem::PrintPronto(Err("Escolha uma imagem (print da tela).".into()))]);
+    assert_eq!(app.aviso.as_deref(), Some("Escolha uma imagem (print da tela)."));
+
+    // Enviando: o Enviar apaga; o servidor recusou: o motivo embaixo, e as respostas continuam
+    aplicar(&mut app, vec![Mensagem::EnviarFeedback]);
+    assert!(app.feedback.enviando && ve(&app, "Enviando…") && clicar(&app, "Enviar").is_empty());
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Feedback(Err("Você já mandou bastante feedback por agora. Tente de novo mais tarde.".into())))]);
+    assert!(!app.feedback.enviando && ve(&app, "Você já mandou bastante feedback por agora. Tente de novo mais tarde."));
+    assert_eq!((app.feedback.area_do_bug, app.feedback.frequencia, app.feedback.titulo_do_bug.as_str()), (Some("voz"), Some("as-vezes"), "O áudio sumiu"));
+    // Fechar (Esc) não apaga o que foi escrito
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(!app.feedback_aberto);
+    aplicar(&mut app, vec![Mensagem::AbrirFeedback]);
+    assert_eq!(app.feedback.titulo_do_bug, "O áudio sumiu");
+    assert!(!ve(&app, "Você já mandou bastante feedback por agora. Tente de novo mais tarde."), "abrir de novo limpa o aviso");
+
+    // As outras abas guardam as suas respostas
+    let m = clicar(&app, "Avaliar o app");
+    assert!(matches!(m[..], [Mensagem::TipoDoFeedback(TipoFeedback::Nota)]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "9");
+    assert!(matches!(m[..], [Mensagem::NotaDoFeedback(9)]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Modo gamer");
+    aplicar(&mut app, m);
+    assert_eq!((app.feedback.nota, app.feedback.usa.clone()), (Some(9), vec!["gamer"]));
+    let m = clicar(&app, "Pode me chamar para tirar dúvidas");
+    assert!(matches!(m[..], [Mensagem::AlternarContato]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.feedback.contato);
+
+    // Chegou: fecha, agradece e limpa tudo
+    aplicar(&mut app, vec![Mensagem::EnviarFeedback, Mensagem::Conta(EventoConta::Feedback(Ok(())))]);
+    assert!(!app.feedback_aberto && app.aviso.as_deref() == Some("Valeu! Seu feedback chegou."));
+    assert!(app.feedback.titulo_do_bug.is_empty() && app.feedback.nota.is_none() && app.feedback.contato && app.feedback.tipo == TipoFeedback::Bug);
+
+    // Na sala, pelo Mais; com o feedback aberto, o arquivo arrastado vira o print e não vai para o chat
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AlternarMais]);
+    let m = clicar(&app, "Apoiar o Nebula");
+    assert!(matches!(m[..], [Mensagem::AbrirApoio]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.apoio_aberto && !app.mais_aberto);
+    aplicar(&mut app, vec![Mensagem::FecharApoio, Mensagem::AlternarMais]);
+    let m = clicar(&app, "Feedback e bugs");
+    assert!(matches!(m[..], [Mensagem::AbrirFeedback]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.feedback_aberto && !app.mais_aberto);
+    aplicar(&mut app, vec![Mensagem::AnexosEscolhidos(vec![std::path::PathBuf::from("print.png")])]);
+    assert!(app.anexos.is_empty() && app.feedback.preparando_print, "foi para o print");
+    // Fora da aba do bug, o arquivo não vai a lugar nenhum
+    aplicar(&mut app, vec![Mensagem::PrintPronto(Err("x".into())), Mensagem::TipoDoFeedback(TipoFeedback::Ideia), Mensagem::AnexosEscolhidos(vec![std::path::PathBuf::from("print.png")])]);
+    assert!(app.anexos.is_empty() && !app.feedback.preparando_print);
+    // Fechado, o arquivo volta a ir para o chat
+    aplicar(&mut app, vec![Mensagem::FecharFeedback, Mensagem::AnexosEscolhidos(vec![std::path::PathBuf::from("print.png")])]);
+    assert_eq!(app.anexos.len(), 1);
+}
+
+/// O que a RazzeAPI manda ao abrir o painel (as respostas de `admin::carregar`)
+fn painel_de_exemplo(eu: &str) -> Vec<Result<serde_json::Value, String>> {
+    use serde_json::json;
+    let id = |c: char| c.to_string().repeat(32);
+    vec![
+        Ok(json!({
+            "usage": { "online": 2, "today": 4, "last7": 6, "last30": 9, "peakToday": 3, "newLast7": 1, "returning": 4, "neverUsed": 1 },
+            "accounts": { "pending": 1, "withGoogle": 7, "total": 10 },
+            "social": { "friendships": 5, "withoutFriends": 1, "messagesLast7": 90, "openRooms": 2 },
+            "daily": (1..=14).map(|d| json!({ "day": format!("2026-12-{d:02}"), "active": d % 5 + 1, "peak": d % 4 + 2, "signups": d % 2 })).collect::<Vec<_>>(),
+            "versions": [{ "version": "0.9.3", "n": 3, "people": [{ "displayName": "Ana", "handle": "ana#0001" }, { "displayName": "Caio", "handle": "caio#0002" }] }],
+        })),
+        Ok(json!({ "users": [
+            { "id": eu, "email": "cris@x.com", "displayName": "Cris", "handle": "cris#0001", "status": "active", "role": "admin", "grupo": "amigo", "googleLinked": true, "twoFactor": true, "online": true },
+            { "id": id('a'), "email": "ana@x.com", "displayName": "Ana", "handle": "ana#0001", "status": "active", "role": "admin", "grupo": "amigo", "googleLinked": true, "twoFactor": true },
+            { "id": id('b'), "email": "beto@x.com", "displayName": "Beto", "status": "pending", "role": "user", "grupo": "amigo" },
+            { "id": id('c'), "email": "caio@x.com", "displayName": "Caio", "handle": "caio#0002", "status": "active", "role": "user", "grupo": "teste", "googleLinked": false },
+            { "id": id('d'), "email": "davi@x.com", "displayName": "Davi", "status": "disabled", "role": "user", "grupo": "amigo" },
+        ] })),
+        Ok(json!({ "allowlist": [{ "email": "davi@x.com", "grupo": "amigo", "label": "", "joined": true }, { "email": "novo@x.com", "grupo": "teste", "label": "Novo", "joined": false }] })),
+        Ok(json!({ "settings": { "googleOnly": true, "legacyPasswordLogin": false, "requireApproval": true, "onlyAllowlist": false, "registrationOpen": true } })),
+        Ok(json!({ "feedback": [{ "id": id('f'), "tipo": "bug", "status": "novo", "createdAt": 1_765_000_000_000_i64, "temImagem": true, "nome": "Ana", "email": "ana@x.com", "contato": true,
+            "respostas": { "area": "voz", "titulo": "Sumiu o áudio", "passos": "1. Entrei\n2. Saí", "frequencia": "sempre" }, "tecnico": { "versao": "0.0.1 nativo", "naSala": true } }] })),
+    ]
+}
+
+#[test]
+fn administracao_pelo_perfil() {
+    use nebula_iced::admin::{AbaAdmin, MsgAdmin};
+    use serde_json::json;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1280.0, 1400.0);
+    let responder = |app: &mut App, lote: u64, respostas: Vec<Result<serde_json::Value, String>>| aplicar(app, vec![Mensagem::Conta(EventoConta::Admin { lote, respostas })]);
+    let adm = |m: MsgAdmin| vec![Mensagem::Admin(m)];
+    let eu = "e".repeat(32);
+    let (ana, beto, caio, davi, fb) = ("a".repeat(32), "b".repeat(32), "c".repeat(32), "d".repeat(32), "f".repeat(32));
+
+    // Sem o papel de administrador, nem o botão nem o painel
+    let usuario = Usuario { id: eu.clone(), nome: "Cris".into(), identificador: "cris#0001".into(), email: "cris@x.com".into(), dois_fatores: true, ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), ..EstadoDaConta::default() })), Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+    assert!(ve(&app, "Verificação em dois fatores") && !ve(&app, "Contas, convidados, feedback e o servidor"));
+    aplicar(&mut app, adm(MsgAdmin::Abrir));
+    assert!(!app.admin_aberto);
+
+    // Administrador: o botão abre o painel, que carrega
+    let admin = Usuario { admin: true, ..usuario.clone() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(admin.clone()), ..EstadoDaConta::default() }))]);
+    assert!(ve(&app, "Contas, convidados, feedback e o servidor"));
+    let m = clicar_no_tema(&app, "Abrir");
+    assert!(matches!(m[..], [Mensagem::Admin(MsgAdmin::Abrir)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.admin_aberto && app.admin.carregando && ve(&app, "Atualizando…") && ve(&app, "Carregando…"));
+    // Sem ser administrador no servidor: o motivo aparece e não há o que mostrar
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, vec![Err("Esta conta não é administradora.".to_owned())]);
+    assert!(app.admin.dados.is_none() && ve(&app, "Esta conta não é administradora."));
+    let m = clicar(&app, "Atualizar");
+    assert!(matches!(m[..], [Mensagem::Admin(MsgAdmin::Atualizar)]), "{m:?}");
+    aplicar(&mut app, m);
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+    assert!(!app.admin.carregando && app.admin.status.starts_with("Atualizado às"), "{}", app.admin.status);
+
+    // Visão geral: os números, o gráfico e as versões
+    for t in ["Online agora", "7 de 10", "Últimos 14 dias", "0.9.3", " · 3 pessoas", "Caio", "+1"] {
+        assert!(ve(&app, t), "não vê {t}");
+    }
+
+    // Pedidos: aprovar já no grupo escolhido; recusar pergunta antes
+    let m = clicar(&app, "Pedidos");
+    assert!(matches!(m[..], [Mensagem::Admin(MsgAdmin::Aba(AbaAdmin::Pedidos))]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Beto") && ve(&app, "beto@x.com · desde —"));
+    aplicar(&mut app, adm(MsgAdmin::GrupoDoPedido(beto.clone(), "teste")));
+    // (a lista de escolha desenha o texto sem um widget de texto, que o simulador não acha)
+    assert_eq!(app.admin.grupo_do_pedido.get(&beto), Some(&"teste"));
+    let antes = app.admin.ultimo_lote();
+    let m = clicar(&app, "Aprovar");
+    assert!(matches!(&m[..], [Mensagem::Admin(MsgAdmin::Aprovar(id))] if *id == beto), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.admin.ultimo_lote(), antes + 1);
+    responder(&mut app, antes + 1, vec![Ok(json!({})), Ok(json!({}))]);
+    assert_eq!(app.aviso.as_deref(), Some("Beto foi aprovada."));
+    // Cada ação carrega o painel de novo
+    assert!(app.admin.carregando);
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+    let m = clicar(&app, "Recusar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Recusar Beto (beto@x.com)? A conta fica desativada."));
+    let m = clicar(&app, "Cancelar");
+    assert!(matches!(m[..], [Mensagem::Admin(MsgAdmin::Cancelar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.admin.pergunta.is_none());
+    aplicar(&mut app, adm(MsgAdmin::Recusar(beto.clone())));
+    let antes = app.admin.ultimo_lote();
+    aplicar(&mut app, adm(MsgAdmin::Confirmar));
+    assert!(app.admin.pergunta.is_none() && app.admin.ultimo_lote() == antes + 1);
+    // O erro do servidor vira aviso, e o painel carrega de novo
+    responder(&mut app, antes + 1, vec![Err("Conta pendente não encontrada.".to_owned())]);
+    assert_eq!(app.aviso.as_deref(), Some("Conta pendente não encontrada."));
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+
+    // Esc fecha a pergunta antes do painel
+    aplicar(&mut app, adm(MsgAdmin::Recusar(beto.clone())));
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.admin.pergunta.is_none() && app.admin_aberto);
+
+    // Convidados: o e-mail precisa ter cara de e-mail; administrador pergunta antes
+    aplicar(&mut app, adm(MsgAdmin::Aba(AbaAdmin::Convidados)));
+    assert!(ve(&app, "Novo") && ve(&app, "novo@x.com") && ve(&app, "sem nome") && ve(&app, "Já entrou") && ve(&app, "Aguardando"));
+    aplicar(&mut app, adm(MsgAdmin::EmailDoConvite("sem arroba".into())));
+    let antes = app.admin.ultimo_lote();
+    let m = clicar(&app, "Adicionar");
+    aplicar(&mut app, m);
+    assert_eq!((app.aviso.as_deref(), app.admin.ultimo_lote()), (Some("Escreva o e-mail do Google de quem você quer convidar."), antes));
+    aplicar(&mut app, vec![Mensagem::Admin(MsgAdmin::EmailDoConvite("zeca@x.com".into())), Mensagem::Admin(MsgAdmin::NomeDoConvite("Zeca".into())), Mensagem::Admin(MsgAdmin::GrupoDoConvite("admin"))]);
+    let m = clicar(&app, "Adicionar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Dar acesso de administrador a zeca@x.com? A pessoa vê e muda tudo neste painel."));
+    let m = clicar(&app, "Dar acesso");
+    aplicar(&mut app, m);
+    assert!(app.admin.convidando && app.admin.ultimo_lote() == antes + 1);
+    responder(&mut app, antes + 1, vec![Ok(json!({ "ok": true, "semGoogle": true }))]);
+    assert_eq!(app.aviso.as_deref(), Some("E-mail na lista, mas a conta que já existe com ele não foi alterada: o Google ainda não confirmou esse e-mail."));
+    assert!(app.admin.email.is_empty() && app.admin.nome.is_empty() && app.admin.grupo == "amigo" && !app.admin.convidando);
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+
+    // Pessoas: os filtros com os números, a busca, e "Você" no lugar das ações da própria conta
+    aplicar(&mut app, adm(MsgAdmin::Aba(AbaAdmin::Pessoas)));
+    for t in ["Todos 5", "Amigos 0", "Teste 1", "Admin 2", "Pendentes 1", "Desativados 1", "Você", "Sem Google", "Só senha", "Online"] {
+        assert!(ve(&app, t), "não vê {t}");
+    }
+    let m = clicar(&app, "Desativados 1");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Davi") && !ve(&app, "Caio") && ve(&app, "Reativar"));
+    aplicar(&mut app, vec![Mensagem::Admin(MsgAdmin::Filtro("todos")), Mensagem::Admin(MsgAdmin::Busca("CAIO".into()))]);
+    assert!(ve(&app, "Caio") && !ve(&app, "Davi"));
+    // Código de senha: o servidor só aceita Google, então nem gera
+    let m = clicar(&app, "Código de senha");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Só Google") && ve(&app, "Entendi"));
+    aplicar(&mut app, adm(MsgAdmin::Confirmar));
+    assert!(app.admin.pergunta.is_none());
+    // Para administrador (que entra por senha), gera e mostra o código para copiar
+    aplicar(&mut app, adm(MsgAdmin::CodigoDeSenha(ana.clone())));
+    assert!(ve(&app, "Gerar um código para Ana redefinir a senha? Vale por 1 hora, uma vez só, e um código novo troca o anterior."));
+    let antes = app.admin.ultimo_lote();
+    let m = clicar(&app, "Gerar");
+    aplicar(&mut app, m);
+    responder(&mut app, antes + 1, vec![Ok(json!({ "code": "ABCD-EFGH", "expiresAt": 1 }))]);
+    assert!(ve(&app, "ABCD-EFGH") && ve(&app, "Passe este código a Ana (vale 1 hora):"));
+    let m = clicar(&app, "Copiar código");
+    aplicar(&mut app, m);
+    assert_eq!(app.aviso.as_deref(), Some("Código copiado."));
+    // O identificador confere o nome aqui; o erro do servidor aparece na janela, que continua aberta
+    let m = clicar(&app, "Identificador");
+    aplicar(&mut app, m);
+    assert_eq!(app.admin.pergunta.as_ref().and_then(|p| p.campo.clone()).as_deref(), Some("caio"));
+    assert!(ve(&app, "Identificador de Caio") && ve(&app, "Hoje: caio#0002. Só letras sem acento e números; a tag fica se estiver livre no nome novo."));
+    aplicar(&mut app, vec![Mensagem::Admin(MsgAdmin::CampoDaPergunta("c".into())), Mensagem::Admin(MsgAdmin::Confirmar)]);
+    assert!(ve(&app, "O nome precisa ter de 2 a 32 letras ou números."));
+    let antes = app.admin.ultimo_lote();
+    aplicar(&mut app, vec![Mensagem::Admin(MsgAdmin::CampoDaPergunta("Caio2".into())), Mensagem::Admin(MsgAdmin::Confirmar), Mensagem::Admin(MsgAdmin::Confirmar)]);
+    assert_eq!(app.admin.ultimo_lote(), antes + 1, "esperando, o segundo Confirmar não manda de novo");
+    responder(&mut app, antes + 1, vec![Err("Esse nome já está em uso.".to_owned())]);
+    assert!(app.admin.pergunta.is_some() && ve(&app, "Esse nome já está em uso."));
+    aplicar(&mut app, adm(MsgAdmin::Confirmar));
+    responder(&mut app, antes + 2, vec![Ok(json!({ "user": { "handle": "Caio2#0002" } }))]);
+    assert!(app.admin.pergunta.is_none());
+    assert_eq!(app.aviso.as_deref(), Some("Agora é Caio2#0002."));
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+    // Tornar administrador e desativar perguntam antes
+    let m = clicar(&app, "Tornar admin");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Dar acesso de administrador a Caio?"));
+    aplicar(&mut app, adm(MsgAdmin::Cancelar));
+    let m = clicar(&app, "Desativar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Desativar Caio? Ela sai de todos os PCs e não consegue entrar."));
+    aplicar(&mut app, adm(MsgAdmin::Cancelar));
+    // Excluir: depois, como o e-mail continua na lista de convidados, pergunta se tira de lá também
+    aplicar(&mut app, vec![Mensagem::Admin(MsgAdmin::Busca(String::new())), Mensagem::Admin(MsgAdmin::Excluir(davi.clone()))]);
+    assert!(ve(&app, "Excluir Davi (davi@x.com) de vez? Some também as amizades, mensagens e salas que ela criou. Não dá para desfazer."));
+    let antes = app.admin.ultimo_lote();
+    aplicar(&mut app, adm(MsgAdmin::Confirmar));
+    responder(&mut app, antes + 1, vec![Ok(json!({ "ok": true }))]);
+    assert_eq!(app.aviso.as_deref(), Some("Davi foi excluída."));
+    assert!(ve(&app, "Tirar da lista") && ve(&app, "Manter"));
+    let m = clicar(&app, "Tirar da lista");
+    aplicar(&mut app, m);
+    assert!(app.admin.pergunta.is_none());
+    responder(&mut app, antes + 2, painel_de_exemplo(&eu));
+    responder(&mut app, antes + 3, vec![Ok(json!({ "ok": true }))]);
+    assert_eq!(app.aviso.as_deref(), Some("E-mail tirado da lista de convidados."));
+    let l = app.admin.ultimo_lote();
+    responder(&mut app, l, painel_de_exemplo(&eu));
+
+    // Feedback: as respostas pelo nome que a pessoa viu, o print e a situação
+    aplicar(&mut app, adm(MsgAdmin::Aba(AbaAdmin::Feedback)));
+    for t in ["Abertos 1", "Bugs 1", "Sumiu o áudio", "Novo", "Onde", "Voz", "Sempre", "v0.0.1 nativo · numa sala", "Pode chamar (ana@x.com)"] {
+        assert!(ve(&app, t), "não vê {t}");
+    }
+    let antes = app.admin.ultimo_lote();
+    let m = clicar(&app, "Ver print");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Abrindo…"));
+    aplicar(&mut app, adm(MsgAdmin::VerPrint(fb.clone())));
+    assert_eq!(app.admin.ultimo_lote(), antes + 1, "pedindo, não pede de novo");
+    let mut png = Vec::new();
+    image_crate::RgbaImage::from_pixel(4, 3, image_crate::Rgba([200, 30, 30, 255])).write_to(&mut std::io::Cursor::new(&mut png), image_crate::ImageFormat::Png).unwrap();
+    use base64::Engine;
+    responder(&mut app, antes + 1, vec![Ok(json!({ "tipo": "image/png", "dados": base64::engine::general_purpose::STANDARD.encode(&png) }))]);
+    assert!(app.admin.prints.contains_key(&fb) && !ve(&app, "Ver print"));
+    aplicar(&mut app, adm(MsgAdmin::SituacaoDoFeedback(fb.clone(), "resolvido")));
+    assert_eq!(app.admin.ultimo_lote(), antes + 2);
+    let m = clicar(&app, "Apagar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Apagar este feedback de vez?"));
+    aplicar(&mut app, adm(MsgAdmin::Cancelar));
+
+    // Servidor: o interruptor vira na hora e o aviso diz o que mudou
+    aplicar(&mut app, adm(MsgAdmin::Aba(AbaAdmin::Servidor)));
+    assert!(ve(&app, "Só Google para criar conta") && ve(&app, "E-mail fora da lista nem consegue pedir conta."));
+    let antes = app.admin.ultimo_lote();
+    aplicar(&mut app, adm(MsgAdmin::Ajuste("googleOnly", false)));
+    assert!(!app.admin.dados.as_ref().unwrap().ajuste("googleOnly"));
+    responder(&mut app, antes + 1, vec![Ok(json!({ "settings": {} }))]);
+    assert_eq!(app.aviso.as_deref(), Some("Só Google para criar conta: desligado."));
+
+    // Uma resposta que ninguém pediu não muda nada
+    responder(&mut app, 9999, vec![Ok(json!({}))]);
+    // Sair da conta fecha o painel e esquece o que ele mostrava
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta::default()))]);
+    assert!(!app.admin_aberto && app.admin.dados.is_none());
+    let _ = caio;
+}
+
+/// O "celular" do teste: baixa o arquivo pelo endereço do QR, como o navegador faria
+fn baixar_do_pc(url: &str) -> Vec<u8> {
+    use std::io::{Read, Write};
+    let resto = url.strip_prefix("http://").unwrap();
+    let (host, caminho) = resto.split_once('/').unwrap();
+    let mut conexao = std::net::TcpStream::connect(host).unwrap();
+    conexao.write_all(format!("GET /{caminho}/arquivo HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()).unwrap();
+    let mut tudo = Vec::new();
+    conexao.read_to_end(&mut tudo).unwrap();
+    let fim = tudo.windows(4).position(|j| j == b"\r\n\r\n").unwrap();
+    assert!(tudo.starts_with(b"HTTP/1.1 200"));
+    tudo[fim + 4..].to_vec()
+}
+
+#[test]
+fn backup_no_celular_pelas_configuracoes() {
+    use nebula_iced::app::{ModoDoCelular, PassoDoCelular};
+    use nebula_iced::celular::{self as cel, ErroDoArquivo, MsgCelular, servidor};
+    use nebula_iced::preferencias::Preferencias;
+    let cel_ = |m: MsgCelular| vec![Mensagem::Celular(m)];
+
+    // Numa sala, trazer não começa: aplicar troca a voz, os atalhos e o nome de uma vez
+    let (mut na_sala, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut na_sala, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AbrirConfiguracoes(Aba::Backup)]);
+    let m = clicar(&na_sala, "Trazer do celular");
+    aplicar(&mut na_sala, m);
+    assert!(!na_sala.celular.ativo() && ve(&na_sala, "Saia da sala para trazer as configurações."));
+
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1280.0, 900.0);
+    app.celular.so_neste_pc = true;
+    let (eu, ana) = ("e".repeat(32), "a".repeat(32));
+    let usuario = Usuario { id: eu.clone(), nome: "Cris".into(), identificador: "cris#0001".into(), ..Usuario::default() };
+    let amiga = Amigo { id: ana.clone(), nome: "Ana".into(), identificador: "ana#0002".into(), online: false, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amiga], ..EstadoDaConta::default() }))]);
+    let mensagem = |id: &str, quando: i64, texto: &str| MensagemDireta { id: id.into(), seq: 1, de: ana.clone(), texto: texto.into(), quando, ..MensagemDireta::default() };
+    app.conversas.insert(ana.clone(), vec![mensagem("m1", 1000, "oi")]);
+
+    // Configurações › Conta e privacidade › Backup no celular
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+    let m = clicar(&app, "Backup no celular");
+    assert!(matches!(m[..], [Mensagem::AbrirConfiguracoes(Aba::Backup)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Levar as mensagens privadas no backup") && ve(&app, "Guardar no celular") && ve(&app, "Trazer do celular"));
+    // Sem a chave das mensagens, só as preferências vão
+    assert!(!app.itens_do_backup().0.contains_key("mensagens"));
+    aplicar(&mut app, cel_(MsgCelular::AlternarMensagens));
+    assert!(app.prefs.mensagens_no_backup);
+    let (itens, aviso) = app.itens_do_backup();
+    assert!(aviso.is_empty() && cel::resumo(&cel::ler(&itens)).contains(&"Mensagens privadas: 1 conversa".to_owned()));
+
+    // Guardar: a senha, duas vezes, com pelo menos 6 letras
+    let m = clicar(&app, "Guardar no celular");
+    assert!(matches!(m[..], [Mensagem::Celular(MsgCelular::Guardar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Escolha uma senha para o arquivo") && ve(&app, "Repita a senha") && !ve(&app, "Guardar no celular"));
+    aplicar(&mut app, cel_(MsgCelular::Senha("curta".into())));
+    let m = clicar(&app, "Continuar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Use pelo menos 6 caracteres."));
+    aplicar(&mut app, vec![Mensagem::Celular(MsgCelular::Senha("segredo1".into())), Mensagem::Celular(MsgCelular::Senha2("segredo2".into()))]);
+    let m = clicar(&app, "Continuar");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "As duas senhas não são iguais."));
+    aplicar(&mut app, cel_(MsgCelular::Senha2("segredo1".into())));
+    let m = clicar(&app, "Continuar");
+    aplicar(&mut app, m);
+    assert!(app.celular.trabalhando && ve(&app, "Cifrando…"));
+    // A cifra roda fora da tela; aqui, o que ela devolveria
+    let arquivo = cel::cifrar(&itens, "segredo1", "0.0.1").unwrap();
+    let vez = app.celular.vez();
+    aplicar(&mut app, cel_(MsgCelular::Cifrado(vez, Ok((arquivo.clone(), String::new())))));
+    assert_eq!(app.celular.passo, PassoDoCelular::Qr);
+    let url = app.celular.url().unwrap().to_owned();
+    assert!(app.celular.qr.is_some() && ve(&app, "Sem câmera? Digite no navegador do celular:") && ve(&app, &url));
+    assert!(ve(&app, "Leia com a câmera do celular e toque em Baixar arquivo. O código vale por 5 minutos e serve uma vez."));
+    assert!(app.celular.senha.is_empty(), "a senha não fica guardada");
+    // O celular abre a página e baixa o arquivo pelo endereço do QR
+    assert_eq!(baixar_do_pc(&url), arquivo.as_bytes());
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Aberto)));
+    assert!(ve(&app, "Celular conectado. Toque em Baixar arquivo."));
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Entregue)));
+    assert!(!app.celular.ativo() && ve(&app, "Arquivo entregue ao celular. Guarde ele: é ele (com a senha) que traz suas configurações de volta.") && ve(&app, "Guardar no celular"));
+    // O aviso de rede de um QR que já fechou não aparece
+    aplicar(&mut app, cel_(MsgCelular::SemAcesso(vez)));
+    assert!(!ve(&app, "O celular precisa estar no mesmo Wi-Fi deste PC. Se mesmo assim a página não abrir, confira se o Windows deixa o Nebula receber conexões na rede privada."));
+
+    // Trazer: o QR para o celular mandar o arquivo de outro PC
+    let m = clicar(&app, "Trazer do celular");
+    aplicar(&mut app, m);
+    assert!(app.celular.modo == ModoDoCelular::Trazer && ve(&app, "Leia com a câmera do celular e escolha o arquivo .tp2p que você guardou. O código vale por 5 minutos."));
+    let vez = app.celular.vez();
+    aplicar(&mut app, cel_(MsgCelular::SemAcesso(vez)));
+    assert!(ve(&app, "O celular precisa estar no mesmo Wi-Fi deste PC. Se mesmo assim a página não abrir, confira se o Windows deixa o Nebula receber conexões na rede privada."));
+    let outro = Preferencias { tema_de_cores: "constelacao".into(), nome: "Bia".into(), mensagens_no_backup: true, ..Preferencias::default() };
+    let conversa = cel::ConversaDoBackup { amigo: ana.clone(), nome: "Ana".into(), mensagens: vec![mensagem("m2", 2000, "voltei")] };
+    let (item, _, _) = cel::mensagens_do_backup(&eu, &[conversa], cel::MENSAGENS_MAX);
+    let de_outro_pc = cel::cifrar(&cel::juntar(&outro, Some(item), &cel::Extras::default()), "segredo1", "0.0.1").unwrap();
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Recebido(de_outro_pc.clone()))));
+    assert!(ve(&app, "Senha do arquivo") && ve(&app, "A mesma senha que você escolheu ao guardar.") && !ve(&app, "Repita a senha"));
+    let m = clicar(&app, "Abrir");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Digite a senha."));
+    // Senha errada: tenta de novo
+    aplicar(&mut app, vec![Mensagem::Celular(MsgCelular::Senha("errada".into())), Mensagem::Celular(MsgCelular::Continuar)]);
+    assert!(ve(&app, "Abrindo…"));
+    aplicar(&mut app, cel_(MsgCelular::Decifrado(vez, Err(ErroDoArquivo::Senha))));
+    assert!(ve(&app, "Senha errada (ou o arquivo foi alterado). Tente de novo."));
+    // A certa: o resumo, e as mensagens são desta conta
+    aplicar(&mut app, vec![Mensagem::Celular(MsgCelular::Senha("segredo1".into())), Mensagem::Celular(MsgCelular::Continuar)]);
+    aplicar(&mut app, cel_(MsgCelular::Decifrado(vez, cel::decifrar(&de_outro_pc, "segredo1"))));
+    assert_eq!(app.celular.passo, PassoDoCelular::Resumo);
+    for linha in ["O arquivo traz", "•  Aparência: tema Padrão, cores Constelação", "•  Nome: Bia", "•  Microfone e voz", "•  Mensagens privadas: 1 conversa", "As mensagens privadas se juntam às deste PC; nada é apagado."] {
+        assert!(ve(&app, linha), "{linha}");
+    }
+    let m = clicar(&app, "Aplicar");
+    assert!(matches!(m[..], [Mensagem::Celular(MsgCelular::Aplicar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema_de_cores.as_str(), app.prefs.nome.as_str(), app.nome.as_str()), ("constelacao", "Bia", "Bia"));
+    assert!(!app.celular.ativo() && ve(&app, "Pronto: as configurações do arquivo já valem neste PC."));
+
+    // Cinco senhas erradas descartam o arquivo
+    let m = clicar(&app, "Trazer do celular");
+    aplicar(&mut app, m);
+    let vez = app.celular.vez();
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Recebido(de_outro_pc.clone()))));
+    for _ in 0..5 {
+        aplicar(&mut app, vec![Mensagem::Celular(MsgCelular::Senha("errada".into())), Mensagem::Celular(MsgCelular::Continuar), Mensagem::Celular(MsgCelular::Decifrado(vez, Err(ErroDoArquivo::Senha)))]);
+    }
+    assert!(!app.celular.ativo() && ve(&app, "Senha errada 5 vezes: o arquivo foi descartado. Envie de novo pelo celular."));
+    // O código expira
+    let m = clicar(&app, "Trazer do celular");
+    aplicar(&mut app, m);
+    let vez = app.celular.vez();
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Expirou)));
+    assert!(!app.celular.ativo() && ve(&app, "O código expirou. Gere outro."));
+    // Cancelar e fechar as Configurações fecham o servidor; o que chega depois de um fluxo cancelado não vale
+    let m = clicar(&app, "Trazer do celular");
+    aplicar(&mut app, m);
+    let vez = app.celular.vez();
+    let m = clicar(&app, "Cancelar");
+    aplicar(&mut app, m);
+    assert!(!app.celular.ativo() && ve(&app, "Trazer do celular"));
+    aplicar(&mut app, cel_(MsgCelular::DoCelular(vez, servidor::Aviso::Recebido(de_outro_pc))));
+    assert_eq!(app.celular.passo, PassoDoCelular::Nenhum);
+    let m = clicar(&app, "Trazer do celular");
+    aplicar(&mut app, m);
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes]);
+    assert!(!app.celular.ativo());
+}
+
+/// O vidro pela Aparência. A paleta é uma só no processo e outros testes a refazem em paralelo: aqui só as escolhas e a tela; as
+/// contas do vidro ficam no teste de `tema.rs`
+fn o_vidro_pela_aparencia(app: &mut App) {
+    use nebula_iced::tema::{Aparencia, Bordas, Material};
+    aplicar(app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores)]);
+    // Opaco por padrão, sem a transparência
+    assert!(ve(app, "Material das janelas") && ve(app, "O mais leve para jogar e transmitir.") && !ve(app, "Transparência"));
+    // Transparente: começa em 70%
+    aplicar(app, vec![Mensagem::EscolherMaterial(Material::Transparente)]);
+    assert_eq!(app.prefs.aparencia, Aparencia { material: Material::Transparente, nivel: 70, bordas: Bordas::Normal });
+    assert!(ve(app, "Transparência") && ve(app, "70%") && ve(app, "Painéis transparentes, com as cores do tema ao fundo."));
+    aplicar(app, vec![Mensagem::NivelDoVidro(20), Mensagem::SalvarNivelDoVidro, Mensagem::EscolherBordas(Bordas::Liquido)]);
+    assert!(ve(app, "20%") && app.prefs.aparencia.bordas == Bordas::Liquido);
+    // Um tema pronto traz o material dele (Meia-noite: Líquido a 55%, bordas de vidro)
+    aplicar(app, vec![Mensagem::EscolherTemaDeCores("meianoite".into())]);
+    assert_eq!(app.prefs.aparencia, Aparencia { material: Material::Liquido, nivel: 55, bordas: Bordas::Liquido });
+    // No modo gamer o material fica opaco (a escolha continua guardada), e volta ao sair dele
+    aplicar(app, vec![Mensagem::AlternarModoGamer]);
+    assert!(ve(app, "No modo gamer, o material fica Opaco.") && app.prefs.aparencia.material == Material::Liquido);
+    aplicar(app, vec![Mensagem::AlternarModoGamer]);
+    assert!(!ve(app, "No modo gamer, o material fica Opaco."));
+    // O padrão volta ao opaco
+    aplicar(app, vec![Mensagem::EscolherTemaDeCores("grafiteaco".into())]);
+    assert_eq!(app.prefs.aparencia, Aparencia::default());
+}
+
+#[test]
+fn tema_especial_pela_aba_tema() {
+    use nebula_iced::tema::{Desenho, desenho};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1280.0, 800.0);
+    o_vidro_pela_aparencia(&mut app);
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores), Mensagem::EscolherTemaDeCores("neon".into())]);
+    // Aparência › Cores: o X esconder na bandeja, desligado por padrão
+    assert!(ve(&app, "Esconder na bandeja ao clicar no X") && !app.prefs.fechar_na_bandeja);
+    aplicar(&mut app, vec![Mensagem::AlternarFecharNaBandeja]);
+    assert!(app.prefs.fechar_na_bandeja);
+    aplicar(&mut app, vec![Mensagem::AlternarFecharNaBandeja]);
+    // As cores uma a uma: o código muda na hora a partir das cores de agora; o inválido avisa e espera; a automática apagada
+    // volta ao automático; Restaurar volta ao padrão
+    {
+        use nebula_iced::tema::{ACCENT, PERSONALIZADO, VIVO, cor};
+        assert!(ve(&app, "Cores do layout") && ve(&app, "#FF4FB3"));
+        aplicar(&mut app, vec![Mensagem::CorPropria("detail1", "#3366ff".into())]);
+        assert_eq!((app.prefs.tema_de_cores.as_str(), ACCENT()), (PERSONALIZADO, cor(0x3366FF)));
+        assert_eq!(app.prefs.cores_proprias.map(|c| c.fundo), Some(0x0B0A14));
+        aplicar(&mut app, vec![Mensagem::CorPropria("live", "12".into())]);
+        assert!(ve(&app, "Use 3 ou 6 dígitos hexadecimais.") && VIVO() == ACCENT());
+        aplicar(&mut app, vec![Mensagem::CorPropria("live", "f00".into())]);
+        assert!(!ve(&app, "Use 3 ou 6 dígitos hexadecimais.") && VIVO() == cor(0xFF0000));
+        aplicar(&mut app, vec![Mensagem::CorPropria("live", String::new())]);
+        assert!(VIVO() == ACCENT() && app.prefs.cores_proprias.is_some_and(|c| c.ao_vivo.is_none()));
+        // Um tema especial guarda as cores escolhidas para o Padrão devolver
+        aplicar(&mut app, vec![Mensagem::EscolherTema("cloud".into())]);
+        assert_eq!(app.prefs.tema_de_cores_antes.as_deref(), Some(PERSONALIZADO));
+        aplicar(&mut app, vec![Mensagem::EscolherTema(String::new())]);
+        assert_eq!((app.prefs.tema_de_cores.as_str(), ACCENT()), (PERSONALIZADO, cor(0x3366FF)));
+        aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("grafiteaco".into())]);
+        assert_eq!(ACCENT(), cor(0x7FA3C7));
+        aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("neon".into())]);
+    }
+    // Aparência › Tema: o Padrão marcado e o Cloud com a nota dele
+    let m = clicar(&app, "Tema");
+    assert!(matches!(m[..], [Mensagem::AbrirConfiguracoes(Aba::Tema)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Muda o desenho do app inteiro, não só as cores. Voltar ao Padrão devolve as suas cores."));
+    assert!(ve(&app, "Noite preta com nuvens vermelhas, cantos retos e enfeites em japonês.") && ve(&app, "Padrão"));
+    // O Cloud: o desenho e as cores dele na hora, e a barra de título com o letreiro
+    let m = clicar_no_tema(&app, "Cloud");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "cloud"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref()), ("cloud", "cloud", Some("neon")));
+    assert_eq!(desenho(), Desenho::Cloud);
+    assert!(ve(&app, &espacado("雲隠れ  ·  CANAL SEGURO")) && ve(&app, &espacado("EBULA")) && ve(&app, &espacado("TEMA")));
+    // Escolher de novo não muda nada
+    aplicar(&mut app, vec![Mensagem::EscolherTema("cloud".into())]);
+    assert_eq!(app.prefs.tema_de_cores_antes.as_deref(), Some("neon"));
+    // Trocar as cores não tira o desenho
+    aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("meianoite".into())]);
+    assert_eq!((desenho(), app.prefs.tema.as_str()), (Desenho::Cloud, "cloud"));
+    // Fora da sala, o Início com o botão principal em caixa alta; na sala, o palco vazio com a linha de sistema
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes]);
+    assert!(ve(&app, "CRIAR SALA"));
+    let mut so = sala_cheia();
+    let eu = so.eu.clone();
+    so.membros.retain(|m| m.id == eu);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(so.clone()))]);
+    assert!(ve(&app, &espacado("CANAL SEGURO  //  雲隠れ  //  AGUARDANDO SINAL")) && ve(&app, "ENTRAR NA VOZ") && ve(&app, &espacado("SUA SALA")));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // Do Cloud direto para o Du'Sol: as cores de antes continuam as de antes do Cloud
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar_no_tema(&app, "Du'Sol");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "dusol"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("dusol", "dusol", Some("neon"), Desenho::DuSol));
+    assert!(ve(&app, &espacado("☉  FOTOSFERA  ·  5.778 K  ·  ATIVIDADE SOLAR")) && ve(&app, &espacado("TEMA")));
+    // Na sala sozinho, o palco com a linha do Sol
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so.clone()))]);
+    assert!(ve(&app, &espacado("DU'SOL  ☉  FOTOSFERA 5.778 K  //  AGUARDANDO SINAL")) && ve(&app, &espacado("SUA SALA")));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // O Di'Luna, irmão do Du'Sol: a Lua na barra de título e no palco
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar_no_tema(&app, "Di'Luna");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "diluna"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("diluna", "diluna", Some("neon"), Desenho::DiLuna));
+    assert!(ve(&app, &espacado("☾  LUA CHEIA  ·  384.400 KM  ·  MARÉ ALTA")) && ve(&app, &espacado(" // DI'LUNA")));
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so.clone()))]);
+    assert!(ve(&app, &espacado("DI'LUNA  ☾  LUA CHEIA  //  AGUARDANDO SINAL")));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // O Renascença: a primeira pintura da lista (sem lembrança de outra), o nome na barra e a obra assinada no palco vazio
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar_no_tema(&app, "Renascença");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "renascenca"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("renascenca", "renascenca", Some("neon"), Desenho::Renascenca));
+    assert_eq!(app.prefs.obra_renascenca, "atenas");
+    assert!(ve(&app, &espacado(" · RENASCENÇA")));
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so.clone()))]);
+    assert!(ve(&app, "Rafael\nA Escola de Atenas, 1509–1511\nAfresco, Palácio Apostólico, Vaticano"));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // O Top Gun: o primeiro blueprint da lista com a placa dele, as chamadas de rádio no lugar dos sons (os de antes guardados), as
+    // letras do MFD na barra e o HUD no palco vazio, com o botão de entrar na voz nas faixas do convés
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar_no_tema(&app, "Top Gun");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "topgun"), "{m:?}");
+    let sons_de_antes = app.prefs.sons.clone();
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("topgun", "topgun", Some("neon"), Desenho::TopGun));
+    assert_eq!(app.prefs.foto_topgun, "f16");
+    assert_eq!((app.prefs.sons.escolhidos[&EventoDeSom::Entrei].as_str(), app.prefs.sons.escolhidos[&EventoDeSom::Chat].as_str()), ("radioCheck", "radioSquelch"));
+    assert_eq!(app.prefs.sons_antes.as_ref(), Some(&sons_de_antes));
+    assert!(ve(&app, " // TOP GUN") && ve(&app, &espacado("UHF 243.000 GRD  ·  TCN 74X  ·  HDG 270  ·  ALT 25000  ·  MASTER ARM ON")));
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(so.clone()))]);
+    assert!(ve(&app, &espacado("NAVY FIGHTER WEAPONS SCHOOL  //  TOWER: CLEARED FOR TAKEOFF  //  AGUARDANDO SINAL")) && ve(&app, "ENTRAR NA VOZ"));
+    let m = clicar(&app, "ENTRAR NA VOZ");
+    assert!(matches!(m[..], [Mensagem::AlternarVoz]), "{m:?}");
+    // No Início, o MFD com as teclas em volta e a placa do blueprint
+    aplicar(&mut app, vec![Mensagem::IrParaInicio]);
+    assert!(ve(&app, "F-16 FIGHTING FALCON\nDESENHO: CRISTIAN IBARRA SANTILLAN (CC0)") && ve(&app, "TID     HSD     RDR     FCS     DATA"));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // O E.V.A: as leituras do plug na barra, a cabeça e o letreiro na marca do Início, o botão principal de quina cortada, a placa
+    // do EVA-01 no palco vazio e o chat num terminal. Vindo do Top Gun, os sons de antes voltam
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar_no_tema(&app, "E.V.A by Asock");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "eva"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("eva", "eva", Some("neon"), Desenho::Eva));
+    assert_eq!((&app.prefs.sons, app.prefs.sons_antes.as_ref()), (&sons_de_antes, None));
+    assert!(ve(&app, &espacado("  //  EVANGELION 初号機")) && ve(&app, &espacado("ENTRY PLUG 挿入  ·  LCL 注水  ·  シンクロ率 41.3%")));
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes]);
+    assert!(ve(&app, &espacado("// 汎用人型決戦兵器")));
+    let m = clicar(&app, &espacado("CRIAR SALA"));
+    assert!(matches!(m[..], [Mensagem::Criar]), "{m:?}");
+    // De volta à sala (o Início ficou aberto no fim do Top Gun)
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(so.clone())), Mensagem::VoltarParaSala]);
+    assert!(ve(&app, "UNIT-01") && ve(&app, "EVANGELION-01 TEST TYPE") && ve(&app, &espacado("EVANGELION UNIT-01  //  起動待機 STANDBY  //  シンクロ率 0.0%  //  パターン待ち")));
+    let m = clicar(&app, &espacado("ENTRAR NA VOZ"));
+    assert!(matches!(m[..], [Mensagem::AlternarVoz]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    assert!(ve(&app, "MAGI>") && ve(&app, "通信回線"));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // O Arasaka: o emblema e "NEBULA // ARASAKA" na barra, a marca do Início, o botão principal nas listras de monitor, a linha de
+    // sistema no palco vazio e o chat como console ("›")
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar_no_tema(&app, "Arasaka");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id == "arasaka"), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), app.prefs.tema_de_cores_antes.as_deref(), desenho()), ("arasaka", "arasaka", Some("neon"), Desenho::Arasaka));
+    assert!(ve(&app, &espacado(" // ARASAKA")) && ve(&app, &espacado("荒坂  ·  REDE SEGURA  ·  接続中")));
+    // O Sair do teste não sai de verdade (não há sala): o Início vem pelo botão de ver o Início
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::IrParaInicio]);
+    assert!(ve(&app, &espacado("// 荒坂 ARASAKA CORP.")));
+    let m = clicar(&app, &espacado("CRIAR SALA"));
+    assert!(matches!(m[..], [Mensagem::Criar]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(so)), Mensagem::VoltarParaSala]);
+    assert!(ve(&app, &espacado("ARASAKA CORPORATION  //  荒坂  //  CANAL SEGURO  //  AGUARDANDO SINAL")));
+    let m = clicar(&app, &espacado("ENTRAR NA VOZ"));
+    assert!(matches!(m[..], [Mensagem::AlternarVoz]), "{m:?}");
+    // O chat ficou aberto desde o E.V.A
+    if !app.aba_chat {
+        aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    }
+    assert!(ve(&app, "›") && ve(&app, "会話"));
+    aplicar(&mut app, vec![Mensagem::Sair]);
+    // De volta ao Padrão: as cores de antes do Cloud
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Tema)]);
+    let m = clicar_no_tema(&app, "Padrão");
+    assert!(matches!(&m[..], [Mensagem::EscolherTema(id)] if id.is_empty()), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema.as_str(), app.prefs.tema_de_cores.as_str(), desenho()), ("", "neon", Desenho::Estelar));
+    assert!(!ve(&app, &espacado("雲隠れ  ·  CANAL SEGURO")) && ve(&app, "Tema"));
+    // Saindo do Top Gun, os sons de antes voltam
+    assert_eq!((&app.prefs.sons, app.prefs.sons_antes.as_ref()), (&sons_de_antes, None));
+    // Um tema que este app não conhece vale como o Padrão
+    aplicar(&mut app, vec![Mensagem::EscolherTema("inexistente".into())]);
+    assert_eq!((app.prefs.tema.as_str(), desenho()), ("", Desenho::Estelar));
+    aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("grafiteaco".into())]);
+}
+
+#[test]
+fn o_fundo_do_perfil_chega_pelo_cartao() {
+    use nebula_iced::fundos::{Fundos, MeuFundo, hash_de};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // O meu: escolhido na aba Perfil e conta, com a prévia e o Trocar
+    aplicar(&mut app, vec![Mensagem::TirarFundo, Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+    let m = clicar(&app, "Escolher fundo");
+    assert!(matches!(m[..], [Mensagem::EscolherFundo]), "{m:?}");
+    let mut bytes = Vec::new();
+    image_crate::RgbImage::from_fn(64, 64, |x, y| image_crate::Rgb([x as u8 * 4, y as u8 * 4, 90])).write_to(&mut std::io::Cursor::new(&mut bytes), image_crate::ImageFormat::WebP).unwrap();
+    let fundo = MeuFundo { hash: hash_de(&bytes), mime: "image/webp", bytes };
+    aplicar(&mut app, vec![Mensagem::FundoPronto(Ok(fundo.clone()))]);
+    assert!(ve(&app, "Trocar fundo") && app.fundo_de("", true).is_some());
+    aplicar(&mut app, vec![Mensagem::TirarFundo]);
+    assert!(ve(&app, "Escolher fundo") && app.fundo_de("", true).is_none());
+    // GIF animado: o relógio anda só com ele à vista (no modo gamer, `animando` já para tudo)
+    let mut gif = Vec::new();
+    {
+        let mut e = image_crate::codecs::gif::GifEncoder::new(&mut gif);
+        for cor in [[255, 0, 0, 255], [0, 0, 255, 255]] {
+            e.encode_frame(image_crate::Frame::from_parts(image_crate::RgbaImage::from_pixel(40, 40, image_crate::Rgba(cor)), 0, 0, image_crate::Delay::from_numer_denom_ms(150, 1))).unwrap();
+        }
+    }
+    assert!(!app.perfil_animado_a_vista());
+    aplicar(&mut app, vec![Mensagem::FundoPronto(Ok(MeuFundo { hash: hash_de(&gif), mime: "image/gif", bytes: gif }))]);
+    assert!(app.perfil_animado_a_vista());
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes]);
+    assert!(!app.perfil_animado_a_vista(), "fora da vista, parado");
+    aplicar(&mut app, vec![Mensagem::TirarFundo, Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+
+    // O do Mateus: chega depois de abrir o cartão dele, só dele e só de quem está na sala
+    let pasta = std::env::temp_dir().join(format!("nebula-fundo-cliques-{}", std::process::id()));
+    let mut dele = Fundos::abrir(pasta.join("dele.img"));
+    dele.usar_meu(Some(fundo.clone()));
+    let t = std::time::Instant::now();
+    let hash = dele.sinal("1", &serde_json::json!({ "side": "fundo", "want": "hash" }), t).mandar;
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    aplicar(&mut app, hash.iter().cloned().map(|d| Mensagem::SinalDeFundo("2".into(), d)).collect());
+    let partes = dele.sinal("1", &serde_json::json!({ "side": "fundo", "want": fundo.hash }), t).mandar;
+    aplicar(&mut app, partes.iter().cloned().map(|d| Mensagem::SinalDeFundo("2".into(), d)).collect());
+    assert!(app.fundo_de("2", false).is_none(), "não perguntei");
+    aplicar(&mut app, vec![Mensagem::AbrirVolume("2".into())]);
+    aplicar(&mut app, hash.into_iter().map(|d| Mensagem::SinalDeFundo("2".into(), d)).collect());
+    aplicar(&mut app, partes.iter().cloned().map(|d| Mensagem::SinalDeFundo("9".into(), d)).collect());
+    assert!(app.fundo_de("2", false).is_none(), "o 9 não está na sala");
+    aplicar(&mut app, partes.into_iter().map(|d| Mensagem::SinalDeFundo("2".into(), d)).collect());
+    assert!(app.fundo_de("2", false).is_some());
+    assert!(ve(&app, "Só para você"), "o cartão continua com o nome");
+    // Saiu da sala: esquece de quem era
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::Sala(Evento::Terminou(String::new()))]);
+    assert!(app.fundo_de("2", false).is_none());
+    let _ = std::fs::remove_dir_all(pasta);
+}
+
+#[test]
+fn o_recorte_da_foto_abre_arrasta_e_usa() {
+    use nebula_iced::recorte::{Para, Recorte};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let pasta = std::env::temp_dir().join(format!("nebula-recorte-cliques-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    image_crate::RgbImage::from_pixel(600, 300, image_crate::Rgb([20, 120, 220])).save(pasta.join("f.png")).unwrap();
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Conta), Mensagem::RecorteAberto(Recorte::abrir(&pasta.join("f.png"), Para::Foto))]);
+    assert!(ve(&app, "Ajustar a foto") && ve(&app, "Zoom"));
+    // Zoom 2 numa imagem de 600 x 300: o quadrado tem 150 px, e arrastar para a esquerda leva até a borda direita (centro em 525)
+    aplicar(&mut app, vec![Mensagem::RecorteZoom(2.0), Mensagem::RecorteArrastar(-1000.0, 0.0), Mensagem::RecorteRoda(9.0)]);
+    let q = app.recorte.as_ref().unwrap().quadro;
+    assert_eq!(q.zoom, 4.0, "o zoom para em 4");
+    assert!((q.cx - 0.875).abs() < 0.01, "o centro fica onde estava: {q:?}");
+    let m = clicar(&app, "Usar");
+    assert!(matches!(m[..], [Mensagem::RecorteUsar]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::RecorteUsar]);
+    assert!(app.recorte.is_none() && app.ajustar_foto);
+    // O do fundo mostra a faixa; cancelar fecha sem mudar nada
+    aplicar(&mut app, vec![Mensagem::RecorteAberto(Recorte::abrir(&pasta.join("f.png"), Para::Fundo))]);
+    assert!(ve(&app, "Ajustar o fundo"));
+    aplicar(&mut app, vec![Mensagem::RecorteCancelar, Mensagem::TirarFoto]);
+    assert!(app.recorte.is_none() && !app.ajustar_foto && !app.ajustar_fundo);
+    let _ = std::fs::remove_dir_all(pasta);
+}
+
+#[test]
+fn a_versao_nova_pelo_inicio() {
+    use nebula_iced::app::{MsgAtualizacao as A, OrigemDaAtualizacao as O};
+    use nebula_iced::atualizacao::{Novidade, Versao};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let msg = |m: A| vec![Mensagem::Atualizacao(m)];
+    // Rodando pelo código, o app não procura sozinho
+    assert!(app.atualizacao.instalado.is_none());
+    aplicar(&mut app, msg(A::Procurar(O::Sozinho)));
+    assert!(!app.atualizacao.procurando);
+
+    // O link do pé do Início procura na hora, e avisa o que achou
+    let m = clicar(&app, "Procurar atualização");
+    assert!(matches!(m[..], [Mensagem::Atualizacao(A::Procurar(O::Inicio))]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.atualizacao.procurando && ve(&app, "Procurando…"));
+    aplicar(&mut app, msg(A::Procurado(O::Inicio, Ok(None))));
+    assert!(!app.atualizacao.procurando && ve(&app, "Você já está na versão mais nova."));
+    aplicar(&mut app, msg(A::Procurar(O::Inicio)));
+    aplicar(&mut app, msg(A::Procurado(O::Inicio, Err("Sem conexão com a internet.".into()))));
+    assert!(ve(&app, "Sem conexão com a internet.") && app.atualizacao.novidade.is_none());
+
+    // Achou sozinho: o cartão aparece no Início, sem aviso. Sem o instalador, o botão leva ao GitHub
+    let n = Novidade { versao: Versao(9, 0, 0), pagina: "https://github.com/MateusMunhoz/Nebula/releases/tag/nativo-v9.0.0".into(), url: "https://github.com/x".into(), tamanho: 1000, sha256: "0".repeat(64) };
+    aplicar(&mut app, msg(A::Procurado(O::Sozinho, Ok(Some(n)))));
+    assert!(ve(&app, "Nova versão disponível") && ve(&app, "Nebula nativo 9.0.0") && ve(&app, "Este app não veio do instalador: baixe a versão nova na página do GitHub."));
+    assert!(matches!(clicar(&app, "Abrir no GitHub")[..], [Mensagem::Atualizacao(A::Atualizar)]));
+    assert!(matches!(clicar(&app, "Ver o que mudou no GitHub")[..], [Mensagem::Atualizacao(A::VerNoGithub)]));
+
+    // Instalado: baixa com a barra, e um erro deixa tentar de novo
+    app.atualizacao.instalado = Some(std::env::temp_dir());
+    assert!(ve(&app, "O app fecha, instala a 9.0.0 e abre de novo sozinho."));
+    let m = clicar(&app, "Atualizar e reiniciar");
+    assert!(matches!(m[..], [Mensagem::Atualizacao(A::Atualizar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.atualizacao.baixando, Some((0, 1000)));
+    aplicar(&mut app, msg(A::Progresso(450, 1000)));
+    assert!(ve(&app, "Baixando… 45%") && ve(&app, "Baixando a versão nova do GitHub…"));
+    assert!(clicar(&app, "Baixando… 45%").is_empty());
+    aplicar(&mut app, msg(A::Baixado(Err("O download caiu no meio.".into()))));
+    assert!(app.atualizacao.baixando.is_none() && ve(&app, "Tentar de novo") && ve(&app, "O download caiu no meio."));
+    // Baixado e conferido: o instalador abre e o app vai fechar; se não abrir, o motivo aparece
+    aplicar(&mut app, msg(A::Baixado(Ok(std::env::temp_dir().join("x.exe")))));
+    assert!(app.atualizacao.abrindo && ve(&app, "Reiniciando…") && ve(&app, "Abrindo a versão nova…"));
+    aplicar(&mut app, msg(A::Aberto(Err("Não deu para abrir o instalador: acesso negado".into()))));
+    assert!(!app.atualizacao.abrindo && ve(&app, "Não deu para abrir o instalador: acesso negado") && ve(&app, "Tentar de novo"));
+}
+
+#[test]
+fn a_versao_nova_instala_sozinha_so_quando_nao_atrapalha() {
+    use nebula_iced::app::{MsgAtualizacao as A, OrigemDaAtualizacao as O};
+    use nebula_iced::atualizacao::{Novidade, Versao};
+    let novo = || {
+        let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+        app.primeira_entrada = false;
+        app.atualizacao.instalado = Some(std::env::temp_dir());
+        let n = Novidade { versao: Versao(9, 0, 0), pagina: "https://github.com/x".into(), url: "https://github.com/x".into(), tamanho: 1000, sha256: "0".repeat(64) };
+        aplicar(&mut app, vec![Mensagem::Atualizacao(A::Procurado(O::Sozinho, Ok(Some(n))))]);
+        app
+    };
+    let liberar = |app: &mut App, pode: bool| aplicar(app, vec![Mensagem::Atualizacao(A::Liberado(pode))]);
+
+    // Acabou de abrir, no Início: baixa sozinho. Com jogo aberto (ou depois de uma tentativa que falhou), não
+    let mut app = novo();
+    liberar(&mut app, false);
+    assert!(app.atualizacao.baixando.is_none() && ve(&app, "Atualizar e reiniciar"));
+    liberar(&mut app, true);
+    assert!(app.atualizacao.sozinho && app.atualizacao.baixando.is_some() && ve(&app, "Atualizando sozinho. O app reinicia no fim."));
+    // Entrou numa sala no meio do download: não reinicia
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::Atualizacao(A::Baixado(Ok(std::env::temp_dir().join("x.exe"))))]);
+    assert!(!app.atualizacao.abrindo && app.atualizacao.baixando.is_none());
+    // E, na sala, nem começa
+    liberar(&mut app, true);
+    assert!(app.atualizacao.baixando.is_none());
+
+    // Continuou no Início: abre o instalador
+    let mut app = novo();
+    liberar(&mut app, true);
+    aplicar(&mut app, vec![Mensagem::Atualizacao(A::Baixado(Ok(std::env::temp_dir().join("x.exe"))))]);
+    assert!(app.atualizacao.abrindo);
+
+    // Deu erro: fica no botão, sem insistir, mesmo que ache de novo a mesma versão
+    let mut app = novo();
+    liberar(&mut app, true);
+    aplicar(&mut app, vec![Mensagem::Atualizacao(A::Baixado(Err("O download caiu no meio.".into())))]);
+    let n = app.atualizacao.novidade.clone();
+    aplicar(&mut app, vec![Mensagem::Atualizacao(A::Procurado(O::Sozinho, Ok(n)))]);
+    liberar(&mut app, true);
+    assert!(app.atualizacao.baixando.is_none() && ve(&app, "Tentar de novo"));
+
+    // "Depois" esconde o cartão e não instala sozinho; procurar na mão traz de volta
+    let mut app = novo();
+    let m = clicar(&app, "Depois");
+    aplicar(&mut app, m);
+    liberar(&mut app, true);
+    assert!(app.atualizacao.baixando.is_none() && !ve(&app, "Nova versão disponível"));
+    let n = app.atualizacao.novidade.clone();
+    aplicar(&mut app, vec![Mensagem::Atualizacao(A::Procurado(O::Inicio, Ok(n)))]);
+    assert!(ve(&app, "Nova versão disponível"));
+}
+
+#[test]
+fn o_volume_maximo_a_roda_e_o_igualar() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AlternarVolumeDaSala]);
+    assert!(ve(&app, "Volume máximo do Nebula") && ve(&app, "Volume das vozes"));
+    // O volume máximo: o número em dB, e o Testar toca a voz de exemplo
+    aplicar(&mut app, vec![Mensagem::TetoDoVolume(0.25)]);
+    assert_eq!(app.prefs.teto_do_volume, 0.25);
+    assert!(ve(&app, "\u{2212}12 dB"));
+    let m = clicar(&app, "Testar");
+    assert!(matches!(m[..], [Mensagem::TestarVolume]), "{m:?}");
+    // A roda e o clique duplo mandam o volume novo e guardam
+    aplicar(&mut app, vec![Mensagem::Salvando(Box::new(Mensagem::VolumeDe("2".into(), 50.0)))]);
+    assert!((app.volume_guardado("Mateus") - 0.5).abs() < 1e-6);
+    assert!(ve(&app, "\u{2212}6 dB"));
+    // Igualar começa ligado, e desliga sozinho para vozes e telas
+    assert!(app.prefs.igualar_vozes && app.prefs.igualar_telas);
+    aplicar(&mut app, vec![Mensagem::AlternarIgualarVozes]);
+    assert!(!app.prefs.igualar_vozes && app.prefs.igualar_telas);
+}
+
+/// Aperta em `de`, arrasta até `ate` e solta: as mensagens que saíram
+fn arrastar(app: &App, de: Point, ate: Point) -> Vec<Mensagem> {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(de);
+    let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left))]);
+    tela.point_at(ate);
+    let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: ate }), iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))]);
+    tela.into_messages().collect()
+}
+
+#[test]
+fn arrastar_o_fundo_troca_entre_chat_telas_e_pessoas_sem_pegar_os_botoes() {
+    use nebula_iced::tres_d::Painel;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // O gesto no fundo do palco, para a esquerda: o seguinte
+    let m = arrastar(&app, Point::new(300.0, 52.0), Point::new(140.0, 56.0));
+    assert!(m.iter().any(|m| matches!(m, Mensagem::ArrastouParaOLado(1))), "{m:?}");
+    // Começar num botão (o Mais do topo) não troca de painel
+    let mais = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Mais").map(|t| t.visible_bounds()).unwrap().unwrap();
+    let de = Point::new(mais.x + mais.width / 2.0, mais.y + mais.height / 2.0);
+    let m = arrastar(&app, de, Point::new(de.x - 200.0, de.y));
+    assert!(!m.iter().any(|m| matches!(m, Mensagem::ArrastouParaOLado(_))), "{m:?}");
+    // Na ordem Chat, Telas, Pessoas: com as duas abas, conta como as telas
+    assert_eq!(app.prefs.ordem_dos_paineis, [Painel::Chat, Painel::Telas, Painel::Pessoas]);
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(1)]);
+    assert!(app.painel_aberto && app.aba_voz && !app.aba_chat, "pessoas");
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(1)]);
+    assert!(app.painel_aberto && app.aba_voz && !app.aba_chat, "na ponta, fica");
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(-1)]);
+    assert!(!app.painel_aberto, "telas: o painel some");
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(-1)]);
+    assert!(app.painel_aberto && app.aba_chat && !app.aba_voz, "chat");
+    // Arrastando a miniatura Você, não troca
+    app.arrastando_voce = Some(Point::new(10.0, 10.0));
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(1)]);
+    assert!(app.aba_chat && !app.aba_voz);
+}
+
+#[test]
+fn modo_3d_tres_paineis_zoom_e_ordem() {
+    use nebula_iced::tres_d::Painel;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1400.0, 900.0);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    assert!(!app.modo_3d_ativo());
+    // Ligar pelo menu Mais
+    aplicar(&mut app, vec![Mensagem::AlternarMais]);
+    let m = clicar(&app, "Modo 3D");
+    assert!(matches!(m[..], [Mensagem::AlternarModo3D]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.prefs.modo_3d && app.modo_3d_ativo());
+    let lado = app.lado_3d();
+    assert_eq!((app.x_do_palco(), app.largura_do_palco()), (lado, 1400.0 - 2.0 * lado));
+    assert!(ve(&app, "Pessoas na sala"), "a base das pessoas");
+    assert!(!ve(&app, "Ocultar painel"));
+    assert!(app.chat_aberto(), "o chat está à vista na lateral");
+    // A base do chat dá zoom nele; as telas ficam cobertas
+    let m = clicar(&app, "Chat");
+    assert!(matches!(m[..], [Mensagem::Zoom3D(Painel::Chat)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.cobre_palco() && app.chat_aberto() && ve(&app, "Voltar aos 3 painéis"));
+    // Arrastar com zoom anda para o vizinho
+    aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(1)]);
+    assert_eq!(app.zoom_3d, Some(Painel::Telas));
+    // As laterais fecham animando, em 250 ms
+    assert!(app.animacao_3d.is_some() || !app.pode_animar());
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    aplicar(&mut app, vec![Mensagem::Animar3D]);
+    assert!(app.animacao_3d.is_none());
+    assert!(!app.cobre_palco() && !app.chat_aberto());
+    assert_eq!((app.x_do_palco(), app.largura_do_palco()), (0.0, 1400.0), "só as telas: a janela toda");
+    // O botão da barra (só o ícone, nessa largura) volta aos três
+    aplicar(&mut app, vec![Mensagem::Zoom3D(Painel::Telas)]);
+    assert_eq!(app.zoom_3d, None);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    aplicar(&mut app, vec![Mensagem::Animar3D]);
+    // As telas na esquerda: o palco começa na beirada, e continua com a parte maior
+    aplicar(&mut app, vec![Mensagem::OrdemDoPainel(0, Painel::Telas)]);
+    assert_eq!(app.prefs.ordem_dos_paineis, [Painel::Telas, Painel::Chat, Painel::Pessoas]);
+    assert_eq!((app.x_do_palco(), app.largura_do_palco()), (0.0, 1400.0 - 2.0 * lado));
+    // Janela estreita: volta ao layout normal
+    app.tamanho = iced::Size::new(1000.0, 900.0);
+    assert!(!app.modo_3d_ativo() && ve(&app, "Ocultar painel"));
+}
+
+#[test]
+fn clicar_dentro_da_lateral_inclinada_acerta_o_botao() {
+    use nebula_iced::tres_d::{Geometria, Painel};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1400.0, 900.0);
+    app.prefs.modo_3d = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    // A lateral das pessoas, à direita das telas: nenhuma margem do lado de dentro e 8 do de fora, 8 em cima, a base de 58 embaixo
+    let (_, x, largura) = app.faixa_3d(Painel::Pessoas);
+    let area = iced::Rectangle { x, y: 32.0 + 8.0, width: largura - 8.0, height: app.tamanho.height - 32.0 - 8.0 - 58.0 };
+    // No conteúdo (reto), onde está o nome da sala; na tela, onde a faixa dele o desenha
+    let alvo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Sua sala").map(|t| t.bounds()).unwrap();
+    let no_conteudo = Point::new(alvo.x + alvo.width / 2.0, alvo.y + alvo.height / 2.0);
+    let g = Geometria { largura: area.width, altura: area.height, antes_das_telas: false, altura_de_dentro: nebula_iced::tres_d::ESCALA_DE_DENTRO };
+    let (x, y) = g.na_tela(no_conteudo.x - area.x, no_conteudo.y - area.y);
+    let na_tela = Point::new(area.x + x, area.y + y);
+    assert!((na_tela.x - no_conteudo.x).abs() > 1.0 || (na_tela.y - no_conteudo.y).abs() > 1.0, "a perspectiva tira do lugar reto");
+    let m = clicar_em(&app, na_tela.x, na_tela.y);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::AlternarMenu)), "{m:?}");
+}
+
+#[test]
+fn modo_3d_as_paredes_ocupam_o_vazio_ao_lado_da_grade_e_os_botoes_sobem_para_o_titulo() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    app.prefs.modo_3d = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::EstadoDeVoz(true, false, false)]);
+    // A grade de pessoas é limitada pela altura: o que sobraria dos lados dela vai para as paredes
+    let base = (1480.0f32 * 0.24).clamp(260.0, 380.0);
+    assert!(app.lado_3d() > base + 50.0, "{}", app.lado_3d());
+    // E a grade continua do tamanho que teria com as paredes estreitas
+    let antes = nebula_iced::app::grade_que_cabe(1480.0 - 2.0 * base - 32.0, 900.0 - 32.0 - 32.0 - 84.0 - 32.0, 2);
+    assert!((app.grade_do_palco(2).1 - antes.1).abs() < 0.5, "{:?} {antes:?}", app.grade_do_palco(2));
+    // Convidar e Mais ficam na barra do título, e não por cima das telas
+    let mais = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Mais").map(|t| t.bounds()).unwrap();
+    assert!(mais.y < 32.0, "{mais:?}");
+    // Fora do modo 3D, voltam para cima do palco
+    app.prefs.modo_3d = false;
+    let mais = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Mais").map(|t| t.bounds()).unwrap();
+    assert!(mais.y > 32.0, "{mais:?}");
+}
+
+#[test]
+fn montar_salvar_e_tocar_uma_playlist_com_um_clique() {
+    use nebula_iced::app::MsgPlaylist;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::EstadoDeVoz(true, false, false), Mensagem::AlternarMais]);
+    // Pelo Mais da sala
+    let m = clicar(&app, "Minhas playlists");
+    assert!(matches!(m[..], [Mensagem::Playlist(MsgPlaylist::Abrir)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Nenhuma playlist ainda. Crie uma colando links do YouTube ou escolhendo os vídeos."));
+    let m = clicar(&app, "Nova playlist");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Escolher no YouTube"));
+    // Vários links colados de uma vez, com lixo no meio
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Links("https://www.youtube.com/watch?v=dQw4w9WgXcQ\nnada https://youtu.be/9bZkp7q19f0".into()))]);
+    let m = clicar(&app, "Pôr");
+    aplicar(&mut app, m);
+    let e = app.playlists.edicao.as_ref().unwrap();
+    assert_eq!(e.musicas.iter().map(|m| m.video.as_str()).collect::<Vec<_>>(), ["dQw4w9WgXcQ", "9bZkp7q19f0"]);
+    assert!(e.links.is_empty() && ve(&app, "youtu.be/9bZkp7q19f0"));
+    // Os títulos chegam do YouTube; a ordem muda pelas setas
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Titulo("9bZkp7q19f0".into(), "Segunda\u{0}música".into())), Mensagem::Playlist(MsgPlaylist::Mover(1, -1)), Mensagem::Playlist(MsgPlaylist::Nome("Para a call".into()))]);
+    assert_eq!(app.playlists.edicao.as_ref().unwrap().musicas[0].titulo, "Segunda música");
+    let m = clicar(&app, "Salvar");
+    aplicar(&mut app, m);
+    assert!(app.playlists.edicao.is_none() && app.playlists.lista.len() == 1);
+    assert!(ve(&app, "Para a call") && ve(&app, "2 músicas"));
+    // Tocar: a primeira vira a música do canal, e o dialogo fecha
+    let m = clicar(&app, "Tocar");
+    assert!(matches!(&m[..], [Mensagem::Playlist(MsgPlaylist::Tocar(_))]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.playlists.aberta);
+    let a = app.playlists.alimentador.as_ref().expect("tocando a playlist");
+    assert_eq!(a.restantes.len(), 1);
+    assert!(a.esperando);
+    // A sala respondeu com a música tocando: a segunda vai para a fila
+    sala.musicas = vec![Musica { canal: String::new(), video: "9bZkp7q19f0".into(), titulo: "Segunda música".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "1".into(), fila: Vec::new() }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.playlists.alimentador.as_ref().is_some_and(|a| a.restantes.is_empty()));
+    sala.musicas[0].fila.push(ItemDaFila { id: 1, video: "dQw4w9WgXcQ".into(), titulo: String::new(), por: "1".into() });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.playlists.alimentador.is_none(), "acabou a playlist");
+    // A música aparece como um cartão na direita, como uma transmissão; clicar nele ouve
+    assert!(ve(&app, "TOCANDO") && ve(&app, "1 na fila"));
+    let m = clicar(&app, "TOCANDO");
+    assert!(matches!(&m[..], [Mensagem::Ouvir(c)] if c.is_empty()), "{m:?}");
+    // Apagar pede confirmação
+    let id = app.playlists.lista[0].id.clone();
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Abrir), Mensagem::Playlist(MsgPlaylist::Apagar(id.clone()))]);
+    assert!(ve(&app, "Apagar?") && app.playlists.lista.len() == 1);
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Apagar(id))]);
+    assert!(app.playlists.lista.is_empty());
+}
+
+#[test]
+fn salvar_a_fila_e_mostrar_na_sala() {
+    use nebula_iced::app::MsgPlaylist;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    let item = |id: u32| ItemDaFila { id, video: format!("vid{id:08}"), titulo: format!("Item {id}"), por: "2".into() };
+    sala.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Tocando".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "2".into(), fila: vec![item(7), item(8)] }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::EstadoDeVoz(true, false, false), Mensagem::Playlist(MsgPlaylist::Abrir)]);
+    let m = clicar(&app, "Salvar a fila atual");
+    aplicar(&mut app, m);
+    let e = app.playlists.edicao.as_ref().unwrap();
+    assert_eq!(e.nome, "Fila da sala");
+    assert_eq!(e.musicas.iter().map(|m| m.titulo.as_str()).collect::<Vec<_>>(), ["Tocando", "Item 7", "Item 8"]);
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Salvar)]);
+    // Mostrar na sala não pede conta
+    assert!(ve(&app, "Na sala"));
+    let id = app.playlists.lista[0].id.clone();
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::NaSala(id))]);
+    assert!(app.playlists.lista[0].na_sala);
+}
+
+#[test]
+fn as_playlists_de_quem_esta_na_sala_chegam_conferidas_e_dao_para_copiar() {
+    use nebula_iced::app::MsgPlaylist;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let sala = sala_cheia();
+    let outro = sala.membros.iter().find(|m| m.id != sala.eu).unwrap().id.clone();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    let sinal = serde_json::json!({ "side": "pl", "playlists": [
+        { "name": "Para jogar", "songs": [{ "videoId": "dQw4w9WgXcQ", "title": "Boa" }, { "videoId": "<script>", "title": "ruim" }] },
+        { "name": "Quebrada", "songs": "x" },
+    ] });
+    // De quem não está na sala (ou de mim mesmo), não entra
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Sinal("99".into(), sinal.clone())), Mensagem::Playlist(MsgPlaylist::Sinal(sala.eu.clone(), sinal.clone()))]);
+    assert!(app.playlists.da_sala.is_empty());
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Sinal(outro.clone(), sinal))]);
+    assert_eq!(app.playlists_de(&outro).len(), 1);
+    assert_eq!(app.playlists_de(&outro)[0].musicas.len(), 1);
+    // Na janela, a parte Na sala
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Abrir)]);
+    assert!(ve(&app, "Para jogar") && !ve(&app, "Quebrada"));
+    let m = clicar(&app, "Copiar");
+    aplicar(&mut app, m);
+    assert_eq!(app.playlists.lista.len(), 1);
+    assert!(!app.playlists.lista[0].na_sala);
+    // Pela pessoa: a janela só dela
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Fechar), Mensagem::Playlist(MsgPlaylist::DaPessoa(outro.clone()))]);
+    assert!(ve(&app, "Copiar para as minhas"));
+    // Lista vazia tira; quem sai da sala some
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Sinal(outro.clone(), serde_json::json!({ "side": "pl", "playlists": [] })))]);
+    assert!(app.playlists_de(&outro).is_empty());
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Sinal(outro.clone(), serde_json::json!({ "side": "pl", "playlists": [{ "name": "X", "songs": [{ "videoId": "dQw4w9WgXcQ" }] }] })))]);
+    let mut sem_ele = sala.clone();
+    sem_ele.membros.retain(|m| m.id != outro);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sem_ele))]);
+    assert!(app.playlists_de(&outro).is_empty() && app.playlists.vendo.is_none());
+}
+
+#[test]
+fn o_que_muda_com_o_app_fora_do_foco_acende_quando_ele_volta() {
+    use nebula_iced::app::Novidade;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    sala.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Tocando".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "2".into(), fila: vec![] }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    // Com o app em foco, a pessoa está vendo: nada fica marcado
+    let mut com_foco = sala.clone();
+    com_foco.membros[3].na_voz = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(com_foco.clone()))]);
+    aplicar(&mut app, vec![Mensagem::Foco(false), Mensagem::Foco(true)]);
+    assert!(!app.novidades.tem_acesas());
+    // Fora do foco: alguém começa a transmitir, a fila ganha uma música (a minha playlist conta) e chega mensagem
+    aplicar(&mut app, vec![Mensagem::Foco(false)]);
+    let mut depois = com_foco.clone();
+    depois.membros[3].transmitindo = true;
+    depois.membros[3].canal_voz = "1".into();
+    depois.musicas[0].fila = vec![ItemDaFila { id: 9, video: "bbbbbbbbbbb".into(), titulo: "Da playlist".into(), por: "1".into() }];
+    depois.chat.push(nebula_core::protocolo::LinhaChat { id: "nova".into(), de: "2".into(), nome: "Mateus".into(), texto: "bora mais uma?".into(), quando: depois.chat.last().map_or(0, |l| l.quando) + 1_000, arquivo: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(depois))]);
+    let todas = [Novidade::Transmissao("4".into()), Novidade::Pessoa("4".into()), Novidade::Musica(String::new()), Novidade::Mensagem("nova".into())];
+    assert!(todas.iter().all(|n| app.novidades.pendente(n) && app.novidades.brilho(n, app.agora).is_none()));
+    // Voltou: acende, e passar o mouse apaga só aquele
+    aplicar(&mut app, vec![Mensagem::Foco(true)]);
+    assert!(todas.iter().all(|n| app.novidades.brilho(n, app.agora).is_some()));
+    aplicar(&mut app, vec![Mensagem::ApagarNovidade(Novidade::Mensagem("nova".into()))]);
+    assert!(app.novidades.brilho(&Novidade::Mensagem("nova".into()), app.agora).is_none());
+    assert!(app.novidades.brilho(&Novidade::Musica(String::new()), app.agora).is_some());
+    // Depois de duas voltas e o sumiço, apaga sozinho
+    let tarde = app.agora + std::time::Duration::from_secs(6);
+    aplicar(&mut app, vec![Mensagem::Quadro(tarde)]);
+    assert!(!app.novidades.tem_acesas());
+}

@@ -1,6 +1,6 @@
 # Mensagens criptografadas em vários aparelhos
 
-Status: Proposta (07/10/2026). Mexe na RazzeAPI, em `main/mensagens-cripto.js` e no IPC: precisa de plano aprovado
+Status: Em andamento. Etapa 1 (RazzeAPI) e etapa 2 (PC nativo, `nativo/crates/nebula-conta`) e etapa 4 (Android, repositório `nebula_app_android`) feitas em 18/12/2026; falta o app antigo (Electron). Vetores de teste do formato: `tests/fixtures/e2e2-vetores.json`. Proposta de 07/10/2026. Mexe na RazzeAPI, em `main/mensagens-cripto.js` e no IPC: precisa de plano aprovado
 (`AGENTS.md`). Base: [mensagens-criptografadas.md](mensagens-criptografadas.md) e
 [mensagens-conexao-direta.md](mensagens-conexao-direta.md). Motivo imediato: o app de Android (repositório
 `nebula_app_android`, `docs/spec/00-proposta.md`).
@@ -27,6 +27,11 @@ conversas, e o servidor continua sem conseguir ler.
   - Grupos.
   - Recifrar o que já está no servidor.
   - Verificar chaves por código de segurança.
+
+## Mensagem para si mesmo (anotações)
+- A conversa **Você (anotações)** é uma conversa com a própria conta: `POST /v1/messages` com `to` igual a quem manda.
+- O servidor só aceita isso em `e2e2`, cifrada para os aparelhos da própria conta. Assim ela abre no PC e no celular,
+  e o servidor não lê.
 
 ## Comportamento esperado
 1. **Atualizar o app de PC** não muda nada para a pessoa:
@@ -104,6 +109,9 @@ e2e2: + base64url(
   - Chave do embrulho: `HKDF-SHA256(ECDH(privada deste aparelho, pública do destino), sal, "telap2p-dm-v2|<de>|<para>|<impressão>")`.
   - A chave do embrulho cifra `K` com AES-256-GCM.
   - **Impressão** = os 8 primeiros bytes do SHA-256 da chave pública do destino.
+  - No `info` do HKDF a impressão vai em hexadecimal minúsculo (16 caracteres). O embrulho é AES-256-GCM sem dado
+    autenticado próprio: a lista inteira já entra no dado autenticado do corpo.
+  - `n` conta destinos sem repetição; o próprio aparelho que manda vai na lista.
 - **Abrir:**
   1. Achar a minha impressão na lista. Não está: `locked`, "não foi para este aparelho".
   2. Desembrulhar `K` com `ECDH(minha privada, pública de quem manda)`.

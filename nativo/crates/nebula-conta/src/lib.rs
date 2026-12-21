@@ -1,0 +1,1629 @@
+//! A conta Razze do app nativo: login, cadastro, sessão, perfil, amigos, presença, salas dos amigos e mensagens diretas (docs/spec/app-nativo-rust.md). Roda numa
+//! thread própria e não conhece as telas: recebe pedidos e devolve eventos. A senha só passa de raspão: nunca é guardada.
+
+pub mod api;
+pub mod cofre;
+pub mod google;
+pub mod mensagens;
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use api::{Api, ErroApi};
+use cofre::Cofre;
+use mensagens::{Aberta, Chaveiro, Historico, MensagemDireta, Tipo};
+
+/// O servidor da equipe. Mesmo padrão de `main/razze-service.js`
+pub const API_PADRAO: &str = "https://nebula-sys.duckdns.org";
+/// O de antes da migração da Hostinger (21/11/2026): a sessão guardada com ele vale no novo, como no app atual
+pub const API_ANTIGA: &str = "https://srv2015370.hstgr.cloud";
+const INTERVALO: Duration = Duration::from_secs(20);
+/// De quanto em quanto tempo olha se chegou mensagem, como `DM_POLL_MS`
+const INTERVALO_DAS_MENSAGENS: Duration = Duration::from_secs(4);
+/// De quanto em quanto tempo olha se chegou sinal da conexão direta, e o mesmo com uma conexão sendo feita, como
+/// `DIRETO_SINAIS_MS` e `DIRETO_SINAIS_RAPIDO_MS`
+const INTERVALO_DOS_SINAIS: Duration = Duration::from_secs(3);
+const INTERVALO_DOS_SINAIS_RAPIDO: Duration = Duration::from_secs(1);
+/// O sinal em texto (JSON), antes de cifrar, e por quanto tempo ele vale, como `SIGNAL_MAX` e `SIGNAL_FRESH_MS`
+pub const MAX_SINAL: usize = 12000;
+const SINAL_VALE_MS: i64 = 90_000;
+/// Páginas de 200 por leitura: quem ficou muito tempo fora termina na leitura seguinte
+const PAGINAS_POR_LEITURA: usize = 50;
+const MAX_LISTA: usize = 500;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Usuario {
+    pub id: String,
+    pub nome: String,
+    pub identificador: String,
+    pub frase: String,
+    pub email: String,
+    pub email_confirmado: bool,
+    /// Tem senha (conta só do Google não tem)
+    pub tem_senha: bool,
+    pub google: bool,
+    pub dois_fatores: bool,
+    /// Papel de administrador: mostra o painel de administração (o servidor confere o papel em toda chamada)
+    pub admin: bool,
+}
+
+/// O método de uma chamada do painel de administração
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MetodoAdmin {
+    Get,
+    Post,
+    Patch,
+    Delete,
+}
+
+/// Uma chamada do painel de administração (`Conta::admin`)
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChamadaAdmin {
+    pub metodo: MetodoAdmin,
+    pub rota: String,
+    pub corpo: Option<Value>,
+}
+
+/// Só as rotas do painel, como `admin` em `main/razze-api-client.js`: nada de banco, rede nem cliente; de senha, só o código de uso único
+pub fn rota_de_admin(rota: &str) -> bool {
+    let Some(resto) = rota.strip_prefix("/v1/admin/") else { return false };
+    let id = |t: &str| t.len() == 32 && t.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let partes: Vec<&str> = resto.split('/').collect();
+    match partes[..] {
+        ["analytics" | "overview" | "settings" | "allowlist" | "users" | "feedback"] => true,
+        ["allowlist", email] => (3..=254).contains(&email.len()) && !email.chars().any(|c| c.is_whitespace() || matches!(c, '?' | '#')),
+        ["users", u] | ["feedback", u] => id(u),
+        ["users", u, "approve" | "revoke-sessions" | "reset-code" | "2fa-reset"] => id(u),
+        ["feedback", f, "imagem"] => id(f),
+        _ => false,
+    }
+}
+
+/// O convite de amigo de um texto colado, como `amigoTokenDe`: o link https (/a/<token>), o telap2p://amigo/<token>, o segredo puro
+/// (20 a 120 caracteres) ou o código curto com hífens (ABCD-EFGH-JK). No meio de uma mensagem, pega o link ou o código
+pub fn token_de_amigo(texto: &str) -> Option<String> {
+    let segredo = |t: &str| (20..=120).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    let codigo = |t: &str| {
+        let partes: Vec<&str> = t.split('-').collect();
+        partes.len() == 3 && [4, 4, 2].iter().zip(&partes).all(|(n, p)| p.len() == *n && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+    };
+    let de_link = |t: &str| -> Option<String> {
+        let resto = t.strip_prefix("telap2p://amigo/").or_else(|| ["https://", "http://"].iter().find_map(|p| t.strip_prefix(p)).and_then(|r| r.split_once("/a/").map(|(_, token)| token)))?;
+        segredo(resto).then(|| resto.to_owned())
+    };
+    let texto = texto.trim();
+    if texto.chars().any(char::is_whitespace) {
+        let palavras: Vec<&str> = texto.split_whitespace().map(|p| p.trim_matches(|c: char| matches!(c, '(' | ')' | '.' | ','))).collect();
+        return palavras.iter().find_map(|p| de_link(p)).or_else(|| palavras.iter().find(|p| codigo(p)).map(|p| p.to_uppercase()));
+    }
+    if segredo(texto) {
+        return Some(texto.to_owned());
+    }
+    if codigo(texto) {
+        return Some(texto.to_uppercase());
+    }
+    de_link(texto)
+}
+
+/// Mudanças sensíveis pedem a senha atual ou, com dois fatores ligados, o código do app autenticador
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Confirmacao {
+    pub senha: String,
+    pub codigo: String,
+}
+
+impl Confirmacao {
+    fn em(&self, mut corpo: Value) -> Value {
+        if !self.senha.is_empty() {
+            corpo["currentPassword"] = json!(self.senha);
+        }
+        if !self.codigo.trim().is_empty() {
+            corpo["code2fa"] = json!(self.codigo.trim());
+        }
+        corpo
+    }
+}
+
+/// O que a aba Conta muda na segurança da conta
+#[derive(Clone, Debug, PartialEq)]
+pub enum Seguranca {
+    /// Gera a chave do app autenticador; ainda não liga
+    ComecarDoisFatores(Confirmacao),
+    /// O primeiro código do app liga, e vêm os códigos de recuperação
+    LigarDoisFatores(String),
+    DesligarDoisFatores(Confirmacao),
+    NovosCodigos(Confirmacao),
+    TrocarEmail { email: String, confirmacao: Confirmacao },
+    /// Manda o código para confirmar o e-mail atual
+    ConfirmarEmail,
+    /// O código que chegou no e-mail. `confirmar`: do e-mail atual; senão, da troca
+    CodigoDoEmail { codigo: String, confirmar: bool },
+    /// Conta do Google ganha senha e um e-mail para entrar com ela
+    SenhaTambem { email: String, senha: String, confirmacao: Confirmacao },
+    DesvincularGoogle(Confirmacao),
+    /// Liga (ou troca) o Google desta conta pelo navegador, como `googleLink`. Leva o código do app autenticador, se a conta tiver
+    VincularGoogle(String),
+    /// O Google era de outra conta: move para esta, como `googleMove` (o ticket fica na thread da conta)
+    MoverGoogle(Confirmacao),
+}
+
+/// O Google que tentei vincular já entra em outra conta (`google_taken`): o que ela tem e se dá para mover
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GoogleDeOutra {
+    pub mensagem: String,
+    pub identificador: String,
+    pub amigos: u64,
+    pub mensagens: u64,
+    pub redes: u64,
+    /// Ela só entra por esse Google: mover exclui a outra conta
+    pub excluir: bool,
+    /// Não dá para mover (conta de administrador, redes com gente): o motivo
+    pub bloqueio: String,
+}
+
+impl GoogleDeOutra {
+    /// Do erro da RazzeAPI, que vem de outro PC: texto limpo e números com teto
+    pub fn ler(e: &Value, mensagem: &str) -> GoogleDeOutra {
+        let n = |c: &str| e[c].as_u64().unwrap_or(0).min(1_000_000);
+        GoogleDeOutra {
+            mensagem: texto(&json!(mensagem), 300),
+            identificador: texto(&e["handle"], 64),
+            amigos: n("amigos"),
+            mensagens: n("mensagens"),
+            redes: n("redes"),
+            excluir: e["excluir"] == true,
+            bloqueio: texto(&e["bloqueio"], 300),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Amigo {
+    pub id: String,
+    pub nome: String,
+    pub identificador: String,
+    pub online: bool,
+    /// Em que sala está, para mostrar: "Na sala de Ana"
+    pub sala: String,
+    /// A chave pública das mensagens. Sem ela, o amigo ainda não pode receber
+    pub chave: Option<String>,
+    /// As públicas dos aparelhos de mensagens dele (PC, celular): com elas a mensagem vai cifrada para todos (`e2e2`)
+    pub aparelhos: Vec<String>,
+    /// O que está jogando ou ouvindo, como a RazzeAPI manda (`activity`: só os nomes, sem imagem)
+    pub atividade: Option<AtividadeDoAmigo>,
+}
+
+/// A atividade de um amigo pela RazzeAPI: o jogo, ou o artista e a faixa. Vem de outro PC, então é só texto curto
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AtividadeDoAmigo {
+    pub jogo: String,
+    pub artista: String,
+    pub faixa: String,
+}
+
+impl AtividadeDoAmigo {
+    /// "Jogando X" ou "Ouvindo Y", como a lista de amigos do app atual (`hub.js`)
+    pub fn texto(&self) -> String {
+        if !self.jogo.is_empty() {
+            format!("Jogando {}", self.jogo)
+        } else {
+            format!("Ouvindo {}", if self.faixa.is_empty() { &self.artista } else { &self.faixa })
+        }
+    }
+}
+
+/// O limite de cada campo da atividade na RazzeAPI (`ACTIVITY_FIELD_MAX`)
+pub const MAX_ATIVIDADE: usize = 200;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PedidoDeAmizade {
+    pub id: String,
+    pub nome: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SalaDeAmigo {
+    pub servidor: String,
+    pub codigo: String,
+    pub passe: Option<String>,
+    pub host: String,
+    pub pessoas: u32,
+    /// Os meus amigos que estão nela (os ids), para o "Entrar na sala de X" de cada amigo
+    pub amigos: Vec<String>,
+}
+
+/// A sala em que estou, para os amigos verem
+#[derive(Clone, Debug, PartialEq)]
+pub struct MinhaSala {
+    pub servidor: String,
+    pub codigo: String,
+    pub passe: Option<String>,
+    pub host: String,
+    pub pessoas: u32,
+    pub na_voz: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EstadoDaConta {
+    pub usuario: Option<Usuario>,
+    pub amigos: Vec<Amigo>,
+    pub recebidos: Vec<PedidoDeAmizade>,
+    pub enviados: Vec<PedidoDeAmizade>,
+    pub salas: Vec<SalaDeAmigo>,
+    /// As salas que a própria conta anunciou de outro aparelho (o celular); a API antiga não manda
+    pub minhas: Vec<SalaDeAmigo>,
+    /// Meus links de amigo ainda válidos (preenchido ao abrir o painel Amigos)
+    pub links: Vec<LinkAtivo>,
+    /// Os aparelhos de mensagens da conta (preenchido ao abrir Conta › Aparelhos)
+    pub aparelhos: Vec<AparelhoDaConta>,
+}
+
+/// Um aparelho de mensagens da minha conta, como o servidor lista
+#[derive(Clone, Debug, PartialEq)]
+pub struct AparelhoDaConta {
+    pub id: String,
+    pub nome: String,
+    /// `windows`, `linux` ou `android`
+    pub plataforma: String,
+    /// Quando apareceu pela última vez, em ms desde 1970
+    pub visto: i64,
+    pub este: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkAtivo {
+    pub id: String,
+    /// Até quando vale, em ms desde 1970
+    pub ate: i64,
+    pub usos: u32,
+    pub maximo: u32,
+}
+
+/// Como a conta está no servidor de verdade, para a aba Testes. Só lê
+#[derive(Clone, Debug, PartialEq)]
+pub struct Checagem {
+    pub amigos: usize,
+    /// Amigos que ainda não podem receber mensagem cifrada
+    pub sem_chave: usize,
+    pub chave_publicada: bool,
+    pub conversas: usize,
+    pub tempo_ms: u128,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum EventoConta {
+    Mudou(EstadoDaConta),
+    /// A senha estava certa: falta o código do app autenticador
+    Pede2fa,
+    /// Ligando os dois fatores: a chave para o app autenticador (texto e endereço do QR code)
+    ChaveDoisFatores { segredo: String, endereco: String },
+    /// Os códigos de recuperação: aparecem uma vez só
+    CodigosDeRecuperacao(Vec<String>),
+    /// Mandamos um código para este e-mail. `confirmar`: do e-mail atual; senão, da troca
+    CodigoDoEmail { email: String, confirmar: bool },
+    /// O meu link de amigo, criado agora: a mensagem pronta para copiar e até quando vale (ms desde 1970)
+    LinkDeAmigo { mensagem: String, codigo: String, ate: i64 },
+    /// Alguém me convidou por link: falta eu aceitar
+    ConviteDeAmigo { token: String, nome: String, identificador: String },
+    /// Conta nova pelo Google: falta escolher o nome
+    PedeNome { sugestao: String },
+    Erro(String),
+    Aviso(String),
+    /// Vincular o Google esbarrou numa outra conta que já entra com ele
+    GoogleDeOutra(GoogleDeOutra),
+    /// Resposta de `checar`
+    Checagem(Result<Checagem, String>),
+    /// A conta foi criada e falta o código que foi para o e-mail
+    PedeConfirmacao { email: String },
+    /// O código de trocar a senha foi para o e-mail
+    PedeCodigoDaSenha { dois_fatores: bool },
+    /// Trocou a senha pelo código: agora é entrar com ela
+    SenhaRedefinida,
+    /// Todas as conversas guardadas neste PC, ao entrar
+    Conversas(Vec<(String, Vec<MensagemDireta>)>),
+    /// Mensagem nova numa conversa, recebida ou enviada
+    Mensagem { amigo: String, mensagem: MensagemDireta },
+    /// Não saiu: o texto volta para o campo
+    NaoEnviou { amigo: String, texto: String, motivo: String },
+    /// Sinais da conexão direta que chegaram, já abertos e conferidos: (de quem, texto)
+    Sinais(Vec<(String, String)>),
+    /// O servidor ainda não tem a conexão direta (responde 404)
+    SemSinais,
+    /// O sinal não saiu (o amigo sem chave, com a chave trocada, sem rede)
+    SinalNaoFoi { amigo: String, motivo: String },
+    /// A mensagem saiu da conversa: a cópia direta deu lugar à do servidor
+    Tirou { amigo: String, id: String },
+    /// Uma imagem guardada neste PC, pedida por `ler_imagem`. Sem ela (passou do prazo, apagada): `None`
+    Imagem { id: String, imagem: Option<(String, Vec<u8>)> },
+    /// Resposta de `feedback`: chegou, ou o motivo de não ter ido (o texto do servidor)
+    Feedback(Result<(), String>),
+    /// Resposta de `admin`: uma por chamada, na ordem; para no primeiro erro (o texto do servidor)
+    Admin { lote: u64, respostas: Vec<Result<Value, String>> },
+}
+
+enum Pedido {
+    Entrar { login: String, senha: String },
+    Codigo(String),
+    Google,
+    NomeGoogle(String),
+    Sair,
+    Adicionar(String),
+    /// Pela conta, como o Adicionar do perfil de quem está na sala
+    AdicionarConta(String),
+    Seguranca(Seguranca),
+    CriarLink,
+    ListarLinks,
+    RevogarLink(String),
+    PreverLink(String),
+    AceitarLink(String),
+    Aceitar(String),
+    Cancelar(String),
+    Remover(String),
+    ListarAparelhos,
+    RemoverAparelho(String),
+    MinhaSala(Option<MinhaSala>),
+    Atualizar,
+    Enviar { para: String, texto: String },
+    Checar,
+    Criar { email: String, nome: String, identificador: String, senha: String },
+    ConfirmarEmail { email: String, codigo: String },
+    ReenviarCodigo(String),
+    Esqueci(String),
+    Redefinir { login: String, codigo: String, senha: String, dois_fatores: String },
+    /// Com o código que o administrador gerou (`POST /v1/auth/reset`), para quem não tem e-mail confirmado
+    RedefinirPeloAdmin { email: String, codigo: String, senha: String },
+    Frase(String),
+    Atividade { jogo: String, artista: String, faixa: String },
+    TrocarIdentificador(String),
+    TrocarSenha { atual: String, nova: String, dois_fatores: String },
+    Prazo(u32),
+    Importar { conta: String, conversas: Vec<(String, Vec<MensagemDireta>)> },
+    Sinal { para: String, texto: String },
+    SinaisRapidos(bool),
+    GuardarDireta { amigo: String, mensagem: MensagemDireta },
+    PeloServidor { amigo: String, id: String, texto: String },
+    GuardarImagem { id: String, mime: String, bytes: Vec<u8> },
+    LerImagem(String),
+    Feedback(Value),
+    Admin { lote: u64, chamadas: Vec<ChamadaAdmin> },
+}
+
+/// Soltar a `Conta` encerra a thread
+pub struct Conta {
+    pedidos: Sender<Pedido>,
+}
+
+impl Conta {
+    pub fn iniciar(base: &str, pasta: &Path, ao_evento: impl Fn(EventoConta) + Send + 'static) -> Result<Conta, String> {
+        let api = Api::new(base)?;
+        let cofre = Cofre::new(pasta);
+        let pasta = pasta.to_owned();
+        let (pedidos, recebidos) = channel();
+        std::thread::spawn(move || Servico::new(api, cofre, pasta, Box::new(ao_evento)).rodar(&recebidos));
+        Ok(Conta { pedidos })
+    }
+
+    fn pedir(&self, pedido: Pedido) {
+        let _ = self.pedidos.send(pedido);
+    }
+
+    pub fn entrar(&self, login: &str, senha: &str) {
+        self.pedir(Pedido::Entrar { login: login.trim().to_owned(), senha: senha.to_owned() });
+    }
+
+    pub fn codigo(&self, codigo: &str) {
+        self.pedir(Pedido::Codigo(codigo.trim().to_owned()));
+    }
+
+    pub fn google(&self) {
+        self.pedir(Pedido::Google);
+    }
+
+    pub fn nome_google(&self, nome: &str) {
+        self.pedir(Pedido::NomeGoogle(nome.trim().to_owned()));
+    }
+
+    pub fn sair(&self) {
+        self.pedir(Pedido::Sair);
+    }
+
+    pub fn adicionar(&self, identificador: &str) {
+        self.pedir(Pedido::Adicionar(identificador.trim().to_owned()));
+    }
+
+    /// Cria um link de amigo (7 dias, 1 pessoa)
+    pub fn criar_link(&self) {
+        self.pedir(Pedido::CriarLink);
+    }
+
+    /// Os meus links ainda válidos, para revogar
+    pub fn listar_links(&self) {
+        self.pedir(Pedido::ListarLinks);
+    }
+
+    pub fn revogar_link(&self, id: &str) {
+        self.pedir(Pedido::RevogarLink(id.to_owned()));
+    }
+
+    /// Quem convidou, antes de aceitar
+    pub fn prever_link(&self, token: &str) {
+        self.pedir(Pedido::PreverLink(token.to_owned()));
+    }
+
+    pub fn aceitar_link(&self, token: &str) {
+        self.pedir(Pedido::AceitarLink(token.to_owned()));
+    }
+
+    pub fn seguranca(&self, pedido: Seguranca) {
+        self.pedir(Pedido::Seguranca(pedido));
+    }
+
+    /// Pedir amizade pela id da conta (32 letras hexadecimais), a que a pessoa anunciou na sala
+    pub fn adicionar_conta(&self, id: &str) {
+        self.pedir(Pedido::AdicionarConta(id.to_owned()));
+    }
+
+    pub fn aceitar(&self, id: &str) {
+        self.pedir(Pedido::Aceitar(id.to_owned()));
+    }
+
+    pub fn cancelar(&self, id: &str) {
+        self.pedir(Pedido::Cancelar(id.to_owned()));
+    }
+
+    pub fn remover(&self, id: &str) {
+        self.pedir(Pedido::Remover(id.to_owned()));
+    }
+
+    /// Lista os aparelhos de mensagens da conta (Conta › Aparelhos)
+    pub fn listar_aparelhos(&self) {
+        self.pedir(Pedido::ListarAparelhos);
+    }
+
+    /// Tira um aparelho da conta: as mensagens novas não vão mais para ele
+    pub fn remover_aparelho(&self, id: &str) {
+        self.pedir(Pedido::RemoverAparelho(id.to_owned()));
+    }
+
+    pub fn minha_sala(&self, sala: Option<MinhaSala>) {
+        self.pedir(Pedido::MinhaSala(sala));
+    }
+
+    pub fn atualizar(&self) {
+        self.pedir(Pedido::Atualizar);
+    }
+
+    pub fn criar(&self, email: &str, nome: &str, identificador: &str, senha: &str) {
+        self.pedir(Pedido::Criar { email: email.trim().to_owned(), nome: nome.trim().to_owned(), identificador: identificador.trim().to_owned(), senha: senha.to_owned() });
+    }
+
+    pub fn confirmar_email(&self, email: &str, codigo: &str) {
+        self.pedir(Pedido::ConfirmarEmail { email: email.to_owned(), codigo: codigo.replace(' ', "") });
+    }
+
+    pub fn reenviar_codigo(&self, email: &str) {
+        self.pedir(Pedido::ReenviarCodigo(email.to_owned()));
+    }
+
+    pub fn esqueci(&self, login: &str) {
+        self.pedir(Pedido::Esqueci(login.trim().to_owned()));
+    }
+
+    /// `dois_fatores` vazio quando a conta não tem
+    pub fn redefinir(&self, login: &str, codigo: &str, senha: &str, dois_fatores: &str) {
+        self.pedir(Pedido::Redefinir { login: login.trim().to_owned(), codigo: codigo.replace(' ', ""), senha: senha.to_owned(), dois_fatores: dois_fatores.trim().to_owned() });
+    }
+
+    /// Com o código do administrador, como `resetPassword` (main/razze-api-client.js)
+    pub fn redefinir_pelo_admin(&self, email: &str, codigo: &str, senha: &str) {
+        self.pedir(Pedido::RedefinirPeloAdmin { email: email.trim().to_owned(), codigo: codigo.trim().to_owned(), senha: senha.to_owned() });
+    }
+
+    pub fn frase(&self, frase: &str) {
+        self.pedir(Pedido::Frase(frase.trim().to_owned()));
+    }
+
+    /// A minha atividade para os amigos (`PUT /v1/me/activity`). Tudo vazio apaga. Não avisa nada: se não foi, vai na próxima
+    /// Feedback e bugs (`POST /v1/feedback`), já montado e conferido por quem chama; o servidor confere de novo
+    pub fn feedback(&self, corpo: Value) {
+        self.pedir(Pedido::Feedback(corpo));
+    }
+
+    /// Chamadas do painel de administração, uma depois da outra, com a sessão desta conta. A resposta volta em `EventoConta::Admin`
+    /// com o mesmo `lote`
+    pub fn admin(&self, lote: u64, chamadas: Vec<ChamadaAdmin>) {
+        self.pedir(Pedido::Admin { lote, chamadas });
+    }
+
+    pub fn atividade(&self, jogo: &str, artista: &str, faixa: &str) {
+        // Como o servidor: caractere de controle vira espaço, e os espaços seguidos viram um
+        let campo = |t: &str| t.split(|c: char| c.is_control() || c.is_whitespace()).filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" ").chars().take(MAX_ATIVIDADE).collect::<String>();
+        self.pedir(Pedido::Atividade { jogo: campo(jogo), artista: campo(artista), faixa: campo(faixa) });
+    }
+
+    pub fn trocar_identificador(&self, nome: &str) {
+        self.pedir(Pedido::TrocarIdentificador(nome.trim().to_owned()));
+    }
+
+    pub fn trocar_senha(&self, atual: &str, nova: &str, dois_fatores: &str) {
+        self.pedir(Pedido::TrocarSenha { atual: atual.to_owned(), nova: nova.to_owned(), dois_fatores: dois_fatores.trim().to_owned() });
+    }
+
+    /// Confere a sessão, os amigos e as mensagens, sem mudar nada. A resposta vem em `EventoConta::Checagem`
+    pub fn checar(&self) {
+        self.pedir(Pedido::Checar);
+    }
+
+    /// Manda uma mensagem direta, cifrada para o amigo
+    pub fn enviar(&self, para: &str, texto: &str) {
+        self.pedir(Pedido::Enviar { para: para.to_owned(), texto: texto.to_owned() });
+    }
+
+    /// Manda um sinal da conexão direta (oferta, resposta, pedido), cifrado para o amigo, por `POST /v1/signals`
+    pub fn sinal(&self, para: &str, texto: &str) {
+        self.pedir(Pedido::Sinal { para: para.to_owned(), texto: texto.to_owned() });
+    }
+
+    /// Busca os sinais a cada 1 s (uma conexão sendo feita) em vez de a cada 3 s
+    pub fn sinais_rapidos(&self, rapidos: bool) {
+        self.pedir(Pedido::SinaisRapidos(rapidos));
+    }
+
+    /// Guarda uma mensagem que foi (ou chegou) pela conexão direta. Volta em `EventoConta::Mensagem`, como as do servidor
+    pub fn guardar_direta(&self, amigo: &str, mensagem: MensagemDireta) {
+        self.pedir(Pedido::GuardarDireta { amigo: amigo.to_owned(), mensagem });
+    }
+
+    /// A mensagem direta `id` ficou sem confirmação: vai pelo servidor, e a cópia direta sai (`EventoConta::Tirou`)
+    pub fn pelo_servidor(&self, amigo: &str, id: &str, texto: &str) {
+        self.pedir(Pedido::PeloServidor { amigo: amigo.to_owned(), id: id.to_owned(), texto: texto.to_owned() });
+    }
+
+    /// Guarda neste PC, protegida, uma imagem da conexão direta
+    pub fn guardar_imagem(&self, id: &str, mime: &str, bytes: Vec<u8>) {
+        self.pedir(Pedido::GuardarImagem { id: id.to_owned(), mime: mime.to_owned(), bytes });
+    }
+
+    /// Pede uma imagem guardada: volta em `EventoConta::Imagem`
+    pub fn ler_imagem(&self, id: &str) {
+        self.pedir(Pedido::LerImagem(id.to_owned()));
+    }
+
+    /// Por quanto tempo o histórico fica neste PC: 0 é para sempre, 30 apaga o que tiver mais de 30 dias. Com o prazo, as
+    /// conversas voltam podadas em `EventoConta::Conversas`
+    pub fn prazo(&self, dias: u32) {
+        self.pedir(Pedido::Prazo(dias));
+    }
+
+    /// Backup no celular: junta as conversas do arquivo às deste PC, pela id, sem apagar nada, como `importAll`. Só vale para a
+    /// conta aberta. As conversas voltam em `EventoConta::Conversas`
+    pub fn importar(&self, conta: &str, conversas: Vec<(String, Vec<MensagemDireta>)>) {
+        self.pedir(Pedido::Importar { conta: conta.to_owned(), conversas });
+    }
+}
+
+fn texto(v: &Value, max: usize) -> String {
+    v.as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
+/// Id de conta ou de pedido: 32 letras hexadecimais. Vai no endereço do pedido
+fn id_valido(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn ler_usuario(v: &Value) -> Usuario {
+    Usuario {
+        id: texto(&v["id"], 32),
+        nome: texto(&v["displayName"], 60),
+        identificador: texto(&v["handle"], 60),
+        frase: texto(&v["bio"], 160),
+        email: texto(&v["email"], 254),
+        email_confirmado: v["emailVerified"] == true,
+        tem_senha: v["hasPassword"] != false,
+        google: v["googleLinked"] == true,
+        dois_fatores: v["twoFactor"] == true,
+        admin: v["role"] == "admin",
+    }
+}
+
+fn ler_amigo(v: &Value) -> Option<Amigo> {
+    let id = texto(&v["id"], 32);
+    if !id_valido(&id) {
+        return None;
+    }
+    let host = texto(&v["sala"]["host"], 32);
+    Some(Amigo {
+        id,
+        nome: texto(&v["displayName"], 60),
+        identificador: texto(&v["handle"], 60),
+        online: v["online"].as_bool().unwrap_or(false),
+        sala: if host.is_empty() { String::new() } else { format!("Na sala de {host}") },
+        chave: v["dmKey"].as_str().filter(|c| mensagens::ler_publica(c).is_some()).map(str::to_owned),
+        aparelhos: v["dmKeys"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|d| d["publicKey"].as_str()).filter(|c| mensagens::ler_publica(c).is_some()).take(10).map(str::to_owned).collect(),
+        atividade: ler_atividade(&v["activity"]),
+    })
+}
+
+fn ler_atividade(v: &Value) -> Option<AtividadeDoAmigo> {
+    let limpo = |c: &str| texto(&v[c], 80).split_whitespace().collect::<Vec<_>>().join(" ");
+    let a = AtividadeDoAmigo { jogo: limpo("game"), artista: limpo("artist"), faixa: limpo("title") };
+    (!a.jogo.is_empty() || !a.artista.is_empty()).then_some(a)
+}
+
+/// Uma mensagem como veio do servidor, ainda cifrada. Vem de fora, então tudo é conferido
+struct Crua {
+    id: String,
+    seq: u64,
+    de: String,
+    para: String,
+    carga: String,
+    quando: i64,
+}
+
+fn ler_crua(v: &Value) -> Option<Crua> {
+    let (id, de, para) = (v["id"].as_str()?, v["from"].as_str()?, v["to"].as_str()?);
+    if !id_valido(id) || !id_valido(de) || !id_valido(para) {
+        return None;
+    }
+    Some(Crua { id: id.to_owned(), seq: v["seq"].as_u64()?, de: de.to_owned(), para: para.to_owned(), carga: v["text"].as_str()?.chars().take(9000).collect(), quando: v["createdAt"].as_i64().unwrap_or(0) })
+}
+
+fn ler_link(v: &Value) -> Option<LinkAtivo> {
+    let id = texto(&v["id"], 32);
+    let numero = |c: &str| v[c].as_u64().map_or(0, |n| n.min(1000) as u32);
+    id_valido(&id).then(|| LinkAtivo { id, ate: v["expiresAt"].as_i64().unwrap_or(0), usos: numero("uses"), maximo: numero("maxUses") })
+}
+
+fn ler_pedido(v: &Value) -> Option<PedidoDeAmizade> {
+    let id = texto(&v["id"], 32);
+    id_valido(&id).then(|| PedidoDeAmizade { id, nome: texto(&v["displayName"], 60) })
+}
+
+fn ler_sala(v: &Value) -> Option<SalaDeAmigo> {
+    let servidor = texto(&v["servidor"], 200);
+    let codigo = texto(&v["codigo"], 6);
+    let codigo_ok = codigo.len() == 6 && codigo.bytes().all(|b| b.is_ascii_uppercase() || (b'2'..=b'9').contains(&b));
+    if !(servidor.starts_with("ws://") || servidor.starts_with("wss://")) || !codigo_ok {
+        return None;
+    }
+    let passe = texto(&v["passe"], 43);
+    let passe_ok = passe.len() == 43 && passe.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    // Os amigos que estão nela; a API antiga só manda quem anunciou
+    let mut amigos: Vec<String> = v["amigos"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|a| a["userId"].as_str()).filter(|id| id_valido(id)).take(10).map(str::to_owned).collect();
+    if amigos.is_empty() {
+        amigos.extend(v["userId"].as_str().filter(|id| id_valido(id)).map(str::to_owned));
+    }
+    Some(SalaDeAmigo { servidor, codigo, passe: passe_ok.then_some(passe), host: texto(&v["host"], 32), pessoas: v["pessoas"].as_u64().unwrap_or(1).min(1000) as u32, amigos })
+}
+
+fn lista<T>(v: &Value, ler: impl Fn(&Value) -> Option<T>) -> Vec<T> {
+    v.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(ler).take(MAX_LISTA).collect()
+}
+
+/// O nome deste PC na lista de aparelhos: o nome do computador, sem caracteres estranhos
+fn nome_do_aparelho() -> String {
+    let nome: String = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default().chars().filter(|c| !c.is_control()).take(40).collect();
+    if nome.trim().is_empty() { "PC".to_owned() } else { nome.trim().to_owned() }
+}
+
+fn corpo_do_batimento(sala: Option<&MinhaSala>) -> Value {
+    let mut corpo = json!({ "clientName": "Nebula nativo", "connections": [], "room": null });
+    if let Some(s) = sala {
+        corpo["salaAtual"] = json!({ "modo": "internet", "host": s.host, "pessoas": s.pessoas, "voz": s.na_voz });
+        // Só anuncia com passe: a senha da sala nunca vai para a RazzeAPI
+        if let Some(passe) = &s.passe {
+            corpo["internetRoom"] = json!({ "servidor": s.servidor, "codigo": s.codigo, "pessoas": s.pessoas, "passe": passe, "host": s.host });
+        }
+    }
+    corpo
+}
+
+/// As mensagens da conta que está aberta
+struct Cifradas {
+    eu: String,
+    chaveiro: Chaveiro,
+    historico: Historico,
+    publicada: bool,
+    /// O servidor ainda não tem as mensagens criptografadas
+    servidor_antigo: bool,
+    /// O servidor ainda não tem os aparelhos (`dm-devices`): tudo em `e2e1`, como antes
+    sem_aparelhos: bool,
+}
+
+impl Cifradas {
+    /// Só fixa a chave de quem mandou depois de abrir: antes disso o cabeçalho não está autenticado
+    fn abrir(&mut self, crua: &Crua) -> MensagemDireta {
+        let mut mensagem = MensagemDireta { id: crua.id.clone(), seq: crua.seq, de: crua.de.clone(), quando: crua.quando, ..MensagemDireta::default() };
+        match mensagens::abrir(&self.chaveiro.par, &self.eu, &crua.de, &crua.para, &crua.carga, Tipo::Mensagem) {
+            Aberta::NaoCifrada => {
+                mensagem.sem_criptografia = true;
+                mensagem.texto = crua.carga.chars().take(mensagens::MAX_TEXTO).collect();
+            }
+            Aberta::Trancada => mensagem.trancada = true,
+            Aberta::Texto { texto, remetente } => {
+                mensagem.texto = texto.chars().take(mensagens::MAX_TEXTO).collect();
+                let chave = mensagens::publica_em_base64(&remetente);
+                if crua.de == self.eu {
+                } else if crua.carga.starts_with("e2e2:") {
+                    // Cada aparelho do amigo tem a sua chave: aparelho novo avisa, mas não é "chave trocada"
+                    mensagem.aparelho_novo = self.chaveiro.conhecer(&crua.de, &chave);
+                } else {
+                    mensagem.chave_mudou = self.chaveiro.fixar(&crua.de, &chave);
+                }
+            }
+        }
+        mensagem
+    }
+
+    fn todas(&self) -> Vec<(String, Vec<MensagemDireta>)> {
+        self.historico.conversas().map(|(amigo, lista)| (amigo.clone(), lista.iter().cloned().collect())).collect()
+    }
+}
+
+struct Servico {
+    api: Api,
+    cofre: Cofre,
+    pasta: PathBuf,
+    cifradas: Option<Cifradas>,
+    avisar: Box<dyn Fn(EventoConta) + Send>,
+    estado: EstadoDaConta,
+    /// As etapas do meio do login ficam só aqui: a tela nunca vê o desafio nem o ticket
+    desafio: String,
+    ticket: String,
+    /// O ticket para mover o Google de outra conta para esta, como `pendente.ticketMover`
+    ticket_mover: String,
+    sala: Option<MinhaSala>,
+    /// O prazo do histórico (0 ou 30 dias), para valer também na conta que abrir depois
+    prazo_dias: u32,
+    /// O servidor respondeu que não tem a conexão direta: para de buscar sinais
+    sem_sinais: bool,
+    /// Uma conexão direta sendo feita: busca os sinais a cada 1 s
+    sinais_rapidos: bool,
+}
+
+impl Servico {
+    fn new(api: Api, cofre: Cofre, pasta: PathBuf, avisar: Box<dyn Fn(EventoConta) + Send>) -> Servico {
+        Servico { api, cofre, pasta, cifradas: None, avisar, estado: EstadoDaConta::default(), desafio: String::new(), ticket: String::new(), ticket_mover: String::new(), sala: None, prazo_dias: 0, sem_sinais: false, sinais_rapidos: false }
+    }
+
+    fn rodar(mut self, pedidos: &Receiver<Pedido>) {
+        if let Some(token) = self.cofre.abrir(self.api.base()) {
+            self.api.usar_token(token);
+            match self.api.get("/v1/me") {
+                Ok(v) => self.entrou_com(&v),
+                Err(e) if e.status == 401 || e.status == 403 => self.limpar_sessao(),
+                Err(_) => {} // sem rede agora: a sessão continua guardada e o próximo batimento tenta de novo
+            }
+        }
+        let (mut batimento, mut leitura, mut sinais) = (Instant::now(), Instant::now(), Instant::now());
+        loop {
+            let a_cada = if self.sinais_rapidos { INTERVALO_DOS_SINAIS_RAPIDO } else { INTERVALO_DOS_SINAIS };
+            let espera = INTERVALO_DAS_MENSAGENS.saturating_sub(leitura.elapsed()).min(a_cada.saturating_sub(sinais.elapsed()));
+            match pedidos.recv_timeout(espera) {
+                Ok(pedido) => self.tratar(pedido),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            let a_cada = if self.sinais_rapidos { INTERVALO_DOS_SINAIS_RAPIDO } else { INTERVALO_DOS_SINAIS };
+            if sinais.elapsed() >= a_cada {
+                self.buscar_sinais();
+                sinais = Instant::now();
+            }
+            if leitura.elapsed() >= INTERVALO_DAS_MENSAGENS {
+                if batimento.elapsed() >= INTERVALO {
+                    self.atualizar();
+                    batimento = Instant::now();
+                }
+                self.ler_mensagens();
+                leitura = Instant::now();
+            }
+        }
+        if self.api.tem_token() {
+            let _ = self.api.delete("/v1/presence");
+        }
+    }
+
+    fn seguranca(&mut self, pedido: Seguranca) {
+        let codigos = |v: &Value| v["recoveryCodes"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(Value::as_str).take(20).map(|c| texto(&json!(c), 40)).collect::<Vec<_>>();
+        let codigo_do_email = |v: &Value, confirmar: bool| EventoConta::CodigoDoEmail { email: texto(&v["enviadoPara"], 254), confirmar };
+        let resposta = match &pedido {
+            Seguranca::ComecarDoisFatores(c) => self.api.post("/v1/me/2fa/setup", Some(&c.em(json!({})))),
+            Seguranca::LigarDoisFatores(codigo) => self.api.post("/v1/me/2fa/enable", Some(&json!({ "code": codigo.trim() }))),
+            Seguranca::DesligarDoisFatores(c) => self.api.post("/v1/me/2fa/disable", Some(&c.em(json!({})))),
+            Seguranca::NovosCodigos(c) => self.api.post("/v1/me/2fa/recovery", Some(&c.em(json!({})))),
+            Seguranca::TrocarEmail { email, confirmacao } => self.api.post("/v1/me/email", Some(&confirmacao.em(json!({ "email": email.trim() })))),
+            Seguranca::ConfirmarEmail => self.api.post("/v1/me/email/verify", None),
+            Seguranca::CodigoDoEmail { codigo, confirmar } => self.api.post("/v1/me/email/confirm", Some(&json!({ "code": codigo.trim(), "purpose": if *confirmar { "confirmar" } else { "trocar-email" } }))),
+            Seguranca::SenhaTambem { email, senha, confirmacao } => self.api.post("/v1/me/password-setup", Some(&confirmacao.em(json!({ "email": email.trim(), "newPassword": senha })))),
+            Seguranca::DesvincularGoogle(c) => self.api.delete_com("/v1/me/google", &c.em(json!({}))),
+            Seguranca::VincularGoogle(codigo) => match self.codigo_do_google() {
+                Ok(mut corpo) => {
+                    if !codigo.trim().is_empty() {
+                        corpo["code2fa"] = json!(codigo.trim());
+                    }
+                    self.api.post("/v1/me/google", Some(&corpo))
+                }
+                Err(e) => return (self.avisar)(EventoConta::Erro(e)),
+            },
+            Seguranca::MoverGoogle(c) => {
+                if self.ticket_mover.is_empty() {
+                    return (self.avisar)(EventoConta::Erro("Vincule o Google de novo.".to_owned()));
+                }
+                self.api.post("/v1/me/google", Some(&c.em(json!({ "ticket": self.ticket_mover, "move": true }))))
+            }
+        };
+        let v = match resposta {
+            Ok(v) => v,
+            // O Google é de outra conta: guarda o ticket para mover e mostra o que a outra conta tem
+            Err(e) if e.codigo == "google_taken" && matches!(pedido, Seguranca::VincularGoogle(_) | Seguranca::MoverGoogle(_)) => {
+                self.ticket_mover = texto(&e.dados["ticket"], 2000);
+                return (self.avisar)(EventoConta::GoogleDeOutra(GoogleDeOutra::ler(&e.dados, &e.mensagem)));
+            }
+            Err(e) => {
+                if e.codigo == "ticket_expired" {
+                    self.ticket_mover.clear();
+                }
+                return self.erro(&e);
+            }
+        };
+        // A resposta traz o usuário já mudado (e-mail, dois fatores, Google)
+        if v["user"].is_object() {
+            self.estado.usuario = Some(ler_usuario(&v["user"]));
+        }
+        match pedido {
+            Seguranca::ComecarDoisFatores(_) => {
+                let endereco = texto(&v["otpauth"], 400);
+                if endereco.starts_with("otpauth://") {
+                    (self.avisar)(EventoConta::ChaveDoisFatores { segredo: texto(&v["secret"], 64), endereco });
+                }
+                return;
+            }
+            Seguranca::LigarDoisFatores(_) | Seguranca::NovosCodigos(_) => (self.avisar)(EventoConta::CodigosDeRecuperacao(codigos(&v))),
+            Seguranca::DesligarDoisFatores(_) => (self.avisar)(EventoConta::Aviso("Verificação em dois fatores desligada.".to_owned())),
+            Seguranca::ConfirmarEmail if v["status"] == "confirm_email" => return (self.avisar)(codigo_do_email(&v, true)),
+            Seguranca::TrocarEmail { .. } | Seguranca::SenhaTambem { .. } => return (self.avisar)(codigo_do_email(&v, false)),
+            Seguranca::CodigoDoEmail { confirmar, .. } => (self.avisar)(EventoConta::Aviso(if confirmar { "E-mail confirmado." } else { "E-mail trocado." }.to_owned())),
+            Seguranca::DesvincularGoogle(_) => (self.avisar)(EventoConta::Aviso("Google desvinculado.".to_owned())),
+            Seguranca::VincularGoogle(_) => (self.avisar)(EventoConta::Aviso("Google vinculado à sua conta.".to_owned())),
+            Seguranca::MoverGoogle(_) => {
+                self.ticket_mover.clear();
+                (self.avisar)(EventoConta::Aviso(if v["deleted"] == true { "Google movido; a outra conta foi excluída." } else { "Google movido para esta conta." }.to_owned()));
+            }
+            Seguranca::ConfirmarEmail => {}
+        }
+        self.atualizar();
+    }
+
+    fn erro(&self, e: &ErroApi) {
+        (self.avisar)(EventoConta::Erro(e.mensagem.clone()));
+    }
+
+    fn tratar(&mut self, pedido: Pedido) {
+        match pedido {
+            Pedido::Entrar { login, senha } => {
+                let resposta = self.api.post("/v1/auth/login", Some(&json!({ "email": login, "login": login, "password": senha })));
+                self.depois_do_login(resposta);
+            }
+            Pedido::Codigo(codigo) => {
+                let resposta = self.api.post("/v1/auth/login/2fa", Some(&json!({ "challenge": self.desafio, "code": codigo })));
+                self.depois_do_login(resposta);
+            }
+            Pedido::Google => self.entrar_com_google(),
+            Pedido::NomeGoogle(nome) => {
+                let resposta = self.api.post("/v1/auth/google/finish", Some(&json!({ "ticket": self.ticket, "handleName": nome })));
+                self.depois_do_login(resposta);
+            }
+            Pedido::Sair => self.sair(),
+            Pedido::Adicionar(identificador) => match self.api.post("/v1/friends/requests", Some(&json!({ "nickname": identificador }))) {
+                Ok(v) => {
+                    let aceito = v["status"] == "accepted";
+                    (self.avisar)(EventoConta::Aviso(if aceito { "Vocês agora são amigos.".to_owned() } else { "Pedido enviado.".to_owned() }));
+                    self.atualizar();
+                }
+                Err(e) => self.erro(&e),
+            },
+            Pedido::AdicionarConta(id) if id.len() == 32 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) => match self.api.post("/v1/friends/requests", Some(&json!({ "userId": id }))) {
+                Ok(v) => {
+                    let aceito = v["status"] == "accepted";
+                    (self.avisar)(EventoConta::Aviso(if aceito { "Vocês agora são amigos.".to_owned() } else { "Pedido enviado.".to_owned() }));
+                    self.atualizar();
+                }
+                Err(e) => self.erro(&e),
+            },
+            Pedido::AdicionarConta(_) => {}
+            Pedido::Seguranca(pedido) => self.seguranca(pedido),
+            Pedido::CriarLink => match self.api.post("/v1/friends/links", None) {
+                Ok(v) => {
+                    let endereco = [texto(&v["url"], 400), texto(&v["appLink"], 400)].into_iter().find(|e| token_de_amigo(e).is_some()).unwrap_or_default();
+                    let codigo = texto(&v["code"], 16);
+                    if endereco.is_empty() {
+                        return (self.avisar)(EventoConta::Erro("O servidor não mandou o link.".to_owned()));
+                    }
+                    let mensagem = format!("Me adiciona no Nebula: {endereco}\n(ou cole o código {codigo} em Adicionar amigo)");
+                    (self.avisar)(EventoConta::LinkDeAmigo { mensagem, codigo, ate: v["expiresAt"].as_i64().unwrap_or(0) });
+                    self.links();
+                }
+                Err(e) if e.status == 404 => (self.avisar)(EventoConta::Erro("Seu servidor ainda não tem links de amigo. Adicione pelo identificador.".to_owned())),
+                Err(e) => self.erro(&e),
+            },
+            Pedido::ListarLinks => self.links(),
+            Pedido::RevogarLink(id) => {
+                if !id_valido(&id) {
+                    return;
+                }
+                if let Err(e) = self.api.delete(&format!("/v1/friends/links/{id}")) {
+                    self.erro(&e);
+                }
+                self.links();
+            }
+            Pedido::PreverLink(token) => {
+                let Some(token) = token_de_amigo(&token) else { return (self.avisar)(EventoConta::Erro("Esse link ou código de convite não parece certo.".to_owned())) };
+                let caminho = format!("/v1/friends/links/preview?token={}", token.replace('-', "%2D"));
+                match self.api.get(&caminho) {
+                    Ok(v) if v["own"] == true => (self.avisar)(EventoConta::Erro("Esse é o seu próprio convite. Mande para um amigo.".to_owned())),
+                    Ok(v) if v["alreadyFriends"] == true => (self.avisar)(EventoConta::Aviso(format!("{} já é seu amigo.", texto(&v["displayName"], 60)))),
+                    Ok(v) => (self.avisar)(EventoConta::ConviteDeAmigo { token, nome: texto(&v["displayName"], 60), identificador: texto(&v["handle"], 60) }),
+                    Err(e) => self.erro(&e),
+                }
+            }
+            Pedido::AceitarLink(token) => {
+                let Some(token) = token_de_amigo(&token) else { return };
+                match self.api.post("/v1/friends/links/accept", Some(&json!({ "token": token }))) {
+                    Ok(v) => {
+                        (self.avisar)(EventoConta::Aviso(format!("Você e {} agora são amigos.", texto(&v["friend"]["displayName"], 60))));
+                        self.atualizar();
+                    }
+                    Err(e) => self.erro(&e),
+                }
+            }
+            Pedido::Aceitar(id) if id_valido(&id) => self.alterar(self.api.post(&format!("/v1/friends/requests/{id}/accept"), None)),
+            Pedido::Cancelar(id) if id_valido(&id) => self.alterar(self.api.delete(&format!("/v1/friends/requests/{id}"))),
+            Pedido::Remover(id) if id_valido(&id) => self.alterar(self.api.delete(&format!("/v1/friends/{id}"))),
+            Pedido::Aceitar(_) | Pedido::Cancelar(_) | Pedido::Remover(_) => {}
+            Pedido::ListarAparelhos => self.listar_aparelhos(),
+            Pedido::RemoverAparelho(id) => {
+                let este = self.cifradas.as_ref().is_some_and(|c| c.chaveiro.aparelho() == id);
+                if id.len() != 16 || !id.bytes().all(|b| b.is_ascii_hexdigit()) || este {
+                    return;
+                }
+                match self.api.delete(&format!("/v1/me/dm-devices/{id}")) {
+                    Ok(_) => {
+                        (self.avisar)(EventoConta::Aviso("Aparelho removido. As mensagens novas não vão mais para ele.".to_owned()));
+                        self.listar_aparelhos();
+                    }
+                    Err(e) => self.erro(&e),
+                }
+            }
+            Pedido::MinhaSala(sala) => {
+                self.sala = sala;
+                self.atualizar();
+            }
+            Pedido::Atualizar => {
+                self.atualizar();
+                self.ler_mensagens();
+            }
+            Pedido::Prazo(dias) => {
+                self.prazo_dias = dias;
+                if let Some(c) = self.cifradas.as_mut()
+                    && c.historico.usar_prazo(dias, mensagens::agora_ms())
+                {
+                    (self.avisar)(EventoConta::Conversas(c.todas()));
+                }
+            }
+            Pedido::Importar { conta, conversas } => {
+                if let Some(c) = self.cifradas.as_mut().filter(|c| c.eu == conta) {
+                    let mut entraram = 0;
+                    for (amigo, lista) in conversas.into_iter().take(2000).filter(|(amigo, _)| id_valido(amigo)) {
+                        let novas = c.historico.juntar(&amigo, lista);
+                        if novas > 0 {
+                            c.historico.salvar(&amigo);
+                            entraram += novas;
+                        }
+                    }
+                    if entraram > 0 {
+                        (self.avisar)(EventoConta::Conversas(c.todas()));
+                    }
+                }
+            }
+            Pedido::Enviar { para, texto } => {
+                if let Err(motivo) = self.enviar(&para, &texto) {
+                    (self.avisar)(EventoConta::NaoEnviou { amigo: para, texto, motivo });
+                }
+            }
+            Pedido::Sinal { para, texto } => {
+                if let Err(motivo) = self.enviar_sinal(&para, &texto) {
+                    (self.avisar)(EventoConta::SinalNaoFoi { amigo: para, motivo });
+                }
+            }
+            Pedido::SinaisRapidos(rapidos) => self.sinais_rapidos = rapidos,
+            Pedido::GuardarDireta { amigo, mensagem } => {
+                if let Some(c) = self.cifradas.as_mut().filter(|_| id_valido(&amigo))
+                    && c.historico.guardar(&amigo, mensagem.clone())
+                {
+                    c.historico.salvar(&amigo);
+                    (self.avisar)(EventoConta::Mensagem { amigo, mensagem });
+                }
+            }
+            Pedido::PeloServidor { amigo, id, texto } => match self.enviar(&amigo, &texto) {
+                Ok(()) => {
+                    if let Some(c) = self.cifradas.as_mut()
+                        && c.historico.tirar(&amigo, &id)
+                    {
+                        c.historico.salvar(&amigo);
+                        (self.avisar)(EventoConta::Tirou { amigo, id });
+                    }
+                }
+                Err(motivo) => (self.avisar)(EventoConta::Erro(format!("Uma mensagem pode não ter chegado: {motivo}"))),
+            },
+            Pedido::GuardarImagem { id, mime, bytes } => {
+                if let Some(c) = &self.cifradas {
+                    c.historico.guardar_imagem(&id, &mime, &bytes);
+                }
+            }
+            Pedido::LerImagem(id) => {
+                let imagem = self.cifradas.as_ref().and_then(|c| c.historico.ler_imagem(&id));
+                (self.avisar)(EventoConta::Imagem { id, imagem });
+            }
+            Pedido::Checar => (self.avisar)(EventoConta::Checagem(self.checar())),
+            Pedido::Criar { email, nome, identificador, senha } => {
+                let resposta = self.api.post("/v1/auth/register", Some(&json!({ "email": email, "displayName": nome, "handleName": identificador, "password": senha })));
+                self.depois_do_login(resposta.map(|mut v| {
+                    v["email"] = json!(email);
+                    v
+                }));
+            }
+            Pedido::ConfirmarEmail { email, codigo } => {
+                let resposta = self.api.post("/v1/auth/confirm-email", Some(&json!({ "email": email, "code": codigo })));
+                self.depois_do_login(resposta);
+            }
+            Pedido::ReenviarCodigo(email) => match self.api.post("/v1/auth/confirm-email/resend", Some(&json!({ "email": email }))) {
+                Ok(_) => (self.avisar)(EventoConta::Aviso("Mandamos outro código.".to_owned())),
+                Err(e) => self.erro(&e),
+            },
+            Pedido::Esqueci(login) => match self.api.post("/v1/auth/forgot", Some(&json!({ "login": login }))) {
+                Ok(v) => (self.avisar)(EventoConta::PedeCodigoDaSenha { dois_fatores: v["twoFactor"] == true }),
+                Err(e) => self.erro(&e),
+            },
+            Pedido::Redefinir { login, codigo, senha, dois_fatores } => {
+                let mut corpo = json!({ "login": login, "code": codigo, "password": senha });
+                if !dois_fatores.is_empty() {
+                    corpo["code2fa"] = json!(dois_fatores);
+                }
+                match self.api.post("/v1/auth/forgot/reset", Some(&corpo)) {
+                    Ok(_) => (self.avisar)(EventoConta::SenhaRedefinida),
+                    Err(e) => self.erro(&e),
+                }
+            }
+            Pedido::RedefinirPeloAdmin { email, codigo, senha } => match self.api.post("/v1/auth/reset", Some(&json!({ "email": email, "code": codigo, "password": senha }))) {
+                Ok(_) => (self.avisar)(EventoConta::SenhaRedefinida),
+                Err(e) => self.erro(&e),
+            },
+            Pedido::Frase(frase) => {
+                let resposta = self.api.patch("/v1/me", &json!({ "bio": frase }));
+                self.perfil_mudou(resposta, "Frase salva.");
+            }
+            Pedido::Feedback(corpo) => {
+                let resposta = self.api.post("/v1/feedback", Some(&corpo));
+                (self.avisar)(EventoConta::Feedback(resposta.map(|_| ()).map_err(|e| e.mensagem)));
+            }
+            Pedido::Admin { lote, chamadas } => {
+                let mut respostas = Vec::new();
+                for c in chamadas {
+                    let resposta = if !rota_de_admin(&c.rota) {
+                        Err("Rota de administração não permitida.".to_owned())
+                    } else if c.corpo.as_ref().is_some_and(|v| !v.is_object() || v.to_string().len() > 2000) {
+                        Err("Pedido de administração inválido.".to_owned())
+                    } else {
+                        let vazio = json!({});
+                        match c.metodo {
+                            MetodoAdmin::Get => self.api.get(&c.rota),
+                            MetodoAdmin::Post => self.api.post(&c.rota, c.corpo.as_ref()),
+                            MetodoAdmin::Patch => self.api.patch(&c.rota, c.corpo.as_ref().unwrap_or(&vazio)),
+                            MetodoAdmin::Delete => self.api.delete(&c.rota),
+                        }
+                        .map_err(|e| e.mensagem)
+                    };
+                    let errou = resposta.is_err();
+                    respostas.push(resposta);
+                    if errou {
+                        break;
+                    }
+                }
+                (self.avisar)(EventoConta::Admin { lote, respostas });
+            }
+            Pedido::Atividade { jogo, artista, faixa } => {
+                if self.api.tem_token() {
+                    let _ = self.api.put("/v1/me/activity", &json!({ "game": jogo, "artist": artista, "title": faixa }));
+                }
+            }
+            Pedido::TrocarIdentificador(nome) => {
+                let resposta = self.api.patch("/v1/me/handle", &json!({ "name": nome }));
+                self.perfil_mudou(resposta, "Identificador trocado.");
+            }
+            Pedido::TrocarSenha { atual, nova, dois_fatores } => {
+                let mut corpo = json!({ "currentPassword": atual, "newPassword": nova });
+                if !dois_fatores.is_empty() {
+                    corpo["code2fa"] = json!(dois_fatores);
+                }
+                match self.api.post("/v1/me/password", Some(&corpo)) {
+                    Ok(_) => (self.avisar)(EventoConta::Aviso("Senha trocada.".to_owned())),
+                    Err(e) => self.erro(&e),
+                }
+            }
+        }
+    }
+
+    fn checar(&self) -> Result<Checagem, String> {
+        if !self.api.tem_token() {
+            return Err("Entre na sua conta para testar.".to_owned());
+        }
+        let inicio = Instant::now();
+        self.api.get("/v1/me").map_err(|e| e.mensagem)?;
+        let resposta = self.api.get("/v1/friends").map_err(|e| e.mensagem)?;
+        let apos = self.cifradas.as_ref().map_or(0, |c| c.historico.apos);
+        self.api.get(&format!("/v1/messages?after={apos}")).map_err(|e| e.mensagem)?;
+        let amigos = lista(&resposta["friends"], ler_amigo);
+        Ok(Checagem {
+            amigos: amigos.len(),
+            sem_chave: amigos.iter().filter(|a| a.chave.is_none()).count(),
+            chave_publicada: self.cifradas.as_ref().is_some_and(|c| c.publicada && !c.servidor_antigo),
+            conversas: self.cifradas.as_ref().map_or(0, |c| c.historico.conversas().count()),
+            tempo_ms: inicio.elapsed().as_millis(),
+        })
+    }
+
+    fn perfil_mudou(&mut self, resposta: Result<Value, ErroApi>, aviso: &str) {
+        match resposta {
+            Ok(v) => {
+                self.estado.usuario = Some(ler_usuario(&v["user"]));
+                (self.avisar)(EventoConta::Mudou(self.estado.clone()));
+                (self.avisar)(EventoConta::Aviso(aviso.to_owned()));
+            }
+            Err(e) => self.erro(&e),
+        }
+    }
+
+    /// Publica a minha chave uma vez por conta. Servidor antigo responde 404, e o envio avisa disso
+    fn publicar_chave(&mut self) -> Result<(), ErroApi> {
+        let Some(c) = self.cifradas.as_mut() else { return Ok(()) };
+        if c.publicada {
+            return Ok(());
+        }
+        match self.api.put("/v1/me/dm-key", &json!({ "publicKey": c.chaveiro.publica_em_base64() })) {
+            Ok(_) => c.servidor_antigo = false,
+            Err(e) if e.status == 404 => c.servidor_antigo = true,
+            Err(e) => return Err(e),
+        }
+        // Este PC como um aparelho da conta, com a mesma chave: os amigos não veem "chave trocada"
+        if !c.servidor_antigo {
+            let corpo = json!({ "publicKey": c.chaveiro.publica_em_base64(), "nome": nome_do_aparelho(), "plataforma": if cfg!(windows) { "windows" } else { "linux" } });
+            match self.api.put(&format!("/v1/me/dm-devices/{}", c.chaveiro.aparelho()), &corpo) {
+                Ok(_) => c.sem_aparelhos = false,
+                Err(e) if e.status == 404 => c.sem_aparelhos = true,
+                Err(e) if e.codigo == "too_many_devices" => {
+                    c.sem_aparelhos = true;
+                    (self.avisar)(EventoConta::Aviso(e.mensagem.clone()));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        c.publicada = true;
+        Ok(())
+    }
+
+    fn enviar(&mut self, para: &str, texto: &str) -> Result<(), String> {
+        let texto = texto.trim();
+        if !id_valido(para) || texto.is_empty() {
+            return Err("Mensagem inválida.".to_owned());
+        }
+        if texto.chars().count() > mensagens::MAX_TEXTO {
+            return Err(format!("A mensagem passa de {} letras.", mensagens::MAX_TEXTO));
+        }
+        self.publicar_chave().map_err(|e| e.mensagem)?;
+        let eu = self.cifradas.as_ref().map(|c| c.eu.clone()).unwrap_or_default();
+        let meus = self.meus_aparelhos();
+        if para == eu {
+            // As anotações: cifradas só para os meus aparelhos
+            let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".to_owned()) };
+            if c.sem_aparelhos || meus.is_empty() {
+                return Err("O servidor Razze ainda não guarda as anotações. Peça para quem cuida dele atualizar.".to_owned());
+            }
+            let carga = mensagens::selar_v2(&c.chaveiro.par, &meus, &c.eu, para, texto).ok_or("Não deu para cifrar a anotação.")?;
+            return self.postar(para, texto, carga, false);
+        }
+        // A chave atual do amigo, buscada a cada envio: se ele trocou de PC, a mensagem já vai para a chave nova
+        let resposta = self.api.get("/v1/friends").map_err(|e| e.mensagem)?;
+        let amigo = resposta["friends"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(ler_amigo).find(|a| a.id == para);
+        let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".to_owned()) };
+        let nome = amigo.as_ref().map_or("Esse amigo", |a| a.nome.as_str());
+        let Some(chave) = amigo.as_ref().and_then(|a| a.chave.as_deref()) else {
+            return Err(if c.servidor_antigo { "O servidor Razze ainda não tem mensagens criptografadas. Peça para quem cuida dele atualizar.".to_owned() } else { format!("{nome} precisa atualizar o Nebula para receber mensagens criptografadas.") });
+        };
+        let dele = mensagens::ler_publica(chave).ok_or("A chave desse amigo é inválida.")?;
+        let aparelhos_dele: Vec<[u8; 32]> = amigo.as_ref().map(|a| a.aparelhos.iter().filter_map(|k| mensagens::ler_publica(k)).collect()).unwrap_or_default();
+        // O amigo com aparelhos: uma mensagem só, aberta em todos os dele e em todos os meus. Sem: e2e1, como antes
+        let carga = if !c.sem_aparelhos && !aparelhos_dele.is_empty() && !meus.is_empty() {
+            let destinos: Vec<[u8; 32]> = aparelhos_dele.iter().chain(meus.iter()).copied().collect();
+            mensagens::selar_v2(&c.chaveiro.par, &destinos, &c.eu, para, texto)
+        } else {
+            mensagens::selar(&c.chaveiro.par, &dele, &c.eu, para, texto, Tipo::Mensagem)
+        }
+        .ok_or("A chave desse amigo é inválida.")?;
+        let chave_mudou = c.chaveiro.fixar(para, chave);
+        self.postar(para, texto, carga, chave_mudou)
+    }
+
+    /// As públicas dos aparelhos da minha conta (este sempre incluído, para a enviada abrir aqui). Servidor sem aparelhos: vazio
+    fn meus_aparelhos(&mut self) -> Vec<[u8; 32]> {
+        let Some(c) = self.cifradas.as_ref() else { return Vec::new() };
+        if c.sem_aparelhos {
+            return Vec::new();
+        }
+        let minha = c.chaveiro.par.publica;
+        let Ok(resposta) = self.api.get("/v1/me/dm-devices") else { return Vec::new() };
+        let mut lista: Vec<[u8; 32]> = resposta["devices"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|d| d["publicKey"].as_str().and_then(mensagens::ler_publica)).take(10).collect();
+        if !lista.contains(&minha) {
+            lista.push(minha);
+        }
+        lista
+    }
+
+    fn listar_aparelhos(&mut self) {
+        let este = self.cifradas.as_ref().map(|c| c.chaveiro.aparelho().to_owned()).unwrap_or_default();
+        match self.api.get("/v1/me/dm-devices") {
+            Ok(v) => {
+                self.estado.aparelhos = v["devices"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().take(10).filter_map(|d| {
+                    let id = texto(&d["id"], 16);
+                    (id.len() == 16).then(|| AparelhoDaConta { este: id == este, id, nome: texto(&d["nome"], 40), plataforma: texto(&d["plataforma"], 10), visto: d["seenAt"].as_i64().unwrap_or(0) })
+                }).collect();
+                (self.avisar)(EventoConta::Mudou(self.estado.clone()));
+            }
+            Err(e) if e.status == 404 => (self.avisar)(EventoConta::Aviso("O servidor Razze ainda não tem a lista de aparelhos.".to_owned())),
+            Err(e) => self.erro(&e),
+        }
+    }
+
+    /// Manda a carga já cifrada e guarda a mensagem na conversa
+    fn postar(&mut self, para: &str, texto: &str, carga: String, chave_mudou: bool) -> Result<(), String> {
+        if !mensagens::cabe(&carga) {
+            return Err("A mensagem ficou grande demais. Mande em duas partes.".to_owned());
+        }
+        let resposta = self.api.post("/v1/messages", Some(&json!({ "to": para, "text": carga }))).map_err(|e| e.mensagem)?;
+        let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".to_owned()) };
+        let enviada = ler_crua(&resposta["message"]).ok_or("O servidor respondeu sem a mensagem.")?;
+        let mensagem = MensagemDireta { id: enviada.id, seq: enviada.seq, de: c.eu.clone(), texto: texto.to_owned(), quando: enviada.quando, chave_mudou, ..MensagemDireta::default() };
+        if c.historico.guardar(para, mensagem.clone()) {
+            c.historico.salvar(para);
+            (self.avisar)(EventoConta::Mensagem { amigo: para.to_owned(), mensagem });
+        }
+        Ok(())
+    }
+
+    /// Cifra e manda um sinal, como `sendSignal`: só para a chave que já está fixada (a chave trocada espera uma mensagem)
+    fn enviar_sinal(&mut self, para: &str, texto: &str) -> Result<(), String> {
+        if !id_valido(para) || texto.is_empty() || texto.len() > MAX_SINAL {
+            return Err("Sinal inválido.".to_owned());
+        }
+        self.publicar_chave().map_err(|e| e.mensagem)?;
+        let chave = self.estado.amigos.iter().find(|a| a.id == para).and_then(|a| a.chave.clone()).ok_or("Esse amigo ainda não tem a conexão direta.")?;
+        let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".to_owned()) };
+        match c.chaveiro.fixada(para) {
+            Some(fixada) if fixada != chave => return Err("A chave desse amigo mudou: a conexão direta espera uma mensagem dele.".to_owned()),
+            Some(_) => {}
+            None => {
+                c.chaveiro.fixar(para, &chave);
+            }
+        }
+        let dele = mensagens::ler_publica(&chave).ok_or("A chave desse amigo é inválida.")?;
+        let carga = mensagens::selar(&c.chaveiro.par, &dele, &c.eu, para, texto, Tipo::Sinal).ok_or("A chave desse amigo é inválida.")?;
+        let de_aparelho = (!c.sem_aparelhos).then(|| c.chaveiro.aparelho().to_owned());
+        match self.api.post("/v1/signals", Some(&json!({ "to": para, "text": carga, "fromDevice": de_aparelho }))) {
+            Ok(_) => Ok(()),
+            Err(e) if e.status == 404 => {
+                self.sem_sinais = true;
+                (self.avisar)(EventoConta::SemSinais);
+                Err(e.mensagem)
+            }
+            Err(e) => Err(e.mensagem),
+        }
+    }
+
+    /// Busca os sinais que chegaram, como `signals`: cada um vem uma vez só. Os velhos, os que não abrem e os de outra chave
+    /// ficam de fora
+    fn buscar_sinais(&mut self) {
+        if self.sem_sinais || !self.api.tem_token() || self.publicar_chave().is_err() {
+            return;
+        }
+        // Com aparelhos, só os sinais deste aparelho e os sem destino: o celular não pega os do PC
+        let rota = match self.cifradas.as_ref() {
+            Some(c) if !c.sem_aparelhos => format!("/v1/signals?device={}", c.chaveiro.aparelho()),
+            _ => "/v1/signals".to_owned(),
+        };
+        let resposta = match self.api.get(&rota) {
+            Ok(v) => v,
+            Err(e) => {
+                if e.status == 404 {
+                    self.sem_sinais = true;
+                    (self.avisar)(EventoConta::SemSinais);
+                }
+                return;
+            }
+        };
+        let Some(c) = self.cifradas.as_mut() else { return };
+        let agora = mensagens::agora_ms();
+        let mut sinais = Vec::new();
+        for v in resposta["signals"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().take(MAX_LISTA) {
+            let (Some(de), Some(carga)) = (v["from"].as_str(), v["text"].as_str()) else { continue };
+            if !id_valido(de) || de == c.eu || (agora - v["createdAt"].as_i64().unwrap_or(0)).abs() > SINAL_VALE_MS {
+                continue;
+            }
+            let Aberta::Texto { texto, remetente } = mensagens::abrir(&c.chaveiro.par, &c.eu, de, &c.eu, carga, Tipo::Sinal) else { continue };
+            if texto.len() > MAX_SINAL {
+                continue;
+            }
+            let chave = mensagens::publica_em_base64(&remetente);
+            match c.chaveiro.fixada(de) {
+                Some(fixada) if fixada != chave => continue,
+                Some(_) => {}
+                None => {
+                    c.chaveiro.fixar(de, &chave);
+                }
+            }
+            sinais.push((de.to_owned(), texto));
+        }
+        if !sinais.is_empty() {
+            (self.avisar)(EventoConta::Sinais(sinais));
+        }
+    }
+
+    /// Busca o que chegou. A primeira leitura nesta conta traz o histórico que o servidor guarda, sem contar como mensagem nova
+    fn ler_mensagens(&mut self) {
+        if !self.api.tem_token() || self.publicar_chave().is_err() {
+            return;
+        }
+        let Some(c) = self.cifradas.as_mut() else { return };
+        let primeira = !c.historico.ja_leu;
+        let mut novas = Vec::new();
+        for _ in 0..PAGINAS_POR_LEITURA {
+            let Ok(resposta) = self.api.get(&format!("/v1/messages?after={}", c.historico.apos)) else { break };
+            let mut ultima = c.historico.apos;
+            let mut tocadas = BTreeSet::new();
+            for v in resposta["messages"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+                ultima = ultima.max(v["seq"].as_u64().unwrap_or(0));
+                let Some(crua) = ler_crua(v).filter(|m| m.de == c.eu || m.para == c.eu) else { continue };
+                let amigo = if crua.de == c.eu { crua.para.clone() } else { crua.de.clone() };
+                let mensagem = c.abrir(&crua);
+                if c.historico.guardar(&amigo, mensagem.clone()) {
+                    tocadas.insert(amigo.clone());
+                    novas.push((amigo, mensagem));
+                }
+            }
+            for amigo in &tocadas {
+                c.historico.salvar(amigo);
+            }
+            let andou = ultima > c.historico.apos;
+            c.historico.li_ate(ultima);
+            if resposta["more"] != true || !andou {
+                break;
+            }
+        }
+        if primeira {
+            if !novas.is_empty() {
+                (self.avisar)(EventoConta::Conversas(c.todas()));
+            }
+            return;
+        }
+        for (amigo, mensagem) in novas {
+            (self.avisar)(EventoConta::Mensagem { amigo, mensagem });
+        }
+    }
+
+    /// Abre o chaveiro e o histórico da conta, cada conta na sua pasta
+    fn abrir_mensagens(&mut self, id: &str) {
+        if !id_valido(id) || self.cifradas.as_ref().is_some_and(|c| c.eu == id) {
+            return;
+        }
+        let pasta = self.pasta.join("mensagens").join(id);
+        if std::fs::create_dir_all(&pasta).is_err() {
+            return;
+        }
+        let mut historico = Historico::abrir(&pasta);
+        historico.usar_prazo(self.prazo_dias, mensagens::agora_ms());
+        let cifradas = Cifradas { eu: id.to_owned(), chaveiro: Chaveiro::abrir(&pasta), historico, publicada: false, servidor_antigo: false, sem_aparelhos: false };
+        (self.avisar)(EventoConta::Conversas(cifradas.todas()));
+        self.cifradas = Some(cifradas);
+    }
+
+    fn alterar(&mut self, resposta: Result<Value, ErroApi>) {
+        match resposta {
+            Ok(_) => self.atualizar(),
+            Err(e) => self.erro(&e),
+        }
+    }
+
+    fn depois_do_login(&mut self, resposta: Result<Value, ErroApi>) {
+        match resposta {
+            Ok(v) if v["status"] == "confirm_email" => (self.avisar)(EventoConta::PedeConfirmacao { email: texto(&v["email"], 254) }),
+            Ok(v) if v["status"] == "choose_handle" => {
+                self.ticket = texto(&v["ticket"], 2000);
+                (self.avisar)(EventoConta::PedeNome { sugestao: texto(&v["suggestion"], 32) });
+            }
+            Ok(v) => match v["accessToken"].as_str() {
+                Some(token) => {
+                    self.api.usar_token(token.to_owned());
+                    if !self.cofre.guardar(self.api.base(), token) {
+                        (self.avisar)(EventoConta::Aviso("Não foi possível guardar a sessão: você vai precisar entrar de novo.".to_owned()));
+                    }
+                    self.desafio.clear();
+                    self.ticket.clear();
+                    self.entrou_com(&v);
+                }
+                None => (self.avisar)(EventoConta::Erro("Sua conta aguarda aprovação do servidor.".to_owned())),
+            },
+            // Criou a conta e fechou o app antes do código
+            Err(e) if e.codigo == "email_unconfirmed" => {
+                self.erro(&e);
+                (self.avisar)(EventoConta::PedeConfirmacao { email: texto(&e.dados["email"], 254) });
+            }
+            Err(e) if e.codigo == "2fa_required" => {
+                self.desafio = texto(&e.dados["challenge"], 64);
+                (self.avisar)(EventoConta::Pede2fa);
+            }
+            Err(e) => self.erro(&e),
+        }
+    }
+
+    /// O navegador abre no Google; volta o código para a RazzeAPI trocar, como `googleCodigo` (main/razze-service.js)
+    fn codigo_do_google(&mut self) -> Result<Value, String> {
+        let cliente = match self.api.get("/v1/auth/google/config") {
+            Ok(v) if v["enabled"] == true => texto(&v["clientId"], 200),
+            Ok(_) => return Err("Entrar com Google não está ligado neste servidor.".to_owned()),
+            Err(e) => return Err(e.mensagem),
+        };
+        let r = google::entrar(&cliente)?;
+        Ok(json!({ "code": r.codigo, "codeVerifier": r.verificador, "redirectUri": r.redirecionamento }))
+    }
+
+    fn entrar_com_google(&mut self) {
+        match self.codigo_do_google() {
+            Ok(mut corpo) => {
+                corpo["escolherNome"] = json!(true);
+                let resposta = self.api.post("/v1/auth/google", Some(&corpo));
+                self.depois_do_login(resposta);
+            }
+            Err(e) => (self.avisar)(EventoConta::Erro(e)),
+        }
+    }
+
+    fn entrou_com(&mut self, v: &Value) {
+        let usuario = ler_usuario(&v["user"]);
+        self.abrir_mensagens(&usuario.id);
+        self.estado.usuario = Some(usuario);
+        self.atualizar();
+        self.ler_mensagens();
+    }
+
+    fn limpar_sessao(&mut self) {
+        self.api.usar_token(String::new());
+        self.ticket_mover.clear();
+        self.cofre.apagar();
+        self.cifradas = None;
+        self.sem_sinais = false;
+        self.estado = EstadoDaConta::default();
+        (self.avisar)(EventoConta::Mudou(self.estado.clone()));
+    }
+
+    fn sair(&mut self) {
+        if self.api.tem_token() {
+            let _ = self.api.delete("/v1/presence");
+            let _ = self.api.post("/v1/auth/logout", None);
+        }
+        self.limpar_sessao();
+    }
+
+    /// O batimento da presença e as listas. Sessão recusada: sai da conta
+    fn links(&mut self) {
+        if let Ok(v) = self.api.get("/v1/friends/links") {
+            self.estado.links = lista(&v["links"], ler_link).into_iter().take(20).collect();
+            (self.avisar)(EventoConta::Mudou(self.estado.clone()));
+        }
+    }
+
+    fn atualizar(&mut self) {
+        if !self.api.tem_token() {
+            return;
+        }
+        let resultado = self.api.post("/v1/presence/heartbeat", Some(&corpo_do_batimento(self.sala.as_ref()))).and_then(|_| {
+            Ok((self.api.get("/v1/friends")?, self.api.get("/v1/friends/requests")?, self.api.get("/v1/rooms")?))
+        });
+        match resultado {
+            Ok((amigos, pedidos, salas)) => {
+                self.estado.amigos = lista(&amigos["friends"], ler_amigo);
+                self.estado.recebidos = lista(&pedidos["incoming"], ler_pedido);
+                self.estado.enviados = lista(&pedidos["outgoing"], ler_pedido);
+                self.estado.salas = lista(&salas["internet"], ler_sala);
+                self.estado.minhas = lista(&salas["minhas"], ler_sala);
+                (self.avisar)(EventoConta::Mudou(self.estado.clone()));
+            }
+            Err(e) if e.status == 401 || ["account_disabled", "account_pending"].contains(&e.codigo.as_str()) => {
+                self.limpar_sessao();
+                (self.avisar)(EventoConta::Aviso("Sua sessão acabou. Entre de novo.".to_owned()));
+            }
+            Err(_) => {} // sem rede: tenta de novo no próximo batimento
+        }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn le_o_google_de_outra_conta_com_limites() {
+        let e = json!({ "code": "google_taken", "handle": "ana#0001\u{7}", "amigos": 3, "mensagens": 99_999_999_999u64, "redes": "x", "excluir": true, "bloqueio": null, "ticket": "segredo" });
+        let g = GoogleDeOutra::ler(&e, "Esse Google é da conta ana#0001.");
+        assert_eq!(g, GoogleDeOutra { mensagem: "Esse Google é da conta ana#0001.".into(), identificador: "ana#0001".into(), amigos: 3, mensagens: 1_000_000, redes: 0, excluir: true, bloqueio: String::new() });
+        assert!(!format!("{g:?}").contains("segredo"), "o ticket não sai da thread da conta");
+    }
+
+    #[test]
+    fn id_so_entra_no_endereco_se_for_valido() {
+        assert!(id_valido(&"a".repeat(32)));
+        assert!(!id_valido("../../v1/admin"));
+        assert!(!id_valido(&"A".repeat(32)));
+    }
+
+    #[test]
+    fn recusa_sala_de_amigo_malformada() {
+        let boa = json!({ "servidor": "ws://1.2.3.4:8765", "codigo": "ABC234", "pessoas": 3, "host": "Ana", "passe": "x".repeat(43) });
+        assert_eq!(ler_sala(&boa).unwrap().passe.unwrap().len(), 43);
+        assert!(ler_sala(&json!({ "servidor": "http://x", "codigo": "ABC234" })).is_none());
+        assert!(ler_sala(&json!({ "servidor": "ws://x", "codigo": "abc" })).is_none());
+        assert!(ler_sala(&json!({ "servidor": "ws://x", "codigo": "ABC234", "passe": "curto" })).unwrap().passe.is_none());
+    }
+
+    #[test]
+    fn a_sala_do_amigo_diz_quais_amigos_estao_nela() {
+        let (a, b) = ("a".repeat(32), "b".repeat(32));
+        let sala = ler_sala(&json!({ "servidor": "ws://x", "codigo": "ABC234", "userId": a, "amigos": [{ "userId": a }, { "userId": b }, { "userId": "../x" }] })).unwrap();
+        assert_eq!(sala.amigos, [a.clone(), b]);
+        // A API antiga: só quem anunciou
+        assert_eq!(ler_sala(&json!({ "servidor": "ws://x", "codigo": "ABC234", "userId": a })).unwrap().amigos, [a]);
+        assert!(ler_sala(&json!({ "servidor": "ws://x", "codigo": "ABC234", "userId": "nao" })).unwrap().amigos.is_empty());
+    }
+
+    #[test]
+    fn batimento_nao_leva_senha_e_so_anuncia_com_passe() {
+        let mut sala = MinhaSala { servidor: "ws://x".into(), codigo: "ABC234".into(), passe: None, host: "Ana".into(), pessoas: 2, na_voz: true };
+        let sem_passe = corpo_do_batimento(Some(&sala));
+        assert!(sem_passe.get("internetRoom").is_none());
+        assert_eq!(sem_passe["salaAtual"]["voz"], true);
+        sala.passe = Some("p".repeat(43));
+        assert_eq!(corpo_do_batimento(Some(&sala))["internetRoom"]["codigo"], "ABC234");
+        assert!(!corpo_do_batimento(Some(&sala)).to_string().contains("password"));
+    }
+}
+
+#[cfg(test)]
+mod testes_do_link {
+    use super::token_de_amigo;
+
+    #[test]
+    fn le_o_convite_de_amigo_como_o_app_atual() {
+        let t = "AbCdEfGhIjKlMnOpQrStUvWx_-12";
+        assert_eq!(token_de_amigo(t).as_deref(), Some(t));
+        assert_eq!(token_de_amigo(&format!("telap2p://amigo/{t}")).as_deref(), Some(t));
+        assert_eq!(token_de_amigo(&format!("https://api.exemplo.com/a/{t}")).as_deref(), Some(t));
+        assert_eq!(token_de_amigo("abcd-efgh-jk").as_deref(), Some("ABCD-EFGH-JK"));
+        assert_eq!(token_de_amigo(&format!("Me adiciona no Nebula: https://x.com/a/{t}\n(ou cole o código ABCD-EFGH-JK em Adicionar amigo)")).as_deref(), Some(t));
+        assert_eq!(token_de_amigo("cole o código abcd-efgh-jk").as_deref(), Some("ABCD-EFGH-JK"));
+        assert!(token_de_amigo("lucas#0420").is_none());
+        assert!(token_de_amigo("lucas").is_none());
+        assert!(token_de_amigo("telap2p://amigo/curto").is_none());
+        assert!(token_de_amigo("https://x.com/b/AbCdEfGhIjKlMnOpQrStUvWx").is_none());
+    }
+}

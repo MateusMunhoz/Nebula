@@ -1,0 +1,16 @@
+[package]
+name = "nebula-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+flate2 = "1.1.10"
+futures-util = "0.3.34"
+getrandom = "0.4.3"
+miniz_oxide = "0.9.1"
+regex = "1.13.1"
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
+tokio-tungstenite = "0.30.0"

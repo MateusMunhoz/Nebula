@@ -32,7 +32,7 @@ Regras específicas de cada parte carregam sozinhas de `.claude/rules/` quando v
 - Qual teste rodar para cada mudança: skill `testar`.
 
 ## Proibido para agentes
-- Publicar: `npm run publicar`, `node publicar.js` (inclui `--gerar-chave`). Só um humano publica.
+- Publicar: `npm run publicar`, `node publicar.js` (inclui `--gerar-chave`), `node nativo/publicar.cjs`. Só um humano publica.
 - `git push`, `git tag`, `gh release`. Subir e publicar é do humano. Commits: só no fluxo abaixo.
 - Ler ou copiar a chave de assinatura (`~/.tela-p2p/`), `razze-api/.env`, `razze-api/data/`.
 - Mudar a chave pública do `boot.js`: os apps de todos passariam a recusar as atualizações.

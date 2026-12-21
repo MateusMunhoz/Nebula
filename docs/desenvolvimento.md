@@ -189,6 +189,80 @@ Cliente só das salas do modo Internet, instalado por sideload (SideStore, AltSt
   `npx playwright install webkit` uma vez). O WebKit do Playwright no Windows não tem `mediaDevices` nem WebRTC: o teste põe um
   `mediaDevices` mínimo; voz e telas de verdade só se provam num iPhone.
 
+## Protótipo nativo em Rust (`nativo/`)
+
+Avaliação de um app sem Electron. Spec e fases: [`spec/app-nativo-rust.md`](spec/app-nativo-rust.md). É um projeto à parte: nada dele
+entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa dele.
+
+- `nativo/crates/nebula-core`: o protocolo da sala e a conexão, sem telas.
+- `nativo/crates/nebula-media`: assiste uma transmissão e entra na voz pelo libwebrtc da LiveKit (o binário pronto é
+  baixado na primeira compilação).
+- `nativo/crates/nebula-conta`: login, sessão protegida pelo Windows, amigos e presença na RazzeAPI.
+- `nativo/crates/nebula-iced`: a janela em iced.
+- **Abrir:** `cd nativo` e `cargo run -p nebula-iced`. Precisa de Rust e do Visual Studio Build Tools.
+- **Conta:** `cargo test -p nebula-conta` testa contra uma RazzeAPI local em memória, com contas de teste. `--example conta_real -- PASTA` faz o
+  caminho completo com a janela, e `--example criar_real` testa o Criar sala. Nenhum deles toca a conta real.
+- **Música:** `cargo run -p nebula-iced --example musica_real` abre a janela e testa, sem som, entrar, pôr música, ouvir, pausar e retomar.
+  Precisa de internet e do WebView2. `--example fila_real -- PASTA` passa pela fila contra a sala de verdade, sem o player.
+- **Voz:** `cargo test -p nebula-media --test voz_real` conversa com o `voice.js` usando um tom, sem abrir dispositivos. `-- --ignored` usa o microfone
+  de verdade, e `cargo run -p nebula-media --example som_real` abre o microfone e o alto-falante por 3 s e mostra o volume. Nenhum deles grava.
+- **Assistir:** `cargo run -p nebula-iced --example assistir_real -- PASTA` faz duas pessoas transmitirem e confere pela cor na tela se cada vídeo está
+  no lugar. Traz a janela para a frente e passa por tela cheia. Nas fotos o vídeo sai preto: ele é outra janela, e a foto só pega a do app.
+- **Subsalas:** `cargo test -p nebula-media --test subsalas_real` cria, muda de canal, move e apaga com o `voice.js` do Chromium.
+- **Chat:** `cargo test -p nebula-core --test arquivos_real` troca arquivos numa sala de verdade. `cargo run -p nebula-iced --example chat_real` faz o mesmo pela janela.
+- **Aba Testes:** `cargo run -p nebula-iced --example testes_real -- PASTA` roda a aba com a janela contra servidores locais, respondendo Sim às perguntas. Toca dois tons baixos e abre o microfone.
+- **Conta e mensagens:** `cargo test -p nebula-conta` roda contra uma RazzeAPI local em memória e abre o que o `main/mensagens-cripto.js` cifrou, e vice-versa. `cargo run -p nebula-iced --example mensagens_real -- PASTA` faz o mesmo com a janela: mensagem, convite, ligar e atender.
+  A conexão direta: `cargo test -p nebula-media --test direto_real` conecta duas mídias entre si e com o `mensagens-direto.js` num Chromium
+  invisível. `cargo run -p nebula-iced --example direto_real -- PASTA` faz o mesmo pela janela, com texto, arquivos e a volta pelo servidor.
+- **Atividade:** `cargo test -p nebula-iced --lib atividade` confere a leitura, o histórico, o ícone do .exe e o que chega pela sala.
+  `cargo run -p nebula-iced --example atividade_real -- PASTA` abre a janela com um "jogo" falso (o `cmd.exe` renomeado), contra a
+  RazzeAPI e a sala locais.
+- **Apoio e feedback:** `cargo test -p nebula-iced --lib apoio` confere o código Pix (o mesmo do app atual), as respostas do feedback e
+  o print reduzido. `cargo test -p nebula-conta --test api_real -- feedback` manda o feedback a uma RazzeAPI local.
+- **Administração:** `cargo test -p nebula-iced --lib admin` confere a leitura das respostas, os filtros e as rotas.
+  `cargo test -p nebula-iced --test admin_real` faz cada ação do painel contra uma RazzeAPI local, com contas de teste.
+- **Backup no celular:** `cargo test -p nebula-iced --lib celular` confere a cifra, a tradução das preferências e as mensagens.
+  `cargo test -p nebula-iced --test celular_real` troca arquivos com o modelo do app atual (pelo Node) e faz o papel do celular
+  contra o servidor da rede local, em 127.0.0.1.
+- **Temas especiais:** `cargo test -p nebula-iced --test cliques -- tema_especial` escolhe o Cloud, o Du'Sol, o Di'Luna, o Renascença, o Top Gun, o E.V.A e o Arasaka pela aba Tema,
+  troca as cores, entra numa sala com cada um e volta ao Padrão com as cores de antes. `cargo test -p nebula-iced --lib celular` confere o tema no backup.
+  Antes, passa pelo vidro (Material, Transparência, Bordas, o tema pronto que traz o material e o modo gamer). `cargo test -p nebula-iced
+  --lib tema::` confere as contas do vidro e as manchas do céu.
+- **Desempenho:** `cargo test -p nebula-iced --lib desempenho` confere a leitura dos contadores da placa de vídeo, a árvore de processos, as
+  médias, as taxas da transmissão, o texto do codificador em uso e mede o processador deste PC de verdade (com a tabela por processo).
+  `cargo test -p nebula-media --lib estatisticas` confere a leitura do libwebrtc (sem a câmera no canto); `assistir_real` e
+  `transmitir_real` conferem os números de uma transmissão de verdade. `cargo test -p nebula-iced --test cliques -- desempenho` abre as
+  duas abas.
+- **Fundo do perfil e recorte:** `cargo test -p nebula-iced --lib fundos recorte` confere o WebP, a troca em pedaços entre dois apps, o
+  que é recusado e a geometria do recorte. `cargo test -p nebula-iced --test cliques -- fundo recorte` passa pela aba e pelo cartão.
+- **Comando de voz:** `cargo test -p nebula-iced --lib comando_voz whisper` confere as regras (os casos do app atual), a busca no
+  YouTube e o download com SHA-256 por um servidor de mentira no próprio PC (zip pelo `tar.exe`, modelo, cancelar, apagar).
+  `cargo test -p nebula-iced --test cliques -- comando_de_voz` passa pela aba Recursos extras e pelas respostas a cada frase ouvida.
+  `cargo test -p nebula-iced --lib pedidos_livres` confere os pedidos livres: as ações e o contexto, a conferência do que o modelo
+  pede, o endereço local, a chave cifrada e os pedidos à nuvem e ao servidor local, por servidores de mentira no próprio PC.
+  Ouvir de verdade (microfone e Whisper) e um modelo de verdade (Ollama ou a API da Anthropic, com chave) são teste manual.
+- **Queda:** `cargo test -p nebula-core --test voltar_real` corta a conexão num túnel e confere a volta, a senha nova e a troca de host.
+- **Transmitir:** `cargo test -p nebula-media --test transmitir_real` faz o Chromium, numa janela invisível, assistir a tela deste PC.
+  `cargo run --release -p nebula-iced --example transmitir_real -- PASTA [QUALIDADE]` faz o mesmo pela janela e mede a CPU. A imagem não sai do PC,
+  mas as fotos em PASTA mostram a tela.
+- **Comparar com o app atual:** `cargo build --release -p nebula-iced --example medir` e depois `node nativo/medir.cjs` mede memória e CPU
+  nos dois apps. Abre janelas e leva uns 5 minutos por rodada.
+- **Ver as telas:** `cargo run -p nebula-iced --example foto -- PASTA 5` abre a janela, passa pelas telas com dados de exemplo e salva
+  o que o renderizador real desenhou, na escala do PC. O número é o tempo em cada tela, em tiques de 300 ms: com 1, a foto pode sair
+  antes de a tela terminar de desenhar. A foto pega o último quadro guardado: se a tela mudou depois dele, textos podem faltar (o
+  campo de escrever é o primeiro a sumir). A janela de verdade mostra tudo; repita a tela com uma mudança visível para conferir.
+- **Cliques:** `cargo test -p nebula-iced` clica nos botões principais com eventos de mouse, sem abrir janela.
+- **Atualização:** `cargo test -p nebula-iced --lib atualizacao` confere a escolha da versão, a assinatura (inclusive uma feita pelo
+  Node, como a do `publicar.cjs`) e o download por um GitHub de mentira; `cargo test -p nebula-iced --test cliques -- versao_nova`
+  passa pelo cartão do Início. `tests/publicar-nativo.test.js` (no `npm test`) confere a versão e o manifesto do `publicar.cjs`.
+  `cargo test -p nebula-iced --lib -- --ignored github_de_verdade` procura, confere e baixa a versão publicada no GitHub de verdade
+  (a lista sem login fica 60 s em cache: logo depois de publicar, pode ainda não aparecer). Instalar por cima de uma versão
+  antiga pelo botão do app e desinstalar pelo Windows são teste manual.
+- **Testes:** `cargo test -p nebula-core` entra numa sala de verdade pelo `signaling.js` (precisa do Node e do `npm ci`).
+  `cargo test -p nebula-core -- --ignored` confere, em 25 s, que ele continua na sala depois do ping do servidor.
+  `cargo test -p nebula-media` assiste, em 1080p, uma transmissão do Chromium feita numa janela invisível do Electron e
+  conversa com o `voice.js` por um tom, sem abrir o microfone (só Windows).
+
 ## Ajudantes nativos
 
 - **Compilar:** `native\build.cmd`, com o Visual Studio Build Tools (C++ e o SDK do Windows).
@@ -252,6 +326,23 @@ Para mandar para o GitHub, o PC precisa do Git e do [GitHub CLI](https://cli.git
 **Mudou servidor ou protocolo da sala?** Atualize o servidor de produção **antes** de publicar (passo a passo em
 [Servidores em produção](servidores-producao.md)): um app novo falando com um servidor velho quebra para quem atualizou.
 Quem publica (Andrick ou Mateus) combina antes, para duas pessoas não publicarem ao mesmo tempo.
+
+### App nativo (beta)
+
+O app em Rust sai à parte, como pré-release do GitHub (a tag é `nativo-vX.Y.Z`), com a mesma chave. O app atual não vê essas versões.
+Precisa do Rust, do NSIS (o `makensis` que o `npm run publicar` já baixou serve) e de tudo commitado:
+
+```
+node nativo/publicar.cjs
+```
+
+Isso compila em release, gera o `dist\nativo\Nebula-Nativo-Instalador.exe`, assina o manifesto (`nativo.json` e `nativo.sig`) e manda
+o commit da versão, a tag e a pré-release. A versão é a do `nativo/Cargo.toml` se ela ainda não foi publicada; senão, a seguinte.
+Opções: `node nativo/publicar.cjs 0.2.0`, `--notas "o que mudou"` e `--sem-github` (só gera e assina, para testar o instalador).
+O app nativo instalado acha a versão nova sozinho, confere a assinatura e se atualiza pelo instalador, também sem clique (as regras
+estão em `app/atualizacao.rs`). Em `%LOCALAPPDATA%\Nebula-nativo\atualizacoes`, `tentativa.txt` guarda a última versão que ele tentou
+instalar sozinho: se o app abre e continua atrás dela, fica só o botão.
+O ícone do Windows é o `recursos/icone.ico`, com um desenho para cada tamanho (nos pequenos, o N em traço cheio).
 
 A chave foi criada uma vez com `node publicar.js --gerar-chave`, que grava a parte pública no `boot.js`. **Não rode de novo:** uma chave nova faria os apps dos amigos recusarem as suas atualizações.
 
