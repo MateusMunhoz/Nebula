@@ -318,6 +318,10 @@ pub enum Mensagem {
     Puxar(window::Direction),
     Minimizar,
     Maximizar,
+    /// A janela mudou de lugar ou de tamanho, e depois parou: guarda para a próxima vez
+    JanelaMexeu,
+    GuardarJanela,
+    AlternarLembrarJanela,
     Fechar,
     /// O X da janela: minimiza, e a call continua. Sair é pelo menu da bandeja
     FecharJanela,
@@ -610,6 +614,7 @@ pub enum Mensagem {
     TestarVolume,
     AlternarIgualarVozes,
     AlternarIgualarTelas,
+    AlternarMusicaNoSurdo,
     /// Ler o medidor de cada voz e cada tela, com o painel de volume ou o cartão da pessoa aberto
     MedirSom,
     /// Liga e desliga o modo 3D da sala
@@ -804,6 +809,8 @@ pub enum Mensagem {
     ArrastarMusica(f32),
     SoltarMusica,
     VolumeDaMusica(f32),
+    /// Entrar na rádio de um canal, tenha música ou não. Sair é o `PararDeOuvir`
+    EntrarNaRadio(String),
     PararDeOuvir,
     TocarOuPausar,
     Proxima,
@@ -905,6 +912,12 @@ pub enum Mensagem {
     ContaCodigo,
     ContaNome,
     ContaGoogle,
+    /// Na escolha do nome: já tem conta, entra com a senha e vincula este Google
+    JaTenhoConta,
+    /// No servidor só com Google: mostra o formulário de quem já tinha senha
+    EntrarComSenha,
+    /// Desiste do login que ficou no navegador
+    CancelarGoogle,
     ContaSair,
     AmigoNovo(String),
     AdicionarAmigo,
@@ -997,6 +1010,14 @@ pub struct Opcoes {
 }
 
 /// O player e o que ele já contou à sala
+/// Onde a música estava quando acabou com a pessoa na rádio
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum VoltaDaRadio {
+    Grande,
+    Minimizada,
+    Flutuante,
+}
+
 #[derive(Default)]
 struct Ouvinte {
     canal: String,
@@ -1205,6 +1226,8 @@ pub struct App {
     /// Só o destaque aparece, e os outros ficam em pausa
     pub so_esta: bool,
     pub tela_cheia: bool,
+    /// A janela já está no lugar guardado: antes disso, o tamanho dela é o de fábrica e não se guarda
+    janela_no_lugar: bool,
     pub prefs: Preferencias,
     pub ajustes_de_voz: bool,
     pub microfones: Vec<String>,
@@ -1261,6 +1284,18 @@ pub struct App {
     pub conta_etapa: Etapa,
     pub conta_erro: String,
     pub conta_ocupada: bool,
+    /// O navegador está aberto no Google, e o app espera a volta
+    pub esperando_google: bool,
+    /// O que o servidor aceita; `None` enquanto ele não respondeu
+    pub conta_servidor: Option<nebula_conta::ServidorDaConta>,
+    /// No servidor só com Google, a pessoa pediu o formulário da senha
+    pub conta_com_senha: bool,
+    /// O que fazer agora, sem ser erro
+    pub conta_aviso: String,
+    /// O e-mail do Google na escolha do nome
+    pub email_do_google: String,
+    /// O Google já foi confirmado no login: vincular não abre o navegador
+    pub google_confirmado: bool,
     pub campo_login: String,
     pub campo_senha: String,
     pub campo_codigo: String,
@@ -1377,6 +1412,10 @@ pub struct App {
     pub youtube: Option<Procura>,
     /// Pus a música agora: quando ela chegar da sala, a tela dela abre
     ouvir_ao_chegar: Option<String>,
+    /// O canal da rádio em que estou, com ou sem música: a próxima que puserem nele toca sozinha, até eu sair
+    pub radio: Option<String>,
+    /// Como a música estava quando acabou, para a próxima voltar igual
+    volta_da_radio: Option<VoltaDaRadio>,
     pub resposta_do_youtube: Option<String>,
     pub testes_abertos: bool,
     pub mais_aberto: bool,
@@ -1766,6 +1805,7 @@ impl App {
         let mut prefs = if lembrar { Preferencias::ler(&pasta_do_app()) } else { Preferencias::default() };
         if let Some(Some(c)) = &conta_servico {
             c.prazo(if prefs.mensagens_30_dias { 30 } else { 0 });
+            c.ver_servidor();
         }
         if usar_tema(&mut prefs) && lembrar {
             prefs.salvar(&pasta_do_app());
@@ -1910,6 +1950,7 @@ impl App {
             destaque: None,
             so_esta: false,
             tela_cheia: false,
+            janela_no_lugar: false,
             prefs,
             ajustes_de_voz: false,
             microfones: Vec::new(),
@@ -1953,6 +1994,12 @@ impl App {
             conta_etapa: Etapa::Login,
             conta_erro: String::new(),
             conta_ocupada: false,
+            esperando_google: false,
+            conta_servidor: None,
+            conta_com_senha: false,
+            conta_aviso: String::new(),
+            email_do_google: String::new(),
+            google_confirmado: false,
             campo_login: String::new(),
             campo_senha: String::new(),
             campo_codigo: String::new(),
@@ -1981,6 +2028,8 @@ impl App {
             escondida_desde: None,
             youtube: None,
             ouvir_ao_chegar: None,
+            radio: None,
+            volta_da_radio: None,
             resposta_do_youtube: None,
             testes_abertos: false,
             mais_aberto: false,
@@ -2123,6 +2172,7 @@ impl App {
     /// A janela do Windows já existe: antes disso não dá para fotografar nem abrir o vídeo
     /// Os campos da Segurança da conta: senha e códigos não ficam na memória depois de usados
     fn limpar_seguranca(&mut self) {
+        self.google_confirmado = false;
         self.seg_senha.clear();
         self.seg_codigo.clear();
         self.seg_nova_senha.clear();
@@ -2591,6 +2641,11 @@ impl App {
         *self.partes.conexao.lock().unwrap() = Some(conexao);
     }
 
+    fn cancelar_google(&mut self) {
+        self.esperando_google = false;
+        self.com_a_conta(Conta::largar_google);
+    }
+
     fn com_a_conta(&self, faz: impl FnOnce(&Conta)) {
         if let Some(c) = &self.conta_servico {
             faz(c);
@@ -2906,6 +2961,36 @@ impl App {
         }
     }
 
+    /// Guarda onde a janela está, se mudou. Em tela cheia o lugar é o do monitor, e não o da pessoa
+    fn guardar_janela(&mut self) {
+        if !self.lembrar || !self.prefs.lembrar_janela || !self.janela_no_lugar || self.tela_cheia {
+            return;
+        }
+        if let Some(lugar) = crate::janela::ler(self.hwnd)
+            && self.prefs.janela != Some(lugar)
+        {
+            self.prefs.janela = Some(lugar);
+            self.salvar_voz();
+        }
+    }
+
+    pub(crate) fn sair_do_app(&mut self) -> Task<Mensagem> {
+        self.guardar_janela();
+        iced::exit()
+    }
+
+    /// Com um lugar guardado, a janela abre escondida (`rodar`), vai para ele e só então aparece
+    fn abrir_no_lugar(&mut self) -> Task<Mensagem> {
+        self.janela_no_lugar = true;
+        let Some(id) = self.id else { return Task::none() };
+        // Atualizou sozinho com a pessoa em outra coisa: volta minimizado, sem tomar o foco
+        let quieto = if self.atualizacao.instalado.is_some() && crate::atualizacao::abrir_minimizado(&pasta_do_app()) { window::minimize(id, true) } else { Task::none() };
+        let Some(lugar) = self.prefs.janela.filter(|_| self.prefs.lembrar_janela) else { return quieto };
+        crate::janela::por(self.hwnd, lugar);
+        let maximizar = if lugar.maximizada { window::maximize(id, true) } else { Task::none() };
+        maximizar.chain(window::set_mode(id, window::Mode::Windowed)).chain(quieto)
+    }
+
     fn aplicar_voz(&self) {
         self.midia.ajustes_de_voz(self.prefs.voz.clone());
         self.midia.teto_do_volume(self.prefs.teto_do_volume);
@@ -2924,6 +3009,16 @@ impl App {
     /// Silenciado para mim ou para a sala: zero. O silêncio da sala também é aplicado aqui, contra app modificado
     fn volume_efetivo(&self, id: &str, nome: &str) -> f32 {
         if self.silenciado_por_mim(nome) || self.silencio_de(id).is_some() { 0.0 } else { self.volume_guardado(nome) }
+    }
+
+    /// O volume da música agora, de 0 a 100, já abaixo do volume máximo do Nebula. Ensurdecido, ela só toca se a pessoa escolheu;
+    /// quem a sala ensurdeceu não ouve
+    pub fn volume_do_player(&self) -> u8 {
+        let pela_sala = self.silencio_de(&self.eu_na_sala()).is_some_and(|s| s.surdo);
+        if self.surdo && (!self.prefs.musica_no_surdo || pela_sala) {
+            return 0;
+        }
+        (f32::from(self.prefs.volume_da_musica) * self.prefs.teto_do_volume).round() as u8
     }
 
     pub fn silencio_de(&self, id: &str) -> Option<&protocolo::Silencio> {
@@ -3600,11 +3695,46 @@ impl App {
         }
     }
 
+    /// Chegou música na rádio em que estou: ela toca sozinha, do jeito que a última estava
+    fn tocar_a_radio(&mut self) -> Task<Mensagem> {
+        let Some(canal) = self.radio.clone().filter(|_| !self.ouvindo) else { return Task::none() };
+        if !canal.is_empty() && !self.subsalas.iter().any(|s| s.id == canal) {
+            self.radio = None; // apagaram a subsala
+            return Task::none();
+        }
+        if !self.musicas.iter().any(|m| m.canal == canal) {
+            return Task::none();
+        }
+        // Quem entrou sem música e está assistindo alguém não perde a tela da frente
+        let volta = self.volta_da_radio.take().unwrap_or(if self.videos.is_empty() { VoltaDaRadio::Grande } else { VoltaDaRadio::Minimizada });
+        let destaque = self.destaque.clone();
+        let ouvir = self.tratar(Mensagem::Ouvir(canal));
+        match volta {
+            VoltaDaRadio::Grande => ouvir,
+            VoltaDaRadio::Flutuante => Task::batch([ouvir, Task::done(Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))]),
+            VoltaDaRadio::Minimizada => {
+                self.destaque = destaque;
+                self.musica_minimizada = true;
+                self.acompanhar_a_musica();
+                self.atualizar_janelas();
+                ouvir
+            }
+        }
+    }
+
     /// Um tique do player: abre o vídeo da sala, acompanha o ponto dela e acerta o lugar dele na janela
     fn acompanhar_a_musica(&mut self) {
         let (Some(sala), Some(musica), true) = (self.sala.clone(), self.musica.clone(), self.ouvindo) else {
+            // A música acabou, sem ninguém sair: a rádio fica, e a próxima volta como esta estava
             if self.ouvindo {
                 self.ouvindo = false;
+                self.volta_da_radio = Some(if self.em_flutuante(MUSICA_NA_FLUTUANTE) {
+                    VoltaDaRadio::Flutuante
+                } else if self.musica_minimizada {
+                    VoltaDaRadio::Minimizada
+                } else {
+                    VoltaDaRadio::Grande
+                });
             }
             self.musica_minimizada = false;
             if self.destaque.as_deref() == Some(MUSICA_NO_PALCO) {
@@ -3632,13 +3762,14 @@ impl App {
             });
             if self.ouvinte.player.is_none() {
                 self.ouvindo = false;
+                self.radio = None;
                 self.musica_estado = "Não foi possível abrir o player. Confira se o WebView2 está instalado.".into();
                 return;
             }
         }
         let posicao = musica.posicao(sala.agora());
-        // O volume máximo do Nebula também vale para a música; o player novo já abre com ele
-        let volume = if self.surdo { 0 } else { (f32::from(self.prefs.volume_da_musica) * self.prefs.teto_do_volume).round() as u8 };
+        // O player novo já abre com o volume certo
+        let volume = self.volume_do_player();
         let ouvinte = &mut self.ouvinte;
         let Some(player) = &ouvinte.player else { return };
         if ouvinte.video != musica.video {
@@ -3712,7 +3843,24 @@ impl App {
     }
 
     fn mudar_conta(&mut self, evento: EventoConta) -> Task<Mensagem> {
+        if let EventoConta::Servidor(s) = evento {
+            self.conta_servidor = Some(s);
+            if s.so_google && self.conta_etapa == Etapa::Criar {
+                self.conta_etapa = Etapa::Login;
+            }
+            return Task::none();
+        }
+        // Voltou do navegador com o painel fechado: ele abre para mostrar o que falta
+        if self.esperando_google && !self.logado() && matches!(evento, EventoConta::Erro(_) | EventoConta::PedeNome { .. } | EventoConta::VoltaAoLogin { .. }) {
+            self.conta_aberta = true;
+        }
         self.conta_ocupada = false;
+        // As listas dos amigos chegam o tempo todo e não dizem nada do Google; entrar ou sair da conta, sim
+        self.esperando_google &= match &evento {
+            EventoConta::Mudou(novo) => novo.usuario.is_some() == self.logado(),
+            EventoConta::Erro(_) | EventoConta::Aviso(_) | EventoConta::GoogleDeOutra(_) | EventoConta::Pede2fa | EventoConta::PedeNome { .. } | EventoConta::PedeConfirmacao { .. } | EventoConta::VoltaAoLogin { .. } => false,
+            _ => true,
+        };
         match evento {
             EventoConta::Mudou(novo) => {
                 if novo.usuario.is_some() {
@@ -3728,6 +3876,8 @@ impl App {
                 if let Some(u) = &novo.usuario {
                     self.conta_etapa = Etapa::Login;
                     self.conta_erro.clear();
+                    self.conta_aviso.clear();
+                    self.conta_com_senha = false;
                     if self.nome.is_empty() {
                         self.nome.clone_from(&u.nome);
                     }
@@ -3818,8 +3968,25 @@ impl App {
                 self.conta_erro.clear();
                 self.conta_etapa = Etapa::Codigo;
             }
-            EventoConta::PedeNome { sugestao } => {
+            EventoConta::Servidor(_) => {}
+            EventoConta::VoltaAoLogin { mensagem, com_senha } => {
                 self.conta_erro.clear();
+                self.campo_codigo.clear();
+                self.conta_aviso = mensagem;
+                self.conta_com_senha = com_senha;
+                self.conta_etapa = Etapa::Login;
+            }
+            EventoConta::PedeCodigoDoGoogle => {
+                let abrir = self.tratar(Mensagem::AbrirConfiguracoes(Aba::Conta));
+                self.limpar_seguranca();
+                self.google_confirmado = true;
+                self.protecao = Some(Protecao::Pedir(AcaoDeSeguranca::VincularGoogle));
+                return abrir;
+            }
+            EventoConta::PedeNome { sugestao, email } => {
+                self.conta_erro.clear();
+                self.conta_aviso.clear();
+                self.email_do_google = email;
                 self.campo_nome = sugestao;
                 self.conta_etapa = Etapa::Nome;
             }
@@ -4175,15 +4342,14 @@ impl App {
                 // Os jogos novos da Steam e a versão nova (só o app instalado procura), depois que o app abriu
                 let icone = if crate::tema::desenho() == crate::tema::Desenho::Estelar { Task::none() } else { self.trocar_icone() };
                 let versao_nova = esperar(1500, Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Sozinho)));
-                // Atualizou sozinho com a pessoa em outra coisa: volta minimizado, sem tomar o foco
-                let quieto = if self.atualizacao.instalado.is_some() && crate::atualizacao::abrir_minimizado(&pasta_do_app()) { window::minimize(id, true) } else { Task::none() };
-                return Task::batch([quieto, window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero), esperar(5000, Mensagem::ProcurarNovosDaSteam), icone, versao_nova]);
+                return Task::batch([window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero), esperar(5000, Mensagem::ProcurarNovosDaSteam), icone, versao_nova]);
             }
             Mensagem::Tamanho(tamanho) => {
                 self.tamanho = tamanho;
                 self.atualizar_janelas();
+                let guardar = if crate::janela::mexeu() { self.tratar(Mensagem::JanelaMexeu) } else { Task::none() };
                 // Mudar de monitor troca a escala e também chega por aqui
-                return self.id.map_or(Task::none(), |id| window::scale_factor(id).map(Mensagem::Escala));
+                return Task::batch([guardar, self.id.map_or(Task::none(), |id| window::scale_factor(id).map(Mensagem::Escala))]);
             }
             Mensagem::Escala(e) => {
                 if e != self.escala {
@@ -4199,16 +4365,29 @@ impl App {
                 if crate::tema::icone_do_app() {
                     crate::bandeja::icone_na_janela(h, true);
                 }
+                let mostrar = self.abrir_no_lugar();
                 // Aberto por um link de convite: entra assim que a janela existe
                 if let Some(convite) = self.convite_ao_abrir.take() {
-                    return self.entrar_pelo_convite(convite);
+                    return Task::batch([mostrar, self.entrar_pelo_convite(convite)]);
                 }
+                return mostrar;
             }
             Mensagem::Arrastar => return self.id.map_or(Task::none(), window::drag),
             Mensagem::Puxar(direcao) => return self.id.map_or(Task::none(), |id| window::drag_resize(id, direcao)),
             Mensagem::Minimizar => return self.id.map_or(Task::none(), |id| window::minimize(id, true)),
             Mensagem::Maximizar => return self.id.map_or(Task::none(), window::toggle_maximize),
-            Mensagem::Fechar => return iced::exit(),
+            Mensagem::JanelaMexeu => return esperar(crate::janela::ESPERA_MS, Mensagem::GuardarJanela),
+            Mensagem::GuardarJanela => {
+                crate::janela::parou();
+                self.guardar_janela();
+            }
+            Mensagem::AlternarLembrarJanela => {
+                self.prefs.lembrar_janela = !self.prefs.lembrar_janela;
+                self.prefs.janela = None;
+                self.guardar_janela();
+                self.salvar_voz();
+            }
+            Mensagem::Fechar => return self.sair_do_app(),
             Mensagem::Comecar => {
                 let nome = self.nome.trim().chars().take(32).collect::<String>();
                 if nome.is_empty() {
@@ -4249,7 +4428,7 @@ impl App {
             Mensagem::EnviarFeedback => self.enviar_feedback(),
             // Como `acaoDoFechar`: sem bandeja, fecha; com ela, minimiza ou, escolhido, some da barra de tarefas
             Mensagem::FecharJanela => {
-                let Some(bandeja) = &self.bandeja else { return iced::exit() };
+                let Some(bandeja) = &self.bandeja else { return self.sair_do_app() };
                 let Some(id) = self.id else { return Task::none() };
                 if !self.prefs.fechar_na_bandeja {
                     return window::minimize(id, true);
@@ -4268,7 +4447,7 @@ impl App {
                 crate::bandeja::EventoBandeja::Mutar if self.na_voz => return self.tratar(Mensagem::Mudo),
                 crate::bandeja::EventoBandeja::Ensurdecer if self.na_voz => return self.tratar(Mensagem::Surdo),
                 crate::bandeja::EventoBandeja::Mutar | crate::bandeja::EventoBandeja::Ensurdecer => {}
-                crate::bandeja::EventoBandeja::Sair => return iced::exit(),
+                crate::bandeja::EventoBandeja::Sair => return self.sair_do_app(),
                 crate::bandeja::EventoBandeja::ProcurarAtualizacao => return self.tratar(Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Bandeja))),
                 crate::bandeja::EventoBandeja::Atalho(id) => match crate::atalhos::Acao::do_id(id) {
                     Some(crate::atalhos::Acao::Mudo) if self.na_voz => return self.tratar(Mensagem::Mudo),
@@ -4442,7 +4621,7 @@ impl App {
                     self.mostrar_sala(sala);
                     self.notar_eventos_do_ceu();
                     self.alimentar_fila();
-                    let capas = self.pedir_capas();
+                    let capas = Task::batch([self.pedir_capas(), self.tocar_a_radio()]);
                     if let Some(canal) = self.ouvir_ao_chegar.clone().filter(|c| self.musicas.iter().any(|m| m.canal == *c)) {
                         self.ouvir_ao_chegar = None;
                         return Task::batch([capas, Task::done(Mensagem::Ouvir(canal))]);
@@ -4479,7 +4658,8 @@ impl App {
                     }
                     self.mostrar_sala(sala);
                     self.notar_eventos_do_ceu();
-                    return self.avisar("Você voltou para a sala.");
+                    let radio = self.tocar_a_radio();
+                    return Task::batch([radio, self.avisar("Você voltou para a sala.")]);
                 }
                 Evento::Sinal { .. } => {}
                 Evento::Terminou(motivo) => {
@@ -4497,6 +4677,8 @@ impl App {
                     self.escolhendo_tela = false;
                     self.parar_de_assistir();
                     self.ouvindo = false;
+                    self.radio = None;
+                    self.volta_da_radio = None;
                     self.acompanhar_a_musica();
                     self.sala = None;
                     self.fundos.limpar();
@@ -5304,6 +5486,11 @@ impl App {
                 self.aplicar_voz();
                 self.salvar_voz();
             }
+            Mensagem::AlternarMusicaNoSurdo => {
+                self.prefs.musica_no_surdo = !self.prefs.musica_no_surdo;
+                self.salvar_voz();
+                return self.avisar(if self.prefs.musica_no_surdo { "Com o fone desligado, a música continua tocando para você." } else { "O fone desligado volta a cortar a música também." });
+            }
             Mensagem::AlternarIgualarTelas => {
                 self.prefs.igualar_telas = !self.prefs.igualar_telas;
                 self.aplicar_voz();
@@ -5530,8 +5717,9 @@ impl App {
             }
             Mensagem::CriarConta => {
                 self.conta_erro.clear();
-                self.conta_etapa = Etapa::Criar;
+                self.conta_etapa = if self.conta_servidor.is_some_and(|s| s.so_google) { Etapa::Login } else { Etapa::Criar };
                 self.conta_aberta = true;
+                self.com_a_conta(Conta::ver_servidor);
             }
             Mensagem::EditarNome => {
                 // Ao terminar de editar, o nome fica salvo
@@ -6254,6 +6442,7 @@ impl App {
                 // Sem dois fatores, não há o que perguntar: o navegador abre direto, como no app atual
                 if acao == AcaoDeSeguranca::VincularGoogle && !self.conta.usuario.as_ref().is_some_and(|u| u.dois_fatores) {
                     self.protecao = None;
+                    self.esperando_google = true;
                     self.com_a_conta(|c| c.seguranca(Seguranca::VincularGoogle(String::new())));
                     return self.avisar("Abrindo o navegador… escolha a conta do Google e volte para cá.");
                 }
@@ -6293,6 +6482,7 @@ impl App {
                 if matches!(pedido, Seguranca::DesligarDoisFatores(_) | Seguranca::DesvincularGoogle(_) | Seguranca::VincularGoogle(_) | Seguranca::MoverGoogle(_)) {
                     self.protecao = None;
                 }
+                self.esperando_google |= matches!(pedido, Seguranca::VincularGoogle(_)) && !self.google_confirmado;
                 self.com_a_conta(|c| c.seguranca(pedido));
             }
             Mensagem::SalvarCodigos => {
@@ -6455,6 +6645,8 @@ impl App {
                     self.ouvindo = false;
                     self.acompanhar_a_musica();
                 }
+                self.radio = Some(canal.clone());
+                self.volta_da_radio = None;
                 self.ouvinte.canal = canal;
                 self.musica_minimizada = false;
                 // Com transmissões no palco, a música entra como mais uma tela, a grande
@@ -6474,7 +6666,23 @@ impl App {
                 self.acompanhar_a_musica();
                 self.atualizar_janelas();
             }
+            Mensagem::EntrarNaRadio(canal) => {
+                if self.musicas.iter().any(|m| m.canal == canal) {
+                    return self.tratar(Mensagem::Ouvir(canal));
+                }
+                // Uma rádio por vez
+                if self.ouvindo {
+                    self.ouvindo = false;
+                    self.acompanhar_a_musica();
+                }
+                self.radio = Some(canal);
+                self.volta_da_radio = None;
+                self.atualizar_musica();
+                return self.avisar("Você está na rádio. A próxima música toca sozinha.");
+            }
             Mensagem::PararDeOuvir => {
+                self.radio = None;
+                self.volta_da_radio = None;
                 self.ouvindo = false;
                 self.acompanhar_a_musica();
                 self.atualizar_musica();
@@ -6570,6 +6778,8 @@ impl App {
                 }
             }
             Mensagem::IrParaEtapa(etapa) => {
+                self.cancelar_google();
+                self.conta_aviso.clear();
                 self.conta_erro.clear();
                 self.conta_etapa = etapa;
             }
@@ -6765,7 +6975,12 @@ impl App {
                 self.depois_de_sair = self.trocar_de_sala.take();
                 self.partes.enviar(Comando::Sair);
             }
-            Mensagem::AlternarConta => self.conta_aberta = !self.conta_aberta,
+            Mensagem::AlternarConta => {
+                self.conta_aberta = !self.conta_aberta;
+                if self.conta_aberta && !self.logado() {
+                    self.com_a_conta(Conta::ver_servidor);
+                }
+            }
             Mensagem::AlternarAmigos => {
                 if self.logado() {
                     self.amigos_aberto = !self.amigos_aberto;
@@ -6786,19 +7001,36 @@ impl App {
             Mensagem::CampoNomeConta(t) => self.campo_nome = t,
             Mensagem::ContaEntrar => {
                 self.conta_erro.clear();
+                self.esperando_google = false;
                 self.conta_ocupada = true;
                 let senha = std::mem::take(&mut self.campo_senha);
                 self.com_a_conta(|c| c.entrar(&self.campo_login, &senha));
             }
             Mensagem::ContaCodigo => {
+                self.conta_erro.clear();
+                self.conta_ocupada = true;
                 let codigo = std::mem::take(&mut self.campo_codigo);
                 self.com_a_conta(|c| c.codigo(&codigo));
             }
-            Mensagem::ContaNome => self.com_a_conta(|c| c.nome_google(&self.campo_nome)),
+            Mensagem::ContaNome => {
+                self.conta_erro.clear();
+                self.conta_ocupada = true;
+                self.com_a_conta(|c| c.nome_google(&self.campo_nome));
+            }
+            Mensagem::JaTenhoConta => {
+                self.conta_erro.clear();
+                self.conta_aviso = "Entre com o e-mail (ou identificador) e a senha da sua conta. O Google é vinculado em seguida.".into();
+                self.conta_com_senha = true;
+                self.conta_etapa = Etapa::Login;
+            }
+            Mensagem::EntrarComSenha => self.conta_com_senha = true,
             Mensagem::ContaGoogle => {
-                self.conta_erro = "Termine o login no navegador que abriu.".into();
+                self.conta_erro.clear();
+                self.conta_aviso.clear();
+                self.esperando_google = true;
                 self.com_a_conta(Conta::google);
             }
+            Mensagem::CancelarGoogle => self.cancelar_google(),
             Mensagem::ContaSair => self.com_a_conta(Conta::sair),
             Mensagem::AmigoNovo(t) => self.amigo_novo = t,
             Mensagem::AdicionarAmigo => {
@@ -7205,6 +7437,10 @@ impl App {
         if self.abertura.is_some() && self.abertura().is_some() {
             lista.push(iced::time::every(Duration::from_millis(16)).map(Mensagem::Quadro));
         }
+        // A luz da abertura e a do que mudou andam a cada quadro do monitor: com um relógio à parte, um quadro repetia e outro pulava
+        if self.abertura().is_some() || self.novidades.tem_acesas() {
+            lista.push(window::frames().map(Mensagem::Quadro));
+        }
         if self.religando_som {
             lista.push(iced::time::every(Duration::from_secs(2)).map(|_| Mensagem::ReligarSom));
         }
@@ -7285,6 +7521,7 @@ fn tecla(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<M
         // Print ou arquivo copiado: o texto o campo já cola sozinho
         iced::Event::Keyboard(Event::KeyPressed { key: Key::Character(letra), modifiers, .. }) if modifiers.command() && letra.as_str().eq_ignore_ascii_case("v") => Some(Mensagem::Colar),
         iced::Event::Window(window::Event::FileDropped(caminho)) => Some(Mensagem::AnexosEscolhidos(vec![caminho])),
+        iced::Event::Window(window::Event::Moved(_)) if crate::janela::mexeu() => Some(Mensagem::JanelaMexeu),
         iced::Event::Window(window::Event::Focused) => Some(Mensagem::Foco(true)),
         iced::Event::Window(window::Event::Unfocused) => Some(Mensagem::Foco(false)),
         _ => None,
@@ -7366,6 +7603,8 @@ pub fn rodar(opcoes: Opcoes) -> iced::Result {
         // Segurança: no Windows, mudar o ambiente é sempre seguro, mesmo com outras threads rodando
         unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
     }
+    let lembra = !opcoes.sem_som || std::env::var_os("NEBULA_PASTA").is_some();
+    let escondida = lembra && Some(Preferencias::ler(&pasta_do_app())).is_some_and(|p| p.lembrar_janela && p.janela.is_some());
     let opcoes = Mutex::new(Some(opcoes));
     iced::application(move || App::nova(opcoes.lock().unwrap().take().unwrap_or_default()), App::update, App::view)
         .title(TITULO)
@@ -7384,7 +7623,7 @@ pub fn rodar(opcoes: Opcoes) -> iced::Result {
         .font(crate::eva::FONTES[2])
         .default_font(CORPO)
         .antialiasing(true)
-        .window(window::Settings { size: Size::new(1186.0, 718.0), min_size: Some(Size::new(820.0, 560.0)), decorations: false, icon: window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(), ..window::Settings::default() })
+        .window(window::Settings { size: Size::new(1186.0, 718.0), min_size: Some(Size::new(820.0, 560.0)), decorations: false, visible: !escondida, icon: window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(), ..window::Settings::default() })
         .run()
 }
 

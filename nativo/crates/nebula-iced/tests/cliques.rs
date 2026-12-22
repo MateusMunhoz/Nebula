@@ -28,6 +28,13 @@ fn no_ceu(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
     clicar_em(app, x, y).into_iter().filter(|m| !matches!(m, Mensagem::Apertou(_))).collect()
 }
 
+/// O app com o modo 3D desligado: o que é do layout normal da sala
+fn no_layout_normal() -> App {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.prefs.modo_3d = false;
+    app
+}
+
 fn clicar_em(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     tela.point_at(Point::new(x, y));
@@ -56,7 +63,7 @@ fn aplicar(app: &mut App, mensagens: Vec<Mensagem>) {
 
 #[test]
 fn o_primeiro_clique_vale() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
 
     // As opções de criar: senha curta não passa
     let m = clicar(&app, "Opções");
@@ -336,6 +343,23 @@ fn o_primeiro_clique_vale() {
     aplicar(&mut app, vec![Mensagem::AlternarConta]);
     let m = clicar(&app, "Entrar com Google");
     assert!(matches!(m[..], [Mensagem::ContaGoogle]), "{m:?}");
+    // Esperando o navegador: dá para tentar de novo, usar a senha ou cancelar, e o app não reinicia para atualizar
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Terminou(String::new()))]);
+    app.primeira_entrada = false;
+    if !app.conta_aberta {
+        aplicar(&mut app, vec![Mensagem::AlternarConta]);
+    }
+    assert!(!app.ocupado_para_atualizar());
+    aplicar(&mut app, vec![Mensagem::ContaGoogle]);
+    assert!(app.esperando_google && app.ocupado_para_atualizar());
+    let m = clicar(&app, "Abrir o Google de novo");
+    assert!(matches!(m[..], [Mensagem::ContaGoogle]), "{m:?}");
+    let m = clicar(&app, "Entrar");
+    assert!(matches!(m[..], [Mensagem::ContaEntrar]), "{m:?}");
+    let m = clicar(&app, "Cancelar");
+    assert!(matches!(m[..], [Mensagem::CancelarGoogle]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.esperando_google && !app.ocupado_para_atualizar() && ve(&app, "Entrar com Google"));
 }
 
 fn ve(app: &App, texto: &str) -> bool {
@@ -370,6 +394,54 @@ fn criar_conta_e_esqueci_a_senha_abrem_pelo_painel() {
     assert!(ve(&app, "Código do app autenticador"), "conta com 2FA pede os dois códigos");
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::SenhaRedefinida)]);
     assert!(ve(&app, "Entrar com Google"), "volta para o login");
+}
+
+#[test]
+fn criar_conta_num_servidor_so_com_google() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tela = Tela::Entrar;
+    let servidor = nebula_conta::ServidorDaConta { google: true, so_google: true, senha_antiga: true };
+    // A resposta do servidor chega com o formulário aberto: ele daria erro sempre, então some
+    aplicar(&mut app, vec![Mensagem::CriarConta, Mensagem::Conta(EventoConta::Servidor(servidor))]);
+    assert!(!ve(&app, "E-mail ou identificador") && !ve(&app, "Criar conta") && !ve(&app, "Esqueci a senha"));
+    let m = clicar(&app, "Entrar com Google");
+    assert!(matches!(m[..], [Mensagem::ContaGoogle]), "{m:?}");
+    aplicar(&mut app, m);
+
+    // A pessoa fechou o painel enquanto escolhia a conta no navegador: ele reabre na escolha do nome
+    let pede_nome = || Mensagem::Conta(EventoConta::PedeNome { sugestao: "ana".into(), email: "ana@teste.local".into() });
+    aplicar(&mut app, vec![Mensagem::FecharPaineis, pede_nome()]);
+    assert!(app.conta_aberta && !app.esperando_google);
+    aplicar(&mut app, vec![Mensagem::CampoNomeConta("ana maria".into())]);
+    assert!(clicar(&app, "Criar conta").is_empty(), "nome com espaço não vale");
+    aplicar(&mut app, vec![Mensagem::CampoNomeConta("ana".into())]);
+    let m = clicar(&app, "Criar conta");
+    assert!(matches!(m[..], [Mensagem::ContaNome]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Criando…") && app.ocupado_para_atualizar());
+
+    // Falta a aprovação: volta ao login com o recado, que não é erro
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::VoltaAoLogin { mensagem: "Falta aprovar.".into(), com_senha: false })]);
+    assert!(ve(&app, "Falta aprovar.") && ve(&app, "Entrar com Google") && app.conta_erro.is_empty());
+
+    // Já tem conta com senha: o formulário aparece para entrar e vincular
+    aplicar(&mut app, vec![pede_nome()]);
+    let m = clicar(&app, "Já tenho conta: vincular este Google");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "E-mail ou identificador") && ve(&app, "Esqueci a senha") && !ve(&app, "Criar conta"));
+    // Desistir da escolha do nome não prende. No Início, porque a tela Entrar também tem um Voltar atrás do painel
+    app.tela = Tela::Inicio;
+    aplicar(&mut app, vec![pede_nome()]);
+    let m = clicar(&app, "Voltar");
+    assert!(matches!(m[..], [Mensagem::IrParaEtapa(Etapa::Login)]), "{m:?}");
+
+    // Entrou, e a conta tem dois fatores: pede o código para vincular, sem abrir o navegador
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), dois_fatores: true, ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), ..EstadoDaConta::default() })), Mensagem::Conta(EventoConta::PedeCodigoDoGoogle), Mensagem::SegCodigo("123456".into())]);
+    let m = clicar(&app, "Vincular");
+    assert!(matches!(m[..], [Mensagem::ConfirmarSeguranca]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.esperando_google);
 }
 
 #[test]
@@ -929,7 +1001,7 @@ fn som_caiu_sem_nada_aberto_nao_fica_tentando() {
 
 #[test]
 fn modo_lider_no_painel_de_voz() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     let mut sala = sala_cheia();
     sala.recursos.push("lider".into());
     sala.subsalas[0].lider = true;
@@ -1004,7 +1076,7 @@ fn modo_lider_no_painel_de_voz() {
 fn arrastar_alguem_para_outro_canal() {
     use iced::mouse;
     use iced_test::core::Event;
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     app.tamanho.height = 1400.0;
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     assert!(app.pode_arrastar("3"), "o Andrick está na voz e o servidor deixa mover");
@@ -1129,7 +1201,7 @@ fn o_sol_do_mapa_abre_o_balao_do_canal() {
 
 #[test]
 fn o_mapa_grande_abre_por_cima_do_chat_e_fixa() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::VerMapa(true)]);
     if !app.aba_chat {
         aplicar(&mut app, vec![Mensagem::Aba("chat")]);
@@ -1186,7 +1258,7 @@ fn a_abertura_fica_dois_segundos_e_some() {
 
 #[test]
 fn transmissao_fechada_so_para_o_mesmo_canal() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     let mut sala = sala_cheia();
     // O Mateus transmite só para a Voz geral, e eu estou nela
     sala.membros[1].tela_aberta = false;
@@ -1217,7 +1289,7 @@ fn transmissao_fechada_so_para_o_mesmo_canal() {
 
 #[test]
 fn minimizar_as_telas_e_me_ver() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     // Sem janela de verdade não há vídeo: a tela entra direto na lista
     app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
@@ -1239,7 +1311,7 @@ fn minimizar_as_telas_e_me_ver() {
 
 #[test]
 fn os_controles_da_tela_ficam_abaixo_dos_botoes_do_topo() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
     app.destaque = Some("2".into());
@@ -1254,7 +1326,7 @@ fn os_controles_da_tela_ficam_abaixo_dos_botoes_do_topo() {
 
 #[test]
 fn a_barra_da_chamada_fica_so_com_icones_quando_os_nomes_nao_cabem() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     // Fora da voz e sem transmitir, os nomes cabem no tamanho em que o app abre
     assert!(ve(&app, "Entrar na voz") && ve(&app, "Transmitir minha tela") && ve(&app, "Volume"));
@@ -1383,7 +1455,7 @@ fn a_camera_de_quem_assisto_esconde_e_troca_de_lugar() {
 
 #[test]
 fn a_miniatura_voce_muda_de_canto_e_fica_grande() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::TelaAnunciada(true), Mensagem::MinhaCameraNoCanto(true, None)]);
     app.prefs.canto_da_voce = "br".into();
     let (x0, y0, l0, _) = app.lugar_da_voce().unwrap();
@@ -1715,7 +1787,7 @@ fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
 /// O botão direito no nome, na lista da voz (você e os outros) e em quem está fora dela, abre o cartão da pessoa no ponto do clique
 #[test]
 fn o_botao_direito_no_nome_abre_o_cartao() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     for (nome, id) in [("Cristian", "1"), ("Andrick", "3"), ("Naitsi", "4")] {
         let caixa = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(nome).map(|t| t.visible_bounds()).unwrap().unwrap();
@@ -1799,7 +1871,7 @@ fn escrever_no_chat(app: &mut App, texto: &str) {
 
 #[test]
 fn o_chat_conta_as_novas_e_mostra_a_previa_do_youtube() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     let mut sala = sala_cheia();
     sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
@@ -2854,10 +2926,16 @@ fn o_vidro_pela_aparencia(app: &mut App) {
 #[test]
 fn tema_especial_pela_aba_tema() {
     use nebula_iced::tema::{Desenho, desenho};
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     app.tamanho = iced::Size::new(1280.0, 800.0);
     o_vidro_pela_aparencia(&mut app);
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores), Mensagem::EscolherTemaDeCores("neon".into())]);
+    // Aparência › Cores: lembrar a janela, ligado por padrão; desligar esquece o lugar guardado
+    assert!(ve(&app, "Lembrar o tamanho e o lugar da janela") && app.prefs.lembrar_janela);
+    app.prefs.janela = Some(nebula_iced::janela::Lugar { x: 0, y: 0, largura: 1400, altura: 900, maximizada: false });
+    aplicar(&mut app, vec![Mensagem::AlternarLembrarJanela]);
+    assert!(!app.prefs.lembrar_janela && app.prefs.janela.is_none());
+    aplicar(&mut app, vec![Mensagem::AlternarLembrarJanela]);
     // Aparência › Cores: o X esconder na bandeja, desligado por padrão
     assert!(ve(&app, "Esconder na bandeja ao clicar no X") && !app.prefs.fechar_na_bandeja);
     aplicar(&mut app, vec![Mensagem::AlternarFecharNaBandeja]);
@@ -3240,7 +3318,7 @@ fn arrastar(app: &App, de: Point, ate: Point) -> Vec<Mensagem> {
 #[test]
 fn arrastar_o_fundo_troca_entre_chat_telas_e_pessoas_sem_pegar_os_botoes() {
     use nebula_iced::tres_d::Painel;
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     // O gesto no fundo do palco, para a esquerda: o seguinte
     let m = arrastar(&app, Point::new(300.0, 52.0), Point::new(140.0, 56.0));
@@ -3272,13 +3350,15 @@ fn modo_3d_tres_paineis_zoom_e_ordem() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     app.tamanho = iced::Size::new(1400.0, 900.0);
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
-    assert!(!app.modo_3d_ativo());
-    // Ligar pelo menu Mais
-    aplicar(&mut app, vec![Mensagem::AlternarMais]);
-    let m = clicar(&app, "Modo 3D");
-    assert!(matches!(m[..], [Mensagem::AlternarModo3D]), "{m:?}");
-    aplicar(&mut app, m);
-    assert!(app.prefs.modo_3d && app.modo_3d_ativo());
+    // Já vem ligado; pelo menu Mais, volta ao layout normal e liga de novo
+    assert!(app.modo_3d_ativo());
+    for ligado in [false, true] {
+        aplicar(&mut app, vec![Mensagem::AlternarMais]);
+        let m = clicar(&app, "Modo 3D");
+        assert!(matches!(m[..], [Mensagem::AlternarModo3D]), "{m:?}");
+        aplicar(&mut app, m);
+        assert_eq!((app.prefs.modo_3d, app.modo_3d_ativo()), (ligado, ligado));
+    }
     let lado = app.lado_3d();
     assert_eq!((app.x_do_palco(), app.largura_do_palco()), (lado, 1400.0 - 2.0 * lado));
     assert!(ve(&app, "Pessoas na sala"), "a base das pessoas");
@@ -3311,6 +3391,45 @@ fn modo_3d_tres_paineis_zoom_e_ordem() {
     // Janela estreita: volta ao layout normal
     app.tamanho = iced::Size::new(1000.0, 900.0);
     assert!(!app.modo_3d_ativo() && ve(&app, "Ocultar painel"));
+}
+
+#[test]
+fn no_modo_3d_da_para_arrastar_de_canal_e_parar_de_assistir() {
+    use iced::mouse;
+    use nebula_iced::tres_d::{Geometria, Painel};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho.height = 1400.0;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    assert!(app.modo_3d_ativo(), "no tamanho em que o app abre");
+    // Onde o nome aparece na tela, com a inclinação
+    let (_, x, largura) = app.faixa_3d(Painel::Pessoas);
+    let (largura, altura) = (largura - 8.0, app.tamanho.height - 32.0 - 8.0 - 58.0);
+    let g = Geometria { largura, altura, antes_das_telas: false, altura_de_dentro: nebula_iced::tres_d::ESCALA_DE_DENTRO };
+    let na_tela = |app: &App, texto: &str| {
+        let c = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).map(|t| t.bounds()).unwrap().center();
+        let (tx, ty) = g.na_tela(c.x - x, c.y - 40.0);
+        Point::new(x + tx, 40.0 + ty)
+    };
+    let (andrick, geral) = (na_tela(&app, "Andrick"), na_tela(&app, "Voz geral"));
+    let com = |app: &App, onde: Point, evento: mouse::Event| {
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        tela.point_at(onde);
+        let _ = tela.simulate([iced::Event::Mouse(evento)]);
+        tela.into_messages().collect::<Vec<_>>()
+    };
+    let m = com(&app, andrick, mouse::Event::ButtonPressed(mouse::Button::Left));
+    assert!(m.iter().any(|x| matches!(x, Mensagem::SegurouPessoa(id, canal) if id == "3" && canal == "1")), "{m:?}");
+    aplicar(&mut app, m);
+    let m = com(&app, geral, mouse::Event::CursorMoved { position: geral });
+    assert!(m.iter().any(|x| matches!(x, Mensagem::SobreCanal(canal) if canal.is_empty())), "{m:?}");
+
+    // O X da tela que estou assistindo, no fim da barra dela
+    app.tamanho.height = 718.0;
+    app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    let (l, fim) = (app.lugares()[0].clone(), app.x_do_palco() + app.largura_do_palco());
+    let achou = (0..60).map(|i| fim - 4.0 - 4.0 * i as f32).find(|x| matches!(&clicar_em(&app, *x, l.y - 28.0)[..], [Mensagem::PararDeAssistir(id)] if id == "2"));
+    assert!(achou.is_some(), "{l:?}");
 }
 
 #[test]
@@ -3434,6 +3553,57 @@ fn montar_e_tocar_uma_playlist_na_janela_da_musica() {
 }
 
 #[test]
+fn a_radio_continua_sem_musica_ate_a_pessoa_sair() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let mut calada = sala_cheia();
+    calada.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    calada.musicas.clear();
+    let mut tocando = calada.clone();
+    tocando.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Primeira".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "2".into(), fila: Vec::new() }];
+    let mudou = |s: &nebula_core::Sala| Mensagem::Sala(Evento::Mudou(s.clone()));
+    // Quem não entrou não ouve nada sozinho
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(calada.clone())), Mensagem::EstadoDeVoz(true, false, false), mudou(&tocando), mudou(&calada)]);
+    assert!(!app.ouvindo && app.radio.is_none() && ve(&app, "Sem música agora"));
+    // Entra sem música, e espera
+    let m = clicar(&app, "Entrar na rádio");
+    assert!(matches!(&m[..], [Mensagem::EntrarNaRadio(c)] if c.is_empty()), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.ouvindo && ve(&app, "Esperando a próxima música"));
+    // Sair sem música: a próxima não toca
+    let m = clicar(&app, "Sair da rádio");
+    aplicar(&mut app, m);
+    assert!(app.radio.is_none() && ve(&app, "Sem música agora"));
+    // Subsala apagada: a rádio dela acaba
+    aplicar(&mut app, vec![Mensagem::EntrarNaRadio("99".into()), mudou(&calada)]);
+    assert!(app.radio.is_none());
+    // Sair da sala tira da rádio
+    aplicar(&mut app, vec![Mensagem::EntrarNaRadio(String::new()), Mensagem::Sala(Evento::Terminou(String::new()))]);
+    assert!(app.radio.is_none());
+}
+
+#[test]
+fn a_musica_continua_com_o_fone_desligado_se_a_pessoa_escolher() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let mut sala = sala_cheia();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::EstadoDeVoz(true, false, false)]);
+    app.prefs.volume_da_musica = 60;
+    assert_eq!(app.volume_do_player(), 60);
+    // Como sempre foi: o fone desligado corta a música junto
+    aplicar(&mut app, vec![Mensagem::EstadoDeVoz(true, true, true)]);
+    assert_eq!(app.volume_do_player(), 0);
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Voz)]);
+    assert!(ve(&app, "Ouvir a música mesmo com o fone desligado"));
+    aplicar(&mut app, vec![Mensagem::AlternarMusicaNoSurdo]);
+    assert_eq!(app.volume_do_player(), 60);
+    // Ensurdecido por alguém da sala, a escolha não vale
+    sala.silencio = vec![nebula_core::protocolo::Silencio { ids: vec![app.eu_na_sala()], por: "Andrick".into(), surdo: true }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala)), Mensagem::EstadoDeVoz(true, true, true)]);
+    assert_eq!(app.volume_do_player(), 0);
+}
+
+#[test]
 fn com_musica_no_canal_tocar_agora_avisa_e_por_na_fila_diz_que_foi_para_a_fila() {
     use nebula_iced::app::MsgPlaylist;
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
@@ -3478,6 +3648,34 @@ fn com_musica_no_canal_tocar_agora_avisa_e_por_na_fila_diz_que_foi_para_a_fila()
     let m = clicar(&app, "Mostrar para quem está na sala");
     aplicar(&mut app, m);
     assert!(app.playlists.lista[0].na_sala);
+}
+
+#[test]
+fn o_link_de_uma_playlist_do_youtube_traz_as_musicas_dela() {
+    use nebula_iced::app::MsgPlaylist;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let link = "https://www.youtube.com/playlist?list=PLabc_-123";
+    let videos = |de: usize, ate: usize| (de..ate).map(|n| format!("{n:0>11}")).collect::<Vec<_>>();
+    // Fora de sala também: ela entra nas minhas, com o nome da de lá
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Abrir), Mensagem::Playlist(MsgPlaylist::Procura(link.into()))]);
+    let m = clicar(&app, "Trazer playlist");
+    aplicar(&mut app, m);
+    assert!(app.playlists.importando.is_some() && ve(&app, "Trazendo…"));
+    // Uma por vez, e a resposta de um pedido velho não vale
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Procura(link.into())), Mensagem::Playlist(MsgPlaylist::Procurar), Mensagem::Playlist(MsgPlaylist::Importada(99, videos(0, 3), "Outra".into()))]);
+    assert!(app.playlists.lista.is_empty());
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Importada(1, videos(0, 120), " Festa
+ boa ".into()))]);
+    assert!(app.playlists.importando.is_none());
+    assert_eq!((app.playlists.lista[0].nome.as_str(), app.playlists.lista[0].musicas.len()), ("Festa boa", 120));
+    // No campo da playlist aberta: entram nela, sem repetir, até o limite
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Adicionar(link.into()))]);
+    let m = clicar(&app, "Adicionar");
+    aplicar(&mut app, m);
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Importada(2, videos(100, 300), "Festa".into()))]);
+    assert_eq!((app.playlists.lista.len(), app.playlists.lista[0].musicas.len()), (1, 200));
+    assert_eq!(app.playlists.lista[0].musicas[120].video, format!("{:0>11}", 120));
 }
 
 #[test]
@@ -3588,7 +3786,7 @@ fn o_que_muda_com_o_app_fora_do_foco_acende_quando_ele_volta() {
     assert!(app.novidades.brilho(&Novidade::Mensagem("nova".into()), app.agora).is_none());
     assert!(app.novidades.brilho(&Novidade::Musica(String::new()), app.agora).is_some());
     // Depois de duas voltas e o sumiço, apaga sozinho
-    let tarde = app.agora + std::time::Duration::from_secs(6);
+    let tarde = app.agora + std::time::Duration::from_secs(8);
     aplicar(&mut app, vec![Mensagem::Quadro(tarde)]);
     assert!(!app.novidades.tem_acesas());
 }

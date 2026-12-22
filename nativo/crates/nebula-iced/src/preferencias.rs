@@ -83,6 +83,8 @@ pub struct Preferencias {
     /// Igualar o volume: cada voz (e cada tela) vai aos poucos para o mesmo nível médio
     pub igualar_vozes: bool,
     pub igualar_telas: bool,
+    /// A música continua tocando com o meu som desligado (ensurdecido). Desligado por padrão
+    pub musica_no_surdo: bool,
     /// O modo 3D da sala: o chat, as telas e as pessoas lado a lado
     pub modo_3d: bool,
     /// Onde fica cada painel, da esquerda para a direita. No layout normal, a ordem de arrastar para o lado
@@ -121,6 +123,10 @@ pub struct Preferencias {
     pub mensagens_no_backup: bool,
     /// O X da janela esconde o app na bandeja em vez de minimizar, como `fecharNaBandeja` do app atual. Desligado por padrão
     pub fechar_na_bandeja: bool,
+    /// Abrir a janela no tamanho e no lugar em que ela ficou. Ligado por padrão
+    pub lembrar_janela: bool,
+    /// Onde a janela ficou, só neste PC
+    pub janela: Option<crate::janela::Lugar>,
     /// Modo gamer, como `modoGamer`: o app abre mão do que pesa enquanto você joga. Desligado por padrão
     pub modo_gamer: bool,
     /// A prioridade do app no Windows, como `priority`: "normal", "above" (o padrão) ou "high". No modo gamer fica normal
@@ -151,7 +157,7 @@ pub struct Preferencias {
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), tema: String::new(), tema_de_cores_antes: None, cores_proprias: None, obra_renascenca: String::new(), foto_topgun: String::new(), sons_antes: None, fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, teto_do_volume: 1.0, igualar_vozes: true, igualar_telas: true, modo_3d: false, ordem_dos_paineis: crate::tres_d::ORDEM_PADRAO, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, mensagens_no_backup: false, fechar_na_bandeja: false, modo_gamer: false, prioridade: "above".to_owned(), comando_voz: crate::comando_voz::Preferencia::default(), pedidos_livres: crate::pedidos_livres::Preferencia::default(), aparencia: crate::tema::Aparencia::default(), barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), tema: String::new(), tema_de_cores_antes: None, cores_proprias: None, obra_renascenca: String::new(), foto_topgun: String::new(), sons_antes: None, fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, teto_do_volume: 1.0, igualar_vozes: true, igualar_telas: true, musica_no_surdo: false, modo_3d: true, ordem_dos_paineis: crate::tres_d::ORDEM_PADRAO, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, mensagens_no_backup: false, fechar_na_bandeja: false, lembrar_janela: true, janela: None, modo_gamer: false, prioridade: "above".to_owned(), comando_voz: crate::comando_voz::Preferencia::default(), pedidos_livres: crate::pedidos_livres::Preferencia::default(), aparencia: crate::tema::Aparencia::default(), barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
     }
 }
 
@@ -214,7 +220,8 @@ impl Preferencias {
         let teto_do_volume = v["tetoDoVolume"].as_f64().filter(|t| t.is_finite()).map_or(1.0, |t| t.clamp(0.0, 1.0) as f32);
         let igualar_vozes = v["igualarVozes"].as_bool().unwrap_or(true);
         let igualar_telas = v["igualarTelas"].as_bool().unwrap_or(true);
-        let modo_3d = v["modo3d"].as_bool().unwrap_or(false);
+        // Até a 0.1.16 o padrão era desligado, e o `modo3d` ia para o arquivo mesmo sem ninguém escolher: ele não conta mais
+        let modo_3d = v["modo3dLigado"].as_bool().unwrap_or(true);
         let ordem_dos_paineis = v["ordemDosPaineis"]
             .as_array()
             .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect::<Vec<_>>())
@@ -276,7 +283,7 @@ impl Preferencias {
         let atividade_historico = v["atividadeHistorico"].as_bool().unwrap_or(true);
         let atividade_hist = if atividade_historico { crate::atividade::Historico::de(&v["atividadeHist"], crate::atividade::agora_ms()) } else { crate::atividade::Historico::default() };
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, tema, tema_de_cores_antes, cores_proprias, obra_renascenca, foto_topgun, sons_antes, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, teto_do_volume, igualar_vozes, igualar_telas, modo_3d, ordem_dos_paineis, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, fechar_na_bandeja, modo_gamer, prioridade, comando_voz, pedidos_livres: crate::pedidos_livres::Preferencia::ler(&v), aparencia, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, tema, tema_de_cores_antes, cores_proprias, obra_renascenca, foto_topgun, sons_antes, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, teto_do_volume, igualar_vozes, igualar_telas, musica_no_surdo: v["musicaNoSurdo"].as_bool().unwrap_or(false), modo_3d, ordem_dos_paineis, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, fechar_na_bandeja, lembrar_janela: v["lembrarJanela"].as_bool().unwrap_or(true), janela: crate::janela::Lugar::de_json(&v["janela"]), modo_gamer, prioridade, comando_voz, pedidos_livres: crate::pedidos_livres::Preferencia::ler(&v), aparencia, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
     }
 
     /// As preferências no formato do arquivo
@@ -326,11 +333,14 @@ impl Preferencias {
         // Fora do json! de cima, que já está no limite do macro
         texto["mensagensBackup"] = json!(self.mensagens_no_backup);
         texto["fecharNaBandeja"] = json!(self.fechar_na_bandeja);
+        texto["lembrarJanela"] = json!(self.lembrar_janela);
+        texto["janela"] = self.janela.map_or(Value::Null, |j| j.em_json());
         texto["modoGamer"] = json!(self.modo_gamer);
         texto["tetoDoVolume"] = json!(self.teto_do_volume);
         texto["igualarVozes"] = json!(self.igualar_vozes);
         texto["igualarTelas"] = json!(self.igualar_telas);
-        texto["modo3d"] = json!(self.modo_3d);
+        texto["musicaNoSurdo"] = json!(self.musica_no_surdo);
+        texto["modo3dLigado"] = json!(self.modo_3d);
         texto["ordemDosPaineis"] = json!(self.ordem_dos_paineis.map(crate::tres_d::Painel::chave));
         texto["comandoVoz"] = json!(self.comando_voz.ligado);
         texto["aparencia"] = json!({ "glass": self.aparencia.material.chave(), "level": self.aparencia.nivel, "border": self.aparencia.bordas.chave() });
@@ -506,7 +516,7 @@ mod testes_dos_atalhos {
         antes.atenuar_quando_eu_falo = true;
         antes.teto_do_volume = 0.25;
         antes.igualar_telas = false;
-        antes.modo_3d = true;
+        antes.modo_3d = false;
         antes.ordem_dos_paineis = [crate::tres_d::Painel::Telas, crate::tres_d::Painel::Pessoas, crate::tres_d::Painel::Chat];
         antes.volume_da_lider = 40;
         antes.ruidos.insert("Fone USB|ia".into(), -52.5);
@@ -515,6 +525,9 @@ mod testes_dos_atalhos {
         assert_eq!(depois.atalhos, antes.atalhos);
         assert_eq!((depois.atenuacao, depois.atenuar_quando_eu_falo, depois.volume_da_lider), (70, true, 40));
         assert_eq!(depois.ruidos, antes.ruidos);
+        assert!(!depois.modo_3d, "quem voltou ao layout normal continua nele");
+        // O desligado que as versões antigas gravavam sozinhas não é escolha de ninguém
+        assert!(Preferencias::de_json(&json!({ "modo3d": false })).modo_3d && Preferencias::default().modo_3d);
         // Texto estranho ou ação desconhecida não entra
         std::fs::write(pasta.join(ARQUIVO), r#"{"atalhos":{"mute":"Hyper+Q","deafen":"ctrl+shift+d","outra":"F1"},"duck":250,"liderVolume":900,"vozRuido":{"a|ia":-40,"b|ia":5,"c|ia":"x"}}"#).unwrap();
         let lido = Preferencias::ler(&pasta);
@@ -533,6 +546,8 @@ mod testes_dos_atalhos {
         antes.voz_no_clipe = true;
         antes.fechar_na_bandeja = true;
         antes.modo_gamer = true;
+        antes.janela = Some(crate::janela::Lugar { x: -1200, y: 40, largura: 1500, altura: 900, maximizada: true });
+        antes.lembrar_janela = false;
         antes.comando_voz = crate::comando_voz::Preferencia { ligado: true, modelo: crate::whisper::Modelo::Preciso, confirmar: crate::comando_voz::Confirmacao::Voz };
         antes.prioridade = "high".into();
         antes.pedidos_livres = crate::pedidos_livres::Preferencia { provedor: crate::pedidos_livres::Provedor::Local, url: "http://localhost:1234".into(), modelo_local: "llama3.1".into(), modelo_nuvem: crate::pedidos_livres::ModeloNuvem::Sonnet };
@@ -544,6 +559,7 @@ mod testes_dos_atalhos {
         assert_eq!((depois.tema_de_cores.as_str(), depois.cores_proprias), (crate::tema::PERSONALIZADO, antes.cores_proprias));
         assert_eq!(depois.aparencia, antes.aparencia);
         assert_eq!((depois.fracao_da_voz, depois.voz_no_clipe, depois.fechar_na_bandeja, depois.modo_gamer), (Some(0.4), true, true, true));
+        assert_eq!((depois.janela, depois.lembrar_janela), (antes.janela, false));
         assert_eq!(depois.comando_voz, antes.comando_voz);
         assert_eq!(depois.pedidos_livres, antes.pedidos_livres);
         assert_eq!((depois.prioridade.as_str(), Preferencias::default().prioridade.as_str()), ("high", "above"));
@@ -552,7 +568,7 @@ mod testes_dos_atalhos {
             std::fs::write(pasta.join(ARQUIVO), format!(r#"{{"voiceSplit":{texto},"clipVoice":"1","fecharNaBandeja":"1"}}"#)).unwrap();
             let lido = Preferencias::ler(&pasta);
             assert_eq!(lido.fracao_da_voz, esperado, "{texto}");
-            assert!(lido.voz_no_clipe && lido.fechar_na_bandeja);
+            assert!(lido.voz_no_clipe && lido.fechar_na_bandeja && lido.lembrar_janela && lido.janela.is_none());
         }
         let _ = std::fs::remove_dir_all(&pasta);
     }

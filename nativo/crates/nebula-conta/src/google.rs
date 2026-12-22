@@ -105,15 +105,19 @@ fn atender(mut conexao: TcpStream, estado: &str) -> Result<Option<String>, Strin
     resultado
 }
 
-fn esperar(servidor: &TcpListener, estado: &str, tempo: Duration) -> Result<String, String> {
+/// `None`: a tentativa deixou de valer (a pessoa cancelou ou começou outra)
+fn esperar(servidor: &TcpListener, estado: &str, tempo: Duration, vale: impl Fn() -> bool) -> Result<Option<String>, String> {
     servidor.set_nonblocking(true).map_err(|e| e.to_string())?;
     let limite = Instant::now() + tempo;
     while Instant::now() < limite {
+        if !vale() {
+            return Ok(None);
+        }
         match servidor.accept() {
             Ok((conexao, _)) => {
                 let _ = conexao.set_nonblocking(false);
                 if let Some(codigo) = atender(conexao, estado)? {
-                    return Ok(codigo);
+                    return Ok(Some(codigo));
                 }
             }
             Err(_) => std::thread::sleep(Duration::from_millis(100)),
@@ -123,7 +127,7 @@ fn esperar(servidor: &TcpListener, estado: &str, tempo: Duration) -> Result<Stri
 }
 
 /// Abre o navegador padrão. O endereço é sempre o do Google, montado aqui
-fn abrir_navegador(endereco: &str) -> Result<(), String> {
+pub(crate) fn abrir_navegador(endereco: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let largo = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
@@ -133,7 +137,8 @@ fn abrir_navegador(endereco: &str) -> Result<(), String> {
     if resultado as isize > 32 { Ok(()) } else { Err("Não foi possível abrir o navegador.".to_owned()) }
 }
 
-pub fn entrar(cliente: &str) -> Result<Resposta, String> {
+/// Abre o Google no navegador e espera a volta, enquanto `vale`. `None`: deixou de valer
+pub fn entrar(cliente: &str, abrir: fn(&str) -> Result<(), String>, vale: impl Fn() -> bool) -> Result<Option<Resposta>, String> {
     if !(10..=200).contains(&cliente.len()) || !cliente.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
         return Err("O servidor devolveu um cliente do Google inválido.".to_owned());
     }
@@ -141,9 +146,9 @@ pub fn entrar(cliente: &str) -> Result<Resposta, String> {
     let porta = servidor.local_addr().map_err(|e| e.to_string())?.port();
     let redirecionamento = format!("http://127.0.0.1:{porta}/callback");
     let (verificador, estado) = (sorteio(48), sorteio(24));
-    abrir_navegador(&endereco_de_login(cliente, &redirecionamento, &verificador, &estado))?;
-    let codigo = esperar(&servidor, &estado, TEMPO)?;
-    Ok(Resposta { codigo, verificador, redirecionamento })
+    abrir(&endereco_de_login(cliente, &redirecionamento, &verificador, &estado))?;
+    let codigo = esperar(&servidor, &estado, TEMPO, vale)?;
+    Ok(codigo.map(|codigo| Resposta { codigo, verificador, redirecionamento }))
 }
 
 #[cfg(test)]
@@ -183,7 +188,9 @@ mod testes {
             c.read_to_string(&mut resposta).unwrap();
             resposta
         });
-        assert_eq!(esperar(&servidor, "xyz", Duration::from_secs(5)).unwrap(), "abc123");
+        assert_eq!(esperar(&servidor, "xyz", Duration::from_secs(5), || true).unwrap().as_deref(), Some("abc123"));
+        // Cancelada, não espera o tempo todo
+        assert_eq!(esperar(&servidor, "xyz", Duration::from_secs(60), || false), Ok(None));
         assert!(navegador.join().unwrap().contains("Você pode fechar"));
     }
 }

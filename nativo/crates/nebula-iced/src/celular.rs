@@ -43,7 +43,7 @@ pub const SENHA_MAX: usize = 200;
 pub const ERROS_MAX: u32 = 5;
 /// As preferências só deste app que vão no item `nativo`, com as chaves do arquivo de preferências (`Preferencias::em_json`):
 /// ao trazer, passam pela mesma conferência de quando o app abre
-const PREFERENCIAS_DO_NATIVO: [&str; 12] = ["tetoDoVolume", "igualarVozes", "igualarTelas", "ordemDosPaineis", "fecharNaBandeja", "modoGamer", "comandoVoz", "comandoVozModelo", "comandoVozConfirmar", "camera", "atividadeSteam", "atividadeHist"];
+const PREFERENCIAS_DO_NATIVO: [&str; 13] = ["tetoDoVolume", "igualarVozes", "igualarTelas", "musicaNoSurdo", "ordemDosPaineis", "fecharNaBandeja", "modoGamer", "comandoVoz", "comandoVozModelo", "comandoVozConfirmar", "camera", "atividadeSteam", "atividadeHist"];
 
 /// O que vai no arquivo além das preferências: a foto, o fundo e as playlists
 #[derive(Clone, Copy, Debug, Default)]
@@ -910,6 +910,7 @@ pub fn aplicar(lido: &Lido, p: &mut Preferencias) {
             p.teto_do_volume = novo.teto_do_volume;
             p.igualar_vozes = novo.igualar_vozes;
             p.igualar_telas = novo.igualar_telas;
+            p.musica_no_surdo = novo.musica_no_surdo;
             p.ordem_dos_paineis = novo.ordem_dos_paineis;
             p.fechar_na_bandeja = novo.fechar_na_bandeja;
             p.modo_gamer = novo.modo_gamer;
@@ -1171,6 +1172,7 @@ mod testes_dos_extras {
             teto_do_volume: 0.4,
             modo_gamer: true,
             fechar_na_bandeja: true,
+            musica_no_surdo: true,
             igualar_vozes: false,
             ordem_dos_paineis: [crate::tres_d::Painel::Telas, crate::tres_d::Painel::Pessoas, crate::tres_d::Painel::Chat],
             aparencia: crate::tema::Aparencia { material: crate::tema::Material::Liquido, nivel: 33, bordas: crate::tema::Bordas::Transparente },
@@ -1186,7 +1188,7 @@ mod testes_dos_extras {
         assert!(linhas.contains(&"Foto e fundo do perfil".to_owned()) && linhas.contains(&"2 playlists".to_owned()), "{linhas:?}");
         let mut aqui = Preferencias::default();
         aplicar(&lido, &mut aqui);
-        assert!((aqui.teto_do_volume - 0.4).abs() < 1e-6 && aqui.modo_gamer && aqui.fechar_na_bandeja && !aqui.igualar_vozes);
+        assert!((aqui.teto_do_volume - 0.4).abs() < 1e-6 && aqui.modo_gamer && aqui.fechar_na_bandeja && aqui.musica_no_surdo && !aqui.igualar_vozes);
         assert_eq!(aqui.ordem_dos_paineis, p.ordem_dos_paineis);
         assert_eq!(aqui.aparencia, p.aparencia);
     }
