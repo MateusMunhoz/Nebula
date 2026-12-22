@@ -15,7 +15,7 @@ fn m(x: MsgPlaylist) -> Mensagem {
 }
 
 /// Uma linha só, cortada no espaço que tem
-fn cortado<'a>(texto: String, tamanho: f32, c: Color, fonte: iced::Font) -> Element<'a, Mensagem> {
+pub(super) fn cortado<'a>(texto: String, tamanho: f32, c: Color, fonte: iced::Font) -> Element<'a, Mensagem> {
     container(rotulo(texto, tamanho, c).font(fonte).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true).into()
 }
 

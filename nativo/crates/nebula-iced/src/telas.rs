@@ -2099,7 +2099,7 @@ impl App {
         let Some(m) = &self.musica else { return Space::new().into() };
         let titulo_de = |t: &str| if t.is_empty() { "Música do YouTube".to_owned() } else { t.to_owned() };
         let salvar = |video: &str, titulo: &str| botao_com_dica(SALVAR, TEXTO(), 28.0, 14.0, "Salvar na playlist", false, Mensagem::Playlist(crate::app::MsgPlaylist::Guardar(crate::playlists::Musica { video: video.to_owned(), titulo: titulo.to_owned() })));
-        let agora = row![icone(MUSICA, ACCENT(), 16.0), column![rotulo(titulo_de(&m.titulo), 14.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), rotulo(format!("Tocando agora · pôs {}", self.nome_da_pessoa(&m.por)), 12.0, MUTED())].spacing(2).width(Length::Fill), salvar(&m.video, &m.titulo)].spacing(10).align_y(Alignment::Center);
+        let agora = row![icone(MUSICA, ACCENT(), 16.0), column![playlists::cortado(titulo_de(&m.titulo), 14.0, TEXTO(), peso(CORPO, SEMI)), rotulo(format!("Tocando agora · pôs {}", self.nome_da_pessoa(&m.por)), 12.0, MUTED())].spacing(2).width(Length::Fill), salvar(&m.video, &m.titulo)].spacing(10).align_y(Alignment::Center);
         let mut lista = column![].spacing(4);
         let ultimo = m.fila.len().saturating_sub(1);
         // Onde o item arrastado cairia: uma linha no destaque entre dois itens
@@ -2119,7 +2119,7 @@ impl App {
             let puxador = mouse_area(container(text("⠿").size(16).color(MUTED())).width(18).center_x(18)).interaction(mouse::Interaction::Grab).on_press(Mensagem::PegarNaFila(f.id));
             let linha = row![
                 puxador,
-                column![rotulo(titulo_de(&f.titulo), 13.0, TEXTO()).wrapping(text::Wrapping::None), rotulo(format!("pôs {}", self.nome_da_pessoa(&f.por)), 11.0, MUTED())].spacing(2).width(Length::Fill),
+                column![playlists::cortado(titulo_de(&f.titulo), 13.0, TEXTO(), CORPO), rotulo(format!("pôs {}", self.nome_da_pessoa(&f.por)), 11.0, MUTED())].spacing(2).width(Length::Fill),
                 botao_com_dica(TOCAR, TEXTO(), 28.0, 14.0, "Tocar agora", false, Mensagem::FilaTocar(f.id)),
                 subir,
                 descer,
