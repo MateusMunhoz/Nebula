@@ -390,6 +390,54 @@ fn criar_conta_e_esqueci_a_senha_abrem_pelo_painel() {
 }
 
 #[test]
+fn criar_conta_num_servidor_so_com_google() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tela = Tela::Entrar;
+    let servidor = nebula_conta::ServidorDaConta { google: true, so_google: true, senha_antiga: true };
+    // A resposta do servidor chega com o formulário aberto: ele daria erro sempre, então some
+    aplicar(&mut app, vec![Mensagem::CriarConta, Mensagem::Conta(EventoConta::Servidor(servidor))]);
+    assert!(!ve(&app, "E-mail ou identificador") && !ve(&app, "Criar conta") && !ve(&app, "Esqueci a senha"));
+    let m = clicar(&app, "Entrar com Google");
+    assert!(matches!(m[..], [Mensagem::ContaGoogle]), "{m:?}");
+    aplicar(&mut app, m);
+
+    // A pessoa fechou o painel enquanto escolhia a conta no navegador: ele reabre na escolha do nome
+    let pede_nome = || Mensagem::Conta(EventoConta::PedeNome { sugestao: "ana".into(), email: "ana@teste.local".into() });
+    aplicar(&mut app, vec![Mensagem::FecharPaineis, pede_nome()]);
+    assert!(app.conta_aberta && !app.esperando_google);
+    aplicar(&mut app, vec![Mensagem::CampoNomeConta("ana maria".into())]);
+    assert!(clicar(&app, "Criar conta").is_empty(), "nome com espaço não vale");
+    aplicar(&mut app, vec![Mensagem::CampoNomeConta("ana".into())]);
+    let m = clicar(&app, "Criar conta");
+    assert!(matches!(m[..], [Mensagem::ContaNome]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Criando…") && app.ocupado_para_atualizar());
+
+    // Falta a aprovação: volta ao login com o recado, que não é erro
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::VoltaAoLogin { mensagem: "Falta aprovar.".into(), com_senha: false })]);
+    assert!(ve(&app, "Falta aprovar.") && ve(&app, "Entrar com Google") && app.conta_erro.is_empty());
+
+    // Já tem conta com senha: o formulário aparece para entrar e vincular
+    aplicar(&mut app, vec![pede_nome()]);
+    let m = clicar(&app, "Já tenho conta: vincular este Google");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "E-mail ou identificador") && ve(&app, "Esqueci a senha") && !ve(&app, "Criar conta"));
+    // Desistir da escolha do nome não prende. No Início, porque a tela Entrar também tem um Voltar atrás do painel
+    app.tela = Tela::Inicio;
+    aplicar(&mut app, vec![pede_nome()]);
+    let m = clicar(&app, "Voltar");
+    assert!(matches!(m[..], [Mensagem::IrParaEtapa(Etapa::Login)]), "{m:?}");
+
+    // Entrou, e a conta tem dois fatores: pede o código para vincular, sem abrir o navegador
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), dois_fatores: true, ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), ..EstadoDaConta::default() })), Mensagem::Conta(EventoConta::PedeCodigoDoGoogle), Mensagem::SegCodigo("123456".into())]);
+    let m = clicar(&app, "Vincular");
+    assert!(matches!(m[..], [Mensagem::ConfirmarSeguranca]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.esperando_google);
+}
+
+#[test]
 fn mensagens_diretas_na_janela() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let (eu, beto) = ("a".repeat(32), "b".repeat(32));

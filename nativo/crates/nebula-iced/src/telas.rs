@@ -4168,7 +4168,7 @@ impl App {
                 // Google pede só o código: quem confirma é o próprio Google
                 let tem_senha = self.conta.usuario.as_ref().is_some_and(|u| u.tem_senha) && *acao != AcaoDeSeguranca::VincularGoogle;
                 if *acao == AcaoDeSeguranca::VincularGoogle {
-                    c = c.push(rotulo("Digite o código do app autenticador. Depois o navegador abre no Google.", 12.0, TEXTO_2()));
+                    c = c.push(rotulo(if self.google_confirmado { "O Google já foi confirmado. Digite o código do app autenticador para ligar ele a esta conta." } else { "Digite o código do app autenticador. Depois o navegador abre no Google." }, 12.0, TEXTO_2()));
                 }
                 if dois_fatores {
                     c = c.push(rotulado("Código do app autenticador (ou um de recuperação)", campo("6 dígitos", &self.seg_codigo, CORPO, false, Mensagem::SegCodigo, Some(Mensagem::ConfirmarSeguranca))));
@@ -4181,7 +4181,7 @@ impl App {
                 let (texto, tipo) = match acao {
                     AcaoDeSeguranca::DesligarDoisFatores | AcaoDeSeguranca::DesvincularGoogle => ("Confirmar", Tipo::Alerta),
                     AcaoDeSeguranca::TrocarEmail | AcaoDeSeguranca::SenhaTambem => ("Mandar o código", Tipo::Primario),
-                    AcaoDeSeguranca::VincularGoogle => ("Abrir o Google", Tipo::Primario),
+                    AcaoDeSeguranca::VincularGoogle => (if self.google_confirmado { "Vincular" } else { "Abrir o Google" }, Tipo::Primario),
                     _ => ("Continuar", Tipo::Primario),
                 };
                 c = c.push(botao_texto(texto, tipo, 36.0, 13.0, None, pronto.then_some(Mensagem::ConfirmarSeguranca)).width(Length::Fill));
@@ -4740,6 +4740,10 @@ impl App {
 
     fn painel_conta(&self) -> Element<'_, Mensagem> {
         let mut coluna = column![titulo(if self.logado() { "Sua conta" } else { "Conta Razze" })].spacing(12).padding(16);
+        let servidor = self.conta_servidor.unwrap_or(nebula_conta::ServidorDaConta { google: true, so_google: false, senha_antiga: true });
+        // O formulário da senha some, como `.so-google` do app atual, até a pessoa dizer que já tinha uma
+        let so_google = servidor.so_google && !self.conta_com_senha;
+        let nome_pronto = !self.conta_ocupada && (2..=32).contains(&self.campo_nome.trim().len()) && self.campo_nome.trim().chars().all(|c| c.is_ascii_alphanumeric());
         if let Some(u) = &self.conta.usuario {
             coluna = coluna.push(row![avatar(OK(), 44.0, false, false, false), column![rotulo(u.nome.clone(), 15.0, TEXTO()).font(peso(CORPO, SEMI)), text(u.identificador.clone()).size(12).color(MUTED()).font(MONO)].width(Length::Fill), botao_texto("Copiar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::Copiar(u.identificador.clone()))).width(64)].spacing(12).align_y(Alignment::Center));
             let mudou = self.campo_frase.trim() != u.frase;
@@ -4759,13 +4763,20 @@ impl App {
             coluna = coluna.push(row![botao_texto("Trocar o nome", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::AlternarTrocarIdentificador)).width(Length::Fill), botao_texto("Trocar senha", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::AlternarTrocarSenha)).width(Length::Fill)].spacing(6));
             coluna = coluna.push(botao_texto("Sair da conta", Tipo::Normal, 36.0, 14.0, None, Some(Mensagem::ContaSair)).width(Length::Fill));
         } else {
+            if !self.conta_aviso.is_empty() {
+                coluna = coluna.push(rotulo(self.conta_aviso.as_str(), 13.0, TEXTO()));
+            }
             match self.conta_etapa {
+                Etapa::Login if so_google => coluna = coluna.push(rotulo("Aqui a conta é pelo Google, tanto para entrar quanto para criar uma nova.", 13.0, TEXTO_2())),
                 Etapa::Login => {
                     coluna = coluna.push(rotulado("E-mail ou identificador", campo("nome#1234", &self.campo_login, CORPO, false, Mensagem::CampoLogin, Some(Mensagem::ContaEntrar))));
                     coluna = coluna.push(rotulado("Senha", campo("", &self.campo_senha, CORPO, true, Mensagem::CampoSenha, Some(Mensagem::ContaEntrar))));
                 }
                 Etapa::Codigo => coluna = coluna.push(rotulado("Código do app autenticador", campo("6 dígitos", &self.campo_codigo, CORPO, false, Mensagem::CampoCodigo, Some(Mensagem::ContaCodigo)))),
-                Etapa::Nome => coluna = coluna.push(rotulado("Escolha o seu nome", campo("", &self.campo_nome, CORPO, false, Mensagem::CampoNomeConta, Some(Mensagem::ContaNome)))),
+                Etapa::Nome => {
+                    coluna = coluna.push(rotulo(format!("Falta escolher o identificador da conta {}. É por ele que os amigos te adicionam; o número depois do # é sorteado.", self.email_do_google), 13.0, TEXTO_2()));
+                    coluna = coluna.push(rotulado("Identificador", campo("só letras sem acento e números", &self.campo_nome, CORPO, false, Mensagem::CampoNomeConta, nome_pronto.then_some(Mensagem::ContaNome))));
+                }
                 Etapa::Criar => {
                     coluna = coluna.push(rotulado("E-mail", campo("", &self.campo_login, CORPO, false, Mensagem::CampoLogin, None)));
                     coluna = coluna.push(rotulado("Nome", campo("O que aparece para os outros", &self.campo_novo_nome, CORPO, false, Mensagem::CampoNovoNome, None)));
@@ -4801,16 +4812,31 @@ impl App {
             let livre = !self.conta_ocupada;
             match self.conta_etapa {
                 Etapa::Login => {
-                    coluna = coluna.push(botao_texto(if livre { "Entrar" } else { "Entrando…" }, Tipo::Primario, 40.0, 14.0, None, livre.then_some(Mensagem::ContaEntrar)).width(Length::Fill));
+                    if !so_google {
+                        coluna = coluna.push(botao_texto(if livre { "Entrar" } else { "Entrando…" }, Tipo::Primario, 40.0, 14.0, None, livre.then_some(Mensagem::ContaEntrar)).width(Length::Fill));
+                    }
                     let google = if self.esperando_google { "Abrir o Google de novo" } else { "Entrar com Google" };
-                    coluna = coluna.push(botao_texto(google, Tipo::Contorno, 40.0, 14.0, Some(GOOGLE), livre.then_some(Mensagem::ContaGoogle)).width(Length::Fill));
+                    if servidor.google {
+                        coluna = coluna.push(botao_texto(google, if so_google { Tipo::Primario } else { Tipo::Contorno }, 40.0, 14.0, Some(GOOGLE), livre.then_some(Mensagem::ContaGoogle)).width(Length::Fill));
+                    }
                     if self.esperando_google {
                         coluna = coluna.push(row![rotulo("Termine o login no navegador.", 13.0, TEXTO_2()).width(Length::Fill), link("Cancelar", 13.0, ACCENT(), Mensagem::CancelarGoogle)].align_y(Alignment::Center));
                     }
-                    coluna = coluna.push(row![link("Criar conta", 13.0, ACCENT(), Mensagem::IrParaEtapa(Etapa::Criar)), Space::new().width(Length::Fill), link("Esqueci a senha", 13.0, MUTED(), Mensagem::IrParaEtapa(Etapa::Esqueci))]);
+                    if !so_google {
+                        let criar = (!servidor.so_google).then(|| link("Criar conta", 13.0, ACCENT(), Mensagem::IrParaEtapa(Etapa::Criar)));
+                        coluna = coluna.push(row![].push(criar).push(Space::new().width(Length::Fill)).push(link("Esqueci a senha", 13.0, MUTED(), Mensagem::IrParaEtapa(Etapa::Esqueci))));
+                    } else if servidor.senha_antiga {
+                        coluna = coluna.push(link("Tenho uma conta com e-mail e senha", 13.0, MUTED(), Mensagem::EntrarComSenha));
+                    }
                 }
-                Etapa::Codigo => coluna = coluna.push(botao_texto("Confirmar", Tipo::Primario, 40.0, 14.0, None, livre.then_some(Mensagem::ContaCodigo)).width(Length::Fill)),
-                Etapa::Nome => coluna = coluna.push(botao_texto("Concluir", Tipo::Primario, 40.0, 14.0, None, livre.then_some(Mensagem::ContaNome)).width(Length::Fill)),
+                Etapa::Codigo => {
+                    coluna = coluna.push(botao_texto("Confirmar", Tipo::Primario, 40.0, 14.0, None, livre.then_some(Mensagem::ContaCodigo)).width(Length::Fill));
+                    coluna = coluna.push(link("Voltar", 13.0, MUTED(), Mensagem::IrParaEtapa(Etapa::Login)));
+                }
+                Etapa::Nome => {
+                    coluna = coluna.push(botao_texto(if livre { "Criar conta" } else { "Criando…" }, Tipo::Primario, 40.0, 14.0, None, nome_pronto.then_some(Mensagem::ContaNome)).width(Length::Fill));
+                    coluna = coluna.push(row![link("Já tenho conta: vincular este Google", 13.0, ACCENT(), Mensagem::JaTenhoConta), Space::new().width(Length::Fill), link("Voltar", 13.0, MUTED(), Mensagem::IrParaEtapa(Etapa::Login))]);
+                }
                 Etapa::Criar => {
                     let pronto = livre && !self.campo_login.trim().is_empty() && !self.campo_novo_nome.trim().is_empty() && !self.campo_identificador.trim().is_empty() && self.campo_senha.len() >= 8;
                     coluna = coluna.push(botao_texto(if livre { "Criar conta" } else { "Criando…" }, Tipo::Primario, 40.0, 14.0, None, pronto.then_some(Mensagem::ContaCriar)).width(Length::Fill));

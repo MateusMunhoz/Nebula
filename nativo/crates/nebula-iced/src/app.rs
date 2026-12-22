@@ -912,6 +912,10 @@ pub enum Mensagem {
     ContaCodigo,
     ContaNome,
     ContaGoogle,
+    /// Na escolha do nome: já tem conta, entra com a senha e vincula este Google
+    JaTenhoConta,
+    /// No servidor só com Google: mostra o formulário de quem já tinha senha
+    EntrarComSenha,
     /// Desiste do login que ficou no navegador
     CancelarGoogle,
     ContaSair,
@@ -1282,6 +1286,16 @@ pub struct App {
     pub conta_ocupada: bool,
     /// O navegador está aberto no Google, e o app espera a volta
     pub esperando_google: bool,
+    /// O que o servidor aceita; `None` enquanto ele não respondeu
+    pub conta_servidor: Option<nebula_conta::ServidorDaConta>,
+    /// No servidor só com Google, a pessoa pediu o formulário da senha
+    pub conta_com_senha: bool,
+    /// O que fazer agora, sem ser erro
+    pub conta_aviso: String,
+    /// O e-mail do Google na escolha do nome
+    pub email_do_google: String,
+    /// O Google já foi confirmado no login: vincular não abre o navegador
+    pub google_confirmado: bool,
     pub campo_login: String,
     pub campo_senha: String,
     pub campo_codigo: String,
@@ -1791,6 +1805,7 @@ impl App {
         let mut prefs = if lembrar { Preferencias::ler(&pasta_do_app()) } else { Preferencias::default() };
         if let Some(Some(c)) = &conta_servico {
             c.prazo(if prefs.mensagens_30_dias { 30 } else { 0 });
+            c.ver_servidor();
         }
         if usar_tema(&mut prefs) && lembrar {
             prefs.salvar(&pasta_do_app());
@@ -1980,6 +1995,11 @@ impl App {
             conta_erro: String::new(),
             conta_ocupada: false,
             esperando_google: false,
+            conta_servidor: None,
+            conta_com_senha: false,
+            conta_aviso: String::new(),
+            email_do_google: String::new(),
+            google_confirmado: false,
             campo_login: String::new(),
             campo_senha: String::new(),
             campo_codigo: String::new(),
@@ -2152,6 +2172,7 @@ impl App {
     /// A janela do Windows já existe: antes disso não dá para fotografar nem abrir o vídeo
     /// Os campos da Segurança da conta: senha e códigos não ficam na memória depois de usados
     fn limpar_seguranca(&mut self) {
+        self.google_confirmado = false;
         self.seg_senha.clear();
         self.seg_codigo.clear();
         self.seg_nova_senha.clear();
@@ -2622,7 +2643,7 @@ impl App {
 
     fn cancelar_google(&mut self) {
         self.esperando_google = false;
-        self.com_a_conta(Conta::cancelar_google);
+        self.com_a_conta(Conta::largar_google);
     }
 
     fn com_a_conta(&self, faz: impl FnOnce(&Conta)) {
@@ -3822,11 +3843,22 @@ impl App {
     }
 
     fn mudar_conta(&mut self, evento: EventoConta) -> Task<Mensagem> {
+        if let EventoConta::Servidor(s) = evento {
+            self.conta_servidor = Some(s);
+            if s.so_google && self.conta_etapa == Etapa::Criar {
+                self.conta_etapa = Etapa::Login;
+            }
+            return Task::none();
+        }
+        // Voltou do navegador com o painel fechado: ele abre para mostrar o que falta
+        if self.esperando_google && !self.logado() && matches!(evento, EventoConta::Erro(_) | EventoConta::PedeNome { .. } | EventoConta::VoltaAoLogin { .. }) {
+            self.conta_aberta = true;
+        }
         self.conta_ocupada = false;
         // As listas dos amigos chegam o tempo todo e não dizem nada do Google; entrar ou sair da conta, sim
         self.esperando_google &= match &evento {
             EventoConta::Mudou(novo) => novo.usuario.is_some() == self.logado(),
-            EventoConta::Erro(_) | EventoConta::Aviso(_) | EventoConta::GoogleDeOutra(_) | EventoConta::Pede2fa | EventoConta::PedeNome { .. } | EventoConta::PedeConfirmacao { .. } => false,
+            EventoConta::Erro(_) | EventoConta::Aviso(_) | EventoConta::GoogleDeOutra(_) | EventoConta::Pede2fa | EventoConta::PedeNome { .. } | EventoConta::PedeConfirmacao { .. } | EventoConta::VoltaAoLogin { .. } => false,
             _ => true,
         };
         match evento {
@@ -3844,6 +3876,8 @@ impl App {
                 if let Some(u) = &novo.usuario {
                     self.conta_etapa = Etapa::Login;
                     self.conta_erro.clear();
+                    self.conta_aviso.clear();
+                    self.conta_com_senha = false;
                     if self.nome.is_empty() {
                         self.nome.clone_from(&u.nome);
                     }
@@ -3934,8 +3968,25 @@ impl App {
                 self.conta_erro.clear();
                 self.conta_etapa = Etapa::Codigo;
             }
-            EventoConta::PedeNome { sugestao } => {
+            EventoConta::Servidor(_) => {}
+            EventoConta::VoltaAoLogin { mensagem, com_senha } => {
                 self.conta_erro.clear();
+                self.campo_codigo.clear();
+                self.conta_aviso = mensagem;
+                self.conta_com_senha = com_senha;
+                self.conta_etapa = Etapa::Login;
+            }
+            EventoConta::PedeCodigoDoGoogle => {
+                let abrir = self.tratar(Mensagem::AbrirConfiguracoes(Aba::Conta));
+                self.limpar_seguranca();
+                self.google_confirmado = true;
+                self.protecao = Some(Protecao::Pedir(AcaoDeSeguranca::VincularGoogle));
+                return abrir;
+            }
+            EventoConta::PedeNome { sugestao, email } => {
+                self.conta_erro.clear();
+                self.conta_aviso.clear();
+                self.email_do_google = email;
                 self.campo_nome = sugestao;
                 self.conta_etapa = Etapa::Nome;
             }
@@ -5666,8 +5717,9 @@ impl App {
             }
             Mensagem::CriarConta => {
                 self.conta_erro.clear();
-                self.conta_etapa = Etapa::Criar;
+                self.conta_etapa = if self.conta_servidor.is_some_and(|s| s.so_google) { Etapa::Login } else { Etapa::Criar };
                 self.conta_aberta = true;
+                self.com_a_conta(Conta::ver_servidor);
             }
             Mensagem::EditarNome => {
                 // Ao terminar de editar, o nome fica salvo
@@ -6430,7 +6482,7 @@ impl App {
                 if matches!(pedido, Seguranca::DesligarDoisFatores(_) | Seguranca::DesvincularGoogle(_) | Seguranca::VincularGoogle(_) | Seguranca::MoverGoogle(_)) {
                     self.protecao = None;
                 }
-                self.esperando_google |= matches!(pedido, Seguranca::VincularGoogle(_));
+                self.esperando_google |= matches!(pedido, Seguranca::VincularGoogle(_)) && !self.google_confirmado;
                 self.com_a_conta(|c| c.seguranca(pedido));
             }
             Mensagem::SalvarCodigos => {
@@ -6727,6 +6779,7 @@ impl App {
             }
             Mensagem::IrParaEtapa(etapa) => {
                 self.cancelar_google();
+                self.conta_aviso.clear();
                 self.conta_erro.clear();
                 self.conta_etapa = etapa;
             }
@@ -6922,7 +6975,12 @@ impl App {
                 self.depois_de_sair = self.trocar_de_sala.take();
                 self.partes.enviar(Comando::Sair);
             }
-            Mensagem::AlternarConta => self.conta_aberta = !self.conta_aberta,
+            Mensagem::AlternarConta => {
+                self.conta_aberta = !self.conta_aberta;
+                if self.conta_aberta && !self.logado() {
+                    self.com_a_conta(Conta::ver_servidor);
+                }
+            }
             Mensagem::AlternarAmigos => {
                 if self.logado() {
                     self.amigos_aberto = !self.amigos_aberto;
@@ -6949,12 +7007,26 @@ impl App {
                 self.com_a_conta(|c| c.entrar(&self.campo_login, &senha));
             }
             Mensagem::ContaCodigo => {
+                self.conta_erro.clear();
+                self.conta_ocupada = true;
                 let codigo = std::mem::take(&mut self.campo_codigo);
                 self.com_a_conta(|c| c.codigo(&codigo));
             }
-            Mensagem::ContaNome => self.com_a_conta(|c| c.nome_google(&self.campo_nome)),
+            Mensagem::ContaNome => {
+                self.conta_erro.clear();
+                self.conta_ocupada = true;
+                self.com_a_conta(|c| c.nome_google(&self.campo_nome));
+            }
+            Mensagem::JaTenhoConta => {
+                self.conta_erro.clear();
+                self.conta_aviso = "Entre com o e-mail (ou identificador) e a senha da sua conta. O Google é vinculado em seguida.".into();
+                self.conta_com_senha = true;
+                self.conta_etapa = Etapa::Login;
+            }
+            Mensagem::EntrarComSenha => self.conta_com_senha = true,
             Mensagem::ContaGoogle => {
                 self.conta_erro.clear();
+                self.conta_aviso.clear();
                 self.esperando_google = true;
                 self.com_a_conta(Conta::google);
             }

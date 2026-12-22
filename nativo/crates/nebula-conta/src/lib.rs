@@ -312,7 +312,13 @@ pub enum EventoConta {
     /// Alguém me convidou por link: falta eu aceitar
     ConviteDeAmigo { token: String, nome: String, identificador: String },
     /// Conta nova pelo Google: falta escolher o nome
-    PedeNome { sugestao: String },
+    PedeNome { sugestao: String, email: String },
+    /// De volta ao login, com o que fazer agora: o e-mail já tem conta, o tempo acabou ou falta a aprovação. `com_senha`: é para entrar com a senha
+    VoltaAoLogin { mensagem: String, com_senha: bool },
+    /// Entrou com a senha e o Google confirmado antes espera para ser vinculado, mas a conta tem dois fatores: falta o código
+    PedeCodigoDoGoogle,
+    /// Como este servidor deixa entrar e criar conta
+    Servidor(ServidorDaConta),
     Erro(String),
     Aviso(String),
     /// Vincular o Google esbarrou numa outra conta que já entra com ele
@@ -347,6 +353,16 @@ pub enum EventoConta {
     Admin { lote: u64, respostas: Vec<Result<Value, String>> },
 }
 
+/// O que o servidor aceita, como `googleAtualizar` (renderer/conta.js)
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ServidorDaConta {
+    pub google: bool,
+    /// Conta nova só pelo Google
+    pub so_google: bool,
+    /// Com `so_google`, quem já tinha senha continua entrando com ela
+    pub senha_antiga: bool,
+}
+
 /// Para que serve a volta do Google
 enum ParaOGoogle {
     Entrar,
@@ -361,6 +377,8 @@ enum Pedido {
     Google { para: ParaOGoogle, vez: u64, volta: Sender<Pedido> },
     GoogleVoltou { para: ParaOGoogle, vez: u64, resposta: Result<google::Resposta, String> },
     NomeGoogle(String),
+    LargarGoogle,
+    VerServidor,
     Sair,
     Adicionar(String),
     /// Pela conta, como o Adicionar do perfil de quem está na sala
@@ -448,6 +466,17 @@ impl Conta {
     fn pelo_google(&self, para: ParaOGoogle) {
         let vez = self.vez_do_google.fetch_add(1, Ordering::SeqCst) + 1;
         self.pedir(Pedido::Google { para, vez, volta: self.pedidos.clone() });
+    }
+
+    /// Esquece o Google confirmado que esperava o nome da conta ou a senha: entrar noutra conta não vincula nada
+    pub fn largar_google(&self) {
+        self.cancelar_google();
+        self.pedir(Pedido::LargarGoogle);
+    }
+
+    /// Pergunta como este servidor deixa entrar: responde com `Servidor`, ou nada se a rede falhar
+    pub fn ver_servidor(&self) {
+        self.pedir(Pedido::VerServidor);
     }
 
     /// Para de esperar o navegador. O que ele devolver depois não vale
@@ -870,6 +899,7 @@ impl Servico {
     fn seguranca(&mut self, pedido: Seguranca, google: Option<Value>) {
         let codigos = |v: &Value| v["recoveryCodes"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(Value::as_str).take(20).map(|c| texto(&json!(c), 40)).collect::<Vec<_>>();
         let codigo_do_email = |v: &Value, confirmar: bool| EventoConta::CodigoDoEmail { email: texto(&v["enviadoPara"], 254), confirmar };
+        let ticket = google.as_ref().map(|g| texto(&g["ticket"], 2000)).unwrap_or_default();
         let resposta = match &pedido {
             Seguranca::ComecarDoisFatores(c) => self.api.post("/v1/me/2fa/setup", Some(&c.em(json!({})))),
             Seguranca::LigarDoisFatores(codigo) => self.api.post("/v1/me/2fa/enable", Some(&json!({ "code": codigo.trim() }))),
@@ -904,6 +934,13 @@ impl Servico {
             Err(e) => {
                 if e.codigo == "ticket_expired" {
                     self.ticket_mover.clear();
+                }
+                // O Google que esperava o login: a conta já entrou, então é aviso. Só o código errado deixa tentar de novo com ele
+                if !ticket.is_empty() {
+                    if e.codigo.starts_with("code2fa") {
+                        self.ticket = ticket;
+                    }
+                    return (self.avisar)(EventoConta::Aviso(format!("Não deu para vincular o Google: {}", e.mensagem)));
                 }
                 return self.erro(&e);
             }
@@ -953,8 +990,24 @@ impl Servico {
             Pedido::Google { para, vez, volta } => self.abrir_o_google(para, vez, volta),
             Pedido::GoogleVoltou { para, vez, resposta } => self.google_voltou(para, vez, resposta),
             Pedido::NomeGoogle(nome) => {
-                let resposta = self.api.post("/v1/auth/google/finish", Some(&json!({ "ticket": self.ticket, "handleName": nome })));
+                let ticket = std::mem::take(&mut self.ticket);
+                let resposta = self.api.post("/v1/auth/google/finish", Some(&json!({ "ticket": ticket, "handleName": nome })));
+                // Nome recusado ou rede fora: o mesmo Google serve para tentar de novo
+                if matches!(&resposta, Err(e) if e.codigo != "ticket_expired") {
+                    self.ticket = ticket;
+                }
+                let criou = matches!(&resposta, Ok(v) if v["accessToken"].is_string());
                 self.depois_do_login(resposta);
+                if let Some(u) = self.estado.usuario.as_ref().filter(|_| criou) {
+                    (self.avisar)(EventoConta::Aviso(format!("Conta criada: {}", u.identificador)));
+                }
+            }
+            Pedido::LargarGoogle => self.ticket.clear(),
+            Pedido::VerServidor => {
+                if let Ok(v) = self.api.get("/v1/auth/google/config") {
+                    let google = v["enabled"] == true;
+                    (self.avisar)(EventoConta::Servidor(ServidorDaConta { google, so_google: google && v["googleOnly"] == true, senha_antiga: v["passwordLogin"] != false }));
+                }
             }
             Pedido::Sair => self.sair(),
             Pedido::Adicionar(identificador) => match self.api.post("/v1/friends/requests", Some(&json!({ "nickname": identificador }))) {
@@ -1489,7 +1542,11 @@ impl Servico {
             Ok(v) if v["status"] == "confirm_email" => (self.avisar)(EventoConta::PedeConfirmacao { email: texto(&v["email"], 254) }),
             Ok(v) if v["status"] == "choose_handle" => {
                 self.ticket = texto(&v["ticket"], 2000);
-                (self.avisar)(EventoConta::PedeNome { sugestao: texto(&v["suggestion"], 32) });
+                (self.avisar)(EventoConta::PedeNome { sugestao: texto(&v["suggestion"], 32), email: texto(&v["email"], 254) });
+            }
+            Ok(v) if v["status"] == "pending_approval" => {
+                self.ticket.clear();
+                self.volta_ao_login("Conta criada. O administrador ainda precisa aprovar; quando ele aprovar, entre de novo.", false);
             }
             Ok(v) => match v["accessToken"].as_str() {
                 Some(token) => {
@@ -1498,8 +1555,8 @@ impl Servico {
                         (self.avisar)(EventoConta::Aviso("Não foi possível guardar a sessão: você vai precisar entrar de novo.".to_owned()));
                     }
                     self.desafio.clear();
-                    self.ticket.clear();
                     self.entrou_com(&v);
+                    self.vincular_o_que_esperava();
                 }
                 None => (self.avisar)(EventoConta::Erro("Sua conta aguarda aprovação do servidor.".to_owned())),
             },
@@ -1508,6 +1565,17 @@ impl Servico {
                 self.erro(&e);
                 (self.avisar)(EventoConta::PedeConfirmacao { email: texto(&e.dados["email"], 254) });
             }
+            // O Google confirmou o e-mail, mas ele já tem conta com senha: depois de entrar com ela, este Google é vinculado
+            Err(e) if e.codigo == "account_exists" => {
+                self.ticket = texto(&e.dados["ticket"], 2000);
+                let mensagem = match e.mensagem.split_once(" Entre com a senha e vincule") {
+                    Some((qual, _)) => format!("{qual} Entre com a senha dela: o Google é vinculado em seguida."),
+                    None => e.mensagem,
+                };
+                self.volta_ao_login(&mensagem, true);
+            }
+            Err(e) if e.codigo == "ticket_expired" => self.volta_ao_login(&e.mensagem, false),
+            Err(e) if e.codigo == "challenge_expired" => self.volta_ao_login(&e.mensagem, true),
             Err(e) if e.codigo == "2fa_required" => {
                 self.desafio = texto(&e.dados["challenge"], 64);
                 (self.avisar)(EventoConta::Pede2fa);
@@ -1516,11 +1584,34 @@ impl Servico {
         }
     }
 
+    fn volta_ao_login(&self, mensagem: &str, com_senha: bool) {
+        (self.avisar)(EventoConta::VoltaAoLogin { mensagem: mensagem.to_owned(), com_senha });
+    }
+
+    /// O Google confirmado antes de entrar com a senha, como `vincularGooglePendente` (renderer/conta-seguranca.js)
+    fn vincular_o_que_esperava(&mut self) {
+        if self.ticket.is_empty() {
+            return;
+        }
+        if self.estado.usuario.as_ref().is_some_and(|u| u.dois_fatores) {
+            return (self.avisar)(EventoConta::PedeCodigoDoGoogle);
+        }
+        let ticket = std::mem::take(&mut self.ticket);
+        self.seguranca(Seguranca::VincularGoogle(String::new()), Some(json!({ "ticket": ticket })));
+    }
+
     /// O navegador abre no Google; volta o código para a RazzeAPI trocar, como `googleCodigo` (main/razze-service.js)
     /// A espera pode levar minutos, e fica noutra thread: as mensagens e o login com senha continuam
     fn abrir_o_google(&mut self, para: ParaOGoogle, vez: u64, volta: Sender<Pedido>) {
         if self.vez_do_google.load(Ordering::SeqCst) != vez {
             return;
+        }
+        // Já confirmado antes de entrar: não abre o navegador de novo
+        if let ParaOGoogle::Vincular(codigo) = &para
+            && !self.ticket.is_empty()
+        {
+            let ticket = std::mem::take(&mut self.ticket);
+            return self.seguranca(Seguranca::VincularGoogle(codigo.clone()), Some(json!({ "ticket": ticket })));
         }
         let cliente = match self.api.get("/v1/auth/google/config") {
             Ok(v) if v["enabled"] == true => texto(&v["clientId"], 200),
@@ -1546,6 +1637,7 @@ impl Servico {
         };
         match para {
             ParaOGoogle::Entrar => {
+                self.ticket.clear();
                 corpo["escolherNome"] = json!(true);
                 let resposta = self.api.post("/v1/auth/google", Some(&corpo));
                 self.depois_do_login(resposta);
@@ -1579,6 +1671,7 @@ impl Servico {
     fn limpar_sessao(&mut self) {
         self.api.usar_token(String::new());
         self.ticket_mover.clear();
+        self.ticket.clear();
         self.cofre.apagar();
         self.cifradas = None;
         self.sem_sinais = false;
@@ -1630,6 +1723,149 @@ impl Servico {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// Criar conta pelo Google contra uma RazzeAPI de verdade, com o servidor só com Google, como o de produção. O navegador é de mentira:
+    /// devolve na hora o código de quem está em `QUEM`
+    #[test]
+    fn criar_conta_pelo_google() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::process::{Command, Stdio};
+        use std::sync::Mutex;
+        static QUEM: Mutex<String> = Mutex::new(String::new());
+        let mut processo = Command::new("node").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/google-teste.js")).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut ordens = processo.stdin.take().unwrap();
+        let mut linhas = BufReader::new(processo.stdout.take().unwrap()).lines();
+        let dados: Value = serde_json::from_str(&linhas.next().unwrap().unwrap()).unwrap();
+        let senha = dados["senha"].as_str().unwrap().to_owned();
+        let mut ordem = |o: &str| {
+            writeln!(ordens, "{o}").unwrap();
+            linhas.next().unwrap().unwrap()
+        };
+
+        let pasta = std::env::temp_dir().join(format!("nebula-criar-google-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let ((pedidos, recebidos), (avisos, eventos)) = (channel(), channel());
+        let vez_do_google = Arc::new(AtomicU64::new(0));
+        let mut servico = Servico::new(Api::new(&format!("http://127.0.0.1:{}", dados["porta"])).unwrap(), Cofre::new(&pasta), pasta.clone(), vez_do_google.clone(), Box::new(move |e| drop(avisos.send(e))));
+        servico.abrir_navegador = |endereco| {
+            let endereco = endereco.to_owned();
+            std::thread::spawn(move || {
+                let campo = |nome: &str| endereco.split(['?', '&']).find_map(|p| p.strip_prefix(nome)?.strip_prefix('=')).unwrap().replace("%3A", ":").replace("%2F", "/");
+                let volta = campo("redirect_uri");
+                let mut app = std::net::TcpStream::connect(volta.strip_prefix("http://").unwrap().strip_suffix("/callback").unwrap()).unwrap();
+                write!(app, "GET /callback?state={}&code=codigo-{} HTTP/1.1\r\n\r\n", campo("state"), QUEM.lock().unwrap()).unwrap();
+                let _ = app.read_to_string(&mut String::new());
+            });
+            Ok(())
+        };
+        let thread = std::thread::spawn(move || servico.rodar(&recebidos));
+        let conta = Conta { pedidos, vez_do_google };
+        // O próximo evento que serve. Um erro que ninguém esperava derruba o teste
+        let ate = |o_que: &str, serve: &dyn Fn(&EventoConta) -> bool| loop {
+            match eventos.recv_timeout(Duration::from_secs(10)) {
+                Ok(e) if serve(&e) => return e,
+                Ok(EventoConta::Erro(e)) => panic!("esperava {o_que}, veio o erro: {e}"),
+                Ok(_) => {}
+                Err(_) => panic!("esperava {o_que} e não veio nada"),
+            }
+        };
+        let entrou = |nome: &str| ate(nome, &|e| matches!(e, EventoConta::Mudou(e) if e.usuario.as_ref().is_some_and(|u| u.identificador.starts_with(&format!("{nome}#")))));
+        let aviso = |texto: &str| ate(texto, &|e| matches!(e, EventoConta::Aviso(t) if t.starts_with(texto)));
+        let volta = |parte: &str, senha: bool| ate(parte, &|e| matches!(e, EventoConta::VoltaAoLogin { mensagem, com_senha } if mensagem.contains(parte) && *com_senha == senha));
+        let saiu = || ate("sair", &|e| matches!(e, EventoConta::Mudou(e) if e.usuario.is_none()));
+        let pelo_google = |quem: &str| {
+            *QUEM.lock().unwrap() = quem.to_owned();
+            conta.google();
+        };
+        let pede_nome = |quem: &str| {
+            pelo_google(quem);
+            assert_eq!(ate("escolher o nome", &|e| matches!(e, EventoConta::PedeNome { .. })), EventoConta::PedeNome { sugestao: quem.into(), email: format!("{quem}@teste.local") });
+        };
+
+        conta.ver_servidor();
+        ate("como o servidor cria conta", &|e| *e == EventoConta::Servidor(ServidorDaConta { google: true, so_google: true, senha_antiga: true }));
+
+        // Conta nova: o nome recusado explica por quê e dá para tentar outro
+        pede_nome("ana");
+        conta.nome_google("ana maria");
+        ate("recusar o nome", &|e| matches!(e, EventoConta::Erro(t) if t.contains("sem espaço")));
+        conta.nome_google("aninha");
+        entrou("aninha");
+        aviso("Conta criada: aninha#");
+        conta.sair();
+        saiu();
+        // Na segunda vez, entra direto
+        pelo_google("ana");
+        entrou("aninha");
+        conta.sair();
+        saiu();
+
+        // O e-mail já tem conta com senha: entra com ela, e o Google fica vinculado
+        pelo_google("beto");
+        volta("beto#", true);
+        conta.entrar("beto@teste.local", &senha);
+        entrou("beto");
+        aviso("Google vinculado");
+        conta.sair();
+        saiu();
+        pelo_google("beto");
+        entrou("beto");
+        conta.sair();
+        saiu();
+
+        // "Já tenho conta" na escolha do nome, com outro e-mail e dois fatores: vincular pede um código a mais
+        pede_nome("outrocaio");
+        conta.entrar("caio@teste.local", &senha);
+        ate("os dois fatores", &|e| *e == EventoConta::Pede2fa);
+        conta.codigo(&ordem("2fa"));
+        entrou("caio");
+        ate("o código para vincular", &|e| *e == EventoConta::PedeCodigoDoGoogle);
+        conta.seguranca(Seguranca::VincularGoogle("000000".into()));
+        aviso("Não deu para vincular o Google");
+        // Errou o código: tenta de novo sem abrir o navegador
+        *QUEM.lock().unwrap() = "ninguem".into();
+        conta.seguranca(Seguranca::VincularGoogle(ordem("2fa")));
+        aviso("Google vinculado");
+        conta.sair();
+        saiu();
+        pelo_google("outrocaio");
+        entrou("caio");
+        conta.sair();
+        saiu();
+
+        // Desistiu da escolha do nome: entrar noutra conta não vincula nada
+        pede_nome("dudu");
+        conta.largar_google();
+        conta.entrar("beto@teste.local", &senha);
+        entrou("beto");
+        conta.sair();
+        while let Ok(e) = eventos.recv_timeout(Duration::from_secs(10)) {
+            assert!(!matches!(e, EventoConta::Aviso(_)), "{e:?}");
+            if matches!(&e, EventoConta::Mudou(e) if e.usuario.is_none()) {
+                break;
+            }
+        }
+
+        // Demorou demais para escolher o nome: volta ao começo em vez de prender a pessoa
+        pede_nome("dudu");
+        ordem("adiantar");
+        conta.nome_google("dudu");
+        volta("O tempo para concluir acabou", false);
+
+        // Com aprovação ligada, a conta é criada mas espera o administrador
+        ordem("aprovacao");
+        pede_nome("dudu");
+        conta.nome_google("dudu");
+        volta("O administrador ainda precisa aprovar", false);
+        pelo_google("dudu");
+        ate("esperar a aprovação", &|e| matches!(e, EventoConta::Erro(t) if t.contains("aguarda aprovação")));
+
+        drop(conta);
+        thread.join().unwrap();
+        let _ = processo.kill();
+        let _ = processo.wait();
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
 
     /// Um servidor que liga o Google, recusa a senha e recusa o código do Google, cada um com a sua mensagem
     fn servidor_de_mentira() -> String {
