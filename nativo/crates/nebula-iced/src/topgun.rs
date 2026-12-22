@@ -89,7 +89,7 @@ impl Blueprint {
 }
 
 /// Os sons do tema (`skins › sounds`): as chamadas de rádio no lugar dos avisos
-pub const SONS: [(EventoDeSom, &str); 15] = [
+pub const SONS: [(EventoDeSom, &str); 17] = [
     (EventoDeSom::Entrei, "radioCheck"),
     (EventoDeSom::AlguemEntrou, "radioFoxOne"),
     (EventoDeSom::VozEntrou, "radioFoxOne"),
@@ -97,6 +97,8 @@ pub const SONS: [(EventoDeSom, &str); 15] = [
     (EventoDeSom::VozSaiu, "radioSplash"),
     (EventoDeSom::Transmitiu, "radioCheck"),
     (EventoDeSom::ParouDeTransmitir, "radioRtb"),
+    (EventoDeSom::VeioAssistir, "radioTallyHo"),
+    (EventoDeSom::ParouDeAssistir, "radioSquelch"),
     (EventoDeSom::Mutou, "radioGoingCold"),
     (EventoDeSom::Desmutou, "radioGoingHot"),
     (EventoDeSom::FoneDesligou, "radioSilence"),

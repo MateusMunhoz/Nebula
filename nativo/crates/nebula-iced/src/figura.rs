@@ -164,6 +164,12 @@ fn animacao_de<R: std::io::BufRead + std::io::Seek + 'static>(arquivo: R, format
     Some(figura)
 }
 
+/// A imagem veio de outro PC e vai direto para a tela: só passa se couber em `lado` x `lado`. Um arquivo de 20 KB pode dizer que tem
+/// milhões de pontos, e abrir isso enche a memória
+pub fn cabe(bytes: &[u8], lado: u32) -> bool {
+    ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok().and_then(|l| l.into_dimensions().ok()).is_some_and(|(l, a)| l <= lado && a <= lado)
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -242,5 +248,16 @@ mod testes {
         std::fs::write(&cortado, &bytes[..bytes.len() / 2]).unwrap();
         assert!(abrir(&cortado).is_none_or(|f| !f.animada()));
         let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn so_cabe_imagem_do_tamanho_certo() {
+        let png = |l, a| {
+            let mut b = Vec::new();
+            RgbaImage::new(l, a).write_to(&mut std::io::Cursor::new(&mut b), ImageFormat::Png).unwrap();
+            b
+        };
+        assert!(cabe(&png(192, 192), 256) && !cabe(&png(257, 10), 256) && !cabe(&png(10, 300), 256));
+        assert!(!cabe(b"nada", 256));
     }
 }

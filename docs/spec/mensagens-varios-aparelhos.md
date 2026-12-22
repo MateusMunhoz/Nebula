@@ -207,3 +207,15 @@ Abrir `e2e1` continua para sempre (histórico e amigos antigos).
   - Um amigo em versão antiga.
   - Servidor antigo.
   - Depois, o mesmo roteiro com o Android.
+
+## Depois: aparelho novo e selo de amigo (app nativo)
+- **Aparelho novo do amigo:** a primeira lista de aparelhos de cada amigo entra em silêncio (`aparelhosVistos` no `chave.json`).
+  Dali em diante, um aparelho a mais avisa no próximo envio ou recebimento. A mensagem segue normalmente.
+- **Aparelho novo na minha conta:** o app olha `/v1/me/dm-devices` a cada minuto e compara com `meusAparelhos`. Fica avisando até
+  a pessoa responder, mesmo reabrindo o app. O e-mail sai da RazzeAPI, sem depender do app aberto.
+- **Selo de amigo na sala:** `signal` com `side: 'prova'`. Pedido: `{ d: desafio, k: minha chave pública }`. Resposta:
+  `{ d, k, r }`, em que `r` é HKDF-SHA256 do X25519 entre as duas chaves, com o desafio de sal e, no "info", o JSON
+  `["nebula-sala-amigo-v1", "<código>|<sessao.id>", [membro, conta, chave em hex] de quem prova, [idem] de quem pediu]`.
+  Tudo de 32 bytes em base64. Só vale se `k` for de um aparelho do amigo em `/v1/friends`; o desafio vale uma vez, por 30 s.
+  O servidor da sala não muda, e quem não conhece a prova ignora o pedido. Um servidor de sala adulterado fica fora do alcance:
+  isso depende da conexão cifrada.

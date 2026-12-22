@@ -1,10 +1,12 @@
 //! Clica nos botões com eventos de mouse de verdade, sem abrir janela. O primeiro clique tem que valer: no protótipo em
 //! Slint, a área de foco do teclado ficou por cima do botão e engolia esse clique, sem erro nenhum.
 
+use std::sync::Arc;
+
 use iced::{Point, Settings};
 use iced_test::Simulator;
 use iced_test::simulator::click;
-use nebula_conta::mensagens::{ArquivoDireto, MensagemDireta, texto_de_chamada, texto_de_convite};
+use nebula_conta::mensagens::{ArquivoDireto, Lado, MensagemDireta, Par, Provador, ler_publica, publica_em_base64, texto_de_chamada, texto_de_convite};
 use nebula_conta::{Amigo, AtividadeDoAmigo, EstadoDaConta, EventoConta, Usuario};
 use nebula_iced::app::CaixaDeAtividade;
 use nebula_iced::atividade::{JogoDaSteam, Leitura, Musica as Faixa};
@@ -630,7 +632,7 @@ fn adicionar_como_amigo_a_partir_da_sala() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let mut sala = sala_cheia();
     sala.membros[1].conta = Some(nebula_core::protocolo::ContaNaSala { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into() });
-    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::AbrirVolume("2".into())]);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::AbrirVolume("2".into())]);
     // Sem conta, só o nome da conta dele aparece
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     assert!(tela.find("conta Mateus Conta").is_ok());
@@ -640,11 +642,56 @@ fn adicionar_como_amigo_a_partir_da_sala() {
     app.conta = EstadoDaConta { usuario: Some(Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), frase: String::new(), ..Usuario::default() }), ..EstadoDaConta::default() };
     let m = clicar(&app, "Adicionar como amigo");
     assert!(matches!(m[..], [Mensagem::AdicionarDaSala]), "{m:?}");
-    // Já amigos: aparece Amigos, sem o botão
-    app.conta.amigos.push(Amigo { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into(), identificador: "mateus#0420".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None });
+    // Já é meu amigo, mas quem está na sala só diz ser ele: sem o selo e sem o botão
+    let dele = "0123456789abcdef0123456789abcdef";
+    let (meu_par, par_dele) = (Par::novo(), Par::novo());
+    app.conta.amigos.push(Amigo { id: dele.into(), nome: "Mateus Lista".into(), identificador: "mateus#0420".into(), online: true, sala: String::new(), chave: Some(publica_em_base64(&par_dele.publica)), aparelhos: Vec::new(), atividade: None });
+    app.prefs.volumes.insert(format!("razze:{dele}"), 0.3);
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
-    assert!(tela.find("Amigos").is_ok());
+    assert!(tela.find("Diz ser Mateus Lista · não confirmado").is_ok());
+    assert!(tela.find("conta Mateus Conta").is_err() && !app.amigo_confirmado("2"));
     assert!(tela.click("Adicionar como amigo").is_err());
+    drop(tela);
+    assert_eq!(app.volume_guardado("Mateus"), 1.0, "o volume do amigo é só dele");
+    // O app dele prova: aparece Amigos, e o volume dele vale
+    app.provas.usar(Arc::new(Provador::novo(&"f".repeat(32), &meu_par)));
+    let pedido = app.provas.pedir(&sala, &app.conta).remove(0).1;
+    let desafio = ler_publica(pedido["d"].as_str().unwrap()).unwrap();
+    let (ele, eu) = (Lado { membro: "2", conta: dele }, "f".repeat(32));
+    let resposta = Provador::novo(dele, &par_dele).responder(&meu_par.publica, &desafio, "ABC123|", ele, Lado { membro: "1", conta: &eu }).unwrap();
+    aplicar(&mut app, vec![Mensagem::SinalDeProva("2".into(), serde_json::json!({ "side": "prova", "d": pedido["d"], "k": publica_em_base64(&par_dele.publica), "r": publica_em_base64(&resposta) }))]);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(app.amigo_confirmado("2"));
+    assert!(tela.find("conta Mateus Conta").is_ok());
+    drop(tela);
+    assert_eq!(app.volume_guardado("Mateus"), 0.3);
+    // Saiu e voltou outra pessoa com o mesmo número: prova de novo. Quem eu silenciei segue silenciado mesmo sem provar
+    app.prefs.silenciados.insert(format!("razze:{dele}"));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Voltou(sala))]);
+    assert!(!app.amigo_confirmado("2") && app.silenciado_por_mim("Mateus"));
+}
+
+#[test]
+fn aparelho_novo_na_minha_conta_pergunta_se_fui_eu() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.primeira_entrada = false;
+    let aparelho = nebula_conta::AparelhoDaConta { id: "00112233aabbccdd".into(), nome: "Galaxy S23".into(), plataforma: "android".into(), visto: 0, este: false, chave: publica_em_base64(&[9; 32]) };
+    let usuario = Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), tem_senha: true, ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), aparelhos_novos: vec![aparelho], ..EstadoDaConta::default() }))]);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.find("Aparelho novo na sua conta").is_ok());
+    assert!(tela.find("Galaxy S23 · Celular Android").is_ok());
+    drop(tela);
+    let m = clicar(&app, "Fui eu");
+    assert!(matches!(&m[..], [Mensagem::ReconhecerAparelho(id)] if id == "00112233aabbccdd"), "{m:?}");
+    let m = clicar(&app, "Remover");
+    assert!(matches!(&m[..], [Mensagem::RemoverAparelhoNovo(_)]), "{m:?}");
+    // Removido: o aviso oferece trocar a senha, e o botão abre a troca
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::AparelhoRemovido)]);
+    let m = clicar(&app, "Trocar senha");
+    aplicar(&mut app, m);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.find("Senha atual").is_ok());
 }
 
 #[test]
@@ -2039,6 +2086,23 @@ fn tirar_da_fila_tem_desfazer_e_a_fila_se_arrasta_pelo_puxador() {
 }
 
 #[test]
+fn o_me_ver_continua_aberto_quando_a_sala_muda() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // A sala não me devolve o aviso da minha transmissão: nela, eu apareço sem transmitir
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    let eu = app.pessoas.iter().find(|p| p.eu).unwrap().id.clone();
+    let video = |id: &str| nebula_iced::app::Video { id: id.into(), nome: "Você".into(), estado: String::new(), tem_quadro: true, tem_som: false, vendo: 0 };
+    app.transmitindo = true;
+    app.videos.push(video(&eu));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
+    assert_eq!(app.videos.len(), 1, "uma novidade na sala não fecha a minha tela");
+    // Já sem transmitir, ela sai
+    app.transmitindo = false;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
+    assert!(app.videos.is_empty());
+}
+
+#[test]
 fn a_musica_fica_no_palco_ao_lado_das_transmissoes() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let mut sala = sala_cheia();
@@ -2061,6 +2125,13 @@ fn a_musica_fica_no_palco_ao_lado_das_transmissoes() {
     let lugares = app.lugares();
     assert_eq!(lugares.iter().map(|l| (l.id.as_str(), l.grande)).collect::<Vec<_>>(), vec![("musica", true), ("2", false)]);
     assert!(ve(&app, "Trilha da partida") && ve(&app, "Mateus"));
+    // Saindo da música, a janela da transmissão volta a ocupar o palco na hora, sem ficar no tamanho de antes
+    let ao_lado = app.lugar_mostrado("2").unwrap();
+    aplicar(&mut app, vec![Mensagem::PararDeOuvir]);
+    let grande = app.lugares().remove(0);
+    let sozinha = app.lugar_mostrado("2").unwrap();
+    assert!(sozinha.2 > ao_lado.2 && (sozinha.2, sozinha.3) == (grande.largura as i32, grande.altura as i32), "{ao_lado:?} {sozinha:?}");
+    app.ouvindo = true;
     // Minimizada, sai do palco e o player fica fora da tela; com as telas minimizadas, a música fica com o palco
     app.musica_minimizada = true;
     assert_eq!(app.lugares().len(), 1);
@@ -3163,6 +3234,25 @@ fn o_fundo_do_perfil_chega_pelo_cartao() {
 }
 
 #[test]
+fn o_avatar_vira_a_foto_e_depois_se_edita() {
+    use nebula_iced::avatar::Evento;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.ajustar_foto = true;
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+    let m = clicar(&app, "Criar avatar");
+    assert!(matches!(m[..], [Mensagem::AbrirAvatar]), "{m:?}");
+    // Sem janela de verdade o editor não abre, e nada muda
+    aplicar(&mut app, m);
+    assert!(app.avatar.is_none() && !app.tem_avatar && app.ajustar_foto);
+    aplicar(&mut app, vec![Mensagem::DoAvatar(Evento::SemTresD)]);
+    assert!(!app.tem_avatar && app.ajustar_foto);
+    // Usou: o Ajustar era da foto de antes, e o botão passa a editar o avatar
+    aplicar(&mut app, vec![Mensagem::DoAvatar(Evento::Usar { foto: Vec::new(), escolhas: serde_json::json!({ "pose": "Selfie" }) })]);
+    assert!(app.tem_avatar && !app.ajustar_foto);
+    assert!(ve(&app, "Editar avatar") && !ve(&app, "Criar avatar"));
+}
+
+#[test]
 fn o_recorte_da_foto_abre_arrasta_e_usa() {
     use nebula_iced::recorte::{Para, Recorte};
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
@@ -3832,6 +3922,26 @@ fn o_centro_da_sala_mostra_o_mapa_ou_os_cartoes() {
     aplicar(&mut app, vec![Mensagem::MapaNoCentro(true)]);
     app.prefs.modo_gamer = true;
     assert!(!app.centro_livre());
+}
+
+#[test]
+fn quem_entra_e_sai_da_transmissao() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let vendo = |ids: &[&str]| Mensagem::Espectadores(ids.iter().map(|s| s.to_string()).collect());
+    let avisados = |app: &App| app.espectadores_avisados.len();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::TelaAnunciada(true), vendo(&["2"]), vendo(&["2", "3"])]);
+    assert_eq!(avisados(&app), 2);
+    // Religou: saiu e voltou na hora, sem contar de novo
+    aplicar(&mut app, vec![vendo(&["2"]), vendo(&["2", "3"]), Mensagem::ConferirEspectadores]);
+    assert_eq!(avisados(&app), 2);
+    // Saiu mesmo
+    aplicar(&mut app, vec![vendo(&["2"])]);
+    assert_eq!(avisados(&app), 2, "espera um instante antes de avisar");
+    aplicar(&mut app, vec![Mensagem::ConferirEspectadores]);
+    assert_eq!(avisados(&app), 1);
+    // Parei de transmitir: ninguém fica na lista
+    aplicar(&mut app, vec![vendo(&[]), Mensagem::TelaAnunciada(false), Mensagem::ConferirEspectadores]);
+    assert_eq!(avisados(&app), 0);
 }
 
 #[test]

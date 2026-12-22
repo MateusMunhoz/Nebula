@@ -45,6 +45,7 @@ use direto::Diretas;
 
 use crate::player::{Player, Situacao, id_do_link};
 use crate::preferencias::{BarraSalva, Preferencias, id_de_conta, pasta_do_app};
+use crate::prova::{Provas, Recebida};
 use crate::superficie::Superficie;
 use crate::tema::{CORPO, cor_da_pessoa};
 
@@ -598,6 +599,8 @@ pub enum Mensagem {
     PararDeTransmitir,
     TelaAnunciada(bool),
     Espectadores(Vec<String>),
+    /// Passou um tempo desde que alguém saiu da minha transmissão: se não voltou, toca o aviso
+    ConferirEspectadores,
     // Ajustes da voz
     AbrirAjustesDeVoz,
     FecharAjustesDeVoz,
@@ -681,6 +684,14 @@ pub enum Mensagem {
     FundoPronto(Result<crate::fundos::MeuFundo, String>),
     TirarFundo,
     SinalDeFundo(String, serde_json::Value),
+    /// O editor do avatar 3D: abrir, fechar, acompanhar o tamanho da janela, usar como foto e o que a página conta
+    AbrirAvatar,
+    FecharAvatar,
+    OlharAvatar,
+    UsarAvatar,
+    DoAvatar(crate::avatar::Evento),
+    /// Para os exemplos: roda um script na página do avatar
+    RodarNoAvatar(String),
     /// O editor de recorte da foto e do fundo: abriu (imagem nova ou a guardada, pelo Ajustar), arrastou, zoom, usar ou cancelar
     RecorteAberto(Result<crate::recorte::Recorte, String>),
     Ajustar(crate::recorte::Para),
@@ -703,6 +714,12 @@ pub enum Mensagem {
     AtividadeLida(crate::atividade::Leitura),
     MusicaMudou(Option<crate::atividade::Musica>),
     SinalDeAtividade(String, serde_json::Value),
+    /// O pedido de prova de um amigo na sala, ou a resposta dele
+    SinalDeProva(String, serde_json::Value),
+    /// "Fui eu" e "Remover", no aviso de aparelho novo da minha conta
+    ReconhecerAparelho(String),
+    RemoverAparelhoNovo(String),
+    IrTrocarSenha,
     /// O mouse passou por cima de algo que mudou com o app fora do foco: o anel apaga
     ApagarNovidade(Novidade),
     AlternarAtividade(CaixaDeAtividade),
@@ -1068,6 +1085,15 @@ pub struct Procura {
     checando: bool,
 }
 
+/// O quadro de criar o avatar
+pub struct QuadroDoAvatar {
+    editor: crate::avatar::Editor,
+    pub carregando: bool,
+    /// Clicou em Usar: a página está desenhando a foto
+    pub usando: bool,
+    area: (f64, f64, f64, f64),
+}
+
 /// As abas das Configurações, nos grupos do app atual
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Aba {
@@ -1267,6 +1293,8 @@ pub struct App {
     quem_assiste_mandado: Option<Option<Vec<String>>>,
     pub transmitindo: bool,
     pub espectadores: Vec<String>,
+    /// Quem já teve o aviso de que entrou na minha transmissão. Quem sai só deixa a lista um instante depois: religar não toca nada
+    pub espectadores_avisados: HashSet<String>,
     pub ouvindo: bool,
     /// As músicas da sala, uma por canal
     pub musicas: Vec<Musica>,
@@ -1456,6 +1484,9 @@ pub struct App {
     pub fundos: crate::fundos::Fundos,
     /// O editor de recorte aberto, e se a original da foto e do fundo está guardada (para o Ajustar)
     pub recorte: Option<crate::recorte::Recorte>,
+    /// O editor do avatar aberto, e se há um avatar guardado para editar
+    pub avatar: Option<QuadroDoAvatar>,
+    pub tem_avatar: bool,
     pub ajustar_foto: bool,
     pub ajustar_fundo: bool,
     pub comando: ComandoDeVoz,
@@ -1476,6 +1507,8 @@ pub struct App {
     silencio_aplicado: Option<bool>,
     /// A conta que já anunciei nesta conexão com a sala
     conta_anunciada: Option<Option<protocolo::ContaNaSala>>,
+    /// Quem na sala provou ser o amigo que diz ser
+    pub provas: Provas,
     silencio_desligou: (bool, bool),
     /// Quanto da coluna a voz ocupa com o chat aberto junto, de 0,15 a 0,85, como `.pane-split`
     pub fracao_da_voz: f32,
@@ -1634,6 +1667,23 @@ pub fn e_imagem(arquivo: &ArquivoChat) -> bool {
 }
 
 /// Lê a imagem aqui, com limites, em vez de deixar para a tela: ela vem de outro PC, e um arquivo pequeno pode virar gigabytes
+
+/// Os arquivos de passagem: prints colados, recebidos que a pessoa não salvou, cópias enviadas e as imagens abertas das conversas
+/// privadas. Não ficam no PC depois de fechar o app (se ele caiu, saem na próxima abertura)
+fn limpar_temporarios() {
+    for pasta in ["colados", "recebidos", "enviados", "direto"] {
+        let _ = std::fs::remove_dir_all(pasta_do_app().join(pasta));
+    }
+}
+
+/// Marca que o arquivo veio de fora, como o navegador faz: o Windows avisa antes de abrir um programa ou um documento com macro
+fn marcar_da_internet(arquivo: &std::path::Path) {
+    if cfg!(windows) {
+        let mut fluxo = arquivo.as_os_str().to_owned();
+        fluxo.push(":Zone.Identifier");
+        let _ = std::fs::write(fluxo, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+}
 
 /// Um print copiado vira arquivo, com um nome com a hora, como no app atual
 fn imagem_colada(pasta: std::path::PathBuf) -> Vec<std::path::PathBuf> {
@@ -1827,6 +1877,7 @@ impl App {
         let dados = pasta_dos_dados(lembrar);
         let fotos = crate::fotos::Fotos::abrir(dados.join("fotos"));
         let fundos = crate::fundos::Fundos::abrir(dados.join("fundo-do-perfil.img"));
+        let tem_avatar = crate::avatar::guardado(&dados).is_some();
         let ajustar_foto = crate::recorte::tem(&dados, crate::recorte::Para::Foto);
         let ajustar_fundo = crate::recorte::tem(&dados, crate::recorte::Para::Fundo);
         // Nos testes, sem pasta própria, não aparece a primeira entrada
@@ -1846,6 +1897,9 @@ impl App {
         let recebidos = if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("recebidos");
         let enviados = recebidos.with_file_name("enviados");
         let pasta_direta = recebidos.with_file_name("direto");
+        if lembrar {
+            limpar_temporarios();
+        }
         let s = saida.clone();
         let arquivos = Arquivos::new(recebidos, PelaSala(partes.conexao.clone()), move |e| {
             let _ = s.send(Mensagem::Arquivo(e));
@@ -1988,6 +2042,7 @@ impl App {
             quem_assiste_mandado: None,
             transmitindo: false,
             espectadores: Vec::new(),
+            espectadores_avisados: HashSet::new(),
             ouvindo: false,
             musicas: Vec::new(),
             musica: None,
@@ -2066,6 +2121,8 @@ impl App {
             fotos,
             fundos,
             recorte: None,
+            avatar: None,
+            tem_avatar,
             ajustar_foto,
             ajustar_fundo,
             comando: ComandoDeVoz::default(),
@@ -2081,6 +2138,7 @@ impl App {
             mudo_ignorado: false,
             silencio_aplicado: None,
             conta_anunciada: None,
+            provas: Provas::default(),
             silencio_desligou: (false, false),
             fracao_da_voz,
             arrastando_divisoria: false,
@@ -2146,7 +2204,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.avatar.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -2209,6 +2267,19 @@ impl App {
     /// A conta anunciada é de um amigo meu? Confere pela minha lista, porque quem anuncia é o app da pessoa
     pub fn e_amigo(&self, conta: &protocolo::ContaNaSala) -> bool {
         self.conta.amigos.iter().any(|a| a.id == conta.id)
+    }
+
+    /// A pessoa da sala provou que é mesmo esse amigo?
+    pub fn amigo_confirmado(&self, id: &str) -> bool {
+        self.conta_de(id).is_some_and(|c| self.e_amigo(c) && self.provas.provou(id, &c.id))
+    }
+
+    /// Pede a prova a quem diz ser meu amigo e ainda não provou
+    fn pedir_provas(&mut self) {
+        let Some(sala) = &self.sala else { return };
+        for (para, dados) in self.provas.pedir(sala, &self.conta) {
+            self.partes.enviar(Comando::Sinal { para, dados });
+        }
     }
 
     /// Como `anunciarContaNaSala`: a id e o nome da conta vão para a sala, para o perfil e o Adicionar dos outros
@@ -2383,7 +2454,17 @@ impl App {
 
     /// A altura que a grade de pessoas tem: a janela sem o título, as folgas, a barra da chamada e a das conversas
     fn altura_da_grade(&self) -> f32 {
-        self.tamanho.height - 32.0 - 32.0 - 84.0 - 32.0
+        self.tamanho.height - 32.0 - (self.topo_da_grade() + 16.0) - 84.0 - 32.0
+    }
+
+    /// A folga em cima da grade: no layout normal ela começa abaixo de Convidar e Mais; no modo 3D eles ficam na barra do título
+    pub fn topo_da_grade(&self) -> f32 {
+        if self.modo_3d_ativo() { 16.0 } else { 58.0 }
+    }
+
+    /// O palco estreito (janela pequena com o painel aberto): o convite e os enfeites encolhem
+    pub fn palco_estreito(&self) -> bool {
+        self.largura_do_palco() < 540.0
     }
 
     /// Quanto as laterais estão abertas (0 a 1): fecham com o zoom nas telas, animando
@@ -2497,9 +2578,18 @@ impl App {
     }
 
     /// Como `volKey` do app atual: o volume fica pela conta da pessoa (vale mesmo se ela trocar o nome), e sem conta pelo nome
+    /// Quem diz ser um amigo meu e ainda não provou fica só pelo nome: o volume do amigo é só dele
     pub fn chave_do_volume(&self, nome: &str) -> String {
-        let conta = self.sala.as_ref().and_then(|s| s.membros.iter().find(|m| m.nome == nome)).and_then(|m| m.conta.as_ref());
-        conta.map_or_else(|| nome.to_owned(), |c| format!("razze:{}", c.id))
+        let membro = self.sala.as_ref().and_then(|s| s.membros.iter().find(|m| m.nome == nome));
+        match membro.and_then(|m| Some((m, m.conta.as_ref()?))) {
+            Some((m, c)) if !self.e_amigo(c) || self.provas.provou(&m.id, &c.id) => format!("razze:{}", c.id),
+            _ => nome.to_owned(),
+        }
+    }
+
+    /// A chave da conta que a pessoa diz ter, provada ou não. Só para o silêncio: quem eu silenciei não volta a falar por não provar
+    fn chave_declarada(&self, nome: &str) -> Option<String> {
+        self.sala.as_ref()?.membros.iter().find(|m| m.nome == nome)?.conta.as_ref().map(|c| format!("razze:{}", c.id))
     }
 
     /// O que ficou guardado: pela conta, senão o de antes, pelo nome
@@ -2517,7 +2607,7 @@ impl App {
     }
 
     pub fn silenciado_por_mim(&self, nome: &str) -> bool {
-        self.prefs.silenciados.contains(&self.chave_do_volume(nome)) || self.prefs.silenciados.contains(nome)
+        self.prefs.silenciados.contains(nome) || self.chave_declarada(nome).is_some_and(|c| self.prefs.silenciados.contains(&c))
     }
 
     /// O volume dessa pessoa foi mudado (ou ela foi silenciada): o botão ganha contorno
@@ -2528,7 +2618,9 @@ impl App {
     fn silenciar_por_mim(&mut self, nome: &str, silenciar: bool) {
         let chave = self.chave_do_volume(nome);
         self.prefs.silenciados.remove(nome);
-        self.prefs.silenciados.remove(&chave);
+        if let Some(declarada) = self.chave_declarada(nome) {
+            self.prefs.silenciados.remove(&declarada);
+        }
         if silenciar {
             self.prefs.silenciados.insert(chave);
         }
@@ -2647,6 +2739,7 @@ impl App {
             Evento::Sinal { de, dados } if dados["side"] == "fundo" => drop(s.send(Mensagem::SinalDeFundo(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "mini" => drop(s.send(Mensagem::SinalDeMiniatura(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "atv" => drop(s.send(Mensagem::SinalDeAtividade(de, dados))),
+            Evento::Sinal { de, dados } if dados["side"] == "prova" => drop(s.send(Mensagem::SinalDeProva(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "atvh" => drop(s.send(Mensagem::SinalDeHistorico(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "pl" => drop(s.send(Mensagem::Playlist(MsgPlaylist::Sinal(de, dados)))),
             Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
@@ -2837,10 +2930,13 @@ impl App {
         self.pedir_playlists(entrou);
         self.conferir_meu_silencio(silencio_antes);
         self.anunciar_conta();
+        self.pedir_provas();
         self.aplicar_volumes();
         self.anunciar_sala();
-        // Parou de transmitir ou saiu da sala: larga o vídeo
-        let acabaram: Vec<String> = self.videos.iter().filter(|v| !self.pessoas.iter().any(|p| p.id == v.id && p.transmitindo)).map(|v| v.id.clone()).collect();
+        // Parou de transmitir ou saiu da sala: larga o vídeo. A sala não me devolve o aviso da minha própria transmissão: a minha
+        // quem sabe é o app, senão qualquer novidade na sala fechava o Me ver
+        let no_ar = |id: &str| self.pessoas.iter().any(|p| p.id == id && if p.eu { self.transmitindo } else { p.transmitindo });
+        let acabaram: Vec<String> = self.videos.iter().filter(|v| !no_ar(&v.id)).map(|v| v.id.clone()).collect();
         for id in acabaram {
             self.parar_video(&id);
         }
@@ -2992,6 +3088,9 @@ impl App {
 
     pub(crate) fn sair_do_app(&mut self) -> Task<Mensagem> {
         self.guardar_janela();
+        if self.lembrar {
+            limpar_temporarios();
+        }
         iced::exit()
     }
 
@@ -3738,8 +3837,20 @@ impl App {
         }
     }
 
-    /// Um tique do player: abre o vídeo da sala, acompanha o ponto dela e acerta o lugar dele na janela
+    /// A música entrando ou saindo do palco muda também o lugar das transmissões, que são outras janelas: sem isto, a que estava
+    /// sozinha continuava do tamanho do palco e aparecia por cima da música
     fn acompanhar_a_musica(&mut self) {
+        self.passo_da_musica();
+        self.atualizar_janelas();
+    }
+
+    /// Onde a janela do vídeo está agora, em pixels da janela do app, para os testes
+    pub fn lugar_mostrado(&self, id: &str) -> Option<(i32, i32, i32, i32)> {
+        self.lugares_mostrados.get(id).copied()
+    }
+
+    /// Um tique do player: abre o vídeo da sala, acompanha o ponto dela e acerta o lugar dele na janela
+    fn passo_da_musica(&mut self) {
         let (Some(sala), Some(musica), true) = (self.sala.clone(), self.musica.clone(), self.ouvindo) else {
             // A música acabou, sem ninguém sair: a rádio fica, e a próxima volta como esta estava
             if self.ouvindo {
@@ -3923,10 +4034,22 @@ impl App {
                 if self.sala.is_some() {
                     self.anunciar_conta();
                 }
+                self.pedir_provas();
                 if entrou_na_conta {
                     self.esquecer_envio_da_atividade();
                     return self.ler_atividade(false);
                 }
+            }
+            EventoConta::Provador(p) => {
+                self.provas.usar(p);
+                self.pedir_provas();
+            }
+            EventoConta::AparelhoRemovido => {
+                // Quem ainda estiver com a conta aberta lá pode se registrar de novo: trocar a senha encerra as outras sessões
+                if self.conta.usuario.as_ref().is_some_and(|u| u.tem_senha) {
+                    return self.avisar_com_botoes("Aparelho removido: não recebe mais as mensagens novas. Se não era seu, troque a senha, para ele também sair da conta.", ("Trocar senha", Mensagem::IrTrocarSenha), ("Agora não", Mensagem::OutraAcaoDoAviso));
+                }
+                return self.avisar("Aparelho removido: não recebe mais as mensagens novas. Se não era seu, confira a segurança da sua conta do Google.");
             }
             EventoConta::Conversas(lista) => {
                 self.conversas = lista.into_iter().collect();
@@ -4623,6 +4746,7 @@ impl App {
                 Evento::Entrou(sala) => {
                     self.tocar(EventoDeSom::Entrei);
                     self.conta_anunciada = None;
+                    self.provas.limpar();
                     if let Some(f) = &self.fotos.minha {
                         self.partes.enviar(Comando::Foto { hash: f.hash.clone(), inteira: self.fotos.hash_da_inteira() });
                     }
@@ -4688,6 +4812,7 @@ impl App {
                 Evento::Caiu => return self.avisar("A conexão com a sala caiu. Tentando voltar…"),
                 Evento::Voltou(sala) => {
                     self.conta_anunciada = None;
+                    self.provas.limpar();
                     if !self.prefs.fonte_do_nome.is_empty() {
                         self.partes.enviar(Comando::Sala(protocolo::fonte_do_nome(&self.prefs.fonte_do_nome)));
                     }
@@ -4709,6 +4834,7 @@ impl App {
                     self.imagem_aberta = None;
                     self.transmitindo = false;
                     self.espectadores.clear();
+                    self.espectadores_avisados.clear();
                     self.escolhendo_tela = false;
                     self.parar_de_assistir();
                     self.ouvindo = false;
@@ -4874,6 +5000,9 @@ impl App {
                     if self.admin.pergunta.take().is_none() {
                         self.admin_aberto = false;
                     }
+                    return Task::none();
+                }
+                if self.avatar.take().is_some() {
                     return Task::none();
                 }
                 // e as janelas do feedback e do Pix
@@ -5154,7 +5283,11 @@ impl App {
                 return em_thread(
                     move || {
                         let destino = rfd::FileDialog::new().set_file_name(&nome).save_file()?;
-                        Some(std::fs::copy(origem, destino).is_ok())
+                        let copiou = std::fs::copy(origem, &destino).is_ok();
+                        if copiou {
+                            marcar_da_internet(&destino);
+                        }
+                        Some(copiou)
                     },
                     |salvou| match salvou {
                         Some(true) => Mensagem::Avisar("Arquivo salvo.".to_owned()),
@@ -5375,7 +5508,24 @@ impl App {
                     }
                 }
             }
-            Mensagem::Espectadores(ids) => self.espectadores = ids,
+            Mensagem::Espectadores(ids) => {
+                let novos = ids.iter().filter(|id| self.espectadores_avisados.insert((*id).clone())).count();
+                if novos > 0 {
+                    self.tocar(EventoDeSom::VeioAssistir);
+                }
+                self.espectadores = ids;
+                if self.espectadores_avisados.len() > self.espectadores.len() {
+                    return em_thread(|| std::thread::sleep(Duration::from_millis(1500)), |()| Mensagem::ConferirEspectadores);
+                }
+            }
+            Mensagem::ConferirEspectadores => {
+                let antes = self.espectadores_avisados.len();
+                self.espectadores_avisados.retain(|id| self.espectadores.contains(id));
+                // Se fui eu que parei, já tocou o som de parar
+                if self.transmitindo && self.espectadores_avisados.len() < antes {
+                    self.tocar(EventoDeSom::ParouDeAssistir);
+                }
+            }
             Mensagem::AbrirAjustesDeVoz => return self.tratar(Mensagem::AbrirConfiguracoes(Aba::Voz)),
             Mensagem::AbrirConfiguracoes(aba) => {
                 if aba != Aba::Voz && self.ajustes_de_voz {
@@ -5664,6 +5814,57 @@ impl App {
                 crate::recorte::apagar(&pasta_dos_dados(self.lembrar), crate::recorte::Para::Fundo);
                 self.ajustar_fundo = false;
                 self.fundos.usar_meu(None);
+            }
+            Mensagem::AbrirAvatar => {
+                let s = self.saida.clone();
+                let area = self.area_do_youtube();
+                let guardado = crate::avatar::guardado(&pasta_dos_dados(self.lembrar));
+                let editor = self.pronta().then(|| {
+                    crate::avatar::Editor::criar(self.hwnd, area, guardado.as_ref(), move |e| {
+                        let _ = s.send(Mensagem::DoAvatar(e));
+                    })
+                });
+                match editor.flatten() {
+                    Some(editor) => self.avatar = Some(QuadroDoAvatar { editor, carregando: true, usando: false, area }),
+                    None => return self.avisar("Não deu para abrir o editor do avatar. Ele precisa do WebView2, que vem com o Windows."),
+                }
+            }
+            Mensagem::FecharAvatar | Mensagem::DoAvatar(crate::avatar::Evento::Fechar) => self.avatar = None,
+            Mensagem::OlharAvatar => {
+                let area = self.area_do_youtube();
+                if let Some(q) = self.avatar.as_mut().filter(|q| q.area != area) {
+                    q.area = area;
+                    q.editor.mostrar(area);
+                }
+            }
+            Mensagem::UsarAvatar => {
+                if let Some(q) = self.avatar.as_mut().filter(|q| !q.carregando && !q.usando) {
+                    q.usando = true;
+                    q.editor.usar();
+                }
+            }
+            Mensagem::RodarNoAvatar(script) => {
+                if let Some(q) = &self.avatar {
+                    q.editor.rodar(&script);
+                }
+            }
+            Mensagem::DoAvatar(crate::avatar::Evento::Pronto) => {
+                if let Some(q) = &mut self.avatar {
+                    q.carregando = false;
+                }
+            }
+            Mensagem::DoAvatar(crate::avatar::Evento::SemTresD) => {
+                self.avatar = None;
+                return self.avisar("Este PC não conseguiu abrir o 3D do avatar. Atualize o driver da placa de vídeo e tente de novo.");
+            }
+            // Vira a foto pelo caminho de sempre: quem está na sala recebe uma foto comum. O recorte guardado era da imagem de antes
+            Mensagem::DoAvatar(crate::avatar::Evento::Usar { foto, escolhas }) => {
+                self.avatar = None;
+                self.tem_avatar = true;
+                self.ajustar_foto = false;
+                let pasta = pasta_dos_dados(self.lembrar);
+                crate::recorte::apagar(&pasta, crate::recorte::Para::Foto);
+                return em_thread(move || crate::avatar::virar_foto(&pasta, &foto, &escolhas), Mensagem::FotoPronta);
             }
             Mensagem::RecorteAberto(Ok(recorte)) => self.recorte = Some(recorte),
             Mensagem::RecorteAberto(Err(motivo)) => return self.avisar(motivo),
@@ -6068,6 +6269,14 @@ impl App {
             Mensagem::AtividadeLida(leitura) => return self.atividade_lida(leitura),
             Mensagem::MusicaMudou(m) => return self.musica_mudou(m),
             Mensagem::SinalDeAtividade(de, dados) => self.sinal_de_atividade(de, &dados),
+            Mensagem::SinalDeProva(de, dados) => {
+                let Some(sala) = &self.sala else { return Task::none() };
+                match self.provas.receber(sala, &self.conta, &de, &dados) {
+                    Recebida::Responder(dados) => self.partes.enviar(Comando::Sinal { para: de, dados }),
+                    Recebida::Provou => self.aplicar_volumes(),
+                    Recebida::Nada => {}
+                }
+            }
             Mensagem::AlternarAtividade(caixa) => return self.alternar_atividade(caixa),
             Mensagem::ProcurarJogosDaSteam(recarregar) => return self.procurar_jogos_da_steam(recarregar),
             Mensagem::JogosDaSteam(lista) => self.jogos_da_steam(lista),
@@ -7132,6 +7341,12 @@ impl App {
                 self.com_a_conta(|c| c.remover(&id));
             }
             Mensagem::ListarAparelhos => self.com_a_conta(|c| c.listar_aparelhos()),
+            Mensagem::ReconhecerAparelho(id) => self.com_a_conta(|c| c.reconhecer_aparelho(&id)),
+            Mensagem::RemoverAparelhoNovo(id) => self.com_a_conta(|c| c.remover_aparelho(&id)),
+            Mensagem::IrTrocarSenha => {
+                self.trocando_senha = true;
+                self.conta_aberta = true;
+            }
             Mensagem::RemoverAparelho(id) => {
                 if self.aparelho_a_remover.as_deref() == Some(id.as_str()) {
                     self.aparelho_a_remover = None;
@@ -7477,6 +7692,9 @@ impl App {
         }
         if self.escolhendo_tecla {
             lista.push(iced::time::every(Duration::from_millis(40)).map(|_| Mensagem::OlharTecla));
+        }
+        if self.avatar.is_some() {
+            lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::OlharAvatar));
         }
         if self.youtube.is_some() {
             lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::OlharYoutube));

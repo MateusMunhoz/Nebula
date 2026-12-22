@@ -271,7 +271,7 @@ fn mensagens_cifradas_de_ponta_a_ponta() {
         }
     }
 
-    // Beto reinstala: a chave muda, a conversa avisa, e o que era da chave antiga não abre mais aqui
+    // Beto reinstala: é um aparelho novo na conta dele, a conversa avisa, e o que era da chave antiga não abre mais aqui
     drop(beto);
     drop(beto_eventos);
     std::thread::sleep(Duration::from_millis(300));
@@ -290,7 +290,7 @@ fn mensagens_cifradas_de_ponta_a_ponta() {
     ana.atualizar();
     ana.enviar(&id_do_beto, "chave nova");
     let (_, avisada) = mensagem(&ana_eventos);
-    assert!(avisada.chave_mudou, "quem manda fica sabendo");
+    assert!(avisada.aparelho_novo && !avisada.chave_mudou, "quem manda fica sabendo: {avisada:?}");
     let (_, chegou) = mensagem(&beto_eventos);
     assert_eq!(chegou.texto, "chave nova");
     beto.enviar(&id_da_ana, "sou eu");
@@ -561,4 +561,59 @@ fn anotacoes_e_mensagens_abrem_nos_dois_pcs_da_conta() {
     let (_, vista) = mensagem(&ana_eventos);
     assert_eq!((vista.texto.as_str(), vista.trancada), ("respondi do outro PC", false));
     assert_eq!(mensagem(&beto_eventos).1.texto, "respondi do outro PC");
+}
+
+#[test]
+fn aparelho_novo_avisa_o_amigo_e_a_propria_conta() {
+    let api = abrir();
+    let (ana, ana_eventos, beto, beto_eventos, id_da_ana, _, _) = amigos(&api);
+    // O Beto já viu a Ana com um aparelho só, e a primeira mensagem não avisa nada
+    let limite = Instant::now() + ESPERA;
+    loop {
+        beto.atualizar();
+        if esperar(&beto_eventos, |_| true).amigos.first().is_some_and(|a| a.aparelhos.len() == 1) {
+            break;
+        }
+        assert!(Instant::now() < limite, "a Ana não registrou o aparelho");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    ana.listar_aparelhos();
+    assert!(esperar(&ana_eventos, |e| e.aparelhos.len() == 1).aparelhos_novos.is_empty());
+    beto.enviar(&id_da_ana, "um");
+    assert!(!mensagem(&beto_eventos).1.aparelho_novo);
+
+    let (_outro_pc, outro_eventos, _) = entrar(&api, "ana", "ana-pc-novo");
+    // O primeiro PC da Ana pergunta do segundo; o segundo não pergunta do que já existia
+    let novo = loop {
+        ana.listar_aparelhos();
+        let e = esperar(&ana_eventos, |_| true);
+        if let [a] = &e.aparelhos_novos[..] {
+            assert!(!a.este);
+            break a.clone();
+        }
+        assert!(Instant::now() < limite + ESPERA, "o aparelho novo não apareceu");
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    while let Ok(e) = outro_eventos.try_recv() {
+        assert!(!matches!(e, EventoConta::Mudou(e) if !e.aparelhos_novos.is_empty()));
+    }
+
+    // O próximo envio do Beto já avisa, uma vez só, e chega aberto
+    beto.enviar(&id_da_ana, "dois");
+    let m = mensagem(&beto_eventos).1;
+    assert!(m.aparelho_novo && !m.chave_mudou, "{m:?}");
+    assert_eq!(m.aparelho_nome, if cfg!(windows) { "Windows" } else { "Linux" });
+    beto.enviar(&id_da_ana, "três");
+    let m = mensagem(&beto_eventos).1;
+    assert!(!m.aparelho_novo && !m.chave_mudou, "{m:?}");
+
+    // "Fui eu": para de perguntar
+    ana.reconhecer_aparelho(&novo.id);
+    esperar(&ana_eventos, |e| e.aparelhos_novos.is_empty());
+    ana.listar_aparelhos();
+    assert!(esperar(&ana_eventos, |e| e.aparelhos.len() == 2).aparelhos_novos.is_empty());
+    // Remover tira da conta
+    ana.remover_aparelho(&novo.id);
+    evento(&ana_eventos, "o aparelho removido", |e| matches!(e, EventoConta::AparelhoRemovido));
+    esperar(&ana_eventos, |e| e.aparelhos.len() == 1);
 }

@@ -560,7 +560,7 @@ function razzeNetworkCard(network) {
           row.className = 'razze-row';
           const label = document.createElement('span');
           label.className = 'hint';
-          label.textContent = member.displayName + ' · ' + member.email + (member.id === network.ownerId ? ' · dono' : '') + (member.online ? ' · Online' : ' · Offline');
+          label.textContent = member.displayName + (member.handle ? ' · ' + member.handle : '') + (member.id === network.ownerId ? ' · dono' : '') + (member.online ? ' · Online' : ' · Offline');
           row.append(label);
           if (member.id !== network.ownerId) {
             const remove = btn('Remover', 'btn small danger');

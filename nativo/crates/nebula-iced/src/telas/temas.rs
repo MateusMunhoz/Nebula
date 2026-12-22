@@ -350,6 +350,7 @@ impl App {
     /// A placa do EVA-01 no meio do palco vazio (`.eva-plate`): o emblema com as marcas de canto e "NE" "RV" à esquerda (some em
     /// janela estreita), "UNIT-01" grande, a faixa "EVANGELION-01 TEST TYPE" e a linha do projeto. As letras crescem com a janela
     fn placa_do_eva<'a>(&self) -> Element<'a, Mensagem> {
+        let livre = self.largura_do_palco() - 64.0;
         let vw = self.tamanho.width / 100.0;
         let (grande, media, pequena) = ((8.0 * vw).clamp(56.0, 104.0), (2.0 * vw).clamp(15.0, 24.0), (1.6 * vw).clamp(13.0, 20.0));
         // A coluna tem a largura do maior (pelas larguras da Chakra Petch forte)
@@ -362,7 +363,7 @@ impl App {
             .style(fundo(ACCENT()));
         let pe = |t: &'static str| text(t).size(pequena).line_height(1.0).color(cor(ROXO_CLARO)).font(CHAKRA_FORTE).wrapping(text::Wrapping::None);
         let letras = column![unidade, faixa, row![pe("-PROJECT EVA-"), Space::new().width(Length::Fill), pe("TOKYO-3")].width(Length::Fill)].spacing(6).width(largura);
-        if self.tamanho.width <= 760.0 {
+        if livre < 460.0 {
             return letras.into();
         }
         let letreiro = |t: &'static str| text(t).size(30).line_height(1.0).color(TEXTO()).font(MINCHO);
@@ -577,7 +578,7 @@ impl App {
         // estado do plug embaixo
         if desenho() == Desenho::Eva {
             let pecas = column![self.placa_do_eva(), conteudo].spacing(22).align_x(if no_meio { Alignment::Center } else { Alignment::Start });
-            let miolo = container(rolagem(container(pecas).width(Length::Fill).align_x(if no_meio { Alignment::Center } else { Alignment::Start }))).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).padding(Padding { top: 24.0, left: 32.0, right: 32.0, bottom: 40.0 });
+            let miolo = container(rolagem(container(pecas).width(Length::Fill).align_x(if no_meio { Alignment::Center } else { Alignment::Start }))).width(Length::Fill).height(Length::Fill).center_y(Length::Fill).padding(Padding { top: if self.modo_3d_ativo() { 24.0 } else { 56.0 }, left: 32.0, right: 32.0, bottom: 40.0 });
             let tela = container(Space::new().width(Length::Fill).height(Length::Fill)).style(|_| container::Style { background: Some(Background::Color(Color { a: 0.35, ..Color::BLACK })), border: Border { color: LINE(), width: 1.0, radius: 2.0.into() }, ..container::Style::default() });
             let letras = espacado("EVANGELION UNIT-01  //  起動待機 STANDBY  //  シンクロ率 0.0%  //  パターン待ち");
             let linha = container(text(letras).size(11).color(Color { a: 0.85, ..ACCENT() }).font(TERMINAL).wrapping(text::Wrapping::None)).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).clip(true).padding(Padding { top: 0.0, left: 18.0, right: 18.0, bottom: 14.0 });
@@ -589,7 +590,7 @@ impl App {
         // da torre embaixo
         if desenho() == Desenho::TopGun {
             let hud_ = column![Space::new().height(Length::FillPortion(2)), svg(hud()).width(Length::Fill).height(Length::FillPortion(17)), Space::new().height(Length::FillPortion(3))].width(Length::Fill).height(Length::Fill);
-            let asas_ = container(svg(asas()).width(56).height(31)).width(Length::Fill).center_x(Length::Fill).padding(Padding { top: 18.0, left: 0.0, right: 0.0, bottom: 0.0 });
+            let asas_ = container(svg(asas()).width(56).height(31)).width(Length::Fill).center_x(Length::Fill).padding(Padding { top: if self.palco_estreito() { 54.0 } else { 18.0 }, left: 0.0, right: 0.0, bottom: 0.0 });
             let letras = espacado("NAVY FIGHTER WEAPONS SCHOOL  //  TOWER: CLEARED FOR TAKEOFF  //  AGUARDANDO SINAL");
             let torre = container(text(letras).size(11).color(Color { a: 0.8, ..cor(VERDE) }).font(MONO).wrapping(text::Wrapping::None)).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).clip(true).padding(Padding { top: 0.0, left: 22.0, right: 22.0, bottom: 16.0 });
             let tela = container(Space::new().width(Length::Fill).height(Length::Fill)).style(|_| container::Style { background: Some(Background::Color(Color::from_rgba8(1, 5, 2, 0.55))), border: Border { color: verde_fraco(), width: 1.0, radius: 2.0.into() }, ..container::Style::default() });
@@ -598,8 +599,13 @@ impl App {
         }
         let (arte, linha): (Element<'a, Mensagem>, &str) = if let Some(a) = astro() {
             let (minimo, fracao, maximo) = a.no_palco;
-            let n = (self.tamanho.width * fracao).clamp(minimo, maximo);
-            (canvas(NomeDoAstro::NoPalco { astro: a, n }).width(Length::Fill).height(Length::Fill).into(), a.linha_do_palco)
+            let n = (self.tamanho.width * fracao).clamp(minimo, maximo).min((self.largura_do_palco() - 40.0) / a.largura_do_nome);
+            // Com o convite, o nome fica inteiro no espaço acima dele, e some quando não cabe
+            let convite = if !no_meio { 0.0 } else if self.palco_estreito() { 208.0 } else { 276.0 };
+            let topo = if no_meio && !self.modo_3d_ativo() { 48.0 } else { 0.0 };
+            let cabe = self.tamanho.height - 148.0 - convite - topo > n * 0.9;
+            let arte = if cabe { container(canvas(NomeDoAstro::NoPalco { astro: a, n }).width(Length::Fill).height(Length::Fill)).padding(Padding { top: topo, left: 0.0, right: 0.0, bottom: convite }).into() } else { Space::new().into() };
+            (arte, a.linha_do_palco)
         } else if arasaka() {
             // No Arasaka, o emblema e o nome do fundo saem da frente com o convite ou com gente no palco (`background: none`), e aqui
             // o palco sempre tem um dos dois: fica a linha de sistema

@@ -228,7 +228,7 @@ impl Mapa {
         // Em volta de cada plataforma, o espaço do astro e dos nomes. Em cima, o dos botões da sala
         let (x0, x1, y0, y1) = (x0 - raio - 14.0, x1 + raio + 14.0, y0 - ALTO - raio * 0.5 - 22.0, y1 + raio * 0.5 + 34.0);
         let livre = Size::new(area.width - 24.0, area.height - 56.0 - 12.0);
-        let s = (livre.width / (x1 - x0)).min(livre.height / (y1 - y0)).clamp(0.45, 1.8);
+        let s = (livre.width / (x1 - x0)).min(livre.height / (y1 - y0)).clamp(0.45, 2.6);
         let (cx, cy) = (area.width / 2.0 - (x0 + x1) / 2.0 * s, 56.0 + livre.height / 2.0 - (y0 + y1) / 2.0 * s);
         Cena { s, raio, meios: pontos.iter().map(|(x, y)| Point::new(cx + x * s, cy + y * s)).collect() }
     }

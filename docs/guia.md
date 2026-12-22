@@ -142,6 +142,10 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   clique, sem sair da janela. O botão da pessoa, no canto do cartão, abre o **perfil em miniatura**: um cartão que
   flutua ao lado (como no Discord), com o fundo, a frase, o que está fazendo, os jogos e músicas recentes e o volume,
   e o **X** no canto. Fecha com o X, Esc ou um clique fora. Ele não ocupa mais uma coluna nem empurra as telas.
+- **Amigo confirmado (app nativo):** o selo **Amigos** no cartão da pessoa só aparece quando o app dela prova que é mesmo a
+  conta do seu amigo. Sem a prova, aparece "Diz ser [nome] · não confirmado", e o volume que você guardou para o amigo não
+  vale para ela (quem você silenciou continua silenciado). Quem está no app antigo, no Android ou numa versão nativa anterior
+  aparece sempre como não confirmado.
 - **Modo gamer:** a barra da chamada e o topo das telas ficam só com os ícones (o nome aparece com o mouse em cima), e a
   voz fica só na Lista (sem o Mapa, que é animado). As prévias das telas ao vivo se atualizam a cada 8 s (no modo gamer,
   a cada 30 s).
@@ -603,14 +607,15 @@ ou aqui a qualquer hora); os jogos da Steam só aparecem depois que você marca 
   na lista não aparece, e nenhum outro nome de programa sai do PC.
 - **Jogos da Steam:** o app lê os jogos instalados na sua Steam e mostra cada um com a imagem da sua biblioteca. Você marca quais
   podem aparecer, vários de uma vez (**Marcar todos**, **Mostrar os marcados**, **Não mostrar nenhum**), e muda quando quiser em
-  **Seus jogos**. Jogo que você não marcou não aparece. Quando o app acha um jogo novo, a engrenagem da barrinha e a aba
+  **Seus jogos**. Jogo que você desmarcou não aparece, nem se estiver na lista de conhecidos, e sai dos últimos jogos do perfil. Quando o app acha um jogo novo, a engrenagem da barrinha e a aba
   **Privacidade** ganham uma bolinha com quantos esperam escolha (some ao abrir a aba). Fora da sala, um aviso diz quais são
   (**Escolher** abre essa tela; **Agora não** fecha e tira da bolinha); na sala, fica só a bolinha, para não interromper.
   Cada jogo é avisado uma vez só (fica lembrado neste PC). Com a bolinha na engrenagem, clicar nela abre direto a **Privacidade**. Vale para jogo aberto pela Steam; no perfil, ele aparece com a imagem dele. Ferramentas da
   Steam que não são jogos (redistribuíveis, Proton) ficam de fora.
 - **Mostrar a música que estou ouvindo (Spotify e outros players):** lê o que está tocando nos controles de mídia do Windows (os
   mesmos da tela de volume), com a capa do álbum, só quando está tocando. Vale para Spotify, Apple Music, Deezer, TIDAL, Amazon
-  Music, Windows Media Player, foobar2000, MusicBee, AIMP e outros players de música; o que toca no navegador não aparece.
+  Music, foobar2000, MusicBee, AIMP e outros players de música; o que toca no navegador e no Media Player do Windows não
+  aparece. Só conta música com artista e faixa (nos players de arquivos, também com álbum): gravação e áudio do PC ficam no PC.
 - **O que estou fazendo no PC** (desligado por padrão): pelo programa que está na frente, numa lista por categoria
   (a lista está em `main/atividade.js`), aparece a frase e há quanto tempo: "Codando no VS Code" (Cursor, Visual Studio,
   IntelliJ, Android Studio…), "Criando jogo no Unity", "Desenhando no Figma" (Photoshop, Krita…), "Editando vídeo no
@@ -674,14 +679,19 @@ Conversa com um amigo (conta), dentro ou fora da sala.
   - **Amigo numa versão antiga:** a mensagem não sai. A janela avisa que ele precisa atualizar o Nebula, e o texto
     volta para o campo.
   - **Chave trocada:** quando o amigo troca de PC ou reinstala o app, a conversa avisa "A chave de segurança de
-    [nome] mudou". Se não foi isso, confirme com ele por outro meio.
+    [nome] mudou". Se não foi isso, confirme com ele por outro meio. No app nativo, com os vários aparelhos (abaixo), o
+    aviso é o de aparelho novo.
   - **"Não dá para abrir aqui":** a mensagem foi cifrada para outro PC da sua conta (ou para este PC antes de uma
     reinstalação). Cada PC só lê o que chegou para a chave dele.
   - **Vários aparelhos (app nativo):** com o servidor e o amigo atualizados, cada mensagem vai cifrada para todos os
     aparelhos dele e todos os seus, e abre em qualquer um. Quando o amigo entra num aparelho novo, a conversa avisa
-    "[nome] entrou num aparelho novo". **Configurações › Conta › Aparelhos das mensagens** lista os seus PCs e celulares;
+    "[nome] entrou num aparelho novo: Android", já na próxima mensagem que você mandar ou receber. Os aparelhos que ele já
+    tinha não avisam. **Configurações › Conta › Aparelhos das mensagens** lista os seus PCs e celulares;
     **Remover** (com confirmação) para de mandar as mensagens novas para aquele aparelho. Amigo no app antigo continua
     recebendo como antes, só num PC.
+  - **Aparelho novo na sua conta (app nativo):** quando outro PC ou celular entra na sua conta, um cartão mostra qual é e
+    pergunta se foi você. **Fui eu** encerra o aviso; **Remover** tira o aparelho e oferece trocar a senha, para ele também sair
+    da conta. O servidor avisa ainda pelo e-mail confirmado (até 5 por hora), se tiver o e-mail ligado.
   - **Você (anotações):** no topo da lista de conversas, uma conversa com você mesmo. O que você escreve abre em todos os
     seus aparelhos e o servidor não lê. Precisa do servidor Razze atualizado.
   - **"sem criptografia":** marca as mensagens de antes, que o servidor ainda guarda por até 30 dias. Um convite ou uma chamada
@@ -729,6 +739,10 @@ O **telefone** no chip da conversa (ou ao lado do nome, na aba **Amigos** de **A
 - **Arquivos e imagens:** pelo clipe, colando (Ctrl+V) ou arrastando para a janela, até 200 MB, sem metadados (como no chat da sala). Só pela conexão direta: arquivo nunca passa pelo servidor, então sem ela o clipe fica apagado. Imagem de até 8 MB chega sozinha, aparece na conversa e fica guardada, protegida, neste PC; outro arquivo chega com **Baixar**, que traz direto do PC de quem mandou enquanto o app dele estiver aberto, e depois **Salvar**.
 
 ## Configurações
+
+No app nativo, um som avisa quando **alguém entra na sua transmissão** e outro quando **alguém sai** (só você ouve). Quem reconecta na hora não toca nada. Dá para trocar ou desligar cada um em **Configurações › Áudio**, nos sons do app.
+
+Ao salvar um arquivo recebido, o app nativo marca que ele veio da internet, e o Windows avisa antes de abrir um programa. Prints colados, recebidos não salvos e imagens abertas das conversas saem do PC quando o app fecha.
 
 Cinco botões na esquerda: **Áudio** (microfone, ruído, sensibilidade, volume das vozes e os sons do app), **Vídeo e
 transmissão** (clipes e prioridade), **Conta e privacidade** (quem vê o quê e o backup no celular), **Aparência** (tema,
@@ -804,13 +818,15 @@ Abra **Configurações** pela engrenagem no pé da barrinha da direita. A barrin
 
 No app nativo, a janela abre do tamanho e no lugar em que você a deixou, até maximizada. Se o monitor não estiver mais lá, ela aparece no que sobrou. Para abrir sempre no tamanho padrão, desligue **Configurações › Aparência › Lembrar o tamanho e o lugar da janela**.
 
-No app nativo, a sala abre no **Modo 3D**: o chat, as telas e as pessoas lado a lado; o ícone no alto do chat ou das pessoas mostra só aquele painel, e de novo volta aos três. Para voltar ao layout normal, use **Mais › Modo 3D** na sala ou a chave em **Configurações › Aparência**; a escolha fica salva. Com a janela mais estreita que 1100 px, vale o layout normal.
+No app nativo, a sala abre no **Modo 3D**: o chat, as telas e as pessoas lado a lado; o ícone no alto do chat ou das pessoas mostra só aquele painel, e de novo volta aos três. Para voltar ao layout normal, use **Mais › Modo 3D** na sala ou a chave em **Configurações › Aparência**; a escolha fica salva. Com a janela mais estreita que 1100 px, vale o layout normal. Em janela pequena, o convite e os enfeites do tema encolhem para caber; em monitor grande, o Início e o mapa dos canais crescem. Em todos os temas, os avisos (como o microfone desligado) têm uma cor diferente da de quem está falando.
 
 Prefere tudo do outro lado? **Configurações › Aparência › Espelhar a interface** troca os lados: a barrinha, o chat e a voz vão para a esquerda. O resto continua igual, e a escolha fica salva (trocar de tema não desfaz).
 
 **Largura do chat e da voz:** passe o mouse no vão entre o painel e o vídeo até aparecer uma linha; arraste para alargar ou estreitar (de 300 a 520 px, e nunca mais que pouco mais da metade da janela). O vídeo se ajusta e a largura fica salva. Dois cliques na linha voltam ao tamanho automático. Pelo teclado: Tab até a linha e as setas.
 
 O botão **Perfil** (no alto da barrinha) abre **Seu perfil**, com duas partes na barra da esquerda (como em Configurações; em janela estreita ficam em cima): **Perfil** (como os outros te veem) e **Conta** (a conta: entrar ou criar, o identificador, e-mail, senha, Google, dois fatores e **Sair da conta**). Abre na última aba usada, ou na **Conta** quando falta algo nela (e-mail para confirmar, identificador para escolher), e aí a aba mostra uma bolinha e um aviso com o botão para resolver. Na aba Perfil, em cima, uma prévia de como os outros te veem na voz (o fundo, a foto, o nome na fonte escolhida, a conta e a frase, como no cartão da voz). Foto e fundo se trocam só por ela: clicar na foto troca a foto e **Trocar fundo** (ou **Escolher fundo**) fica no canto do fundo. O nome e a frase também se trocam no cartão: o lápis ao lado abre o campo ali mesmo (Enter ou Esc fecha); o nome só pode ser trocado fora da sala. O identificador aparece no cartão com **Copiar**. Embaixo, **Aparência** (as linhas Foto e Fundo só aparecem quando há **Ajustar** ou a lixeira, que tira a foto ou o fundo; e a fonte do nome) e **O que os amigos veem** (interruptores do jogo, da música e de em que sala estou, os mesmos de Configurações › Atividade). Nele também fica o **Fundo do perfil**: uma imagem (recortada em quadrado) ou um GIF de até 1 MB, que aparece atrás do seu perfil para quem clicar em você na voz; **Tirar fundo** volta ao normal. Ao escolher a foto ou uma imagem de fundo, abre o **editor de recorte**: arraste a imagem para enquadrar e use o zoom (roda do mouse, controle, setas e + / -); na foto a bolinha mostra o resultado, e no fundo a faixa tracejada é a parte que mais aparece no cartão. **Ajustar** abre de novo o editor com o enquadramento anterior, sem escolher a imagem outra vez (GIF não corta, então não tem Ajustar). O GIF do fundo só se mexe com o perfil aberto. A foto também pode ser um GIF de até 128 KB e 512 px: entra sem recorte e fica animada em todo lugar onde a sua bolinha aparece. Dentro da sala, Voz, Chat e Pessoas são as abas do painel (veja **Sala**).
+
+**Criar avatar (app nativo):** em Configurações › **Perfil e conta**, ao lado de **Escolher foto**, abre um editor com um boneco 3D sem rosto. Comece por uma das cenas prontas (Casual, Selfie, Samurai, Ronin, Fuzileiro PMC, PMC no rádio, Astronauta, Cowboy e Rockeiro) ou por **Sortear**, e troque a pose, a pele, o cabelo, a roupa, o que vai na cabeça, os óculos, o acessório, o fundo e as cores. Arraste o boneco para girar ou escolha um dos seis ângulos, e clique em **Usar como foto**: ele vira a sua foto de perfil, como qualquer outra, e aparece também para quem está numa versão antiga. O avatar fica guardado neste PC, e o botão passa a ser **Editar avatar**. O 3D só roda com o editor aberto e não usa a internet. O backup no celular leva a foto, mas não as escolhas do boneco.
 
 O painel **Voz** mostra os participantes, seus controles de volume e botões para entrar, sair, mutar e silenciar as vozes. Quem está transmitindo aparece em cima da lista, em **Transmitindo**, num cartão com a miniatura da tela (selo **Ao vivo**, **Assistindo** ou **Em pausa**): clicar assiste; assistindo, para. A mesma miniatura fica nos cartões do palco vazio, que só mostram quem está fazendo algo (transmitindo, jogando ou ouvindo música); quem só está na sala ou na voz não ganha cartão. No palco, os cartões ficam em seções pelo que cada um está fazendo, com quantos estão nela, das maiores para as menores: **Jogando** (uma seção por jogo, como **Jogando Deadlock**; quem transmite o jogo fica nela, com a tela no cartão), **Transmitindo** (só quem transmite sem jogo conhecido), **Spotify** e **Ouvindo música** (outros players). O volume de cada um aparece com o mouse em cima (ou sempre, se você mudou ou silenciou). Mostrar ou ocultar esse painel não liga nem desliga o microfone. Da mesma forma, ocultar **Transmissão** não encerra uma transmissão em andamento; use o botão **Parar** para encerrá-la.
 

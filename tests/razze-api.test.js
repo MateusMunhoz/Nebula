@@ -72,7 +72,10 @@ test('amizades, redes e convites respeitam permissões', async () => {
   assert.equal(joined.body.joined, true);
   const repeated = await request('/v1/invites/accept', { method: 'POST', body: { token: invite.body.token } }, bob.accessToken);
   assert.equal(repeated.body.joined, false);
-  assert.equal((await request('/v1/networks/' + network.id + '/members', {}, bob.accessToken)).body.members.length, 2);
+  const membros = (await request('/v1/networks/' + network.id + '/members', {}, bob.accessToken)).body.members;
+  assert.equal(membros.length, 2);
+  assert.equal(JSON.stringify(membros).includes('@'), false); // ninguém vê o e-mail dos outros
+  for (const m of membros) { assert.match(m.handle, /^[A-Za-z0-9]+#\d{4}$/); assert.equal(m.email, m.handle); }
   const aliceDevice = await request('/v1/networks/' + network.id + '/devices', { method: 'POST', body: { deviceId: 'a'.repeat(32), name: 'PC Alice', publicKey: Buffer.alloc(32, 1).toString('base64') } }, alice.accessToken);
   assert.equal(aliceDevice.status, 201);
   assert.equal(aliceDevice.body.device.assignedIp, '10.64.0.2');
@@ -165,6 +168,19 @@ test('o servidor STUN revela endpoint reflexivo UDP', async () => {
   socket.close();
   assert.equal(response.readUInt16BE(0), 0x0101);
   assert.equal(response.readUInt16BE(20), 0x0020);
+});
+
+test('pacote STUN com porta 0 é ignorado e o servidor continua respondendo', async () => {
+  const pedido = Buffer.alloc(20);
+  pedido.writeUInt16BE(0x0001, 0);
+  pedido.writeUInt32BE(0x2112a442, 4);
+  assert.doesNotThrow(() => api.stunServer.emit('message', pedido, { address: '127.0.0.1', port: 0, family: 'IPv4' }));
+  const cliente = dgram.createSocket('udp4');
+  try {
+    const resposta = new Promise((resolve, reject) => { cliente.once('message', resolve); setTimeout(() => reject(new Error('sem resposta')), 1500).unref(); });
+    cliente.send(pedido, api.stunServer.address().port, '127.0.0.1');
+    assert.equal((await resposta).readUInt16BE(0), 0x0101);
+  } finally { cliente.close(); }
 });
 
 test('erro ao reservar a porta STUN limpa o listener HTTP e permite fechar o banco', async () => {

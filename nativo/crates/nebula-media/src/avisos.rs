@@ -33,13 +33,17 @@ pub enum EventoDeSom {
     FoneLigou,
     Transmitiu,
     ParouDeTransmitir,
+    /// Alguém começou a assistir a minha transmissão
+    VeioAssistir,
+    /// Alguém parou de assistir a minha transmissão
+    ParouDeAssistir,
     /// Modo Líder: alguém pediu para falar (para quem decide)
     LiderPedido,
     /// Modo Líder: você recebeu a palavra
     LiderPalavra,
 }
 
-pub const EVENTOS: [EventoDeSom; 15] = [
+pub const EVENTOS: [EventoDeSom; 17] = [
     EventoDeSom::Entrei,
     EventoDeSom::AlguemEntrou,
     EventoDeSom::AlguemSaiu,
@@ -53,6 +57,8 @@ pub const EVENTOS: [EventoDeSom; 15] = [
     EventoDeSom::FoneLigou,
     EventoDeSom::Transmitiu,
     EventoDeSom::ParouDeTransmitir,
+    EventoDeSom::VeioAssistir,
+    EventoDeSom::ParouDeAssistir,
     EventoDeSom::LiderPedido,
     EventoDeSom::LiderPalavra,
 ];
@@ -74,6 +80,8 @@ impl EventoDeSom {
             EventoDeSom::FoneLigou => "undeafen",
             EventoDeSom::Transmitiu => "shareStart",
             EventoDeSom::ParouDeTransmitir => "shareStop",
+            EventoDeSom::VeioAssistir => "viewerJoin",
+            EventoDeSom::ParouDeAssistir => "viewerLeave",
             EventoDeSom::LiderPedido => "liderPedido",
             EventoDeSom::LiderPalavra => "liderPalavra",
         }
@@ -94,6 +102,8 @@ impl EventoDeSom {
             EventoDeSom::FoneLigou => "Vozes de volta",
             EventoDeSom::Transmitiu => "Você começou a transmitir",
             EventoDeSom::ParouDeTransmitir => "Você parou de transmitir",
+            EventoDeSom::VeioAssistir => "Alguém entrou na sua transmissão",
+            EventoDeSom::ParouDeAssistir => "Alguém saiu da sua transmissão",
             EventoDeSom::LiderPedido => "Pediram para falar",
             EventoDeSom::LiderPalavra => "Você recebeu a palavra",
         }
@@ -115,6 +125,8 @@ impl EventoDeSom {
             EventoDeSom::FoneLigou => "suaveFoneLigou",
             EventoDeSom::Transmitiu => "suaveTransmitiu",
             EventoDeSom::ParouDeTransmitir => "suaveParouTransmitir",
+            EventoDeSom::VeioAssistir => "marimbaSubindo",
+            EventoDeSom::ParouDeAssistir => "marimbaDescendo",
             EventoDeSom::LiderPedido => "suaveMao",
             EventoDeSom::LiderPalavra => "suavePalavra",
         }

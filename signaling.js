@@ -93,6 +93,8 @@ function startServer(port, password = '', seed = {}) { // a senha pode mudar dep
 
     server.on('connection', (ws, req) => {
       let id = null;
+      // Pacote quebrado ou grande demais: o ws já fecha a conexão. Sem ouvir o erro, ele derrubaria o app do host
+      ws.on('error', () => {});
       const isLocal = LOCAL.includes(req.socket.remoteAddress);
       // Sala da rede Razze: só entra quem chega pelo túnel da Razze (ou o próprio PC). O servidor escuta em todas
       // as redes do PC, então sem isso quem estivesse no Radmin ou na mesma rede de casa entrava sem a VPN.
@@ -109,7 +111,7 @@ function startServer(port, password = '', seed = {}) { // a senha pode mudar dep
       ws.isAlive = true;
       ws.on('pong', () => { ws.isAlive = true; });
 
-      ws.on('message', (raw) => {
+      const tratar = (raw) => {
         let msg;
         try { msg = JSON.parse(raw); } catch { return; }
         if (!msg || typeof msg !== 'object') return;
@@ -127,6 +129,7 @@ function startServer(port, password = '', seed = {}) { // a senha pode mudar dep
             send(ws, { type: 'error', message: 'Senha incorreta.' });
             return ws.close();
           }
+          newMember(null, msg, String(msg.resume || '')); // campo malformado falha aqui, antes de tirar alguém do lugar
           // Voltando depois da troca de host: fica com o mesmo número, e as conexões diretas continuam valendo
           const resume = String(msg.resume || '');
           const client = /^[a-f0-9]{32}$/.test(String(msg.client || '')) ? msg.client : '';
@@ -201,6 +204,10 @@ function startServer(port, password = '', seed = {}) { // a senha pode mudar dep
           return;
         }
         handleMemberMessage({ members, broadcast, chat, subsalas, musicas, silencio }, id, me, msg);
+      };
+      // Mensagem malformada é descartada: o erro de uma pessoa nunca derruba a sala
+      ws.on('message', (raw) => {
+        try { tratar(raw); } catch { if (!me) ws.close(); }
       });
 
       ws.on('close', (code) => {

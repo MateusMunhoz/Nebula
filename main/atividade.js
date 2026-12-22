@@ -96,6 +96,14 @@ function limparCapa(b64) {
   return 'data:image/jpeg;base64,' + b64;
 }
 
+// Só música vai para os outros (como e_musica no app nativo): com artista e faixa, nunca do Media Player do Windows (que
+// abre as gravações e os áudios do PC) e, nos players de arquivos, só com o álbum também
+const semNome = (s) => /^((artista |álbum )?desconhecido|sem título|unknown( artist| album)?|untitled)?$/i.test(s);
+function eMusica(app, artista, faixa, album) {
+  if (semNome(artista) || semNome(faixa) || /zunemusic/i.test(app)) return false;
+  return !/itunes|foobar2000|musicbee|aimp|winamp/i.test(app) || !semNome(album);
+}
+
 // Uma linha do midia.exe -> { artista, faixa, album, capa, pausada }, null (nada tocando) ou undefined (linha estranha)
 function musicaDoMidia(linha) {
   let o;
@@ -104,10 +112,10 @@ function musicaDoMidia(linha) {
   const pausada = !o.tocando && o.pausada === true; // pausada: o perfil mostra parada, por até 3 min (MIDIA_PAUSA_MS)
   if (!o.tocando && !pausada) return null;
   const t = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 80) : '');
-  const faixa = t(o.faixa);
-  if (!faixa) return null;
+  const faixa = t(o.faixa), artista = t(o.artista), album = t(o.album), app = typeof o.app === 'string' ? o.app : '';
+  if (!eMusica(app, artista, faixa, album)) return null;
   // spotify: o player é o Spotify (a lista da sala mostra o símbolo dele; outro player, a nota)
-  return { artista: t(o.artista), faixa, album: t(o.album), capa: limparCapa(o.capa), pausada, spotify: typeof o.app === 'string' && /spotify/i.test(o.app) };
+  return { artista, faixa, album, capa: limparCapa(o.capa), pausada, spotify: /spotify/i.test(app) };
 }
 
 const midia = { proc: null, atual: null, pronto: false, quedas: 0, esperando: [], aoMudar: null, pausadaEm: 0 };

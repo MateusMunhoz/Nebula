@@ -281,6 +281,27 @@ impl App {
         if self.playlists.aberta {
             camadas = camadas.push(janela_por_cima(self.janela_da_musica()));
         }
+        // Um aparelho entrou na minha conta: fica por cima até eu dizer se fui eu, sem travar o resto do app
+        if let Some(a) = self.conta.aparelhos_novos.first().filter(|_| !self.primeira_entrada) {
+            let tipo = match a.plataforma.as_str() {
+                "android" => "Celular Android",
+                "linux" => "PC com Linux",
+                _ => "PC com Windows",
+            };
+            let corpo = column![
+                text("Aparelho novo na sua conta").size(16).color(TEXTO()).font(peso(TITULO, SEMI)),
+                rotulo(format!("{} · {tipo}", a.nome), 13.0, TEXTO()),
+                rotulo("Ele passou a receber as suas mensagens novas. Foi você?", 13.0, TEXTO_2()),
+                row![
+                    botao_texto("Remover", Tipo::Normal, 36.0, 13.0, None, Some(Mensagem::RemoverAparelhoNovo(a.id.clone()))).width(Length::Fill),
+                    botao_texto("Fui eu", Tipo::Normal, 36.0, 13.0, None, Some(Mensagem::ReconhecerAparelho(a.id.clone()))).width(Length::Fill),
+                ]
+                .spacing(10),
+            ]
+            .spacing(8);
+            let cartao = container(corpo).padding(16).width(360).style(elevado());
+            camadas = camadas.push(pin(opaque(cartao)).x(((self.tamanho.width - 360.0) / 2.0).max(8.0)).y(96.0));
+        }
         if let Some((_, nome, identificador)) = &self.convite_de_amigo {
             let corpo = column![
                 text(format!("{nome} quer ser seu amigo")).size(18).color(TEXTO()).font(peso(TITULO, SEMI)),
@@ -333,6 +354,9 @@ impl App {
         }
         if let Some(p) = &self.youtube {
             camadas = camadas.push(pin(opaque(self.quadro_do_youtube(p))).x(24.0).y(44.0));
+        }
+        if let Some(q) = &self.avatar {
+            camadas = camadas.push(pin(opaque(self.quadro_do_avatar(q))).x(24.0).y(44.0));
         }
         let imagem_da_conversa = self.imagem_aberta.as_ref().is_some_and(|id| !self.imagens.contains_key(id) && self.diretas.imagens.contains_key(id));
         if self.imagem_aberta.is_some() && !imagem_da_conversa {
@@ -642,8 +666,13 @@ impl App {
                 ])
                 .padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(Length::Fill),
-                container(text(espacado("UHF 243.000 GRD  ·  TCN 74X  ·  HDG 270  ·  ALT 25000  ·  MASTER ARM ON")).size(11).color(Color { a: 0.8, ..cor(VERDE) }).font(MONO).wrapping(text::Wrapping::None))
-                    .padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                // Some em janela estreita, onde bateria no nome
+                if self.tamanho.width > 1000.0 {
+                    Element::from(container(text(espacado("UHF 243.000 GRD  ·  TCN 74X  ·  HDG 270  ·  ALT 25000  ·  MASTER ARM ON")).size(11).color(Color { a: 0.8, ..cor(VERDE) }).font(MONO).wrapping(text::Wrapping::None))
+                    .padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }))
+                } else {
+                    Space::new().into()
+                },
                 Space::new().width(22),
             ],
             // A cabeça do EVA-01 no lugar da logo, "NEBULA  //  EVANGELION 初号機" no terminal e as leituras do plug a 160 px da direita
@@ -991,7 +1020,8 @@ impl App {
                 linhas = linhas.push(rotulo(format!("A chave de segurança de {nome} mudou. Se não foi troca de PC, confirme por outro meio."), 12.0, AMBAR()));
             }
             if m.aparelho_novo {
-                linhas = linhas.push(rotulo(format!("{nome} entrou num aparelho novo."), 12.0, MUTED()));
+                let qual = if m.aparelho_nome.is_empty() { String::new() } else { format!(": {}", m.aparelho_nome) };
+                linhas = linhas.push(rotulo(format!("{nome} entrou num aparelho novo{qual}"), 12.0, MUTED()));
             }
             linhas = linhas.push(self.corpo_da_mensagem(m, minha, &nome));
         }
@@ -1269,11 +1299,14 @@ impl App {
 
         // Nos temas de astro, o Início começa depois do astro do fundo
         let (antes, recuo) = self.recuo_do_astro();
-        let largura = (self.tamanho.width - antes - 64.0).min(880.0) - recuo;
+        // Em monitor grande a coluna alarga, para não ficar pequena no meio do vazio
+        let largura = (self.tamanho.width - antes - 64.0).min((self.tamanho.width * 0.56).clamp(880.0, 1160.0)) - recuo;
         let meio = container(rolagem(container(coluna).width(largura).padding(Padding { top: 8.0, left: 0.0, right: 12.0, bottom: 24.0 })))
             .width(Length::Fill)
+            .height(Length::Fill)
             .center_x(Length::Fill)
             .padding(Padding { top: 0.0, left: antes + recuo, right: 0.0, bottom: 0.0 });
+        // O vão embaixo é da barra de conversas: nada do Início passa por trás dela
         column![container(topo).padding(Padding { top: 0.0, left: 24.0 + antes, right: 24.0, bottom: 0.0 }), meio, Space::new().height(32)].height(Length::Fill).into()
     }
 
@@ -1506,7 +1539,7 @@ impl App {
         while fila.peek().is_some() {
             linhas = linhas.push(iced::widget::Row::from_iter(fila.by_ref().take(colunas)).spacing(8));
         }
-        container(linhas).width(Length::Fill).height(Length::Fill).center(Length::Fill).padding(Padding { top: 16.0, left: 16.0, right: 16.0, bottom: 16.0 }).into()
+        container(linhas).width(Length::Fill).height(Length::Fill).center(Length::Fill).padding(Padding { top: self.topo_da_grade(), left: 16.0, right: 16.0, bottom: 16.0 }).into()
     }
 
     /// Entrando na sala: o que está acontecendo, com Cancelar, como `#entrandoSala`
@@ -1531,20 +1564,23 @@ impl App {
     }
 
     fn convite(&self) -> Element<'_, Mensagem> {
+        let estreito = self.palco_estreito();
+        let lado = if estreito { 112.0 } else { 168.0 };
         let quadro: Element<'_, Mensagem> = match &self.qr {
-            Some(dados) => container(qr_code(dados).total_size(168).style(|_| qr_code::Style { cell: Color::BLACK, background: Color::WHITE })).width(168).height(168).center(168).style(caixa(Color::WHITE, Color::WHITE, 6.0)).into(),
-            None => Space::new().width(168).height(168).into(),
+            Some(dados) => container(qr_code(dados).total_size(lado).style(|_| qr_code::Style { cell: Color::BLACK, background: Color::WHITE })).width(lado).height(lado).center(lado).style(caixa(Color::WHITE, Color::WHITE, 6.0)).into(),
+            None => Space::new().width(lado).height(lado).into(),
         };
         let internet = !self.codigo.is_empty();
         let valor = if internet { self.codigo.as_str() } else { self.endereco.as_str() };
         let dados = column![
             text(espacado(if internet { "CÓDIGO" } else { "ENDEREÇO" })).size(11).color(MUTED()).font(MONO),
-            text(espacado(valor)).size(if internet { 28 } else { 18 }).color(TEXTO()).font(peso(MONO, SEMI)),
+            text(espacado(valor)).size(match (internet, estreito) { (true, false) => 28, (true, true) => 22, (false, false) => 18, (false, true) => 14 }).color(TEXTO()).font(peso(MONO, SEMI)),
             Space::new().height(9),
-            botao_texto("Convidar", Tipo::Primario, 40.0, 14.0, Some(LINK), Some(Mensagem::Convidar)).width(118),
+            botao_texto("Convidar", Tipo::Primario, 40.0, 14.0, Some(LINK), Some(Mensagem::Convidar)).width(if desenho() == Desenho::Eva { 148 } else { 118 }),
         ]
-        .spacing(6);
-        container(row![quadro, dados].spacing(28).align_y(Alignment::Center)).padding(25).width(468).height(218).style(caixa(Color { a: 0.92, ..PANEL() }, LINE(), 8.0)).into()
+        .spacing(if estreito { 3 } else { 6 });
+        let (vao, folga, largura, altura) = if estreito { (18, 18, 342, 150) } else { (28, 25, 468, 218) };
+        container(row![quadro, dados].spacing(vao).align_y(Alignment::Center)).padding(folga).width(largura).height(altura).style(caixa(Color { a: 0.92, ..PANEL() }, LINE(), 8.0)).into()
     }
 
     /// O mapa dos canais no centro da sala: clicar num canal entra nele, numa pessoa abre o cartão dela, e arrastar alguém muda de canal
@@ -3046,6 +3082,20 @@ impl App {
         container(cabeca).padding(Padding { top: 12.0, left: 12.0, right: 12.0, bottom: 0.0 }).width(self.tamanho.width - 48.0).height(self.tamanho.height - 64.0).style(elevado()).into()
     }
 
+    /// O cabeçalho do editor do avatar. Embaixo fica a página dele, que é outra janela, como a do YouTube
+    fn quadro_do_avatar(&self, q: &crate::app::QuadroDoAvatar) -> Element<'_, Mensagem> {
+        let frase = if q.carregando { "Abrindo o editor…" } else { "Monte o boneco, escolha o ângulo e use como foto de perfil." };
+        let cabeca = row![
+            container(rotulo(if self.tem_avatar { "Editar avatar" } else { "Criar avatar" }, 12.0, TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([4, 10])).style(caixa(ACCENT(), ACCENT(), 11.0)),
+            rotulo(frase, 13.0, if q.carregando { MUTED() } else { TEXTO_2() }).width(Length::Fill),
+            botao_texto("Cancelar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::FecharAvatar)).width(100),
+            botao_texto(if q.usando { "Salvando…" } else { "Usar como foto" }, Tipo::Primario, 34.0, 13.0, None, (!q.carregando && !q.usando).then_some(Mensagem::UsarAvatar)).width(150),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        container(cabeca).padding(Padding { top: 12.0, left: 12.0, right: 12.0, bottom: 0.0 }).width(self.tamanho.width - 48.0).height(self.tamanho.height - 64.0).style(elevado()).into()
+    }
+
     /// A primeira vez: o nome e Começar. A conta é opcional, como no app atual
     fn primeira_entrada_(&self) -> Element<'_, Mensagem> {
         let pode = !self.nome.trim().is_empty();
@@ -3306,7 +3356,7 @@ impl App {
                         rotulo("Foto de perfil", 14.0, TEXTO()).font(peso(CORPO, SEMI)),
                         rotulo("Fica neste PC. Na sala, vai direto para quem está nela.", 12.0, MUTED()),
                         {
-                            let mut botoes = row![botao_texto("Escolher foto", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::EscolherFoto)).width(140)].spacing(8);
+                            let mut botoes = row![botao_texto("Escolher foto", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::EscolherFoto)).width(140), botao_texto(if self.tem_avatar { "Editar avatar" } else { "Criar avatar" }, Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::AbrirAvatar)).width(130)].spacing(8);
                             if self.ajustar_foto && self.fotos.minha.is_some() {
                                 botoes = botoes.push(botao_texto("Ajustar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::Ajustar(crate::recorte::Para::Foto))).width(90));
                             }
@@ -4409,11 +4459,17 @@ impl App {
         }
         // A conta que a pessoa anunciou: o nome do servidor embaixo e o Adicionar, que vai para a conta e não para o nome da sala
         if let Some(c) = (!p.eu).then(|| self.conta_de(&p.id)).flatten() {
-            let amigo = self.e_amigo(c);
-            let mut linha = row![rotulo(format!("conta {}", c.nome), 12.0, MUTED()).width(Length::Fill)].align_y(Alignment::Center);
-            if amigo {
+            let amigo = self.conta.amigos.iter().find(|a| a.id == c.id);
+            let provou = self.amigo_confirmado(&p.id);
+            // Quem diz ser um amigo e não provou: o nome é o da minha lista, para ficar claro de quem se trata
+            let quem = match amigo {
+                Some(a) if !provou => format!("Diz ser {} · não confirmado", a.nome),
+                _ => format!("conta {}", c.nome),
+            };
+            let mut linha = row![rotulo(quem, 12.0, MUTED()).width(Length::Fill)].align_y(Alignment::Center);
+            if provou {
                 linha = linha.push(rotulo("Amigos", 12.0, OK()).font(peso(CORPO, SEMI)));
-            } else if self.conta.usuario.is_some() {
+            } else if amigo.is_none() && self.conta.usuario.is_some() {
                 linha = linha.push(botao_texto("Adicionar como amigo", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::AdicionarDaSala)));
             }
             coluna = coluna.push(linha);
@@ -4782,7 +4838,7 @@ impl App {
             icone(MONITOR, if pode { ACCENT() } else { MUTED() }, 18.0),
             rotulo(resumo, 13.0, if pode { TEXTO() } else { MUTED() }).wrapping(text::Wrapping::None).width(Length::Fill),
             botao_texto("Cancelar", Tipo::Discreto, 38.0, 14.0, None, Some(Mensagem::FecharTransmitir)).width(100),
-            botao_texto(if self.transmitindo { "Trocar" } else { "Iniciar transmissão" }, Tipo::Primario, 38.0, 14.0, None, pode.then_some(Mensagem::Transmitir)).width(170),
+            botao_texto(if self.transmitindo { "Trocar" } else { "Iniciar transmissão" }, Tipo::Primario, 38.0, 14.0, None, pode.then_some(Mensagem::Transmitir)).width(if desenho() == Desenho::Estelar { 170 } else { 214 }),
         ]
         .spacing(10)
         .align_y(Alignment::Center);

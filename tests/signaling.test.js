@@ -371,3 +371,26 @@ test('silenciar para a sala: estado para todos, quem entra depois já vê, e o s
   t.after(() => d.ws.close());
   assert.deepEqual(d.welcome.silencio[0].ids, [d.welcome.id]);
 });
+
+test('mensagem ou pacote malformado não derruba a sala do host', async t => {
+  const probe = net.createServer();
+  await new Promise(r => probe.listen(0, '127.0.0.1', r));
+  const port = probe.address().port;
+  await new Promise(r => probe.close(r));
+  assert.equal((await startServer(port)).ok, true);
+  t.after(stopServer);
+  const a = await client(port); t.after(() => a.ws.terminate());
+  const manda = async (dados) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    ws.on('error', () => {});
+    await new Promise(r => ws.once('open', r));
+    const fechou = new Promise(r => ws.once('close', r));
+    if (Buffer.isBuffer(dados)) ws._socket.write(dados); else ws.send(JSON.stringify(dados));
+    await fechou;
+  };
+  for (const campo of ['name', 'resume', 'client', 'version']) await manda({ type: 'hello', [campo]: { toString: 1 } });
+  await manda(Buffer.from([0xF1, 0x80, 0, 0, 0, 0])); // pacote WebSocket inválido
+  a.send({ type: 'chat', text: 'continua de pé' });
+  await a.wait(m => m.type === 'chat' && m.text === 'continua de pé');
+  assert.ok(roomInfo());
+});

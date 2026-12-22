@@ -31,9 +31,10 @@ static HANDLE g_mudou = nullptr;         // evento: algo mudou, conferir de novo
 static std::atomic<bool> g_refazer{ true }; // a lista de players mudou: assinar os avisos de novo
 
 // Players de música aceitos (pedaço do id do app, em minúsculas). Navegador fica de fora de propósito: o título de
-// qualquer aba tocando vídeo apareceria no perfil.
+// qualquer aba tocando vídeo apareceria no perfil. O Media Player do Windows também: ele abre qualquer áudio do PC, e o
+// nome de uma gravação iria para o perfil.
 static const wchar_t* PLAYERS[] = {
-  L"spotify", L"applemusic", L"itunes", L"deezer", L"tidal", L"amazonmusic", L"amazon music", L"zunemusic",
+  L"spotify", L"applemusic", L"itunes", L"deezer", L"tidal", L"amazonmusic", L"amazon music",
   L"foobar2000", L"musicbee", L"aimp", L"winamp", L"youtube music", L"youtubemusic", L"qobuz", L"soundcloud",
 };
 
@@ -123,7 +124,7 @@ static void conferir(GlobalSystemMediaTransportControlsSessionManager const& ger
         const auto p = s.TryGetMediaPropertiesAsync().get();
         const std::string faixa = utf8(p.Title()), artista = utf8(p.Artist()), album = utf8(p.AlbumTitle()), app = utf8(id);
         if (faixa.empty()) continue;
-        // vídeo (o Media Player do Windows toca os dois): o nome do arquivo não vai para o perfil
+        // vídeo (o iTunes e outros tocam os dois): o nome do arquivo não vai para o perfil
         const auto tipo = p.PlaybackType();
         if (tipo && tipo.Value() == winrt::Windows::Media::MediaPlaybackType::Video) continue;
         // a capa às vezes chega um instante depois do nome: entra na chave para escrever de novo quando chegar

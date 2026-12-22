@@ -380,6 +380,9 @@ function createInternetServer(options = {}) {
     let me = null;
     let busy = false; // o hello está sendo conferido (espera de senha errada)
     let joinedViaPasse = false;
+    let avisou = false;
+    // Pacote quebrado ou grande demais: o ws já fecha a conexão. Sem ouvir o erro, ele derrubaria o servidor inteiro
+    ws.on('error', () => {});
     ws.isAlive = true;
     ws.on('pong', () => { ws.isAlive = true; });
     const salaCtx = () => ({ members: room.members, broadcast: room.broadcast, chat: room.chat, subsalas: room.subsalas, musicas: room.musicas, silencio: room.silencio });
@@ -390,7 +393,7 @@ function createInternetServer(options = {}) {
       setTimeout(() => { send(ws, { type: 'error', message }); ws.close(); }, cfg.denyDelayMs + crypto.randomInt(150));
     };
 
-    ws.on('message', (raw) => {
+    const tratar = (raw) => {
       let msg;
       try { msg = JSON.parse(raw); } catch { return; }
       if (!msg || typeof msg !== 'object') return;
@@ -458,6 +461,7 @@ function createInternetServer(options = {}) {
       if (busy) return;
       if (msg.type === 'info') { send(ws, { type: 'info', app: 'tela-p2p-internet', turn: temTurn(), stun: [...cfg.stunUrls, ...(cfg.turnHost ? [`stun:${cfg.turnHost}:${cfg.turnPort}`] : [])] }); return ws.close(); }
       if (msg.type !== 'hello') return;
+      newMember(null, msg, String(msg.resume || '')); // campo malformado falha aqui, antes de criar sala ou tirar alguém do lugar
       const espectador = msg.role === 'espectador'; // assiste pelo navegador: nunca cria sala, nunca volta com "resume"
       const convidado = msg.role === 'convidado'; // conversa pelo navegador: mesmas regras de entrada do espectador
       const pelaWeb = espectador || convidado;
@@ -570,6 +574,14 @@ function createInternetServer(options = {}) {
       room.members.set(id, me);
       room.broadcast({ type: 'member-joined', ...memberInfo(id, me), resumed: resuming }, id);
       if (silenciado) room.broadcast(silencioMsg(room.silencio, room.members), id); // os outros ligam o silêncio ao número
+    };
+    // Mensagem malformada é descartada: o erro de uma pessoa nunca derruba as salas dos outros
+    ws.on('message', (raw) => {
+      try { tratar(raw); } catch (err) {
+        if (!avisou) cfg.log(`mensagem descartada: ${err?.message}`); // uma vez por conexão, para não encher o registro
+        avisou = true;
+        if (!me) ws.close();
+      }
     });
 
     ws.on('close', () => {
