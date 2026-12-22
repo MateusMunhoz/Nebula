@@ -1627,9 +1627,10 @@ function createApiServer(options = {}) {
         const network = networkRow(match[1]);
         if (!network || (network.ownerId !== userId && !isMember(network.id, userId))) throw new ApiError(404, 'not_found', 'Rede ou membros não encontrados.');
         const members = db.prepare(
-          'SELECT u.id, u.email, u.display_name AS displayName, m.joined_at AS joinedAt FROM network_members m JOIN users u ON u.id = m.user_id WHERE m.network_id = ? ORDER BY m.joined_at'
+          'SELECT u.id, u.display_name AS displayName, ' + handleSql.replace(/handle_/g, 'u.handle_') + ' AS handle, m.joined_at AS joinedAt FROM network_members m JOIN users u ON u.id = m.user_id WHERE m.network_id = ? ORDER BY m.joined_at'
         ).all(network.id);
-        return send(res, 200, { members: control.enrichUsers(members) });
+        // Ninguém vê o e-mail dos outros. O app antigo escreve o campo "email" na tela: vai o identificador nele
+        return send(res, 200, { members: control.enrichUsers(members.map((m) => ({ ...m, email: m.handle || '' }))) });
       }
 
       match = /^\/v1\/networks\/([a-f0-9]{32})\/devices$/.exec(pathname);
@@ -1722,6 +1723,7 @@ function createApiServer(options = {}) {
   server.on('error', (error) => { if (serviceStarted) console.error('[RazzeAPI] HTTP:', error); });
   if (stunServer) stunServer.on('message', (packet, remote) => {
     if (packet.length < 20 || (packet[0] & 0xc0) !== 0 || packet.readUInt16BE(0) !== 0x0001 || packet.readUInt32BE(4) !== 0x2112a442 || packet.readUInt16BE(2) !== packet.length - 20) return;
+    if (!remote.port) return; // porta 0 (endereço forjado): responder lançaria um erro e derrubaria a API
     const response = Buffer.alloc(32);
     response.writeUInt16BE(0x0101, 0);
     response.writeUInt16BE(12, 2);

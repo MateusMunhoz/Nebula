@@ -94,7 +94,7 @@ Todas as respostas usam JSON. Erros seguem `{ "error": { "code": "...", "message
 | `GET /v1/signals?device=<id>` | Os sinais que chegaram para esta conta; cada um é entregue uma vez só. Com `device`, só os deste aparelho e os sem destino (os dos outros aparelhos ficam). Ficam só na memória e somem em 2 minutos |
 | `GET /v1/networks`, `POST /v1/networks` | Listar redes visíveis e criar rede |
 | `GET/PATCH/DELETE /v1/networks/:id` | Consultar, editar ou excluir rede própria |
-| `GET /v1/networks/:id/members` | Listar membros da rede |
+| `GET /v1/networks/:id/members` | Listar membros da rede (nome e identificador; o campo `email` leva o identificador, só para o app antigo) |
 | `DELETE /v1/networks/:id/members/:userId` | Sair da rede (`userId` = `me`) ou o dono tirar alguém; os dispositivos da pessoa na rede saem junto |
 | `POST /v1/networks/:id/invites`, `POST /v1/invites/accept` | Criar e aceitar convite de uso limitado |
 | `GET/POST /v1/networks/:id/devices` | Listar peers e registrar dispositivo/chave pública |
