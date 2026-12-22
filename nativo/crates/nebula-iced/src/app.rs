@@ -7437,6 +7437,10 @@ impl App {
         if self.abertura.is_some() && self.abertura().is_some() {
             lista.push(iced::time::every(Duration::from_millis(16)).map(Mensagem::Quadro));
         }
+        // A luz da abertura e a do que mudou andam a cada quadro do monitor: com um relógio à parte, um quadro repetia e outro pulava
+        if self.abertura().is_some() || self.novidades.tem_acesas() {
+            lista.push(window::frames().map(Mensagem::Quadro));
+        }
         if self.religando_som {
             lista.push(iced::time::every(Duration::from_secs(2)).map(|_| Mensagem::ReligarSom));
         }

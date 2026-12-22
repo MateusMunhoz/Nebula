@@ -2479,6 +2479,61 @@ const PONTOS_DO_N: [(f32, f32, f32, u8, u8); 31] = [
 /// As cores da logo, como `--logo-1`, `--logo-2` e `--logo-3`
 const LOGO: [Color; 3] = [Color::from_rgb8(0xFF, 0x6B, 0x61), Color::from_rgb8(0x8B, 0x93, 0xFF), Color::from_rgb8(0x22, 0xE5, 0xFA)];
 
+/// O fundo da abertura, como o radial-gradient de `.abertura`: 10% da cor do meio da logo no centro, sumindo até o fundo numa oval. Vem pronto
+/// numa imagem, com um grão menor que um tom: no escuro, sem ele, os poucos tons do degradê aparecem como anéis
+pub fn fundo_da_abertura() -> iced::widget::image::Handle {
+    static PRONTO: std::sync::Mutex<Option<(Color, iced::widget::image::Handle)>> = std::sync::Mutex::new(None);
+    let fundo = Color { a: 1.0, ..BG() };
+    let mut pronto = PRONTO.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((cor, imagem)) = &*pronto
+        && *cor == fundo
+    {
+        return imagem.clone();
+    }
+    const L: u32 = 1186;
+    const A: u32 = 718;
+    let bytes = pixels_da_abertura(fundo, L, A);
+    let imagem = iced::widget::image::Handle::from_rgba(L, A, bytes);
+    *pronto = Some((fundo, imagem.clone()));
+    imagem
+}
+
+fn pixels_da_abertura(fundo: Color, largura: u32, altura: u32) -> Vec<u8> {
+    let (de, para) = ([fundo.r, fundo.g, fundo.b], [LOGO[1].r, LOGO[1].g, LOGO[1].b]);
+    let mut semente = 0x9E37_79B9u32;
+    let mut bytes = Vec::with_capacity((largura * altura * 4) as usize);
+    for y in 0..altura {
+        let dy = ((y as f32 + 0.5) / altura as f32 - 0.5) / 0.5;
+        for x in 0..largura {
+            let dx = ((x as f32 + 0.5) / largura as f32 - 0.5) / 0.6;
+            let forca = 0.10 * (1.0 - (dx * dx + dy * dy).sqrt() / 0.7).max(0.0);
+            for c in 0..3 {
+                semente ^= semente << 13;
+                semente ^= semente >> 17;
+                semente ^= semente << 5;
+                let grao = if forca > 0.0 { (semente >> 8) as f32 / (1u32 << 24) as f32 } else { 0.5 };
+                bytes.push(((de[c] + (para[c] - de[c]) * forca) * 255.0 + grao) as u8);
+            }
+            bytes.push(255);
+        }
+    }
+    bytes
+}
+
+/// O brilho em volta do card da abertura, como o `box-shadow` de `.abertura-card`
+pub fn brilho_da_abertura<'a>(saindo: f32) -> Element<'a, Mensagem> {
+    let (escala, alfa) = (1.0 + 0.6 * saindo, 1.0 - saindo);
+    container(Space::new())
+        .width(168.0 * escala)
+        .height(168.0 * escala)
+        .style(move |_| container::Style {
+            border: Border { radius: (40.0 * escala).into(), ..Border::default() },
+            shadow: Shadow { color: Color { a: 0.10 * alfa, ..LOGO[2] }, offset: iced::Vector::ZERO, blur_radius: 80.0 },
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// A abertura, como `#abertura` (styles-abertura.css): o card com o anel girando nas três cores, as estrelas do N acendendo uma
 /// depois da outra e o rastro correndo pelos pontos, num ciclo de 2,4 s. `saindo` vai de 0 a 1 enquanto o card cresce e some
 pub struct Abertura {
@@ -2549,6 +2604,58 @@ fn contorno_arredondado(canto: Point, largura: f32, altura: f32, raio: f32, n: u
         .collect()
 }
 
+/// Começa e termina devagar: de 0 a 1, sem quina
+pub fn suave(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// A curva da saída da abertura, como `cubic-bezier(.5, 0, .2, 1)`
+pub fn curva_da_saida(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    let em = |a: f32, b: f32, t: f32| 3.0 * (1.0 - t).powi(2) * t * a + 3.0 * (1.0 - t) * t * t * b + t.powi(3);
+    let (mut de, mut ate) = (0.0f32, 1.0f32);
+    for _ in 0..16 {
+        let meio = (de + ate) / 2.0;
+        if em(0.5, 0.2, meio) < x { de = meio } else { ate = meio }
+    }
+    em(0.0, 1.0, (de + ate) / 2.0)
+}
+
+/// A luz que corre por uma borda de cantos redondos. `cor` recebe onde o ponto está na volta (0 a 1), medido pelo comprimento da
+/// borda: a luz anda na mesma velocidade num cartão largo ou quadrado. Os pedaços se encostam sem se sobrepor (sobrepostos, os
+/// meio transparentes pareciam contas), e um halo fraco em volta tira a dureza do traço
+fn luz_na_borda(quadro: &mut canvas::Frame, canto: Point, largura: f32, altura: f32, raio: f32, alfa: f32, cor: impl Fn(f32) -> Color) {
+    let n = ((largura + altura) * 2.0 / 4.0).clamp(64.0, 400.0) as usize;
+    let borda = contorno_arredondado(canto, largura, altura, raio, n);
+    // Para fora da borda em cada ponto; o último é o primeiro de novo
+    let normal = |i: usize| {
+        let (antes, depois) = (borda[(i + n - 1) % n], borda[(i + 1) % n]);
+        let (dx, dy) = (depois.x - antes.x, depois.y - antes.y);
+        let tamanho = dx.hypot(dy).max(1e-6);
+        (dy / tamanho, -dx / tamanho)
+    };
+    for i in 0..n {
+        let c = cor((i as f32 + 0.5) / n as f32);
+        if c.a * alfa <= 0.002 {
+            continue;
+        }
+        let j = (i + 1) % n;
+        let ((nx, ny), (mx, my)) = (normal(i), normal(j));
+        for (espessura, forca) in [(8.0f32, 0.07), (5.0, 0.13), (2.0, 1.0)] {
+            let e = espessura / 2.0;
+            let pedaco = canvas::Path::new(|p| {
+                p.move_to(Point::new(borda[i].x + nx * e, borda[i].y + ny * e));
+                p.line_to(Point::new(borda[j].x + mx * e, borda[j].y + my * e));
+                p.line_to(Point::new(borda[j].x - mx * e, borda[j].y - my * e));
+                p.line_to(Point::new(borda[i].x - nx * e, borda[i].y - ny * e));
+                p.close();
+            });
+            quadro.fill(&pedaco, Color { a: c.a * alfa * forca, ..c });
+        }
+    }
+}
+
 /// A cor do anel da abertura no ângulo `q` (de 0 a 1, a partir de onde ele está): nada até 55%, depois roxo, coral e ciano,
 /// e some
 fn cor_no_anel(q: f32) -> Color {
@@ -2568,7 +2675,7 @@ fn mistura_de_paradas(q: f32, paradas: &[(f32, Color)]) -> Color {
     for par in paradas.windows(2) {
         let ((a, ca), (b, cb)) = (par[0], par[1]);
         if q <= b {
-            let m = (q - a) / (b - a).max(1e-6);
+            let m = suave((q - a) / (b - a).max(1e-6));
             return Color::from_rgba(ca.r + (cb.r - ca.r) * m, ca.g + (cb.g - ca.g) * m, ca.b + (cb.b - ca.b) * m, ca.a + (cb.a - ca.a) * m);
         }
     }
@@ -2593,18 +2700,7 @@ impl canvas::Program<Mensagem> for AnelDeNovidade {
         if w < 4.0 || h < 4.0 {
             return vec![quadro.into_geometry()];
         }
-        let centro = Point::new(w / 2.0, h / 2.0);
-        // Um ponto a cada 3 px da borda basta para a cor correr lisa
-        let n = ((w + h) * 2.0 / 3.0).clamp(48.0, 480.0) as usize;
-        let borda = contorno_arredondado(Point::new(1.0, 1.0), w - 2.0, h - 2.0, self.raio, n);
-        for par in borda.windows(2) {
-            let meio = Point::new((par[0].x + par[1].x) / 2.0, (par[0].y + par[1].y) / 2.0);
-            let angulo = (meio.x - centro.x).atan2(centro.y - meio.y) / std::f32::consts::TAU;
-            let cor = if self.parado { cor_no_anel_parado(angulo.rem_euclid(1.0)) } else { cor_no_anel((angulo - self.ciclo).rem_euclid(1.0)) };
-            if cor.a > 0.0 {
-                quadro.stroke(&canvas::Path::line(par[0], par[1]), canvas::Stroke::default().with_color(Color { a: cor.a * self.alfa, ..cor }).with_width(2.0).with_line_cap(canvas::LineCap::Round));
-            }
-        }
+        luz_na_borda(&mut quadro, Point::new(1.0, 1.0), w - 2.0, h - 2.0, self.raio, self.alfa, |q| if self.parado { cor_no_anel_parado(q) } else { cor_no_anel((q - self.ciclo).rem_euclid(1.0)) });
         vec![quadro.into_geometry()]
     }
 }
@@ -2631,14 +2727,6 @@ impl canvas::Program<Mensagem> for Abertura {
         let centro = Point::new(bounds.width / 2.0, bounds.height / 2.0);
         let sai = self.saindo.clamp(0.0, 1.0);
         let alfa = 1.0 - sai;
-        // O fundo, com um brilho da cor do meio da logo
-        quadro.fill_rectangle(Point::ORIGIN, bounds.size(), Color { a: alfa, ..BG() });
-        // Um brilho redondo e macio: círculos de dentro para fora, cada um quase transparente
-        let alcance = bounds.width.min(bounds.height) * 0.5;
-        for n in 0..24 {
-            let q = 1.0 - n as f32 / 24.0;
-            quadro.fill(&canvas::Path::circle(centro, alcance * q), Color { a: 0.007 * alfa, ..LOGO[1] });
-        }
         // O card cresce até 1,6 vez enquanto some
         let escala = 1.0 + 0.6 * sai;
         let lado = 168.0 * escala;
@@ -2646,19 +2734,11 @@ impl canvas::Program<Mensagem> for Abertura {
         let card = canvas::Path::rounded_rectangle(canto, iced::Size::new(lado, lado), (40.0 * escala).into());
         quadro.fill(&card, Color { a: alfa, ..PANEL() });
         quadro.stroke(&card, canvas::Stroke::default().with_color(Color { a: 0.12 * alfa, ..TEXTO() }).with_width(1.0));
-        // O anel na borda do card, como o conic-gradient de `.abertura-card::before`: cada pedacinho da borda pega a cor do ângulo
-        // dele (nada até 55%, depois roxo, coral e ciano, e some), e o ângulo gira uma volta a cada 2,4 s
+        // O anel na borda do card, como o de `.abertura-card::before`: nada até 55%, depois roxo, coral e ciano, e some; uma volta a
+        // cada 2,4 s. Acende aos poucos, em meio segundo
         let ciclo = (self.t / 2.4).rem_euclid(1.0);
-        let borda = contorno_arredondado(Point::new(canto.x - 1.0, canto.y - 1.0), lado + 2.0, lado + 2.0, 41.0 * escala, 240);
-        for par in borda.windows(2) {
-            let meio = Point::new((par[0].x + par[1].x) / 2.0, (par[0].y + par[1].y) / 2.0);
-            // O ângulo como no CSS: 0 em cima, crescendo no sentido do relógio
-            let angulo = (meio.x - centro.x).atan2(centro.y - meio.y) / std::f32::consts::TAU;
-            let cor = cor_no_anel((angulo - ciclo).rem_euclid(1.0));
-            if cor.a > 0.0 {
-                quadro.stroke(&canvas::Path::line(par[0], par[1]), canvas::Stroke::default().with_color(Color { a: cor.a * alfa, ..cor }).with_width(2.0).with_line_cap(canvas::LineCap::Round));
-            }
-        }
+        // A borda começa no alto à esquerda, e a volta, no meio do alto: um oitavo de diferença
+        luz_na_borda(&mut quadro, Point::new(canto.x - 1.0, canto.y - 1.0), lado + 2.0, lado + 2.0, 41.0 * escala, alfa * suave(self.t / 0.5), |q| cor_no_anel((q - 0.125 - ciclo).rem_euclid(1.0)));
         // A logo: 104 px no card, em coordenadas de 0 a 100
         let k = 1.04 * escala;
         let em = |x: f32, y: f32| Point::new(centro.x + (x - 50.0) * k, centro.y + (y - 50.0) * k);
@@ -2694,6 +2774,26 @@ impl canvas::Program<Mensagem> for Abertura {
 #[cfg(test)]
 mod testes_do_ceu {
     use super::*;
+
+    #[test]
+    fn a_saida_da_abertura_acelera_e_freia() {
+        assert!(curva_da_saida(0.0) < 0.001 && curva_da_saida(1.0) > 0.999);
+        assert!(curva_da_saida(0.1) < 0.05 && curva_da_saida(0.9) > 0.97, "sem tranco nas pontas");
+        assert!((0..20).all(|i| curva_da_saida(i as f32 / 20.0) < curva_da_saida((i + 1) as f32 / 20.0)));
+    }
+
+    #[test]
+    fn o_fundo_da_abertura_e_liso() {
+        let fundo = Color::from_rgb8(11, 13, 16);
+        let p = pixels_da_abertura(fundo, 1186, 718);
+        let em = |x: usize, y: usize| &p[(y * 1186 + x) * 4..][..4];
+        assert_eq!(em(2, 2), [11, 13, 16, 255], "na beirada, só o fundo");
+        // A média de cada coluna, do meio para fora, desce aos poucos: nenhum salto que o olho veja como anel
+        let media = |x: usize| (329..389).map(|y| f32::from(em(x, y)[2])).sum::<f32>() / 60.0;
+        let colunas: Vec<f32> = (0..56).map(|i| (0..8).map(|k| media(593 + i * 8 + k)).sum::<f32>() / 8.0).collect();
+        assert!(colunas[0] - colunas[55] > 15.0, "o brilho aparece: {colunas:?}");
+        assert!(colunas.windows(2).all(|c| (c[0] - c[1]).abs() < 0.9), "{colunas:?}");
+    }
 
     fn orbita(t: f32, n: usize) -> Orbita {
         let planetas = (0..n).map(|i| Planeta { id: i.to_string(), nome: format!("P{i}"), cor: Color::WHITE, eu: i == 0, falando: false, transmitindo: false }).collect();

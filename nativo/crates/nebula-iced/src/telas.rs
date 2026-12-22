@@ -445,8 +445,12 @@ impl App {
         }
         // A abertura por cima de tudo; saindo, já não segura os cliques
         if let Some((t, saindo)) = self.abertura() {
-            let logo = canvas(crate::tema::Abertura { t, saindo }).width(Length::Fill).height(Length::Fill);
-            camadas = camadas.push(if saindo > 0.0 { Element::from(logo) } else { opaque(logo) });
+            let segura = saindo <= 0.0;
+            let saindo = crate::tema::curva_da_saida(saindo);
+            let fundo_ = image(crate::tema::fundo_da_abertura()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill).opacity(1.0 - saindo);
+            let brilho = container(crate::tema::brilho_da_abertura(saindo)).center(Length::Fill);
+            let logo = stack![fundo_, brilho, canvas(crate::tema::Abertura { t, saindo }).width(Length::Fill).height(Length::Fill)];
+            camadas = camadas.push(if segura { opaque(logo) } else { Element::from(logo) });
         }
         if let Some(ponto) = self.lista_do_passo_a_passo.filter(|_| self.tela == Tela::Inicio) {
             let x = (ponto.x - LARGURA_DA_LISTA / 2.0).clamp(8.0, (self.tamanho.width - LARGURA_DA_LISTA - 8.0).max(8.0));

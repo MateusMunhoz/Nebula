@@ -15,10 +15,11 @@ use nebula_core::Sala;
 use super::{App, Mensagem};
 use crate::tema::AnelDeNovidade;
 
-/// Uma volta do anel, como a da abertura (2,4 s); ele dá duas e some em 0,6 s
-const CICLO: f32 = 2.4;
+/// Uma volta do anel, um pouco mais devagar que a da abertura; ele acende aos poucos, dá duas voltas e some aos poucos
+const CICLO: f32 = 3.0;
 const VOLTAS: f32 = 2.0;
-const SUMIR: f32 = 0.6;
+const ACENDER: f32 = 0.6;
+const SUMIR: f32 = 1.2;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Novidade {
@@ -81,14 +82,14 @@ impl Novidades {
         self.pendentes.contains(n)
     }
 
-    /// Onde o anel está na volta (0 a 1) e quanto aparece (some no fim); sem ele, `None`
+    /// Onde o anel está na volta (0 a 1) e quanto aparece (acende no começo e some no fim); sem ele, `None`
     pub fn brilho(&self, n: &Novidade, agora: Instant) -> Option<(f32, f32)> {
         let t = agora.saturating_duration_since(*self.acesas.get(n)?).as_secs_f32();
         let fim = CICLO * VOLTAS;
         if t >= fim + SUMIR {
             return None;
         }
-        let alfa = if t < fim { 1.0 } else { 1.0 - (t - fim) / SUMIR };
+        let alfa = crate::tema::suave(t / ACENDER) * crate::tema::suave((fim + SUMIR - t) / SUMIR);
         Some(((t / CICLO).fract(), alfa))
     }
 }
@@ -151,13 +152,14 @@ mod testes {
         assert!(n.brilho(&Novidade::PlaylistsNaSala, agora).is_none(), "só acende quando o foco volta");
         n.voltou_o_foco(agora);
         let em = |s: f32| n.brilho(&Novidade::PlaylistsNaSala, agora + Duration::from_secs_f32(s));
-        assert_eq!(em(0.0), Some((0.0, 1.0)));
-        let (ciclo, alfa) = em(3.6).unwrap();
+        assert_eq!(em(0.0), Some((0.0, 0.0)), "acende aos poucos");
+        assert!(em(0.3).unwrap().1 > 0.4 && em(0.6).unwrap().1 > 0.99);
+        let (ciclo, alfa) = em(4.5).unwrap();
         assert!((ciclo - 0.5).abs() < 0.01 && alfa == 1.0, "meia volta depois da primeira");
-        let (_, sumindo) = em(5.1).unwrap();
+        let (_, sumindo) = em(6.6).unwrap();
         assert!(sumindo > 0.0 && sumindo < 1.0, "some devagar no fim");
-        assert!(em(5.5).is_none());
-        n.limpar(agora + Duration::from_secs(6));
+        assert!(em(7.3).is_none());
+        n.limpar(agora + Duration::from_secs(8));
         assert!(!n.tem_acesas());
     }
 }

@@ -3786,7 +3786,7 @@ fn o_que_muda_com_o_app_fora_do_foco_acende_quando_ele_volta() {
     assert!(app.novidades.brilho(&Novidade::Mensagem("nova".into()), app.agora).is_none());
     assert!(app.novidades.brilho(&Novidade::Musica(String::new()), app.agora).is_some());
     // Depois de duas voltas e o sumiço, apaga sozinho
-    let tarde = app.agora + std::time::Duration::from_secs(6);
+    let tarde = app.agora + std::time::Duration::from_secs(8);
     aplicar(&mut app, vec![Mensagem::Quadro(tarde)]);
     assert!(!app.novidades.tem_acesas());
 }
