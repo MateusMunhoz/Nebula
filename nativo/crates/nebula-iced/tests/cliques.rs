@@ -3440,6 +3440,57 @@ fn montar_e_tocar_uma_playlist_na_janela_da_musica() {
 }
 
 #[test]
+fn a_radio_continua_sem_musica_ate_a_pessoa_sair() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let mut calada = sala_cheia();
+    calada.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    calada.musicas.clear();
+    let mut tocando = calada.clone();
+    tocando.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Primeira".into(), tocando: true, pos: 0.0, at: 0.0, duracao: 0.0, por: "2".into(), fila: Vec::new() }];
+    let mudou = |s: &nebula_core::Sala| Mensagem::Sala(Evento::Mudou(s.clone()));
+    // Quem não entrou não ouve nada sozinho
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(calada.clone())), Mensagem::EstadoDeVoz(true, false, false), mudou(&tocando), mudou(&calada)]);
+    assert!(!app.ouvindo && app.radio.is_none() && ve(&app, "Sem música agora"));
+    // Entra sem música, e espera
+    let m = clicar(&app, "Entrar na rádio");
+    assert!(matches!(&m[..], [Mensagem::EntrarNaRadio(c)] if c.is_empty()), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.ouvindo && ve(&app, "Esperando a próxima música"));
+    // Sair sem música: a próxima não toca
+    let m = clicar(&app, "Sair da rádio");
+    aplicar(&mut app, m);
+    assert!(app.radio.is_none() && ve(&app, "Sem música agora"));
+    // Subsala apagada: a rádio dela acaba
+    aplicar(&mut app, vec![Mensagem::EntrarNaRadio("99".into()), mudou(&calada)]);
+    assert!(app.radio.is_none());
+    // Sair da sala tira da rádio
+    aplicar(&mut app, vec![Mensagem::EntrarNaRadio(String::new()), Mensagem::Sala(Evento::Terminou(String::new()))]);
+    assert!(app.radio.is_none());
+}
+
+#[test]
+fn a_musica_continua_com_o_fone_desligado_se_a_pessoa_escolher() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let mut sala = sala_cheia();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::EstadoDeVoz(true, false, false)]);
+    app.prefs.volume_da_musica = 60;
+    assert_eq!(app.volume_do_player(), 60);
+    // Como sempre foi: o fone desligado corta a música junto
+    aplicar(&mut app, vec![Mensagem::EstadoDeVoz(true, true, true)]);
+    assert_eq!(app.volume_do_player(), 0);
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Voz)]);
+    assert!(ve(&app, "Ouvir a música mesmo com o fone desligado"));
+    aplicar(&mut app, vec![Mensagem::AlternarMusicaNoSurdo]);
+    assert_eq!(app.volume_do_player(), 60);
+    // Ensurdecido por alguém da sala, a escolha não vale
+    sala.silencio = vec![nebula_core::protocolo::Silencio { ids: vec![app.eu_na_sala()], por: "Andrick".into(), surdo: true }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala)), Mensagem::EstadoDeVoz(true, true, true)]);
+    assert_eq!(app.volume_do_player(), 0);
+}
+
+#[test]
 fn com_musica_no_canal_tocar_agora_avisa_e_por_na_fila_diz_que_foi_para_a_fila() {
     use nebula_iced::app::MsgPlaylist;
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });

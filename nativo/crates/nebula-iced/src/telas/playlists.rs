@@ -79,7 +79,11 @@ impl App {
     /// O que toca no canal, com os controles
     fn musica_de_agora(&self, canal: &str) -> Element<'_, Mensagem> {
         let Some(x) = self.musica_do_meu_canal() else {
-            return container(row![icone(MUSICA, MUTED(), 16.0), rotulo(format!("Nada tocando em {canal}."), 13.0, MUTED())].spacing(10).align_y(Alignment::Center)).padding(Padding::from([12, 14])).width(Length::Fill).style(caixa(PANEL_3(), LINE(), 10.0)).into();
+            let mut linha = row![icone(MUSICA, MUTED(), 16.0), rotulo(format!("Nada tocando em {canal}."), 13.0, MUTED()).width(Length::Fill)].spacing(10).align_y(Alignment::Center);
+            if self.sala.is_some() {
+                linha = linha.push(self.botao_da_radio(&self.canal_para_por()));
+            }
+            return container(linha).padding(Padding::from([8, 14])).width(Length::Fill).style(caixa(PANEL_3(), LINE(), 10.0)).into();
         };
         let titulo = if x.titulo.is_empty() { "Música do YouTube".to_owned() } else { x.titulo.clone() };
         let ouvindo = self.ouvindo && self.canal_da_musica() == x.canal;
@@ -98,7 +102,7 @@ impl App {
             );
             linha = linha.push(secundario(if x.fila.is_empty() { "Fila".to_owned() } else { format!("Fila · {}", x.fila.len()) }, 32.0, 12.5, Some(Mensagem::AlternarFila), Length::Shrink));
         }
-        linha = linha.push(if ouvindo { botao_com_dica(FONE_OFF, TEXTO(), 32.0, 15.0, "Parar de ouvir", false, Mensagem::PararDeOuvir) } else { botao_com_dica(FONE, ACCENT(), 32.0, 15.0, "Ouvir", false, Mensagem::Ouvir(x.canal.clone())) });
+        linha = linha.push(if ouvindo { botao_com_dica(FONE_OFF, TEXTO(), 32.0, 15.0, "Sair da rádio", false, Mensagem::PararDeOuvir) } else { botao_com_dica(FONE, ACCENT(), 32.0, 15.0, "Entrar na rádio", false, Mensagem::Ouvir(x.canal.clone())) });
         container(linha).padding(Padding::from([8, 10])).width(Length::Fill).style(caixa(PANEL_3(), LINE(), 10.0)).into()
     }
 
@@ -309,6 +313,32 @@ impl App {
         container(column![cabeca, rolagem(lista).height(Length::Shrink), nova].spacing(12)).padding(18).width(380).max_height((self.tamanho.height - 120.0).min(520.0)).style(elevado()).into()
     }
 
+    fn botao_da_radio(&self, canal: &str) -> Element<'_, Mensagem> {
+        if self.radio.as_deref() == Some(canal) {
+            secundario("Sair da rádio", 30.0, 12.0, Some(Mensagem::PararDeOuvir), Length::Shrink).into()
+        } else {
+            secundario("Entrar na rádio", 30.0, 12.0, Some(Mensagem::EntrarNaRadio(canal.to_owned())), Length::Shrink).into()
+        }
+    }
+
+    /// A rádio de um canal sem música: quem está nela espera a próxima, e no meu canal dá para entrar
+    pub(super) fn linha_da_radio(&self, canal: &str) -> Option<Element<'_, Mensagem>> {
+        let dentro = self.radio.as_deref() == Some(canal);
+        if !dentro && (canal != self.canal_para_por() || !self.sala_tem_musica()) {
+            return None;
+        }
+        let textos = column![rotulo(if dentro { "Rádio ligada" } else { "Rádio" }, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(if dentro { "Esperando a próxima música" } else { "Sem música agora" }, 11.5, MUTED())].spacing(1).width(Length::Fill);
+        let linha = row![icone(MUSICA, if dentro { ACCENT() } else { MUTED() }, 15.0), textos, self.botao_da_radio(canal)].spacing(10).align_y(Alignment::Center);
+        Some(container(linha).padding(Padding::from([6, 10])).width(Length::Fill).style(caixa(PANEL_2(), if dentro { ACCENT() } else { LINE() }, 8.0)).into())
+    }
+
+    /// Continuar ouvindo a música com o fone desligado: aceso, está ligado. O mesmo ajuste de Configurações › Microfone e vozes
+    pub(super) fn musica_no_surdo(&self, lado: f32, tamanho: f32, abaixo: bool) -> Element<'_, Mensagem> {
+        let ligado = self.prefs.musica_no_surdo;
+        let dica_ = if ligado { "Com o fone desligado, a música continua" } else { "Ouvir a música mesmo com o fone desligado" };
+        botao_com_dica(FONE_OFF, if ligado { ACCENT() } else { MUTED() }, lado, tamanho, dica_, abaixo, Mensagem::AlternarMusicaNoSurdo)
+    }
+
     /// A música de um canal como um cartão do tamanho dos de transmissão: a capa do vídeo, o selo e o título. Clicar abre a
     /// música (ou traz de volta a tela dela); ao lado, os controles de quem está ouvindo
     pub(super) fn cartao_da_musica<'a>(&'a self, x: &'a Musica, canal: &str) -> Element<'a, Mensagem> {
@@ -325,7 +355,7 @@ impl App {
             container(container(text(titulo).size(11.5).color(Color::WHITE).font(peso(CORPO, BOLD)).wrapping(text::Wrapping::None)).clip(true)).padding(Padding { top: 75.0, left: 8.0, right: 8.0, bottom: 0.0 }),
         ];
         let aperta = if !ouvindo { Mensagem::Ouvir(canal.to_owned()) } else if self.musica_minimizada { Mensagem::MinimizarMusica } else { Mensagem::Ouvir(canal.to_owned()) };
-        let dica_ = if !ouvindo { "Ouvir" } else if self.musica_minimizada { "Abrir a tela da música" } else { "Tocando" };
+        let dica_ = if !ouvindo { "Entrar na rádio" } else if self.musica_minimizada { "Abrir a tela da música" } else { "Tocando" };
         let cartao = dica(mouse_area(container(dentro).width(172).height(97).clip(true).style(caixa(cor(0x3a3550), cor(0x3a3550), 10.0))).interaction(mouse::Interaction::Pointer).on_press(aperta), dica_.to_owned());
         let cartao = self.com_novidade(crate::app::Novidade::Musica(canal.to_owned()), 10.0, cartao);
         let controles: Element<'_, Mensagem> = if ouvindo {
@@ -336,12 +366,13 @@ impl App {
                     botao_com_dica(PROXIMA, TEXTO(), 28.0, 14.0, "Próxima", false, Mensagem::Proxima),
                 ]
                 .spacing(4),
-                row![botao_com_dica(desenho, TEXTO(), 28.0, 14.0, dica_min, false, Mensagem::MinimizarMusica), botao_com_dica(J_FECHAR, TEXTO(), 28.0, 13.0, "Parar de ouvir", false, Mensagem::PararDeOuvir)].spacing(4),
+                row![botao_com_dica(desenho, TEXTO(), 28.0, 14.0, dica_min, false, Mensagem::MinimizarMusica), botao_com_dica(J_FECHAR, TEXTO(), 28.0, 13.0, "Sair da rádio", false, Mensagem::PararDeOuvir)].spacing(4),
+                self.musica_no_surdo(28.0, 14.0, false),
             ]
             .spacing(4)
             .into()
         } else {
-            botao_com_dica(FONE, TEXTO(), 28.0, 14.0, "Ouvir", false, Mensagem::Ouvir(canal.to_owned()))
+            botao_com_dica(FONE, TEXTO(), 28.0, 14.0, "Entrar na rádio", false, Mensagem::Ouvir(canal.to_owned()))
         };
         let mut fila = column![controles].spacing(6);
         if !x.fila.is_empty() {

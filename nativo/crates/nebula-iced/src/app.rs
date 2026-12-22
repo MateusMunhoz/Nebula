@@ -614,6 +614,7 @@ pub enum Mensagem {
     TestarVolume,
     AlternarIgualarVozes,
     AlternarIgualarTelas,
+    AlternarMusicaNoSurdo,
     /// Ler o medidor de cada voz e cada tela, com o painel de volume ou o cartão da pessoa aberto
     MedirSom,
     /// Liga e desliga o modo 3D da sala
@@ -808,6 +809,8 @@ pub enum Mensagem {
     ArrastarMusica(f32),
     SoltarMusica,
     VolumeDaMusica(f32),
+    /// Entrar na rádio de um canal, tenha música ou não. Sair é o `PararDeOuvir`
+    EntrarNaRadio(String),
     PararDeOuvir,
     TocarOuPausar,
     Proxima,
@@ -1001,6 +1004,14 @@ pub struct Opcoes {
 }
 
 /// O player e o que ele já contou à sala
+/// Onde a música estava quando acabou com a pessoa na rádio
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum VoltaDaRadio {
+    Grande,
+    Minimizada,
+    Flutuante,
+}
+
 #[derive(Default)]
 struct Ouvinte {
     canal: String,
@@ -1383,6 +1394,10 @@ pub struct App {
     pub youtube: Option<Procura>,
     /// Pus a música agora: quando ela chegar da sala, a tela dela abre
     ouvir_ao_chegar: Option<String>,
+    /// O canal da rádio em que estou, com ou sem música: a próxima que puserem nele toca sozinha, até eu sair
+    pub radio: Option<String>,
+    /// Como a música estava quando acabou, para a próxima voltar igual
+    volta_da_radio: Option<VoltaDaRadio>,
     pub resposta_do_youtube: Option<String>,
     pub testes_abertos: bool,
     pub mais_aberto: bool,
@@ -1988,6 +2003,8 @@ impl App {
             escondida_desde: None,
             youtube: None,
             ouvir_ao_chegar: None,
+            radio: None,
+            volta_da_radio: None,
             resposta_do_youtube: None,
             testes_abertos: false,
             mais_aberto: false,
@@ -2963,6 +2980,16 @@ impl App {
         if self.silenciado_por_mim(nome) || self.silencio_de(id).is_some() { 0.0 } else { self.volume_guardado(nome) }
     }
 
+    /// O volume da música agora, de 0 a 100, já abaixo do volume máximo do Nebula. Ensurdecido, ela só toca se a pessoa escolheu;
+    /// quem a sala ensurdeceu não ouve
+    pub fn volume_do_player(&self) -> u8 {
+        let pela_sala = self.silencio_de(&self.eu_na_sala()).is_some_and(|s| s.surdo);
+        if self.surdo && (!self.prefs.musica_no_surdo || pela_sala) {
+            return 0;
+        }
+        (f32::from(self.prefs.volume_da_musica) * self.prefs.teto_do_volume).round() as u8
+    }
+
     pub fn silencio_de(&self, id: &str) -> Option<&protocolo::Silencio> {
         self.sala.as_ref()?.silencio_de(id)
     }
@@ -3637,11 +3664,46 @@ impl App {
         }
     }
 
+    /// Chegou música na rádio em que estou: ela toca sozinha, do jeito que a última estava
+    fn tocar_a_radio(&mut self) -> Task<Mensagem> {
+        let Some(canal) = self.radio.clone().filter(|_| !self.ouvindo) else { return Task::none() };
+        if !canal.is_empty() && !self.subsalas.iter().any(|s| s.id == canal) {
+            self.radio = None; // apagaram a subsala
+            return Task::none();
+        }
+        if !self.musicas.iter().any(|m| m.canal == canal) {
+            return Task::none();
+        }
+        // Quem entrou sem música e está assistindo alguém não perde a tela da frente
+        let volta = self.volta_da_radio.take().unwrap_or(if self.videos.is_empty() { VoltaDaRadio::Grande } else { VoltaDaRadio::Minimizada });
+        let destaque = self.destaque.clone();
+        let ouvir = self.tratar(Mensagem::Ouvir(canal));
+        match volta {
+            VoltaDaRadio::Grande => ouvir,
+            VoltaDaRadio::Flutuante => Task::batch([ouvir, Task::done(Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))]),
+            VoltaDaRadio::Minimizada => {
+                self.destaque = destaque;
+                self.musica_minimizada = true;
+                self.acompanhar_a_musica();
+                self.atualizar_janelas();
+                ouvir
+            }
+        }
+    }
+
     /// Um tique do player: abre o vídeo da sala, acompanha o ponto dela e acerta o lugar dele na janela
     fn acompanhar_a_musica(&mut self) {
         let (Some(sala), Some(musica), true) = (self.sala.clone(), self.musica.clone(), self.ouvindo) else {
+            // A música acabou, sem ninguém sair: a rádio fica, e a próxima volta como esta estava
             if self.ouvindo {
                 self.ouvindo = false;
+                self.volta_da_radio = Some(if self.em_flutuante(MUSICA_NA_FLUTUANTE) {
+                    VoltaDaRadio::Flutuante
+                } else if self.musica_minimizada {
+                    VoltaDaRadio::Minimizada
+                } else {
+                    VoltaDaRadio::Grande
+                });
             }
             self.musica_minimizada = false;
             if self.destaque.as_deref() == Some(MUSICA_NO_PALCO) {
@@ -3669,13 +3731,14 @@ impl App {
             });
             if self.ouvinte.player.is_none() {
                 self.ouvindo = false;
+                self.radio = None;
                 self.musica_estado = "Não foi possível abrir o player. Confira se o WebView2 está instalado.".into();
                 return;
             }
         }
         let posicao = musica.posicao(sala.agora());
-        // O volume máximo do Nebula também vale para a música; o player novo já abre com ele
-        let volume = if self.surdo { 0 } else { (f32::from(self.prefs.volume_da_musica) * self.prefs.teto_do_volume).round() as u8 };
+        // O player novo já abre com o volume certo
+        let volume = self.volume_do_player();
         let ouvinte = &mut self.ouvinte;
         let Some(player) = &ouvinte.player else { return };
         if ouvinte.video != musica.video {
@@ -4491,7 +4554,7 @@ impl App {
                     self.mostrar_sala(sala);
                     self.notar_eventos_do_ceu();
                     self.alimentar_fila();
-                    let capas = self.pedir_capas();
+                    let capas = Task::batch([self.pedir_capas(), self.tocar_a_radio()]);
                     if let Some(canal) = self.ouvir_ao_chegar.clone().filter(|c| self.musicas.iter().any(|m| m.canal == *c)) {
                         self.ouvir_ao_chegar = None;
                         return Task::batch([capas, Task::done(Mensagem::Ouvir(canal))]);
@@ -4528,7 +4591,8 @@ impl App {
                     }
                     self.mostrar_sala(sala);
                     self.notar_eventos_do_ceu();
-                    return self.avisar("Você voltou para a sala.");
+                    let radio = self.tocar_a_radio();
+                    return Task::batch([radio, self.avisar("Você voltou para a sala.")]);
                 }
                 Evento::Sinal { .. } => {}
                 Evento::Terminou(motivo) => {
@@ -4546,6 +4610,8 @@ impl App {
                     self.escolhendo_tela = false;
                     self.parar_de_assistir();
                     self.ouvindo = false;
+                    self.radio = None;
+                    self.volta_da_radio = None;
                     self.acompanhar_a_musica();
                     self.sala = None;
                     self.fundos.limpar();
@@ -5352,6 +5418,11 @@ impl App {
                 self.prefs.igualar_vozes = !self.prefs.igualar_vozes;
                 self.aplicar_voz();
                 self.salvar_voz();
+            }
+            Mensagem::AlternarMusicaNoSurdo => {
+                self.prefs.musica_no_surdo = !self.prefs.musica_no_surdo;
+                self.salvar_voz();
+                return self.avisar(if self.prefs.musica_no_surdo { "Com o fone desligado, a música continua tocando para você." } else { "O fone desligado volta a cortar a música também." });
             }
             Mensagem::AlternarIgualarTelas => {
                 self.prefs.igualar_telas = !self.prefs.igualar_telas;
@@ -6504,6 +6575,8 @@ impl App {
                     self.ouvindo = false;
                     self.acompanhar_a_musica();
                 }
+                self.radio = Some(canal.clone());
+                self.volta_da_radio = None;
                 self.ouvinte.canal = canal;
                 self.musica_minimizada = false;
                 // Com transmissões no palco, a música entra como mais uma tela, a grande
@@ -6523,7 +6596,23 @@ impl App {
                 self.acompanhar_a_musica();
                 self.atualizar_janelas();
             }
+            Mensagem::EntrarNaRadio(canal) => {
+                if self.musicas.iter().any(|m| m.canal == canal) {
+                    return self.tratar(Mensagem::Ouvir(canal));
+                }
+                // Uma rádio por vez
+                if self.ouvindo {
+                    self.ouvindo = false;
+                    self.acompanhar_a_musica();
+                }
+                self.radio = Some(canal);
+                self.volta_da_radio = None;
+                self.atualizar_musica();
+                return self.avisar("Você está na rádio. A próxima música toca sozinha.");
+            }
             Mensagem::PararDeOuvir => {
+                self.radio = None;
+                self.volta_da_radio = None;
                 self.ouvindo = false;
                 self.acompanhar_a_musica();
                 self.atualizar_musica();

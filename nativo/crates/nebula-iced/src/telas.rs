@@ -2058,6 +2058,7 @@ impl App {
             botao_com_dica(PROXIMA, TEXTO(), 36.0, 17.0, "Próxima", true, Mensagem::Proxima),
             com_selo(botao_com_dica(LISTA, TEXTO(), 36.0, 17.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 22.0),
             Space::new().width(Length::Fill),
+            if largura >= 560.0 { self.musica_no_surdo(36.0, 17.0, true) } else { Space::new().into() },
             icone(ALTO_FALANTE, MUTED(), 16.0),
             volume,
             if na_flutuante {
@@ -2067,7 +2068,7 @@ impl App {
             },
             botao_com_dica(MINIMIZAR, TEXTO(), 36.0, 17.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
             botao_com_dica(PARAR, DANGER(), 36.0, 17.0, "Parar a música para todos", true, Mensagem::PararMusica),
-            botao_com_dica(J_FECHAR, TEXTO(), 36.0, 16.0, "Parar de ouvir", true, Mensagem::PararDeOuvir),
+            botao_com_dica(J_FECHAR, TEXTO(), 36.0, 16.0, "Sair da rádio", true, Mensagem::PararDeOuvir),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -2184,6 +2185,7 @@ impl App {
             botao_com_dica(PROXIMA, TEXTO(), 32.0, 16.0, "Próxima", true, Mensagem::Proxima),
             com_selo(botao_com_dica(LISTA, TEXTO(), 32.0, 16.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 20.0),
             container(tempo).width(Length::Fill),
+            if lugar.largura >= 560.0 { self.musica_no_surdo(32.0, 16.0, true) } else { Space::new().into() },
             icone(ALTO_FALANTE, MUTED(), 15.0),
             volume,
             if na_flutuante {
@@ -2193,7 +2195,7 @@ impl App {
             },
             botao_com_dica(MINIMIZAR, TEXTO(), 32.0, 16.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
             botao_com_dica(PARAR, DANGER(), 32.0, 16.0, "Parar a música para todos", true, Mensagem::PararMusica),
-            botao_com_dica(J_FECHAR, TEXTO(), 32.0, 15.0, "Parar de ouvir", true, Mensagem::PararDeOuvir),
+            botao_com_dica(J_FECHAR, TEXTO(), 32.0, 15.0, "Sair da rádio", true, Mensagem::PararDeOuvir),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -2716,6 +2718,8 @@ impl App {
             // A música do canal como um cartão, como os de transmissão
             if let Some(m) = self.musicas.iter().find(|m| m.canal == canal) {
                 bloco = bloco.push(self.cartao_da_musica(m, &canal));
+            } else if let Some(radio) = self.linha_da_radio(&canal) {
+                bloco = bloco.push(radio);
             }
             // Um canal sem ninguém mostra que dá para entrar
             if gente.is_empty() && !self.ver_mapa {
@@ -3821,6 +3825,9 @@ impl App {
             ligavel("Igualar o volume das transmissões", self.prefs.igualar_telas, Mensagem::AlternarIgualarTelas),
             dica("Quem fala baixo sobe e quem fala alto desce, aos poucos, até 12 dB. O volume que você deu a cada um continua valendo por cima."),
             linha_fina(),
+            ligavel("Ouvir a música mesmo com o fone desligado", self.prefs.musica_no_surdo, Mensagem::AlternarMusicaNoSurdo),
+            dica("O botão Fone corta as vozes e as transmissões, e a música do canal continua. Se alguém ensurdecer você para a sala, ela também para."),
+            linha_fina(),
             column![
                 row![secao("Atenuação").width(Length::Fill), rotulo(if self.prefs.atenuacao == 0 { "Desligada".to_owned() } else { format!("{}%", self.prefs.atenuacao) }, 12.0, MUTED())],
                 deslizante(0.0..=100.0, f32::from(self.prefs.atenuacao), |v| Mensagem::Atenuacao(v.round() as u8), Mensagem::SalvarVoz),
@@ -4586,11 +4593,14 @@ impl App {
             let titulo = if m.titulo.is_empty() { "Música do YouTube".to_owned() } else { m.titulo.clone() };
             let mut linha = row![icone(MUSICA, ACCENT(), 14.0), container(rotulo(titulo, 13.0, TEXTO())).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
             if !(self.ouvindo && self.canal_da_musica() == canal) {
-                linha = linha.push(botao_com_dica(FONE, TEXTO(), 28.0, 14.0, "Ouvir", false, Mensagem::Ouvir(canal.clone())));
+                linha = linha.push(botao_com_dica(FONE, TEXTO(), 28.0, 14.0, "Entrar na rádio", false, Mensagem::Ouvir(canal.clone())));
             }
             coluna = coluna.push(container(linha).padding(Padding::from([6, 10])).style(caixa(PANEL_2(), LINE(), 8.0)));
         } else if canal == self.canal_para_por() {
             coluna = coluna.push(botao_texto("Pôr uma música", Tipo::Contorno, 32.0, 13.0, Some(MUSICA), Some(Mensagem::AbrirYoutube(ModoDoYoutube::Por))).width(Length::Fill));
+        }
+        if !self.musicas.iter().any(|m| m.canal == canal) {
+            coluna = coluna.push(self.linha_da_radio(&canal));
         }
         for p in gente {
             let pessoa = botao(
