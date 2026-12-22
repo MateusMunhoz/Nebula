@@ -7344,6 +7344,12 @@ impl App {
     }
 
     /// Os planetas girando, com alguém na voz; no Top Gun, a varredura do radar, sempre na sala
+    /// A luz que corre em volta de Criar sala e de Entrar na voz: para com o app fora do foco (um jogo aberto), no modo gamer e com
+    /// "reduzir movimento"
+    pub fn luz_correndo(&self) -> bool {
+        self.em_foco && !self.prefs.modo_gamer && !self.reduzir_movimento
+    }
+
     pub fn ceu_girando(&self) -> bool {
         self.pode_animar() && self.sala.is_some() && (self.pessoas.iter().any(|p| p.na_voz) || crate::tema::desenho() == crate::tema::Desenho::TopGun)
     }

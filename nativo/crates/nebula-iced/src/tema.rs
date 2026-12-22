@@ -1040,6 +1040,82 @@ pub fn botao<'a>(conteudo: impl Into<Element<'a, Mensagem>>, normal: Option<Colo
     })
 }
 
+/// O botão principal do visual padrão tem o anel da logo em volta; os temas especiais têm o deles
+pub fn principal_com_anel() -> bool {
+    desenho() == Desenho::Estelar
+}
+
+/// A cor das letras no botão principal
+pub fn tinta_do_principal() -> Color {
+    if principal_com_anel() { TEXTO() } else { TINTA() }
+}
+
+/// O botão principal: escuro, com o anel nas três cores da logo e um brilho em volta, mais forte com o mouse em cima. Só um por tela
+/// ou janela. Com `luz`, ela corre pela borda o tempo todo
+pub fn botao_principal<'a>(conteudo: impl Into<Element<'a, Mensagem>>, raio: f32, luz: bool, aperta: Option<Mensagem>) -> button::Button<'a, Mensagem> {
+    if !principal_com_anel() {
+        return botao(conteudo, Some(ACCENT()), ACCENT(), ACCENT(), raio, aperta);
+    }
+    let anel = canvas(AnelDoBotao { raio, luz }).width(Length::Fill).height(Length::Fill);
+    button(stack![conteudo.into(), anel]).padding(0).on_press_maybe(aperta).style(move |_, status| {
+        let em_cima = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            // Opaco até no vidro: o anel precisa de um fundo firme
+            background: Some(Background::Color(Color { a: 1.0, ..if em_cima { PANEL_3() } else { PANEL() } })),
+            text_color: TEXTO(),
+            border: Border { radius: raio.into(), ..Border::default() },
+            shadow: Shadow { color: Color { a: if em_cima { 0.45 } else { 0.22 }, ..LOGO[1] }, offset: iced::Vector::ZERO, blur_radius: raio * 0.8 },
+            snap: true,
+        }
+    })
+}
+
+/// O anel do botão principal: parado, as três cores em volta; com `luz`, ela corre pela borda. Pede só o próximo desenho, sem montar
+/// a tela de novo a cada quadro
+struct AnelDoBotao {
+    raio: f32,
+    luz: bool,
+}
+
+#[derive(Default)]
+struct EstadoDoAnel {
+    parado: canvas::Cache,
+    comecou: Option<std::time::Instant>,
+    agora: Option<std::time::Instant>,
+}
+
+impl canvas::Program<Mensagem> for AnelDoBotao {
+    type State = EstadoDoAnel;
+
+    fn update(&self, estado: &mut EstadoDoAnel, evento: &canvas::Event, _: Rectangle, _: mouse::Cursor) -> Option<canvas::Action<Mensagem>> {
+        let canvas::Event::Window(iced::window::Event::RedrawRequested(agora)) = evento else { return None };
+        if !self.luz {
+            return None;
+        }
+        estado.comecou.get_or_insert(*agora);
+        estado.agora = Some(*agora);
+        Some(canvas::Action::request_redraw_at(*agora + std::time::Duration::from_millis(16)))
+    }
+
+    fn draw(&self, estado: &EstadoDoAnel, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let (l, a) = (bounds.width, bounds.height);
+        if l < 4.0 || a < 4.0 {
+            return Vec::new();
+        }
+        let borda = |quadro: &mut canvas::Frame, alfa: f32, cor: &dyn Fn(f32) -> Color| luz_na_borda(quadro, Point::new(1.0, 1.0), l - 2.0, a - 2.0, self.raio - 1.0, alfa, cor);
+        if !self.luz {
+            return vec![estado.parado.draw(renderer, bounds.size(), |quadro| borda(quadro, 0.85, &cor_no_anel_parado))];
+        }
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        let t = estado.comecou.zip(estado.agora).map_or(0.0, |(de, ate)| ate.saturating_duration_since(de).as_secs_f32());
+        let ciclo = (t / 3.0).fract();
+        // Por baixo da luz, o anel fraco: o botão nunca perde a forma
+        borda(&mut quadro, 0.28, &cor_no_anel_parado);
+        borda(&mut quadro, 1.0, &|q| cor_no_anel((q - ciclo).rem_euclid(1.0)));
+        vec![quadro.into_geometry()]
+    }
+}
+
 /// O botão principal dos temas que pintam ele: o degradê, o aro, a sombra e a luz com o mouse em cima
 #[derive(Clone, Copy)]
 struct BotaoPintado {
@@ -1117,6 +1193,8 @@ pub enum Tipo {
     Normal,
     Pilula,
     Contorno,
+    /// Só as letras: cancelar, voltar, agora não
+    Discreto,
     /// Laranja, de cuidado: age nos outros
     Alerta,
 }
@@ -1124,10 +1202,19 @@ pub enum Tipo {
 /// O botão de texto do app, com ícone opcional
 pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f32, letra: f32, icone_opcional: Option<&str>, aperta: Option<Mensagem>) -> button::Button<'a, Mensagem> {
     let ativo = aperta.is_some();
+    // No visual padrão, os botões de texto têm só três alturas: 32, 38 e os grandes do Início (os menores ficam dentro de listas)
+    let estelar = principal_com_anel();
+    let altura = match altura {
+        a if !estelar || a < 30.0 => a,
+        a if a < 36.0 => 32.0,
+        _ => 38.0,
+    };
     let cor_texto = if !ativo {
         MUTED()
     } else if tipo == Tipo::Primario {
-        TINTA()
+        tinta_do_principal()
+    } else if tipo == Tipo::Discreto {
+        TEXTO_2()
     } else if tipo == Tipo::Alerta {
         AVISO()
     } else {
@@ -1174,12 +1261,19 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
     }
     let raio = if cloud() {
         2.0
-    } else if matches!(tipo, Tipo::Pilula | Tipo::Contorno) {
+    } else if estelar || matches!(tipo, Tipo::Pilula | Tipo::Contorno) {
         altura / 2.0
     } else {
         6.0
     };
+    if tipo == Tipo::Primario && ativo {
+        return botao_principal(dentro, raio, false, aperta);
+    }
     let (normal, em_cima, borda) = match tipo {
+        // Apagado, sem borda de destaque: não pode parecer que dá para clicar
+        Tipo::Primario if estelar => (Some(PANEL_3()), PANEL_3(), Color::TRANSPARENT),
+        Tipo::Normal if estelar => (None, if ativo { PANEL_3() } else { Color::TRANSPARENT }, if ativo { LINE_STRONG() } else { LINE() }),
+        Tipo::Discreto => (None, if ativo { PANEL_3() } else { Color::TRANSPARENT }, Color::TRANSPARENT),
         Tipo::Primario => (Some(if ativo { ACCENT() } else { PANEL_3() }), ACCENT(), ACCENT()),
         Tipo::Normal => (Some(PANEL_2()), PANEL_3(), LINE()),
         Tipo::Pilula => (Some(Color { a: 0.1, ..TEXTO() }), Color { a: 0.16, ..TEXTO() }, Color::TRANSPARENT),

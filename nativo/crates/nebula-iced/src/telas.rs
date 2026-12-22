@@ -288,7 +288,7 @@ impl App {
                 text(identificador.clone()).size(13).color(MUTED()).font(MONO),
                 rotulo("Aceitando, vocês viram amigos na hora.", 13.0, TEXTO_2()),
                 row![
-                    botao_texto("Agora não", Tipo::Normal, 38.0, 14.0, None, Some(Mensagem::RecusarConviteDeAmigo)).width(Length::Fill),
+                    botao_texto("Agora não", Tipo::Discreto, 38.0, 14.0, None, Some(Mensagem::RecusarConviteDeAmigo)).width(Length::Fill),
                     botao_texto("Aceitar", Tipo::Primario, 38.0, 14.0, None, Some(Mensagem::AceitarConviteDeAmigo)).width(Length::Fill),
                 ]
                 .spacing(10),
@@ -547,7 +547,7 @@ impl App {
         let cabeca = row![rotulo(format!("Passo {i} de {total}"), 12.0, ACCENT()).font(peso(CORPO, SEMI)), Space::new().width(Length::Fill), link("Sair do passo a passo", 12.5, MUTED(), Mensagem::SairDoPassoAPasso)].align_y(Alignment::Center);
         let mut pe = row![Space::new().width(Length::Fill)].spacing(8).align_y(Alignment::Center);
         if self.pode_voltar() {
-            pe = pe.push(botao_texto("Voltar", Tipo::Normal, 32.0, 13.0, None, Some(Mensagem::PassoAnterior)).width(80));
+            pe = pe.push(botao_texto("Voltar", Tipo::Discreto, 32.0, 13.0, None, Some(Mensagem::PassoAnterior)).width(80));
         }
         match &passo.botao {
             Some(Botao::Entendi) => pe = pe.push(botao_texto("Entendi", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::PassoSeguinte)).width(92)),
@@ -817,14 +817,14 @@ impl App {
         };
         let quadro = canvas(Editor { recorte: r }).width(VISTA).height(VISTA);
         let zoom = row![rotulo("Zoom", 13.0, TEXTO()).width(50), deslizante(1.0..=ZOOM_MAX, r.quadro.zoom, Mensagem::RecorteZoom, Mensagem::Nada).step(0.01f32)].spacing(10).align_y(Alignment::Center);
-        let botoes = row![Space::new().width(Length::Fill), botao_texto("Cancelar", Tipo::Normal, 36.0, 13.0, None, Some(Mensagem::RecorteCancelar)).width(96), botao_texto("Usar", Tipo::Primario, 36.0, 13.0, None, Some(Mensagem::RecorteUsar)).width(96)].spacing(8);
+        let botoes = row![Space::new().width(Length::Fill), botao_texto("Cancelar", Tipo::Discreto, 36.0, 13.0, None, Some(Mensagem::RecorteCancelar)).width(96), botao_texto("Usar", Tipo::Primario, 36.0, 13.0, None, Some(Mensagem::RecorteUsar)).width(96)].spacing(8);
         let cartao = container(column![titulo(nome), rotulo(dica_, 13.0, TEXTO_2()), container(quadro).center_x(Length::Fill), zoom, botoes].spacing(12).padding(16)).width(400).style(elevado());
         let fundo_escuro = mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.5, ..Color::BLACK }))).on_press(Mensagem::Nada);
         stack![fundo_escuro, pin(opaque(cartao)).x(((self.tamanho.width - 400.0) / 2.0).max(8.0)).y(((self.tamanho.height - 600.0) / 2.0).max(8.0))].into()
     }
 
     fn pergunta(&self, titulo_: String, texto: String, confirma: &'static str, aperta: Mensagem) -> Element<'_, Mensagem> {
-        let botoes = row![Space::new().width(Length::Fill), botao_texto("Cancelar", Tipo::Normal, 36.0, 13.0, None, Some(Mensagem::FecharPaineis)).width(96), botao_texto(confirma, Tipo::Primario, 36.0, 13.0, None, Some(aperta)).width(120)].spacing(8);
+        let botoes = row![Space::new().width(Length::Fill), botao_texto("Cancelar", Tipo::Discreto, 36.0, 13.0, None, Some(Mensagem::FecharPaineis)).width(96), botao_texto(confirma, Tipo::Primario, 36.0, 13.0, None, Some(aperta)).width(120)].spacing(8);
         let cartao = container(column![titulo(titulo_), rotulo(texto, 13.0, TEXTO_2()), botoes].spacing(12).padding(16)).width(400).style(elevado());
         pin(opaque(cartao)).x((self.tamanho.width - 400.0) / 2.0).y((self.tamanho.height - 170.0) / 2.0).into()
     }
@@ -836,8 +836,8 @@ impl App {
             return dica(mouse_area(container(imagem).max_width(260).max_height(180)).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirImagem(a.id.clone())), "Clique para ampliar".to_owned());
         }
         let tamanho = tamanho_legivel(a.tamanho);
-        let baixar = || Some(botao_texto("Baixar", Tipo::Primario, 30.0, 12.0, None, Some(Mensagem::BaixarDireto(de.to_owned(), a.clone()))).width(84).into());
-        let cancelar = || Some(botao_texto("Cancelar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::CancelarDireto(a.id.clone()))).width(84).into());
+        let baixar = || Some(botao_texto("Baixar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::BaixarDireto(de.to_owned(), a.clone()))).width(84).into());
+        let cancelar = || Some(botao_texto("Cancelar", Tipo::Discreto, 30.0, 12.0, None, Some(Mensagem::CancelarDireto(a.id.clone()))).width(84).into());
         let mut progresso = None;
         let mut desenho = ARQUIVO;
         let (detalhe, botao): (String, Option<Element<'a, Mensagem>>) = match self.diretas.arquivos.get(&a.id) {
@@ -854,12 +854,12 @@ impl App {
             }
             Some(EstadoArquivo::Pronto(_)) => {
                 desenho = CONFIRMAR;
-                (format!("{tamanho} · recebido"), Some(botao_texto("Salvar", Tipo::Primario, 30.0, 12.0, None, Some(Mensagem::SalvarArquivo(a.id.clone(), a.nome.clone()))).width(84).into()))
+                (format!("{tamanho} · recebido"), Some(botao_texto("Salvar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::SalvarArquivo(a.id.clone(), a.nome.clone()))).width(84).into()))
             }
             Some(EstadoArquivo::Falhou(motivo)) => (format!("{tamanho} · {motivo}"), baixar()),
             None => (tamanho, baixar()),
         };
-        let mut linha = row![icone(desenho, MUTED(), 20.0), column![rotulo(a.nome.as_str(), 13.0, TEXTO()).wrapping(text::Wrapping::None), rotulo(detalhe, 11.0, MUTED())].spacing(2).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+        let mut linha = row![icone(desenho, MUTED(), 20.0), column![rotulo(a.nome.as_str(), 13.0, TEXTO()).wrapping(text::Wrapping::None), rotulo(detalhe, 11.0, MUTED())].spacing(2).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
         if let Some(botao) = botao {
             linha = linha.push(botao);
         }
@@ -1119,7 +1119,7 @@ impl App {
 
         // Os dois botões grandes
         let grande = |desenho: &'static str, texto: String, primario: bool, aperta: Mensagem| {
-            let letra = if primario { TINTA() } else { TEXTO() };
+            let letra = if primario { tinta_do_principal() } else { TEXTO() };
             // No Top Gun, o principal com as letras do MFD; no E.V.A, espaçado, na letra forte do painel e na quina cortada; no Arasaka,
             // espaçado, nas listras de monitor
             let mfd = primario && crate::tema::desenho() == Desenho::TopGun;
@@ -1136,9 +1136,9 @@ impl App {
                 let listras = canvas(ListrasDeMonitor { some_em_cima: true }).width(Length::Fill).height(Length::Fill);
                 botao(stack![dentro(Color::TRANSPARENT), listras, dentro(letra)], Some(ACCENT()), ACCENT(), ACCENT(), 28.0, Some(aperta))
             } else if primario {
-                botao(dentro(letra), Some(ACCENT()), ACCENT(), ACCENT(), 28.0, Some(aperta))
+                botao_principal(dentro(letra), 28.0, self.luz_correndo(), Some(aperta))
             } else {
-                botao(dentro(letra), Some(PANEL_2()), PANEL_3(), LINE_STRONG(), 28.0, Some(aperta))
+                botao(dentro(letra), (!principal_com_anel()).then(PANEL_2), PANEL_3(), LINE_STRONG(), 28.0, Some(aperta))
             }
         };
         let botoes = row![grande(MAIS, if criando { "Criando a sala…".to_owned() } else { "Criar sala".to_owned() }, true, Mensagem::Criar), container(grande(PORTA, "Entrar com código".to_owned(), false, Mensagem::IrEntrar)).id(alvos::ENTRAR_COM_CODIGO)].spacing(14);
@@ -1202,11 +1202,14 @@ impl App {
                     Some(_) => "Ouvindo música".to_owned(),
                     None => "Online".to_owned(),
                 };
-                let dentro = column![avatar(cor_da_pessoa(&a.id, false), 48.0, false, false, false), rotulo(a.nome.clone(), 13.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), rotulo(estado, 12.0, if a.sala.is_empty() { MUTED() } else { ACCENT() }).wrapping(text::Wrapping::None)].spacing(4).align_x(Alignment::Center);
+                // A foto ao lado do nome, e o cartão do tamanho do que tem dentro: sem sobra dos lados
+                let nome = rotulo(a.nome.clone(), 13.5, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None);
+                let estado = rotulo(estado, 12.0, if a.sala.is_empty() { MUTED() } else { ACCENT() }).wrapping(text::Wrapping::None);
+                let dentro = row![avatar(cor_da_pessoa(&a.id, false), 40.0, false, false, false), container(column![nome, estado].spacing(2)).max_width(150).clip(true)].spacing(10).align_y(Alignment::Center);
                 let aberto = self.menu_do_amigo.as_ref().is_some_and(|(id, _)| *id == a.id);
-                crate::onde::ao_apertar(botao(container(dentro).width(92).padding(Padding { top: 10.0, left: 4.0, right: 4.0, bottom: 8.0 }).clip(true), aberto.then(PANEL_2), PANEL_2(), Color::TRANSPARENT, 14.0, Some(Mensagem::MenuDoAmigo(a.id.clone()))), Mensagem::Apertou)
+                crate::onde::ao_apertar(botao(container(dentro).padding(Padding { top: 7.0, left: 8.0, right: 16.0, bottom: 7.0 }), Some(if aberto { PANEL_2() } else { PANEL() }), PANEL_2(), LINE(), 27.0, Some(Mensagem::MenuDoAmigo(a.id.clone()))), Mensagem::Apertou)
             });
-            amigos = amigos.push(iced::widget::Row::from_iter(rostos).spacing(4).wrap());
+            amigos = amigos.push(iced::widget::Row::from_iter(rostos).spacing(10).wrap());
             coluna = coluna.push(amigos);
         } else {
             // Sem conta: o convite para criar uma, com o que ela traz
@@ -1219,7 +1222,7 @@ impl App {
             .spacing(8)
             .width(Length::Fill);
             let icone_ = container(icone(ESTRELA_PERFIL, ACCENT(), 20.0)).width(44).height(44).center(44).style(redonda(PANEL_2(), PANEL_2(), 22.0));
-            let acoes_ = column![botao_texto("Criar conta", Tipo::Primario, 42.0, 14.0, None, Some(Mensagem::CriarConta)).width(150), botao_texto("Já tenho conta", Tipo::Normal, 42.0, 14.0, None, Some(Mensagem::AlternarConta)).width(150)].spacing(8);
+            let acoes_ = column![botao_texto("Criar conta", Tipo::Normal, 42.0, 14.0, None, Some(Mensagem::CriarConta)).width(150), botao_texto("Já tenho conta", Tipo::Discreto, 42.0, 14.0, None, Some(Mensagem::AlternarConta)).width(150)].spacing(8);
             coluna = coluna.push(container(row![icone_, meio, acoes_].spacing(16).align_y(Alignment::Center)).padding(Padding::from([20, 22])).width(Length::Fill).style(caixa(PANEL(), LINE(), 20.0)));
         }
 
@@ -1338,7 +1341,7 @@ impl App {
             campos = campos.push(rotulo(aviso.as_str(), 13.0, DANGER()));
         }
         campos = campos.push(container(botao_texto(if self.tela == Tela::Conectando { "Conectando…" } else { "Entrar" }, Tipo::Primario, 40.0, 14.0, None, ativo.then_some(Mensagem::Entrar)).width(Length::Fill)).id(alvos::ENTRAR));
-        let cabeca = row![text("Entrar numa sala").size(24).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Voltar", Tipo::Normal, 36.0, 14.0, None, Some(Mensagem::Voltar)).width(90)].align_y(Alignment::Center);
+        let cabeca = row![text("Entrar numa sala").size(24).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Voltar", Tipo::Discreto, 36.0, 14.0, None, Some(Mensagem::Voltar)).width(90)].align_y(Alignment::Center);
         let cartao = container(campos).padding(19).style(caixa(PANEL(), LINE(), 12.0));
         container(column![cabeca, cartao].spacing(14).width(466)).width(Length::Fill).height(Length::Fill).center(Length::Fill).into()
     }
@@ -1467,7 +1470,7 @@ impl App {
         let cartao = column![
             text(if criando { "Criando a sala…" } else { "Entrando na sala…" }).size(16).color(TEXTO()).font(peso(TITULO, SEMI)),
             rotulo(format!("Conectando a {}…", self.servidor.trim_start_matches("wss://").trim_start_matches("ws://")), 13.0, MUTED()),
-            botao_texto("Cancelar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::CancelarEntrada)).width(110),
+            botao_texto("Cancelar", Tipo::Discreto, 34.0, 13.0, None, Some(Mensagem::CancelarEntrada)).width(110),
         ]
         .spacing(10)
         .align_x(Alignment::Center)
@@ -1556,7 +1559,7 @@ impl App {
         if self.telas_minimizadas && !self.videos.is_empty() {
             let nomes: Vec<&str> = self.videos.iter().map(|v| v.nome.as_str()).collect();
             let texto = if nomes.len() == 1 { format!("Assistindo {} (vídeo pausado)", nomes[0]) } else { format!("Assistindo {} telas (vídeo pausado)", nomes.len()) };
-            let pilula = row![icone(MONITOR, ACCENT(), 16.0), rotulo(texto, 13.0, TEXTO()), botao_texto("Abrir as telas", Tipo::Primario, 30.0, 12.5, Some(RESTAURAR), Some(Mensagem::MinimizarTelas))].spacing(10).align_y(Alignment::Center);
+            let pilula = row![icone(MONITOR, ACCENT(), 16.0), rotulo(texto, 13.0, TEXTO()), botao_texto("Abrir as telas", Tipo::Normal, 30.0, 12.5, Some(RESTAURAR), Some(Mensagem::MinimizarTelas))].spacing(10).align_y(Alignment::Center);
             camadas = camadas.push(container(container(pilula).padding(Padding::from([5, 6])).padding(Padding { top: 5.0, left: 14.0, right: 6.0, bottom: 5.0 }).style(caixa(PANEL(), LINE(), 20.0))).padding(Padding { top: 62.0, left: 16.0, right: 0.0, bottom: 0.0 }));
         }
         if !self.modo_3d_ativo() {
@@ -1774,7 +1777,10 @@ impl App {
         let b = |desenho: &'static str, texto: &'static str, jeito: Jeito, aperta: Mensagem| -> Element<'_, Mensagem> {
             let (fundo_, em_cima, borda, letra) = match jeito {
                 Jeito::Normal => (PANEL_2(), PANEL_3(), LINE(), TEXTO()),
-                Jeito::Primario => (ACCENT(), ACCENT(), ACCENT(), TINTA()),
+                Jeito::Primario => (ACCENT(), ACCENT(), ACCENT(), tinta_do_principal()),
+                // No visual padrão, estar ao vivo é um estado (azul translúcido), não um convite; e sair não grita mais que entrar
+                Jeito::AoVivo if principal_com_anel() => (Color { a: 0.18, ..VIVO() }, Color { a: 0.32, ..VIVO() }, VIVO(), VIVO()),
+                Jeito::Perigo if principal_com_anel() => (Color { a: 0.1, ..DANGER() }, Color { a: 0.32, ..DANGER() }, Color { a: 0.55, ..DANGER() }, DANGER()),
                 Jeito::Desligado => (Color { a: 0.14, ..AVISO() }, Color { a: 0.24, ..AVISO() }, Color { a: 0.4, ..AVISO() }, AVISO()),
                 Jeito::SairDaVoz => (PANEL_2(), Color { a: 0.2, ..AVISO() }, AVISO(), AVISO()),
                 Jeito::AoVivo => (VIVO(), DANGER(), VIVO(), TINTA_VIVO()),
@@ -1807,6 +1813,8 @@ impl App {
                 let miolo = if jeito == Jeito::Primario { ACCENT() } else { cor(0x050C07) };
                 let por_dentro = botao(dentro, Some(miolo), if jeito == Jeito::Primario { miolo } else { Color { a: 0.2, ..AVISO() } }, Color::TRANSPARENT, 2.0, Some(aperta));
                 stack![container(por_dentro).padding(3), canvas(FaixasDoConves).width(Length::Fill).height(Length::Fill)]
+            } else if jeito == Jeito::Primario {
+                stack![botao_principal(dentro, 22.0, self.luz_correndo(), Some(aperta))]
             } else {
                 stack![botao(dentro, Some(fundo_), em_cima, borda, 22.0, Some(aperta))]
             };
@@ -1986,7 +1994,7 @@ impl App {
             coluna = coluna.push(
                 row![
                     botao_texto(if travada { "Destravar" } else { "Travar" }, Tipo::Normal, 32.0, 13.0, Some(CADEADO), Some(Mensagem::AlternarTrava)),
-                    botao_texto("Trazer de volta", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::FecharFlutuante(v.id.clone()))),
+                    botao_texto("Trazer de volta", Tipo::Normal, 32.0, 13.0, None, Some(Mensagem::FecharFlutuante(v.id.clone()))),
                 ]
                 .spacing(8),
             );
@@ -2082,7 +2090,7 @@ impl App {
             column![
                 icone(SOBREPOSTO, MUTED(), 26.0),
                 rotulo("Tocando na janela flutuante", 14.0, TEXTO()).font(peso(CORPO, SEMI)),
-                botao_texto("Trazer de volta", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))).width(150),
+                botao_texto("Trazer de volta", Tipo::Normal, 32.0, 13.0, None, Some(Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))).width(150),
             ]
             .spacing(8)
             .align_x(Alignment::Center)
@@ -2157,7 +2165,7 @@ impl App {
         let titulo = self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone());
         let na_flutuante = self.em_flutuante(MUSICA_NA_FLUTUANTE);
         let dentro: Element<'a, Mensagem> = if na_flutuante {
-            column![icone(SOBREPOSTO, MUTED(), 22.0), rotulo("Tocando na janela flutuante", 13.0, TEXTO()), botao_texto("Trazer de volta", Tipo::Primario, 30.0, 12.0, None, Some(Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))).width(140)].spacing(6).align_x(Alignment::Center).into()
+            column![icone(SOBREPOSTO, MUTED(), 22.0), rotulo("Tocando na janela flutuante", 13.0, TEXTO()), botao_texto("Trazer de volta", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))).width(140)].spacing(6).align_x(Alignment::Center).into()
         } else {
             rotulo(self.musica_estado.clone(), 13.0, MUTED()).into()
         };
@@ -2422,13 +2430,13 @@ impl App {
         let tamanho = tamanho_legivel(a.tamanho);
         let (detalhe, botao): (String, Option<Element<'a, Mensagem>>) = match estado {
             None if meu => (tamanho, None),
-            None => (tamanho, Some(botao_texto("Baixar", Tipo::Primario, 30.0, 12.0, None, Some(Mensagem::BaixarArquivo(de.to_owned(), a.clone()))).width(84).into())),
-            Some(EstadoArquivo::Baixando(bytes)) => (format!("{} de {} · {}%", tamanho_legivel(*bytes), tamanho, bytes * 100 / a.tamanho.max(1)), Some(botao_texto("Cancelar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::CancelarArquivo(a.id.clone()))).width(84).into())),
+            None => (tamanho, Some(botao_texto("Baixar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::BaixarArquivo(de.to_owned(), a.clone()))).width(84).into())),
+            Some(EstadoArquivo::Baixando(bytes)) => (format!("{} de {} · {}%", tamanho_legivel(*bytes), tamanho, bytes * 100 / a.tamanho.max(1)), Some(botao_texto("Cancelar", Tipo::Discreto, 30.0, 12.0, None, Some(Mensagem::CancelarArquivo(a.id.clone()))).width(84).into())),
             Some(EstadoArquivo::Pronto(_)) if meu => (format!("{tamanho} · enviado"), None),
-            Some(EstadoArquivo::Pronto(_)) => (format!("{tamanho} · recebido"), Some(botao_texto("Salvar", Tipo::Primario, 30.0, 12.0, None, Some(Mensagem::SalvarArquivo(a.id.clone(), a.nome.clone()))).width(84).into())),
+            Some(EstadoArquivo::Pronto(_)) => (format!("{tamanho} · recebido"), Some(botao_texto("Salvar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::SalvarArquivo(a.id.clone(), a.nome.clone()))).width(84).into())),
             Some(EstadoArquivo::Falhou(motivo)) => (format!("{tamanho} · {motivo}"), None),
         };
-        let mut linha = row![icone(ARQUIVO, MUTED(), 20.0), column![rotulo(a.nome.as_str(), 13.0, TEXTO()).wrapping(text::Wrapping::None), rotulo(detalhe, 11.0, MUTED())].spacing(2).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+        let mut linha = row![icone(ARQUIVO, MUTED(), 20.0), column![rotulo(a.nome.as_str(), 13.0, TEXTO()).wrapping(text::Wrapping::None), rotulo(detalhe, 11.0, MUTED())].spacing(2).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
         if let Some(botao) = botao {
             linha = linha.push(botao);
         }
@@ -2558,7 +2566,7 @@ impl App {
         let Some(id) = &self.imagem_aberta else { return Space::new().into() };
         let Some(imagem) = self.imagem_do_chat(id) else { return Space::new().into() };
         let nome = self.chat.iter().filter_map(|l| l.arquivo.as_ref()).find(|a| &a.id == id).map(|a| a.nome.clone()).or_else(|| self.nome_do_arquivo_direto(id)).unwrap_or_default();
-        let barra = row![Space::new().width(Length::Fill), botao_texto("Salvar", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::SalvarArquivo(id.clone(), nome))).width(90), botao_icone(J_FECHAR, TEXTO(), 34.0, 16.0, false, Mensagem::FecharImagem)].spacing(8).align_y(Alignment::Center);
+        let barra = row![Space::new().width(Length::Fill), botao_texto("Salvar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::SalvarArquivo(id.clone(), nome))).width(90), botao_icone(J_FECHAR, TEXTO(), 34.0, 16.0, false, Mensagem::FecharImagem)].spacing(8).align_y(Alignment::Center);
         let foto = container(image(imagem).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::ScaleDown)).width(Length::Fill).height(Length::Fill).center(Length::Fill);
         container(column![barra, foto].spacing(10)).padding(20).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.85, ..Color::BLACK })).into()
     }
@@ -2817,9 +2825,9 @@ impl App {
                 } else if self.meu_pedido() {
                     ("Cancelar", Tipo::Normal, None, "Cancelar o pedido para falar")
                 } else if self.na_voz {
-                    ("Pedir para falar", Tipo::Primario, Some(MAO), "Pedir para falar para a sala toda")
+                    ("Pedir para falar", Tipo::Normal, Some(MAO), "Pedir para falar para a sala toda")
                 } else {
-                    ("Pedir", Tipo::Primario, Some(MAO), "Entrar na voz e pedir para falar para a sala toda")
+                    ("Pedir", Tipo::Normal, Some(MAO), "Entrar na voz e pedir para falar para a sala toda")
                 };
                 linha = linha.push(dica(botao_texto(nome, tipo, 26.0, 12.0, icone_mao, Some(Mensagem::LiderMao)), dica_mao.to_owned()));
             }
@@ -3129,7 +3137,7 @@ impl App {
         let marcas = column![marcar("Enviar dados técnicos (versão, sistema e tema)", f.tecnico, Mensagem::AlternarDadosTecnicos), marcar("Pode me chamar para tirar dúvidas", f.contato, Mensagem::AlternarContato)].spacing(6).width(Length::Fill);
         let rodape = row![
             marcas,
-            botao_texto("Cancelar", Tipo::Normal, 38.0, 13.5, None, Some(Mensagem::FecharFeedback)).width(104),
+            botao_texto("Cancelar", Tipo::Discreto, 38.0, 13.5, None, Some(Mensagem::FecharFeedback)).width(104),
             botao_texto("Enviar", Tipo::Primario, 38.0, 13.5, None, (logado && !f.enviando).then_some(Mensagem::EnviarFeedback)).width(104),
         ]
         .spacing(10)
@@ -3217,7 +3225,7 @@ impl App {
                         rotulo("Foto de perfil", 14.0, TEXTO()).font(peso(CORPO, SEMI)),
                         rotulo("Fica neste PC. Na sala, vai direto para quem está nela.", 12.0, MUTED()),
                         {
-                            let mut botoes = row![botao_texto("Escolher foto", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::EscolherFoto)).width(140)].spacing(8);
+                            let mut botoes = row![botao_texto("Escolher foto", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::EscolherFoto)).width(140)].spacing(8);
                             if self.ajustar_foto && self.fotos.minha.is_some() {
                                 botoes = botoes.push(botao_texto("Ajustar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::Ajustar(crate::recorte::Para::Foto))).width(90));
                             }
@@ -3266,7 +3274,7 @@ impl App {
                 },
                 linha_fina(),
                 rotulo("Entrar, criar conta, a frase, o identificador e a senha ficam no painel da conta.", 13.0, TEXTO_2()),
-                botao_texto("Abrir a conta", Tipo::Primario, 38.0, 14.0, None, Some(Mensagem::AlternarConta)).width(160),
+                botao_texto("Abrir a conta", Tipo::Normal, 38.0, 14.0, None, Some(Mensagem::AlternarConta)).width(160),
                 self.seguranca_da_conta(),
             ]
             .spacing(14)
@@ -3360,8 +3368,8 @@ impl App {
             caixa_ = caixa_.push(
                 row![
                     botao_texto("Marcar todos", Tipo::Normal, 30.0, 12.5, None, Some(Mensagem::MarcarTodosOsNovos)).width(120),
-                    botao_texto("Mostrar os marcados", Tipo::Primario, 30.0, 12.5, None, Some(Mensagem::DecidirNovosDaSteam(true))).width(170),
-                    botao_texto("Não mostrar nenhum", Tipo::Normal, 30.0, 12.5, None, Some(Mensagem::DecidirNovosDaSteam(false))).width(160),
+                    botao_texto("Mostrar os marcados", Tipo::Normal, 30.0, 12.5, None, Some(Mensagem::DecidirNovosDaSteam(true))).width(170),
+                    botao_texto("Não mostrar nenhum", Tipo::Discreto, 30.0, 12.5, None, Some(Mensagem::DecidirNovosDaSteam(false))).width(160),
                 ]
                 .spacing(8)
                 .padding(Padding { top: 6.0, left: 0.0, right: 0.0, bottom: 0.0 }),
@@ -3764,7 +3772,7 @@ impl App {
             let mut linha = row![column![cabecalho, rotulo(detalhe, 12.0, if matches!(situacao, Situacao::Parado) { MUTED() } else { TEXTO_2() })].spacing(2).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
             if matches!(situacao, Situacao::Pergunta(_)) {
                 linha = linha.push(botao_texto("Não", Tipo::Normal, 32.0, 13.0, None, Some(Mensagem::ResponderTeste(false))).width(60));
-                linha = linha.push(botao_texto("Sim", Tipo::Primario, 32.0, 13.0, None, Some(Mensagem::ResponderTeste(true))).width(60));
+                linha = linha.push(botao_texto("Sim", Tipo::Normal, 32.0, 13.0, None, Some(Mensagem::ResponderTeste(true))).width(60));
             } else {
                 linha = linha.push(if rodando { botao_icone(TOCAR, LINE_STRONG(), 32.0, 15.0, false, Mensagem::Nada) } else { botao_com_dica(TOCAR, TEXTO(), 32.0, 15.0, "Rodar este teste", false, Mensagem::RodarTestes(Some(*teste))) });
             }
@@ -3963,7 +3971,7 @@ impl App {
             };
             let texto = if total > 0 { format!("Baixando {o_que}: {} de {} MB", feito / 1_000_000, total / 1_000_000) } else { "Começando o download…".to_owned() };
             let barra = iced::widget::progress_bar(0.0..=1.0, fracao).girth(6).style(|_| iced::widget::progress_bar::Style { background: PANEL_3().into(), bar: ACCENT().into(), border: iced::Border { radius: 3.0.into(), ..Default::default() } });
-            cartao = cartao.push(row![column![barra, rotulo(texto, 12.0, MUTED())].spacing(6).width(Length::Fill), botao_texto("Cancelar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::Comando(C::CancelarDownload))).width(90)].spacing(12).align_y(Alignment::Center));
+            cartao = cartao.push(row![column![barra, rotulo(texto, 12.0, MUTED())].spacing(6).width(Length::Fill), botao_texto("Cancelar", Tipo::Discreto, 30.0, 12.0, None, Some(Mensagem::Comando(C::CancelarDownload))).width(90)].spacing(12).align_y(Alignment::Center));
         }
         if !c.status.is_empty() {
             cartao = cartao.push(rotulo(c.status.clone(), 12.5, TEXTO_2()));
@@ -4102,7 +4110,7 @@ impl App {
         let botoes = if u.dois_fatores {
             vec![pequeno("Novos códigos", Mensagem::AbrirSeguranca(AcaoDeSeguranca::NovosCodigos)), pequeno("Desligar", Mensagem::AbrirSeguranca(AcaoDeSeguranca::DesligarDoisFatores))]
         } else {
-            vec![botao_texto("Ligar", Tipo::Primario, 32.0, 12.0, None, Some(Mensagem::AbrirSeguranca(AcaoDeSeguranca::LigarDoisFatores))).width(90).into()]
+            vec![botao_texto("Ligar", Tipo::Normal, 32.0, 12.0, None, Some(Mensagem::AbrirSeguranca(AcaoDeSeguranca::LigarDoisFatores))).width(90).into()]
         };
         let estado = if u.dois_fatores { "Ligada: entrar com senha pede o código do app autenticador" } else { "Desligada" };
         coluna = coluna.push(linha("Verificação em dois fatores", estado.to_owned(), if u.dois_fatores { OK() } else { MUTED() }, botoes));
@@ -4688,7 +4696,7 @@ impl App {
         let pe = row![
             icone(MONITOR, if pode { ACCENT() } else { MUTED() }, 18.0),
             rotulo(resumo, 13.0, if pode { TEXTO() } else { MUTED() }).wrapping(text::Wrapping::None).width(Length::Fill),
-            botao_texto("Cancelar", Tipo::Normal, 38.0, 14.0, None, Some(Mensagem::FecharTransmitir)).width(100),
+            botao_texto("Cancelar", Tipo::Discreto, 38.0, 14.0, None, Some(Mensagem::FecharTransmitir)).width(100),
             botao_texto(if self.transmitindo { "Trocar" } else { "Iniciar transmissão" }, Tipo::Primario, 38.0, 14.0, None, pode.then_some(Mensagem::Transmitir)).width(170),
         ]
         .spacing(10)
