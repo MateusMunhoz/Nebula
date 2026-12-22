@@ -55,10 +55,10 @@ impl App {
         let mut coluna = column![cabeca].spacing(12);
         if self.sala.is_some() {
             coluna = coluna.push(self.musica_de_agora(&canal));
-            // Na janela pequena, com uma playlist aberta, o espaço é das músicas dela
-            if !self.musica_estreita() || self.playlist_aberta().is_none() {
-                coluna = coluna.push(self.campo_unico());
-            }
+        }
+        // Na janela pequena, com uma playlist aberta, o espaço é das músicas dela
+        if !self.musica_estreita() || self.playlist_aberta().is_none() {
+            coluna = coluna.push(self.campo_unico());
         }
         coluna = coluna.push(container(Space::new()).width(Length::Fill).height(1).style(fundo(LINE_STRONG())));
         let corpo: Element<'_, Mensagem> = match (self.musica_estreita(), self.playlist_aberta()) {
@@ -106,14 +106,16 @@ impl App {
         container(linha).padding(Padding::from([8, 10])).width(Length::Fill).style(caixa(PANEL_3(), LINE(), 10.0)).into()
     }
 
-    /// Um campo só: link entra direto, nome abre o YouTube com a busca feita
+    /// Um campo só: link entra direto, nome abre o YouTube com a busca feita. Fora de uma sala, só traz playlist do YouTube
     fn campo_unico(&self) -> Element<'_, Mensagem> {
         let texto = &self.playlists.procura;
         let tem_link = !crate::playlists::links_do_texto(texto).is_empty();
-        let acao = if !tem_link { "Buscar no YouTube" } else if self.musica_do_meu_canal().is_some() { "Pôr na fila" } else { "Tocar" };
+        let playlist = crate::lista_do_youtube::playlist_do_link(texto).is_some();
+        let trazendo = self.playlists.importando.is_some();
+        let acao = if trazendo && (playlist || texto.is_empty()) { "Trazendo…" } else if playlist || self.sala.is_none() { "Trazer playlist" } else if !tem_link { "Buscar no YouTube" } else if self.musica_do_meu_canal().is_some() { "Pôr na fila" } else { "Tocar" };
         row![
-            campo("Nome da música ou link do YouTube", texto, CORPO, false, |t| m(MsgPlaylist::Procura(t)), Some(m(MsgPlaylist::Procurar))).id(CAMPO_DA_MUSICA),
-            secundario(acao, 40.0, 13.0, Some(m(MsgPlaylist::Procurar)), Length::Fixed(160.0)),
+            campo(if self.sala.is_some() { "Nome da música, link do YouTube ou de uma playlist" } else { "Cole o link de uma playlist do YouTube" }, texto, CORPO, false, |t| m(MsgPlaylist::Procura(t)), Some(m(MsgPlaylist::Procurar))).id(CAMPO_DA_MUSICA),
+            secundario(acao, 40.0, 13.0, (self.sala.is_some() || playlist).then(|| m(MsgPlaylist::Procurar)), Length::Fixed(160.0)),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -243,11 +245,11 @@ impl App {
             lista = lista.push(linha_da_tirada(t));
         }
         if total == 0 && desfazer.is_none() {
-            lista = lista.push(container(rotulo("Ainda sem músicas. Escreva um nome ou cole links aqui embaixo.", 13.0, MUTED())).padding(Padding::from([14, 4])));
+            lista = lista.push(container(rotulo("Ainda sem músicas. Escreva um nome ou cole links aqui embaixo: de músicas ou de uma playlist do YouTube.", 13.0, MUTED())).padding(Padding::from([14, 4])));
         }
         coluna = coluna.push(rolagem(container(lista).padding(Padding { top: 0.0, left: 0.0, right: 8.0, bottom: 0.0 })).height(Length::Fill));
         if minha {
-            let tem_link = !crate::playlists::links_do_texto(&self.playlists.adicionar).is_empty();
+            let tem_link = !crate::playlists::links_do_texto(&self.playlists.adicionar).is_empty() || crate::lista_do_youtube::playlist_do_link(&self.playlists.adicionar).is_some();
             let adicionar: Element<'_, Mensagem> = if total >= MAX_MUSICAS {
                 rotulo(format!("Cheia: uma playlist tem até {MAX_MUSICAS} músicas."), 12.5, MUTED()).into()
             } else {

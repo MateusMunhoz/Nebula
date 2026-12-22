@@ -14,7 +14,7 @@ use wry::raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win3
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::{Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
-const PAGINA: &str = "https://nebula.localhost/";
+pub(crate) const PAGINA: &str = "https://nebula.localhost/";
 
 /// A página do player. Ela lê o vídeo do endereço, repassa os comandos e conta o que o player está fazendo
 const HTML: &str = r#"<!doctype html><meta charset="utf-8">
@@ -175,13 +175,20 @@ fn endereco(id: &str, inicio: f64, sem_som: bool, volume: u8) -> String {
 }
 
 /// A janela do app pelo número do Windows, como o wry pede
-struct JanelaDoApp(NonZeroIsize);
+pub(crate) struct JanelaDoApp(pub(crate) NonZeroIsize);
 
 impl HasWindowHandle for JanelaDoApp {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         // Segurança: o número veio do iced, e a janela vive até o fim do app
         Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(Win32WindowHandle::new(self.0))) })
     }
+}
+
+/// Quem usa a mesma pasta do WebView2 precisa das mesmas opções
+pub(crate) const ARGUMENTOS: &str = "--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI";
+
+pub(crate) fn pasta_do_player() -> std::path::PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Nebula-nativo").join("webview")
 }
 
 pub struct Player {
@@ -193,13 +200,12 @@ impl Player {
     /// Roda na thread da janela. `ao_mudar` recebe o que o player conta
     pub fn criar(janela: u64, ao_mudar: impl Fn(Situacao) + Send + 'static) -> Option<Player> {
         let janela = JanelaDoApp(NonZeroIsize::new(janela as isize)?);
-        let pasta = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Nebula-nativo").join("webview");
-        let mut contexto = WebContext::new(Some(pasta));
+        let mut contexto = WebContext::new(Some(pasta_do_player()));
         let webview = WebViewBuilder::new_with_web_context(&mut contexto)
             .with_visible(false)
             .with_autoplay(true)
             .with_https_scheme(true)
-            .with_additional_browser_args("--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI")
+            .with_additional_browser_args(ARGUMENTOS)
             .with_custom_protocol("nebula".into(), |_id, _pedido| Response::builder().header(CONTENT_TYPE, "text/html; charset=utf-8").body(Cow::Borrowed(HTML.as_bytes())).expect("resposta fixa"))
             .with_navigation_handler(|url| url.starts_with(PAGINA))
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)

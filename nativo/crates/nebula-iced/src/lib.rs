@@ -29,6 +29,7 @@ pub mod miniaturas;
 pub mod onde;
 pub mod passo_a_passo;
 pub mod perspectiva;
+pub mod lista_do_youtube;
 pub mod player;
 pub mod playlists;
 pub mod previa;

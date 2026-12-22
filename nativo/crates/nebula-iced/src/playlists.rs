@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 use crate::player::{id_do_link, id_valido};
 
 pub const MAX_PLAYLISTS: usize = 30;
-pub const MAX_MUSICAS: usize = 50;
+pub const MAX_MUSICAS: usize = 200;
+/// De cada playlist mostrada na sala vão as primeiras, para caber na mensagem
+pub const MAX_MUSICAS_NA_SALA: usize = 50;
 pub const MAX_NOME: usize = 60;
 pub const MAX_TITULO: usize = 200;
 /// Quantas vão para a sala, e o título mais curto: a mensagem da sala tem até 256 KB
@@ -142,7 +144,7 @@ pub fn para_a_sala(playlists: &[Playlist]) -> Value {
         .iter()
         .filter(|p| p.na_sala && !p.musicas.is_empty())
         .take(MAX_NA_SALA)
-        .map(|p| json!({ "name": p.nome, "songs": p.musicas.iter().take(MAX_MUSICAS).map(|m| json!({ "videoId": m.video, "title": m.titulo.chars().take(MAX_TITULO_NA_SALA).collect::<String>() })).collect::<Vec<_>>() }))
+        .map(|p| json!({ "name": p.nome, "songs": p.musicas.iter().take(MAX_MUSICAS_NA_SALA).map(|m| json!({ "videoId": m.video, "title": m.titulo.chars().take(MAX_TITULO_NA_SALA).collect::<String>() })).collect::<Vec<_>>() }))
         .collect();
     json!({ "side": "pl", "playlists": lista })
 }
@@ -155,7 +157,7 @@ pub fn da_sala(v: &Value) -> Vec<Playlist> {
         .take(MAX_NA_SALA)
         .filter_map(|p| {
             let nome = limpo(p["name"].as_str()?, MAX_NOME);
-            let musicas: Vec<Musica> = p["songs"].as_array()?.iter().take(MAX_MUSICAS).filter_map(|m| ler_musica(m, MAX_TITULO_NA_SALA, "videoId", "title")).collect();
+            let musicas: Vec<Musica> = p["songs"].as_array()?.iter().take(MAX_MUSICAS_NA_SALA).filter_map(|m| ler_musica(m, MAX_TITULO_NA_SALA, "videoId", "title")).collect();
             (!nome.is_empty() && !musicas.is_empty()).then(|| Playlist { id: novo_id(), nome, musicas, na_sala: false })
         })
         .collect()
@@ -288,7 +290,7 @@ mod testes {
             { "id": "d", "nome": "Só lixo", "musicas": [{ "video": "x" }] },
             { "id": "c", "nome": "", "musicas": [{ "video": "dQw4w9WgXcQ" }] },
             { "id": "a", "nome": "Id repetido", "musicas": [{ "video": "dQw4w9WgXcQ" }] },
-            { "nome": "Muitas", "musicas": (0..80).map(|n| json!({ "video": format!("{n:0>11}") })).collect::<Vec<_>>() },
+            { "nome": "Muitas", "musicas": (0..250).map(|n| json!({ "video": format!("{n:0>11}") })).collect::<Vec<_>>() },
         ] });
         let lidas = de_json(&mexido);
         assert_eq!(lidas.len(), 3);

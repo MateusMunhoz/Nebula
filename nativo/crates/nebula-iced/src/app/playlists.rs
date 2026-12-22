@@ -16,6 +16,7 @@ use nebula_core::{Comando, protocolo};
 use serde_json::{Value, json};
 
 use super::{App, CAMPO_DA_MUSICA, CAMPO_DA_PLAYLIST, DESFAZER_MS, Mensagem, ModoDoYoutube, em_thread, esperar, para_onde_na_fila, titulo_do_video};
+use crate::lista_do_youtube::{Leitor, MAX_DO_YOUTUBE, lista_no_endereco, nome_da_lista, playlist_do_link};
 use crate::player::id_valido;
 use crate::playlists::{self as pl, Alimentador, MAX_MUSICAS, MAX_NOME, MAX_PLAYLISTS, MAX_TITULO, Musica, Passo, Playlist, quantas};
 use crate::preferencias::pasta_do_app;
@@ -59,6 +60,10 @@ pub enum MsgPlaylist {
     /// O campo da playlist aberta: links ou o nome de uma música
     Adicionar(String),
     AdicionarPronto,
+    /// O player contou os vídeos da playlist do YouTube (`None`: não abre, ou demorou demais)
+    Lida(u32, Option<Vec<String>>),
+    /// Os vídeos e o nome dela: entra nas minhas
+    Importada(u32, Vec<String>, String),
     /// Os títulos dos vídeos colados chegaram do YouTube
     Titulos(Vec<(String, String)>),
     Mover(usize, i32),
@@ -96,6 +101,18 @@ pub struct Tirada {
     pub pos: usize,
 }
 
+/// Uma playlist do YouTube a caminho
+pub struct Importando {
+    n: u32,
+    lista: String,
+    /// A playlist minha que recebe as músicas. `None`: uma nova, com o nome da de lá
+    para: Option<String>,
+    leitor: Option<Leitor>,
+}
+
+/// Quanto espera o player contar os vídeos
+const LER_LISTA_MS: u64 = 15_000;
+
 /// Tudo das playlists que o app guarda
 #[derive(Default)]
 pub struct Playlists {
@@ -123,6 +140,8 @@ pub struct Playlists {
     /// A música com o mouse em cima
     pub passando: Option<usize>,
     pub alimentador: Option<Alimentador>,
+    pub importando: Option<Importando>,
+    importar_n: u32,
     /// As que cada um da sala mostra, pelo número dele
     pub da_sala: HashMap<String, Vec<Playlist>>,
     /// A quem já perguntei nesta sala
@@ -179,7 +198,7 @@ impl App {
     pub(super) fn mensagem_de_playlist(&mut self, m: MsgPlaylist) -> Task<Mensagem> {
         use MsgPlaylist as M;
         // O que chega sozinho não mexe no que a pessoa está fazendo. O resto larga o que esperava um segundo clique
-        let sozinha = matches!(m, M::Capas(_) | M::Titulos(_) | M::Sinal(..) | M::Anunciar(_) | M::FimDoDesfazer(_) | M::Entrou(_) | M::Saiu(_) | M::Sobre(_) | M::Prontas(_));
+        let sozinha = matches!(m, M::Capas(_) | M::Titulos(_) | M::Sinal(..) | M::Anunciar(_) | M::FimDoDesfazer(_) | M::Entrou(_) | M::Saiu(_) | M::Sobre(_) | M::Prontas(_) | M::Lida(..) | M::Importada(..));
         let mut tarefas = Vec::new();
         if !sozinha {
             if !matches!(m, M::Apagar(_)) {
@@ -262,6 +281,8 @@ impl App {
             MsgPlaylist::Prontas(musicas) => return self.por_na_fila("", musicas),
             MsgPlaylist::Adicionar(texto) => self.playlists.adicionar = texto.chars().take(20_000).collect(),
             MsgPlaylist::AdicionarPronto => return self.adicionar_na_aberta(),
+            MsgPlaylist::Lida(n, videos) => return self.lista_lida(n, videos),
+            MsgPlaylist::Importada(n, videos, nome) => return self.importada(n, videos, &nome),
             MsgPlaylist::Titulos(titulos) => {
                 let mut mudou = false;
                 for (video, titulo) in titulos {
@@ -466,7 +487,92 @@ impl App {
     }
 
     /// O campo de cima: links entram no canal; um nome abre o YouTube já com a busca; vazio, o começo do YouTube
+    /// Traz as músicas de uma playlist do YouTube: para a minha `para`, ou para uma nova
+    fn importar(&mut self, lista: String, para: Option<String>) -> Task<Mensagem> {
+        if self.playlists.importando.is_some() {
+            return self.avisar("Espere a outra playlist terminar de chegar.");
+        }
+        if para.is_none() && self.playlists.lista.len() >= MAX_PLAYLISTS {
+            return self.avisar(format!("Dá para guardar até {MAX_PLAYLISTS} playlists. Apague uma para trazer outra."));
+        }
+        self.playlists.importar_n += 1;
+        let n = self.playlists.importar_n;
+        let saida = self.saida.clone();
+        // Nos testes não há player: a resposta vem do teste
+        let leitor = if self.sem_som && self.hwnd == 0 {
+            None
+        } else {
+            let leitor = Leitor::criar(self.hwnd, &lista, move |videos| {
+                let _ = saida.send(Mensagem::Playlist(MsgPlaylist::Lida(n, videos)));
+            });
+            if leitor.is_none() {
+                return self.avisar("Não foi possível ler a playlist. Confira se o WebView2 está instalado.");
+            }
+            leitor
+        };
+        if para.is_some() { self.playlists.adicionar.clear() } else { self.playlists.procura.clear() }
+        self.playlists.importando = Some(Importando { n, lista, para, leitor });
+        Task::batch([self.avisar("Trazendo a playlist do YouTube…"), esperar(LER_LISTA_MS, Mensagem::Playlist(MsgPlaylist::Lida(n, None)))])
+    }
+
+    fn lista_lida(&mut self, n: u32, videos: Option<Vec<String>>) -> Task<Mensagem> {
+        // Sem leitor, os vídeos já chegaram e falta só o nome: o fim da espera não vale mais
+        let Some(i) = self.playlists.importando.as_mut().filter(|i| i.n == n && i.leitor.is_some()) else { return Task::none() };
+        i.leitor = None;
+        let Some(videos) = videos else {
+            self.playlists.importando = None;
+            return self.avisar("Não deu para abrir essa playlist. Ela precisa ser pública ou não listada no YouTube.");
+        };
+        let lista = i.lista.clone();
+        em_thread(move || nome_da_lista(&lista).unwrap_or_default(), move |nome| Mensagem::Playlist(MsgPlaylist::Importada(n, videos, nome)))
+    }
+
+    fn importada(&mut self, n: u32, videos: Vec<String>, nome: &str) -> Task<Mensagem> {
+        let Some(i) = self.playlists.importando.take_if(|i| i.n == n) else { return Task::none() };
+        // O nome sendo escrito é da playlist aberta agora, não da que chega
+        let nome_escrito = self.concluir_nome();
+        let vieram = videos.len();
+        let sem_titulo = |v: &String| Musica { video: v.clone(), titulo: String::new() };
+        let (nome, novos, cortou) = match i.para {
+            Some(id) => {
+                let Some(p) = self.playlists.lista.iter_mut().find(|p| p.id == id) else { return nome_escrito };
+                let mut novos: Vec<String> = videos.into_iter().filter(|v| !p.musicas.iter().any(|m| m.video == *v)).collect();
+                let cabem = MAX_MUSICAS.saturating_sub(p.musicas.len());
+                let cortou = novos.len() > cabem;
+                novos.truncate(cabem);
+                p.musicas.extend(novos.iter().map(sem_titulo));
+                (p.nome.clone(), novos, cortou)
+            }
+            None => {
+                let nome = pl::limpo(nome, MAX_NOME);
+                let novos: Vec<String> = videos.into_iter().take(MAX_MUSICAS).collect();
+                if let Err(aviso) = self.criar_playlist(if nome.is_empty() { "Playlist do YouTube" } else { &nome }, novos.iter().map(sem_titulo).collect()) {
+                    return Task::batch([nome_escrito, self.avisar(aviso)]);
+                }
+                (self.playlist_aberta().map(|p| p.nome.clone()).unwrap_or_default(), novos, false)
+            }
+        };
+        let aviso = if novos.is_empty() && !cortou {
+            format!("Todas as músicas já estavam em \"{nome}\".")
+        } else if cortou {
+            format!("{} entraram em \"{nome}\". O resto não coube: uma playlist tem até {MAX_MUSICAS}.", quantas(novos.len()))
+        } else if vieram >= MAX_DO_YOUTUBE {
+            format!("{} em \"{nome}\". O YouTube só conta as primeiras {MAX_DO_YOUTUBE}.", quantas(novos.len()))
+        } else {
+            format!("{} em \"{nome}\".", quantas(novos.len()))
+        };
+        let mut tarefas = vec![nome_escrito, self.guardar_e_anunciar(), self.pedir_capas(), self.avisar(aviso)];
+        if !self.sem_som {
+            tarefas.extend(repartir(novos, |v| titulo_do_video(v).unwrap_or_default(), MsgPlaylist::Titulos));
+        }
+        Task::batch(tarefas)
+    }
+
     fn procurar(&mut self) -> Task<Mensagem> {
+        // O link de uma playlist não mexe no canal: ela entra nas minhas, com ou sem sala
+        if let Some(lista) = playlist_do_link(&self.playlists.procura) {
+            return self.importar(lista, None);
+        }
         if let Err(aviso) = self.pode_por_musica() {
             return self.avisar(aviso);
         }
@@ -479,7 +585,7 @@ impl App {
             return self.buscar_no_youtube(ModoDoYoutube::Por, &texto);
         }
         self.playlists.procura.clear();
-        let videos: Vec<String> = videos.into_iter().take(MAX_MUSICAS).collect();
+        let videos: Vec<String> = videos.into_iter().take(pl::MAX_MUSICAS_NA_SALA).collect();
         // O título vem do YouTube antes de entrar na fila, porque ninguém ouviu a música ainda. Nos testes, fica sem
         let sem_som = self.sem_som;
         let com_titulo = move |video: String| Musica { titulo: if sem_som { String::new() } else { pl::limpo(&titulo_do_video(&video).unwrap_or_default(), MAX_TITULO) }, video };
@@ -497,7 +603,12 @@ impl App {
         if cabem == 0 {
             return self.avisar(format!("Uma playlist tem até {MAX_MUSICAS} músicas."));
         }
+        if let Some(lista) = playlist_do_link(&texto) {
+            let para = p.id.clone();
+            return self.importar(lista, Some(para));
+        }
         let videos = pl::links_do_texto(&texto);
+        let de_uma_lista = videos.len() == 1 && lista_no_endereco(&texto).is_some();
         if videos.is_empty() {
             if pl::parece_link(&texto) {
                 return self.avisar("Não achei um vídeo do YouTube nesse link.");
@@ -512,6 +623,9 @@ impl App {
         // O título vem do YouTube; nos testes, fica sem
         if !self.sem_som {
             tarefas.extend(repartir(novos, |v| titulo_do_video(v).unwrap_or_default(), MsgPlaylist::Titulos));
+        }
+        if de_uma_lista {
+            tarefas.push(self.avisar("Entrou só esse vídeo. Para trazer a playlist toda, cole o link da página dela."));
         }
         if sobrou {
             tarefas.push(self.avisar(format!("Uma playlist tem até {MAX_MUSICAS} músicas: o resto ficou de fora.")));

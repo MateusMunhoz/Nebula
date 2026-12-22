@@ -3538,6 +3538,34 @@ fn com_musica_no_canal_tocar_agora_avisa_e_por_na_fila_diz_que_foi_para_a_fila()
 }
 
 #[test]
+fn o_link_de_uma_playlist_do_youtube_traz_as_musicas_dela() {
+    use nebula_iced::app::MsgPlaylist;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let link = "https://www.youtube.com/playlist?list=PLabc_-123";
+    let videos = |de: usize, ate: usize| (de..ate).map(|n| format!("{n:0>11}")).collect::<Vec<_>>();
+    // Fora de sala também: ela entra nas minhas, com o nome da de lá
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Abrir), Mensagem::Playlist(MsgPlaylist::Procura(link.into()))]);
+    let m = clicar(&app, "Trazer playlist");
+    aplicar(&mut app, m);
+    assert!(app.playlists.importando.is_some() && ve(&app, "Trazendo…"));
+    // Uma por vez, e a resposta de um pedido velho não vale
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Procura(link.into())), Mensagem::Playlist(MsgPlaylist::Procurar), Mensagem::Playlist(MsgPlaylist::Importada(99, videos(0, 3), "Outra".into()))]);
+    assert!(app.playlists.lista.is_empty());
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Importada(1, videos(0, 120), " Festa
+ boa ".into()))]);
+    assert!(app.playlists.importando.is_none());
+    assert_eq!((app.playlists.lista[0].nome.as_str(), app.playlists.lista[0].musicas.len()), ("Festa boa", 120));
+    // No campo da playlist aberta: entram nela, sem repetir, até o limite
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Adicionar(link.into()))]);
+    let m = clicar(&app, "Adicionar");
+    aplicar(&mut app, m);
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Importada(2, videos(100, 300), "Festa".into()))]);
+    assert_eq!((app.playlists.lista.len(), app.playlists.lista[0].musicas.len()), (1, 200));
+    assert_eq!(app.playlists.lista[0].musicas[120].video, format!("{:0>11}", 120));
+}
+
+#[test]
 fn salvar_na_playlist_a_musica_que_esta_tocando() {
     use nebula_iced::app::MsgPlaylist;
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
