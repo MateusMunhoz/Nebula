@@ -797,6 +797,8 @@ Abra **Configurações** pela engrenagem no pé da barrinha da direita. A barrin
 
 No app nativo, a janela abre do tamanho e no lugar em que você a deixou, até maximizada. Se o monitor não estiver mais lá, ela aparece no que sobrou. Para abrir sempre no tamanho padrão, desligue **Configurações › Aparência › Lembrar o tamanho e o lugar da janela**.
 
+No app nativo, a sala abre no **Modo 3D**: o chat, as telas e as pessoas lado a lado; clique na base de um painel para dar zoom nele. Para voltar ao layout normal, use **Mais › Modo 3D** na sala ou a chave em **Configurações › Aparência**; a escolha fica salva. Com a janela mais estreita que 1100 px, vale o layout normal.
+
 Prefere tudo do outro lado? **Configurações › Aparência › Espelhar a interface** troca os lados: a barrinha, o chat e a voz vão para a esquerda. O resto continua igual, e a escolha fica salva (trocar de tema não desfaz).
 
 **Largura do chat e da voz:** passe o mouse no vão entre o painel e o vídeo até aparecer uma linha; arraste para alargar ou estreitar (de 300 a 520 px, e nunca mais que pouco mais da metade da janela). O vídeo se ajusta e a largura fica salva. Dois cliques na linha voltam ao tamanho automático. Pelo teclado: Tab até a linha e as setas.

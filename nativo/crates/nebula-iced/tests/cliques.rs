@@ -28,6 +28,13 @@ fn no_ceu(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
     clicar_em(app, x, y).into_iter().filter(|m| !matches!(m, Mensagem::Apertou(_))).collect()
 }
 
+/// O app com o modo 3D desligado: o que é do layout normal da sala
+fn no_layout_normal() -> App {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.prefs.modo_3d = false;
+    app
+}
+
 fn clicar_em(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     tela.point_at(Point::new(x, y));
@@ -56,7 +63,7 @@ fn aplicar(app: &mut App, mensagens: Vec<Mensagem>) {
 
 #[test]
 fn o_primeiro_clique_vale() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
 
     // As opções de criar: senha curta não passa
     let m = clicar(&app, "Opções");
@@ -994,7 +1001,7 @@ fn som_caiu_sem_nada_aberto_nao_fica_tentando() {
 
 #[test]
 fn modo_lider_no_painel_de_voz() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     let mut sala = sala_cheia();
     sala.recursos.push("lider".into());
     sala.subsalas[0].lider = true;
@@ -1069,7 +1076,7 @@ fn modo_lider_no_painel_de_voz() {
 fn arrastar_alguem_para_outro_canal() {
     use iced::mouse;
     use iced_test::core::Event;
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     app.tamanho.height = 1400.0;
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     assert!(app.pode_arrastar("3"), "o Andrick está na voz e o servidor deixa mover");
@@ -1194,7 +1201,7 @@ fn o_sol_do_mapa_abre_o_balao_do_canal() {
 
 #[test]
 fn o_mapa_grande_abre_por_cima_do_chat_e_fixa() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::VerMapa(true)]);
     if !app.aba_chat {
         aplicar(&mut app, vec![Mensagem::Aba("chat")]);
@@ -1251,7 +1258,7 @@ fn a_abertura_fica_dois_segundos_e_some() {
 
 #[test]
 fn transmissao_fechada_so_para_o_mesmo_canal() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     let mut sala = sala_cheia();
     // O Mateus transmite só para a Voz geral, e eu estou nela
     sala.membros[1].tela_aberta = false;
@@ -1282,7 +1289,7 @@ fn transmissao_fechada_so_para_o_mesmo_canal() {
 
 #[test]
 fn minimizar_as_telas_e_me_ver() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     // Sem janela de verdade não há vídeo: a tela entra direto na lista
     app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
@@ -1304,7 +1311,7 @@ fn minimizar_as_telas_e_me_ver() {
 
 #[test]
 fn os_controles_da_tela_ficam_abaixo_dos_botoes_do_topo() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
     app.destaque = Some("2".into());
@@ -1319,7 +1326,7 @@ fn os_controles_da_tela_ficam_abaixo_dos_botoes_do_topo() {
 
 #[test]
 fn a_barra_da_chamada_fica_so_com_icones_quando_os_nomes_nao_cabem() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     // Fora da voz e sem transmitir, os nomes cabem no tamanho em que o app abre
     assert!(ve(&app, "Entrar na voz") && ve(&app, "Transmitir minha tela") && ve(&app, "Volume"));
@@ -1448,7 +1455,7 @@ fn a_camera_de_quem_assisto_esconde_e_troca_de_lugar() {
 
 #[test]
 fn a_miniatura_voce_muda_de_canto_e_fica_grande() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::TelaAnunciada(true), Mensagem::MinhaCameraNoCanto(true, None)]);
     app.prefs.canto_da_voce = "br".into();
     let (x0, y0, l0, _) = app.lugar_da_voce().unwrap();
@@ -1780,7 +1787,7 @@ fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
 /// O botão direito no nome, na lista da voz (você e os outros) e em quem está fora dela, abre o cartão da pessoa no ponto do clique
 #[test]
 fn o_botao_direito_no_nome_abre_o_cartao() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     for (nome, id) in [("Cristian", "1"), ("Andrick", "3"), ("Naitsi", "4")] {
         let caixa = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(nome).map(|t| t.visible_bounds()).unwrap().unwrap();
@@ -1864,7 +1871,7 @@ fn escrever_no_chat(app: &mut App, texto: &str) {
 
 #[test]
 fn o_chat_conta_as_novas_e_mostra_a_previa_do_youtube() {
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     let mut sala = sala_cheia();
     sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
@@ -2919,7 +2926,7 @@ fn o_vidro_pela_aparencia(app: &mut App) {
 #[test]
 fn tema_especial_pela_aba_tema() {
     use nebula_iced::tema::{Desenho, desenho};
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     app.tamanho = iced::Size::new(1280.0, 800.0);
     o_vidro_pela_aparencia(&mut app);
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores), Mensagem::EscolherTemaDeCores("neon".into())]);
@@ -3311,7 +3318,7 @@ fn arrastar(app: &App, de: Point, ate: Point) -> Vec<Mensagem> {
 #[test]
 fn arrastar_o_fundo_troca_entre_chat_telas_e_pessoas_sem_pegar_os_botoes() {
     use nebula_iced::tres_d::Painel;
-    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     // O gesto no fundo do palco, para a esquerda: o seguinte
     let m = arrastar(&app, Point::new(300.0, 52.0), Point::new(140.0, 56.0));
@@ -3343,13 +3350,15 @@ fn modo_3d_tres_paineis_zoom_e_ordem() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     app.tamanho = iced::Size::new(1400.0, 900.0);
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
-    assert!(!app.modo_3d_ativo());
-    // Ligar pelo menu Mais
-    aplicar(&mut app, vec![Mensagem::AlternarMais]);
-    let m = clicar(&app, "Modo 3D");
-    assert!(matches!(m[..], [Mensagem::AlternarModo3D]), "{m:?}");
-    aplicar(&mut app, m);
-    assert!(app.prefs.modo_3d && app.modo_3d_ativo());
+    // Já vem ligado; pelo menu Mais, volta ao layout normal e liga de novo
+    assert!(app.modo_3d_ativo());
+    for ligado in [false, true] {
+        aplicar(&mut app, vec![Mensagem::AlternarMais]);
+        let m = clicar(&app, "Modo 3D");
+        assert!(matches!(m[..], [Mensagem::AlternarModo3D]), "{m:?}");
+        aplicar(&mut app, m);
+        assert_eq!((app.prefs.modo_3d, app.modo_3d_ativo()), (ligado, ligado));
+    }
     let lado = app.lado_3d();
     assert_eq!((app.x_do_palco(), app.largura_do_palco()), (lado, 1400.0 - 2.0 * lado));
     assert!(ve(&app, "Pessoas na sala"), "a base das pessoas");
@@ -3382,6 +3391,45 @@ fn modo_3d_tres_paineis_zoom_e_ordem() {
     // Janela estreita: volta ao layout normal
     app.tamanho = iced::Size::new(1000.0, 900.0);
     assert!(!app.modo_3d_ativo() && ve(&app, "Ocultar painel"));
+}
+
+#[test]
+fn no_modo_3d_da_para_arrastar_de_canal_e_parar_de_assistir() {
+    use iced::mouse;
+    use nebula_iced::tres_d::{Geometria, Painel};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho.height = 1400.0;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    assert!(app.modo_3d_ativo(), "no tamanho em que o app abre");
+    // Onde o nome aparece na tela, com a inclinação
+    let (_, x, largura) = app.faixa_3d(Painel::Pessoas);
+    let (largura, altura) = (largura - 8.0, app.tamanho.height - 32.0 - 8.0 - 58.0);
+    let g = Geometria { largura, altura, antes_das_telas: false, altura_de_dentro: nebula_iced::tres_d::ESCALA_DE_DENTRO };
+    let na_tela = |app: &App, texto: &str| {
+        let c = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).map(|t| t.bounds()).unwrap().center();
+        let (tx, ty) = g.na_tela(c.x - x, c.y - 40.0);
+        Point::new(x + tx, 40.0 + ty)
+    };
+    let (andrick, geral) = (na_tela(&app, "Andrick"), na_tela(&app, "Voz geral"));
+    let com = |app: &App, onde: Point, evento: mouse::Event| {
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        tela.point_at(onde);
+        let _ = tela.simulate([iced::Event::Mouse(evento)]);
+        tela.into_messages().collect::<Vec<_>>()
+    };
+    let m = com(&app, andrick, mouse::Event::ButtonPressed(mouse::Button::Left));
+    assert!(m.iter().any(|x| matches!(x, Mensagem::SegurouPessoa(id, canal) if id == "3" && canal == "1")), "{m:?}");
+    aplicar(&mut app, m);
+    let m = com(&app, geral, mouse::Event::CursorMoved { position: geral });
+    assert!(m.iter().any(|x| matches!(x, Mensagem::SobreCanal(canal) if canal.is_empty())), "{m:?}");
+
+    // O X da tela que estou assistindo, no fim da barra dela
+    app.tamanho.height = 718.0;
+    app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    let (l, fim) = (app.lugares()[0].clone(), app.x_do_palco() + app.largura_do_palco());
+    let achou = (0..60).map(|i| fim - 4.0 - 4.0 * i as f32).find(|x| matches!(&clicar_em(&app, *x, l.y - 28.0)[..], [Mensagem::PararDeAssistir(id)] if id == "2"));
+    assert!(achou.is_some(), "{l:?}");
 }
 
 #[test]
