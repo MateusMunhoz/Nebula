@@ -3835,6 +3835,26 @@ fn o_centro_da_sala_mostra_o_mapa_ou_os_cartoes() {
 }
 
 #[test]
+fn quem_entra_e_sai_da_transmissao() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let vendo = |ids: &[&str]| Mensagem::Espectadores(ids.iter().map(|s| s.to_string()).collect());
+    let avisados = |app: &App| app.espectadores_avisados.len();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::TelaAnunciada(true), vendo(&["2"]), vendo(&["2", "3"])]);
+    assert_eq!(avisados(&app), 2);
+    // Religou: saiu e voltou na hora, sem contar de novo
+    aplicar(&mut app, vec![vendo(&["2"]), vendo(&["2", "3"]), Mensagem::ConferirEspectadores]);
+    assert_eq!(avisados(&app), 2);
+    // Saiu mesmo
+    aplicar(&mut app, vec![vendo(&["2"])]);
+    assert_eq!(avisados(&app), 2, "espera um instante antes de avisar");
+    aplicar(&mut app, vec![Mensagem::ConferirEspectadores]);
+    assert_eq!(avisados(&app), 1);
+    // Parei de transmitir: ninguém fica na lista
+    aplicar(&mut app, vec![vendo(&[]), Mensagem::TelaAnunciada(false), Mensagem::ConferirEspectadores]);
+    assert_eq!(avisados(&app), 0);
+}
+
+#[test]
 fn os_amigos_num_lugar_so() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let beto = "b".repeat(32);

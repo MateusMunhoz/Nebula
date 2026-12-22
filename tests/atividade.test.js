@@ -59,13 +59,19 @@ test('lê a linha do midia.exe: faixa, artista, álbum e a capa só se for JPEG 
   assert.deepEqual(musicaDoMidia(JSON.stringify({ tocando: true, app: 'Spotify.exe', faixa: "When I'm Small", artista: 'Phantogram', album: 'Eyelid Movies', capa })),
     { artista: 'Phantogram', faixa: "When I'm Small", album: 'Eyelid Movies', capa: 'data:image/jpeg;base64,' + capa, pausada: false, spotify: true });
   assert.equal(musicaDoMidia('{"tocando":false}'), null);
-  assert.equal(musicaDoMidia('{"tocando":false,"pausada":true,"faixa":"x"}').pausada, true); // pausada: vem, marcada
+  assert.equal(musicaDoMidia('{"tocando":false,"pausada":true,"artista":"A","faixa":"x"}').pausada, true); // pausada: vem, marcada
   assert.equal(musicaDoMidia('{"tocando":false,"pausada":"sim","faixa":"x"}'), null); // só true conta
-  assert.equal(musicaDoMidia('{"tocando":true,"pausada":true,"faixa":"x"}').pausada, false); // tocando ganha
+  assert.equal(musicaDoMidia('{"tocando":true,"pausada":true,"artista":"A","faixa":"x"}').pausada, false); // tocando ganha
   assert.equal(musicaDoMidia('{"tocando":true,"faixa":""}'), null); // sem nome não mostra
+  // Só música: gravação e áudio aberto num player ficam no PC
+  const toca = (app, artista, faixa, album = '') => musicaDoMidia(JSON.stringify({ tocando: true, app, artista, faixa, album })) !== null;
+  assert.ok(toca('Spotify.exe', 'Unknown Mortal Orchestra', 'Faixa') && toca('foobar2000.exe', 'Banda', 'Faixa', 'Disco'));
+  assert.ok(!toca('Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic', 'Banda', 'Faixa', 'Disco'));
+  assert.ok(!toca('Spotify.exe', '', 'Gravação 22-12 14h00') && !toca('winamp.exe', 'Cris', 'Gravação 22-12 14h00'));
+  assert.ok(!toca('AIMP.exe', 'Artista desconhecido', 'Gravação', 'Disco'));
   assert.equal(musicaDoMidia('lixo'), undefined);
   assert.equal(musicaDoMidia('{"faixa":"x"}'), undefined);
-  assert.equal(musicaDoMidia(JSON.stringify({ tocando: true, faixa: 'x'.repeat(300) })).faixa.length, 80);
+  assert.equal(musicaDoMidia(JSON.stringify({ tocando: true, artista: 'A', faixa: 'x'.repeat(300) })).faixa.length, 80);
   assert.equal(limparCapa('iVBORw0KGgo='), ''); // PNG não
   assert.equal(limparCapa('/9j/<script>'), '');
   assert.equal(limparCapa('/9j/' + 'A'.repeat(30000)), ''); // grande demais
@@ -74,15 +80,17 @@ test('lê a linha do midia.exe: faixa, artista, álbum e a capa só se for JPEG 
 test('a atividade que chega de outro PC é limpa e limitada', () => {
   const capa = 'data:image/jpeg;base64,/9j/AAAA';
   assert.deepEqual(limparAtividade({ jogo: 'Dota 2', jogoImagem: capa, artista: 'A', faixa: 'B', album: 'C', capa }), { jogo: 'Dota 2', jogoImagem: capa, jogoDesde: 0, artista: 'A', faixa: 'B', album: 'C', capa, pausada: false, spotify: false, tarefa: '', tarefaDesde: 0 });
-  assert.equal(limparAtividade({ artista: 'A', spotify: true }).spotify, true); // do Spotify: a lista mostra o símbolo dele
-  assert.equal(limparAtividade({ artista: 'A', spotify: 'sim' }).spotify, false); // só true conta
+  assert.equal(limparAtividade({ artista: 'A', faixa: 'B', spotify: true }).spotify, true); // do Spotify: a lista mostra o símbolo dele
+  assert.equal(limparAtividade({ artista: 'A', faixa: 'B', spotify: 'sim' }).spotify, false); // só true conta
   assert.equal(limparAtividade({ jogo: 'X', spotify: true }).spotify, false); // sem música, sem Spotify
   assert.equal(limparAtividade({ jogo: 'X', jogoImagem: 'data:image/svg+xml;base64,PHN2Zz4=' }).jogoImagem, ''); // só JPEG
-  assert.equal(limparAtividade({ artista: 'A', jogoImagem: capa }).jogoImagem, ''); // sem jogo, sem imagem
+  assert.equal(limparAtividade({ artista: 'A', faixa: 'B', jogoImagem: capa }).jogoImagem, ''); // sem jogo, sem imagem
   assert.equal(limparAtividade({}), null);
+  assert.equal(limparAtividade({ artista: 'Gravação 22-12 14h00', faixa: '' }), null); // o nome de um arquivo, de uma versão antiga
+  assert.equal(limparAtividade({ faixa: 'Gravação 22-12 14h00' }), null);
   assert.equal(limparAtividade({ jogo: 5, artista: ['x'] }), null);
-  assert.equal(limparAtividade({ artista: 'A', capa: 'data:image/png;base64,iVBOR' }).capa, '');
-  assert.equal(limparAtividade({ artista: 'A', capa: 'https://exemplo.com/capa.jpg' }).capa, ''); // nada de endereço de fora
+  assert.equal(limparAtividade({ artista: 'A', faixa: 'B', capa: 'data:image/png;base64,iVBOR' }).capa, '');
+  assert.equal(limparAtividade({ artista: 'A', faixa: 'B', capa: 'https://exemplo.com/capa.jpg' }).capa, ''); // nada de endereço de fora
   assert.equal(limparAtividade({ jogo: 'X', capa }).capa, ''); // sem música, sem capa
   assert.equal(limparAtividade({ jogo: 'a\u0000b\n c' }).jogo, 'a b c');
   assert.equal(limparAtividade({ jogo: 'x'.repeat(500) }).jogo.length, 80);
@@ -99,7 +107,7 @@ test('o jogo da lista e o da Steam são o mesmo pelo nome, sem símbolos', () =>
 
 test('a música pausada passa marcada, e só com música', () => {
   assert.equal(limparAtividade({ artista: 'A', faixa: 'B', pausada: true }).pausada, true);
-  assert.equal(limparAtividade({ artista: 'A', pausada: 1 }).pausada, false); // só true
+  assert.equal(limparAtividade({ artista: 'A', faixa: 'B', pausada: 1 }).pausada, false); // só true
   assert.equal(limparAtividade({ jogo: 'X', pausada: true }).pausada, false); // sem música, sem pausa
 });
 
@@ -111,7 +119,7 @@ test('desde quando joga: só um instante plausível, e só com jogo', () => {
   assert.ok(limparAtividade({ jogo: 'X', jogoDesde: agora + 60000 }).jogoDesde <= Date.now()); // relógio um pouco adiantado
   assert.equal(limparAtividade({ jogo: 'X', jogoDesde: '123' }).jogoDesde, 0);
   assert.equal(limparAtividade({ jogo: 'X', jogoDesde: 1.5 }).jogoDesde, 0);
-  assert.equal(limparAtividade({ artista: 'A', jogoDesde: agora }).jogoDesde, 0); // sem jogo, sem tempo
+  assert.equal(limparAtividade({ artista: 'A', faixa: 'B', jogoDesde: agora }).jogoDesde, 0); // sem jogo, sem tempo
 });
 
 test('o "há quanto tempo" do jogo', () => {

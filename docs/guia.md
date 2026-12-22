@@ -603,14 +603,15 @@ ou aqui a qualquer hora); os jogos da Steam só aparecem depois que você marca 
   na lista não aparece, e nenhum outro nome de programa sai do PC.
 - **Jogos da Steam:** o app lê os jogos instalados na sua Steam e mostra cada um com a imagem da sua biblioteca. Você marca quais
   podem aparecer, vários de uma vez (**Marcar todos**, **Mostrar os marcados**, **Não mostrar nenhum**), e muda quando quiser em
-  **Seus jogos**. Jogo que você não marcou não aparece. Quando o app acha um jogo novo, a engrenagem da barrinha e a aba
+  **Seus jogos**. Jogo que você desmarcou não aparece, nem se estiver na lista de conhecidos, e sai dos últimos jogos do perfil. Quando o app acha um jogo novo, a engrenagem da barrinha e a aba
   **Privacidade** ganham uma bolinha com quantos esperam escolha (some ao abrir a aba). Fora da sala, um aviso diz quais são
   (**Escolher** abre essa tela; **Agora não** fecha e tira da bolinha); na sala, fica só a bolinha, para não interromper.
   Cada jogo é avisado uma vez só (fica lembrado neste PC). Com a bolinha na engrenagem, clicar nela abre direto a **Privacidade**. Vale para jogo aberto pela Steam; no perfil, ele aparece com a imagem dele. Ferramentas da
   Steam que não são jogos (redistribuíveis, Proton) ficam de fora.
 - **Mostrar a música que estou ouvindo (Spotify e outros players):** lê o que está tocando nos controles de mídia do Windows (os
   mesmos da tela de volume), com a capa do álbum, só quando está tocando. Vale para Spotify, Apple Music, Deezer, TIDAL, Amazon
-  Music, Windows Media Player, foobar2000, MusicBee, AIMP e outros players de música; o que toca no navegador não aparece.
+  Music, foobar2000, MusicBee, AIMP e outros players de música; o que toca no navegador e no Media Player do Windows não
+  aparece. Só conta música com artista e faixa (nos players de arquivos, também com álbum): gravação e áudio do PC ficam no PC.
 - **O que estou fazendo no PC** (desligado por padrão): pelo programa que está na frente, numa lista por categoria
   (a lista está em `main/atividade.js`), aparece a frase e há quanto tempo: "Codando no VS Code" (Cursor, Visual Studio,
   IntelliJ, Android Studio…), "Criando jogo no Unity", "Desenhando no Figma" (Photoshop, Krita…), "Editando vídeo no
@@ -729,6 +730,10 @@ O **telefone** no chip da conversa (ou ao lado do nome, na aba **Amigos** de **A
 - **Arquivos e imagens:** pelo clipe, colando (Ctrl+V) ou arrastando para a janela, até 200 MB, sem metadados (como no chat da sala). Só pela conexão direta: arquivo nunca passa pelo servidor, então sem ela o clipe fica apagado. Imagem de até 8 MB chega sozinha, aparece na conversa e fica guardada, protegida, neste PC; outro arquivo chega com **Baixar**, que traz direto do PC de quem mandou enquanto o app dele estiver aberto, e depois **Salvar**.
 
 ## Configurações
+
+No app nativo, um som avisa quando **alguém entra na sua transmissão** e outro quando **alguém sai** (só você ouve). Quem reconecta na hora não toca nada. Dá para trocar ou desligar cada um em **Configurações › Áudio**, nos sons do app.
+
+Ao salvar um arquivo recebido, o app nativo marca que ele veio da internet, e o Windows avisa antes de abrir um programa. Prints colados, recebidos não salvos e imagens abertas das conversas saem do PC quando o app fecha.
 
 Cinco botões na esquerda: **Áudio** (microfone, ruído, sensibilidade, volume das vozes e os sons do app), **Vídeo e
 transmissão** (clipes e prioridade), **Conta e privacidade** (quem vê o quê e o backup no celular), **Aparência** (tema,

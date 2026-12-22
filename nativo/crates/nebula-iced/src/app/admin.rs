@@ -423,7 +423,7 @@ impl App {
                 if let Some(e) = erro {
                     return self.avisar(e);
                 }
-                match primeira.as_ref().and_then(adm::ler_print) {
+                match primeira.as_ref().and_then(adm::ler_print).filter(|b| crate::figura::cabe(b, 8192)) {
                     Some(bytes) => {
                         self.admin.prints.insert(id, image::Handle::from_bytes(bytes));
                     }

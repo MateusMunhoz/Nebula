@@ -598,6 +598,8 @@ pub enum Mensagem {
     PararDeTransmitir,
     TelaAnunciada(bool),
     Espectadores(Vec<String>),
+    /// Passou um tempo desde que alguém saiu da minha transmissão: se não voltou, toca o aviso
+    ConferirEspectadores,
     // Ajustes da voz
     AbrirAjustesDeVoz,
     FecharAjustesDeVoz,
@@ -1267,6 +1269,8 @@ pub struct App {
     quem_assiste_mandado: Option<Option<Vec<String>>>,
     pub transmitindo: bool,
     pub espectadores: Vec<String>,
+    /// Quem já teve o aviso de que entrou na minha transmissão. Quem sai só deixa a lista um instante depois: religar não toca nada
+    pub espectadores_avisados: HashSet<String>,
     pub ouvindo: bool,
     /// As músicas da sala, uma por canal
     pub musicas: Vec<Musica>,
@@ -1635,6 +1639,23 @@ pub fn e_imagem(arquivo: &ArquivoChat) -> bool {
 
 /// Lê a imagem aqui, com limites, em vez de deixar para a tela: ela vem de outro PC, e um arquivo pequeno pode virar gigabytes
 
+/// Os arquivos de passagem: prints colados, recebidos que a pessoa não salvou, cópias enviadas e as imagens abertas das conversas
+/// privadas. Não ficam no PC depois de fechar o app (se ele caiu, saem na próxima abertura)
+fn limpar_temporarios() {
+    for pasta in ["colados", "recebidos", "enviados", "direto"] {
+        let _ = std::fs::remove_dir_all(pasta_do_app().join(pasta));
+    }
+}
+
+/// Marca que o arquivo veio de fora, como o navegador faz: o Windows avisa antes de abrir um programa ou um documento com macro
+fn marcar_da_internet(arquivo: &std::path::Path) {
+    if cfg!(windows) {
+        let mut fluxo = arquivo.as_os_str().to_owned();
+        fluxo.push(":Zone.Identifier");
+        let _ = std::fs::write(fluxo, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+}
+
 /// Um print copiado vira arquivo, com um nome com a hora, como no app atual
 fn imagem_colada(pasta: std::path::PathBuf) -> Vec<std::path::PathBuf> {
     let Some(imagem) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_image().ok()) else { return Vec::new() };
@@ -1846,6 +1867,9 @@ impl App {
         let recebidos = if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("recebidos");
         let enviados = recebidos.with_file_name("enviados");
         let pasta_direta = recebidos.with_file_name("direto");
+        if lembrar {
+            limpar_temporarios();
+        }
         let s = saida.clone();
         let arquivos = Arquivos::new(recebidos, PelaSala(partes.conexao.clone()), move |e| {
             let _ = s.send(Mensagem::Arquivo(e));
@@ -1988,6 +2012,7 @@ impl App {
             quem_assiste_mandado: None,
             transmitindo: false,
             espectadores: Vec::new(),
+            espectadores_avisados: HashSet::new(),
             ouvindo: false,
             musicas: Vec::new(),
             musica: None,
@@ -2992,6 +3017,9 @@ impl App {
 
     pub(crate) fn sair_do_app(&mut self) -> Task<Mensagem> {
         self.guardar_janela();
+        if self.lembrar {
+            limpar_temporarios();
+        }
         iced::exit()
     }
 
@@ -4709,6 +4737,7 @@ impl App {
                     self.imagem_aberta = None;
                     self.transmitindo = false;
                     self.espectadores.clear();
+                    self.espectadores_avisados.clear();
                     self.escolhendo_tela = false;
                     self.parar_de_assistir();
                     self.ouvindo = false;
@@ -5154,7 +5183,11 @@ impl App {
                 return em_thread(
                     move || {
                         let destino = rfd::FileDialog::new().set_file_name(&nome).save_file()?;
-                        Some(std::fs::copy(origem, destino).is_ok())
+                        let copiou = std::fs::copy(origem, &destino).is_ok();
+                        if copiou {
+                            marcar_da_internet(&destino);
+                        }
+                        Some(copiou)
                     },
                     |salvou| match salvou {
                         Some(true) => Mensagem::Avisar("Arquivo salvo.".to_owned()),
@@ -5375,7 +5408,24 @@ impl App {
                     }
                 }
             }
-            Mensagem::Espectadores(ids) => self.espectadores = ids,
+            Mensagem::Espectadores(ids) => {
+                let novos = ids.iter().filter(|id| self.espectadores_avisados.insert((*id).clone())).count();
+                if novos > 0 {
+                    self.tocar(EventoDeSom::VeioAssistir);
+                }
+                self.espectadores = ids;
+                if self.espectadores_avisados.len() > self.espectadores.len() {
+                    return em_thread(|| std::thread::sleep(Duration::from_millis(1500)), |()| Mensagem::ConferirEspectadores);
+                }
+            }
+            Mensagem::ConferirEspectadores => {
+                let antes = self.espectadores_avisados.len();
+                self.espectadores_avisados.retain(|id| self.espectadores.contains(id));
+                // Se fui eu que parei, já tocou o som de parar
+                if self.transmitindo && self.espectadores_avisados.len() < antes {
+                    self.tocar(EventoDeSom::ParouDeAssistir);
+                }
+            }
             Mensagem::AbrirAjustesDeVoz => return self.tratar(Mensagem::AbrirConfiguracoes(Aba::Voz)),
             Mensagem::AbrirConfiguracoes(aba) => {
                 if aba != Aba::Voz && self.ajustes_de_voz {

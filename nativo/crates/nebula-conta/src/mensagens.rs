@@ -371,7 +371,9 @@ impl ArquivoDireto {
     pub fn de_json(v: &Value) -> Option<ArquivoDireto> {
         let id = v["id"].as_str().filter(|i| id_direto(i))?.to_owned();
         let tamanho = v["size"].as_u64().filter(|t| (1..=MAX_ARQUIVO).contains(t))?;
-        let nome: String = v["name"].as_str()?.chars().filter(|c| !c.is_control()).take(200).collect();
+        // Vai para a janela de salvar: sem barras, para o nome não escolher a pasta (como o da sala)
+        let limpo: String = v["name"].as_str()?.chars().filter(|c| !c.is_control()).map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c }).collect();
+        let nome: String = limpo.trim_start_matches(['.', ' ']).chars().take(200).collect();
         let mime: String = v["mime"].as_str()?.chars().take(100).collect();
         Some(ArquivoDireto { id, nome: if nome.is_empty() { "arquivo".to_owned() } else { nome }, tamanho, mime })
     }
@@ -945,6 +947,7 @@ mod testes {
         assert!(ArquivoDireto::de_json(&json!({ "id": id, "name": "x", "size": MAX_ARQUIVO + 1, "mime": "" })).is_none());
         assert!(ArquivoDireto::de_json(&json!({ "id": id, "name": "x", "size": 0, "mime": "" })).is_none());
         assert_eq!(ArquivoDireto::de_json(&json!({ "id": id, "name": "", "size": 9, "mime": "" })).unwrap().nome, "arquivo");
+        assert_eq!(ArquivoDireto::de_json(&json!({ "id": id, "name": "..\\..\\Startup/x.bat", "size": 9, "mime": "" })).unwrap().nome, "_.._Startup_x.bat");
         let grande = ArquivoDireto { tamanho: MAX_IMAGEM as u64 + 1, ..a.clone() };
         assert!(grande.imagem() && !grande.imagem_automatica(), "imagem grande vem com Baixar");
 

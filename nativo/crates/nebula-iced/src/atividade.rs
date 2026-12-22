@@ -251,11 +251,9 @@ impl Atividade {
     pub fn da_sala(v: &Value, agora_ms: i64) -> Option<Atividade> {
         let instante = |x: &Value| x.as_i64().filter(|n| *n >= agora_ms - DESDE_MAX_MS && *n <= agora_ms + 5 * 60_000).map_or(0, |n| n.min(agora_ms));
         let jogo = limpar_texto(&v["jogo"]);
-        let (mut artista, mut faixa) = (limpar_texto(&v["artista"]), limpar_texto(&v["faixa"]));
-        if artista.is_empty() && !faixa.is_empty() {
-            std::mem::swap(&mut artista, &mut faixa);
-        }
-        let musica = (!artista.is_empty()).then(|| Musica { artista, faixa, album: limpar_texto(&v["album"]), capa: limpar_imagem(&v["capa"]), pausada: v["pausada"] == true, spotify: v["spotify"] == true });
+        // Sem artista ou sem faixa não é música: é o nome de um arquivo (o app de antes mandava, com o nome no lugar do artista)
+        let (artista, faixa) = (limpar_texto(&v["artista"]), limpar_texto(&v["faixa"]));
+        let musica = (!sem_nome(&artista) && !sem_nome(&faixa)).then(|| Musica { artista, faixa, album: limpar_texto(&v["album"]), capa: limpar_imagem(&v["capa"]), pausada: v["pausada"] == true, spotify: v["spotify"] == true });
         let tarefa = if jogo.is_empty() { limpar_texto(&v["tarefa"]) } else { String::new() };
         let a = Atividade {
             jogo_imagem: if jogo.is_empty() { String::new() } else { limpar_imagem(&v["jogoImagem"]) },
@@ -340,6 +338,25 @@ fn limpar_capa(b64: &Value) -> String {
     }
 }
 
+/// Os que abrem qualquer arquivo de som do PC: uma gravação aberta neles não pode ir para o perfil
+const DE_ARQUIVOS: [&str; 5] = ["itunes", "foobar2000", "musicbee", "aimp", "winamp"];
+
+/// Quem tocou não sabe de quem é: não é uma música de verdade
+fn sem_nome(s: &str) -> bool {
+    // Inteiro, para não barrar "Unknown Mortal Orchestra"
+    ["", "desconhecido", "artista desconhecido", "álbum desconhecido", "sem título", "unknown", "unknown artist", "unknown album", "untitled"].contains(&s.trim().to_lowercase().as_str())
+}
+
+/// Só música vai para os outros: com artista e faixa, nunca do Media Player do Windows (que abre as gravações e os áudios do PC) e,
+/// nos players de arquivos, só com o álbum também
+fn e_musica(app: &str, artista: &str, faixa: &str, album: &str) -> bool {
+    let app = app.to_lowercase();
+    if sem_nome(artista) || sem_nome(faixa) || app.contains("zunemusic") {
+        return false;
+    }
+    !DE_ARQUIVOS.iter().any(|p| app.contains(p)) || !sem_nome(album)
+}
+
 /// Uma linha do midia.exe: `Some(Some(música))`, `Some(None)` (nada tocando) ou `None` (linha estranha), como `musicaDoMidia`
 pub fn musica_do_midia(linha: &str) -> Option<Option<Musica>> {
     let o: Value = serde_json::from_str(linha).ok()?;
@@ -349,12 +366,13 @@ pub fn musica_do_midia(linha: &str) -> Option<Option<Musica>> {
         return Some(None);
     }
     let t = |v: &Value| v.as_str().map_or(String::new(), |s| s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(TEXTO_MAX).collect());
-    let faixa = t(&o["faixa"]);
-    if faixa.is_empty() {
+    let (artista, faixa, album) = (t(&o["artista"]), t(&o["faixa"]), t(&o["album"]));
+    let app = o["app"].as_str().unwrap_or_default();
+    if !e_musica(app, &artista, &faixa, &album) {
         return Some(None);
     }
-    let spotify = o["app"].as_str().is_some_and(|a| a.to_lowercase().contains("spotify"));
-    Some(Some(Musica { artista: t(&o["artista"]), faixa, album: t(&o["album"]), capa: limpar_capa(&o["capa"]), pausada, spotify }))
+    let spotify = app.to_lowercase().contains("spotify");
+    Some(Some(Musica { artista, faixa, album, capa: limpar_capa(&o["capa"]), pausada, spotify }))
 }
 
 /// VDF de texto da Steam -> objeto: chaves e valores entre aspas, blocos entre { }, como `lerVdf`
@@ -507,6 +525,8 @@ pub struct Opcoes {
     pub musica: bool,
     pub tarefa: bool,
     pub steam: Vec<String>,
+    /// Os da Steam que a pessoa desmarcou: não aparecem nem se estiverem na lista de jogos conhecidos
+    pub steam_nao: Vec<String>,
 }
 
 pub fn agora_ms() -> i64 {
@@ -572,8 +592,9 @@ impl Historico {
         let musicas = lista(&v["musicas"])
             .iter()
             .filter_map(|m| {
-                let (artista, em) = (limpar_texto(&m["artista"]), quando(&m["em"]));
-                (!artista.is_empty() && em > 0).then(|| MusicaOuvida { artista, faixa: limpar_texto(&m["faixa"]), capa: limpar_imagem(&m["capa"]), em })
+                // Como em `da_sala`: o nome de um arquivo guardado pelo app de antes some daqui
+                let (artista, faixa, em) = (limpar_texto(&m["artista"]), limpar_texto(&m["faixa"]), quando(&m["em"]));
+                (!sem_nome(&artista) && !sem_nome(&faixa) && em > 0).then(|| MusicaOuvida { artista, faixa, capa: limpar_imagem(&m["capa"]), em })
             })
             .collect();
         Historico { jogos, musicas }
@@ -965,6 +986,11 @@ impl Steam {
         self.jogos.get(&rodando).cloned()
     }
 
+    /// O jogo da Steam aberto agora é um que a pessoa não quer mostrar
+    fn aberto_e_recusado(&self, recusados: &[String]) -> bool {
+        !recusados.is_empty() && recusados.contains(&registro_steam().1)
+    }
+
     /// A capa de um jogo instalado na Steam, pelo nome ('' se não está lá ou não tem capa)
     fn capa(&mut self, nome: &str) -> String {
         self.jogos(false).into_iter().find(|j| mesmo_jogo(&j.nome, nome)).map(|j| j.imagem).unwrap_or_default()
@@ -1008,7 +1034,7 @@ impl Leitor {
             let foco = foco.map(|f| Foco { claude_aberto: nomes.contains("claude.exe"), ..f });
             (r.tarefa, r.tarefa_desde) = tarefa_agora(&mut self.tarefa, foco.as_ref(), agora_ms());
         }
-        if o.jogos && da_steam.is_none() {
+        if o.jogos && da_steam.is_none() && !self.steam.aberto_e_recusado(&o.steam_nao) {
             r.jogo = jogo_aberto(&nomes).map(|(_, n)| n.to_owned()).unwrap_or_default();
         }
         // A capa da biblioteca da Steam, também para jogo achado pelo .exe que está instalado na Steam
@@ -1333,9 +1359,11 @@ mod testes {
         assert_eq!(Atividade::da_sala(&json!({ "jogo": "X", "jogoImagem": grande }), agora).unwrap().jogo_imagem, "");
         assert_eq!(Atividade::da_sala(&json!({ "jogo": "X", "jogoImagem": "data:image/jpeg;base64,/9j/<script>" }), agora).unwrap().jogo_imagem, "");
         assert_eq!(Atividade::da_sala(&json!({ "jogo": "X", "jogoDesde": agora + 3_600_000 }), agora).unwrap().jogo_desde, 0);
-        // Só a faixa vira o artista; a música sem nada some; o texto longo é cortado
-        let m = Atividade::da_sala(&json!({ "faixa": "Só a faixa", "pausada": true, "spotify": true, "capa": JPEG }), agora).unwrap().musica.unwrap();
-        assert_eq!((m.artista.as_str(), m.faixa.as_str(), m.pausada, m.spotify, m.capa.as_str()), ("Só a faixa", "", true, true, JPEG));
+        // Sem artista (ou o nome no lugar dele, como o app de antes mandava) é um arquivo, não uma música; o texto longo é cortado
+        assert_eq!(Atividade::da_sala(&json!({ "faixa": "Gravação 22-12 14h00", "pausada": true, "capa": JPEG }), agora), None);
+        assert_eq!(Atividade::da_sala(&json!({ "artista": "Gravação 22-12 14h00", "faixa": "" }), agora), None);
+        let m = Atividade::da_sala(&json!({ "artista": "A", "faixa": "F", "pausada": true, "spotify": true, "capa": JPEG }), agora).unwrap().musica.unwrap();
+        assert_eq!((m.artista.as_str(), m.faixa.as_str(), m.pausada, m.spotify, m.capa.as_str()), ("A", "F", true, true, JPEG));
         assert_eq!(Atividade::da_sala(&json!({ "side": "atv" }), agora), None);
         assert_eq!(Atividade::da_sala(&json!({ "jogo": 5, "artista": ["x"] }), agora), None);
         assert_eq!(Atividade::da_sala(&json!({ "jogo": "a".repeat(500) }), agora).unwrap().jogo.chars().count(), TEXTO_MAX);
@@ -1370,8 +1398,14 @@ mod testes {
         let m = musica_do_midia(linha).unwrap().unwrap();
         assert_eq!((m.faixa.as_str(), m.artista.as_str(), m.capa.as_str(), m.spotify, m.pausada), ("A faixa", "Quem", "data:image/jpeg;base64,/9j/AAAA", true, false));
         assert_eq!(musica_do_midia(r#"{"tocando":false}"#), Some(None));
-        assert!(musica_do_midia(r#"{"tocando":false,"pausada":true,"faixa":"F","capa":"iVBOR"}"#).unwrap().unwrap().pausada);
-        assert_eq!(musica_do_midia(r#"{"tocando":false,"pausada":true,"faixa":"F","capa":"iVBOR"}"#).unwrap().unwrap().capa, "", "capa que não é JPEG: fora");
+        assert!(musica_do_midia(r#"{"tocando":false,"pausada":true,"artista":"A","faixa":"F","capa":"iVBOR"}"#).unwrap().unwrap().pausada);
+        assert_eq!(musica_do_midia(r#"{"tocando":false,"pausada":true,"artista":"A","faixa":"F","capa":"iVBOR"}"#).unwrap().unwrap().capa, "", "capa que não é JPEG: fora");
+        // Só música: gravação e áudio aberto num player ficam no PC
+        let toca = |app: &str, artista: &str, faixa: &str, album: &str| musica_do_midia(&json!({ "tocando": true, "app": app, "artista": artista, "faixa": faixa, "album": album }).to_string()).unwrap().is_some();
+        assert!(toca("Spotify.exe", "Unknown Mortal Orchestra", "Faixa", "") && toca("foobar2000.exe", "Banda", "Faixa", "Disco"));
+        assert!(!toca("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "Banda", "Faixa", "Disco"));
+        assert!(!toca("Spotify.exe", "", "Gravação 22-12 14h00", "") && !toca("AIMP.exe", "Artista desconhecido", "Gravação", "Álbum desconhecido"));
+        assert!(!toca("winamp.exe", "Cris", "Gravação 22-12 14h00", "") && !toca("foobar2000.exe", "Unknown Artist", "Áudio", "Disco"));
         assert_eq!(musica_do_midia("lixo"), None);
         assert_eq!(musica_do_midia(r#"{"tocando":"sim"}"#), None);
     }
@@ -1454,7 +1488,7 @@ mod testes {
             "musicas": [
                 { "artista": "A", "faixa": "F", "capa": "data:image/svg+xml;base64,PHN2Zz4=", "em": agora - 3000 },
                 { "artista": "", "faixa": "Sem artista", "em": agora },
-                { "artista": "B", "faixa": "", "capa": JPEG, "em": agora + 60_000 },
+                { "artista": "B", "faixa": "G", "capa": JPEG, "em": agora + 60_000 },
             ],
         });
         let h = Historico::de(&chegou, agora);
@@ -1464,6 +1498,8 @@ mod testes {
         assert_eq!((h.musicas[0].capa.as_str(), h.musicas[1].em), ("", agora), "svg fora; relógio adiantado vira agora");
         assert_eq!(Historico::de(&h.em_json(), agora), h, "vai e volta igual");
         assert!(Historico::de(&json!("lixo"), agora).vazio());
+        // O nome de um arquivo guardado pelo app de antes some
+        assert!(Historico::de(&json!({ "musicas": [{ "artista": "Gravação 22-12 14h00", "faixa": "", "em": agora }] }), agora).vazio());
         // Entra no começo, sem repetir, e fica nos 3 últimos
         let mut g = Historico::default();
         for (i, nome) in ["A", "B", "C", "A", "D"].iter().enumerate() {

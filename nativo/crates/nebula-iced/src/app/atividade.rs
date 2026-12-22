@@ -85,7 +85,9 @@ fn chave_da_imagem(url: &str) -> u64 {
 /// A imagem de uma data: URL já conferida (JPEG ou PNG pequeno)
 fn decodificar(url: &str) -> Option<Handle> {
     let corpo = url.split_once(";base64,")?.1;
-    Some(Handle::from_bytes(STANDARD.decode(corpo).ok()?))
+    // O app faz de até 192; o ícone de um .exe pode ter 256
+    let bytes = STANDARD.decode(corpo).ok().filter(|b| crate::figura::cabe(b, 256))?;
+    Some(Handle::from_bytes(bytes))
 }
 
 /// `{ side: 'atv', ... }` com a minha, ou só `{ side: 'atv' }` (nada para mostrar)
@@ -172,6 +174,7 @@ impl App {
             musica: p.atividade_musica,
             tarefa: p.atividade_tarefa,
             steam: p.atividade_steam.iter().filter(|(_, v)| **v).map(|(id, _)| id.clone()).collect(),
+            steam_nao: p.atividade_steam.iter().filter(|(_, v)| !**v).map(|(id, _)| id.clone()).collect(),
         }
     }
 
@@ -425,6 +428,7 @@ impl App {
             self.prefs.atividade_steam.insert(id, mostrar);
         }
         self.atividade.novos_marcados.clear();
+        self.esquecer_os_recusados();
         self.salvar_voz();
         self.ler_atividade(true)
     }
@@ -435,6 +439,7 @@ impl App {
             return Task::none();
         }
         self.prefs.atividade_steam.insert(id, mostrar);
+        self.esquecer_os_recusados();
         self.salvar_voz();
         self.ler_atividade(true)
     }
@@ -443,8 +448,16 @@ impl App {
         for v in self.prefs.atividade_steam.values_mut() {
             *v = mostrar;
         }
+        self.esquecer_os_recusados();
         self.salvar_voz();
         self.ler_atividade(true)
+    }
+
+    /// Jogo desmarcado sai também dos últimos jogos do perfil
+    fn esquecer_os_recusados(&mut self) {
+        let p = &mut self.prefs;
+        let recusados: Vec<&str> = self.atividade.steam.iter().filter(|j| p.atividade_steam.get(&j.id) == Some(&false)).map(|j| j.nome.as_str()).collect();
+        p.atividade_hist.jogos.retain(|j| !recusados.iter().any(|r| r.eq_ignore_ascii_case(&j.nome)));
     }
 
     // ---------- Jogos novos da Steam: o aviso e a bolinha ----------

@@ -372,7 +372,8 @@ function limparAtividade(d) {
   const agora = Date.now();
   const instante = (v) => (Number.isInteger(v) && v >= agora - ATV_DESDE_MAX_MS && v <= agora + 5 * 60000 ? Math.min(v, agora) : 0);
   const a = { jogo: t(d?.jogo), jogoImagem: imagem(d?.jogoImagem), jogoDesde: instante(d?.jogoDesde), artista: t(d?.artista), faixa: t(d?.faixa), album: t(d?.album), capa: imagem(d?.capa) };
-  if (!a.artista && a.faixa) { a.artista = a.faixa; a.faixa = ''; }
+  // Sem artista ou sem faixa não é música: é o nome de um arquivo (versões antigas mandavam, com o nome no lugar do artista)
+  if (!a.artista || !a.faixa) a.artista = a.faixa = '';
   a.pausada = !!a.artista && d?.pausada === true;
   a.spotify = !!a.artista && d?.spotify === true; // a música vem do Spotify: a lista mostra o símbolo dele
   if (!a.artista) a.album = a.capa = ''; // sem música, sem capa
@@ -448,8 +449,8 @@ function limparHist(d, agora = Date.now()) {
       return nome && em ? { nome, imagem: atvLimparImagem(j?.imagem), em } : null;
     }),
     musicas: lista(d?.musicas, (m) => {
-      const artista = atvLimparTexto(m?.artista), em = quando(m?.em);
-      return artista && em ? { artista, faixa: atvLimparTexto(m?.faixa), capa: atvLimparImagem(m?.capa), em } : null;
+      const artista = atvLimparTexto(m?.artista), faixa = atvLimparTexto(m?.faixa), em = quando(m?.em);
+      return artista && faixa && em ? { artista, faixa, capa: atvLimparImagem(m?.capa), em } : null;
     }),
   };
 }
