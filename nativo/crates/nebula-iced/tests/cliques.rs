@@ -2086,6 +2086,23 @@ fn tirar_da_fila_tem_desfazer_e_a_fila_se_arrasta_pelo_puxador() {
 }
 
 #[test]
+fn o_me_ver_continua_aberto_quando_a_sala_muda() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    // A sala não me devolve o aviso da minha transmissão: nela, eu apareço sem transmitir
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    let eu = app.pessoas.iter().find(|p| p.eu).unwrap().id.clone();
+    let video = |id: &str| nebula_iced::app::Video { id: id.into(), nome: "Você".into(), estado: String::new(), tem_quadro: true, tem_som: false, vendo: 0 };
+    app.transmitindo = true;
+    app.videos.push(video(&eu));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
+    assert_eq!(app.videos.len(), 1, "uma novidade na sala não fecha a minha tela");
+    // Já sem transmitir, ela sai
+    app.transmitindo = false;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala_cheia()))]);
+    assert!(app.videos.is_empty());
+}
+
+#[test]
 fn a_musica_fica_no_palco_ao_lado_das_transmissoes() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let mut sala = sala_cheia();
@@ -2108,6 +2125,13 @@ fn a_musica_fica_no_palco_ao_lado_das_transmissoes() {
     let lugares = app.lugares();
     assert_eq!(lugares.iter().map(|l| (l.id.as_str(), l.grande)).collect::<Vec<_>>(), vec![("musica", true), ("2", false)]);
     assert!(ve(&app, "Trilha da partida") && ve(&app, "Mateus"));
+    // Saindo da música, a janela da transmissão volta a ocupar o palco na hora, sem ficar no tamanho de antes
+    let ao_lado = app.lugar_mostrado("2").unwrap();
+    aplicar(&mut app, vec![Mensagem::PararDeOuvir]);
+    let grande = app.lugares().remove(0);
+    let sozinha = app.lugar_mostrado("2").unwrap();
+    assert!(sozinha.2 > ao_lado.2 && (sozinha.2, sozinha.3) == (grande.largura as i32, grande.altura as i32), "{ao_lado:?} {sozinha:?}");
+    app.ouvindo = true;
     // Minimizada, sai do palco e o player fica fora da tela; com as telas minimizadas, a música fica com o palco
     app.musica_minimizada = true;
     assert_eq!(app.lugares().len(), 1);

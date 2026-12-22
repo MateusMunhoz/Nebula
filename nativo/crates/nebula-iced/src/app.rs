@@ -2910,8 +2910,10 @@ impl App {
         self.pedir_provas();
         self.aplicar_volumes();
         self.anunciar_sala();
-        // Parou de transmitir ou saiu da sala: larga o vídeo
-        let acabaram: Vec<String> = self.videos.iter().filter(|v| !self.pessoas.iter().any(|p| p.id == v.id && p.transmitindo)).map(|v| v.id.clone()).collect();
+        // Parou de transmitir ou saiu da sala: larga o vídeo. A sala não me devolve o aviso da minha própria transmissão: a minha
+        // quem sabe é o app, senão qualquer novidade na sala fechava o Me ver
+        let no_ar = |id: &str| self.pessoas.iter().any(|p| p.id == id && if p.eu { self.transmitindo } else { p.transmitindo });
+        let acabaram: Vec<String> = self.videos.iter().filter(|v| !no_ar(&v.id)).map(|v| v.id.clone()).collect();
         for id in acabaram {
             self.parar_video(&id);
         }
@@ -3812,8 +3814,20 @@ impl App {
         }
     }
 
-    /// Um tique do player: abre o vídeo da sala, acompanha o ponto dela e acerta o lugar dele na janela
+    /// A música entrando ou saindo do palco muda também o lugar das transmissões, que são outras janelas: sem isto, a que estava
+    /// sozinha continuava do tamanho do palco e aparecia por cima da música
     fn acompanhar_a_musica(&mut self) {
+        self.passo_da_musica();
+        self.atualizar_janelas();
+    }
+
+    /// Onde a janela do vídeo está agora, em pixels da janela do app, para os testes
+    pub fn lugar_mostrado(&self, id: &str) -> Option<(i32, i32, i32, i32)> {
+        self.lugares_mostrados.get(id).copied()
+    }
+
+    /// Um tique do player: abre o vídeo da sala, acompanha o ponto dela e acerta o lugar dele na janela
+    fn passo_da_musica(&mut self) {
         let (Some(sala), Some(musica), true) = (self.sala.clone(), self.musica.clone(), self.ouvindo) else {
             // A música acabou, sem ninguém sair: a rádio fica, e a próxima volta como esta estava
             if self.ouvindo {
