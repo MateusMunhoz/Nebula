@@ -912,6 +912,8 @@ pub enum Mensagem {
     ContaCodigo,
     ContaNome,
     ContaGoogle,
+    /// Desiste do login que ficou no navegador
+    CancelarGoogle,
     ContaSair,
     AmigoNovo(String),
     AdicionarAmigo,
@@ -1278,6 +1280,8 @@ pub struct App {
     pub conta_etapa: Etapa,
     pub conta_erro: String,
     pub conta_ocupada: bool,
+    /// O navegador está aberto no Google, e o app espera a volta
+    pub esperando_google: bool,
     pub campo_login: String,
     pub campo_senha: String,
     pub campo_codigo: String,
@@ -1975,6 +1979,7 @@ impl App {
             conta_etapa: Etapa::Login,
             conta_erro: String::new(),
             conta_ocupada: false,
+            esperando_google: false,
             campo_login: String::new(),
             campo_senha: String::new(),
             campo_codigo: String::new(),
@@ -2613,6 +2618,11 @@ impl App {
             }
         });
         *self.partes.conexao.lock().unwrap() = Some(conexao);
+    }
+
+    fn cancelar_google(&mut self) {
+        self.esperando_google = false;
+        self.com_a_conta(Conta::cancelar_google);
     }
 
     fn com_a_conta(&self, faz: impl FnOnce(&Conta)) {
@@ -3813,6 +3823,12 @@ impl App {
 
     fn mudar_conta(&mut self, evento: EventoConta) -> Task<Mensagem> {
         self.conta_ocupada = false;
+        // As listas dos amigos chegam o tempo todo e não dizem nada do Google; entrar ou sair da conta, sim
+        self.esperando_google &= match &evento {
+            EventoConta::Mudou(novo) => novo.usuario.is_some() == self.logado(),
+            EventoConta::Erro(_) | EventoConta::Aviso(_) | EventoConta::GoogleDeOutra(_) | EventoConta::Pede2fa | EventoConta::PedeNome { .. } | EventoConta::PedeConfirmacao { .. } => false,
+            _ => true,
+        };
         match evento {
             EventoConta::Mudou(novo) => {
                 if novo.usuario.is_some() {
@@ -6374,6 +6390,7 @@ impl App {
                 // Sem dois fatores, não há o que perguntar: o navegador abre direto, como no app atual
                 if acao == AcaoDeSeguranca::VincularGoogle && !self.conta.usuario.as_ref().is_some_and(|u| u.dois_fatores) {
                     self.protecao = None;
+                    self.esperando_google = true;
                     self.com_a_conta(|c| c.seguranca(Seguranca::VincularGoogle(String::new())));
                     return self.avisar("Abrindo o navegador… escolha a conta do Google e volte para cá.");
                 }
@@ -6413,6 +6430,7 @@ impl App {
                 if matches!(pedido, Seguranca::DesligarDoisFatores(_) | Seguranca::DesvincularGoogle(_) | Seguranca::VincularGoogle(_) | Seguranca::MoverGoogle(_)) {
                     self.protecao = None;
                 }
+                self.esperando_google |= matches!(pedido, Seguranca::VincularGoogle(_));
                 self.com_a_conta(|c| c.seguranca(pedido));
             }
             Mensagem::SalvarCodigos => {
@@ -6708,6 +6726,7 @@ impl App {
                 }
             }
             Mensagem::IrParaEtapa(etapa) => {
+                self.cancelar_google();
                 self.conta_erro.clear();
                 self.conta_etapa = etapa;
             }
@@ -6924,6 +6943,7 @@ impl App {
             Mensagem::CampoNomeConta(t) => self.campo_nome = t,
             Mensagem::ContaEntrar => {
                 self.conta_erro.clear();
+                self.esperando_google = false;
                 self.conta_ocupada = true;
                 let senha = std::mem::take(&mut self.campo_senha);
                 self.com_a_conta(|c| c.entrar(&self.campo_login, &senha));
@@ -6934,9 +6954,11 @@ impl App {
             }
             Mensagem::ContaNome => self.com_a_conta(|c| c.nome_google(&self.campo_nome)),
             Mensagem::ContaGoogle => {
-                self.conta_erro = "Termine o login no navegador que abriu.".into();
+                self.conta_erro.clear();
+                self.esperando_google = true;
                 self.com_a_conta(Conta::google);
             }
+            Mensagem::CancelarGoogle => self.cancelar_google(),
             Mensagem::ContaSair => self.com_a_conta(Conta::sair),
             Mensagem::AmigoNovo(t) => self.amigo_novo = t,
             Mensagem::AdicionarAmigo => {

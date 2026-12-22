@@ -336,6 +336,23 @@ fn o_primeiro_clique_vale() {
     aplicar(&mut app, vec![Mensagem::AlternarConta]);
     let m = clicar(&app, "Entrar com Google");
     assert!(matches!(m[..], [Mensagem::ContaGoogle]), "{m:?}");
+    // Esperando o navegador: dá para tentar de novo, usar a senha ou cancelar, e o app não reinicia para atualizar
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Terminou(String::new()))]);
+    app.primeira_entrada = false;
+    if !app.conta_aberta {
+        aplicar(&mut app, vec![Mensagem::AlternarConta]);
+    }
+    assert!(!app.ocupado_para_atualizar());
+    aplicar(&mut app, vec![Mensagem::ContaGoogle]);
+    assert!(app.esperando_google && app.ocupado_para_atualizar());
+    let m = clicar(&app, "Abrir o Google de novo");
+    assert!(matches!(m[..], [Mensagem::ContaGoogle]), "{m:?}");
+    let m = clicar(&app, "Entrar");
+    assert!(matches!(m[..], [Mensagem::ContaEntrar]), "{m:?}");
+    let m = clicar(&app, "Cancelar");
+    assert!(matches!(m[..], [Mensagem::CancelarGoogle]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.esperando_google && !app.ocupado_para_atualizar() && ve(&app, "Entrar com Google"));
 }
 
 fn ve(app: &App, texto: &str) -> bool {

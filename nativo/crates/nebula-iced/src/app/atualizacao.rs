@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use iced::Task;
 
-use super::{App, Mensagem, abrir_no_navegador, em_thread};
+use super::{App, Etapa, Mensagem, abrir_no_navegador, em_thread};
 use crate::atualizacao::{self as at, Novidade, Versao};
 
 /// Fora de foco há este tempo, o app está parado (`AUTO_PARADO_MS`)
@@ -84,9 +84,10 @@ impl Atualizacao {
 }
 
 impl App {
-    /// Uma sala (ou entrando nela), ou uma chamada tocando: reiniciar tiraria a pessoa de lá
-    fn ocupado_para_atualizar(&self) -> bool {
-        self.sala.is_some() || self.transmitindo || self.chamada.is_some() || self.primeira_entrada || matches!(self.tela, super::Tela::Sala | super::Tela::Conectando)
+    /// Uma sala (ou entrando nela), uma chamada tocando ou o login pela metade: reiniciar tiraria a pessoa de lá
+    pub fn ocupado_para_atualizar(&self) -> bool {
+        let no_login = self.esperando_google || self.conta_ocupada || (!self.logado() && matches!(self.conta_etapa, Etapa::Codigo | Etapa::Nome | Etapa::Confirmar | Etapa::Redefinir));
+        no_login || self.sala.is_some() || self.transmitindo || self.chamada.is_some() || self.primeira_entrada || matches!(self.tela, super::Tela::Sala | super::Tela::Conectando)
     }
 
     /// Como `podeAutoAtualizar`: ao abrir, ou parado

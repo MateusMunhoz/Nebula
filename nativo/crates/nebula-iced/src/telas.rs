@@ -4802,7 +4802,11 @@ impl App {
             match self.conta_etapa {
                 Etapa::Login => {
                     coluna = coluna.push(botao_texto(if livre { "Entrar" } else { "Entrando…" }, Tipo::Primario, 40.0, 14.0, None, livre.then_some(Mensagem::ContaEntrar)).width(Length::Fill));
-                    coluna = coluna.push(botao_texto("Entrar com Google", Tipo::Contorno, 40.0, 14.0, Some(GOOGLE), livre.then_some(Mensagem::ContaGoogle)).width(Length::Fill));
+                    let google = if self.esperando_google { "Abrir o Google de novo" } else { "Entrar com Google" };
+                    coluna = coluna.push(botao_texto(google, Tipo::Contorno, 40.0, 14.0, Some(GOOGLE), livre.then_some(Mensagem::ContaGoogle)).width(Length::Fill));
+                    if self.esperando_google {
+                        coluna = coluna.push(row![rotulo("Termine o login no navegador.", 13.0, TEXTO_2()).width(Length::Fill), link("Cancelar", 13.0, ACCENT(), Mensagem::CancelarGoogle)].align_y(Alignment::Center));
+                    }
                     coluna = coluna.push(row![link("Criar conta", 13.0, ACCENT(), Mensagem::IrParaEtapa(Etapa::Criar)), Space::new().width(Length::Fill), link("Esqueci a senha", 13.0, MUTED(), Mensagem::IrParaEtapa(Etapa::Esqueci))]);
                 }
                 Etapa::Codigo => coluna = coluna.push(botao_texto("Confirmar", Tipo::Primario, 40.0, 14.0, None, livre.then_some(Mensagem::ContaCodigo)).width(Length::Fill)),
