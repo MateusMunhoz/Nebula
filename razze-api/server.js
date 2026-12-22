@@ -32,6 +32,7 @@ const DM_E2E2_RE = /^e2e2:[A-Za-z0-9_-]+$/;
 // Aparelhos das mensagens: até 10 por conta; some sozinho depois de 180 dias sem aparecer
 const DM_DEVICE_RE = /^[a-f0-9]{16}$/;
 const DM_DEVICES_MAX = 10;
+const DM_PLATAFORMA_NOME = { windows: 'PC com Windows', linux: 'PC com Linux', android: 'celular Android' };
 const DM_DEVICE_KEEP_MS = 180 * 24 * 60 * 60 * 1000;
 const DM_PLATAFORMAS = new Set(['windows', 'linux', 'android']);
 const DM_KEY_RE = /^[A-Za-z0-9+/]{43}=$/; // chave pública X25519 (32 bytes, base64)
@@ -700,6 +701,16 @@ function createApiServer(options = {}) {
   // Aviso de segurança para o dono da conta (sem código); sem e-mail ligado, não faz nada
   const avisar = (email, assunto, texto) => { if (emailLigado() && email) correio.mandar({ to: email, subject: assunto + ' · Nebula', text: texto + '\n\nSe não foi você, fale com o administrador do servidor.\n' }); };
   const emailDaConta = (userId) => db.prepare('SELECT email, email_verificado AS ok FROM users WHERE id = ?').get(userId);
+  // Quem fica tirando e pondo aparelhos não enche a caixa de entrada do dono da conta: até 5 avisos por hora
+  const avisosDeAparelho = new Map();
+  const podeAvisarAparelho = (userId) => {
+    const agora = now();
+    for (const [id, a] of avisosDeAparelho) if (a.ate <= agora) avisosDeAparelho.delete(id);
+    const a = avisosDeAparelho.get(userId) || { n: 0, ate: agora + 60 * 60 * 1000 };
+    a.n += 1;
+    avisosDeAparelho.set(userId, a);
+    return a.n <= 5;
+  };
   const avisarConta = (userId, assunto, texto) => { const c = emailDaConta(userId); if (c?.ok) avisar(c.email, assunto, texto); };
 
   // ---- Dois fatores ----
@@ -1341,12 +1352,17 @@ function createApiServer(options = {}) {
         db.prepare('DELETE FROM dm_devices WHERE seen_at < ?').run(timestamp - DM_DEVICE_KEEP_MS);
         const dona = db.prepare('SELECT user_id AS userId, device_id AS deviceId FROM dm_devices WHERE public_key = ?').get(key);
         if (dona && (dona.userId !== userId || dona.deviceId !== deviceId)) throw new ApiError(409, 'key_in_use', 'Esta chave já é de outro aparelho.');
-        const existe = db.prepare('SELECT 1 FROM dm_devices WHERE user_id = ? AND device_id = ?').get(userId, deviceId);
+        const existe = db.prepare('SELECT public_key AS chave FROM dm_devices WHERE user_id = ? AND device_id = ?').get(userId, deviceId);
+        const outros = db.prepare('SELECT COUNT(*) AS n FROM dm_devices WHERE user_id = ? AND device_id <> ?').get(userId, deviceId).n;
         if (!existe && db.prepare('SELECT COUNT(*) AS n FROM dm_devices WHERE user_id = ?').get(userId).n >= DM_DEVICES_MAX) {
           throw new ApiError(409, 'too_many_devices', 'Sua conta já tem 10 aparelhos de mensagens. Remova um em Conta › Aparelhos.');
         }
         db.prepare('INSERT INTO dm_devices(user_id, device_id, public_key, nome, plataforma, created_at, seen_at) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, device_id) DO UPDATE SET public_key = excluded.public_key, nome = excluded.nome, plataforma = excluded.plataforma, seen_at = excluded.seen_at')
           .run(userId, deviceId, key, nome, plataforma, timestamp, timestamp);
+        // Aparelho novo (ou o mesmo com outra chave) passa a receber as mensagens: o dono da conta fica sabendo. O primeiro não avisa
+        if ((existe ? existe.chave !== key : outros > 0) && podeAvisarAparelho(userId)) {
+          avisarConta(userId, 'Aparelho novo na sua conta', 'O aparelho "' + nome + '" (' + DM_PLATAFORMA_NOME[plataforma] + ') entrou na sua conta ' + (handleDe(userId) || '') + ' e passou a receber as suas mensagens novas.\n\nSe foi você, não precisa fazer nada. Se não foi, remova o aparelho no Nebula, em Configurações › Conta › Aparelhos das mensagens, e troque a senha.');
+        }
         return send(res, 200, { ok: true });
       }
       if (method === 'GET' && pathname === '/v1/me/dm-devices') {

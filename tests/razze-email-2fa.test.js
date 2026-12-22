@@ -283,3 +283,26 @@ test('sem e-mail configurado tudo funciona como antes', async () => {
     assert.equal(cfg.emailConfirmation, false);
   } finally { await velho.close(); }
 });
+
+test('aparelho novo das mensagens avisa por e-mail: o primeiro não, repetir não, e no máximo 5 por hora', async () => {
+  const conta = await contaConfirmada('Gabi');
+  const chave = (n) => Buffer.alloc(32, n).toString('base64');
+  const registrar = (n, k, nome = 'PC da Gabi', plataforma = 'windows') => request('/v1/me/dm-devices/' + n.toString(16).padStart(16, '0'), { method: 'PUT', body: { publicKey: chave(k), nome, plataforma } }, conta.accessToken);
+  const avisos = async () => { await new Promise((r) => setTimeout(r, 30)); return caixa.filter((m) => m.to === conta.email && /Aparelho novo/.test(m.subject)); };
+  assert.equal((await registrar(1, 101)).status, 200);
+  assert.equal((await avisos()).length, 0);
+  assert.equal((await registrar(2, 102, 'Galaxy', 'android')).status, 200);
+  let lista = await avisos();
+  assert.equal(lista.length, 1);
+  assert.match(lista[0].text, /"Galaxy" \(celular Android\)/);
+  assert.match(lista[0].text, /Aparelhos das mensagens/);
+  await registrar(2, 102, 'Galaxy', 'android');
+  assert.equal((await avisos()).length, 1); // o mesmo aparelho aparecendo de novo
+  await registrar(2, 103, 'Galaxy', 'android');
+  assert.equal((await avisos()).length, 2); // a chave dele mudou
+  for (let n = 3; n <= 9; n++) await registrar(n, 100 + n + 1);
+  assert.equal((await avisos()).length, 5);
+  passar(60 * 60 * 1000 + 1);
+  await registrar(10, 120);
+  assert.equal((await avisos()).length, 6);
+});
