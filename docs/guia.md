@@ -429,6 +429,7 @@ No painel **Voz**, a voz fica dividida em canais: a **Voz geral** e as subsalas.
 **Mudar de canal** (o seu perfil não tem ações: microfone, fone e sair ficam no cartão Seu sinal, e para mudar de canal é só clicar nele), mais o volume. O **X** ao lado do nome, Esc ou um clique fora do painel volta para a lista. Se a pessoa escolheu um **fundo do perfil**, ele aparece atrás, só dentro da faixa ou da caixinha.
 - **Os nomes da pessoa:** quem está na conta aparece no perfil com os dois nomes: em destaque o **nome na sala** (o que ela escolheu no app) e, embaixo dele, pequeno, o **nome da conta** (o do servidor; ex.: "conta Flyleaf"). Se vocês já são amigos, o nome da conta vem da sua lista; senão, a dica dele diz "informado pelo app da pessoa". **Adicionar como amigo** manda o pedido para essa conta, não para o nome da sala (então funciona mesmo com os nomes diferentes ou com outro usuário de mesmo nome). Com um host ou servidor da sala em versão antiga, a conta não chega e vale o nome da sala, como antes.
 - **Céu na Lista:** na Lista, o céu pequeno em cima é só enfeite. Para escondê-lo ou mostrá-lo, use **Configurações › Aparência › Céu da voz em cima da lista**. O Mapa não muda.
+- **Mapa no centro da sala (app nativo):** com mais alguém na sala e ninguém transmitindo, o centro mostra os canais num mapa visto de lado, com a arte do céu da voz: cada canal é uma plataforma com um sol em cima, a nebulosa na cor dele e as pessoas girando em volta. O lugar de cada subsala e a forma do sol dela são sorteados, iguais para todos na sala. Clicar num canal entra nele; numa pessoa, abre o cartão dela; arrastar uma pessoa até outra plataforma muda ela de canal (para quem já pode mover). Num canal com mais de 6 pessoas, aparecem só o seu nome, o de quem fala e o debaixo do mouse. Os dois ícones no alto à esquerda trocam entre o mapa e os **cartões das pessoas**. Quando alguém transmite, as telas tomam o lugar. O mapa para com o app fora do foco ou com "reduzir movimento", e não aparece no modo gamer. Em **Configurações › Aparência**: **Mapa dos canais no centro**, **Mapa parado** e **Mapa pequeno em cima da lista** (desligado por padrão).
 - **Troca de host:** as subsalas continuam, e cada um fica no canal em que estava.
 - **Modo Internet:** o servidor da VPS precisa estar atualizado para ter subsalas; sem isso, o painel mostra só a lista de sempre.
 
@@ -631,6 +632,8 @@ Embaixo, o perfil mostra **Atividade**: um mosaico com os últimos jogos e músi
 
 ## Amigos
 
+No **app nativo**, o botão **Amigos**, no começo da barra de baixo, abre tudo num painel só: à esquerda, os pedidos de amizade, quem está online (com **Entrar** para quem está numa sala, e **Convidar** quando você está numa) e quem está offline, com a última mensagem; à direita, a conversa de quem você escolher. **Adicionar** mostra os dois jeitos: **Copiar meu link** (vale 7 dias, para 1 pessoa) ou colar o link ou o `nome#1234` que você recebeu. **Remover amigo** fica no **⋯** da conversa. O botão mostra o número de mensagens não lidas e pedidos, com a luz correndo quando há algo novo. Numa janela estreita, aparece um lado de cada vez. Sem nenhum amigo, o Início mostra o cartão **Adicione seus amigos**. O que segue é do app em Electron:
+
 No **envelope**, no começo da barra de baixo, tudo fica num painel só: em cima, **Online** (a foto de cada amigo
 online, com a bolinha verde; clicar abre a conversa) e, embaixo, as **Conversas**. Quem está jogando ou ouvindo música tem
 um anel na foto: com o mouse em cima, abre um cartão com o jogo (e a capa, se o jogo também está na sua Steam) ou a música
@@ -801,7 +804,7 @@ Abra **Configurações** pela engrenagem no pé da barrinha da direita. A barrin
 
 No app nativo, a janela abre do tamanho e no lugar em que você a deixou, até maximizada. Se o monitor não estiver mais lá, ela aparece no que sobrou. Para abrir sempre no tamanho padrão, desligue **Configurações › Aparência › Lembrar o tamanho e o lugar da janela**.
 
-No app nativo, a sala abre no **Modo 3D**: o chat, as telas e as pessoas lado a lado; clique na base de um painel para dar zoom nele. Para voltar ao layout normal, use **Mais › Modo 3D** na sala ou a chave em **Configurações › Aparência**; a escolha fica salva. Com a janela mais estreita que 1100 px, vale o layout normal.
+No app nativo, a sala abre no **Modo 3D**: o chat, as telas e as pessoas lado a lado; o ícone no alto do chat ou das pessoas mostra só aquele painel, e de novo volta aos três. Para voltar ao layout normal, use **Mais › Modo 3D** na sala ou a chave em **Configurações › Aparência**; a escolha fica salva. Com a janela mais estreita que 1100 px, vale o layout normal.
 
 Prefere tudo do outro lado? **Configurações › Aparência › Espelhar a interface** troca os lados: a barrinha, o chat e a voz vão para a esquerda. O resto continua igual, e a escolha fica salva (trocar de tema não desfaz).
 

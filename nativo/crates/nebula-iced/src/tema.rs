@@ -1771,7 +1771,7 @@ fn aneis(n: usize, mapa: bool) -> &'static [f32] {
 }
 
 /// O mesmo número para o mesmo texto, para cada anel começar num ângulo próprio e fixo (`skyHash`)
-fn espalhar(texto: &str) -> u32 {
+pub fn espalhar(texto: &str) -> u32 {
     // FNV-1a e uma mistura final, para textos parecidos ("ceu1", "ceu2") darem números bem diferentes
     let mut h = texto.bytes().fold(0x811c_9dc5u32, |h, c| (h ^ u32::from(c)).wrapping_mul(0x0100_0193));
     h ^= h >> 16;

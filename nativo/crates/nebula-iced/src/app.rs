@@ -66,7 +66,11 @@ pub const CAMPO_DA_CONVERSA: &str = "campo-da-conversa";
 pub const CAMPO_DA_MUSICA: &str = "campo-da-musica";
 pub const CAMPO_DA_PLAYLIST: &str = "campo-da-playlist";
 /// As larguras na barra de conversas: o envelope, cada conversa e o "+N", como `DM_W_CHIP` e `DM_W_MORE`
-pub const ENVELOPE_NA_BARRA: f32 = 32.0;
+pub const AMIGOS_NA_BARRA: f32 = 92.0;
+/// Com o número de novidades dentro dele
+pub const AMIGOS_COM_NOVAS: f32 = 122.0;
+/// O painel de amigos com a conversa ao lado; numa janela mais estreita, só um dos dois
+pub const PAINEL_DE_AMIGOS: f32 = 800.0;
 pub const CHIP_NA_BARRA: f32 = 34.0;
 pub const MAIS_NA_BARRA: f32 = 44.0;
 /// Quanto tempo o "Tirou … · Desfazer" fica na fila
@@ -619,6 +623,10 @@ pub enum Mensagem {
     MedirSom,
     /// Liga e desliga o modo 3D da sala
     AlternarModo3D,
+    /// O centro da sala: o mapa dos canais ou os cartões das pessoas
+    MapaNoCentro(bool),
+    AlternarMapaParado,
+    AlternarCeuNaLista,
     /// O clique na base de um painel do modo 3D: zoom nele, ou de volta aos três
     Zoom3D(crate::tres_d::Painel),
     /// Um quadro da animação do zoom
@@ -655,6 +663,10 @@ pub enum Mensagem {
     SalvarCodigos,
     TrocarDeConta,
     CopiarMeuLink,
+    /// O lado de adicionar alguém no painel de amigos; de fora dele, abre o painel
+    AdicionandoAmigo(bool),
+    /// O que mais dá para fazer com o amigo da conversa (remover)
+    AlternarMaisDaConversa,
     RevogarLink(String),
     AceitarConviteDeAmigo,
     RecusarConviteDeAmigo,
@@ -1326,6 +1338,8 @@ pub struct App {
     pub ceu_eventos: Vec<(crate::tema::EventoDoCeu, Instant, f32)>,
     /// O balão do canal aberto no mapa, como `skyCard`
     pub sol_aberto: Option<String>,
+    pub adicionando_amigo: bool,
+    pub mais_da_conversa: bool,
     /// O menu do botão direito de uma tela assistida: de quem é e onde foi o clique
     pub menu_da_tela: Option<(String, Point)>,
     /// "Qual câmera usar": as câmeras do PC, e se a escolha vai para o canto da tela (senão, vira a transmissão)
@@ -1888,6 +1902,8 @@ impl App {
             arrasto_voz: None,
             ceu_antes: None,
             sol_aberto: None,
+            adicionando_amigo: false,
+            mais_da_conversa: false,
             menu_da_tela: None,
             menu_de_cameras: None,
             cameras_no_canto: HashSet::new(),
@@ -4218,9 +4234,28 @@ impl App {
         if self.tela == Tela::Sala && !self.no_inicio { self.largura_do_palco() } else { self.tamanho.width }
     }
 
+    /// O que espera uma resposta: mensagens não lidas e pedidos de amizade
+    pub fn novas_dos_amigos(&self) -> u32 {
+        self.nao_lidas.values().sum::<u32>() + self.conta.recebidos.len() as u32
+    }
+
+    pub fn largura_do_botao_amigos(&self) -> f32 {
+        if self.novas_dos_amigos() > 0 { AMIGOS_COM_NOVAS } else { AMIGOS_NA_BARRA }
+    }
+
+    /// Cabem os amigos e a conversa lado a lado
+    pub fn painel_de_amigos_largo(&self) -> bool {
+        self.tamanho.width >= PAINEL_DE_AMIGOS + 20.0
+    }
+
+    /// O centro da sala é de quem está nela: ninguém transmite, e há mais alguém. É onde o mapa ou os cartões aparecem
+    pub fn centro_livre(&self) -> bool {
+        !self.prefs.modo_gamer && !self.ver_mapa && self.pessoas.len() > 1 && !self.pessoas.iter().any(|p| p.transmitindo)
+    }
+
     /// Quantas conversas cabem na barra; as outras vão para o "+N", como `dmVisibleCount`
     pub fn chips_que_cabem(&self) -> usize {
-        let livre = self.largura_da_barra() - 10.0 - ENVELOPE_NA_BARRA - 6.0 - 10.0;
+        let livre = self.largura_da_barra() - 10.0 - self.largura_do_botao_amigos() - 6.0 - 10.0;
         let n = self.chips.len();
         if n as f32 * CHIP_NA_BARRA <= livre {
             return n;
@@ -5497,6 +5532,18 @@ impl App {
                 self.salvar_voz();
             }
             Mensagem::MedirSom => self.niveis_do_som = self.midia.niveis_do_som(),
+            Mensagem::MapaNoCentro(sim) => {
+                self.prefs.mapa_no_centro = sim;
+                self.salvar_voz();
+            }
+            Mensagem::AlternarMapaParado => {
+                self.prefs.mapa_parado = !self.prefs.mapa_parado;
+                self.salvar_voz();
+            }
+            Mensagem::AlternarCeuNaLista => {
+                self.prefs.ceu_na_lista = !self.prefs.ceu_na_lista;
+                self.salvar_voz();
+            }
             Mensagem::AlternarModo3D => {
                 self.prefs.modo_3d = !self.prefs.modo_3d;
                 self.zoom_3d = None;
@@ -6849,7 +6896,10 @@ impl App {
                     self.chips.push(id.clone());
                 }
                 self.trazer_para_a_barra(&id);
-                self.amigos_aberto = false;
+                // Escolhida no painel de amigos, abre ao lado da lista
+                self.amigos_aberto &= self.painel_de_amigos_largo();
+                self.adicionando_amigo = false;
+                self.mais_da_conversa = false;
                 let conectar = self.garantir_direto(&id);
                 self.conversa = Some(id);
                 self.salvar_barra();
@@ -6935,7 +6985,24 @@ impl App {
                 }
             }
             Mensagem::AlternarMaisConversas => self.mais_conversas = !self.mais_conversas,
+            Mensagem::AdicionandoAmigo(sim) => {
+                if !self.logado() {
+                    self.conta_aberta = true;
+                    return Task::none();
+                }
+                self.adicionando_amigo = sim;
+                self.conta_erro.clear();
+                if sim {
+                    self.amigos_aberto = true;
+                    if self.conversa.take().is_some() {
+                        self.salvar_barra();
+                    }
+                    self.com_a_conta(Conta::listar_links);
+                }
+            }
+            Mensagem::AlternarMaisDaConversa => self.mais_da_conversa = !self.mais_da_conversa,
             Mensagem::OutraConversa => {
+                self.adicionando_amigo = false;
                 self.conversa = None;
                 self.salvar_barra();
                 self.amigos_aberto = true;
@@ -6984,9 +7051,16 @@ impl App {
             Mensagem::AlternarAmigos => {
                 if self.logado() {
                     self.amigos_aberto = !self.amigos_aberto;
+                    self.adicionando_amigo = false;
+                    // Fechar o painel fecha a conversa ao lado dele; a travada continua, na janela dela
+                    let fecha = !self.amigos_aberto && self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c));
+                    if fecha {
+                        self.conversa = None;
+                        self.salvar_barra();
+                    }
                     if self.amigos_aberto {
-                        // O painel sobe no lugar da conversa, mesmo travada
-                        if self.conversa.take().is_some() {
+                        // A conversa aberta passa para o lado da lista; sem espaço, o painel sobe no lugar dela, mesmo travada
+                        if !self.painel_de_amigos_largo() && self.conversa.take().is_some() {
                             self.salvar_barra();
                         }
                         self.com_a_conta(Conta::listar_links);
@@ -7053,7 +7127,10 @@ impl App {
             Mensagem::RecusarConviteDeAmigo => self.convite_de_amigo = None,
             Mensagem::AceitarPedido(id) => self.com_a_conta(|c| c.aceitar(&id)),
             Mensagem::CancelarPedido(id) => self.com_a_conta(|c| c.cancelar(&id)),
-            Mensagem::RemoverAmigo(id) => self.com_a_conta(|c| c.remover(&id)),
+            Mensagem::RemoverAmigo(id) => {
+                self.mais_da_conversa = false;
+                self.com_a_conta(|c| c.remover(&id));
+            }
             Mensagem::ListarAparelhos => self.com_a_conta(|c| c.listar_aparelhos()),
             Mensagem::RemoverAparelho(id) => {
                 if self.aparelho_a_remover.as_deref() == Some(id.as_str()) {
@@ -7351,7 +7428,7 @@ impl App {
     }
 
     pub fn ceu_girando(&self) -> bool {
-        self.pode_animar() && self.sala.is_some() && (self.pessoas.iter().any(|p| p.na_voz) || crate::tema::desenho() == crate::tema::Desenho::TopGun)
+        self.pode_animar() && self.sala.is_some() && (self.ver_mapa || self.prefs.ceu_na_lista) && (self.pessoas.iter().any(|p| p.na_voz) || crate::tema::desenho() == crate::tema::Desenho::TopGun)
     }
 
     pub fn segundos(&self) -> f32 {

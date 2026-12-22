@@ -108,10 +108,13 @@ fn o_primeiro_clique_vale() {
     // O canal inteiro entra na voz: a linha, o mapa e o "Ninguém aqui"
     let m = clicar(&app, "Voz geral");
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c.is_empty()), "o clique na linha do canal não valeu: {m:?}");
+    // O mapa pequeno em cima da lista, para quem ligou
+    app.prefs.ceu_na_lista = true;
     let m = no_ceu(&app, 897.0, 190.0);
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c.is_empty()), "o clique no sol da Voz geral não valeu: {m:?}");
     let m = no_ceu(&app, 1097.0, 190.0);
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "o clique no sol da subsala não valeu: {m:?}");
+    app.prefs.ceu_na_lista = false;
     let m = clicar(&app, "Subsala_1");
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "{m:?}");
     // Sem ninguém transmitindo e no mapa, o botão aparece sem rolar
@@ -146,9 +149,11 @@ fn o_primeiro_clique_vale() {
 
     // Já no canal, clicar nele não faz nada
     assert!(clicar(&app, "Voz geral").is_empty());
+    app.prefs.ceu_na_lista = true;
     assert!(no_ceu(&app, 897.0, 190.0).is_empty());
     let m = no_ceu(&app, 1097.0, 190.0);
     assert!(matches!(&m[..], [Mensagem::IrParaCanal(c)] if c == "1"), "na voz, o outro sol muda de canal: {m:?}");
+    app.prefs.ceu_na_lista = false;
 
     // Os ajustes da voz: sem abrir microfone nenhum
     aplicar(&mut app, vec![Mensagem::AbrirAjustesDeVoz]);
@@ -2081,7 +2086,7 @@ fn a_barra_de_conversas_completa() {
     let conta = EstadoDaConta { usuario: Some(usuario), amigos, ..EstadoDaConta::default() };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta.clone()))]);
     // Sem conversa nenhuma, a dica no lugar
-    assert!(ve(&app, "Clique no envelope para abrir uma conversa privada"));
+    assert!(ve(&app, "Converse com seus amigos ou adicione alguém"));
     let agora = chrono::Local::now().timestamp_millis();
     let de = |id: &String, n: u64, texto: &str| Mensagem::Conta(EventoConta::Mensagem { amigo: id.clone(), mensagem: MensagemDireta { id: n.to_string(), seq: n, de: id.clone(), texto: texto.into(), quando: agora + n as i64, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() } });
     aplicar(&mut app, vec![de(&beto, 1, "oi"), de(&claudio, 2, "bora jogar?")]);
@@ -2125,11 +2130,11 @@ fn a_barra_de_conversas_completa() {
 
     // A busca acha sem acento; sem ninguém, avisa
     aplicar(&mut app, vec![Mensagem::BuscarAmigo("claudio".into())]);
-    assert!(ve(&app, "Cláudio") && !ve(&app, &espacado("HOJE")), "buscando, sem os grupos");
+    assert!(ve(&app, "Cláudio") && !ve(&app, &espacado("ONLINE · 1")), "buscando, sem os grupos");
     aplicar(&mut app, vec![Mensagem::BuscarAmigo("zzz".into())]);
     assert!(ve(&app, "Ninguém com “zzz”."));
     aplicar(&mut app, vec![Mensagem::BuscarAmigo(String::new())]);
-    assert!(ve(&app, &espacado("HOJE")) && ve(&app, &espacado("AMIGOS")), "os grupos pela data da última mensagem");
+    assert!(ve(&app, &espacado("ONLINE · 1")) && ve(&app, &espacado("OFFLINE · 11")), "quem está online vem primeiro");
     aplicar(&mut app, vec![Mensagem::FecharPaineis]);
 
     // Numa janela estreita, o que não cabe vai para o "+N"; abrir uma de lá traz para a barra
@@ -3361,14 +3366,15 @@ fn modo_3d_tres_paineis_zoom_e_ordem() {
     }
     let lado = app.lado_3d();
     assert_eq!((app.x_do_palco(), app.largura_do_palco()), (lado, 1400.0 - 2.0 * lado));
-    assert!(ve(&app, "Pessoas na sala"), "a base das pessoas");
+    assert!(!ve(&app, "Pessoas na sala"), "sem as bases: o painel vai até embaixo");
     assert!(!ve(&app, "Ocultar painel"));
     assert!(app.chat_aberto(), "o chat está à vista na lateral");
-    // A base do chat dá zoom nele; as telas ficam cobertas
-    let m = clicar(&app, "Chat");
-    assert!(matches!(m[..], [Mensagem::Zoom3D(Painel::Chat)]), "{m:?}");
-    aplicar(&mut app, m);
-    assert!(app.cobre_palco() && app.chat_aberto() && ve(&app, "Voltar aos 3 painéis"));
+    // O botão no alto do chat mostra só ele; as telas ficam cobertas
+    aplicar(&mut app, vec![Mensagem::Zoom3D(Painel::Chat)]);
+    assert!(app.cobre_palco() && app.chat_aberto());
+    let titulo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Chat").map(|t| t.visible_bounds()).unwrap().unwrap();
+    let m = clicar_em(&app, app.tamanho.width - 16.0 - 12.0 - 12.0 - 14.0, titulo.center_y());
+    assert!(matches!(m[..], [Mensagem::Zoom3D(Painel::Chat)]), "o mesmo botão volta aos três: {m:?}");
     // Arrastar com zoom anda para o vizinho
     aplicar(&mut app, vec![Mensagem::ArrastouParaOLado(1)]);
     assert_eq!(app.zoom_3d, Some(Painel::Telas));
@@ -3536,7 +3542,8 @@ fn montar_e_tocar_uma_playlist_na_janela_da_musica() {
     assert!(app.playlists.alimentador.is_none(), "acabou a playlist");
     // A música aparece como um cartão na direita, como uma transmissão; clicar nele ouve
     assert!(ve(&app, "TOCANDO") && ve(&app, "1 na fila"));
-    let m = clicar(&app, "TOCANDO");
+    // No meio do cartão: o selo fica na ponta, onde a perspectiva do 3D desloca o desenho
+    let m = clicar_em(&app, 1115.0, 313.0);
     assert!(matches!(&m[..], [Mensagem::Ouvir(c)] if c.is_empty()), "{m:?}");
     // Apagar fica no menu e pede confirmação; mexer em outra coisa desiste
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Abrir), Mensagem::Playlist(MsgPlaylist::Opcoes)]);
@@ -3789,4 +3796,76 @@ fn o_que_muda_com_o_app_fora_do_foco_acende_quando_ele_volta() {
     let tarde = app.agora + std::time::Duration::from_secs(8);
     aplicar(&mut app, vec![Mensagem::Quadro(tarde)]);
     assert!(!app.novidades.tem_acesas());
+}
+
+#[test]
+fn o_centro_da_sala_mostra_o_mapa_ou_os_cartoes() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1400.0, 900.0);
+    let mut sala = sala_cheia();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::EstadoDeVoz(true, false, false)]);
+    assert!(!app.centro_livre(), "alguém transmite: o centro é das telas");
+    sala.membros[1].transmitindo = false;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.centro_livre() && app.prefs.mapa_no_centro);
+    // Varre o centro: dá para entrar na subsala, e clicar numa pessoa abre o cartão dela
+    let varrer = |app: &App| {
+        let (x0, largo) = (app.x_do_palco(), app.largura_do_palco());
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        for i in 0..45 {
+            for j in 0..40 {
+                tela.point_at(iced::Point::new(x0 + largo * (i as f32 + 0.5) / 45.0, 110.0 + 16.0 * j as f32));
+                let _ = tela.simulate(iced_test::simulator::click());
+            }
+        }
+        tela.into_messages().collect::<Vec<_>>()
+    };
+    let m = varrer(&app);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::IrParaCanal(c) if c == "1")), "a plataforma da Subsala_1");
+    assert!(!m.iter().any(|m| matches!(m, Mensagem::IrParaCanal(c) if c.is_empty())), "já estou na Voz geral");
+    for id in ["1", "2", "3"] {
+        assert!(m.iter().any(|m| matches!(m, Mensagem::AbrirVolume(p) if p == id)), "a pessoa {id}");
+    }
+    aplicar(&mut app, vec![Mensagem::MapaNoCentro(false)]);
+    assert!(!varrer(&app).iter().any(|m| matches!(m, Mensagem::IrParaCanal(_))), "os cartões no lugar do mapa");
+    // No modo gamer, sem mapa (direto no ajuste: a mensagem troca as cores, que os testes em paralelo dividem)
+    aplicar(&mut app, vec![Mensagem::MapaNoCentro(true)]);
+    app.prefs.modo_gamer = true;
+    assert!(!app.centro_livre());
+}
+
+#[test]
+fn os_amigos_num_lugar_so() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let beto = "b".repeat(32);
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#1".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
+    // Sem amigos: o Início diz por que adicionar, e o painel já abre em adicionar
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), ..EstadoDaConta::default() }))]);
+    assert!(ve(&app, "Adicione seus amigos"));
+    let m = clicar(&app, "Tenho um link ou nome");
+    assert!(matches!(m[..], [Mensagem::AdicionandoAmigo(true)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.amigos_aberto && ve(&app, "Mande o seu link") && ve(&app, "Recebeu um link ou nome?") && ve(&app, "ana#0001"));
+    let m = clicar(&app, "Amigos");
+    assert!(!m.is_empty());
+    // Com um amigo: a conversa abre ao lado da lista
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() })), Mensagem::AdicionandoAmigo(false)]);
+    assert!(ve(&app, "Escolha um amigo para conversar") && !ve(&app, "Adicione seus amigos"));
+    // Na linha do painel: "Beto" também está no Início, atrás dele
+    let m = clicar_em(&app, 150.0, 270.0);
+    aplicar(&mut app, m);
+    assert!(app.amigos_aberto && app.conversa.as_ref() == Some(&beto) && ve(&app, "Buscar amigo"));
+    // Remover fica nas opções da conversa
+    assert!(!ve(&app, "Remover amigo"));
+    aplicar(&mut app, vec![Mensagem::AlternarMaisDaConversa]);
+    let m = clicar(&app, "Remover amigo");
+    assert!(matches!(&m[..], [Mensagem::RemoverAmigo(id)] if *id == beto), "{m:?}");
+    // Fechar o painel fecha a conversa junto
+    aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+    assert!(!app.amigos_aberto && app.conversa.is_none());
+    // Numa janela estreita, um de cada vez
+    app.tamanho = iced::Size::new(810.0, 700.0);
+    aplicar(&mut app, vec![Mensagem::AlternarAmigos, Mensagem::AbrirConversa(beto)]);
+    assert!(!app.amigos_aberto && app.conversa.is_some());
 }
