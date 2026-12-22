@@ -2,8 +2,11 @@
 //! presença e salas dos amigos.
 
 use std::io::{BufRead, BufReader, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -42,8 +45,10 @@ fn abrir() -> Servidor {
     Servidor { processo, entrada, linhas, dados }
 }
 
+/// Uma pasta nova a cada chamada: os testes rodam juntos, e dois com o mesmo nome trocariam a sessão guardada um do outro
 fn pasta(nome: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("nebula-conta-{}-{nome}", std::process::id()));
+    static VEZ: AtomicU32 = AtomicU32::new(0);
+    let p = std::env::temp_dir().join(format!("nebula-conta-{}-{}-{nome}", std::process::id(), VEZ.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&p);
     p
 }
@@ -319,6 +324,59 @@ fn evento(eventos: &Receiver<EventoConta>, oque: &str, achar: impl Fn(&EventoCon
             panic!("{oque}: {texto}");
         }
     }
+}
+
+/// Uma passagem até a RazzeAPI de teste que pode cair e voltar, como a rede do PC
+fn rede(porta: u64) -> (String, Arc<AtomicBool>) {
+    let entrada = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", entrada.local_addr().unwrap());
+    let ligada = Arc::new(AtomicBool::new(true));
+    let estado = ligada.clone();
+    std::thread::spawn(move || {
+        for daqui in entrada.incoming().map_while(Result::ok) {
+            if !estado.load(Ordering::Relaxed) {
+                continue; // fecha a conexão na hora
+            }
+            let la = TcpStream::connect(format!("127.0.0.1:{porta}")).unwrap();
+            for (mut de, mut para) in [(daqui.try_clone().unwrap(), la.try_clone().unwrap()), (la, daqui)] {
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut de, &mut para);
+                    let _ = para.shutdown(Shutdown::Write);
+                });
+            }
+        }
+    });
+    (base, ligada)
+}
+
+#[test]
+fn abrir_sem_rede_entra_sozinho_quando_ela_volta() {
+    let api = abrir();
+    let (base, ligada) = rede(api.dados["porta"].as_u64().unwrap());
+    let p = pasta("sem-rede");
+    let iniciar = || {
+        let (envia, eventos) = channel();
+        let c = Conta::iniciar(&base, &p, move |e| drop(envia.send(e))).unwrap();
+        (c, eventos)
+    };
+    let (ana, eventos) = iniciar();
+    ana.entrar(api.dados["ana"]["email"].as_str().unwrap(), api.dados["ana"]["senha"].as_str().unwrap());
+    esperar(&eventos, |e| e.usuario.is_some());
+    drop(ana);
+    std::thread::sleep(Duration::from_millis(300));
+
+    // O app abre sem rede: não entra, mas também não esquece a sessão
+    ligada.store(false, Ordering::Relaxed);
+    let (ana, eventos) = iniciar();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(eventos.try_recv().is_err(), "sem rede não há o que mostrar");
+    assert!(p.join("conta.json").exists());
+
+    // A rede volta: o usuário e as conversas chegam sem ninguém pedir
+    ligada.store(true, Ordering::Relaxed);
+    evento(&eventos, "as conversas", |e| matches!(e, EventoConta::Conversas(_)));
+    assert_eq!(esperar(&eventos, |e| e.usuario.is_some()).usuario.unwrap().nome, "Ana");
+    drop(ana);
 }
 
 #[test]

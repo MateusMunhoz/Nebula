@@ -793,11 +793,7 @@ impl Servico {
     fn rodar(mut self, pedidos: &Receiver<Pedido>) {
         if let Some(token) = self.cofre.abrir(self.api.base()) {
             self.api.usar_token(token);
-            match self.api.get("/v1/me") {
-                Ok(v) => self.entrou_com(&v),
-                Err(e) if e.status == 401 || e.status == 403 => self.limpar_sessao(),
-                Err(_) => {} // sem rede agora: a sessão continua guardada e o próximo batimento tenta de novo
-            }
+            self.abrir_sessao();
         }
         let (mut batimento, mut leitura, mut sinais) = (Instant::now(), Instant::now(), Instant::now());
         loop {
@@ -814,6 +810,9 @@ impl Servico {
                 sinais = Instant::now();
             }
             if leitura.elapsed() >= INTERVALO_DAS_MENSAGENS {
+                if self.falta_entrar() {
+                    self.abrir_sessao();
+                }
                 if batimento.elapsed() >= INTERVALO {
                     self.atualizar();
                     batimento = Instant::now();
@@ -1499,6 +1498,20 @@ impl Servico {
         }
     }
 
+    /// Tem a sessão guardada, mas o app abriu sem rede e ainda não sabe de quem ela é
+    fn falta_entrar(&self) -> bool {
+        self.api.tem_token() && self.estado.usuario.is_none()
+    }
+
+    /// Entra com a sessão guardada. Sem rede, ela continua guardada e a próxima volta tenta de novo
+    fn abrir_sessao(&mut self) {
+        match self.api.get("/v1/me") {
+            Ok(v) => self.entrou_com(&v),
+            Err(e) if e.status == 401 || e.status == 403 => self.limpar_sessao(),
+            Err(_) => {}
+        }
+    }
+
     fn entrou_com(&mut self, v: &Value) {
         let usuario = ler_usuario(&v["user"]);
         self.abrir_mensagens(&usuario.id);
@@ -1534,7 +1547,7 @@ impl Servico {
     }
 
     fn atualizar(&mut self) {
-        if !self.api.tem_token() {
+        if !self.api.tem_token() || self.falta_entrar() {
             return;
         }
         let resultado = self.api.post("/v1/presence/heartbeat", Some(&corpo_do_batimento(self.sala.as_ref()))).and_then(|_| {

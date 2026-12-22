@@ -59,6 +59,24 @@ pub fn videos_do_texto(texto: &str) -> Vec<String> {
     texto.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter_map(id_do_link).collect()
 }
 
+/// Os vídeos dos links do texto. Uma palavra solta de 11 letras ("Radioactive") também passaria por id, e aqui é nome de música
+pub fn links_do_texto(texto: &str) -> Vec<String> {
+    texto.split(|c: char| c.is_whitespace() || c == ',' || c == ';').filter(|t| t.contains('/')).filter_map(id_do_link).collect()
+}
+
+/// Parece um endereço (mesmo que não seja de um vídeo), e não o nome de uma música
+pub fn parece_link(texto: &str) -> bool {
+    texto.split_whitespace().any(|t| t.starts_with("http://") || t.starts_with("https://") || t.contains("youtube.com") || t.contains("youtu.be"))
+}
+
+pub fn quantas(n: usize) -> String {
+    match n {
+        0 => "nenhuma música".to_owned(),
+        1 => "1 música".to_owned(),
+        _ => format!("{n} músicas"),
+    }
+}
+
 fn ler_musica(v: &Value, max_titulo: usize, video: &str, titulo: &str) -> Option<Musica> {
     let id = v[video].as_str().filter(|id| id_valido(id))?;
     Some(Musica { video: id.to_owned(), titulo: limpo(v[titulo].as_str().unwrap_or(""), max_titulo) })
@@ -72,9 +90,11 @@ pub fn de_json(v: &Value) -> Vec<Playlist> {
         .iter()
         .filter_map(|p| {
             let nome = limpo(p["nome"].as_str()?, MAX_NOME);
-            let musicas: Vec<Musica> = p["musicas"].as_array()?.iter().filter_map(|m| ler_musica(m, MAX_TITULO, "video", "titulo")).take(MAX_MUSICAS).collect();
+            // A playlist recém-criada ainda não tem música, e fica. A que só tinha vídeos que não servem sai
+            let todas = p["musicas"].as_array()?;
+            let musicas: Vec<Musica> = todas.iter().filter_map(|m| ler_musica(m, MAX_TITULO, "video", "titulo")).take(MAX_MUSICAS).collect();
             let id = p["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 32 && id.bytes().all(|b| b.is_ascii_alphanumeric())).map_or_else(novo_id, str::to_owned);
-            (!nome.is_empty() && !musicas.is_empty() && vistas.insert(id.clone())).then(|| Playlist { id, nome, musicas, na_sala: p["naSala"].as_bool().unwrap_or(false) })
+            (!nome.is_empty() && (!musicas.is_empty() || todas.is_empty()) && vistas.insert(id.clone())).then(|| Playlist { id, nome, musicas, na_sala: p["naSala"].as_bool().unwrap_or(false) })
         })
         .take(MAX_PLAYLISTS)
         .collect()
@@ -120,7 +140,7 @@ pub fn salvar(arquivo: &Path, playlists: &[Playlist]) -> bool {
 pub fn para_a_sala(playlists: &[Playlist]) -> Value {
     let lista: Vec<Value> = playlists
         .iter()
-        .filter(|p| p.na_sala)
+        .filter(|p| p.na_sala && !p.musicas.is_empty())
         .take(MAX_NA_SALA)
         .map(|p| json!({ "name": p.nome, "songs": p.musicas.iter().take(MAX_MUSICAS).map(|m| json!({ "videoId": m.video, "title": m.titulo.chars().take(MAX_TITULO_NA_SALA).collect::<String>() })).collect::<Vec<_>>() }))
         .collect();
@@ -181,6 +201,15 @@ impl Alimentador {
         Alimentador { canal, nome: playlist.nome.clone(), restantes: playlist.musicas.iter().cloned().collect(), esperando: false, comecou: false }
     }
 
+    /// A primeira já entrou no lugar da música que tocava: falta a sala responder, e o resto vai para a fila
+    pub fn depois_da_troca(canal: String, playlist: &Playlist) -> Alimentador {
+        let mut a = Alimentador::novo(canal, playlist);
+        a.restantes.pop_front();
+        a.esperando = true;
+        a.comecou = true;
+        a
+    }
+
     /// O estado da sala mudou: `tem_musica` no canal, quantas minhas há na fila dele e se a sala tem fila
     pub fn proximo(&mut self, tem_musica: bool, minhas_na_fila: usize, tem_fila: bool) -> Passo {
         if self.esperando {
@@ -231,6 +260,22 @@ mod testes {
     }
 
     #[test]
+    fn no_campo_unico_nome_de_musica_nao_vira_link() {
+        assert!(links_do_texto("Radioactive Imagine Dragons").is_empty(), "11 letras parecem um id");
+        assert!(links_do_texto("AC/DC Thunderstruck").is_empty() && !parece_link("AC/DC Thunderstruck"));
+        assert_eq!(links_do_texto("https://youtu.be/9bZkp7q19f0 youtube.com/watch?v=dQw4w9WgXcQ"), ["9bZkp7q19f0", "dQw4w9WgXcQ"]);
+        assert!(links_do_texto("https://www.youtube.com/@canal").is_empty() && parece_link("https://www.youtube.com/@canal"));
+    }
+
+    #[test]
+    fn trocando_a_atual_o_resto_vai_para_a_fila() {
+        let mut a = Alimentador::depois_da_troca("".into(), &playlist(3));
+        assert_eq!(a.proximo(true, 0, true), Passo::Enfileirar(musica(1)));
+        assert_eq!(a.proximo(true, 1, true), Passo::Enfileirar(musica(2)));
+        assert_eq!(a.proximo(true, 2, true), Passo::Parar);
+    }
+
+    #[test]
     fn o_arquivo_vai_e_volta_e_o_que_nao_serve_fica_de_fora() {
         let mut uma = playlist(3);
         uma.na_sala = true;
@@ -240,17 +285,19 @@ mod testes {
         let mexido = json!({ "playlists": [
             { "id": "a", "nome": " Boa\u{0}  lista ", "musicas": [{ "video": "dQw4w9WgXcQ", "titulo": "x".repeat(500) }, { "video": "../../etc", "titulo": "ruim" }] },
             { "id": "b", "nome": "Sem músicas", "musicas": [] },
+            { "id": "d", "nome": "Só lixo", "musicas": [{ "video": "x" }] },
             { "id": "c", "nome": "", "musicas": [{ "video": "dQw4w9WgXcQ" }] },
             { "id": "a", "nome": "Id repetido", "musicas": [{ "video": "dQw4w9WgXcQ" }] },
             { "nome": "Muitas", "musicas": (0..80).map(|n| json!({ "video": format!("{n:0>11}") })).collect::<Vec<_>>() },
         ] });
         let lidas = de_json(&mexido);
-        assert_eq!(lidas.len(), 2);
+        assert_eq!(lidas.len(), 3);
+        assert!(lidas[1].nome == "Sem músicas" && lidas[1].musicas.is_empty(), "a recém-criada não se perde");
         assert_eq!(lidas[0].nome, "Boa lista");
         assert_eq!(lidas[0].musicas.len(), 1);
         assert_eq!(lidas[0].musicas[0].titulo.chars().count(), MAX_TITULO);
-        assert_eq!(lidas[1].musicas.len(), MAX_MUSICAS);
-        assert!(!lidas[1].id.is_empty());
+        assert_eq!(lidas[2].musicas.len(), MAX_MUSICAS);
+        assert!(!lidas[2].id.is_empty());
         assert!(de_json(&json!({ "playlists": "x" })).is_empty());
     }
 

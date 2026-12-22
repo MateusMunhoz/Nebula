@@ -280,10 +280,7 @@ impl App {
             camadas = camadas.push(janela_por_cima(self.dialogo_de_feedback()));
         }
         if self.playlists.aberta {
-            camadas = camadas.push(janela_por_cima(self.dialogo_de_playlists()));
-        }
-        if let Some(pessoa) = &self.playlists.vendo {
-            camadas = camadas.push(janela_por_cima(self.dialogo_playlists_da_pessoa(pessoa)));
+            camadas = camadas.push(janela_por_cima(self.janela_da_musica()));
         }
         if let Some((_, nome, identificador)) = &self.convite_de_amigo {
             let corpo = column![
@@ -344,6 +341,9 @@ impl App {
         }
         if self.fila_aberta {
             camadas = camadas.push(opaque(self.painel_da_fila()));
+        }
+        if let Some(m) = &self.playlists.guardando {
+            camadas = camadas.push(opaque(janela_por_cima(self.escolha_da_playlist(m))));
         }
         if self.opcoes_abertas {
             camadas = camadas.push(opaque(self.dialogo_de_opcoes()));
@@ -1839,7 +1839,7 @@ impl App {
         let coluna = column![
             item(INICIO, "Ir para o Início", Some("Sem sair da sala"), TEXTO(), Mensagem::IrParaInicio),
             item(SOBREPOSTO, "Modo 3D", Some(if self.prefs.modo_3d { "Ligado: clique para voltar ao layout normal" } else { "Chat, telas e pessoas lado a lado" }), if self.prefs.modo_3d { ACCENT() } else { TEXTO() }, Mensagem::AlternarModo3D),
-            item(LISTA, "Minhas playlists", Some("Monte, salve e toque com um clique"), TEXTO(), Mensagem::Playlist(crate::app::MsgPlaylist::Abrir)),
+            item(LISTA, "Música e playlists", Some("Toque, monte e salve as suas playlists"), TEXTO(), Mensagem::Playlist(crate::app::MsgPlaylist::Abrir)),
             item(GAMER, "Modo gamer", Some(if self.prefs.modo_gamer { "Ligado: clique para desligar" } else { "Deixa o app mais leve durante o jogo" }), if self.prefs.modo_gamer { ACCENT() } else { TEXTO() }, Mensagem::AlternarModoGamer),
             separador(),
             item(ESTRELA_PERFIL, "Seu perfil", None, TEXTO(), Mensagem::AlternarConta),
@@ -2097,7 +2097,8 @@ impl App {
     fn painel_da_fila(&self) -> Element<'_, Mensagem> {
         let Some(m) = &self.musica else { return Space::new().into() };
         let titulo_de = |t: &str| if t.is_empty() { "Música do YouTube".to_owned() } else { t.to_owned() };
-        let agora = row![icone(MUSICA, ACCENT(), 16.0), column![rotulo(titulo_de(&m.titulo), 14.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), rotulo(format!("Tocando agora · pôs {}", self.nome_da_pessoa(&m.por)), 12.0, MUTED())].spacing(2).width(Length::Fill)].spacing(10).align_y(Alignment::Center);
+        let salvar = |video: &str, titulo: &str| botao_com_dica(SALVAR, TEXTO(), 28.0, 14.0, "Salvar na playlist", false, Mensagem::Playlist(crate::app::MsgPlaylist::Guardar(crate::playlists::Musica { video: video.to_owned(), titulo: titulo.to_owned() })));
+        let agora = row![icone(MUSICA, ACCENT(), 16.0), column![rotulo(titulo_de(&m.titulo), 14.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), rotulo(format!("Tocando agora · pôs {}", self.nome_da_pessoa(&m.por)), 12.0, MUTED())].spacing(2).width(Length::Fill), salvar(&m.video, &m.titulo)].spacing(10).align_y(Alignment::Center);
         let mut lista = column![].spacing(4);
         let ultimo = m.fila.len().saturating_sub(1);
         // Onde o item arrastado cairia: uma linha no destaque entre dois itens
@@ -2121,6 +2122,7 @@ impl App {
                 botao_com_dica(TOCAR, TEXTO(), 28.0, 14.0, "Tocar agora", false, Mensagem::FilaTocar(f.id)),
                 subir,
                 descer,
+                salvar(&f.video, &f.titulo),
                 botao_com_dica(J_FECHAR, MUTED(), 28.0, 13.0, "Tirar da fila", false, Mensagem::FilaTirar(f.id)),
             ]
             .spacing(4)
@@ -2577,9 +2579,8 @@ impl App {
         linha = linha.push(Space::new().width(Length::Fill));
         // A música nova entra no canal de quem põe
         if canal == self.canal_para_por() {
-            let tem = self.musicas.iter().any(|m| m.canal == canal);
-            linha = linha.push(botao(container(row![icone(MUSICA, MUTED(), 13.0), rotulo(if tem { "Pôr na fila" } else { "Pôr música" }, 11.5, MUTED())].spacing(5).align_y(Alignment::Center)).width(98).height(26).center_x(98).center_y(26), None, PANEL_2(), LINE_STRONG(), 13.0, Some(Mensagem::AbrirYoutube(ModoDoYoutube::Por))));
-            linha = linha.push(self.com_novidade(crate::app::Novidade::PlaylistsNaSala, 7.0, botao_com_dica(LISTA, MUTED(), 26.0, 14.0, "Minhas playlists", false, Mensagem::Playlist(crate::app::MsgPlaylist::Abrir))));
+            let musica = botao(container(row![icone(MUSICA, MUTED(), 13.0), rotulo("Música", 11.5, MUTED())].spacing(5).align_y(Alignment::Center)).width(82).height(26).center_x(82).center_y(26), None, PANEL_2(), LINE_STRONG(), 13.0, Some(Mensagem::Playlist(crate::app::MsgPlaylist::Abrir)));
+            linha = linha.push(self.com_novidade(crate::app::Novidade::PlaylistsNaSala, 13.0, dica(musica, "Tocar, pôr na fila e suas playlists".to_owned())));
         }
         if !canal.is_empty() {
             linha = linha.push(botao_icone(J_FECHAR, MUTED(), 26.0, 13.0, false, Mensagem::ApagarSubsala(canal.to_owned())));

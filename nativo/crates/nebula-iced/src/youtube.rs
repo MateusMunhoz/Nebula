@@ -11,6 +11,16 @@ use wry::raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win3
 use wry::{PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
 const INICIO: &str = "https://www.youtube.com/?hl=pt-BR&gl=BR";
+/// O nome digitado no app, só com o que é seguro num endereço
+fn pagina_de_entrada(busca: Option<&str>) -> String {
+    let Some(busca) = busca.map(str::trim).filter(|b| !b.is_empty()) else { return INICIO.to_owned() };
+    let mut url = "https://www.youtube.com/results?hl=pt-BR&gl=BR&search_query=".to_owned();
+    for b in busca.chars().take(200).collect::<String>().bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { url.push(char::from(b)) } else { url.push_str(&format!("%{b:02X}")) }
+    }
+    url
+}
+
 const HOSTS_DE_VIDEO: [&str; 3] = ["www.youtube.com", "youtube.com", "m.youtube.com"];
 /// O aviso de cookies aparece na Europa
 const HOST_DO_AVISO: &str = "consent.youtube.com";
@@ -107,15 +117,15 @@ fn retangulo(x: f64, y: f64, largura: f64, altura: f64) -> Rect {
 }
 
 impl Escolhedor {
-    /// Roda na thread da janela. A pasta é outra que a do player: cada uma tem as próprias opções do WebView2
-    pub fn criar(janela: u64, area: (f64, f64, f64, f64), ao_evento: impl Fn(EventoYoutube) + Send + Sync + 'static) -> Option<Escolhedor> {
+    /// Abre já com a `busca` feita, ou no começo do YouTube. Roda na thread da janela. A pasta é outra que a do player: cada uma tem as próprias opções do WebView2
+    pub fn criar(janela: u64, area: (f64, f64, f64, f64), busca: Option<&str>, ao_evento: impl Fn(EventoYoutube) + Send + Sync + 'static) -> Option<Escolhedor> {
         let janela = JanelaDoApp(NonZeroIsize::new(janela as isize)?);
         let pasta = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Nebula-nativo").join("webview-youtube");
         let mut contexto = WebContext::new(Some(pasta));
         let avisar = Arc::new(ao_evento);
         let (na_navegacao, na_janela, na_carga) = (avisar.clone(), avisar.clone(), avisar);
         let webview = WebViewBuilder::new_with_web_context(&mut contexto)
-            .with_url(INICIO)
+            .with_url(pagina_de_entrada(busca))
             .with_bounds(retangulo(area.0, area.1, area.2, area.3))
             .with_incognito(true)
             .with_additional_browser_args("--mute-audio --deny-permission-prompts --disable-features=msWebOOUI,msPdfOOUI")
@@ -172,6 +182,15 @@ mod testes {
     use super::*;
 
     const ID: &str = "M7lc1UVf-VE";
+
+    #[test]
+    fn o_nome_digitado_vira_a_busca_do_youtube() {
+        assert_eq!(pagina_de_entrada(None), INICIO);
+        assert_eq!(pagina_de_entrada(Some("  ")), INICIO);
+        let url = pagina_de_entrada(Some("Legião & cia #1"));
+        assert!(url.ends_with("search_query=Legi%C3%A3o%20%26%20cia%20%231"), "{url}");
+        assert!(host_permitido(&url) && video_da_url(&url).is_none());
+    }
 
     #[test]
     fn so_a_pagina_de_um_video_escolhe() {
