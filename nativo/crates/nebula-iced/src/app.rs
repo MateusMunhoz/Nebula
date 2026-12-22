@@ -45,6 +45,7 @@ use direto::Diretas;
 
 use crate::player::{Player, Situacao, id_do_link};
 use crate::preferencias::{BarraSalva, Preferencias, id_de_conta, pasta_do_app};
+use crate::prova::{Provas, Recebida};
 use crate::superficie::Superficie;
 use crate::tema::{CORPO, cor_da_pessoa};
 
@@ -705,6 +706,12 @@ pub enum Mensagem {
     AtividadeLida(crate::atividade::Leitura),
     MusicaMudou(Option<crate::atividade::Musica>),
     SinalDeAtividade(String, serde_json::Value),
+    /// O pedido de prova de um amigo na sala, ou a resposta dele
+    SinalDeProva(String, serde_json::Value),
+    /// "Fui eu" e "Remover", no aviso de aparelho novo da minha conta
+    ReconhecerAparelho(String),
+    RemoverAparelhoNovo(String),
+    IrTrocarSenha,
     /// O mouse passou por cima de algo que mudou com o app fora do foco: o anel apaga
     ApagarNovidade(Novidade),
     AlternarAtividade(CaixaDeAtividade),
@@ -1480,6 +1487,8 @@ pub struct App {
     silencio_aplicado: Option<bool>,
     /// A conta que já anunciei nesta conexão com a sala
     conta_anunciada: Option<Option<protocolo::ContaNaSala>>,
+    /// Quem na sala provou ser o amigo que diz ser
+    pub provas: Provas,
     silencio_desligou: (bool, bool),
     /// Quanto da coluna a voz ocupa com o chat aberto junto, de 0,15 a 0,85, como `.pane-split`
     pub fracao_da_voz: f32,
@@ -2106,6 +2115,7 @@ impl App {
             mudo_ignorado: false,
             silencio_aplicado: None,
             conta_anunciada: None,
+            provas: Provas::default(),
             silencio_desligou: (false, false),
             fracao_da_voz,
             arrastando_divisoria: false,
@@ -2234,6 +2244,19 @@ impl App {
     /// A conta anunciada é de um amigo meu? Confere pela minha lista, porque quem anuncia é o app da pessoa
     pub fn e_amigo(&self, conta: &protocolo::ContaNaSala) -> bool {
         self.conta.amigos.iter().any(|a| a.id == conta.id)
+    }
+
+    /// A pessoa da sala provou que é mesmo esse amigo?
+    pub fn amigo_confirmado(&self, id: &str) -> bool {
+        self.conta_de(id).is_some_and(|c| self.e_amigo(c) && self.provas.provou(id, &c.id))
+    }
+
+    /// Pede a prova a quem diz ser meu amigo e ainda não provou
+    fn pedir_provas(&mut self) {
+        let Some(sala) = &self.sala else { return };
+        for (para, dados) in self.provas.pedir(sala, &self.conta) {
+            self.partes.enviar(Comando::Sinal { para, dados });
+        }
     }
 
     /// Como `anunciarContaNaSala`: a id e o nome da conta vão para a sala, para o perfil e o Adicionar dos outros
@@ -2532,9 +2555,18 @@ impl App {
     }
 
     /// Como `volKey` do app atual: o volume fica pela conta da pessoa (vale mesmo se ela trocar o nome), e sem conta pelo nome
+    /// Quem diz ser um amigo meu e ainda não provou fica só pelo nome: o volume do amigo é só dele
     pub fn chave_do_volume(&self, nome: &str) -> String {
-        let conta = self.sala.as_ref().and_then(|s| s.membros.iter().find(|m| m.nome == nome)).and_then(|m| m.conta.as_ref());
-        conta.map_or_else(|| nome.to_owned(), |c| format!("razze:{}", c.id))
+        let membro = self.sala.as_ref().and_then(|s| s.membros.iter().find(|m| m.nome == nome));
+        match membro.and_then(|m| Some((m, m.conta.as_ref()?))) {
+            Some((m, c)) if !self.e_amigo(c) || self.provas.provou(&m.id, &c.id) => format!("razze:{}", c.id),
+            _ => nome.to_owned(),
+        }
+    }
+
+    /// A chave da conta que a pessoa diz ter, provada ou não. Só para o silêncio: quem eu silenciei não volta a falar por não provar
+    fn chave_declarada(&self, nome: &str) -> Option<String> {
+        self.sala.as_ref()?.membros.iter().find(|m| m.nome == nome)?.conta.as_ref().map(|c| format!("razze:{}", c.id))
     }
 
     /// O que ficou guardado: pela conta, senão o de antes, pelo nome
@@ -2552,7 +2584,7 @@ impl App {
     }
 
     pub fn silenciado_por_mim(&self, nome: &str) -> bool {
-        self.prefs.silenciados.contains(&self.chave_do_volume(nome)) || self.prefs.silenciados.contains(nome)
+        self.prefs.silenciados.contains(nome) || self.chave_declarada(nome).is_some_and(|c| self.prefs.silenciados.contains(&c))
     }
 
     /// O volume dessa pessoa foi mudado (ou ela foi silenciada): o botão ganha contorno
@@ -2563,7 +2595,9 @@ impl App {
     fn silenciar_por_mim(&mut self, nome: &str, silenciar: bool) {
         let chave = self.chave_do_volume(nome);
         self.prefs.silenciados.remove(nome);
-        self.prefs.silenciados.remove(&chave);
+        if let Some(declarada) = self.chave_declarada(nome) {
+            self.prefs.silenciados.remove(&declarada);
+        }
         if silenciar {
             self.prefs.silenciados.insert(chave);
         }
@@ -2682,6 +2716,7 @@ impl App {
             Evento::Sinal { de, dados } if dados["side"] == "fundo" => drop(s.send(Mensagem::SinalDeFundo(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "mini" => drop(s.send(Mensagem::SinalDeMiniatura(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "atv" => drop(s.send(Mensagem::SinalDeAtividade(de, dados))),
+            Evento::Sinal { de, dados } if dados["side"] == "prova" => drop(s.send(Mensagem::SinalDeProva(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "atvh" => drop(s.send(Mensagem::SinalDeHistorico(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "pl" => drop(s.send(Mensagem::Playlist(MsgPlaylist::Sinal(de, dados)))),
             Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
@@ -2872,6 +2907,7 @@ impl App {
         self.pedir_playlists(entrou);
         self.conferir_meu_silencio(silencio_antes);
         self.anunciar_conta();
+        self.pedir_provas();
         self.aplicar_volumes();
         self.anunciar_sala();
         // Parou de transmitir ou saiu da sala: larga o vídeo
@@ -3961,10 +3997,22 @@ impl App {
                 if self.sala.is_some() {
                     self.anunciar_conta();
                 }
+                self.pedir_provas();
                 if entrou_na_conta {
                     self.esquecer_envio_da_atividade();
                     return self.ler_atividade(false);
                 }
+            }
+            EventoConta::Provador(p) => {
+                self.provas.usar(p);
+                self.pedir_provas();
+            }
+            EventoConta::AparelhoRemovido => {
+                // Quem ainda estiver com a conta aberta lá pode se registrar de novo: trocar a senha encerra as outras sessões
+                if self.conta.usuario.as_ref().is_some_and(|u| u.tem_senha) {
+                    return self.avisar_com_botoes("Aparelho removido: não recebe mais as mensagens novas. Se não era seu, troque a senha, para ele também sair da conta.", ("Trocar senha", Mensagem::IrTrocarSenha), ("Agora não", Mensagem::OutraAcaoDoAviso));
+                }
+                return self.avisar("Aparelho removido: não recebe mais as mensagens novas. Se não era seu, confira a segurança da sua conta do Google.");
             }
             EventoConta::Conversas(lista) => {
                 self.conversas = lista.into_iter().collect();
@@ -4661,6 +4709,7 @@ impl App {
                 Evento::Entrou(sala) => {
                     self.tocar(EventoDeSom::Entrei);
                     self.conta_anunciada = None;
+                    self.provas.limpar();
                     if let Some(f) = &self.fotos.minha {
                         self.partes.enviar(Comando::Foto { hash: f.hash.clone(), inteira: self.fotos.hash_da_inteira() });
                     }
@@ -4726,6 +4775,7 @@ impl App {
                 Evento::Caiu => return self.avisar("A conexão com a sala caiu. Tentando voltar…"),
                 Evento::Voltou(sala) => {
                     self.conta_anunciada = None;
+                    self.provas.limpar();
                     if !self.prefs.fonte_do_nome.is_empty() {
                         self.partes.enviar(Comando::Sala(protocolo::fonte_do_nome(&self.prefs.fonte_do_nome)));
                     }
@@ -6128,6 +6178,14 @@ impl App {
             Mensagem::AtividadeLida(leitura) => return self.atividade_lida(leitura),
             Mensagem::MusicaMudou(m) => return self.musica_mudou(m),
             Mensagem::SinalDeAtividade(de, dados) => self.sinal_de_atividade(de, &dados),
+            Mensagem::SinalDeProva(de, dados) => {
+                let Some(sala) = &self.sala else { return Task::none() };
+                match self.provas.receber(sala, &self.conta, &de, &dados) {
+                    Recebida::Responder(dados) => self.partes.enviar(Comando::Sinal { para: de, dados }),
+                    Recebida::Provou => self.aplicar_volumes(),
+                    Recebida::Nada => {}
+                }
+            }
             Mensagem::AlternarAtividade(caixa) => return self.alternar_atividade(caixa),
             Mensagem::ProcurarJogosDaSteam(recarregar) => return self.procurar_jogos_da_steam(recarregar),
             Mensagem::JogosDaSteam(lista) => self.jogos_da_steam(lista),
@@ -7192,6 +7250,12 @@ impl App {
                 self.com_a_conta(|c| c.remover(&id));
             }
             Mensagem::ListarAparelhos => self.com_a_conta(|c| c.listar_aparelhos()),
+            Mensagem::ReconhecerAparelho(id) => self.com_a_conta(|c| c.reconhecer_aparelho(&id)),
+            Mensagem::RemoverAparelhoNovo(id) => self.com_a_conta(|c| c.remover_aparelho(&id)),
+            Mensagem::IrTrocarSenha => {
+                self.trocando_senha = true;
+                self.conta_aberta = true;
+            }
             Mensagem::RemoverAparelho(id) => {
                 if self.aparelho_a_remover.as_deref() == Some(id.as_str()) {
                     self.aparelho_a_remover = None;

@@ -6,7 +6,7 @@ pub mod cofre;
 pub mod google;
 pub mod mensagens;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use api::{Api, ErroApi};
 use cofre::Cofre;
-use mensagens::{Aberta, Chaveiro, Historico, MensagemDireta, Tipo};
+use mensagens::{Aberta, Chaveiro, Historico, MensagemDireta, Provador, Tipo};
 
 /// O servidor da equipe. Mesmo padrão de `main/razze-service.js`
 pub const API_PADRAO: &str = "https://nebula-sys.duckdns.org";
@@ -36,6 +36,8 @@ const SINAL_VALE_MS: i64 = 90_000;
 /// Páginas de 200 por leitura: quem ficou muito tempo fora termina na leitura seguinte
 const PAGINAS_POR_LEITURA: usize = 50;
 const MAX_LISTA: usize = 500;
+/// De quanto em quanto tempo olha se a minha conta ganhou um aparelho
+const INTERVALO_DOS_APARELHOS: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Usuario {
@@ -262,6 +264,8 @@ pub struct EstadoDaConta {
     pub links: Vec<LinkAtivo>,
     /// Os aparelhos de mensagens da conta (preenchido ao abrir Conta › Aparelhos)
     pub aparelhos: Vec<AparelhoDaConta>,
+    /// Aparelhos que entraram na minha conta e que eu ainda não disse se fui eu
+    pub aparelhos_novos: Vec<AparelhoDaConta>,
 }
 
 /// Um aparelho de mensagens da minha conta, como o servidor lista
@@ -274,6 +278,7 @@ pub struct AparelhoDaConta {
     /// Quando apareceu pela última vez, em ms desde 1970
     pub visto: i64,
     pub este: bool,
+    pub chave: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -298,6 +303,10 @@ pub struct Checagem {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EventoConta {
+    /// A chave da conta aberta, para provar quem sou aos amigos na sala
+    Provador(Arc<Provador>),
+    /// Tirei um aparelho da conta
+    AparelhoRemovido,
     Mudou(EstadoDaConta),
     /// A senha estava certa: falta o código do app autenticador
     Pede2fa,
@@ -394,6 +403,7 @@ enum Pedido {
     Remover(String),
     ListarAparelhos,
     RemoverAparelho(String),
+    ReconhecerAparelho(String),
     MinhaSala(Option<MinhaSala>),
     Atualizar,
     Enviar { para: String, texto: String },
@@ -552,6 +562,11 @@ impl Conta {
     /// Tira um aparelho da conta: as mensagens novas não vão mais para ele
     pub fn remover_aparelho(&self, id: &str) {
         self.pedir(Pedido::RemoverAparelho(id.to_owned()));
+    }
+
+    /// "Fui eu": para de avisar desse aparelho novo da minha conta
+    pub fn reconhecer_aparelho(&self, id: &str) {
+        self.pedir(Pedido::ReconhecerAparelho(id.to_owned()));
     }
 
     pub fn minha_sala(&self, sala: Option<MinhaSala>) {
@@ -775,6 +790,27 @@ fn nome_do_aparelho() -> String {
     if nome.trim().is_empty() { "PC".to_owned() } else { nome.trim().to_owned() }
 }
 
+/// Os aparelhos da conta, como o servidor lista
+fn ler_aparelhos(v: &Value, este: &str) -> Vec<AparelhoDaConta> {
+    lista(&v["devices"], |d| {
+        let id = texto(&d["id"], 16);
+        let chave = d["publicKey"].as_str().filter(|c| mensagens::ler_publica(c).is_some())?.to_owned();
+        (id.len() == 16).then(|| AparelhoDaConta { este: id == este, id, nome: texto(&d["nome"], 40), plataforma: texto(&d["plataforma"], 10), visto: d["seenAt"].as_i64().unwrap_or(0), chave })
+    })
+    .into_iter()
+    .take(10)
+    .collect()
+}
+
+fn nome_da_plataforma(p: &str) -> &'static str {
+    match p {
+        "android" => "Android",
+        "linux" => "Linux",
+        "windows" => "Windows",
+        _ => "",
+    }
+}
+
 fn corpo_do_batimento(sala: Option<&MinhaSala>) -> Value {
     let mut corpo = json!({ "clientName": "Nebula nativo", "connections": [], "room": null });
     if let Some(s) = sala {
@@ -797,9 +833,39 @@ struct Cifradas {
     servidor_antigo: bool,
     /// O servidor ainda não tem os aparelhos (`dm-devices`): tudo em `e2e1`, como antes
     sem_aparelhos: bool,
+    /// O que é cada aparelho dos amigos, pela chave: para o aviso dizer "Android"
+    plataformas: HashMap<String, &'static str>,
 }
 
 impl Cifradas {
+    /// Os aparelhos dos amigos, na lista de `/v1/friends`
+    fn ver_aparelhos(&mut self, resposta: &Value) {
+        for amigo in resposta["friends"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().take(MAX_LISTA) {
+            // Servidor sem aparelhos: não conta como lista vista
+            let (Some(id), Some(aparelhos)) = (amigo["id"].as_str().filter(|i| id_valido(i)), amigo["dmKeys"].as_array()) else { continue };
+            let mut chaves = Vec::new();
+            for d in aparelhos.iter().take(10) {
+                if let Some(chave) = d["publicKey"].as_str().filter(|c| mensagens::ler_publica(c).is_some()) {
+                    self.plataformas.insert(chave.to_owned(), nome_da_plataforma(d["plataforma"].as_str().unwrap_or("")));
+                    chaves.push(chave.to_owned());
+                }
+            }
+            self.chaveiro.ver_aparelhos(id, &chaves);
+        }
+    }
+
+    /// Marca na mensagem os aparelhos do amigo que este PC ainda não conhecia
+    fn conhecer(&mut self, mensagem: &mut MensagemDireta, amigo: &str, chaves: &[String]) {
+        let mut nomes: Vec<&str> = Vec::new();
+        for chave in chaves {
+            if self.chaveiro.conhecer(amigo, chave) {
+                mensagem.aparelho_novo = true;
+                nomes.extend(self.plataformas.get(chave).filter(|n| !n.is_empty() && !nomes.contains(n)).copied());
+            }
+        }
+        mensagem.aparelho_nome = nomes.join(" e ");
+    }
+
     /// Só fixa a chave de quem mandou depois de abrir: antes disso o cabeçalho não está autenticado
     fn abrir(&mut self, crua: &Crua) -> MensagemDireta {
         let mut mensagem = MensagemDireta { id: crua.id.clone(), seq: crua.seq, de: crua.de.clone(), quando: crua.quando, ..MensagemDireta::default() };
@@ -815,7 +881,7 @@ impl Cifradas {
                 if crua.de == self.eu {
                 } else if crua.carga.starts_with("e2e2:") {
                     // Cada aparelho do amigo tem a sua chave: aparelho novo avisa, mas não é "chave trocada"
-                    mensagem.aparelho_novo = self.chaveiro.conhecer(&crua.de, &chave);
+                    self.conhecer(&mut mensagem, &crua.de, &[chave]);
                 } else {
                     mensagem.chave_mudou = self.chaveiro.fixar(&crua.de, &chave);
                 }
@@ -848,6 +914,8 @@ struct Servico {
     sem_sinais: bool,
     /// Uma conexão direta sendo feita: busca os sinais a cada 1 s
     sinais_rapidos: bool,
+    /// Quando olhei os aparelhos da minha conta por último
+    vi_aparelhos: Option<Instant>,
     /// O número da tentativa pelo Google que vale, dividido com a `Conta`
     vez_do_google: Arc<AtomicU64>,
     /// Nos testes entra outra no lugar
@@ -856,7 +924,7 @@ struct Servico {
 
 impl Servico {
     fn new(api: Api, cofre: Cofre, pasta: PathBuf, vez_do_google: Arc<AtomicU64>, avisar: Box<dyn Fn(EventoConta) + Send>) -> Servico {
-        Servico { api, cofre, pasta, cifradas: None, avisar, estado: EstadoDaConta::default(), desafio: String::new(), ticket: String::new(), ticket_mover: String::new(), sala: None, prazo_dias: 0, sem_sinais: false, sinais_rapidos: false, vez_do_google, abrir_navegador: google::abrir_navegador }
+        Servico { api, cofre, pasta, cifradas: None, avisar, estado: EstadoDaConta::default(), desafio: String::new(), ticket: String::new(), ticket_mover: String::new(), sala: None, prazo_dias: 0, sem_sinais: false, sinais_rapidos: false, vi_aparelhos: None, vez_do_google, abrir_navegador: google::abrir_navegador }
     }
 
     fn rodar(mut self, pedidos: &Receiver<Pedido>) {
@@ -1084,11 +1152,24 @@ impl Servico {
                 }
                 match self.api.delete(&format!("/v1/me/dm-devices/{id}")) {
                     Ok(_) => {
-                        (self.avisar)(EventoConta::Aviso("Aparelho removido. As mensagens novas não vão mais para ele.".to_owned()));
+                        (self.avisar)(EventoConta::AparelhoRemovido);
                         self.listar_aparelhos();
                     }
-                    Err(e) => self.erro(&e),
+                    Err(e) => {
+                        self.erro(&e);
+                        self.vi_aparelhos = None; // já não estava lá, por exemplo: o cartão se acerta com a lista de agora
+                        self.ver_meus_aparelhos();
+                        (self.avisar)(EventoConta::Mudou(self.estado.clone()));
+                    }
                 }
+            }
+            Pedido::ReconhecerAparelho(id) => {
+                let Some(i) = self.estado.aparelhos_novos.iter().position(|a| a.id == id) else { return };
+                let aparelho = self.estado.aparelhos_novos.remove(i);
+                if let Some(c) = self.cifradas.as_mut() {
+                    c.chaveiro.reconhecer(&aparelho.chave);
+                }
+                (self.avisar)(EventoConta::Mudou(self.estado.clone()));
             }
             Pedido::MinhaSala(sala) => {
                 self.sala = sala;
@@ -1325,12 +1406,13 @@ impl Servico {
                 return Err("O servidor Razze ainda não guarda as anotações. Peça para quem cuida dele atualizar.".to_owned());
             }
             let carga = mensagens::selar_v2(&c.chaveiro.par, &meus, &c.eu, para, texto).ok_or("Não deu para cifrar a anotação.")?;
-            return self.postar(para, texto, carga, false);
+            return self.postar(para, texto, carga, false, &[]);
         }
         // A chave atual do amigo, buscada a cada envio: se ele trocou de PC, a mensagem já vai para a chave nova
         let resposta = self.api.get("/v1/friends").map_err(|e| e.mensagem)?;
         let amigo = resposta["friends"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(ler_amigo).find(|a| a.id == para);
         let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".to_owned()) };
+        c.ver_aparelhos(&resposta);
         let nome = amigo.as_ref().map_or("Esse amigo", |a| a.nome.as_str());
         let Some(chave) = amigo.as_ref().and_then(|a| a.chave.as_deref()) else {
             return Err(if c.servidor_antigo { "O servidor Razze ainda não tem mensagens criptografadas. Peça para quem cuida dele atualizar.".to_owned() } else { format!("{nome} precisa atualizar o Nebula para receber mensagens criptografadas.") });
@@ -1338,15 +1420,26 @@ impl Servico {
         let dele = mensagens::ler_publica(chave).ok_or("A chave desse amigo é inválida.")?;
         let aparelhos_dele: Vec<[u8; 32]> = amigo.as_ref().map(|a| a.aparelhos.iter().filter_map(|k| mensagens::ler_publica(k)).collect()).unwrap_or_default();
         // O amigo com aparelhos: uma mensagem só, aberta em todos os dele e em todos os meus. Sem: e2e1, como antes
-        let carga = if !c.sem_aparelhos && !aparelhos_dele.is_empty() && !meus.is_empty() {
+        let para_todos = !c.sem_aparelhos && !aparelhos_dele.is_empty() && !meus.is_empty();
+        let carga = if para_todos {
             let destinos: Vec<[u8; 32]> = aparelhos_dele.iter().chain(meus.iter()).copied().collect();
             mensagens::selar_v2(&c.chaveiro.par, &destinos, &c.eu, para, texto)
         } else {
             mensagens::selar(&c.chaveiro.par, &dele, &c.eu, para, texto, Tipo::Mensagem)
         }
         .ok_or("A chave desse amigo é inválida.")?;
+        let aparelhos = if para_todos { amigo.as_ref().map(|a| a.aparelhos.clone()).unwrap_or_default() } else { Vec::new() };
+        // A chave principal passa de um aparelho para outro do mesmo amigo: isso não é "chave trocada". Se o aparelho for novo, ele
+        // avisa como aparelho novo, e por isso a chave só é fixada depois de conferir os aparelhos
+        if aparelhos.iter().any(|a| a == chave) {
+            self.postar(para, texto, carga, false, &aparelhos)?;
+            if let Some(c) = self.cifradas.as_mut() {
+                c.chaveiro.fixar(para, chave);
+            }
+            return Ok(());
+        }
         let chave_mudou = c.chaveiro.fixar(para, chave);
-        self.postar(para, texto, carga, chave_mudou)
+        self.postar(para, texto, carga, chave_mudou, &aparelhos)
     }
 
     /// As públicas dos aparelhos da minha conta (este sempre incluído, para a enviada abrir aqui). Servidor sem aparelhos: vazio
@@ -1368,10 +1461,8 @@ impl Servico {
         let este = self.cifradas.as_ref().map(|c| c.chaveiro.aparelho().to_owned()).unwrap_or_default();
         match self.api.get("/v1/me/dm-devices") {
             Ok(v) => {
-                self.estado.aparelhos = v["devices"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().take(10).filter_map(|d| {
-                    let id = texto(&d["id"], 16);
-                    (id.len() == 16).then(|| AparelhoDaConta { este: id == este, id, nome: texto(&d["nome"], 40), plataforma: texto(&d["plataforma"], 10), visto: d["seenAt"].as_i64().unwrap_or(0) })
-                }).collect();
+                self.estado.aparelhos = ler_aparelhos(&v, &este);
+                self.guardar_novos(&v);
                 (self.avisar)(EventoConta::Mudou(self.estado.clone()));
             }
             Err(e) if e.status == 404 => (self.avisar)(EventoConta::Aviso("O servidor Razze ainda não tem a lista de aparelhos.".to_owned())),
@@ -1379,15 +1470,35 @@ impl Servico {
         }
     }
 
-    /// Manda a carga já cifrada e guarda a mensagem na conversa
-    fn postar(&mut self, para: &str, texto: &str, carga: String, chave_mudou: bool) -> Result<(), String> {
+    /// Olha, de tempos em tempos, se a minha conta ganhou um aparelho que eu não reconheço
+    fn ver_meus_aparelhos(&mut self) {
+        if self.vi_aparelhos.is_some_and(|q| q.elapsed() < INTERVALO_DOS_APARELHOS) || self.cifradas.as_ref().is_none_or(|c| c.sem_aparelhos) {
+            return;
+        }
+        // Sem rede ou servidor antigo: fica para a próxima
+        if let Ok(v) = self.api.get("/v1/me/dm-devices") {
+            self.vi_aparelhos = Some(Instant::now());
+            self.guardar_novos(&v);
+        }
+    }
+
+    fn guardar_novos(&mut self, v: &Value) {
+        let Some(c) = self.cifradas.as_mut().filter(|_| v["devices"].is_array()) else { return };
+        let aparelhos = ler_aparelhos(v, c.chaveiro.aparelho());
+        let novos = c.chaveiro.meus_novos(&aparelhos.iter().map(|a| a.chave.clone()).collect::<Vec<_>>());
+        self.estado.aparelhos_novos = aparelhos.into_iter().filter(|a| novos.contains(&a.chave)).collect();
+    }
+
+    /// Manda a carga já cifrada e guarda a mensagem na conversa. `aparelhos`: os do amigo que recebem, para avisar dos novos
+    fn postar(&mut self, para: &str, texto: &str, carga: String, chave_mudou: bool, aparelhos: &[String]) -> Result<(), String> {
         if !mensagens::cabe(&carga) {
             return Err("A mensagem ficou grande demais. Mande em duas partes.".to_owned());
         }
         let resposta = self.api.post("/v1/messages", Some(&json!({ "to": para, "text": carga }))).map_err(|e| e.mensagem)?;
         let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".to_owned()) };
         let enviada = ler_crua(&resposta["message"]).ok_or("O servidor respondeu sem a mensagem.")?;
-        let mensagem = MensagemDireta { id: enviada.id, seq: enviada.seq, de: c.eu.clone(), texto: texto.to_owned(), quando: enviada.quando, chave_mudou, ..MensagemDireta::default() };
+        let mut mensagem = MensagemDireta { id: enviada.id, seq: enviada.seq, de: c.eu.clone(), texto: texto.to_owned(), quando: enviada.quando, chave_mudou, ..MensagemDireta::default() };
+        c.conhecer(&mut mensagem, para, aparelhos);
         if c.historico.guardar(para, mensagem.clone()) {
             c.historico.salvar(para);
             (self.avisar)(EventoConta::Mensagem { amigo: para.to_owned(), mensagem });
@@ -1525,7 +1636,8 @@ impl Servico {
         }
         let mut historico = Historico::abrir(&pasta);
         historico.usar_prazo(self.prazo_dias, mensagens::agora_ms());
-        let cifradas = Cifradas { eu: id.to_owned(), chaveiro: Chaveiro::abrir(&pasta), historico, publicada: false, servidor_antigo: false, sem_aparelhos: false };
+        let cifradas = Cifradas { eu: id.to_owned(), chaveiro: Chaveiro::abrir(&pasta), historico, publicada: false, servidor_antigo: false, sem_aparelhos: false, plataformas: HashMap::new() };
+        (self.avisar)(EventoConta::Provador(Arc::new(Provador::novo(id, &cifradas.chaveiro.par))));
         (self.avisar)(EventoConta::Conversas(cifradas.todas()));
         self.cifradas = Some(cifradas);
     }
@@ -1675,6 +1787,7 @@ impl Servico {
         self.cofre.apagar();
         self.cifradas = None;
         self.sem_sinais = false;
+        self.vi_aparelhos = None;
         self.estado = EstadoDaConta::default();
         (self.avisar)(EventoConta::Mudou(self.estado.clone()));
     }
@@ -1705,6 +1818,10 @@ impl Servico {
         match resultado {
             Ok((amigos, pedidos, salas)) => {
                 self.estado.amigos = lista(&amigos["friends"], ler_amigo);
+                if let Some(c) = self.cifradas.as_mut() {
+                    c.ver_aparelhos(&amigos);
+                }
+                self.ver_meus_aparelhos();
                 self.estado.recebidos = lista(&pedidos["incoming"], ler_pedido);
                 self.estado.enviados = lista(&pedidos["outgoing"], ler_pedido);
                 self.estado.salas = lista(&salas["internet"], ler_sala);

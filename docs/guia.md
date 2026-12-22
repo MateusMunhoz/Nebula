@@ -142,6 +142,10 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   clique, sem sair da janela. O botão da pessoa, no canto do cartão, abre o **perfil em miniatura**: um cartão que
   flutua ao lado (como no Discord), com o fundo, a frase, o que está fazendo, os jogos e músicas recentes e o volume,
   e o **X** no canto. Fecha com o X, Esc ou um clique fora. Ele não ocupa mais uma coluna nem empurra as telas.
+- **Amigo confirmado (app nativo):** o selo **Amigos** no cartão da pessoa só aparece quando o app dela prova que é mesmo a
+  conta do seu amigo. Sem a prova, aparece "Diz ser [nome] · não confirmado", e o volume que você guardou para o amigo não
+  vale para ela (quem você silenciou continua silenciado). Quem está no app antigo, no Android ou numa versão nativa anterior
+  aparece sempre como não confirmado.
 - **Modo gamer:** a barra da chamada e o topo das telas ficam só com os ícones (o nome aparece com o mouse em cima), e a
   voz fica só na Lista (sem o Mapa, que é animado). As prévias das telas ao vivo se atualizam a cada 8 s (no modo gamer,
   a cada 30 s).
@@ -675,14 +679,19 @@ Conversa com um amigo (conta), dentro ou fora da sala.
   - **Amigo numa versão antiga:** a mensagem não sai. A janela avisa que ele precisa atualizar o Nebula, e o texto
     volta para o campo.
   - **Chave trocada:** quando o amigo troca de PC ou reinstala o app, a conversa avisa "A chave de segurança de
-    [nome] mudou". Se não foi isso, confirme com ele por outro meio.
+    [nome] mudou". Se não foi isso, confirme com ele por outro meio. No app nativo, com os vários aparelhos (abaixo), o
+    aviso é o de aparelho novo.
   - **"Não dá para abrir aqui":** a mensagem foi cifrada para outro PC da sua conta (ou para este PC antes de uma
     reinstalação). Cada PC só lê o que chegou para a chave dele.
   - **Vários aparelhos (app nativo):** com o servidor e o amigo atualizados, cada mensagem vai cifrada para todos os
     aparelhos dele e todos os seus, e abre em qualquer um. Quando o amigo entra num aparelho novo, a conversa avisa
-    "[nome] entrou num aparelho novo". **Configurações › Conta › Aparelhos das mensagens** lista os seus PCs e celulares;
+    "[nome] entrou num aparelho novo: Android", já na próxima mensagem que você mandar ou receber. Os aparelhos que ele já
+    tinha não avisam. **Configurações › Conta › Aparelhos das mensagens** lista os seus PCs e celulares;
     **Remover** (com confirmação) para de mandar as mensagens novas para aquele aparelho. Amigo no app antigo continua
     recebendo como antes, só num PC.
+  - **Aparelho novo na sua conta (app nativo):** quando outro PC ou celular entra na sua conta, um cartão mostra qual é e
+    pergunta se foi você. **Fui eu** encerra o aviso; **Remover** tira o aparelho e oferece trocar a senha, para ele também sair
+    da conta. O servidor avisa ainda pelo e-mail confirmado (até 5 por hora), se tiver o e-mail ligado.
   - **Você (anotações):** no topo da lista de conversas, uma conversa com você mesmo. O que você escreve abre em todos os
     seus aparelhos e o servidor não lê. Precisa do servidor Razze atualizado.
   - **"sem criptografia":** marca as mensagens de antes, que o servidor ainda guarda por até 30 dias. Um convite ou uma chamada

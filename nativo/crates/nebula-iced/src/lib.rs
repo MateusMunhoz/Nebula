@@ -34,6 +34,7 @@ pub mod lista_do_youtube;
 pub mod player;
 pub mod playlists;
 pub mod previa;
+pub mod prova;
 pub mod preferencias;
 pub mod renascenca;
 pub mod topgun;

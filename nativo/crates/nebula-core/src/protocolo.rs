@@ -215,6 +215,8 @@ pub struct Sala {
     pub eu: String,
     /// Código da sala no modo Internet. Vazio na sala do PC do host
     pub codigo: String,
+    /// O número desta sala, o mesmo para todos nela e depois da troca de host (`sessao.id`). Vazio em servidor antigo
+    pub sessao: String,
     pub host: Option<String>,
     pub membros: Vec<Membro>,
     pub chat: Vec<LinhaChat>,
@@ -639,6 +641,7 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
                 lider_pedidos,
                 lider_palavra,
                 codigo: limpar(v["sala"].as_str().unwrap_or(""), 16, false),
+                sessao: v["sessao"]["id"].as_str().filter(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit())).unwrap_or("").to_owned(),
                 host: ler_id(&v["hostId"]),
                 membros,
                 chat: conversa[inicio..].iter().filter_map(ler_chat).collect(),

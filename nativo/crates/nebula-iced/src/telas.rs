@@ -281,6 +281,27 @@ impl App {
         if self.playlists.aberta {
             camadas = camadas.push(janela_por_cima(self.janela_da_musica()));
         }
+        // Um aparelho entrou na minha conta: fica por cima até eu dizer se fui eu, sem travar o resto do app
+        if let Some(a) = self.conta.aparelhos_novos.first().filter(|_| !self.primeira_entrada) {
+            let tipo = match a.plataforma.as_str() {
+                "android" => "Celular Android",
+                "linux" => "PC com Linux",
+                _ => "PC com Windows",
+            };
+            let corpo = column![
+                text("Aparelho novo na sua conta").size(16).color(TEXTO()).font(peso(TITULO, SEMI)),
+                rotulo(format!("{} · {tipo}", a.nome), 13.0, TEXTO()),
+                rotulo("Ele passou a receber as suas mensagens novas. Foi você?", 13.0, TEXTO_2()),
+                row![
+                    botao_texto("Remover", Tipo::Normal, 36.0, 13.0, None, Some(Mensagem::RemoverAparelhoNovo(a.id.clone()))).width(Length::Fill),
+                    botao_texto("Fui eu", Tipo::Normal, 36.0, 13.0, None, Some(Mensagem::ReconhecerAparelho(a.id.clone()))).width(Length::Fill),
+                ]
+                .spacing(10),
+            ]
+            .spacing(8);
+            let cartao = container(corpo).padding(16).width(360).style(elevado());
+            camadas = camadas.push(pin(opaque(cartao)).x(((self.tamanho.width - 360.0) / 2.0).max(8.0)).y(96.0));
+        }
         if let Some((_, nome, identificador)) = &self.convite_de_amigo {
             let corpo = column![
                 text(format!("{nome} quer ser seu amigo")).size(18).color(TEXTO()).font(peso(TITULO, SEMI)),
@@ -996,7 +1017,8 @@ impl App {
                 linhas = linhas.push(rotulo(format!("A chave de segurança de {nome} mudou. Se não foi troca de PC, confirme por outro meio."), 12.0, AMBAR()));
             }
             if m.aparelho_novo {
-                linhas = linhas.push(rotulo(format!("{nome} entrou num aparelho novo."), 12.0, MUTED()));
+                let qual = if m.aparelho_nome.is_empty() { String::new() } else { format!(": {}", m.aparelho_nome) };
+                linhas = linhas.push(rotulo(format!("{nome} entrou num aparelho novo{qual}"), 12.0, MUTED()));
             }
             linhas = linhas.push(self.corpo_da_mensagem(m, minha, &nome));
         }
@@ -4420,11 +4442,17 @@ impl App {
         }
         // A conta que a pessoa anunciou: o nome do servidor embaixo e o Adicionar, que vai para a conta e não para o nome da sala
         if let Some(c) = (!p.eu).then(|| self.conta_de(&p.id)).flatten() {
-            let amigo = self.e_amigo(c);
-            let mut linha = row![rotulo(format!("conta {}", c.nome), 12.0, MUTED()).width(Length::Fill)].align_y(Alignment::Center);
-            if amigo {
+            let amigo = self.conta.amigos.iter().find(|a| a.id == c.id);
+            let provou = self.amigo_confirmado(&p.id);
+            // Quem diz ser um amigo e não provou: o nome é o da minha lista, para ficar claro de quem se trata
+            let quem = match amigo {
+                Some(a) if !provou => format!("Diz ser {} · não confirmado", a.nome),
+                _ => format!("conta {}", c.nome),
+            };
+            let mut linha = row![rotulo(quem, 12.0, MUTED()).width(Length::Fill)].align_y(Alignment::Center);
+            if provou {
                 linha = linha.push(rotulo("Amigos", 12.0, OK()).font(peso(CORPO, SEMI)));
-            } else if self.conta.usuario.is_some() {
+            } else if amigo.is_none() && self.conta.usuario.is_some() {
                 linha = linha.push(botao_texto("Adicionar como amigo", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::AdicionarDaSala)));
             }
             coluna = coluna.push(linha);

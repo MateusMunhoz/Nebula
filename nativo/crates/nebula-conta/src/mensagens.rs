@@ -90,6 +90,72 @@ impl Par {
     }
 }
 
+/// Prova, para um amigo na sala, que este app tem a chave da conta que diz ter. É o ECDH entre a chave deste aparelho e a do
+/// amigo, então só os dois conseguem fazer a conta. A sala, os dois lados e o desafio entram nela: a resposta não serve em outra
+/// sala, para outra pessoa nem de novo
+pub struct Provador {
+    pub eu: String,
+    par: Par,
+}
+
+impl std::fmt::Debug for Provador {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Provador").field("eu", &self.eu).finish_non_exhaustive() // a privada nunca aparece
+    }
+}
+
+impl PartialEq for Provador {
+    fn eq(&self, outro: &Provador) -> bool {
+        self.eu == outro.eu && self.par.publica == outro.par.publica
+    }
+}
+
+/// Um lado da prova: o número na sala e a conta
+#[derive(Clone, Copy, Debug)]
+pub struct Lado<'a> {
+    pub membro: &'a str,
+    pub conta: &'a str,
+}
+
+impl Provador {
+    pub fn novo(eu: &str, par: &Par) -> Provador {
+        Provador { eu: eu.to_owned(), par: Par::de_bytes(par.segredo.to_bytes()) }
+    }
+
+    pub fn publica(&self) -> String {
+        publica_em_base64(&self.par.publica)
+    }
+
+    pub fn desafio() -> [u8; 32] {
+        aleatorio()
+    }
+
+    fn conta(&self, outra: &[u8; 32], desafio: &[u8; 32], sala: &str, prova: (Lado, &[u8; 32]), pediu: (Lado, &[u8; 32])) -> Option<[u8; 32]> {
+        let comum = self.par.segredo.diffie_hellman(&PublicKey::from(*outra));
+        if !comum.was_contributory() {
+            return None;
+        }
+        // Em JSON, para um campo não se passar pelo vizinho
+        let lado = |(l, chave): (Lado, &[u8; 32])| json!([l.membro, l.conta, hexa(chave)]);
+        let info = json!(["nebula-sala-amigo-v1", sala, lado(prova), lado(pediu)]).to_string();
+        let mut saida = [0u8; 32];
+        Hkdf::<Sha256>::new(Some(desafio), comum.as_bytes()).expand(info.as_bytes(), &mut saida).ok()?;
+        Some(saida)
+    }
+
+    /// Responde ao desafio de `pediu`, que mostrou a chave `dele`
+    pub fn responder(&self, dele: &[u8; 32], desafio: &[u8; 32], sala: &str, eu: Lado, pediu: Lado) -> Option<[u8; 32]> {
+        self.conta(dele, desafio, sala, (eu, &self.par.publica), (pediu, dele))
+    }
+
+    /// A resposta veio mesmo de quem tem a chave `dele`?
+    pub fn conferir(&self, dele: &[u8; 32], desafio: &[u8; 32], sala: &str, prova: Lado, eu: Lado, resposta: &[u8; 32]) -> bool {
+        let certa = self.conta(dele, desafio, sala, (prova, dele), (eu, &self.par.publica));
+        // Sem parar na primeira diferença
+        certa.is_some_and(|c| c.iter().zip(resposta).fold(0u8, |d, (a, b)| d | (a ^ b)) == 0)
+    }
+}
+
 /// Cabe no servidor depois de cifrada? Letras com acento e emoji ocupam mais
 pub fn cabe(carga: &str) -> bool {
     carga.len() <= if carga.starts_with(PREFIXO_V2) { MAX_CIFRADA_V2 } else { MAX_CIFRADA }
@@ -259,6 +325,10 @@ pub struct Chaveiro {
     aparelho: String,
     /// As públicas dos aparelhos de cada amigo que este PC já viu abrir uma mensagem
     aparelhos: HashMap<String, Vec<String>>,
+    /// Os amigos cuja lista de aparelhos este PC já viu: dali em diante, um aparelho a mais avisa
+    vistos: HashSet<String>,
+    /// As públicas dos aparelhos da minha conta que eu já conheço. Nada: a primeira lista entra sem avisar
+    meus: Option<Vec<String>>,
 }
 
 fn id_de_aparelho(texto: &str) -> bool {
@@ -275,7 +345,10 @@ impl Chaveiro {
                 let amigos = v["amigos"].as_object().map(|o| o.iter().filter_map(|(k, x)| x.as_str().filter(|c| ler_publica(c).is_some()).map(|c| (k.clone(), c.to_owned()))).collect()).unwrap_or_default();
                 let aparelhos = v["aparelhos"].as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), x.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|c| c.as_str().filter(|c| ler_publica(c).is_some()).map(str::to_owned)).take(MAX_DESTINOS).collect())).collect()).unwrap_or_default();
                 let guardado = v["aparelho"].as_str().filter(|a| id_de_aparelho(a)).map(str::to_owned);
-                let chaveiro = Chaveiro { arquivo, par: Par::de_bytes(privada), amigos, aparelho: guardado.clone().unwrap_or_else(|| hexa(&aleatorio::<8>())), aparelhos };
+                let textos = |v: &Value| v.as_array().map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>());
+                let vistos = textos(&v["aparelhosVistos"]).unwrap_or_default().into_iter().collect();
+                let meus = textos(&v["meusAparelhos"]).map(|l| l.into_iter().filter(|c| ler_publica(c).is_some()).collect());
+                let chaveiro = Chaveiro { arquivo, par: Par::de_bytes(privada), amigos, aparelho: guardado.clone().unwrap_or_else(|| hexa(&aleatorio::<8>())), aparelhos, vistos, meus };
                 if guardado.is_none() {
                     chaveiro.salvar(); // de antes dos aparelhos: ganha o id agora, com a mesma chave
                 }
@@ -283,7 +356,7 @@ impl Chaveiro {
             }
         }
         // Primeira vez, ou o arquivo não abre mais neste usuário do Windows: chave nova
-        let chaveiro = Chaveiro { arquivo, par: Par::novo(), amigos: HashMap::new(), aparelho: hexa(&aleatorio::<8>()), aparelhos: HashMap::new() };
+        let chaveiro = Chaveiro { arquivo, par: Par::novo(), amigos: HashMap::new(), aparelho: hexa(&aleatorio::<8>()), aparelhos: HashMap::new(), vistos: HashSet::new(), meus: None };
         chaveiro.salvar();
         chaveiro
     }
@@ -291,7 +364,7 @@ impl Chaveiro {
     fn salvar(&self) {
         let privada = STANDARD.encode(self.par.segredo.to_bytes());
         let Some(fechada) = cofre::fechar_texto(&privada) else { return };
-        let dados = json!({ "publica": STANDARD.encode(self.par.publica), "privada": fechada, "amigos": self.amigos, "aparelho": self.aparelho, "aparelhos": self.aparelhos });
+        let dados = json!({ "publica": STANDARD.encode(self.par.publica), "privada": fechada, "amigos": self.amigos, "aparelho": self.aparelho, "aparelhos": self.aparelhos, "aparelhosVistos": self.vistos, "meusAparelhos": self.meus });
         cofre::gravar_inteiro(&self.arquivo, &dados.to_string());
     }
 
@@ -313,16 +386,56 @@ impl Chaveiro {
     pub fn conhecer(&mut self, amigo: &str, chave: &str) -> bool {
         let antiga = self.amigos.get(amigo).map(String::as_str);
         let lista = self.aparelhos.entry(amigo.to_owned()).or_default();
-        if lista.iter().any(|c| c == chave) || antiga == Some(chave) {
+        if lista.iter().any(|c| c == chave) {
             return false;
         }
-        let avisa = !lista.is_empty() || antiga.is_some();
+        let avisa = antiga != Some(chave) && (!lista.is_empty() || antiga.is_some());
         if lista.len() >= MAX_DESTINOS {
             lista.remove(0);
         }
         lista.push(chave.to_owned());
         self.salvar();
         avisa
+    }
+
+    /// A lista de aparelhos do amigo, como o servidor manda. A primeira entra sem avisar, para quem já tinha vários não virar aviso
+    pub fn ver_aparelhos(&mut self, amigo: &str, chaves: &[String]) {
+        if !self.vistos.insert(amigo.to_owned()) {
+            return;
+        }
+        let lista = self.aparelhos.entry(amigo.to_owned()).or_default();
+        for chave in chaves {
+            if !lista.contains(chave) && lista.len() < MAX_DESTINOS {
+                lista.push(chave.clone());
+            }
+        }
+        self.salvar();
+    }
+
+    /// Os aparelhos da minha conta que eu ainda não reconheci, pelas chaves. Os que saíram da conta deixam de ser conhecidos: se
+    /// voltarem, avisam
+    pub fn meus_novos(&mut self, chaves: &[String]) -> Vec<String> {
+        let minha = self.publica_em_base64();
+        let antes = self.meus.clone();
+        let agora: Vec<String> = match &antes {
+            None => chaves.to_vec(),
+            Some(m) => m.iter().filter(|c| chaves.contains(c)).cloned().collect(),
+        };
+        let novos = chaves.iter().filter(|c| **c != minha && !agora.contains(c)).cloned().collect();
+        if antes.as_ref() != Some(&agora) {
+            self.meus = Some(agora);
+            self.salvar();
+        }
+        novos
+    }
+
+    /// "Fui eu": o aparelho da minha conta passa a ser conhecido
+    pub fn reconhecer(&mut self, chave: &str) {
+        let meus = self.meus.get_or_insert_default();
+        if !meus.iter().any(|c| c == chave) {
+            meus.push(chave.to_owned());
+            self.salvar();
+        }
     }
 
     /// Fixa a chave do amigo na primeira vez. Devolve se ela mudou desde então
@@ -408,6 +521,8 @@ pub struct MensagemDireta {
     pub chave_mudou: bool,
     /// Veio de um aparelho do amigo que este PC ainda não conhecia (o aviso de aparelho novo)
     pub aparelho_novo: bool,
+    /// O que é esse aparelho ("Android"), quando o servidor diz
+    pub aparelho_nome: String,
     /// Foi pela conexão direta, sem passar pelo servidor
     pub direto: bool,
     pub arquivo: Option<ArquivoDireto>,
@@ -418,6 +533,7 @@ impl MensagemDireta {
         let mut v = json!({ "id": self.id, "seq": self.seq, "de": self.de, "texto": self.texto, "quando": self.quando, "trancada": self.trancada, "semCriptografia": self.sem_criptografia, "chaveMudou": self.chave_mudou });
         if self.aparelho_novo {
             v["aparelhoNovo"] = json!(true);
+            v["aparelhoNome"] = json!(self.aparelho_nome);
         }
         if self.direto {
             v["direto"] = json!(true);
@@ -439,6 +555,7 @@ impl MensagemDireta {
             sem_criptografia: v["semCriptografia"].as_bool().unwrap_or(false),
             chave_mudou: v["chaveMudou"].as_bool().unwrap_or(false),
             aparelho_novo: v["aparelhoNovo"].as_bool().unwrap_or(false),
+            aparelho_nome: v["aparelhoNome"].as_str().unwrap_or("").chars().take(60).collect(),
             direto: v["direto"].as_bool().unwrap_or(false),
             arquivo: v.get("arquivo").and_then(ArquivoDireto::de_json),
         })
@@ -791,6 +908,53 @@ mod testes {
         let de_novo = Chaveiro::abrir(&pasta);
         assert_eq!(de_novo.aparelho(), id);
         assert_eq!(de_novo.par.publica, c.par.publica);
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
+
+    #[test]
+    fn a_prova_so_vale_para_quem_tem_a_chave_e_para_aquele_desafio() {
+        let (par_ana, par_beto, par_outro) = (Par::novo(), Par::novo(), Par::novo());
+        let (ana, beto, outro) = (Provador::novo(ANA, &par_ana), Provador::novo(BETO, &par_beto), Provador::novo(BETO, &par_outro));
+        let desafio = Provador::desafio();
+        let (a, b) = (Lado { membro: "1", conta: ANA }, Lado { membro: "2", conta: BETO });
+        // A Ana pediu, o Beto prova
+        let r = beto.responder(&par_ana.publica, &desafio, "ABC123|s", b, a).unwrap();
+        assert!(ana.conferir(&par_beto.publica, &desafio, "ABC123|s", b, a, &r));
+        // Quem diz ser o Beto sem a chave dele não passa
+        let falsa = outro.responder(&par_ana.publica, &desafio, "ABC123|s", b, a).unwrap();
+        assert!(!ana.conferir(&par_beto.publica, &desafio, "ABC123|s", b, a, &falsa));
+        // A mesma resposta não serve em outro desafio, outra sala, outro número, nem devolvida para quem fez
+        assert!(!ana.conferir(&par_beto.publica, &Provador::desafio(), "ABC123|s", b, a, &r));
+        assert!(!ana.conferir(&par_beto.publica, &desafio, "XYZ789|s", b, a, &r));
+        assert!(!ana.conferir(&par_beto.publica, &desafio, "ABC123|s", Lado { membro: "3", conta: BETO }, a, &r));
+        assert!(!beto.conferir(&par_ana.publica, &desafio, "ABC123|s", a, b, &r));
+        // Chave de ordem baixa: segredo previsível, nada feito
+        assert!(ana.responder(&[0; 32], &desafio, "s", a, b).is_none() && !ana.conferir(&[0; 32], &desafio, "s", b, a, &[0; 32]));
+        assert!(!format!("{ana:?}").contains("segredo"));
+    }
+
+    #[test]
+    fn aparelhos_que_ja_existiam_nao_avisam_e_os_novos_sim() {
+        let pasta = std::env::temp_dir().join(format!("nebula-aparelhos-novos-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        std::fs::create_dir_all(&pasta).unwrap();
+        let k = |n: u8| publica_em_base64(&[n; 32]);
+        let mut c = Chaveiro::abrir(&pasta);
+        c.ver_aparelhos(BETO, &[k(1), k(2)]);
+        assert!(!c.conhecer(BETO, &k(1)) && !c.conhecer(BETO, &k(2)), "a primeira lista é silenciosa");
+        c.ver_aparelhos(BETO, &[k(1), k(2), k(3)]);
+        assert!(c.conhecer(BETO, &k(3)), "a segunda lista não engole o novo");
+        // Os meus: a primeira lista também é silenciosa, e este PC nunca avisa
+        let este = c.publica_em_base64();
+        assert!(c.meus_novos(&[k(5)]).is_empty());
+        assert_eq!(c.meus_novos(&[k(5), k(6), este.clone()]), [k(6)]);
+        let mut c = Chaveiro::abrir(&pasta);
+        assert_eq!(c.meus_novos(&[k(5), k(6), este.clone()]), [k(6)], "segue avisando até a pessoa responder, mesmo reabrindo");
+        c.reconhecer(&k(6));
+        assert!(c.meus_novos(&[k(5), k(6), este]).is_empty());
+        // Saiu da conta e voltou: avisa
+        assert!(c.meus_novos(&[k(5)]).is_empty());
+        assert_eq!(c.meus_novos(&[k(5), k(6)]), [k(6)]);
         let _ = std::fs::remove_dir_all(&pasta);
     }
 

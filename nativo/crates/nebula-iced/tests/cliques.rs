@@ -1,10 +1,12 @@
 //! Clica nos botões com eventos de mouse de verdade, sem abrir janela. O primeiro clique tem que valer: no protótipo em
 //! Slint, a área de foco do teclado ficou por cima do botão e engolia esse clique, sem erro nenhum.
 
+use std::sync::Arc;
+
 use iced::{Point, Settings};
 use iced_test::Simulator;
 use iced_test::simulator::click;
-use nebula_conta::mensagens::{ArquivoDireto, MensagemDireta, texto_de_chamada, texto_de_convite};
+use nebula_conta::mensagens::{ArquivoDireto, Lado, MensagemDireta, Par, Provador, ler_publica, publica_em_base64, texto_de_chamada, texto_de_convite};
 use nebula_conta::{Amigo, AtividadeDoAmigo, EstadoDaConta, EventoConta, Usuario};
 use nebula_iced::app::CaixaDeAtividade;
 use nebula_iced::atividade::{JogoDaSteam, Leitura, Musica as Faixa};
@@ -630,7 +632,7 @@ fn adicionar_como_amigo_a_partir_da_sala() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let mut sala = sala_cheia();
     sala.membros[1].conta = Some(nebula_core::protocolo::ContaNaSala { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into() });
-    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::AbrirVolume("2".into())]);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::AbrirVolume("2".into())]);
     // Sem conta, só o nome da conta dele aparece
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     assert!(tela.find("conta Mateus Conta").is_ok());
@@ -640,11 +642,56 @@ fn adicionar_como_amigo_a_partir_da_sala() {
     app.conta = EstadoDaConta { usuario: Some(Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), frase: String::new(), ..Usuario::default() }), ..EstadoDaConta::default() };
     let m = clicar(&app, "Adicionar como amigo");
     assert!(matches!(m[..], [Mensagem::AdicionarDaSala]), "{m:?}");
-    // Já amigos: aparece Amigos, sem o botão
-    app.conta.amigos.push(Amigo { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into(), identificador: "mateus#0420".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None });
+    // Já é meu amigo, mas quem está na sala só diz ser ele: sem o selo e sem o botão
+    let dele = "0123456789abcdef0123456789abcdef";
+    let (meu_par, par_dele) = (Par::novo(), Par::novo());
+    app.conta.amigos.push(Amigo { id: dele.into(), nome: "Mateus Lista".into(), identificador: "mateus#0420".into(), online: true, sala: String::new(), chave: Some(publica_em_base64(&par_dele.publica)), aparelhos: Vec::new(), atividade: None });
+    app.prefs.volumes.insert(format!("razze:{dele}"), 0.3);
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
-    assert!(tela.find("Amigos").is_ok());
+    assert!(tela.find("Diz ser Mateus Lista · não confirmado").is_ok());
+    assert!(tela.find("conta Mateus Conta").is_err() && !app.amigo_confirmado("2"));
     assert!(tela.click("Adicionar como amigo").is_err());
+    drop(tela);
+    assert_eq!(app.volume_guardado("Mateus"), 1.0, "o volume do amigo é só dele");
+    // O app dele prova: aparece Amigos, e o volume dele vale
+    app.provas.usar(Arc::new(Provador::novo(&"f".repeat(32), &meu_par)));
+    let pedido = app.provas.pedir(&sala, &app.conta).remove(0).1;
+    let desafio = ler_publica(pedido["d"].as_str().unwrap()).unwrap();
+    let (ele, eu) = (Lado { membro: "2", conta: dele }, "f".repeat(32));
+    let resposta = Provador::novo(dele, &par_dele).responder(&meu_par.publica, &desafio, "ABC123|", ele, Lado { membro: "1", conta: &eu }).unwrap();
+    aplicar(&mut app, vec![Mensagem::SinalDeProva("2".into(), serde_json::json!({ "side": "prova", "d": pedido["d"], "k": publica_em_base64(&par_dele.publica), "r": publica_em_base64(&resposta) }))]);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(app.amigo_confirmado("2"));
+    assert!(tela.find("conta Mateus Conta").is_ok());
+    drop(tela);
+    assert_eq!(app.volume_guardado("Mateus"), 0.3);
+    // Saiu e voltou outra pessoa com o mesmo número: prova de novo. Quem eu silenciei segue silenciado mesmo sem provar
+    app.prefs.silenciados.insert(format!("razze:{dele}"));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Voltou(sala))]);
+    assert!(!app.amigo_confirmado("2") && app.silenciado_por_mim("Mateus"));
+}
+
+#[test]
+fn aparelho_novo_na_minha_conta_pergunta_se_fui_eu() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.primeira_entrada = false;
+    let aparelho = nebula_conta::AparelhoDaConta { id: "00112233aabbccdd".into(), nome: "Galaxy S23".into(), plataforma: "android".into(), visto: 0, este: false, chave: publica_em_base64(&[9; 32]) };
+    let usuario = Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), tem_senha: true, ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), aparelhos_novos: vec![aparelho], ..EstadoDaConta::default() }))]);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.find("Aparelho novo na sua conta").is_ok());
+    assert!(tela.find("Galaxy S23 · Celular Android").is_ok());
+    drop(tela);
+    let m = clicar(&app, "Fui eu");
+    assert!(matches!(&m[..], [Mensagem::ReconhecerAparelho(id)] if id == "00112233aabbccdd"), "{m:?}");
+    let m = clicar(&app, "Remover");
+    assert!(matches!(&m[..], [Mensagem::RemoverAparelhoNovo(_)]), "{m:?}");
+    // Removido: o aviso oferece trocar a senha, e o botão abre a troca
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::AparelhoRemovido)]);
+    let m = clicar(&app, "Trocar senha");
+    aplicar(&mut app, m);
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    assert!(tela.find("Senha atual").is_ok());
 }
 
 #[test]
