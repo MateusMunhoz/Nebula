@@ -318,6 +318,10 @@ pub enum Mensagem {
     Puxar(window::Direction),
     Minimizar,
     Maximizar,
+    /// A janela mudou de lugar ou de tamanho, e depois parou: guarda para a próxima vez
+    JanelaMexeu,
+    GuardarJanela,
+    AlternarLembrarJanela,
     Fechar,
     /// O X da janela: minimiza, e a call continua. Sair é pelo menu da bandeja
     FecharJanela,
@@ -1205,6 +1209,8 @@ pub struct App {
     /// Só o destaque aparece, e os outros ficam em pausa
     pub so_esta: bool,
     pub tela_cheia: bool,
+    /// A janela já está no lugar guardado: antes disso, o tamanho dela é o de fábrica e não se guarda
+    janela_no_lugar: bool,
     pub prefs: Preferencias,
     pub ajustes_de_voz: bool,
     pub microfones: Vec<String>,
@@ -1910,6 +1916,7 @@ impl App {
             destaque: None,
             so_esta: false,
             tela_cheia: false,
+            janela_no_lugar: false,
             prefs,
             ajustes_de_voz: false,
             microfones: Vec::new(),
@@ -2904,6 +2911,36 @@ impl App {
         if self.lembrar {
             self.prefs.salvar(&pasta_do_app());
         }
+    }
+
+    /// Guarda onde a janela está, se mudou. Em tela cheia o lugar é o do monitor, e não o da pessoa
+    fn guardar_janela(&mut self) {
+        if !self.lembrar || !self.prefs.lembrar_janela || !self.janela_no_lugar || self.tela_cheia {
+            return;
+        }
+        if let Some(lugar) = crate::janela::ler(self.hwnd)
+            && self.prefs.janela != Some(lugar)
+        {
+            self.prefs.janela = Some(lugar);
+            self.salvar_voz();
+        }
+    }
+
+    pub(crate) fn sair_do_app(&mut self) -> Task<Mensagem> {
+        self.guardar_janela();
+        iced::exit()
+    }
+
+    /// Com um lugar guardado, a janela abre escondida (`rodar`), vai para ele e só então aparece
+    fn abrir_no_lugar(&mut self) -> Task<Mensagem> {
+        self.janela_no_lugar = true;
+        let Some(id) = self.id else { return Task::none() };
+        // Atualizou sozinho com a pessoa em outra coisa: volta minimizado, sem tomar o foco
+        let quieto = if self.atualizacao.instalado.is_some() && crate::atualizacao::abrir_minimizado(&pasta_do_app()) { window::minimize(id, true) } else { Task::none() };
+        let Some(lugar) = self.prefs.janela.filter(|_| self.prefs.lembrar_janela) else { return quieto };
+        crate::janela::por(self.hwnd, lugar);
+        let maximizar = if lugar.maximizada { window::maximize(id, true) } else { Task::none() };
+        maximizar.chain(window::set_mode(id, window::Mode::Windowed)).chain(quieto)
     }
 
     fn aplicar_voz(&self) {
@@ -4175,15 +4212,14 @@ impl App {
                 // Os jogos novos da Steam e a versão nova (só o app instalado procura), depois que o app abriu
                 let icone = if crate::tema::desenho() == crate::tema::Desenho::Estelar { Task::none() } else { self.trocar_icone() };
                 let versao_nova = esperar(1500, Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Sozinho)));
-                // Atualizou sozinho com a pessoa em outra coisa: volta minimizado, sem tomar o foco
-                let quieto = if self.atualizacao.instalado.is_some() && crate::atualizacao::abrir_minimizado(&pasta_do_app()) { window::minimize(id, true) } else { Task::none() };
-                return Task::batch([quieto, window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero), esperar(5000, Mensagem::ProcurarNovosDaSteam), icone, versao_nova]);
+                return Task::batch([window::scale_factor(id).map(Mensagem::Escala), window::raw_id::<Mensagem>(id).map(Mensagem::Numero), esperar(5000, Mensagem::ProcurarNovosDaSteam), icone, versao_nova]);
             }
             Mensagem::Tamanho(tamanho) => {
                 self.tamanho = tamanho;
                 self.atualizar_janelas();
+                let guardar = if crate::janela::mexeu() { self.tratar(Mensagem::JanelaMexeu) } else { Task::none() };
                 // Mudar de monitor troca a escala e também chega por aqui
-                return self.id.map_or(Task::none(), |id| window::scale_factor(id).map(Mensagem::Escala));
+                return Task::batch([guardar, self.id.map_or(Task::none(), |id| window::scale_factor(id).map(Mensagem::Escala))]);
             }
             Mensagem::Escala(e) => {
                 if e != self.escala {
@@ -4199,16 +4235,29 @@ impl App {
                 if crate::tema::icone_do_app() {
                     crate::bandeja::icone_na_janela(h, true);
                 }
+                let mostrar = self.abrir_no_lugar();
                 // Aberto por um link de convite: entra assim que a janela existe
                 if let Some(convite) = self.convite_ao_abrir.take() {
-                    return self.entrar_pelo_convite(convite);
+                    return Task::batch([mostrar, self.entrar_pelo_convite(convite)]);
                 }
+                return mostrar;
             }
             Mensagem::Arrastar => return self.id.map_or(Task::none(), window::drag),
             Mensagem::Puxar(direcao) => return self.id.map_or(Task::none(), |id| window::drag_resize(id, direcao)),
             Mensagem::Minimizar => return self.id.map_or(Task::none(), |id| window::minimize(id, true)),
             Mensagem::Maximizar => return self.id.map_or(Task::none(), window::toggle_maximize),
-            Mensagem::Fechar => return iced::exit(),
+            Mensagem::JanelaMexeu => return esperar(crate::janela::ESPERA_MS, Mensagem::GuardarJanela),
+            Mensagem::GuardarJanela => {
+                crate::janela::parou();
+                self.guardar_janela();
+            }
+            Mensagem::AlternarLembrarJanela => {
+                self.prefs.lembrar_janela = !self.prefs.lembrar_janela;
+                self.prefs.janela = None;
+                self.guardar_janela();
+                self.salvar_voz();
+            }
+            Mensagem::Fechar => return self.sair_do_app(),
             Mensagem::Comecar => {
                 let nome = self.nome.trim().chars().take(32).collect::<String>();
                 if nome.is_empty() {
@@ -4249,7 +4298,7 @@ impl App {
             Mensagem::EnviarFeedback => self.enviar_feedback(),
             // Como `acaoDoFechar`: sem bandeja, fecha; com ela, minimiza ou, escolhido, some da barra de tarefas
             Mensagem::FecharJanela => {
-                let Some(bandeja) = &self.bandeja else { return iced::exit() };
+                let Some(bandeja) = &self.bandeja else { return self.sair_do_app() };
                 let Some(id) = self.id else { return Task::none() };
                 if !self.prefs.fechar_na_bandeja {
                     return window::minimize(id, true);
@@ -4268,7 +4317,7 @@ impl App {
                 crate::bandeja::EventoBandeja::Mutar if self.na_voz => return self.tratar(Mensagem::Mudo),
                 crate::bandeja::EventoBandeja::Ensurdecer if self.na_voz => return self.tratar(Mensagem::Surdo),
                 crate::bandeja::EventoBandeja::Mutar | crate::bandeja::EventoBandeja::Ensurdecer => {}
-                crate::bandeja::EventoBandeja::Sair => return iced::exit(),
+                crate::bandeja::EventoBandeja::Sair => return self.sair_do_app(),
                 crate::bandeja::EventoBandeja::ProcurarAtualizacao => return self.tratar(Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Bandeja))),
                 crate::bandeja::EventoBandeja::Atalho(id) => match crate::atalhos::Acao::do_id(id) {
                     Some(crate::atalhos::Acao::Mudo) if self.na_voz => return self.tratar(Mensagem::Mudo),
@@ -7285,6 +7334,7 @@ fn tecla(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<M
         // Print ou arquivo copiado: o texto o campo já cola sozinho
         iced::Event::Keyboard(Event::KeyPressed { key: Key::Character(letra), modifiers, .. }) if modifiers.command() && letra.as_str().eq_ignore_ascii_case("v") => Some(Mensagem::Colar),
         iced::Event::Window(window::Event::FileDropped(caminho)) => Some(Mensagem::AnexosEscolhidos(vec![caminho])),
+        iced::Event::Window(window::Event::Moved(_)) if crate::janela::mexeu() => Some(Mensagem::JanelaMexeu),
         iced::Event::Window(window::Event::Focused) => Some(Mensagem::Foco(true)),
         iced::Event::Window(window::Event::Unfocused) => Some(Mensagem::Foco(false)),
         _ => None,
@@ -7366,6 +7416,8 @@ pub fn rodar(opcoes: Opcoes) -> iced::Result {
         // Segurança: no Windows, mudar o ambiente é sempre seguro, mesmo com outras threads rodando
         unsafe { std::env::set_var("WGPU_BACKEND", "dx12") };
     }
+    let lembra = !opcoes.sem_som || std::env::var_os("NEBULA_PASTA").is_some();
+    let escondida = lembra && Some(Preferencias::ler(&pasta_do_app())).is_some_and(|p| p.lembrar_janela && p.janela.is_some());
     let opcoes = Mutex::new(Some(opcoes));
     iced::application(move || App::nova(opcoes.lock().unwrap().take().unwrap_or_default()), App::update, App::view)
         .title(TITULO)
@@ -7384,7 +7436,7 @@ pub fn rodar(opcoes: Opcoes) -> iced::Result {
         .font(crate::eva::FONTES[2])
         .default_font(CORPO)
         .antialiasing(true)
-        .window(window::Settings { size: Size::new(1186.0, 718.0), min_size: Some(Size::new(820.0, 560.0)), decorations: false, icon: window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(), ..window::Settings::default() })
+        .window(window::Settings { size: Size::new(1186.0, 718.0), min_size: Some(Size::new(820.0, 560.0)), decorations: false, visible: !escondida, icon: window::icon::from_file_data(include_bytes!("../recursos/icone.png"), None).ok(), ..window::Settings::default() })
         .run()
 }
 

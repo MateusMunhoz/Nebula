@@ -790,6 +790,8 @@ A configuração de outra pessoa só aparece se ela e o host estiverem na versã
 
 Abra **Configurações** pela engrenagem no pé da barrinha da direita. A barrinha fica na borda direita da janela, no início e dentro de uma sala. À esquerda da janela ficam os grupos, em blocos: **Uso diário** (**Voz e sons**, **Transmissão e atalhos**), **Personalizar** (**Aparência**), **Você e seus dados** (**Privacidade e backup**, **Rede e diagnóstico**) e **Mais** (**Recursos extras**, **Ajuda**: passo a passo e as dicas). **Sons**, **Atalhos**, **Backup no celular** e o diagnóstico (**Desempenho** e **Transmissão**) são abas desses grupos; em cima, as abas do grupo escolhido, quando ele tem mais de uma. Tema, **Janela e fonte** (transparência, efeitos e fonte) e **Cores** (os temas prontos de cores e as cores de cada parte) ficam juntos em **Aparência**. Cada grupo lembra a última aba aberta.
 
+No app nativo, a janela abre do tamanho e no lugar em que você a deixou, até maximizada. Se o monitor não estiver mais lá, ela aparece no que sobrou. Para abrir sempre no tamanho padrão, desligue **Configurações › Aparência › Lembrar o tamanho e o lugar da janela**.
+
 Prefere tudo do outro lado? **Configurações › Aparência › Espelhar a interface** troca os lados: a barrinha, o chat e a voz vão para a esquerda. O resto continua igual, e a escolha fica salva (trocar de tema não desfaz).
 
 **Largura do chat e da voz:** passe o mouse no vão entre o painel e o vídeo até aparecer uma linha; arraste para alargar ou estreitar (de 300 a 520 px, e nunca mais que pouco mais da metade da janela). O vídeo se ajusta e a largura fica salva. Dois cliques na linha voltam ao tamanho automático. Pelo teclado: Tab até a linha e as setas.

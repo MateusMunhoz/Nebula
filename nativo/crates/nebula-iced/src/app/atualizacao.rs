@@ -225,7 +225,7 @@ impl App {
                 self.atualizacao.erro = e;
             }
             // O instalador espera o app fechar para trocar os arquivos, e abre a versão nova
-            MsgAtualizacao::Aberto(Ok(())) => return iced::exit(),
+            MsgAtualizacao::Aberto(Ok(())) => return self.sair_do_app(),
             MsgAtualizacao::Aberto(Err(e)) => {
                 self.atualizacao.abrindo = false;
                 self.atualizacao.erro = e;

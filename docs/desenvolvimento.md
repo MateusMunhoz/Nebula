@@ -344,6 +344,9 @@ estão em `app/atualizacao.rs`). Em `%LOCALAPPDATA%\Nebula-nativo\atualizacoes`,
 instalar sozinho: se o app abre e continua atrás dela, fica só o botão.
 O ícone do Windows é o `recursos/icone.ico`, com um desenho para cada tamanho (nos pequenos, o N em traço cheio).
 
+O tamanho e o lugar da janela (`janela.rs`) ficam em `voz.json`, em pixels da tela. Com um lugar guardado, `rodar` cria a janela
+escondida, `abrir_no_lugar` a posiciona e só então ela aparece, para não piscar no tamanho padrão.
+
 A chave foi criada uma vez com `node publicar.js --gerar-chave`, que grava a parte pública no `boot.js`. **Não rode de novo:** uma chave nova faria os apps dos amigos recusarem as suas atualizações.
 
 ## Contribuir (PR e merge)

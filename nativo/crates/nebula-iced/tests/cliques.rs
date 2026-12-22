@@ -2858,6 +2858,12 @@ fn tema_especial_pela_aba_tema() {
     app.tamanho = iced::Size::new(1280.0, 800.0);
     o_vidro_pela_aparencia(&mut app);
     aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores), Mensagem::EscolherTemaDeCores("neon".into())]);
+    // Aparência › Cores: lembrar a janela, ligado por padrão; desligar esquece o lugar guardado
+    assert!(ve(&app, "Lembrar o tamanho e o lugar da janela") && app.prefs.lembrar_janela);
+    app.prefs.janela = Some(nebula_iced::janela::Lugar { x: 0, y: 0, largura: 1400, altura: 900, maximizada: false });
+    aplicar(&mut app, vec![Mensagem::AlternarLembrarJanela]);
+    assert!(!app.prefs.lembrar_janela && app.prefs.janela.is_none());
+    aplicar(&mut app, vec![Mensagem::AlternarLembrarJanela]);
     // Aparência › Cores: o X esconder na bandeja, desligado por padrão
     assert!(ve(&app, "Esconder na bandeja ao clicar no X") && !app.prefs.fechar_na_bandeja);
     aplicar(&mut app, vec![Mensagem::AlternarFecharNaBandeja]);

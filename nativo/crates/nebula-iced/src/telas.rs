@@ -3430,6 +3430,17 @@ impl App {
         ]
         .spacing(12)
         .align_y(Alignment::Center);
+        let janela = row![
+            column![
+                rotulo("Lembrar o tamanho e o lugar da janela", 14.0, TEXTO()),
+                rotulo("O Nebula abre do jeito que você deixou, até maximizado. Desligado, abre sempre no tamanho padrão.", 12.0, MUTED()),
+            ]
+            .spacing(2)
+            .width(Length::Fill),
+            chave(self.prefs.lembrar_janela, Mensagem::AlternarLembrarJanela),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
         // As cores uma a uma, como os campos de `colors`: o código (3 ou 6 dígitos) muda na hora; as automáticas mostram em cinza
         // a cor calculada, e apagar o código volta a ela
         let agora = crate::tema::cores_de_agora(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref());
@@ -3528,6 +3539,8 @@ impl App {
         ]
         .spacing(8);
         let tudo = column![
+            janela,
+            linha_fina(),
             bandeja,
             linha_fina(),
             material,
