@@ -202,6 +202,9 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
 - **Abrir:** `cd nativo` e `cargo run -p nebula-iced`. Precisa de Rust e do Visual Studio Build Tools.
 - **Conta:** `cargo test -p nebula-conta` testa contra uma RazzeAPI local em memória, com contas de teste. `--example conta_real -- PASTA` faz o
   caminho completo com a janela, e `--example criar_real` testa o Criar sala. Nenhum deles toca a conta real.
+- **Avatar:** o editor 3D é uma página própria em `nativo/crates/nebula-iced/recursos/avatar` (o `avatar.js` monta o boneco com o three.js r128, licença
+  MIT, embutido no .exe), aberta por `src/avatar.rs` num WebView2 sem acesso à internet. `cargo run -p nebula-iced --example avatar_real -- PASTA`
+  abre a janela, monta um avatar, usa como foto e confere que ele volta igual.
 - **Música:** `cargo run -p nebula-iced --example musica_real` abre a janela e testa, sem som, entrar, pôr música, ouvir, pausar e retomar.
   Precisa de internet e do WebView2. `--example fila_real -- PASTA` passa pela fila contra a sala de verdade, sem o player.
 - **Voz:** `cargo test -p nebula-media --test voz_real` conversa com o `voice.js` usando um tom, sem abrir dispositivos. `-- --ignored` usa o microfone

@@ -3234,6 +3234,25 @@ fn o_fundo_do_perfil_chega_pelo_cartao() {
 }
 
 #[test]
+fn o_avatar_vira_a_foto_e_depois_se_edita() {
+    use nebula_iced::avatar::Evento;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.ajustar_foto = true;
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+    let m = clicar(&app, "Criar avatar");
+    assert!(matches!(m[..], [Mensagem::AbrirAvatar]), "{m:?}");
+    // Sem janela de verdade o editor não abre, e nada muda
+    aplicar(&mut app, m);
+    assert!(app.avatar.is_none() && !app.tem_avatar && app.ajustar_foto);
+    aplicar(&mut app, vec![Mensagem::DoAvatar(Evento::SemTresD)]);
+    assert!(!app.tem_avatar && app.ajustar_foto);
+    // Usou: o Ajustar era da foto de antes, e o botão passa a editar o avatar
+    aplicar(&mut app, vec![Mensagem::DoAvatar(Evento::Usar { foto: Vec::new(), escolhas: serde_json::json!({ "pose": "Selfie" }) })]);
+    assert!(app.tem_avatar && !app.ajustar_foto);
+    assert!(ve(&app, "Editar avatar") && !ve(&app, "Criar avatar"));
+}
+
+#[test]
 fn o_recorte_da_foto_abre_arrasta_e_usa() {
     use nebula_iced::recorte::{Para, Recorte};
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });

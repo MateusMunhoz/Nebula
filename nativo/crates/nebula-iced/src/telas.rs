@@ -355,6 +355,9 @@ impl App {
         if let Some(p) = &self.youtube {
             camadas = camadas.push(pin(opaque(self.quadro_do_youtube(p))).x(24.0).y(44.0));
         }
+        if let Some(q) = &self.avatar {
+            camadas = camadas.push(pin(opaque(self.quadro_do_avatar(q))).x(24.0).y(44.0));
+        }
         let imagem_da_conversa = self.imagem_aberta.as_ref().is_some_and(|id| !self.imagens.contains_key(id) && self.diretas.imagens.contains_key(id));
         if self.imagem_aberta.is_some() && !imagem_da_conversa {
             camadas = camadas.push(opaque(self.imagem_grande()));
@@ -3079,6 +3082,20 @@ impl App {
         container(cabeca).padding(Padding { top: 12.0, left: 12.0, right: 12.0, bottom: 0.0 }).width(self.tamanho.width - 48.0).height(self.tamanho.height - 64.0).style(elevado()).into()
     }
 
+    /// O cabeçalho do editor do avatar. Embaixo fica a página dele, que é outra janela, como a do YouTube
+    fn quadro_do_avatar(&self, q: &crate::app::QuadroDoAvatar) -> Element<'_, Mensagem> {
+        let frase = if q.carregando { "Abrindo o editor…" } else { "Monte o boneco, escolha o ângulo e use como foto de perfil." };
+        let cabeca = row![
+            container(rotulo(if self.tem_avatar { "Editar avatar" } else { "Criar avatar" }, 12.0, TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([4, 10])).style(caixa(ACCENT(), ACCENT(), 11.0)),
+            rotulo(frase, 13.0, if q.carregando { MUTED() } else { TEXTO_2() }).width(Length::Fill),
+            botao_texto("Cancelar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::FecharAvatar)).width(100),
+            botao_texto(if q.usando { "Salvando…" } else { "Usar como foto" }, Tipo::Primario, 34.0, 13.0, None, (!q.carregando && !q.usando).then_some(Mensagem::UsarAvatar)).width(150),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
+        container(cabeca).padding(Padding { top: 12.0, left: 12.0, right: 12.0, bottom: 0.0 }).width(self.tamanho.width - 48.0).height(self.tamanho.height - 64.0).style(elevado()).into()
+    }
+
     /// A primeira vez: o nome e Começar. A conta é opcional, como no app atual
     fn primeira_entrada_(&self) -> Element<'_, Mensagem> {
         let pode = !self.nome.trim().is_empty();
@@ -3339,7 +3356,7 @@ impl App {
                         rotulo("Foto de perfil", 14.0, TEXTO()).font(peso(CORPO, SEMI)),
                         rotulo("Fica neste PC. Na sala, vai direto para quem está nela.", 12.0, MUTED()),
                         {
-                            let mut botoes = row![botao_texto("Escolher foto", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::EscolherFoto)).width(140)].spacing(8);
+                            let mut botoes = row![botao_texto("Escolher foto", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::EscolherFoto)).width(140), botao_texto(if self.tem_avatar { "Editar avatar" } else { "Criar avatar" }, Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::AbrirAvatar)).width(130)].spacing(8);
                             if self.ajustar_foto && self.fotos.minha.is_some() {
                                 botoes = botoes.push(botao_texto("Ajustar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::Ajustar(crate::recorte::Para::Foto))).width(90));
                             }

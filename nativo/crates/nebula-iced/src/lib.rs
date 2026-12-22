@@ -8,6 +8,7 @@ pub mod arasaka;
 pub mod astro;
 pub mod atividade;
 pub mod atualizacao;
+pub mod avatar;
 pub mod atalhos;
 pub mod bandeja;
 pub mod camada;

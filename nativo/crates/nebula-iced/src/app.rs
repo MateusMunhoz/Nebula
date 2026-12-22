@@ -684,6 +684,14 @@ pub enum Mensagem {
     FundoPronto(Result<crate::fundos::MeuFundo, String>),
     TirarFundo,
     SinalDeFundo(String, serde_json::Value),
+    /// O editor do avatar 3D: abrir, fechar, acompanhar o tamanho da janela, usar como foto e o que a página conta
+    AbrirAvatar,
+    FecharAvatar,
+    OlharAvatar,
+    UsarAvatar,
+    DoAvatar(crate::avatar::Evento),
+    /// Para os exemplos: roda um script na página do avatar
+    RodarNoAvatar(String),
     /// O editor de recorte da foto e do fundo: abriu (imagem nova ou a guardada, pelo Ajustar), arrastou, zoom, usar ou cancelar
     RecorteAberto(Result<crate::recorte::Recorte, String>),
     Ajustar(crate::recorte::Para),
@@ -1077,6 +1085,15 @@ pub struct Procura {
     checando: bool,
 }
 
+/// O quadro de criar o avatar
+pub struct QuadroDoAvatar {
+    editor: crate::avatar::Editor,
+    pub carregando: bool,
+    /// Clicou em Usar: a página está desenhando a foto
+    pub usando: bool,
+    area: (f64, f64, f64, f64),
+}
+
 /// As abas das Configurações, nos grupos do app atual
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Aba {
@@ -1467,6 +1484,9 @@ pub struct App {
     pub fundos: crate::fundos::Fundos,
     /// O editor de recorte aberto, e se a original da foto e do fundo está guardada (para o Ajustar)
     pub recorte: Option<crate::recorte::Recorte>,
+    /// O editor do avatar aberto, e se há um avatar guardado para editar
+    pub avatar: Option<QuadroDoAvatar>,
+    pub tem_avatar: bool,
     pub ajustar_foto: bool,
     pub ajustar_fundo: bool,
     pub comando: ComandoDeVoz,
@@ -1857,6 +1877,7 @@ impl App {
         let dados = pasta_dos_dados(lembrar);
         let fotos = crate::fotos::Fotos::abrir(dados.join("fotos"));
         let fundos = crate::fundos::Fundos::abrir(dados.join("fundo-do-perfil.img"));
+        let tem_avatar = crate::avatar::guardado(&dados).is_some();
         let ajustar_foto = crate::recorte::tem(&dados, crate::recorte::Para::Foto);
         let ajustar_fundo = crate::recorte::tem(&dados, crate::recorte::Para::Fundo);
         // Nos testes, sem pasta própria, não aparece a primeira entrada
@@ -2100,6 +2121,8 @@ impl App {
             fotos,
             fundos,
             recorte: None,
+            avatar: None,
+            tem_avatar,
             ajustar_foto,
             ajustar_fundo,
             comando: ComandoDeVoz::default(),
@@ -2181,7 +2204,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.avatar.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -4979,6 +5002,9 @@ impl App {
                     }
                     return Task::none();
                 }
+                if self.avatar.take().is_some() {
+                    return Task::none();
+                }
                 // e as janelas do feedback e do Pix
                 if self.feedback_aberto || self.apoio_aberto {
                     self.feedback_aberto = false;
@@ -5788,6 +5814,57 @@ impl App {
                 crate::recorte::apagar(&pasta_dos_dados(self.lembrar), crate::recorte::Para::Fundo);
                 self.ajustar_fundo = false;
                 self.fundos.usar_meu(None);
+            }
+            Mensagem::AbrirAvatar => {
+                let s = self.saida.clone();
+                let area = self.area_do_youtube();
+                let guardado = crate::avatar::guardado(&pasta_dos_dados(self.lembrar));
+                let editor = self.pronta().then(|| {
+                    crate::avatar::Editor::criar(self.hwnd, area, guardado.as_ref(), move |e| {
+                        let _ = s.send(Mensagem::DoAvatar(e));
+                    })
+                });
+                match editor.flatten() {
+                    Some(editor) => self.avatar = Some(QuadroDoAvatar { editor, carregando: true, usando: false, area }),
+                    None => return self.avisar("Não deu para abrir o editor do avatar. Ele precisa do WebView2, que vem com o Windows."),
+                }
+            }
+            Mensagem::FecharAvatar | Mensagem::DoAvatar(crate::avatar::Evento::Fechar) => self.avatar = None,
+            Mensagem::OlharAvatar => {
+                let area = self.area_do_youtube();
+                if let Some(q) = self.avatar.as_mut().filter(|q| q.area != area) {
+                    q.area = area;
+                    q.editor.mostrar(area);
+                }
+            }
+            Mensagem::UsarAvatar => {
+                if let Some(q) = self.avatar.as_mut().filter(|q| !q.carregando && !q.usando) {
+                    q.usando = true;
+                    q.editor.usar();
+                }
+            }
+            Mensagem::RodarNoAvatar(script) => {
+                if let Some(q) = &self.avatar {
+                    q.editor.rodar(&script);
+                }
+            }
+            Mensagem::DoAvatar(crate::avatar::Evento::Pronto) => {
+                if let Some(q) = &mut self.avatar {
+                    q.carregando = false;
+                }
+            }
+            Mensagem::DoAvatar(crate::avatar::Evento::SemTresD) => {
+                self.avatar = None;
+                return self.avisar("Este PC não conseguiu abrir o 3D do avatar. Atualize o driver da placa de vídeo e tente de novo.");
+            }
+            // Vira a foto pelo caminho de sempre: quem está na sala recebe uma foto comum. O recorte guardado era da imagem de antes
+            Mensagem::DoAvatar(crate::avatar::Evento::Usar { foto, escolhas }) => {
+                self.avatar = None;
+                self.tem_avatar = true;
+                self.ajustar_foto = false;
+                let pasta = pasta_dos_dados(self.lembrar);
+                crate::recorte::apagar(&pasta, crate::recorte::Para::Foto);
+                return em_thread(move || crate::avatar::virar_foto(&pasta, &foto, &escolhas), Mensagem::FotoPronta);
             }
             Mensagem::RecorteAberto(Ok(recorte)) => self.recorte = Some(recorte),
             Mensagem::RecorteAberto(Err(motivo)) => return self.avisar(motivo),
@@ -7615,6 +7692,9 @@ impl App {
         }
         if self.escolhendo_tecla {
             lista.push(iced::time::every(Duration::from_millis(40)).map(|_| Mensagem::OlharTecla));
+        }
+        if self.avatar.is_some() {
+            lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::OlharAvatar));
         }
         if self.youtube.is_some() {
             lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::OlharYoutube));
