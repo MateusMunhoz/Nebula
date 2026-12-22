@@ -916,3 +916,35 @@ test('convidado não silencia ninguém nem é silenciado (não teria como se lib
   await a.wait((m) => m.type === 'chat' && m.text === 'marcador');
   assert.equal(a.messages.some((m) => m.type === 'mute-room-state'), false); // os dois pedidos foram ignorados
 });
+
+test('mensagem ou pacote malformado não derruba o servidor nem as salas', async (t) => {
+  const { server, url } = await start(t);
+  const pc = client();
+  const a = await connect(url, { create: true, name: 'Ana', password: 'pizza-azul', client: pc });
+  t.after(() => a.ws.terminate());
+  const fechou = async (c) => { for (let i = 0; i < 200 && !c.isClosed(); i++) await umInstante(); assert.ok(c.isClosed()); };
+  // Campos que quebram ao virar texto, antes de entrar; tentando criar sala, nenhuma sobra
+  for (const campo of ['room', 'resume', 'name', 'client', 'version']) {
+    const c = await connect(url);
+    c.send({ type: 'hello', create: true, password: 'pizza-azul', [campo]: { toString: 1 } });
+    if (campo !== 'room') await fechou(c); else c.ws.terminate(); // criando a sala, o código não é lido
+  }
+  const semNome = await connect(url);
+  semNome.send({ type: 'hello', room: { toString: 1 } });
+  await fechou(semNome);
+  // Voltar para o lugar de alguém com um campo ruim não tira a pessoa de lá
+  const volta = await connect(url);
+  volta.send({ type: 'hello', room: a.first.sala, password: 'pizza-azul', client: pc, resume: a.first.id, name: { toString: 1 } });
+  await fechou(volta);
+  // Pacote WebSocket inválido (bits reservados ligados)
+  const cru = await connect(url);
+  cru.ws._socket.write(Buffer.from([0xF1, 0x80, 0, 0, 0, 0]));
+  await fechou(cru);
+  // Já dentro da sala: a mensagem ruim some e a pessoa continua
+  for (const type of ['chat', 'signal', 'voice-state', 'share', 'avatar', 'name-font', 'subsala-create', 'subsala-move', 'musica', 'mute-room', 'senha']) {
+    for (const ruim of [{ toString: 1 }, [null], null]) a.send({ type, to: ruim, text: ruim, data: ruim, id: ruim, name: ruim, hash: ruim, font: ruim, info: ruim, target: ruim, channel: ruim, password: ruim });
+  }
+  a.send({ type: 'chat', text: 'continua de pé' });
+  await a.wait((m) => m.type === 'chat' && m.text === 'continua de pé');
+  assert.ok(server.rooms.has(a.first.sala));
+});

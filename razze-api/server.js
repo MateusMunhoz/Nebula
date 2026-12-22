@@ -1320,7 +1320,7 @@ function createApiServer(options = {}) {
 
       if (method === 'GET' && pathname === '/v1/friends') {
         const rows = db.prepare(
-          "SELECT DISTINCT u.id, u.email, u.display_name AS displayName, " + handleSql.replace(/handle_/g, 'u.handle_') + " AS handle, u.bio AS bio, k.public_key AS dmKey FROM friend_requests f JOIN users u ON (u.id = f.sender_id AND f.receiver_id = ?) OR (u.id = f.receiver_id AND f.sender_id = ?) LEFT JOIN dm_keys k ON k.user_id = u.id WHERE f.status = 'accepted' ORDER BY u.display_name COLLATE NOCASE"
+          "SELECT DISTINCT u.id, u.display_name AS displayName, " + handleSql.replace(/handle_/g, 'u.handle_') + " AS handle, u.bio AS bio, k.public_key AS dmKey FROM friend_requests f JOIN users u ON (u.id = f.sender_id AND f.receiver_id = ?) OR (u.id = f.receiver_id AND f.sender_id = ?) LEFT JOIN dm_keys k ON k.user_id = u.id WHERE f.status = 'accepted' ORDER BY u.display_name COLLATE NOCASE"
         ).all(userId, userId);
         const salas = control.salasAtuais(); // em que sala cada amigo online está (sem endereço; docs/spec/sala-do-amigo.md)
         const aparelhos = aparelhosDe(rows.map((r) => r.id));
@@ -1372,10 +1372,10 @@ function createApiServer(options = {}) {
       }
       if (method === 'GET' && pathname === '/v1/friends/requests') {
         const incoming = db.prepare(
-          "SELECT f.id, f.created_at AS createdAt, u.id AS userId, u.email, u.display_name AS displayName, " + handleSql.replace(/handle_/g, 'u.handle_') + " AS handle FROM friend_requests f JOIN users u ON u.id = f.sender_id WHERE f.receiver_id = ? AND f.status = 'pending' ORDER BY f.created_at"
+          "SELECT f.id, f.created_at AS createdAt, u.id AS userId, u.display_name AS displayName, " + handleSql.replace(/handle_/g, 'u.handle_') + " AS handle FROM friend_requests f JOIN users u ON u.id = f.sender_id WHERE f.receiver_id = ? AND f.status = 'pending' ORDER BY f.created_at"
         ).all(userId);
         const outgoing = db.prepare(
-          "SELECT f.id, f.created_at AS createdAt, u.id AS userId, u.email, u.display_name AS displayName, " + handleSql.replace(/handle_/g, 'u.handle_') + " AS handle FROM friend_requests f JOIN users u ON u.id = f.receiver_id WHERE f.sender_id = ? AND f.status = 'pending' ORDER BY f.created_at"
+          "SELECT f.id, f.created_at AS createdAt, u.id AS userId, u.display_name AS displayName, " + handleSql.replace(/handle_/g, 'u.handle_') + " AS handle FROM friend_requests f JOIN users u ON u.id = f.receiver_id WHERE f.sender_id = ? AND f.status = 'pending' ORDER BY f.created_at"
         ).all(userId);
         return send(res, 200, { incoming, outgoing });
       }

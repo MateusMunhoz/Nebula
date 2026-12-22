@@ -148,3 +148,17 @@ test('o cliente do app (main/razze-api-client.js) cria, vê, aceita, lista e rev
   assert.equal((await a.friendLinkList()).links.length, 0);
   await assert.rejects(() => b.friendLinkPreview('x'.repeat(30)), /expirou|disponível/);
 });
+
+test('pedidos e lista de amigos não mostram o e-mail de ninguém', async () => {
+  const eli = await newUser('Eli');
+  const fred = await newUser('Fred');
+  assert.ok([200, 201].includes((await request('/v1/friends/requests', { method: 'POST', body: { userId: fred.user.id } }, eli.accessToken)).status));
+  const enviados = (await request('/v1/friends/requests', {}, eli.accessToken)).body;
+  const recebidos = (await request('/v1/friends/requests', {}, fred.accessToken)).body;
+  assert.equal(enviados.outgoing[0].displayName, 'Fred');
+  assert.equal(recebidos.incoming[0].displayName, 'Eli');
+  await request('/v1/friends/requests/' + recebidos.incoming[0].id + '/accept', { method: 'POST' }, fred.accessToken);
+  const amigos = (await request('/v1/friends', {}, eli.accessToken)).body;
+  assert.equal(amigos.friends[0].displayName, 'Fred');
+  for (const resposta of [enviados, recebidos, amigos]) assert.equal(JSON.stringify(resposta).includes('@'), false);
+});
