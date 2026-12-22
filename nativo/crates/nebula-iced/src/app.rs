@@ -2408,7 +2408,17 @@ impl App {
 
     /// A altura que a grade de pessoas tem: a janela sem o título, as folgas, a barra da chamada e a das conversas
     fn altura_da_grade(&self) -> f32 {
-        self.tamanho.height - 32.0 - 32.0 - 84.0 - 32.0
+        self.tamanho.height - 32.0 - (self.topo_da_grade() + 16.0) - 84.0 - 32.0
+    }
+
+    /// A folga em cima da grade: no layout normal ela começa abaixo de Convidar e Mais; no modo 3D eles ficam na barra do título
+    pub fn topo_da_grade(&self) -> f32 {
+        if self.modo_3d_ativo() { 16.0 } else { 58.0 }
+    }
+
+    /// O palco estreito (janela pequena com o painel aberto): o convite e os enfeites encolhem
+    pub fn palco_estreito(&self) -> bool {
+        self.largura_do_palco() < 540.0
     }
 
     /// Quanto as laterais estão abertas (0 a 1): fecham com o zoom nas telas, animando

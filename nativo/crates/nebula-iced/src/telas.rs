@@ -642,8 +642,13 @@ impl App {
                 ])
                 .padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(Length::Fill),
-                container(text(espacado("UHF 243.000 GRD  ·  TCN 74X  ·  HDG 270  ·  ALT 25000  ·  MASTER ARM ON")).size(11).color(Color { a: 0.8, ..cor(VERDE) }).font(MONO).wrapping(text::Wrapping::None))
-                    .padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                // Some em janela estreita, onde bateria no nome
+                if self.tamanho.width > 1000.0 {
+                    Element::from(container(text(espacado("UHF 243.000 GRD  ·  TCN 74X  ·  HDG 270  ·  ALT 25000  ·  MASTER ARM ON")).size(11).color(Color { a: 0.8, ..cor(VERDE) }).font(MONO).wrapping(text::Wrapping::None))
+                    .padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }))
+                } else {
+                    Space::new().into()
+                },
                 Space::new().width(22),
             ],
             // A cabeça do EVA-01 no lugar da logo, "NEBULA  //  EVANGELION 初号機" no terminal e as leituras do plug a 160 px da direita
@@ -1269,11 +1274,14 @@ impl App {
 
         // Nos temas de astro, o Início começa depois do astro do fundo
         let (antes, recuo) = self.recuo_do_astro();
-        let largura = (self.tamanho.width - antes - 64.0).min(880.0) - recuo;
+        // Em monitor grande a coluna alarga, para não ficar pequena no meio do vazio
+        let largura = (self.tamanho.width - antes - 64.0).min((self.tamanho.width * 0.56).clamp(880.0, 1160.0)) - recuo;
         let meio = container(rolagem(container(coluna).width(largura).padding(Padding { top: 8.0, left: 0.0, right: 12.0, bottom: 24.0 })))
             .width(Length::Fill)
+            .height(Length::Fill)
             .center_x(Length::Fill)
             .padding(Padding { top: 0.0, left: antes + recuo, right: 0.0, bottom: 0.0 });
+        // O vão embaixo é da barra de conversas: nada do Início passa por trás dela
         column![container(topo).padding(Padding { top: 0.0, left: 24.0 + antes, right: 24.0, bottom: 0.0 }), meio, Space::new().height(32)].height(Length::Fill).into()
     }
 
@@ -1506,7 +1514,7 @@ impl App {
         while fila.peek().is_some() {
             linhas = linhas.push(iced::widget::Row::from_iter(fila.by_ref().take(colunas)).spacing(8));
         }
-        container(linhas).width(Length::Fill).height(Length::Fill).center(Length::Fill).padding(Padding { top: 16.0, left: 16.0, right: 16.0, bottom: 16.0 }).into()
+        container(linhas).width(Length::Fill).height(Length::Fill).center(Length::Fill).padding(Padding { top: self.topo_da_grade(), left: 16.0, right: 16.0, bottom: 16.0 }).into()
     }
 
     /// Entrando na sala: o que está acontecendo, com Cancelar, como `#entrandoSala`
@@ -1531,20 +1539,23 @@ impl App {
     }
 
     fn convite(&self) -> Element<'_, Mensagem> {
+        let estreito = self.palco_estreito();
+        let lado = if estreito { 112.0 } else { 168.0 };
         let quadro: Element<'_, Mensagem> = match &self.qr {
-            Some(dados) => container(qr_code(dados).total_size(168).style(|_| qr_code::Style { cell: Color::BLACK, background: Color::WHITE })).width(168).height(168).center(168).style(caixa(Color::WHITE, Color::WHITE, 6.0)).into(),
-            None => Space::new().width(168).height(168).into(),
+            Some(dados) => container(qr_code(dados).total_size(lado).style(|_| qr_code::Style { cell: Color::BLACK, background: Color::WHITE })).width(lado).height(lado).center(lado).style(caixa(Color::WHITE, Color::WHITE, 6.0)).into(),
+            None => Space::new().width(lado).height(lado).into(),
         };
         let internet = !self.codigo.is_empty();
         let valor = if internet { self.codigo.as_str() } else { self.endereco.as_str() };
         let dados = column![
             text(espacado(if internet { "CÓDIGO" } else { "ENDEREÇO" })).size(11).color(MUTED()).font(MONO),
-            text(espacado(valor)).size(if internet { 28 } else { 18 }).color(TEXTO()).font(peso(MONO, SEMI)),
+            text(espacado(valor)).size(match (internet, estreito) { (true, false) => 28, (true, true) => 22, (false, false) => 18, (false, true) => 14 }).color(TEXTO()).font(peso(MONO, SEMI)),
             Space::new().height(9),
-            botao_texto("Convidar", Tipo::Primario, 40.0, 14.0, Some(LINK), Some(Mensagem::Convidar)).width(118),
+            botao_texto("Convidar", Tipo::Primario, 40.0, 14.0, Some(LINK), Some(Mensagem::Convidar)).width(if desenho() == Desenho::Eva { 148 } else { 118 }),
         ]
-        .spacing(6);
-        container(row![quadro, dados].spacing(28).align_y(Alignment::Center)).padding(25).width(468).height(218).style(caixa(Color { a: 0.92, ..PANEL() }, LINE(), 8.0)).into()
+        .spacing(if estreito { 3 } else { 6 });
+        let (vao, folga, largura, altura) = if estreito { (18, 18, 342, 150) } else { (28, 25, 468, 218) };
+        container(row![quadro, dados].spacing(vao).align_y(Alignment::Center)).padding(folga).width(largura).height(altura).style(caixa(Color { a: 0.92, ..PANEL() }, LINE(), 8.0)).into()
     }
 
     /// O mapa dos canais no centro da sala: clicar num canal entra nele, numa pessoa abre o cartão dela, e arrastar alguém muda de canal
@@ -4782,7 +4793,7 @@ impl App {
             icone(MONITOR, if pode { ACCENT() } else { MUTED() }, 18.0),
             rotulo(resumo, 13.0, if pode { TEXTO() } else { MUTED() }).wrapping(text::Wrapping::None).width(Length::Fill),
             botao_texto("Cancelar", Tipo::Discreto, 38.0, 14.0, None, Some(Mensagem::FecharTransmitir)).width(100),
-            botao_texto(if self.transmitindo { "Trocar" } else { "Iniciar transmissão" }, Tipo::Primario, 38.0, 14.0, None, pode.then_some(Mensagem::Transmitir)).width(170),
+            botao_texto(if self.transmitindo { "Trocar" } else { "Iniciar transmissão" }, Tipo::Primario, 38.0, 14.0, None, pode.then_some(Mensagem::Transmitir)).width(if desenho() == Desenho::Estelar { 170 } else { 214 }),
         ]
         .spacing(10)
         .align_y(Alignment::Center);

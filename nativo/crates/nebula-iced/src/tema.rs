@@ -164,19 +164,26 @@ pub fn tinta_de(hex: u32) -> u32 {
     if apca(0x000000, hex).abs() > apca(0xFFFFFF, hex).abs() { 0x000000 } else { 0xFFFFFF }
 }
 
-/// As cores derivadas, com as mesmas contas de `palette` (renderer/preferencias-modelo.js)
+fn e_claro(hex: u32) -> bool {
+    tinta_de(hex) == 0x000000
+}
+
+/// As cores derivadas, quase com as mesmas contas de `palette` (renderer/preferencias-modelo.js)
 pub fn paleta_de(c: &CoresDoTema) -> Paleta {
     let texto = c.texto.unwrap_or_else(|| tinta_de(c.fundo));
     let sobre_painel = c.texto.unwrap_or_else(|| tinta_de(c.painel));
-    let aviso = c.aviso.unwrap_or(c.fala);
+    let claro = e_claro(c.fundo) && e_claro(c.painel);
+    // Sem um aviso próprio, laranja: o verde é só de quem fala, e o microfone desligado não pode parecer alguém falando
+    let aviso = c.aviso.unwrap_or(if e_claro(c.painel) { 0xB4560B } else { 0xF0A04B });
     let linha = c.linha.unwrap_or_else(|| misturar(c.painel, sobre_painel, 0.18));
     Paleta {
         bg: cor(c.fundo),
         panel: cor(c.painel),
         pe: cor(misturar(c.painel, sobre_painel, 0.035)),
-        campo: cor(misturar(c.painel, 0x000000, 0.15)),
-        panel_2: cor(misturar(c.painel, sobre_painel, 0.07)),
-        panel_3: cor(misturar(c.painel, sobre_painel, 0.13)),
+        // Nos temas claros, os tons saem do fundo, para não virarem um cinza sem cor
+        campo: cor(if claro { misturar(c.fundo, 0x000000, 0.04) } else { misturar(c.painel, 0x000000, 0.15) }),
+        panel_2: cor(if claro { misturar(c.painel, c.fundo, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
+        panel_3: cor(if claro { misturar(c.fundo, 0x000000, 0.07) } else { misturar(c.painel, sobre_painel, 0.13) }),
         line: cor(linha),
         line_strong: cor(if c.linha.is_some() { misturar(linha, sobre_painel, 0.15) } else { misturar(c.painel, sobre_painel, 0.3) }),
         texto: cor(texto),
@@ -192,7 +199,7 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
         sol: ESTELAR.sol,
         vivo: cor(c.ao_vivo.unwrap_or(c.destaque)),
         tinta_vivo: cor(tinta_de(c.ao_vivo.unwrap_or(c.destaque))),
-        forte: cor(misturar(c.painel, sobre_painel, 0.07)),
+        forte: cor(if claro { misturar(c.painel, c.fundo, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
     }
 }
 
@@ -459,13 +466,13 @@ pub const NOTA_DO_PADRAO: &str = "Carta estelar: céu de fundo discreto, a voz c
 
 /// Na ordem e com as cores de `skins` (renderer/preferencias-modelo.js)
 pub const TEMAS_ESPECIAIS: [TemaEspecial; 7] = [
-    // Preto, o vermelho de detalhe (você e ao vivo) e o ciano de quem fala; os avisos ficam com o ciano, como no app atual (sem `warn`)
+    // Preto, o vermelho de detalhe (você e ao vivo), o ciano de quem fala e o amarelo da Cyberpunk nos avisos
     TemaEspecial {
         id: "arasaka",
         nome: "Arasaka",
         nota: "Cyberpunk 2077: preto, vermelho em listras de monitor, cantos retos e o emblema da corporação.",
         desenho: Desenho::Arasaka,
-        cores: CoresDoTema { fundo: 0x000000, painel: 0x080B0C, destaque: 0xFF1F4F, fala: 0x5DE4C7, texto: Some(0xCFD6D4), aviso: None, linha: Some(0x233031), ao_vivo: None, quem_fala: None },
+        cores: CoresDoTema { fundo: 0x000000, painel: 0x080B0C, destaque: 0xFF1F4F, fala: 0x5DE4C7, texto: Some(0xCFD6D4), aviso: Some(0xF5D90A), linha: Some(0x233031), ao_vivo: None, quem_fala: None },
     },
     // Dentro do Entry Plug do EVA-01: o laranja do HUD no destaque (você e ao vivo), o verde de sincronia em quem fala e o amarelo de
     // alerta, nos painéis roxos da armadura
@@ -766,6 +773,20 @@ fn icone_de_svg(desenho: &[u8]) -> Option<iced::window::Icon> {
 #[cfg(test)]
 mod testes_da_paleta {
     use super::*;
+
+    #[test]
+    fn o_aviso_nao_parece_quem_fala_e_as_pessoas_aparecem_no_claro() {
+        for t in &TEMAS_DE_CORES {
+            let p = paleta_de(&t.cores);
+            assert_ne!(p.aviso, p.ok, "{}", t.id);
+        }
+        for t in &TEMAS_ESPECIAIS {
+            assert_ne!(paleta_de(&t.cores).aviso, paleta_de(&t.cores).ok, "{}", t.id);
+        }
+        // No claro, o fundo dos campos continua claro e com a cor do tema (não um cinza)
+        let claro = paleta_do_tema("claro");
+        assert!(claro.campo.b > claro.campo.r && claro.campo.r > 0.8);
+    }
 
     #[test]
     fn as_contas_batem_com_as_do_app_atual() {
@@ -1531,7 +1552,10 @@ pub fn cor_da_pessoa(id: &str, eu: bool) -> Color {
         return ACCENT();
     }
     let soma = id.bytes().fold(0u32, |h, c| h.wrapping_mul(31).wrapping_add(u32::from(c)));
-    cor(CORES[soma as usize % CORES.len()])
+    let c = CORES[soma as usize % CORES.len()];
+    // Em fundo claro as cores das pessoas, que são claras, sumiriam: escurecem
+    let p = PANEL();
+    cor(if 0.299 * p.r + 0.587 * p.g + 0.114 * p.b > 0.6 { misturar(c, 0x000000, 0.42) } else { c })
 }
 
 /// A voz como um céu: cada canal é um sol e quem está nele orbita como planeta, como `renderer/ceu-voz.js`.
