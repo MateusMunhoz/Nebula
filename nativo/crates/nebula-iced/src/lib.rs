@@ -25,6 +25,7 @@ pub mod fundos;
 pub mod whisper;
 pub mod recorte;
 pub mod janela;
+pub mod mapa;
 pub mod miniaturas;
 pub mod onde;
 pub mod passo_a_passo;

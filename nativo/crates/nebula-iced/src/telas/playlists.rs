@@ -31,7 +31,8 @@ fn etiqueta<'a>(texto: &str) -> Element<'a, Mensagem> {
 fn secundario<'a>(texto: impl text::IntoFragment<'a>, altura: f32, letra: f32, aperta: Option<Mensagem>, largura: Length) -> iced::widget::button::Button<'a, Mensagem> {
     let c = if aperta.is_some() { TEXTO() } else { MUTED() };
     let dentro = container(rotulo(texto, letra, c).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)).padding(Padding::from([0, 14])).height(altura).center_y(altura).center_x(largura);
-    botao(dentro, Some(PANEL_3()), LINE_STRONG(), LINE_STRONG(), 7.0, aperta).width(largura)
+    let estelar = principal_com_anel();
+    botao(dentro, (!estelar).then(PANEL_3), if estelar { PANEL_3() } else { LINE_STRONG() }, LINE_STRONG(), if estelar { altura / 2.0 } else { 7.0 }, aperta).width(largura)
 }
 
 impl App {

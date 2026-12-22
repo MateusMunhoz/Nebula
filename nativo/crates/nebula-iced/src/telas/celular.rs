@@ -15,7 +15,7 @@ fn bloco<'a>(dentro: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mensagem> 
 }
 
 fn botoes<'a>(ok: Option<(&'static str, Option<MsgCelular>)>) -> Element<'a, Mensagem> {
-    let mut linha = row![Space::new().width(Length::Fill), botao_texto("Cancelar", Tipo::Normal, 32.0, 12.5, None, Some(m(MsgCelular::Cancelar))).width(100)].spacing(8);
+    let mut linha = row![Space::new().width(Length::Fill), botao_texto("Cancelar", Tipo::Discreto, 32.0, 12.5, None, Some(m(MsgCelular::Cancelar))).width(100)].spacing(8);
     if let Some((texto, aperta)) = ok {
         linha = linha.push(botao_texto(texto, Tipo::Primario, 32.0, 12.5, None, aperta.map(m)).width(110));
     }

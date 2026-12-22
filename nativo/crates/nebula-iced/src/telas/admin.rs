@@ -203,7 +203,7 @@ impl App {
             let grupo = self.admin.grupo_do_pedido.get(&p.id).copied().unwrap_or("amigo");
             let acoes = vec![
                 escolha(&GRUPOS, grupo, 110.0, move |g| MsgAdmin::GrupoDoPedido(id.clone(), g)),
-                acao("Aprovar", Tipo::Primario, Some(MsgAdmin::Aprovar(p.id.clone()))),
+                acao("Aprovar", Tipo::Normal, Some(MsgAdmin::Aprovar(p.id.clone()))),
                 acao("Recusar", Tipo::Alerta, Some(MsgAdmin::Recusar(p.id.clone()))),
             ];
             coluna = coluna.push(self.linha_de_pessoa(p, acoes));
@@ -280,7 +280,7 @@ impl App {
                         acoes.push(acao("Reativar", Tipo::Normal, Some(MsgAdmin::Reativar(id()))));
                         acoes.push(acao("Excluir", Tipo::Alerta, Some(MsgAdmin::Excluir(id()))));
                     }
-                    Situacao::Pendente => acoes.push(acao("Aprovar", Tipo::Primario, Some(MsgAdmin::AprovarPessoa(id())))),
+                    Situacao::Pendente => acoes.push(acao("Aprovar", Tipo::Normal, Some(MsgAdmin::AprovarPessoa(id())))),
                 }
             }
             coluna = coluna.push(self.linha_de_pessoa(p, acoes));

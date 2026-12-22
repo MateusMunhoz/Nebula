@@ -266,7 +266,7 @@ impl App {
                     Passo {
                         feito: self.amigos_aberto || aberta,
                         pular: real.is_none() || aberta,
-                        ..passo(alvos::ENVELOPE, "Você tem um convite", "O convite chega como mensagem de quem te chamou. Abra as mensagens no envelope.".to_owned(), None)
+                        ..passo(alvos::ENVELOPE, "Você tem um convite", "O convite chega como mensagem de quem te chamou. Abra as conversas em Amigos, no canto de baixo.".to_owned(), None)
                     },
                     Passo { feito: aberta, pular: real.is_none() || aberta, ..passo(alvos::CONVERSA_DO_CONVITE, "A conversa do convite", "Abra a conversa com quem te convidou.".to_owned(), None) },
                     Passo {
@@ -278,7 +278,7 @@ impl App {
                         alvo: None,
                         pular: real.is_some(),
                         convite_de_exemplo: true,
-                        ..passo("", "O convite chega assim", "Você não tem um convite agora, então este é um exemplo. Quando um amigo usar Convidar, este cartão aparece na conversa com ele, nas mensagens (o envelope, no canto de baixo). Pela internet ele entra sem senha. Clique em Entrar no cartão.".to_owned(), None)
+                        ..passo("", "O convite chega assim", "Você não tem um convite agora, então este é um exemplo. Quando um amigo usar Convidar, este cartão aparece na conversa com ele, nas mensagens (em Amigos, no canto de baixo). Pela internet ele entra sem senha. Clique em Entrar no cartão.".to_owned(), None)
                     },
                     voz,
                 ]
@@ -295,7 +295,7 @@ impl App {
                     passo(alvos::MENU_DA_SALA_ABERTO, "Código, senha e a porta dos amigos", "Copiar copia o código; mande junto com a senha (o olho mostra, Mudar troca). A chave deixa os amigos de quem está na sala entrarem sem senha.".to_owned(), Some(Botao::Entendi)),
                     Passo {
                         pular: !self.logado() || !self.conta.amigos.iter().any(|a| a.online),
-                        ..passo(alvos::CONVIDAR_AMIGO, "Convidar um amigo", "No envelope, cada amigo online tem Convidar: o convite chega nas mensagens dele e ele entra com um clique, sem senha.".to_owned(), Some(Botao::Pular("Pular")))
+                        ..passo(alvos::CONVIDAR_AMIGO, "Convidar um amigo", "Em Amigos, cada amigo online tem Convidar: o convite chega nas mensagens dele e ele entra com um clique, sem senha.".to_owned(), Some(Botao::Pular("Pular")))
                     },
                     passo(alvos::CONVIDAR, "Chamar a galera", format!("Convidar, no alto das telas, copia o código da sala para você mandar por onde quiser, junto com a senha. {galera}"), Some(Botao::Pular("Pular"))),
                 ]
@@ -387,6 +387,8 @@ impl App {
             alvos::ADICIONAR_AMIGO => {
                 self.conta_aberta = false;
                 self.amigos_aberto = true;
+                self.adicionando_amigo = true;
+                self.conversa = None;
             }
             alvos::SALA_DO_AMIGO => {
                 self.conta_aberta = false;
@@ -396,6 +398,7 @@ impl App {
             alvos::CONVIDAR_AMIGO => {
                 self.menu_aberto = false;
                 self.amigos_aberto = true;
+                self.adicionando_amigo = false;
             }
             alvos::CONVIDAR => {
                 self.menu_aberto = false;

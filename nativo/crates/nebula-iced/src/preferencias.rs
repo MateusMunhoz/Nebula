@@ -87,6 +87,12 @@ pub struct Preferencias {
     pub musica_no_surdo: bool,
     /// O modo 3D da sala: o chat, as telas e as pessoas lado a lado
     pub modo_3d: bool,
+    /// O mapa dos canais no centro da sala, sem ninguém transmitindo; desligado, os cartões das pessoas
+    pub mapa_no_centro: bool,
+    /// O mapa do centro sem animação
+    pub mapa_parado: bool,
+    /// O mapa pequeno em cima da lista dos canais. Desligado por padrão
+    pub ceu_na_lista: bool,
     /// Onde fica cada painel, da esquerda para a direita. No layout normal, a ordem de arrastar para o lado
     pub ordem_dos_paineis: [crate::tres_d::Painel; 3],
     /// Os atalhos globais, como `atalhos.json` do app atual: a chave da ação e o texto (`Ctrl+Shift+M`). Sem a ação, desligado
@@ -157,7 +163,7 @@ pub struct Preferencias {
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), tema: String::new(), tema_de_cores_antes: None, cores_proprias: None, obra_renascenca: String::new(), foto_topgun: String::new(), sons_antes: None, fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, teto_do_volume: 1.0, igualar_vozes: true, igualar_telas: true, musica_no_surdo: false, modo_3d: true, ordem_dos_paineis: crate::tres_d::ORDEM_PADRAO, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, mensagens_no_backup: false, fechar_na_bandeja: false, lembrar_janela: true, janela: None, modo_gamer: false, prioridade: "above".to_owned(), comando_voz: crate::comando_voz::Preferencia::default(), pedidos_livres: crate::pedidos_livres::Preferencia::default(), aparencia: crate::tema::Aparencia::default(), barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), tema: String::new(), tema_de_cores_antes: None, cores_proprias: None, obra_renascenca: String::new(), foto_topgun: String::new(), sons_antes: None, fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, teto_do_volume: 1.0, igualar_vozes: true, igualar_telas: true, musica_no_surdo: false, modo_3d: true, mapa_no_centro: true, mapa_parado: false, ceu_na_lista: false, ordem_dos_paineis: crate::tres_d::ORDEM_PADRAO, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, mensagens_no_backup: false, fechar_na_bandeja: false, lembrar_janela: true, janela: None, modo_gamer: false, prioridade: "above".to_owned(), comando_voz: crate::comando_voz::Preferencia::default(), pedidos_livres: crate::pedidos_livres::Preferencia::default(), aparencia: crate::tema::Aparencia::default(), barras: HashMap::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
     }
 }
 
@@ -222,6 +228,9 @@ impl Preferencias {
         let igualar_telas = v["igualarTelas"].as_bool().unwrap_or(true);
         // Até a 0.1.16 o padrão era desligado, e o `modo3d` ia para o arquivo mesmo sem ninguém escolher: ele não conta mais
         let modo_3d = v["modo3dLigado"].as_bool().unwrap_or(true);
+        let mapa_no_centro = v["mapaNoCentro"].as_bool().unwrap_or(true);
+        let mapa_parado = v["mapaParado"].as_bool().unwrap_or(false);
+        let ceu_na_lista = v["ceuNaLista"].as_bool().unwrap_or(false);
         let ordem_dos_paineis = v["ordemDosPaineis"]
             .as_array()
             .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_owned)).collect::<Vec<_>>())
@@ -283,7 +292,7 @@ impl Preferencias {
         let atividade_historico = v["atividadeHistorico"].as_bool().unwrap_or(true);
         let atividade_hist = if atividade_historico { crate::atividade::Historico::de(&v["atividadeHist"], crate::atividade::agora_ms()) } else { crate::atividade::Historico::default() };
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, tema, tema_de_cores_antes, cores_proprias, obra_renascenca, foto_topgun, sons_antes, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, teto_do_volume, igualar_vozes, igualar_telas, musica_no_surdo: v["musicaNoSurdo"].as_bool().unwrap_or(false), modo_3d, ordem_dos_paineis, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, fechar_na_bandeja, lembrar_janela: v["lembrarJanela"].as_bool().unwrap_or(true), janela: crate::janela::Lugar::de_json(&v["janela"]), modo_gamer, prioridade, comando_voz, pedidos_livres: crate::pedidos_livres::Preferencia::ler(&v), aparencia, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, tema, tema_de_cores_antes, cores_proprias, obra_renascenca, foto_topgun, sons_antes, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, teto_do_volume, igualar_vozes, igualar_telas, musica_no_surdo: v["musicaNoSurdo"].as_bool().unwrap_or(false), modo_3d, mapa_no_centro, mapa_parado, ceu_na_lista, ordem_dos_paineis, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, fechar_na_bandeja, lembrar_janela: v["lembrarJanela"].as_bool().unwrap_or(true), janela: crate::janela::Lugar::de_json(&v["janela"]), modo_gamer, prioridade, comando_voz, pedidos_livres: crate::pedidos_livres::Preferencia::ler(v), aparencia, barras, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
     }
 
     /// As preferências no formato do arquivo
@@ -341,6 +350,9 @@ impl Preferencias {
         texto["igualarTelas"] = json!(self.igualar_telas);
         texto["musicaNoSurdo"] = json!(self.musica_no_surdo);
         texto["modo3dLigado"] = json!(self.modo_3d);
+        texto["mapaNoCentro"] = json!(self.mapa_no_centro);
+        texto["mapaParado"] = json!(self.mapa_parado);
+        texto["ceuNaLista"] = json!(self.ceu_na_lista);
         texto["ordemDosPaineis"] = json!(self.ordem_dos_paineis.map(crate::tres_d::Painel::chave));
         texto["comandoVoz"] = json!(self.comando_voz.ligado);
         texto["aparencia"] = json!({ "glass": self.aparencia.material.chave(), "level": self.aparencia.nivel, "border": self.aparencia.bordas.chave() });
@@ -517,6 +529,7 @@ mod testes_dos_atalhos {
         antes.teto_do_volume = 0.25;
         antes.igualar_telas = false;
         antes.modo_3d = false;
+        (antes.mapa_no_centro, antes.mapa_parado, antes.ceu_na_lista) = (false, true, true);
         antes.ordem_dos_paineis = [crate::tres_d::Painel::Telas, crate::tres_d::Painel::Pessoas, crate::tres_d::Painel::Chat];
         antes.volume_da_lider = 40;
         antes.ruidos.insert("Fone USB|ia".into(), -52.5);
@@ -526,6 +539,7 @@ mod testes_dos_atalhos {
         assert_eq!((depois.atenuacao, depois.atenuar_quando_eu_falo, depois.volume_da_lider), (70, true, 40));
         assert_eq!(depois.ruidos, antes.ruidos);
         assert!(!depois.modo_3d, "quem voltou ao layout normal continua nele");
+        assert_eq!((depois.mapa_no_centro, depois.mapa_parado, depois.ceu_na_lista), (false, true, true));
         // O desligado que as versões antigas gravavam sozinhas não é escolha de ninguém
         assert!(Preferencias::de_json(&json!({ "modo3d": false })).modo_3d && Preferencias::default().modo_3d);
         // Texto estranho ou ação desconhecida não entra
