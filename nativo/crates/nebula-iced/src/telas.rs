@@ -5154,7 +5154,7 @@ impl App {
 
     /// O diálogo de transmitir, como `#shareDialog`. Som do PC, quem pode assistir e o modo de codificação ainda não existem
     fn dialogo_transmitir(&self) -> Element<'_, Mensagem> {
-        let (largura, altura) = ((self.tamanho.width - 80.0).min(900.0), (self.tamanho.height - 80.0).min(600.0));
+        let (largura, altura) = ((self.tamanho.width - 80.0).min(900.0), (self.tamanho.height - 80.0).min(680.0));
         let lista = self.fontes.as_deref();
         let conta = |janelas: bool| lista.map_or(0, |l| l.iter().filter(|f| f.fonte.camera.is_none() && f.fonte.janela == janelas).count());
         let cameras = lista.map_or(0, |l| l.iter().filter(|f| f.fonte.camera.is_some()).count());
@@ -5196,6 +5196,8 @@ impl App {
         ]
         .spacing(6)
         .width(300);
+        // Com muitos apps na lista, os ajustes rolam em vez de passar por cima do pé; os 12 da direita são o lugar da barra
+        let ajustes = rolagem(container(ajustes).padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 })).height(Length::Fill);
 
         let escolhida = lista.and_then(|l| l.iter().find(|f| Some(f.fonte.id) == self.fonte));
         let resumo = escolhida.map_or("Escolha uma tela ou janela".to_owned(), |f| f.fonte.titulo.clone());

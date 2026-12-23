@@ -1803,6 +1803,36 @@ fn com_varias_cameras_o_app_pergunta_qual_usar() {
     assert!(app.menu_de_cameras.is_none() && app.prefs.camera == "\\\\?\\usb#3");
 }
 
+/// Com muitos apps tocando som, os chips passavam por cima do Cancelar: agora a coluna dos ajustes rola
+#[test]
+fn a_lista_de_apps_ignorados_nao_passa_por_cima_do_pe() {
+    use nebula_media::som_do_pc::AppComSom;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.escolhendo_tela = true;
+    app.prefs.som_do_pc = true;
+    let nomes = ["Spotify", "Firefox", "Nebula", "Steam", "Wallpaper Engine", "Zen", "App A", "App B", "App C", "App D", "App E", "App F"];
+    aplicar(&mut app, vec![Mensagem::FontesProntas(Vec::new()), Mensagem::AppsComSom(nomes.iter().map(|n| AppComSom { exe: format!("{n}.exe"), nome: (*n).into() }).collect())]);
+    for tamanho in [iced::Size::new(1186.0, 718.0), iced::Size::new(820.0, 560.0)] {
+        app.tamanho = tamanho;
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        let pe = tela.find("Cancelar").expect("o Cancelar").bounds();
+        for nome in nomes {
+            if let Some(v) = tela.find(nome).ok().and_then(|t| t.visible_bounds()) {
+                assert!(v.y + v.height <= pe.y, "{nome} aparece em cima do pé em {tamanho:?}: {v:?} e {pe:?}");
+            }
+        }
+        assert!(matches!(clicar(&app, "Cancelar")[..], [Mensagem::FecharTransmitir]));
+        // O último app continua ao alcance, rolando
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        tela.point_at(Point::new(pe.x + 60.0, tamanho.height / 2.0));
+        let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -30.0 } })]);
+        tela.click("Zen").expect("o Zen, rolando");
+        let m: Vec<_> = tela.into_messages().collect();
+        assert!(matches!(&m[..], [Mensagem::IgnorarApp(e)] if e == "Zen.exe"), "{m:?}");
+    }
+}
+
 #[test]
 fn codificar_uma_vez_so_depende_do_nvenc() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
