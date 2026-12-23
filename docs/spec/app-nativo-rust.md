@@ -445,9 +445,11 @@ As linhas seguem o formato do console, com as mensagens seguidas da mesma pessoa
 `@nome` destaca e avisa (`nebula-core/src/chat.rs`). Enter envia, Shift+Enter quebra a linha, e `/musica link` põe a música.
 
 Arquivos usam a troca de mensagens de `renderer/chat.js`, em `nebula-core/src/arquivos.rs`: o chat só anuncia, e os pedaços de 48 KB vão
-pela sala para quem clicar em Baixar. Dá para anexar pelo clipe, arrastar para a janela ou colar um print. O que chega de outro PC é
+pela sala para quem clicar em Baixar. Dá para anexar pelo clipe, arrastar para a janela ou colar um print; antes de
+mandar, a imagem aparece em miniatura em cima da caixa de texto, com o X para tirar, e outro arquivo mostra o nome. O que chega de outro PC é
 conferido: o nome nunca vira caminho, um pedaço fora de ordem ou a mais derruba o download, e a imagem passa por limites de tamanho antes
-de ser aberta. Imagens até 8 MB aparecem sozinhas.
+de ser aberta. Imagens até 8 MB aparecem sozinhas. Clicar numa abre grande (`nebula-iced/src/visor.rs`): clicar nela dá zoom no
+ponto do clique e de novo volta, a roda também dá zoom, e com zoom ela se arrasta. Clicar fora, o X ou Esc fecham.
 
 GIF, WebP e PNG animados se mexem no chat e na imagem aberta (`nebula-iced/src/figura.rs`): cada quadro com o seu tempo, em volta, com o
 mesmo relógio dos outros desenhos. Ficam parados com Reduzir movimento, com a janela fora de foco e com o chat fora de vista. Para não

@@ -2883,6 +2883,57 @@ fn o_botao_amigos_vira_a_aba_do_painel() {
 }
 
 #[test]
+fn a_imagem_aberta_fecha_com_clique_fora_e_esc() {
+    let mut app = no_layout_normal();
+    let figura = nebula_iced::figura::Figura::parada(iced::widget::image::Handle::from_rgba(200, 100, vec![255; 200 * 100 * 4]));
+    let abrir = vec![Mensagem::AbrirImagem("a".into())];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::ImagemPronta("a".into(), figura)]);
+    aplicar(&mut app, abrir.clone());
+    let (x, y) = (app.tamanho.width / 2.0, app.tamanho.height / 2.0);
+    // Na imagem, é zoom; o Salvar segue por cima; em qualquer lugar em volta, fecha
+    assert!(clicar_em(&app, x, y).is_empty());
+    assert!(matches!(clicar(&app, "Salvar")[..], [Mensagem::SalvarArquivo(..)]));
+    for (x, y) in [(x, y + 80.0), (8.0, y), (x, 30.0)] {
+        let m = clicar_em(&app, x, y);
+        assert!(matches!(m[..], [Mensagem::FecharImagem]), "{x} {y}: {m:?}");
+    }
+    aplicar(&mut app, vec![Mensagem::FecharImagem]);
+    assert!(app.imagem_aberta.is_none());
+    // O Esc fecha só a imagem: a conversa de baixo continua
+    app.conversa = Some("x".into());
+    aplicar(&mut app, abrir);
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.imagem_aberta.is_none() && app.conversa.is_some());
+}
+
+#[test]
+fn a_imagem_anexada_aparece_em_miniatura() {
+    let pasta = std::env::temp_dir().join(format!("nebula-cliques-miniatura-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    let (foto, texto) = (pasta.join("print.png"), pasta.join("notas.txt"));
+    image_crate::RgbaImage::from_pixel(1000, 500, image_crate::Rgba([1, 2, 3, 255])).save(&foto).unwrap();
+    std::fs::write(&texto, "oi").unwrap();
+    let vista = nebula_iced::figura::miniatura(&foto, 320).expect("a imagem abre");
+    assert!(matches!(vista, iced::widget::image::Handle::Rgba { width: 320, height: 160, .. }), "reduzida, na mesma proporção");
+    assert!(nebula_iced::figura::miniatura(&texto, 320).is_none());
+    let _ = std::fs::remove_dir_all(&pasta);
+
+    let mut app = no_layout_normal();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::Aba("chat"), Mensagem::AnexosEscolhidos(vec![foto.clone(), texto])]);
+    // Enquanto abre, o nome; aberta, a miniatura no lugar dele. O que não é imagem segue com o nome
+    assert!(ve(&app, "print.png") && ve(&app, "notas.txt"));
+    aplicar(&mut app, vec![Mensagem::AnexosVistos(vec![(foto.clone(), vista.clone())])]);
+    assert!(!ve(&app, "print.png") && ve(&app, "notas.txt"));
+    let m = clicar_id(&app, "tirar-anexo-0");
+    assert!(matches!(m[..], [Mensagem::TirarAnexo(0)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.anexos.len() == 1 && app.vistas_dos_anexos.is_empty() && ve(&app, "notas.txt"));
+    // Tirada antes de abrir, a miniatura que chega depois não fica guardada
+    aplicar(&mut app, vec![Mensagem::AnexosVistos(vec![(foto, vista)])]);
+    assert!(app.vistas_dos_anexos.is_empty());
+}
+
+#[test]
 fn o_foco_do_mosaico_escurece_os_outros_e_volta() {
     use std::time::Duration;
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });

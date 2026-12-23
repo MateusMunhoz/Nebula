@@ -173,6 +173,16 @@ pub fn hora_da_conversa(quando: i64, grupo: &str, hoje: chrono::NaiveDate) -> St
     }
 }
 
+/// A imagem que vai com a próxima mensagem: a miniatura, com o X no canto e o nome na dica. Muito larga ou muito alta, é cortada
+fn miniatura_do_anexo<'a>(i: usize, nome: String, vista: &image::Handle) -> Element<'a, Mensagem> {
+    const ALTURA: f32 = 84.0;
+    let lados = crate::figura::lados(vista);
+    let largura = (ALTURA * lados.width / lados.height).clamp(56.0, 180.0);
+    let figura = container(image(vista.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover).border_radius(canto(6.0))).width(largura).height(ALTURA).style(caixa(PANEL_2(), LINE(), 6.0));
+    let tirar = container(botao_icone(J_FECHAR, TEXTO(), 22.0, 12.0, false, Mensagem::TirarAnexo(i))).id(format!("tirar-anexo-{i}")).style(caixa(PANEL_2(), LINE(), 6.0));
+    stack![dica(figura, nome), container(tirar).width(largura).padding(4).align_x(iced::alignment::Horizontal::Right)].into()
+}
+
 /// O mosaico dos recentes no cartão: o quadrado grande, da altura dos dois pequenos ao lado, em 308 de largura
 const ALTURA_DO_MOSAICO: f32 = 151.0;
 /// Onde fica cada quadrado do mosaico: x, y e lado
@@ -2844,6 +2854,9 @@ impl App {
         if !self.anexos.is_empty() {
             let fichas = self.anexos.iter().enumerate().map(|(i, c)| {
                 let nome = c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if let Some(vista) = self.vistas_dos_anexos.get(c) {
+                    return miniatura_do_anexo(i, nome, vista);
+                }
                 container(row![icone(ARQUIVO, MUTED(), 15.0), rotulo(nome, 12.0, TEXTO()).wrapping(text::Wrapping::None), botao_icone(J_FECHAR, MUTED(), 22.0, 12.0, false, Mensagem::TirarAnexo(i))].spacing(6).align_y(Alignment::Center)).padding(Padding::from([2, 6])).style(caixa(PANEL_2(), LINE(), 6.0)).into()
             });
             coluna = coluna.push(iced::widget::Row::from_iter(fichas).spacing(4).wrap());
@@ -2913,14 +2926,14 @@ impl App {
         container(coluna).padding(Padding { top: 14.0, left: 14.0, right: 14.0, bottom: 6.0 }).into()
     }
 
-    /// A imagem grande, com o Salvar
+    /// A imagem grande, com o Salvar por cima. O clique fora, o zoom e o arrasto são do `Visor`
     fn imagem_grande(&self) -> Element<'_, Mensagem> {
         let Some(id) = &self.imagem_aberta else { return Space::new().into() };
         let Some(imagem) = self.imagem_do_chat(id) else { return Space::new().into() };
         let nome = self.chat.iter().filter_map(|l| l.arquivo.as_ref()).find(|a| &a.id == id).map(|a| a.nome.clone()).or_else(|| self.nome_do_arquivo_direto(id)).unwrap_or_default();
         let barra = row![Space::new().width(Length::Fill), botao_texto("Salvar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::SalvarArquivo(id.clone(), nome))).width(90), botao_icone(J_FECHAR, TEXTO(), 34.0, 16.0, false, Mensagem::FecharImagem)].spacing(8).align_y(Alignment::Center);
-        let foto = container(image(imagem).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::ScaleDown)).width(Length::Fill).height(Length::Fill).center(Length::Fill);
-        container(column![barra, foto].spacing(10)).padding(20).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.85, ..Color::BLACK })).into()
+        let foto = canvas(crate::visor::Visor { imagem }).width(Length::Fill).height(Length::Fill);
+        container(stack![foto, container(barra).padding(20)]).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.85, ..Color::BLACK })).into()
     }
 
     /// A linha de um canal: fora dele, clicar leva para lá

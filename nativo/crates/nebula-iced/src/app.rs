@@ -586,6 +586,8 @@ pub enum Mensagem {
     /// Os anexos já sem os metadados (ou o aviso de por que um não vai), com o texto que vai com eles
     AnexosPreparados(String, Vec<Result<std::path::PathBuf, String>>),
     TirarAnexo(usize),
+    /// As miniaturas das imagens que vão com a próxima mensagem
+    AnexosVistos(Vec<(std::path::PathBuf, image::Handle)>),
     Colar,
     BaixarArquivo(String, ArquivoChat),
     CancelarArquivo(String),
@@ -1314,6 +1316,8 @@ pub struct App {
     pub chat_texto: text_editor::Content,
     /// O que vai junto com a próxima mensagem
     pub anexos: Vec<std::path::PathBuf>,
+    /// A miniatura de cada anexo que é imagem
+    pub vistas_dos_anexos: HashMap<std::path::PathBuf, image::Handle>,
     pub estados: HashMap<String, EstadoArquivo>,
     /// As imagens do chat, abertas (as animadas com os quadros)
     pub imagens: HashMap<String, crate::figura::Figura>,
@@ -2066,6 +2070,7 @@ impl App {
             descer_o_chat: false,
             chat_texto: text_editor::Content::new(),
             anexos: Vec::new(),
+            vistas_dos_anexos: HashMap::new(),
             estados: HashMap::new(),
             imagens: HashMap::new(),
             imagem_aberta: None,
@@ -3453,6 +3458,7 @@ impl App {
         }
         self.chat_texto = text_editor::Content::new();
         let anexos = std::mem::take(&mut self.anexos);
+        self.vistas_dos_anexos.clear();
         if anexos.is_empty() {
             self.partes.enviar(Comando::Chat(texto));
             return Task::none();
@@ -5159,6 +5165,7 @@ impl App {
                     self.estados.clear();
                     self.imagens.clear();
                     self.anexos.clear();
+                    self.vistas_dos_anexos.clear();
                     self.vistas.clear();
                     self.imagem_aberta = None;
                     self.transmitindo = false;
@@ -5331,6 +5338,11 @@ impl App {
                 // e o menu dos canais no cartão da pessoa, que continua aberto
                 if self.volume_de.is_some() && self.canais_do_cartao.aberto() {
                     self.abrir_menu_de_canais(false);
+                    return Task::none();
+                }
+                // e a imagem aberta, que fica por cima do resto
+                if self.imagem_aberta.take().is_some() {
+                    self.atualizar_janelas();
                     return Task::none();
                 }
                 // e o painel de administração (a pergunta por cima dele primeiro)
@@ -5596,15 +5608,22 @@ impl App {
                         return self.carregar_print(c);
                     }
                 } else if self.em_sala() {
-                    self.anexos.extend(caminhos);
+                    self.anexos.extend(caminhos.iter().cloned());
+                    // Abertas fora da tela, uma por vez; até lá (e no que não é imagem) aparece o nome
+                    return em_thread(move || caminhos.into_iter().filter_map(|c| crate::figura::miniatura(&c, 320).map(|m| (c, m))).collect(), Mensagem::AnexosVistos);
                 }
             }
             Mensagem::AnexosPreparados(texto, prontos) => return self.mandar_anexos(texto, prontos),
             Mensagem::TirarAnexo(i) => {
                 if i < self.anexos.len() {
-                    self.anexos.remove(i);
+                    let tirado = self.anexos.remove(i);
+                    if !self.anexos.contains(&tirado) {
+                        self.vistas_dos_anexos.remove(&tirado);
+                    }
                 }
             }
+            // O que já foi mandado ou tirado enquanto a imagem abria não volta
+            Mensagem::AnexosVistos(vistas) => self.vistas_dos_anexos.extend(vistas.into_iter().filter(|(c, _)| self.anexos.contains(c))),
             Mensagem::Colar => {
                 if self.print_pelo_feedback() {
                     if self.aceita_print() {

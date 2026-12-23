@@ -23,6 +23,7 @@ pub mod fotos;
 pub mod comando_voz;
 pub mod pedidos_livres;
 pub mod fundos;
+pub mod visor;
 pub mod whisper;
 pub mod recorte;
 pub mod seletor_de_cor;
