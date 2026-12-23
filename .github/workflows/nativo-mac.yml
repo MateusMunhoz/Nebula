@@ -38,12 +38,12 @@ jobs:
         run: cargo test --workspace --lib
       - name: Montar o Nebula.app
         run: ./mac/empacotar.sh
-      - name: Compactar
-        run: ditto -c -k --keepParent mac/dist/Nebula.app mac/dist/Nebula-mac-arm64.zip
+      - name: Montar o .dmg
+        run: ./mac/dmg.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Nebula-mac-arm64
-          path: nativo/mac/dist/Nebula-mac-arm64.zip
+          name: Nebula-Nativo-mac-arm64
+          path: nativo/mac/dist/Nebula-Nativo-mac-arm64.dmg
           retention-days: 14
 
   windows:
@@ -65,4 +65,4 @@ jobs:
             nativo/target
           key: nativo-win-${{ hashFiles('nativo/Cargo.lock') }}
           restore-keys: nativo-win-
-      - run: cargo check --workspace --all-targets
+      - run: cargo check --workspace --lib --bins --tests

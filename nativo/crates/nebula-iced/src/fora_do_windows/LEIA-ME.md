@@ -33,5 +33,5 @@ escolha de vídeo do YouTube (WebView2), trazer playlist pelo link, editor do av
 cd nativo
 ./mac/empacotar.sh --abrir      # monta e abre mac/dist/Nebula.app
 ```
-Ou baixe o `Nebula-mac-arm64` em Actions → "Nativo Mac (.app)". Sem assinatura da Apple: na primeira vez, clique com o
+Ou baixe o `Nebula-Nativo-mac-arm64` (um `.dmg`) em Actions → "Nativo Mac (.app)". Sem assinatura da Apple: na primeira vez, clique com o
 botão direito no app → Abrir (ou Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim).
