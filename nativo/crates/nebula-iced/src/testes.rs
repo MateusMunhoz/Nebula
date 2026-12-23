@@ -607,6 +607,7 @@ fn legivel(tempo: Duration) -> String {
 }
 
 /// Segundos de CPU que este processo já gastou
+#[cfg(windows)]
 fn tempo_de_cpu() -> f64 {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
@@ -619,6 +620,12 @@ fn tempo_de_cpu() -> f64 {
     }
     let segundos = |t: FILETIME| ((u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)) as f64 / 10_000_000.0;
     segundos(nucleo) + segundos(usuario)
+}
+
+/// Fora do Windows o tempo de CPU não é medido
+#[cfg(not(windows))]
+fn tempo_de_cpu() -> f64 {
+    0.0
 }
 
 /// O texto para colar numa conversa quando algo der errado. Não leva senha, e-mail nem código de sala

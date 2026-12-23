@@ -7,9 +7,15 @@ use std::ptr::{null, null_mut};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
+// Fora do Windows não há DPAPI: a mesma função, com a chave guardada pelo sistema (Chaveiro no Mac)
+#[cfg(not(windows))]
+include!("fora_do_windows/cofre.rs");
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HLOCAL, LocalFree};
+#[cfg(windows)]
 use windows_sys::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData};
 
+#[cfg(windows)]
 fn pelo_windows(dados: &[u8], proteger: bool) -> Option<Vec<u8>> {
     let entrada = CRYPT_INTEGER_BLOB { cbData: u32::try_from(dados.len()).ok()?, pbData: dados.as_ptr().cast_mut() };
     let mut saida = CRYPT_INTEGER_BLOB { cbData: 0, pbData: null_mut() };

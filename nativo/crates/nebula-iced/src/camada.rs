@@ -15,14 +15,19 @@ use std::ptr::{null, null_mut};
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CLEARTYPE_QUALITY, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen, CreateSolidBrush, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX,
     DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetStockObject, HDC, HFONT, HGDIOBJ, InvalidateRect, LineTo, MoveToEx, NULL_BRUSH, NULL_PEN,
     PAINTSTRUCT, PS_SOLID, Rectangle, RoundRect, SRCCOPY, ScreenToClient, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+#[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, KillTimer, SetTimer, WM_TIMER, GetClientRect, GetWindowLongPtrW, GetWindowRect, HTCLIENT, HTTRANSPARENT, IsWindow, LWA_ALPHA, LWA_COLORKEY,
     MA_NOACTIVATE, RegisterClassW, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_ERASEBKGND,
@@ -31,6 +36,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::flutuante::{Canto, Fila, Grupo, Rgb, TAMANHOS};
+// Fora do Windows: só os tipos que as contas da barra usam (a janela da camada não existe lá)
+#[cfg(not(windows))]
+include!("fora_do_windows/camada.rs");
 
 /// `WM_MOUSELEAVE` (fica nos controles comuns do windows-sys)
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -226,6 +234,7 @@ thread_local! {
     static DE_QUEM: RefCell<HashMap<usize, usize>> = RefCell::new(HashMap::new());
 }
 
+#[cfg(windows)]
 fn alca(janela: usize) -> HWND {
     janela as *mut c_void
 }
@@ -234,10 +243,12 @@ fn largo(texto: &str) -> Vec<u16> {
     texto.encode_utf16().collect()
 }
 
+#[cfg(windows)]
 fn ponto(l: LPARAM) -> (i32, i32) {
     ((l & 0xFFFF) as i16 as i32, ((l >> 16) & 0xFFFF) as i16 as i32)
 }
 
+#[cfg(windows)]
 fn area(janela: HWND) -> (i32, i32) {
     let mut r: RECT = unsafe { std::mem::zeroed() };
     // Segurança: a janela é uma camada viva
@@ -246,6 +257,7 @@ fn area(janela: HWND) -> (i32, i32) {
 }
 
 /// O mouse parou em outro botão (ou saiu): a dica some e volta a esperar
+#[cfg(windows)]
 fn mudar_sobre(janela: HWND, sobre: Option<Alvo>) {
     let mudou = ESTADOS.with_borrow_mut(|e| {
         let Some(e) = e.get_mut(&(janela as usize)) else { return false };
@@ -269,10 +281,12 @@ fn mudar_sobre(janela: HWND, sobre: Option<Alvo>) {
     }
 }
 
+#[cfg(windows)]
 fn tem_grupo(janela: HWND) -> bool {
     ESTADOS.with_borrow(|e| e.get(&(janela as usize)).is_some_and(|e| e.conteudo.grupo.is_some()))
 }
 
+#[cfg(windows)]
 fn avisar(janela: HWND, evento: EventoDaCamada) {
     // Copia a função e solta o estado antes de chamar
     let f = ESTADOS.with_borrow(|e| e.get(&(janela as usize)).map(|e| e.ao_evento.clone()));
@@ -281,6 +295,7 @@ fn avisar(janela: HWND, evento: EventoDaCamada) {
     }
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn ao_receber(janela: HWND, mensagem: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let ajuste = || ESTADOS.with_borrow(|e| e.get(&(janela as usize)).is_some_and(|e| e.conteudo.ajuste));
     match mensagem {
@@ -366,12 +381,14 @@ unsafe extern "system" fn ao_receber(janela: HWND, mensagem: u32, w: WPARAM, l: 
     }
 }
 
+#[cfg(windows)]
 fn fonte(tamanho: i32, negrito: bool) -> HFONT {
     let nome = largo("Segoe UI\0");
     // Segurança: o nome termina em zero e vale durante a chamada
     unsafe { CreateFontW(-tamanho, 0, 0, 0, if negrito { 600 } else { 400 }, 0, 0, 0, 1, 0, 0, CLEARTYPE_QUALITY as u32, 0, nome.as_ptr()) }
 }
 
+#[cfg(windows)]
 fn escrever(dc: HDC, texto: &str, r: &mut RECT, formato: u32, cor: COLORREF) -> i32 {
     let mut t = largo(texto);
     // Segurança: o DC é o da pintura; o texto e o retângulo valem durante a chamada
@@ -381,6 +398,7 @@ fn escrever(dc: HDC, texto: &str, r: &mut RECT, formato: u32, cor: COLORREF) -> 
     }
 }
 
+#[cfg(windows)]
 fn largura_do_texto(dc: HDC, texto: &str) -> i32 {
     let mut r = RECT { left: 0, top: 0, right: 4000, bottom: 0 };
     escrever(dc, texto, &mut r, DT_SINGLELINE | DT_CALCRECT, TEXTO);
@@ -388,6 +406,7 @@ fn largura_do_texto(dc: HDC, texto: &str) -> i32 {
 }
 
 /// Um retângulo cheio, com cantos redondos e, se pedir, contorno
+#[cfg(windows)]
 fn caixa(dc: HDC, r: &RECT, fundo: COLORREF, contorno: Option<COLORREF>, raio: i32) {
     // Segurança: cria e apaga o pincel e a caneta aqui
     unsafe {
@@ -406,6 +425,7 @@ fn caixa(dc: HDC, r: &RECT, fundo: COLORREF, contorno: Option<COLORREF>, raio: i
 }
 
 /// Uma etiqueta de uma linha (o nome, o balão, o aviso), no ponto ou centrada em `x`
+#[cfg(windows)]
 fn etiqueta(dc: HDC, texto: &str, x: i32, y: i32, centrada: bool, limite: i32, cor: COLORREF, contorno: Option<COLORREF>) {
     let largura = (largura_do_texto(dc, texto) + 18).min(limite.max(30));
     let esq = if centrada { x - largura / 2 } else { x };
@@ -415,6 +435,7 @@ fn etiqueta(dc: HDC, texto: &str, x: i32, y: i32, centrada: bool, limite: i32, c
     escrever(dc, texto, &mut t, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | if centrada { DT_CENTER } else { 0 }, cor);
 }
 
+#[cfg(windows)]
 fn pintar(janela: HWND) {
     let Some((c, dica)) = ESTADOS.with_borrow(|e| e.get(&(janela as usize)).map(|e| (e.conteudo.clone(), e.sobre.filter(|_| e.dica)))) else { return };
     // Segurança: pintura com um bitmap fora da tela; tudo que é criado é apagado no fim
@@ -562,6 +583,7 @@ fn pintar(janela: HWND) {
 }
 
 /// A linha do grupo: a caixa "Todas do mesmo tamanho", Coluna e Linha, e os cantos com uma seta para cada um
+#[cfg(windows)]
 fn pintar_grupo(dc: HDC, lista: &[(Alvo, RECT)], g: Grupo, c: &Conteudo) {
     let destaque = de_rgb(c.destaque);
     let aceso = mistura(c.destaque, (20, 20, 26), 0.28);
@@ -639,10 +661,12 @@ fn mistura(a: Rgb, b: Rgb, t: f32) -> COLORREF {
 }
 
 /// A camada de uma janela flutuante. Some junto com ela
+#[cfg(windows)]
 pub struct Camada {
     janela: usize,
 }
 
+#[cfg(windows)]
 impl Drop for Camada {
     fn drop(&mut self) {
         ESTADOS.with_borrow_mut(|e| e.remove(&self.janela));
@@ -656,6 +680,7 @@ impl Drop for Camada {
     }
 }
 
+#[cfg(windows)]
 impl Camada {
     /// Cria a camada por cima de `dona` (a janela flutuante), do mesmo tamanho, com a transparência dela
     pub fn criar(dona: HWND, opacidade: u8, ao_evento: impl Fn(EventoDaCamada) + 'static) -> Option<Camada> {
@@ -720,6 +745,7 @@ impl Camada {
 }
 
 /// A dona mexeu (arrastou, puxou a borda, o app moveu): a camada vai junto, no mesmo lugar e tamanho
+#[cfg(windows)]
 pub fn seguir(dona: HWND) {
     let Some(camada) = DE_QUEM.with_borrow(|d| d.get(&(dona as usize)).copied()) else { return };
     let mut r: RECT = unsafe { std::mem::zeroed() };

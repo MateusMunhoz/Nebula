@@ -4,9 +4,13 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::RECT;
+#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect};
+#[cfg(windows)]
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowPlacement, GetWindowRect, IsWindowVisible, SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos,
     WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
@@ -53,10 +57,12 @@ pub fn parou() {
     ESPERANDO.store(false, Ordering::Relaxed);
 }
 
+#[cfg(windows)]
 fn vazio() -> RECT {
     RECT { left: 0, top: 0, right: 0, bottom: 0 }
 }
 
+#[cfg(windows)]
 /// O monitor mais perto: a área livre dele e o quanto as coordenadas de `WINDOWPLACEMENT` ficam deslocadas (barra de tarefas em
 /// cima ou à esquerda)
 fn monitor(r: &RECT) -> Option<(RECT, (i32, i32))> {
@@ -66,6 +72,7 @@ fn monitor(r: &RECT) -> Option<(RECT, (i32, i32))> {
     ok.then(|| (info.rcWork, (info.rcWork.left - info.rcMonitor.left, info.rcWork.top - info.rcMonitor.top)))
 }
 
+#[cfg(windows)]
 fn situacao(hwnd: u64) -> Option<WINDOWPLACEMENT> {
     // Segurança: a estrutura só tem números, e zero vale em todos; a janela é a do app
     unsafe {
@@ -75,6 +82,7 @@ fn situacao(hwnd: u64) -> Option<WINDOWPLACEMENT> {
     }
 }
 
+#[cfg(windows)]
 /// Onde a janela está agora
 pub fn ler(hwnd: u64) -> Option<Lugar> {
     let p = situacao(hwnd)?;
@@ -93,6 +101,7 @@ pub fn ler(hwnd: u64) -> Option<Lugar> {
     Lugar::de_json(&lugar.em_json())
 }
 
+#[cfg(windows)]
 /// Põe a janela no lugar guardado. Maximizar fica com o iced, que precisa saber
 pub fn por(hwnd: u64, lugar: Lugar) {
     let Some(mut p) = situacao(hwnd) else { return };
@@ -113,6 +122,9 @@ pub fn por(hwnd: u64, lugar: Lugar) {
         }
     }
 }
+
+#[cfg(not(windows))]
+include!("fora_do_windows/janela.rs");
 
 #[cfg(test)]
 mod testes {

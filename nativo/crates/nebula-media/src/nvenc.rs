@@ -47,10 +47,17 @@ fn sondar() -> Result<String, String> {
     }
 }
 
+#[cfg(windows)]
 fn sem_janela(comando: &mut Command) -> &mut Command {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     comando.creation_flags(CREATE_NO_WINDOW)
+}
+
+/// Fora do Windows não há janela de console para esconder
+#[cfg(not(windows))]
+fn sem_janela(comando: &mut Command) -> &mut Command {
+    comando
 }
 
 /// O que dizer ao `videocap.exe` sobre o que capturar. A janela é o HWND (o id que o capturador do libwebrtc dá a ela); a tela,

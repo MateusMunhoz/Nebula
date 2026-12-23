@@ -4,14 +4,21 @@
 //! O YouTube recusa tocar sem saber de onde vem (erro 153). Por isso o player fica num iframe de uma página nossa, servida
 //! em https, e é controlado pelo protocolo de mensagens dele, como em `renderer/musica.js`.
 
+#[cfg(windows)]
 use std::borrow::Cow;
+#[cfg(windows)]
 use std::num::NonZeroIsize;
 
 use serde_json::Value;
+#[cfg(windows)]
 use wry::dpi::{LogicalPosition, LogicalSize, Position, Size};
+#[cfg(windows)]
 use wry::http::{Response, header::CONTENT_TYPE};
+#[cfg(windows)]
 use wry::raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
+#[cfg(windows)]
 use wry::dpi::{PhysicalPosition, PhysicalSize};
+#[cfg(windows)]
 use wry::{Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
 pub(crate) const PAGINA: &str = "https://nebula.localhost/";
@@ -175,8 +182,10 @@ fn endereco(id: &str, inicio: f64, sem_som: bool, volume: u8) -> String {
 }
 
 /// A janela do app pelo número do Windows, como o wry pede
+#[cfg(windows)]
 pub(crate) struct JanelaDoApp(pub(crate) NonZeroIsize);
 
+#[cfg(windows)]
 impl HasWindowHandle for JanelaDoApp {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         // Segurança: o número veio do iced, e a janela vive até o fim do app
@@ -191,11 +200,13 @@ pub(crate) fn pasta_do_player() -> std::path::PathBuf {
     std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Nebula-nativo").join("webview")
 }
 
+#[cfg(windows)]
 pub struct Player {
     webview: WebView,
     _contexto: WebContext,
 }
 
+#[cfg(windows)]
 impl Player {
     /// Roda na thread da janela. `ao_mudar` recebe o que o player conta
     pub fn criar(janela: u64, ao_mudar: impl Fn(Situacao) + Send + 'static) -> Option<Player> {
@@ -290,6 +301,10 @@ impl Player {
         self.comando("setVolume", &format!("[{}]", volume.min(100)));
     }
 }
+
+// Fora do Windows: o player do YouTube (WebView2) ainda não abre
+#[cfg(not(windows))]
+include!("fora_do_windows/player.rs");
 
 #[cfg(test)]
 mod testes {

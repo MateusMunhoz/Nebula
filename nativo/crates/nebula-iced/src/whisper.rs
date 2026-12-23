@@ -301,15 +301,28 @@ impl Whisper {
 /// O erro de quando o programa ou o modelo no disco não bate com o SHA-256: a tela pede para baixar de novo
 pub const NAO_CONFERE: &str = "O Whisper ou o modelo não confere. Baixe de novo em Recursos extras.";
 
+#[cfg(windows)]
 fn sem_janela(c: &mut std::process::Command) -> &mut std::process::Command {
     use std::os::windows::process::CommandExt;
     c.creation_flags(0x0800_0000)
 }
 
+#[cfg(windows)]
 fn sem_janela_e_abaixo(c: &mut std::process::Command) -> &mut std::process::Command {
     use std::os::windows::process::CommandExt;
     // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
     c.creation_flags(0x0800_0000 | 0x0000_4000)
+}
+
+/// Fora do Windows não há janela de console para esconder
+#[cfg(not(windows))]
+fn sem_janela(c: &mut std::process::Command) -> &mut std::process::Command {
+    c
+}
+
+#[cfg(not(windows))]
+fn sem_janela_e_abaixo(c: &mut std::process::Command) -> &mut std::process::Command {
+    c
 }
 
 fn existe(arquivo: &Path, tamanho: Option<u64>) -> bool {

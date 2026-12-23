@@ -46,3 +46,4 @@ dist-*/
 
 # Cache da compilação do app nativo (Rust): vários GB, nunca vai para o Git, em qualquer branch
 nativo/target/
+nativo/mac/dist/

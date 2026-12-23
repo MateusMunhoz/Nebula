@@ -5,10 +5,14 @@ use std::borrow::Cow;
 use std::num::NonZeroIsize;
 use std::time::Duration;
 
+#[cfg(windows)]
 use wry::http::{Response, header::CONTENT_TYPE};
+#[cfg(windows)]
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
-use crate::player::{ARGUMENTOS, JanelaDoApp, PAGINA, id_valido, pasta_do_player};
+use crate::player::id_valido;
+#[cfg(windows)]
+use crate::player::{ARGUMENTOS, JanelaDoApp, PAGINA, pasta_do_player};
 
 /// Quantos vídeos o player conta de uma vez
 pub const MAX_DO_YOUTUBE: usize = 200;
@@ -74,12 +78,14 @@ pub fn nome_da_lista(lista: &str) -> Option<String> {
     v["title"].as_str().map(str::to_owned)
 }
 
+#[cfg(windows)]
 /// Um player que ninguém vê, só para contar os vídeos. Soltar fecha
 pub struct Leitor {
     _webview: WebView,
     _contexto: WebContext,
 }
 
+#[cfg(windows)]
 impl Leitor {
     /// Roda na thread da janela. `ao_ler` recebe os vídeos, ou `None` se a playlist não abre
     pub fn criar(janela: u64, lista: &str, ao_ler: impl Fn(Option<Vec<String>>) + Send + 'static) -> Option<Leitor> {
@@ -101,6 +107,9 @@ impl Leitor {
         Some(Leitor { _webview: webview, _contexto: contexto })
     }
 }
+
+#[cfg(not(windows))]
+include!("fora_do_windows/lista_do_youtube.rs");
 
 #[cfg(test)]
 mod testes {

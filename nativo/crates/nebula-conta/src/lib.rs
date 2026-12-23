@@ -5,6 +5,12 @@ pub mod api;
 pub mod cofre;
 pub mod google;
 pub mod mensagens;
+/// Fora do Windows: o que o app pede ao sistema (abrir link, chave do cofre) no Mac e no Linux
+#[cfg(not(windows))]
+#[path = "fora_do_windows/sistema.rs"]
+pub mod sistema;
+#[cfg(not(windows))]
+pub use sistema::abrir_no_sistema;
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};

@@ -113,6 +113,7 @@ impl Default for Preferencia {
 
 /// A voz do Windows diz o texto (a confirmação "Voz"), com a voz em português se tiver. O texto vai em base64 no comando: nomes que
 /// vêm da sala não viram código. Uma fala nova corta a anterior, como `speechSynthesis.cancel()`
+#[cfg(windows)]
 pub fn falar(texto: &str) {
     use base64::Engine;
     use std::os::windows::process::CommandExt;
@@ -130,6 +131,29 @@ pub fn falar(texto: &str) {
         let _ = f.wait();
     }
     *anterior = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).creation_flags(0x0800_0000).spawn().ok();
+}
+
+/// Fora do Windows: o `say` do Mac (voz Luciana, em português) ou o `spd-say` do Linux. O texto vai como um argumento só, sem
+/// shell. Uma fala nova corta a anterior
+#[cfg(not(windows))]
+pub fn falar(texto: &str) {
+    static FALANDO: Mutex<Option<std::process::Child>> = Mutex::new(None);
+    let limpo: String = texto.chars().filter(|c| !c.is_control()).take(300).collect();
+    let mut anterior = FALANDO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(mut f) = anterior.take() {
+        let _ = f.kill();
+        let _ = f.wait();
+    }
+    let mut comando = if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("say");
+        c.args(["-v", "Luciana", "--", &limpo]);
+        c
+    } else {
+        let mut c = std::process::Command::new("spd-say");
+        c.args(["-l", "pt", "--", &limpo]);
+        c
+    };
+    *anterior = comando.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().ok();
 }
 
 static REGEXES: LazyLock<Mutex<HashMap<&'static str, Regex>>> = LazyLock::new(|| Mutex::new(HashMap::new()));

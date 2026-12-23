@@ -13,12 +13,16 @@ use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     BLACK_BRUSH, BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, EnumDisplayMonitors, FillRect, GetMonitorInfoW, GetStockObject, HBRUSH, HDC, HMONITOR, InvalidateRect,
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, PAINTSTRUCT, ScreenToClient,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_USERDATA, WM_ERASEBKGND, WM_MOUSEWHEEL, WM_PAINT, WM_WINDOWPOSCHANGED, WS_CLIPCHILDREN, GetClientRect, GetWindowLongPtrW, GetWindowRect, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT,
     HTTOP, HTTOPLEFT, HTTOPRIGHT, HTTRANSPARENT, LWA_ALPHA, MA_NOACTIVATE, MINMAXINFO, RegisterClassW, SPI_GETWORKAREA, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
@@ -26,6 +30,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
+#[cfg(windows)]
 const CLASSE: &[u16] = &[78, 101, 98, 117, 108, 97, 70, 108, 117, 116, 117, 97, 110, 116, 101, 0]; // "NebulaFlutuante"
 /// A borda que redimensiona, em pixels
 const BORDA: i32 = 8;
@@ -68,6 +73,7 @@ pub struct Area {
     pub baixo: i32,
 }
 
+#[cfg(windows)]
 impl From<RECT> for Area {
     fn from(r: RECT) -> Area {
         Area { esq: r.left, cima: r.top, dir: r.right, baixo: r.bottom }
@@ -262,6 +268,7 @@ pub fn arrumar(lugares: &[Lugar], ancora: usize, area: Area, grupo: Grupo) -> Ve
 }
 
 /// A área de trabalho de cada tela ligada
+#[cfg(windows)]
 pub fn telas() -> Vec<Area> {
     unsafe extern "system" fn cada(monitor: HMONITOR, _: HDC, _: *mut RECT, lista: LPARAM) -> i32 {
         // Segurança: `lista` é o Vec que `telas` passou, vivo durante a enumeração
@@ -281,6 +288,7 @@ pub fn telas() -> Vec<Area> {
 }
 
 /// A área de trabalho da tela principal
+#[cfg(windows)]
 pub fn area_principal() -> Area {
     let mut area: RECT = unsafe { std::mem::zeroed() };
     // Segurança: a estrutura é do tamanho que a consulta pede
@@ -289,6 +297,7 @@ pub fn area_principal() -> Area {
 }
 
 /// A área de trabalho da tela onde o lugar está (a mais perto)
+#[cfg(windows)]
 pub fn area_de(lugar: Lugar) -> Area {
     let (x, y, l, a) = lugar;
     let r = RECT { left: x, top: y, right: x + l, bottom: y + a };
@@ -302,6 +311,7 @@ pub fn area_de(lugar: Lugar) -> Area {
     }
 }
 
+#[cfg(windows)]
 pub struct Flutuante {
     janela: usize,
     /// Qual vaga do arquivo a janela usa
@@ -316,10 +326,12 @@ pub struct Flutuante {
     camada: Option<crate::camada::Camada>,
 }
 
+#[cfg(windows)]
 fn alca(janela: usize) -> HWND {
     janela as *mut c_void
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn ao_receber(janela: HWND, mensagem: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match mensagem {
         // Travada, o clique vai para o que está atrás (com WS_EX_TRANSPARENT); no ajuste, as bordas redimensionam e o resto arrasta
@@ -407,6 +419,7 @@ unsafe extern "system" fn ao_receber(janela: HWND, mensagem: u32, w: WPARAM, l: 
     }
 }
 
+#[cfg(windows)]
 impl Drop for Flutuante {
     fn drop(&mut self) {
         // Segurança: a janela é desta estrutura; o vídeo já voltou para o palco antes
@@ -414,6 +427,7 @@ impl Drop for Flutuante {
     }
 }
 
+#[cfg(windows)]
 impl Flutuante {
     /// Abre a vaga no lugar dado (pixels da tela), com a transparência dada (até 255)
     pub fn criar(vaga: usize, lugar: Lugar, opacidade: u8, ao_evento: impl Fn(crate::camada::EventoDaCamada) + 'static) -> Option<Flutuante> {
@@ -534,12 +548,17 @@ impl Flutuante {
 }
 
 /// Trava ou destrava todas as janelas flutuantes
+#[cfg(windows)]
 pub fn travar(janelas: &[&Flutuante], travadas: bool) {
     TRAVADAS.store(travadas, Ordering::Relaxed);
     for j in janelas {
         j.aplicar_trava(travadas);
     }
 }
+
+// Fora do Windows: as janelas flutuantes não abrem, e a tela é uma só
+#[cfg(not(windows))]
+include!("fora_do_windows/flutuante.rs");
 
 #[cfg(test)]
 mod testes {

@@ -214,12 +214,19 @@ pub fn pasta_instalada() -> Option<PathBuf> {
 }
 
 /// Abre o instalador em silêncio, na mesma pasta: ele espera o app fechar, troca os arquivos e abre a versão nova
+#[cfg(windows)]
 pub fn abrir_instalador(instalador: &Path, pasta: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let mut comando = std::process::Command::new(instalador);
     // O /D= do NSIS vai por último e sem aspas, mesmo com espaço no caminho
     comando.arg("/S").arg("/abrir").raw_arg(format!("/D={}", pasta.display()));
     comando.spawn().map(|_| ()).map_err(|e| format!("Não deu para abrir o instalador: {e}"))
+}
+
+/// Fora do Windows ainda não há instalador: a versão nova é baixada e aberta à mão
+#[cfg(not(windows))]
+pub fn abrir_instalador(_instalador: &Path, _pasta: &Path) -> Result<(), String> {
+    Err("A atualização automática ainda não funciona neste sistema. Baixe a versão nova na página do Nebula.".to_owned())
 }
 
 #[cfg(test)]

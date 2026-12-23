@@ -1,6 +1,8 @@
 //! Mídia do app nativo (docs/spec/app-nativo-rust.md). Assiste a transmissão de alguém da sala pelo libwebrtc, com a
 //! mesma troca de mensagens de `renderer/assistir.js` e `renderer/transmitir.js`. Nada de telas aqui: os quadros saem
 //! como eventos, e os sinais vão e vêm pela sala (nebula-core).
+// Fora do Windows (Mac e Linux) muita coisa só do Windows fica sem uso: sem aviso por isso lá
+#![cfg_attr(not(windows), allow(dead_code, unused_imports, unused_mut, unused_variables))]
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +17,9 @@ pub use estatisticas::{Estatisticas, VideoChegando, VideoSaindo};
 mod porta;
 mod som;
 pub mod som_do_pc;
+#[cfg_attr(not(windows), path = "fora_do_windows/camera.rs")]
 pub mod camera;
+#[cfg_attr(not(windows), path = "fora_do_windows/teclas.rs")]
 mod teclas;
 mod tela;
 mod nvenc;

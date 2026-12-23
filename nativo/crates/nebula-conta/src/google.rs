@@ -127,6 +127,7 @@ fn esperar(servidor: &TcpListener, estado: &str, tempo: Duration, vale: impl Fn(
 }
 
 /// Abre o navegador padrão. O endereço é sempre o do Google, montado aqui
+#[cfg(windows)]
 pub(crate) fn abrir_navegador(endereco: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -135,6 +136,11 @@ pub(crate) fn abrir_navegador(endereco: &str) -> Result<(), String> {
     // Segurança: os textos terminam em zero e vivem durante a chamada
     let resultado = unsafe { ShellExecuteW(std::ptr::null_mut(), acao.as_ptr(), alvo.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
     if resultado as isize > 32 { Ok(()) } else { Err("Não foi possível abrir o navegador.".to_owned()) }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn abrir_navegador(endereco: &str) -> Result<(), String> {
+    crate::abrir_no_sistema(endereco)
 }
 
 /// Abre o Google no navegador e espera a volta, enquanto `vale`. `None`: deixou de valer

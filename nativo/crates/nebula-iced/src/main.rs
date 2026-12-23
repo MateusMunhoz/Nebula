@@ -2,6 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() -> iced::Result {
+    // Fora do Windows: as pastas que o app procura no Windows (LOCALAPPDATA, USERPROFILE) apontam para as do Mac/Linux
+    #[cfg(not(windows))]
+    nebula_iced::fora_do_windows::preparar();
     guardar_quedas();
     nebula_iced::app::rodar(nebula_iced::app::Opcoes::default())
 }

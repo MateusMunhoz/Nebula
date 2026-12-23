@@ -1709,6 +1709,7 @@ pub fn link_seguro(endereco: &str) -> bool {
     (minusculo.starts_with("http://") || minusculo.starts_with("https://")) && endereco.len() <= 2048 && !endereco.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
+#[cfg(windows)]
 fn abrir_no_navegador(endereco: &str) {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -3311,6 +3312,7 @@ impl App {
     }
 
     /// A janela está na tela. Sem janela (nos testes), sim
+    #[cfg(windows)]
     pub fn janela_a_vista(&self) -> bool {
         use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
         if self.hwnd == 0 {
@@ -3318,6 +3320,12 @@ impl App {
         }
         // Segurança: só pergunta ao Windows sobre a janela do próprio app, que vive até o fim
         unsafe { IsWindowVisible(self.hwnd as _) != 0 && IsIconic(self.hwnd as _) == 0 }
+    }
+
+    /// Fora do Windows o app não pergunta ao sistema: a janela conta como à vista
+    #[cfg(not(windows))]
+    pub fn janela_a_vista(&self) -> bool {
+        true
     }
 
     /// Escrevendo o nome de um comando (só "/" mostra todos): o primeiro da lista, que Enter e Tab completam
@@ -7830,6 +7838,7 @@ fn tecla(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<M
 }
 
 /// "Mostrar animações no Windows" desligado: o app não anima, como `prefers-reduced-motion` no app atual
+#[cfg(windows)]
 fn reduzir_movimento() -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW};
     let mut ligado: i32 = 1;
@@ -7855,6 +7864,7 @@ pub fn pasta_dos_dados(lembrar: bool) -> std::path::PathBuf {
     if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }
 }
 
+#[cfg(windows)]
 pub fn pasta_de_clipes(lembrar: bool) -> std::path::PathBuf {
     if !lembrar || std::env::var_os("NEBULA_PASTA").is_some() {
         return if lembrar { pasta_do_app() } else { std::env::temp_dir().join(format!("nebula-teste-{}", std::process::id())) }.join("Clipes");
@@ -7940,6 +7950,7 @@ pub fn cor_da_moldura(falando: bool, travadas: bool) -> Option<bool> {
 }
 
 /// Os cantos redondos do Windows 11 na janela sem moldura (no Windows 10 o pedido é ignorado)
+#[cfg(windows)]
 fn arredondar_os_cantos(hwnd: u64) {
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
     if hwnd == 0 {
@@ -7949,6 +7960,10 @@ fn arredondar_os_cantos(hwnd: u64) {
     // Segurança: a janela é a do app, viva enquanto ele existe; o valor é um inteiro de 4 bytes, como o Windows pede
     unsafe { DwmSetWindowAttribute(hwnd as usize as _, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const preferencia).cast(), std::mem::size_of_val(&preferencia) as u32) };
 }
+
+// Fora do Windows: abrir link, animações, pasta dos clipes e cantos da janela, pelo sistema de lá
+#[cfg(not(windows))]
+include!("fora_do_windows/app.rs");
 
 #[cfg(test)]
 mod testes {

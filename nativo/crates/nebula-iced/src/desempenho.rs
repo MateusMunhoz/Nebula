@@ -266,6 +266,7 @@ pub const PRIORIDADES: [&str; 3] = ["normal", "above", "high"];
 /// A prioridade do app no Windows, como `audiocap.exe --boost`: a do processador, a da placa de vídeo (a captura da tela copia a
 /// imagem pela placa e, com um jogo usando a placa toda, perdia a vez) e sem o modo de eficiência, que joga o app para os núcleos
 /// lentos com a janela em segundo plano. Vale para este processo e os que ele abre
+#[cfg(windows)]
 pub fn aplicar_prioridade(nivel: &str) {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{
@@ -297,6 +298,7 @@ pub fn aplicar_prioridade(nivel: &str) {
 }
 
 /// `D3DKMTSetProcessSchedulingPriorityClass`, do gdi32 (não está nas declarações do windows-sys)
+#[cfg(windows)]
 fn prioridade_da_placa() -> Option<unsafe extern "system" fn(windows_sys::Win32::Foundation::HANDLE, i32) -> i32> {
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     let nome: Vec<u16> = "gdi32.dll ".encode_utf16().collect();
@@ -386,17 +388,23 @@ impl Desempenho {
     }
 }
 
+// Fora do Windows: o medidor responde sem números de processador e placa, e a prioridade não muda
+#[cfg(not(windows))]
+include!("fora_do_windows/desempenho.rs");
+
 impl Drop for Desempenho {
     fn drop(&mut self) {
         self.desligar();
     }
 }
 
+#[cfg(windows)]
 fn tempo(f: windows_sys::Win32::Foundation::FILETIME) -> u64 {
     (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)
 }
 
 /// Os contadores da placa de vídeo, se o Windows tem
+#[cfg(windows)]
 struct Gpu {
     consulta: windows_sys::Win32::System::Performance::PDH_HQUERY,
     motores: windows_sys::Win32::System::Performance::PDH_HCOUNTER,
@@ -404,6 +412,7 @@ struct Gpu {
     memoria: windows_sys::Win32::System::Performance::PDH_HCOUNTER,
 }
 
+#[cfg(windows)]
 impl Drop for Gpu {
     fn drop(&mut self) {
         // Segurança: a consulta foi aberta por PdhOpenQueryW e é fechada uma vez só
@@ -411,6 +420,7 @@ impl Drop for Gpu {
     }
 }
 
+#[cfg(windows)]
 struct Medidor {
     nucleos: u32,
     gpu: Option<Gpu>,
@@ -419,6 +429,7 @@ struct Medidor {
     antes: Instant,
 }
 
+#[cfg(windows)]
 impl Medidor {
     fn novo() -> Medidor {
         use windows_sys::Win32::System::Performance::{PdhAddEnglishCounterW, PdhCollectQueryData, PdhOpenQueryW};
@@ -499,6 +510,7 @@ impl Medidor {
 }
 
 /// Parado, núcleo e usuário do PC inteiro, em 100 ns (o núcleo inclui o parado)
+#[cfg(windows)]
 fn tempos_do_pc() -> (u64, u64, u64) {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::GetSystemTimes;
@@ -509,6 +521,7 @@ fn tempos_do_pc() -> (u64, u64, u64) {
 }
 
 /// Este processo e todos os que descendem dele, com o nome do programa de cada um
+#[cfg(windows)]
 fn arvore() -> HashMap<u32, String> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
@@ -553,6 +566,7 @@ fn descendentes(raiz: u32, pais: &HashMap<u32, u32>) -> HashSet<u32> {
 }
 
 /// O tempo de processador de cada um, em 100 ns. Quem não deixa ler fica de fora
+#[cfg(windows)]
 fn tempos_dos_processos(pids: &HashSet<u32>) -> HashMap<u32, u64> {
     use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
     use windows_sys::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
@@ -575,6 +589,7 @@ fn tempos_dos_processos(pids: &HashSet<u32>) -> HashMap<u32, u64> {
 }
 
 /// O uso de cada motor da placa (3D, VideoEncode…): do app e do PC inteiro
+#[cfg(windows)]
 fn ler_motores(gpu: &Gpu, pids: &HashSet<u32>, processos: &mut HashMap<u32, Processo>) -> (HashMap<String, f64>, HashMap<String, f64>) {
     use windows_sys::Win32::System::Performance::PdhCollectQueryData;
     let (mut do_app, mut do_pc) = (HashMap::new(), HashMap::new());
@@ -608,6 +623,7 @@ fn ler_motores(gpu: &Gpu, pids: &HashSet<u32>, processos: &mut HashMap<u32, Proc
 }
 
 /// Cada instância de um contador já coletado: o nome e o valor (os sem dado novo ou que não são número ficam de fora)
+#[cfg(windows)]
 fn valores(contador: windows_sys::Win32::System::Performance::PDH_HCOUNTER) -> Vec<(String, f64)> {
     use windows_sys::Win32::System::Performance::{PDH_CSTATUS_NEW_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_MORE_DATA, PdhGetFormattedCounterArrayW};
     const NAO_LIMITAR_A_100: u32 = 0x0000_8000; // PDH_FMT_NOCAP100, de pdh.h
@@ -683,6 +699,7 @@ mod testes {
 
     /// Muda a prioridade deste processo de verdade e volta ao normal
     #[test]
+    #[cfg(windows)]
     fn a_prioridade_muda_e_volta() {
         use windows_sys::Win32::System::Threading::{ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetPriorityClass, NORMAL_PRIORITY_CLASS};
         aplicar_prioridade("above");
@@ -752,6 +769,7 @@ mod testes {
 
     /// Mede de verdade neste PC: o processador sai entre 0 e 100
     #[test]
+    #[cfg(windows)]
     fn mede_o_processador_deste_pc() {
         let mut m = Medidor::novo();
         std::thread::sleep(Duration::from_millis(200));

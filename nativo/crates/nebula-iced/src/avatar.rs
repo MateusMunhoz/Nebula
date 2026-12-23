@@ -10,10 +10,15 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use iced::Color;
 use serde_json::{Map, Value};
+#[cfg(windows)]
 use wry::dpi::{LogicalPosition, LogicalSize, Position, Size};
+#[cfg(windows)]
 use wry::http::Response;
+#[cfg(windows)]
 use wry::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE};
+#[cfg(windows)]
 use wry::raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
+#[cfg(windows)]
 use wry::{Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
 use crate::fotos::MinhaFoto;
@@ -95,8 +100,10 @@ fn estilo() -> String {
     format!("{CSS}\n:root{{{lista}}}\n")
 }
 
+#[cfg(windows)]
 struct JanelaDoApp(NonZeroIsize);
 
+#[cfg(windows)]
 impl HasWindowHandle for JanelaDoApp {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         // Segurança: o número veio do iced, e a janela vive até o fim do app
@@ -104,16 +111,19 @@ impl HasWindowHandle for JanelaDoApp {
     }
 }
 
+#[cfg(windows)]
 /// Soltar fecha a página e tira o 3D da memória
 pub struct Editor {
     webview: WebView,
     _contexto: WebContext,
 }
 
+#[cfg(windows)]
 fn retangulo((x, y, largura, altura): (f64, f64, f64, f64)) -> Rect {
     Rect { position: Position::Logical(LogicalPosition::new(x, y)), size: Size::Logical(LogicalSize::new(largura, altura)) }
 }
 
+#[cfg(windows)]
 impl Editor {
     /// Roda na thread da janela. A pasta é outra que a do player: cada uma tem as próprias opções do WebView2
     pub fn criar(janela: u64, area: (f64, f64, f64, f64), avatar: Option<&Value>, ao_evento: impl Fn(Evento) + 'static) -> Option<Editor> {
@@ -166,6 +176,9 @@ impl Editor {
         let _ = self.webview.evaluate_script(script);
     }
 }
+
+#[cfg(not(windows))]
+include!("fora_do_windows/avatar.rs");
 
 #[cfg(test)]
 mod testes {

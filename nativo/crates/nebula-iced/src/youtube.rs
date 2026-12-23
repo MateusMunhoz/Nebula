@@ -2,12 +2,17 @@
 //! sessão que some ao fechar, muda, sem janelas novas nem downloads, e sem sair do YouTube. O app não lê a página: só olha o endereço.
 //! O YouTube troca o endereço sem carregar outra página, e o clique num vídeo só aparece olhando o endereço de tempos em tempos.
 
+#[cfg(windows)]
 use std::num::NonZeroIsize;
+#[cfg(windows)]
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(windows)]
 use wry::dpi::{LogicalPosition, LogicalSize, Position, Size};
+#[cfg(windows)]
 use wry::raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
+#[cfg(windows)]
 use wry::{PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
 const INICIO: &str = "https://www.youtube.com/?hl=pt-BR&gl=BR";
@@ -97,8 +102,10 @@ pub fn checar_video(id: &str) -> VideoChecado {
     }
 }
 
+#[cfg(windows)]
 struct JanelaDoApp(NonZeroIsize);
 
+#[cfg(windows)]
 impl HasWindowHandle for JanelaDoApp {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         // Segurança: o número veio do iced, e a janela vive até o fim do app
@@ -107,15 +114,18 @@ impl HasWindowHandle for JanelaDoApp {
 }
 
 /// Soltar fecha a página e tira o YouTube da memória
+#[cfg(windows)]
 pub struct Escolhedor {
     webview: WebView,
     _contexto: WebContext,
 }
 
+#[cfg(windows)]
 fn retangulo(x: f64, y: f64, largura: f64, altura: f64) -> Rect {
     Rect { position: Position::Logical(LogicalPosition::new(x, y)), size: Size::Logical(LogicalSize::new(largura, altura)) }
 }
 
+#[cfg(windows)]
 impl Escolhedor {
     /// Abre já com a `busca` feita, ou no começo do YouTube. Roda na thread da janela. A pasta é outra que a do player: cada uma tem as próprias opções do WebView2
     pub fn criar(janela: u64, area: (f64, f64, f64, f64), busca: Option<&str>, ao_evento: impl Fn(EventoYoutube) + Send + Sync + 'static) -> Option<Escolhedor> {
@@ -176,6 +186,10 @@ impl Escolhedor {
         let _ = self.webview.evaluate_script_with_callback(script, resposta);
     }
 }
+
+// Fora do Windows: a página do YouTube para escolher vídeo (WebView2) ainda não abre
+#[cfg(not(windows))]
+include!("fora_do_windows/youtube.rs");
 
 #[cfg(test)]
 mod testes {

@@ -8,6 +8,7 @@ use std::mem::ManuallyDrop;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(windows)]
 use windows::Win32::Media::MediaFoundation::{
     CLSID_MSH264EncoderMFT, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, eAVEncH264VProfile_Base, ICodecAPI, IMFMediaType, IMFSample, IMFTransform, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, AACMFTEncoder, MFAudioFormat_AAC, MFAudioFormat_PCM, MFMediaType_Audio,
     MF_MT_AAC_PAYLOAD_TYPE, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
@@ -19,11 +20,17 @@ use windows::Win32::Media::MediaFoundation::{
     MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_REGISTER_TYPE_INFO, MFTEnumEx, MFVideoFormat_NV12, eAVEncCommonRateControlMode_CBR,
     eAVEncH264VProfile_Main, CLSID_MSAACDecMFT, MF_MT_USER_DATA,
 };
+#[cfg(windows)]
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
+#[cfg(windows)]
 use windows::Win32::System::Variant::VARIANT;
+#[cfg(windows)]
 use windows::core::Interface;
 
 use crate::clipe::{QuadroDoClipe, separar_nals};
+// Fora do Windows não há Media Foundation: os codificadores do clipe respondem que não abrem
+#[cfg(not(windows))]
+include!("fora_do_windows/codificador.rs");
 
 /// O maior tamanho e a taxa do clipe codificado pelo processador, como `CLIP_SOFT_MAX`
 pub const MAIOR: (u32, u32, u32) = (1280, 720, 30);
@@ -32,6 +39,7 @@ pub const MAIOR_NA_PLACA: (u32, u32, u32) = (2560, 1440, 60);
 /// Quanto a thread do clipe espera a placa pedir um quadro, ou devolver o que recebeu
 const ESPERA_DA_PLACA: std::time::Duration = std::time::Duration::from_millis(20);
 
+#[cfg(windows)]
 pub struct CodificadorH264 {
     mft: IMFTransform,
     largura: u32,
@@ -44,6 +52,7 @@ pub struct CodificadorH264 {
     placa: Option<Placa>,
 }
 
+#[cfg(windows)]
 struct Placa {
     eventos: IMFMediaEventGenerator,
     ativacao: IMFActivate,
@@ -55,6 +64,7 @@ struct Placa {
 }
 
 /// O que saiu numa leitura do codificador
+#[cfg(windows)]
 enum Saiu {
     Quadro(QuadroDoClipe),
     Nada,
@@ -66,6 +76,7 @@ pub fn taxa_do_clipe(largura: u32, altura: u32, fps: u32) -> u32 {
     (f64::from(largura) * f64::from(altura) * f64::from(fps) * 0.08).clamp(2e6, 16e6) as u32
 }
 
+#[cfg(windows)]
 impl Drop for CodificadorH264 {
     fn drop(&mut self) {
         if let Some(p) = &self.placa {
@@ -78,10 +89,12 @@ impl Drop for CodificadorH264 {
     }
 }
 
+#[cfg(windows)]
 fn erro(e: windows::core::Error) -> String {
     e.message().to_string()
 }
 
+#[cfg(windows)]
 fn tipo_de_video(subtipo: &windows::core::GUID, largura: u32, altura: u32, fps: u32) -> windows::core::Result<IMFMediaType> {
     // Segurança: só cria e preenche um tipo da Media Foundation
     unsafe {
@@ -96,6 +109,7 @@ fn tipo_de_video(subtipo: &windows::core::GUID, largura: u32, altura: u32, fps: 
     }
 }
 
+#[cfg(windows)]
 impl CodificadorH264 {
     /// Largura e altura pares; a taxa em bits por segundo
     pub fn novo(largura: u32, altura: u32, fps: u32, bitrate: u32) -> Result<CodificadorH264, String> {
@@ -525,11 +539,13 @@ impl Gravador {
 }
 
 /// O codificador de som do clipe: PCM de 16 bits, 48 kHz, estéreo → AAC-LC cru, 192 kbps (o AAC da Media Foundation)
+#[cfg(windows)]
 pub struct CodificadorAac {
     mft: IMFTransform,
     tamanho_da_saida: u32,
 }
 
+#[cfg(windows)]
 fn tipo_de_som(subtipo: &windows::core::GUID) -> windows::core::Result<IMFMediaType> {
     // Segurança: só cria e preenche um tipo da Media Foundation
     unsafe {
@@ -543,6 +559,7 @@ fn tipo_de_som(subtipo: &windows::core::GUID) -> windows::core::Result<IMFMediaT
     }
 }
 
+#[cfg(windows)]
 impl CodificadorAac {
     pub fn novo() -> Result<CodificadorAac, String> {
         // Segurança: chamadas da Media Foundation com os tipos que ela pede
@@ -638,11 +655,13 @@ pub fn silencio_aac() -> Option<Vec<u8>> {
 
 /// O caminho de volta do AAC do clipe, para misturar a voz da call com o som da transmissão ao salvar (o decodificador AAC da
 /// Media Foundation)
+#[cfg(windows)]
 pub struct DecodificadorAac {
     mft: IMFTransform,
     tamanho_da_saida: u32,
 }
 
+#[cfg(windows)]
 impl DecodificadorAac {
     pub fn novo() -> Result<DecodificadorAac, String> {
         // Segurança: chamadas da Media Foundation com os tipos que ela pede
@@ -843,7 +862,7 @@ pub fn tamanho_do_clipe(largura: u32, altura: u32) -> (u32, u32) {
     (par(f64::from(largura) * escala), par(f64::from(altura) * escala))
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod testes {
     use super::*;
 
