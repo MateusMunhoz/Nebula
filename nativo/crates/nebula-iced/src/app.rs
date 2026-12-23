@@ -56,11 +56,10 @@ const CANAL: &str = "";
 const ESPERA_DO_ERRO: Duration = Duration::from_secs(3);
 /// A música no palco, entre as transmissões: o lugar dela em `lugares` e o destaque, quando ela é a grande
 pub const MUSICA_NO_PALCO: &str = "musica";
-/// Na música grande entre as transmissões, os controles ficam embaixo do player, dentro do lugar dela: em cima, ficariam
-/// sob Convidar e Mais
-pub const CONTROLES_DA_MUSICA: f32 = 46.0;
+/// A barra dos controles embaixo da tela grande, seja uma transmissão (colada nela) ou a música (10 de folga e 36 de altura)
+pub const CONTROLES_DA_TELA: f32 = 46.0;
 /// O espaço da pílula "Abrir as telas" acima do player, quando as telas estão minimizadas e a música está no palco
-pub const PILULA_DAS_TELAS: f32 = 56.0;
+pub const PILULA_DAS_TELAS: f32 = 50.0;
 /// O campo de escrever da conversa aberta, para o foco ir para ele ao abrir
 pub const CAMPO_DA_CONVERSA: &str = "campo-da-conversa";
 /// Os campos da janela Música: o de cima (link ou nome) e o do nome da playlist
@@ -110,10 +109,9 @@ const IMAGEM_AUTOMATICA: u64 = 8 * 1024 * 1024;
 const ESPERA_DA_SUBSALA: Duration = Duration::from_secs(5);
 /// A coluna das telas pequenas
 const COLUNA_DE_VIDEOS: f32 = 240.0;
-/// Onde o vídeo do palco começa, na janela: a barra dele (nome e controles, 36 de altura, 10 acima do vídeo) fica logo abaixo do
-/// Convidar · Ocultar painel · Mais (12 abaixo do título, 38 de altura). Antes ela ficava na mesma altura, atrás deles, como o
-/// `.tile-topo` do app atual, que fica a 62 px; lá os controles vão por cima do vídeo, aqui o vídeo é outra janela
-const TOPO_DOS_VIDEOS: f32 = 134.0;
+/// Onde o vídeo do palco (ou o player da música) começa, na janela: 10 abaixo do Convidar · Ocultar painel · Mais (12 abaixo do
+/// título, 38 de altura). O nome e os controles ficam embaixo dele (CONTROLES_DA_TELA): o vídeo é outra janela e cobriria os dois
+const TOPO_DOS_VIDEOS: f32 = 92.0;
 const ALTURA_PEQUENA: f32 = 135.0;
 const FAIXA_PEQUENA: f32 = 40.0;
 pub const FAIXA_DE_PAUSA: f32 = 40.0;
@@ -2530,7 +2528,9 @@ impl App {
         let destaque = telas.iter().copied().find(|id| Some(*id) == self.destaque.as_deref()).unwrap_or(primeiro.id.as_str());
         let (x, y) = (16.0, self.topo_dos_videos());
         // Embaixo ficam a barra da chamada e a das conversas: nada do app aparece em cima do vídeo
-        let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - y - ESPACO_DA_BARRA);
+        // Os controles da tela grande ficam embaixo dela, fora do lugar do vídeo. A coluna ao lado usa a altura toda
+        let (largura, total) = (self.largura_do_palco() - 32.0, self.tamanho.height - y - ESPACO_DA_BARRA);
+        let altura = total - CONTROLES_DA_TELA;
         let outros: Vec<&str> = telas.iter().copied().filter(|id| *id != destaque).collect();
         if outros.is_empty() {
             return vec![Lugar { id: destaque.to_owned(), x, y, largura, altura, grande: true }];
@@ -2541,7 +2541,7 @@ impl App {
         }
         let grande = largura - COLUNA_DE_VIDEOS - 12.0;
         let mut lugares = vec![Lugar { id: destaque.to_owned(), x, y, largura: grande, altura, grande: true }];
-        let cabem = (altura / (ALTURA_PEQUENA + FAIXA_PEQUENA)).floor() as usize;
+        let cabem = (total / (ALTURA_PEQUENA + FAIXA_PEQUENA)).floor() as usize;
         for (i, id) in outros.iter().take(cabem).enumerate() {
             lugares.push(Lugar { id: (*id).to_owned(), x: x + grande + 12.0, y: y + i as f32 * (ALTURA_PEQUENA + FAIXA_PEQUENA), largura: COLUNA_DE_VIDEOS, altura: ALTURA_PEQUENA, grande: false });
         }
@@ -2680,16 +2680,17 @@ impl App {
     /// noutra tela); só com a música, no palco dela
     pub fn lugar_da_musica(&self) -> Option<(f32, f32, f32, f32)> {
         if !self.videos.is_empty() && !self.telas_minimizadas {
-            return self.lugares().into_iter().find(|l| l.id == MUSICA_NO_PALCO).map(|l| (l.x, l.y, l.largura, if l.grande { l.altura - CONTROLES_DA_MUSICA } else { l.altura }));
+            return self.lugares().into_iter().find(|l| l.id == MUSICA_NO_PALCO).map(|l| (l.x, l.y, l.largura, l.altura));
         }
         let (l, a) = self.area_do_player();
         // Com as telas minimizadas, a pílula delas fica em cima e o player desce
         let pilula = if self.telas_minimizadas && !self.videos.is_empty() { PILULA_DAS_TELAS } else { 0.0 };
-        Some((16.0, 82.0 + pilula, l, a - pilula))
+        Some((16.0, self.topo_dos_videos() + pilula, l, a - pilula))
     }
 
     /// Põe o player no lugar da música, ou fora da tela (minimizada, com um painel por cima ou sem lugar entre as transmissões).
-    /// Fora da tela em vez de escondido, porque escondido o YouTube não começa a próxima da fila
+    /// Fora da tela em vez de escondido, porque escondido o YouTube não começa a próxima da fila. Pequeno, na coluna ao lado, ele
+    /// não pega o mouse: o clique passa para o espaço reservado atrás dele, que põe a música no destaque
     fn posicionar_player(&mut self) {
         // Na janela flutuante, o lugar dele é lá (acertar_a_musica_flutuante)
         if !self.ouvindo || self.em_flutuante(MUSICA_NA_FLUTUANTE) {
@@ -2697,6 +2698,7 @@ impl App {
         }
         let dx = self.x_do_palco();
         let lugar = self.lugar_da_musica().filter(|_| !self.cobre_palco() && !self.musica_minimizada).map(|(x, y, l, a)| (x + dx, y, l, a));
+        let pequena = self.lugares().iter().any(|l| l.id == MUSICA_NO_PALCO && !l.grande);
         let ouvinte = &mut self.ouvinte;
         let Some(player) = &ouvinte.player else { return };
         match lugar {
@@ -2707,13 +2709,15 @@ impl App {
             Some((x, y, l, a)) if ouvinte.lugar != Some((x as i64, y as i64, l as i64, a as i64)) => {
                 ouvinte.lugar = Some((x as i64, y as i64, l as i64, a as i64));
                 player.mostrar(f64::from(x), f64::from(y), f64::from(l), f64::from(a));
+                player.aceitar_o_mouse(!pequena);
             }
             _ => {}
         }
     }
 
+    /// O player com o palco só dele: embaixo ficam a barra do tempo e os controles (76 com as folgas) e o pé do palco
     pub fn area_do_player(&self) -> (f32, f32) {
-        (self.largura_do_palco() - 32.0, self.tamanho.height - 204.0 - 76.0)
+        (self.largura_do_palco() - 32.0, self.tamanho.height - self.topo_dos_videos() - 76.0 - 122.0)
     }
 
     /// A cor no meio do vídeo, para os testes conferirem o que apareceu
@@ -7628,7 +7632,9 @@ impl App {
             return None;
         }
         // O alto (abaixo dos botões do canto) e o fim (acima da barra e dos botões da miniatura)
-        let (alto, fim) = (62.0, self.tamanho.height - ESPACO_DA_BARRA - 44.0);
+        // Com telas no palco, acima também dos controles delas
+        let controles = if self.videos.is_empty() || self.telas_minimizadas { 0.0 } else { CONTROLES_DA_TELA };
+        let (alto, fim) = (62.0, self.tamanho.height - ESPACO_DA_BARRA - 44.0 - controles);
         if self.voce_grande {
             let (l, a) = (self.largura_do_palco() - 32.0, fim - alto);
             let largura = l.min(a * 16.0 / 9.0).max(160.0);

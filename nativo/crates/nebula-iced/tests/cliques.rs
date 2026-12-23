@@ -1362,18 +1362,34 @@ fn minimizar_as_telas_e_me_ver() {
 }
 
 #[test]
-fn os_controles_da_tela_ficam_abaixo_dos_botoes_do_topo() {
+fn os_controles_da_tela_ficam_embaixo_dela() {
     let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
     app.destaque = Some("2".into());
-    // O X da barra da tela, no fim dela à direita: antes ficava atrás do Mais e o clique abria o menu
+    // O X da barra, no fim dela à direita, embaixo do vídeo e acima da barra da chamada
     let l = app.lugares()[0].clone();
-    let m = clicar_em(&app, l.x + l.largura - 16.0, l.y - 28.0);
+    let m = clicar_em(&app, l.x + l.largura - 16.0, l.y + l.altura + 28.0);
     assert!(matches!(&m[..], [Mensagem::PararDeAssistir(id)] if id == "2"), "{m:?}");
-    // E o Mais continua no lugar dele, acima
+    // E o Mais continua no lugar dele, acima do vídeo
     let m = clicar(&app, "Mais");
     assert!(matches!(m[..], [Mensagem::AlternarMais]), "{m:?}");
+    // Na menor janela, a barrinha do volume some e o X continua à vista
+    let normal = app.tamanho;
+    app.tamanho = iced::Size::new(820.0, 560.0);
+    let menor = app.lugares()[0].clone();
+    let m = clicar_em(&app, menor.x + menor.largura - 16.0, menor.y + menor.altura + 28.0);
+    assert!(matches!(&m[..], [Mensagem::PararDeAssistir(id)] if id == "2"), "{m:?}");
+    let m = clicar_em(&app, menor.x + menor.largura - 56.0, menor.y + menor.altura + 28.0);
+    assert!(matches!(m[..], [Mensagem::AlternarTelaCheia]), "{m:?}");
+    app.tamanho = normal;
+    // Com a minha câmera no canto de baixo, a miniatura e os botões dela ficam acima dos controles
+    app.minha_camera_no_canto = true;
+    app.prefs.canto_da_voce = "br".into();
+    let (_, y, _, a) = app.lugar_da_voce().unwrap();
+    assert!(y + a + 4.0 + 28.0 <= l.y + l.altura, "os botões da miniatura não cobrem os da tela");
+    let m = clicar_em(&app, l.x + l.largura - 16.0, l.y + l.altura + 28.0);
+    assert!(matches!(&m[..], [Mensagem::PararDeAssistir(id)] if id == "2"), "{m:?}");
 }
 
 #[test]
@@ -2118,13 +2134,24 @@ fn a_musica_fica_no_palco_ao_lado_das_transmissoes() {
     assert_eq!(lugares.iter().map(|l| (l.id.as_str(), l.grande)).collect::<Vec<_>>(), vec![("2", true), ("musica", false)]);
     let pequena = lugares.iter().find(|l| l.id == "musica").map(|l| (l.x, l.y, l.largura, l.altura));
     assert_eq!(app.lugar_da_musica(), pequena, "o player vai para o lugar dela");
+    // Clicar no vídeo dela destaca, como numa transmissão pequena, e o título também (os lugares são do palco; o clique, da janela)
+    let (x, y, largura, altura) = pequena.unwrap();
+    let m = clicar_em(&app, x + app.x_do_palco() + largura / 2.0, y + altura / 2.0);
+    assert!(matches!(&m[..], [Mensagem::Destacar(id)] if id == "musica"), "clicar no vídeo da música destaca: {m:?}");
     let m = clicar(&app, "Trilha da partida");
     assert!(matches!(&m[..], [Mensagem::Destacar(id)] if id == "musica"), "{m:?}");
     aplicar(&mut app, m);
-    // Agora ela é a grande, com a barra dos controles em cima, e a transmissão vai para o lado
+    // Agora ela é a grande, com os controles embaixo, e a transmissão vai para o lado
     let lugares = app.lugares();
     assert_eq!(lugares.iter().map(|l| (l.id.as_str(), l.grande)).collect::<Vec<_>>(), vec![("musica", true), ("2", false)]);
-    assert!(ve(&app, "Trilha da partida") && ve(&app, "Mateus"));
+    assert!(ve(&app, "Mateus"));
+    // No palco, só o YouTube mostra o título dela; o do painel é a linha da música no canal
+    let titulo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Trilha da partida").ok().map(|t| t.bounds().x);
+    let palco = app.x_do_palco()..app.x_do_palco() + app.largura_do_palco();
+    assert!(titulo.is_none_or(|x| !palco.contains(&x)), "o título não se repete no palco: {titulo:?} {palco:?}");
+    let (x, y, largura, altura) = app.lugar_da_musica().unwrap();
+    let m = clicar_em(&app, x + app.x_do_palco() + largura / 2.0, y + altura / 2.0);
+    assert!(m.is_empty(), "já grande, clicar no vídeo não troca nada: {m:?}");
     // Saindo da música, a janela da transmissão volta a ocupar o palco na hora, sem ficar no tamanho de antes
     let ao_lado = app.lugar_mostrado("2").unwrap();
     aplicar(&mut app, vec![Mensagem::PararDeOuvir]);
@@ -2138,12 +2165,12 @@ fn a_musica_fica_no_palco_ao_lado_das_transmissoes() {
     assert_eq!(app.lugar_da_musica(), None);
     app.musica_minimizada = false;
     aplicar(&mut app, vec![Mensagem::MinimizarTelas]);
-    assert!(app.lugar_da_musica().is_some_and(|(x, y, _, _)| (x, y) == (16.0, 82.0 + nebula_iced::app::PILULA_DAS_TELAS)), "o palco da música, abaixo da pílula das telas");
+    assert!(app.lugar_da_musica().is_some_and(|(x, y, _, _)| (x, y) == (16.0, app.topo_dos_videos() + nebula_iced::app::PILULA_DAS_TELAS)), "o palco da música, abaixo da pílula das telas");
     assert!(ve(&app, "Abrir as telas"));
     // Sem transmissão, a música ocupa o palco todo, como antes
     aplicar(&mut app, vec![Mensagem::MinimizarTelas]);
     app.videos.clear();
-    assert!(app.lugares().is_empty() && app.lugar_da_musica().is_some_and(|(_, y, _, _)| y == 82.0));
+    assert!(app.lugares().is_empty() && app.lugar_da_musica().is_some_and(|(_, y, _, _)| y == app.topo_dos_videos()));
 }
 
 #[test]
@@ -3564,7 +3591,7 @@ fn no_modo_3d_da_para_arrastar_de_canal_e_parar_de_assistir() {
     app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
     app.destaque = Some("2".into());
     let (l, fim) = (app.lugares()[0].clone(), app.x_do_palco() + app.largura_do_palco());
-    let achou = (0..60).map(|i| fim - 4.0 - 4.0 * i as f32).find(|x| matches!(&clicar_em(&app, *x, l.y - 28.0)[..], [Mensagem::PararDeAssistir(id)] if id == "2"));
+    let achou = (0..60).map(|i| fim - 4.0 - 4.0 * i as f32).find(|x| matches!(&clicar_em(&app, *x, l.y + l.altura + 28.0)[..], [Mensagem::PararDeAssistir(id)] if id == "2"));
     assert!(achou.is_some(), "{l:?}");
 }
 

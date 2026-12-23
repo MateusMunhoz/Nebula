@@ -507,11 +507,11 @@ A música minimiza sem parar: o traço na tela dela, ou na linha da música no c
 abrir e parar de ouvir. Enquanto minimizado ou com um painel na frente, o player fica fora da tela em vez de escondido, porque escondido
 o YouTube não começa a próxima da fila (`examples/minimizar_real.rs`).
 
-Com transmissões abertas, a música é mais uma tela no palco, como no app atual. Ouvir põe a música como a tela grande, com o título em
-cima e os controles embaixo do player, porque em cima ficariam sob Convidar e Mais. Na coluna ao lado, clicar no título traz a música de
-volta para o destaque. Assistir a uma transmissão põe a transmissão no destaque e não minimiza a música. Com "Só esta" noutra tela ou as
-telas minimizadas, o player sai da coluna. Com as telas minimizadas, a música fica com o palco e o player desce para não cobrir a
-pílula "Abrir as telas".
+Com transmissões abertas, a música é mais uma tela no palco, como no app atual. Ouvir põe a música como a tela grande, com os
+controles embaixo do player. O título não se repete em cima: o próprio YouTube mostra o do vídeo. Na coluna ao lado, clicar no vídeo ou no título traz
+a música de volta para o destaque: ali o player fica desabilitado, como na janela flutuante, e o clique chega ao app. Assistir a uma
+transmissão põe a transmissão no destaque e não minimiza a música. Com "Só esta" noutra tela ou as telas minimizadas, o player sai da
+coluna. Com as telas minimizadas, a música fica com o palco e o player desce para não cobrir a pílula "Abrir as telas".
 
 Na live do YouTube (`isLive` do player, ou a duração que cresce), a barra vira o selo AO VIVO e o app só combina tocar e pausar. Na live,
 a posição não é combinada, porque cada um está no ao vivo do seu player.
@@ -595,9 +595,10 @@ Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não
   enquanto o nativo for beta os links continuam abrindo o app atual.
 
 ## Fase B: o redesenho
-- **Sala sem a barrinha da direita.** No alto do palco ficam Convidar, Ocultar painel e Mais (Ir para o Início, Seu perfil, Configurações,
-  Novidades e Sair da sala). A barra da tela grande (nome, olho, volume, tesoura, janelinha, minimizar, tela cheia e X) fica logo
-  abaixo deles, como o `.tile-topo` do app atual (a 62 px): até a 0.1.2 ela ficava na mesma altura, atrás deles, e não dava para clicar.
+- **Sala sem a barrinha da direita.** No alto do palco ficam Convidar, Ocultar painel e Mais (Ir para o Início, Seu perfil, Configurações
+  e Sair da sala). A barra da tela grande (foto, nome, olho, volume, tesoura, janelinha, minimizar, tela cheia e X) fica
+  colada embaixo do vídeo, com fundo, formando uma peça só com ele, e o vídeo começa logo abaixo de Convidar. As dicas dela abrem para baixo, porque em
+  cima o vídeo (outra janela) as cobriria. A miniatura Você sobe para não cobrir essa barra.
 - **Barra da chamada no pé:** fora da voz, Entrar na voz; na voz, Microfone ou Mudo, Fone ou Sem som e Sair da voz. Depois vêm
   Transmitir minha tela (ou Parar de transmitir e Trocar), Volume e Sair (ou Fechar tela, assistindo). Quando a barra com os nomes não
   cabe no palco (a largura de cada nome é medida com a fonte do tema, `tema::largura_do_texto`), ficam só os ícones, com o nome na

@@ -11,7 +11,7 @@ use nebula_core::chat::{self, Trecho};
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
 use crate::apoio::{AREAS, AREAS_DO_BUG, CampoFeedback, FREQUENCIAS, IMPACTOS, PIX_CHAVE, PIX_NOME, TipoFeedback, USA, USOS, VALORES, pix_texto, valor_do_pix};
 use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha, quando};
-use crate::app::{Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_MUSICA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_TELA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::app::{MsgAtualizacao, OrigemDaAtualizacao};
 use crate::tema::icones::*;
 use crate::tema::*;
@@ -144,6 +144,13 @@ pub fn hora_da_conversa(quando: i64, grupo: &str, hoje: chrono::NaiveDate) -> St
 }
 
 /// A bolinha de online no canto da foto
+/// O espaço de uma tela. A grande não arredonda embaixo, onde a barra dela encosta; em tela cheia, canto nenhum
+fn caixa_da_tela(fundo: Color, grande: bool, cheia: bool) -> impl Fn(&iced::Theme) -> container::Style {
+    let raio = if cheia { 0.0 } else { canto(10.0) };
+    let raios = if grande { iced::border::top(raio) } else { iced::border::radius(raio) };
+    move |t| container::Style { border: iced::Border { radius: raios, color: LINE(), width: 1.0 }, ..caixa(fundo, LINE(), 0.0)(t) }
+}
+
 fn bolinha<'a>(online: bool) -> Element<'a, Mensagem> {
     container(Space::new()).width(9).height(9).style(redonda(if online { OK() } else { LINE_STRONG() }, BG(), 5.0)).into()
 }
@@ -1673,7 +1680,7 @@ impl App {
             let nomes: Vec<&str> = self.videos.iter().map(|v| v.nome.as_str()).collect();
             let texto = if nomes.len() == 1 { format!("Assistindo {} (vídeo pausado)", nomes[0]) } else { format!("Assistindo {} telas (vídeo pausado)", nomes.len()) };
             let pilula = row![icone(MONITOR, ACCENT(), 16.0), rotulo(texto, 13.0, TEXTO()), botao_texto("Abrir as telas", Tipo::Normal, 30.0, 12.5, Some(RESTAURAR), Some(Mensagem::MinimizarTelas))].spacing(10).align_y(Alignment::Center);
-            camadas = camadas.push(container(container(pilula).padding(Padding::from([5, 6])).padding(Padding { top: 5.0, left: 14.0, right: 6.0, bottom: 5.0 }).style(caixa(PANEL(), LINE(), 20.0))).padding(Padding { top: 62.0, left: 16.0, right: 0.0, bottom: 0.0 }));
+            camadas = camadas.push(container(container(pilula).padding(Padding::from([5, 6])).padding(Padding { top: 5.0, left: 14.0, right: 6.0, bottom: 5.0 }).style(caixa(PANEL(), LINE(), 20.0))).padding(Padding { top: self.topo_dos_videos() - 32.0, left: 16.0, right: 0.0, bottom: 0.0 }));
         }
         if !self.modo_3d_ativo() {
             camadas = camadas.push(container(self.topo_da_sala()).width(Length::Fill).align_right(Length::Fill).padding(Padding { top: 12.0, left: 0.0, right: 12.0, bottom: 0.0 }));
@@ -2043,13 +2050,13 @@ impl App {
     }
 
 
-    /// O vídeo é outra janela, por cima desta, e nada do app aparece sobre ele: a barra fica acima da tela, e as faixas abaixo das
-    /// pequenas. O que fica atrás é o espaço reservado, que recebe os cliques, porque a janela do vídeo deixa o mouse passar
+    /// O vídeo é outra janela, por cima desta, e nada do app aparece sobre ele: a barra da grande e as faixas das pequenas ficam
+    /// abaixo delas. O que fica atrás é o espaço reservado, que recebe os cliques, porque a janela do vídeo deixa o mouse passar
     fn reserva_de_video<'a>(&self, v: &'a Video, lugar: &Lugar) -> Element<'a, Mensagem> {
         if self.em_flutuante(&v.id) {
             return self.reserva_da_flutuante(v, lugar);
         }
-        let fundo_preto = container(rotulo(v.estado.as_str(), 13.0, MUTED())).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa(Color::BLACK, LINE(), if self.tela_cheia { 0.0 } else { 10.0 }));
+        let fundo_preto = container(rotulo(v.estado.as_str(), 13.0, MUTED())).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa_da_tela(Color::BLACK, lugar.grande, self.tela_cheia));
         let area = mouse_area(fundo_preto);
         let nome = v.nome.clone();
         let id = v.id.clone();
@@ -2116,57 +2123,70 @@ impl App {
         } else {
             coluna = coluna.push(botao_texto("Trazer de volta", Tipo::Normal, 28.0, 12.5, None, Some(Mensagem::FecharFlutuante(v.id.clone()))));
         }
-        container(coluna).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa(PANEL_2(), LINE(), 10.0)).into()
+        container(coluna).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa_da_tela(PANEL_2(), lugar.grande, false)).into()
     }
 
-    /// A barra da tela grande
-    fn barra_do_video<'a>(&self, v: &'a Video) -> Element<'a, Mensagem> {
+    /// A barra colada embaixo da tela grande, com fundo: a foto, o nome e quantos assistem à esquerda, os controles à direita. As dicas
+    /// abrem para baixo, porque em cima o vídeo as cobriria. Sem espaço, o nome é cortado e a barrinha do volume some (a roda e o
+    /// painel Volume continuam), para a tela cheia e o X não ficarem de fora
+    fn barra_do_video<'a>(&self, v: &'a Video, largura: f32) -> Element<'a, Mensagem> {
         let volume = self.volume_de_tela(&v.nome);
-        let mut barra = row![rotulo(v.nome.as_str(), 15.0, TEXTO()).font(peso(TITULO, SEMI))].spacing(10).align_y(Alignment::Center).height(36);
+        let eu = v.id == self.eu_na_sala();
+        let falando = self.pessoas.iter().any(|p| p.id == v.id && p.falando);
+        let foto = avatar_com(self.foto_de(&v.id), cor_da_pessoa(&v.id, eu), 28.0, falando, false, false);
+        let mut quem = row![foto, rotulo(v.nome.as_str(), 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)].spacing(10).align_y(Alignment::Center);
         if v.vendo > 0 {
-            barra = barra.push(row![icone(OLHO, MUTED(), 15.0), rotulo(v.vendo.to_string(), 12.0, MUTED())].spacing(4).align_y(Alignment::Center));
+            quem = quem.push(row![icone(OLHO, MUTED(), 15.0), rotulo(v.vendo.to_string(), 12.0, MUTED())].spacing(4).align_y(Alignment::Center));
         }
-        barra = barra.push(Space::new().width(Length::Fill));
+        let mut barra = row![container(quem).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center).height(36);
         // Quem transmite sem o som do PC não tem o que ouvir
         let com_som = self.pessoas.iter().find(|p| p.id == v.id).is_some_and(|p| p.som_da_tela);
+        // De quem assisto são seis botões, mais Só esta e os dois da câmera, de 40 com a folga; a barrinha do volume são 118, e a
+        // foto e o nome ficam com 140 pelo menos, já com a folga das bordas
+        let camera = if self.cameras_no_canto.contains(&v.id) { 2.0 } else { 0.0 };
+        let botoes = 6.0 + if self.videos.len() > 1 { 1.0 } else { 0.0 } + camera;
+        let cabe_o_volume = largura >= botoes * 40.0 + 118.0 + 140.0;
         // Na minha própria tela não há o que ouvir
         if v.id == self.eu_na_sala() {
             barra = barra.push(rotulo("a sua transmissão", 12.0, MUTED()));
         } else if com_som {
             let nome = v.nome.clone();
-            barra = barra.push(botao_icone(if volume > 0.0 { ALTO_FALANTE } else { SEM_SOM }, TEXTO(), 32.0, 16.0, false, Mensagem::AlternarSomDaTela(v.nome.clone())));
-            barra = barra.push(container(controle_de_volume(volume, 1.0, 1.0, None, move |g| Mensagem::VolumeDaTela(nome.clone(), g * 100.0))).width(110));
+            barra = barra.push(botao_com_dica(if volume > 0.0 { ALTO_FALANTE } else { SEM_SOM }, TEXTO(), 32.0, 16.0, if volume > 0.0 { "Silenciar a transmissão" } else { "Ligar o som da transmissão" }, true, Mensagem::AlternarSomDaTela(v.nome.clone())));
+            if cabe_o_volume {
+                barra = barra.push(container(controle_de_volume(volume, 1.0, 1.0, None, move |g| Mensagem::VolumeDaTela(nome.clone(), g * 100.0))).width(110));
+            }
         } else {
             barra = barra.push(rotulo("sem som", 12.0, MUTED()));
         }
         if self.videos.len() > 1 {
-            barra = barra.push(botao_icone(MONITOR, if self.so_esta { ACCENT() } else { TEXTO() }, 32.0, 16.0, self.so_esta, Mensagem::SoEsta));
+            barra = barra.push(dica_abaixo(botao_icone(MONITOR, if self.so_esta { ACCENT() } else { TEXTO() }, 32.0, 16.0, self.so_esta, Mensagem::SoEsta), if self.so_esta { "Voltar a ver todas as telas" } else { "Só esta (as outras ficam em pausa)" }));
         }
         // A câmera no canto de quem transmite: esconder só para mim, ou trocar com a tela de lugar
         if self.cameras_no_canto.contains(&v.id) {
             let escondida = self.cameras_escondidas.contains(&v.id);
-            barra = barra.push(dica(botao_icone(CAMERA, if escondida { MUTED() } else { TEXTO() }, 32.0, 16.0, false, Mensagem::EsconderCamera(v.id.clone())), if escondida { "Mostrar a câmera".to_owned() } else { "Esconder a câmera (só para você)".to_owned() }));
+            barra = barra.push(botao_com_dica(CAMERA, if escondida { MUTED() } else { TEXTO() }, 32.0, 16.0, if escondida { "Mostrar a câmera" } else { "Esconder a câmera (só para você)" }, true, Mensagem::EsconderCamera(v.id.clone())));
             if !escondida {
                 let em_foco = self.cameras_em_foco.contains(&v.id);
-                barra = barra.push(dica(botao_icone(TROCAR, if em_foco { ACCENT() } else { TEXTO() }, 32.0, 16.0, em_foco, Mensagem::TrocarCameraDeLugar(v.id.clone())), "Trocar a câmera e a tela de lugar".to_owned()));
+                barra = barra.push(dica_abaixo(botao_icone(TROCAR, if em_foco { ACCENT() } else { TEXTO() }, 32.0, 16.0, em_foco, Mensagem::TrocarCameraDeLugar(v.id.clone())), "Trocar a câmera e a tela de lugar"));
             }
         }
         // A tesoura: quem assisto grava sempre; a minha tela, só no "uma vez só"
         if v.id != self.eu_na_sala() || self.codificando_no_nvenc {
-            barra = barra.push(dica(botao_icone(TESOURA, TEXTO(), 32.0, 16.0, false, Mensagem::SalvarClipeDe(v.id.clone())), "Salvar clipe dos últimos segundos".to_owned()));
+            barra = barra.push(botao_com_dica(TESOURA, TEXTO(), 32.0, 16.0, "Salvar clipe dos últimos segundos", true, Mensagem::SalvarClipeDe(v.id.clone())));
         }
         if v.id != self.eu_na_sala() {
-            barra = barra.push(dica(botao_icone(SOBREPOSTO, TEXTO(), 32.0, 16.0, false, Mensagem::AbrirFlutuante(v.id.clone())), "Janela flutuante, por cima do jogo".to_owned()));
+            barra = barra.push(botao_com_dica(SOBREPOSTO, TEXTO(), 32.0, 16.0, "Janela flutuante, por cima do jogo", true, Mensagem::AbrirFlutuante(v.id.clone())));
         }
-        barra = barra.push(dica(botao_icone(MINIMIZAR, TEXTO(), 32.0, 16.0, false, Mensagem::MinimizarTelas), "Minimizar, sem parar de assistir".to_owned()));
-        barra = barra.push(botao_icone(TELA_CHEIA, TEXTO(), 32.0, 16.0, false, Mensagem::AlternarTelaCheia));
-        barra.push(botao_icone(J_FECHAR, TEXTO(), 32.0, 15.0, false, Mensagem::PararDeAssistir(v.id.clone()))).into()
+        barra = barra.push(botao_com_dica(MINIMIZAR, TEXTO(), 32.0, 16.0, "Minimizar, sem parar de assistir", true, Mensagem::MinimizarTelas));
+        barra = barra.push(botao_com_dica(TELA_CHEIA, TEXTO(), 32.0, 16.0, "Tela cheia", true, Mensagem::AlternarTelaCheia));
+        barra = barra.push(botao_com_dica(J_FECHAR, TEXTO(), 32.0, 15.0, "Parar de assistir", true, Mensagem::PararDeAssistir(v.id.clone())));
+        // Um a mais na altura: a linha de cima fica atrás do vídeo, e a barra e a tela viram uma peça só
+        container(barra).width(largura).height(CONTROLES_DA_TELA + 1.0).center_y(CONTROLES_DA_TELA + 1.0).padding(Padding::from([0, 8])).style(|t| container::Style { border: iced::Border { radius: iced::border::bottom(canto(10.0)), color: LINE(), width: 1.0 }, ..caixa(PANEL_2(), LINE(), 0.0)(t) }).into()
     }
 
-    /// O player é outra janela: o título fica em cima, e a barra e os controles embaixo dele
+    /// O player é outra janela: a barra e os controles ficam embaixo dele. Sem título: o próprio YouTube mostra o do vídeo
     fn palco_da_musica(&self) -> Element<'_, Mensagem> {
         let (largura, altura) = self.area_do_player();
-        let titulo = self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone());
         let tocando = self.musica.as_ref().is_some_and(|m| m.tocando);
         let na_fila = self.musica.as_ref().map_or(0, |m| m.fila.len());
         let na_flutuante = self.em_flutuante(MUSICA_NA_FLUTUANTE);
@@ -2217,8 +2237,9 @@ impl App {
         let pilula = if self.telas_minimizadas && !self.videos.is_empty() { PILULA_DAS_TELAS } else { 0.0 };
         let altura = altura - pilula;
         let reserva = container(dentro).width(largura).height(altura).center_x(largura).center_y(altura).style(caixa(if na_flutuante { PANEL_2() } else { Color::BLACK }, if na_flutuante { LINE() } else { Color::BLACK }, 10.0));
-        let titulo = column![container(rotulo(titulo, 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)).height(36).center_y(36).clip(true), Space::new().height(pilula)];
-        column![titulo, reserva, barra, controles].spacing(10).padding(Padding { top: 4.0, left: 16.0, right: 16.0, bottom: 8.0 }).into()
+        // Começa no mesmo lugar do player (lugar_da_musica); o palco já está abaixo da barra de título, de 32
+        let topo = self.topo_dos_videos() - 32.0 + pilula;
+        column![reserva, barra, controles].spacing(10).padding(Padding { top: topo, left: 16.0, right: 16.0, bottom: 8.0 }).into()
     }
 
     /// O que está tocando e o que vem depois
@@ -2274,21 +2295,21 @@ impl App {
         container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK })).into()
     }
 
-    /// A música como uma tela entre as transmissões: o espaço do player (que é outra janela, por cima) e, na grande, a barra com
-    /// o título e os controles em cima; na pequena, o título (que a traz para o destaque) embaixo
+    /// A música como uma tela entre as transmissões: o espaço do player (que é outra janela, por cima) e, embaixo dele, os
+    /// controles na grande (o título o próprio YouTube mostra) ou o título na pequena. Clicar na pequena, no vídeo ou no título, a traz para o destaque
     fn musica_entre_as_telas<'a>(&'a self, camadas: iced::widget::Stack<'a, Mensagem>, lugar: &Lugar, y0: f32) -> iced::widget::Stack<'a, Mensagem> {
-        let titulo = self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone());
         let na_flutuante = self.em_flutuante(MUSICA_NA_FLUTUANTE);
         let dentro: Element<'a, Mensagem> = if na_flutuante {
             column![icone(SOBREPOSTO, MUTED(), 22.0), rotulo("Tocando na janela flutuante", 13.0, TEXTO()), botao_texto("Trazer de volta", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))).width(140)].spacing(6).align_x(Alignment::Center).into()
         } else {
             rotulo(self.musica_estado.clone(), 13.0, MUTED()).into()
         };
-        // Na grande, o player deixa embaixo o espaço dos controles
-        let altura = if lugar.grande { lugar.altura - CONTROLES_DA_MUSICA } else { lugar.altura };
-        let reserva = container(dentro).width(lugar.largura).height(altura).center_x(lugar.largura).center_y(altura).style(caixa(if na_flutuante { PANEL_2() } else { Color::BLACK }, LINE(), 10.0));
+        let reserva = container(dentro).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa(if na_flutuante { PANEL_2() } else { Color::BLACK }, LINE(), 10.0));
+        // Pequena, o player não pega o mouse (posicionar_player), e o clique no vídeo chega aqui, como nas transmissões
+        let reserva: Element<'a, Mensagem> = if lugar.grande || na_flutuante { reserva.into() } else { mouse_area(reserva).interaction(mouse::Interaction::Pointer).on_press(Mensagem::Destacar(MUSICA_NO_PALCO.into())).into() };
         let camadas = camadas.push(pin(reserva).x(lugar.x).y(lugar.y - y0));
         if !lugar.grande {
+            let titulo = self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone());
             let nome = botao(rotulo(titulo, 12.0, TEXTO()).wrapping(text::Wrapping::None), None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(Mensagem::Destacar(MUSICA_NO_PALCO.into()))).width(Length::Fill);
             let faixa = row![icone(MUSICA, ACCENT(), 13.0), nome, botao_icone(MINIMIZAR, MUTED(), 26.0, 13.0, false, Mensagem::MinimizarMusica)].spacing(4).align_y(Alignment::Center).height(32);
             return camadas.push(pin(container(faixa).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 + lugar.altura + 2.0));
@@ -2305,8 +2326,6 @@ impl App {
             Space::new().width(Length::Fill).into()
         };
         let volume = container(controle_de_volume(f32::from(self.prefs.volume_da_musica) / 100.0, 1.0, 0.6, None, |g| Mensagem::VolumeDaMusica((g * 100.0).round()))).width(80);
-        // O título em cima, como o nome de quem transmite (Convidar e Mais ficam por cima do fim dele)
-        let nome = row![icone(MUSICA, ACCENT(), 16.0), rotulo(titulo, 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)].spacing(8).align_y(Alignment::Center).height(36);
         let controles = row![
             botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO(), 32.0, 16.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
             botao_com_dica(PROXIMA, TEXTO(), 32.0, 16.0, "Próxima", true, Mensagem::Proxima),
@@ -2327,7 +2346,7 @@ impl App {
         .spacing(8)
         .align_y(Alignment::Center)
         .height(36);
-        camadas.push(pin(container(nome).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 - 46.0)).push(pin(container(controles).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 + altura + 10.0))
+        camadas.push(pin(container(controles).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 + lugar.altura + 10.0))
     }
 
     /// "Tirou … · Desfazer", no lugar do que saiu da fila
@@ -2349,7 +2368,7 @@ impl App {
             let Some(v) = self.videos.iter().find(|v| v.id == lugar.id) else { continue };
             camadas = camadas.push(pin(self.reserva_de_video(v, &lugar)).x(lugar.x).y(lugar.y - y0));
             if lugar.grande {
-                camadas = camadas.push(pin(container(self.barra_do_video(v)).width(lugar.largura)).x(lugar.x).y(lugar.y - y0 - 46.0));
+                camadas = camadas.push(pin(self.barra_do_video(v, lugar.largura)).x(lugar.x).y(lugar.y - y0 + lugar.altura - 1.0));
             } else {
                 let faixa = row![rotulo(v.nome.as_str(), 12.0, TEXTO()).wrapping(text::Wrapping::None).width(Length::Fill), botao_icone(J_FECHAR, MUTED(), 26.0, 13.0, false, Mensagem::PararDeAssistir(v.id.clone()))].align_y(Alignment::Center).height(32);
                 camadas = camadas.push(pin(container(faixa).width(lugar.largura)).x(lugar.x).y(lugar.y - y0 + lugar.altura + 2.0));
@@ -2360,7 +2379,7 @@ impl App {
         if !pausados.is_empty() {
             let nomes = pausados.iter().map(|v| botao_texto(v.nome.clone(), Tipo::Normal, 24.0, 12.0, None, Some(Mensagem::Destacar(v.id.clone()))).width(110).into());
             let pilula = container(row![rotulo("Em pausa", 12.0, MUTED()), iced::widget::Row::from_iter(nomes).spacing(4)].spacing(8).align_y(Alignment::Center)).padding(Padding::from([0, 10])).height(32).center_y(32).style(caixa(PANEL_2(), LINE(), 16.0));
-            let fim = self.lugares().first().map_or(0.0, |l| l.y + l.altura);
+            let fim = self.lugares().first().map_or(0.0, |l| l.y + l.altura + CONTROLES_DA_TELA);
             camadas = camadas.push(pin(pilula).x(16.0).y(fim - y0 + 6.0));
         }
         camadas.into()
@@ -2370,7 +2389,9 @@ impl App {
     fn aba<'a>(&self, nome: String, japones: &'static str, ligada: bool, novas: u32, aperta: Mensagem) -> Element<'a, Mensagem> {
         let vermelha = cloud() || arasaka();
         let marca: Element<'a, Mensagem> = if vermelha { Space::new().width(0).into() } else if ligada { estrela(ACCENT(), 9.0) } else { Space::new().width(9).into() };
-        let rotulo = text(espacado(&nome)).size(11).color(if ligada && vermelha { ACCENT() } else if ligada { TEXTO() } else { MUTED() }).font(MONO);
+        // A letra de terminal só nos temas que imitam um: pequena assim, numa tela a 100%, ela parece serrilhada
+        let (letra, tamanho) = if arasaka() || matches!(desenho(), Desenho::Eva | Desenho::TopGun) { (MONO, 11) } else { (peso(CORPO, SEMI), 12) };
+        let rotulo = text(espacado(&nome)).size(tamanho).color(if ligada && vermelha { ACCENT() } else if ligada { TEXTO() } else { MUTED() }).font(letra);
         let mut linha = row![marca, rotulo].spacing(6).align_y(Alignment::Center);
         if vermelha {
             linha = linha.push(text(japones).size(11).color(MUTED()));

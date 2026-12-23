@@ -1267,6 +1267,12 @@ pub fn dica<'a>(conteudo: impl Into<Element<'a, Mensagem>>, texto: String) -> El
     tooltip(conteudo, balao, tooltip::Position::Top).gap(4).into()
 }
 
+/// A dica embaixo, para o que fica logo abaixo de um vídeo (ele é outra janela e cobriria a de cima)
+pub fn dica_abaixo<'a>(conteudo: impl Into<Element<'a, Mensagem>>, texto: &'a str) -> Element<'a, Mensagem> {
+    let balao = container(rotulo(texto, 12.0, TEXTO())).padding(Padding::from([4, 8])).style(caixa(PANEL_3(), LINE(), 6.0));
+    tooltip(conteudo, balao, tooltip::Position::Bottom).gap(4).into()
+}
+
 pub fn botao_com_dica<'a>(desenho: &str, c: Color, lado: f32, tamanho: f32, dica: &'a str, abaixo: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
     let balao = container(rotulo(dica, 12.0, TEXTO())).padding(Padding::from([4, 8])).style(caixa(PANEL_3(), LINE(), 6.0));
     tooltip(botao_icone(desenho, c, lado, tamanho, false, aperta), balao, if abaixo { tooltip::Position::Bottom } else { tooltip::Position::Top }).gap(4).into()
