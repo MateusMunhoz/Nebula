@@ -1,7 +1,8 @@
 //! O que aparece na janela: Início, entrada, sala e os painéis, com as medidas do app atual.
 
-use iced::widget::{Space, canvas, column, container, hover, image, mouse_area, opaque, pin, qr_code, rich_text, row, scrollable, span, stack, svg, text, text_editor, tooltip};
+use iced::widget::{Space, canvas, column, container, float, hover, image, mouse_area, opaque, pin, qr_code, rich_text, row, scrollable, span, stack, svg, text, text_editor, tooltip};
 use chrono::{Local, TimeZone};
+use std::time::Duration;
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Rectangle, mouse, window};
 
 use nebula_conta::mensagens::{self, ArquivoDireto, MensagemDireta};
@@ -11,7 +12,7 @@ use nebula_core::chat::{self, Trecho};
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
 use crate::apoio::{AREAS, AREAS_DO_BUG, CampoFeedback, FREQUENCIAS, IMPACTOS, PIX_CHAVE, PIX_NOME, TipoFeedback, USA, USOS, VALORES, pix_texto, valor_do_pix};
 use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha, quando};
-use crate::app::{Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_MUSICA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{FIM_DA_BARRA, LISTA_DE_AMIGOS, Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CAMPO_DA_SENHA_NOVA, AMIGOS_SOBEM, FOCO_DURA, CARTAO_DA_PESSOA, CONTROLES_DA_TELA, QUADRADO_DEPOIS, QUADRADO_ENTRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::app::{MsgAtualizacao, OrigemDaAtualizacao};
 use crate::tema::icones::*;
 use crate::tema::*;
@@ -51,6 +52,7 @@ fn cor_do_titulo() -> Color {
 }
 
 mod admin;
+mod canais;
 mod celular;
 mod playlists;
 mod temas;
@@ -65,6 +67,33 @@ fn tamanho_legivel(bytes: u64) -> String {
 
 /// Quantas mensagens a janela desenha. O histórico inteiro fica guardado
 const MENSAGENS_NA_TELA: usize = 300;
+
+/// Os blocos do Mais, o lado de cada ícone da barra dele, a divisa entre os grupos e o vão até o botão
+const BLOCOS_DO_MAIS: f32 = 344.0;
+const ICONE_DO_MAIS: f32 = 46.0;
+const DIVISA_DO_MAIS: f32 = 13.0;
+const VAO_DO_MAIS: f32 = 8.0;
+
+/// Uma opção do menu Mais; `ligado`: as que ligam e desligam
+struct ItemDoMais {
+    desenho: &'static str,
+    nome: &'static str,
+    sub: &'static str,
+    ligado: Option<bool>,
+    selo: u32,
+    cor: Color,
+    aperta: Mensagem,
+}
+
+fn em_duas_colunas<'a>(itens: Vec<Element<'a, Mensagem>>, vao: f32) -> Element<'a, Mensagem> {
+    let mut coluna = column![].spacing(vao);
+    let mut itens = itens.into_iter();
+    while let Some(primeiro) = itens.next() {
+        let segundo = itens.next().unwrap_or_else(|| Space::new().into());
+        coluna = coluna.push(row![container(primeiro).width(Length::FillPortion(1)), container(segundo).width(Length::FillPortion(1))].spacing(vao));
+    }
+    coluna.into()
+}
 
 /// O número de não lidas num canto, como no envelope e nos chips
 fn com_selo<'a>(dentro: impl Into<Element<'a, Mensagem>>, n: u32, x: f32) -> Element<'a, Mensagem> {
@@ -128,13 +157,14 @@ pub fn grupo_da_conversa(quando: Option<i64>, hoje: chrono::NaiveDate) -> &'stat
     }
 }
 
-/// A hora ao lado da conversa, no jeito do grupo, como `dmHora`: 22:14 (hoje e ontem), seg (esta semana), 10 out (antes; de
+/// Quando foi a última mensagem, no jeito do grupo: hoje 22:14, ontem 22:14 (só a hora não dizia o dia), seg (esta semana), 10 out (antes; de
 /// outro ano, 10 out 2025)
 pub fn hora_da_conversa(quando: i64, grupo: &str, hoje: chrono::NaiveDate) -> String {
     use chrono::Datelike;
     let Some(q) = Local.timestamp_millis_opt(quando).single() else { return String::new() };
     match grupo {
-        "Hoje" | "Ontem" => q.format("%H:%M").to_string(),
+        "Hoje" => q.format("hoje %H:%M").to_string(),
+        "Ontem" => q.format("ontem %H:%M").to_string(),
         "Esta semana" => ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"][q.weekday().num_days_from_monday() as usize].to_owned(),
         _ => {
             let mes = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"][q.month0() as usize];
@@ -143,9 +173,95 @@ pub fn hora_da_conversa(quando: i64, grupo: &str, hoje: chrono::NaiveDate) -> St
     }
 }
 
-/// A bolinha de online no canto da foto
+/// A imagem que vai com a próxima mensagem: a miniatura, com o X no canto e o nome na dica. Muito larga ou muito alta, é cortada
+fn miniatura_do_anexo<'a>(i: usize, nome: String, vista: &image::Handle) -> Element<'a, Mensagem> {
+    const ALTURA: f32 = 84.0;
+    let lados = crate::figura::lados(vista);
+    let largura = (ALTURA * lados.width / lados.height).clamp(56.0, 180.0);
+    let figura = container(image(vista.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover).border_radius(canto(6.0))).width(largura).height(ALTURA).style(caixa(PANEL_2(), LINE(), 6.0));
+    let tirar = container(botao_icone(J_FECHAR, TEXTO(), 22.0, 12.0, false, Mensagem::TirarAnexo(i))).id(format!("tirar-anexo-{i}")).style(caixa(PANEL_2(), LINE(), 6.0));
+    stack![dica(figura, nome), container(tirar).width(largura).padding(4).align_x(iced::alignment::Horizontal::Right)].into()
+}
+
+/// O mosaico dos recentes no cartão: o quadrado grande, da altura dos dois pequenos ao lado, em 308 de largura
+const ALTURA_DO_MOSAICO: f32 = 151.0;
+/// Onde fica cada quadrado do mosaico: x, y e lado
+pub fn lugar_no_mosaico(n: usize) -> [f32; 3] {
+    const VAO: f32 = 6.0;
+    let lado = (ALTURA_DO_MOSAICO - VAO) / 2.0;
+    match n {
+        0 => [0.0, 0.0, ALTURA_DO_MOSAICO],
+        _ => [ALTURA_DO_MOSAICO + VAO + ((n - 1) % 2) as f32 * (lado + VAO), ((n - 1) / 2) as f32 * (lado + VAO), lado],
+    }
+}
+/// O mesmo no cartão das pessoas
+const CAPA_DO_CARTAO: f32 = 84.0;
+const ALTURA_DO_TOPO: f32 = CAPA_DO_CARTAO + 46.0;
+/// Onde começa o nome, com o canal embaixo
+const NOME_NO_CARTAO: f32 = CAPA_DO_CARTAO + 2.0;
+/// As abas do cartão são só ícones: os testes acham cada uma por aqui
+const ABA_ATIVIDADE: &str = "cartao-atividade";
+const ABA_VOZ: &str = "cartao-voz";
+const PILULA_DO_CANAL: &str = "cartao-canal";
+const SELO_DE_AMIGO: &str = "cartao-amigo";
+const SETA_DO_CARTAO: &str = "cartao-seta";
+/// O distintivo de não lidas no botão Amigos
+const AVISO_DE_NOVAS: &str = "amigos-novas";
+const PORTA_DO_AMIGO: &str = "amigos-entrar";
+/// O Entrar na linha do amigo: só a porta, e o quanto ele cresce com o nome
+const PORTA_FECHADA: f32 = 24.0;
+const PORTA_ABRE: f32 = 50.0;
+const ADICIONAR_NA_LISTA: &str = "amigos-adicionar";
+/// A altura em que a lista de amigos some, no fim do painel
+const SOME_NO_FIM: f32 = 48.0;
+const SETA_DOS_AMIGOS: &str = "amigos-seta";
+/// A capa do painel da conta, e ela com a foto e o nome embaixo
+const CAPA_DA_CONTA: f32 = 96.0;
+/// Os ícones do fim do painel da conta
+const CONTA_NOME: &str = "conta-nome";
+const CONTA_OPCOES: &str = "conta-opcoes";
+const CONTA_SAIR: &str = "conta-sair";
+const ALTURA_DA_CAPA: f32 = CAPA_DA_CONTA + 46.0;
+
+/// O espaço de uma tela. A grande não arredonda embaixo, onde a barra dela encosta; em tela cheia, canto nenhum
+fn caixa_da_tela(fundo: Color, grande: bool, cheia: bool) -> impl Fn(&iced::Theme) -> container::Style {
+    let raio = if cheia { 0.0 } else { canto(10.0) };
+    let raios = if grande { iced::border::top(raio) } else { iced::border::radius(raio) };
+    move |t| container::Style { border: iced::Border { radius: raios, color: LINE(), width: 1.0 }, ..caixa(fundo, LINE(), 0.0)(t) }
+}
+
+/// Um trecho da barra de baixo que clareia inteiro com o mouse em cima, até o contorno dela, sem faixa sobrando em volta
+fn trecho_da_barra<'a>(conteudo: impl Into<Element<'a, Mensagem>>, raio: iced::border::Radius, aperta: Mensagem) -> iced::widget::Button<'a, Mensagem> {
+    use iced::widget::button;
+    button(conteudo).padding(0).on_press(aperta).style(move |_, status| button::Style {
+        background: matches!(status, button::Status::Hovered | button::Status::Pressed).then(|| Color { a: 0.1, ..ACCENT() }.into()),
+        text_color: TEXTO(),
+        border: Border { radius: raio, ..Border::default() },
+        ..button::Style::default()
+    })
+}
+
+/// O Entrar na linha do amigo: fechado, só a porta; aberto (`a` de 0 a 1), com o nome e o fundo na cor de destaque. O nome está
+/// sempre ali, sem espaço quando fechado: mudar a forma da árvore perderia o clique
+fn porta_do_amigo<'a>(a: f32, aperta: Mensagem) -> iced::widget::Button<'a, Mensagem> {
+    use iced::widget::button;
+    let meio = |x: f32, y: f32| x + (y - x) * a;
+    let (de, ate) = (ACCENT(), TINTA());
+    let tinta = Color { r: meio(de.r, ate.r), g: meio(de.g, ate.g), b: meio(de.b, ate.b), a: 1.0 };
+    let nome = container(rotulo("Entrar", 12.0, tinta).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)).width((PORTA_ABRE - 6.0) * a).clip(true);
+    let dentro = row![icone(PORTA, tinta, 14.0), Space::new().width(6.0 * a), nome].align_y(Alignment::Center);
+    let largura = PORTA_FECHADA + PORTA_ABRE * a;
+    button(container(dentro).width(largura).height(PORTA_FECHADA).center_x(largura).center_y(PORTA_FECHADA)).padding(0).on_press(aperta).style(move |_, _| button::Style {
+        background: Some(Color { a, ..ACCENT() }.into()),
+        text_color: tinta,
+        border: Border { color: ACCENT(), width: 1.0, radius: canto(PORTA_FECHADA / 2.0).into() },
+        ..button::Style::default()
+    })
+}
+
+/// A bolinha no canto da foto: verde online, vermelha offline
 fn bolinha<'a>(online: bool) -> Element<'a, Mensagem> {
-    container(Space::new()).width(9).height(9).style(redonda(if online { OK() } else { LINE_STRONG() }, BG(), 5.0)).into()
+    container(Space::new()).width(9).height(9).style(redonda(if online { OK() } else { DANGER() }, BG(), 5.0)).into()
 }
 
 fn dia_legivel(dia: chrono::NaiveDate) -> String {
@@ -159,6 +275,8 @@ fn dia_legivel(dia: chrono::NaiveDate) -> String {
 
 /// A largura do balão do passo a passo
 const LARGURA_DO_BALAO: f32 = 340.0;
+/// O menu da setinha do Criar sala
+const LARGURA_DO_MENU_DE_CRIAR: f32 = 270.0;
 /// A lista dos roteiros, embaixo do "Como entrar numa sala?"
 const LARGURA_DA_LISTA: f32 = 600.0;
 /// A altura de cada item da fila: fixa, para o arraste saber em que metade do item o mouse está
@@ -263,7 +381,7 @@ impl App {
             let cartao = row![icone(TELEFONE, OK(), 20.0), rotulo(format!("{nome} está te ligando"), 14.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), botao_texto("Recusar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::RecusarChamada)).width(84), botao_texto("Atender", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::EntrarPeloConvite(convite.clone()))).width(84)].spacing(10).align_y(Alignment::Center);
             camadas = camadas.push(pin(opaque(container(cartao).padding(12).width(420).style(elevado()))).x((self.tamanho.width - 420.0) / 2.0).y(44.0));
         }
-        if self.tem_painel() {
+        if self.fecha_com_clique_fora() {
             camadas = camadas.push(mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_press(Mensagem::FecharPaineis));
         }
         if self.escolhendo_tela {
@@ -334,10 +452,19 @@ impl App {
             let y = if embaixo + altura <= self.tamanho.height - 8.0 { embaixo } else { (ponto.y - 60.0 - altura).max(40.0) };
             camadas = camadas.push(pin(opaque(self.menu_do_amigo_(id))).x(x).y(y));
         }
+        if let Some(r) = self.menu_de_criar.filter(|_| self.tela != Tela::Sala || self.no_inicio) {
+            // Embaixo da setinha, alinhado com a ponta direita do botão
+            let x = (r.x + r.width - LARGURA_DO_MENU_DE_CRIAR).clamp(8.0, (self.tamanho.width - LARGURA_DO_MENU_DE_CRIAR - 8.0).max(8.0));
+            camadas = camadas.push(pin(opaque(self.menu_de_criar_())).x(x).y(r.y + r.height + 8.0));
+        }
         if self.mais_aberto && self.tela == Tela::Sala {
             // No modo 3D, o Mais fica na barra do título, ao lado dos botões da janela
-            let (x, y) = if self.modo_3d_ativo() { (self.tamanho.width - 3.0 * 46.0 - 8.0 - 270.0, 32.0 + 4.0) } else { (self.x_do_palco() + self.largura_do_palco() - 12.0 - 270.0, 32.0 + 12.0 + 38.0 + 8.0) };
-            camadas = camadas.push(pin(opaque(self.menu_mais())).x(x).y(y));
+            let (direita, y) = if self.modo_3d_ativo() { (self.tamanho.width - 3.0 * 46.0 - 8.0, 32.0 + 4.0) } else { (self.x_do_palco() + self.largura_do_palco() - 12.0, 32.0 + 12.0 + 38.0 + 8.0) };
+            let (menu, largura) = if self.prefs.modo_gamer { (self.barra_do_mais(), self.largura_da_barra_do_mais()) } else { (self.blocos_do_mais(), BLOCOS_DO_MAIS) };
+            // O vão entre o botão e o menu é parte do menu: o mouse passa por ele sem fechar
+            let menu = container(menu).padding(Padding { top: VAO_DO_MAIS, ..Padding::ZERO });
+            let area = mouse_area(menu).on_enter(Mensagem::MouseNoMenuMais(true)).on_exit(Mensagem::MouseNoMenuMais(false));
+            camadas = camadas.push(pin(opaque(area)).x((direita - largura).max(8.0)).y(y - VAO_DO_MAIS));
         }
         if self.volume_aberto && self.tela == Tela::Sala {
             let x = self.x_do_palco() + (self.largura_do_palco() - 380.0) / 2.0;
@@ -393,23 +520,31 @@ impl App {
             };
             camadas = camadas.push(pin(opaque(self.menu_da_sala())).x(x).y(80.0));
         }
-        if self.conta_aberta {
+        // O recorte da foto ou do fundo e o editor do avatar, abertos pelo painel da conta, ficam no lugar dele
+        if self.conta_aberta && self.recorte.is_none() && self.avatar.is_none() {
             camadas = camadas.push(pin(opaque(self.painel_conta())).x(self.tamanho.width - 10.0 - 340.0).y(40.0));
         }
         if self.amigos_aberto {
             let altura = (self.tamanho.height - 80.0).min(560.0);
-            camadas = camadas.push(pin(opaque(self.painel_amigos(altura))).x(10.0).y(self.tamanho.height - altura - 40.0));
+            // Encostado na barra, com o botão Amigos como aba dele. Ao abrir, sobe dela
+            let altura = altura * (0.15 + 0.85 * self.passo(self.amigos_desde, Duration::ZERO, AMIGOS_SOBEM));
+            let base = self.tamanho.height - 32.0;
+            let (_, painel) = self.x_dos_amigos();
+            camadas = camadas.push(pin(opaque(self.painel_amigos(altura))).x(painel).y(base - altura));
         }
         if let Some(id) = self.conversa.as_ref().filter(|_| !self.amigos_aberto) {
-            let altura = (self.tamanho.height - 80.0).min(540.0);
-            camadas = camadas.push(pin(opaque(self.janela_da_conversa(id, altura, false))).x(10.0).y(self.tamanho.height - altura - 40.0));
-            camadas = camadas.push(pin(opaque(self.trilho(id, altura))).x(10.0 + 380.0 + 6.0).y(self.tamanho.height - altura - 40.0));
+            let altura = (self.tamanho.height - 80.0).min(560.0) * (0.15 + 0.85 * self.passo(self.conversa_desde, Duration::ZERO, AMIGOS_SOBEM));
+            camadas = camadas.push(pin(opaque(self.janela_da_conversa(id, altura, false))).x(self.x_da_conversa()).y(self.tamanho.height - 32.0 - altura));
+        }
+        // A barra sobe para cima da janela: a aba tapa a linha de baixo dela, e as outras conversas continuam clicáveis
+        if self.amigos_aberto || self.conversa.is_some() {
+            camadas = camadas.push(pin(opaque(self.barra_unica(true))).x(self.x_dos_amigos().0).y(self.tamanho.height - 33.0));
         }
         if imagem_da_conversa {
             camadas = camadas.push(opaque(self.imagem_grande()));
         }
-        if self.mais_conversas && self.conversa.is_none() {
-            let x = 10.0 + self.largura_do_botao_amigos() + 6.0 + self.chips_que_cabem() as f32 * CHIP_NA_BARRA + 6.0;
+        if self.mais_conversas {
+            let x = self.x_dos_amigos().0 + self.largura_das_conversas() - MAIS_NA_BARRA - FIM_DA_BARRA;
             let altura = (self.chips.len().saturating_sub(self.chips_que_cabem()) as f32 * 36.0 + 12.0).min(320.0);
             camadas = camadas.push(pin(opaque(self.lista_do_mais())).x(x.min(self.tamanho.width - 230.0)).y(self.tamanho.height - 32.0 - 6.0 - altura));
         }
@@ -721,113 +856,146 @@ impl App {
         .into()
     }
 
-    /// A barra de conversas, embaixo: o botão Amigos e uma foto por conversa, como `renderDmBar`. Com uma conversa aberta, as
-    /// outras ficam no trilho ao lado dela; sem nenhuma, a última conversa (ou a dica) no lugar
+    /// A barra de conversas, embaixo, como `renderDmBar`. Com o painel de amigos ou uma conversa aberta, ela é desenhada por cima da
+    /// janela, e aqui fica só o lugar
     fn barra_de_conversas(&self) -> Element<'_, Mensagem> {
-        // Amigos: com algo novo, o anel da logo com a luz correndo e o número; sem nada, só o contorno na cor de destaque
-        let novas = self.novas_dos_amigos();
-        let largura = self.largura_do_botao_amigos();
-        let tinta = if novas > 0 { tinta_do_principal() } else { TEXTO() };
-        let mut dentro = row![icone(FEEDBACK, tinta, 14.0), rotulo("Amigos", 12.5, tinta).font(peso(CORPO, SEMI))].spacing(6).align_y(Alignment::Center);
-        if novas > 0 {
-            dentro = dentro.push(if principal_com_anel() { numero_de_novas(novas) } else { rotulo(if novas > 99 { "99+".to_owned() } else { novas.to_string() }, 12.0, tinta).font(peso(CORPO, BOLD)).into() });
+        if self.amigos_aberto || self.conversa.is_some() {
+            return Space::new().width(Length::Fill).height(32).into();
         }
-        let dentro = container(dentro).width(largura).height(26).center_x(largura).center_y(26);
-        let amigos = if novas > 0 { botao_principal(dentro, 13.0, self.luz_correndo(), Some(Mensagem::AlternarAmigos)) } else { botao(dentro, Some(PANEL_2()), PANEL_3(), Color { a: 0.6, ..ACCENT() }, 13.0, Some(Mensagem::AlternarAmigos)) };
-        let amigos = container(container(amigos).id(alvos::ENVELOPE)).width(largura).height(32).center_y(32);
-        let mut linha = row![Space::new().width(10), amigos].spacing(6).align_y(Alignment::Center);
-        if self.conversa.is_none() {
-            if self.chips.is_empty() {
-                linha = linha.push(self.dica_da_barra());
-            }
-            let cabem = self.chips_que_cabem();
-            let mut fotos = row![].align_y(Alignment::Center);
-            for (i, id) in self.chips.iter().take(cabem).enumerate() {
-                fotos = fotos.push(self.chip_da_conversa(i, id));
-            }
-            linha = linha.push(fotos);
-            // As que não cabem vão para o "+N", que lista e traz de volta
-            let escondidas = &self.chips[cabem.min(self.chips.len())..];
-            if !escondidas.is_empty() {
-                let nao_lidas: u32 = escondidas.iter().filter_map(|id| self.nao_lidas.get(id)).sum();
-                let texto = format!("+{}", escondidas.len());
-                let mais = botao(container(rotulo(texto, 12.0, if nao_lidas > 0 { ACCENT() } else { TEXTO_2() }).font(peso(CORPO, SEMI))).width(MAIS_NA_BARRA).height(26).center_x(MAIS_NA_BARRA).center_y(26), Some(PANEL_2()), PANEL_3(), if nao_lidas > 0 { ACCENT() } else { LINE() }, 13.0, Some(Mensagem::AlternarMaisConversas));
-                let dica_ = format!("Mais {} {}{}", escondidas.len(), if escondidas.len() == 1 { "conversa" } else { "conversas" }, match nao_lidas {
-                    0 => String::new(),
-                    1 => " (1 não lida)".to_owned(),
-                    n => format!(" ({n} não lidas)"),
-                });
-                linha = linha.push(dica(mais, dica_));
-            }
-        }
-        container(linha).width(Length::Fill).height(32).into()
+        container(self.barra_unica(false)).width(Length::Fill).height(32).padding(Padding { left: 10.0, ..Padding::ZERO }).into()
     }
 
-    /// Uma conversa na barra: a foto, com a bolinha de online e as não lidas no canto. Apertar e soltar abre; arrastar para
-    /// outra muda a ordem, e uma linha de destaque mostra de que lado ela cai
-    fn chip_da_conversa<'a>(&'a self, i: usize, id: &'a str) -> Element<'a, Mensagem> {
+    /// Uma barra só: Amigos e as conversas. O que está aberto vira a aba da janela em cima dela (`ligada`, um pixel mais alta para
+    /// tapar a linha de baixo da janela). Sem conversa nenhuma, é só Amigos
+    fn barra_unica(&self, ligada: bool) -> Element<'_, Mensagem> {
+        // Amigos: com algo que a pessoa não leu (mensagem ou pedido de amizade), o número no distintivo ao lado do nome
+        let (novas, largura) = (self.novas_dos_amigos(), self.largura_do_botao_amigos());
+        let tinta = if self.amigos_aberto { ACCENT() } else { TEXTO() };
+        let mut dentro = row![icone(FEEDBACK, tinta, 14.0), rotulo("Amigos", 12.5, tinta).font(peso(CORPO, SEMI))].spacing(6).align_y(Alignment::Center);
+        if novas > 0 {
+            dentro = dentro.push(container(numero_de_novas(novas)).id(AVISO_DE_NOVAS));
+        }
+        // Nas duas, o meio fica no mesmo lugar: o texto não anda ao abrir
+        let (cima, alto) = if ligada { (0.0, ALTURA_DA_ABA) } else { (1.0, 28.0) };
+        // O canto de dentro do contorno, para o que clareia com o mouse seguir a mesma curva
+        let dentro_do_canto = (canto(if ligada { 10.0 } else { 14.0 }) - 1.0).max(0.0);
+        let dentro = container(container(dentro).width(largura).height(24).center_x(largura).center_y(24)).id(alvos::ENVELOPE);
+        let inicio = self.inicio_das_conversas();
+        // Com o painel aberto, Amigos é a aba: sozinha, ou junto com a conversa ao lado da lista
+        let colada = self.conversa_colada();
+        let so_amigos = self.amigos_aberto && !colada;
+        // Do contorno até a primeira conversa, até o fim da aba ou, sem conversas, a barra inteira
+        let sozinho = self.chips.is_empty();
+        let (ate, lugar) = if so_amigos || sozinho { (largura + 11.0, if sozinho { largura + 12.0 } else { inicio }) } else { (inicio, inicio) };
+        let raio = iced::border::Radius {
+            bottom_left: dentro_do_canto,
+            top_left: if ligada { 0.0 } else { dentro_do_canto },
+            bottom_right: if so_amigos { (canto(CURVA_DA_ABA) - 1.0).max(0.0) } else if sozinho { dentro_do_canto } else { 0.0 },
+            top_right: if ligada && !self.amigos_aberto { canto(CURVA_DA_ABA) } else if sozinho && !ligada { dentro_do_canto } else { 0.0 },
+        };
+        let dentro = container(dentro).width(ate - 1.0).height(alto - 2.0).center_y(alto - 2.0).padding(Padding { left: 5.0, ..Padding::ZERO });
+        let amigos = container(trecho_da_barra(dentro, raio, Mensagem::AlternarAmigos)).width(lugar).padding(Padding { left: 1.0, ..Padding::ZERO });
+        let mut linha = row![amigos].align_y(Alignment::Center);
+        let lugares = self.conversas_na_barra();
+        for (i, (id, (_, largura, com_nome))) in self.chips.iter().zip(&lugares).enumerate() {
+            linha = linha.push(self.chip_da_conversa(i, id, *largura, *com_nome));
+        }
+        // As que não cabem vão para o "+N", que lista e traz de volta
+        let escondidas = &self.chips[lugares.len()..];
+        if !escondidas.is_empty() {
+            let nao_lidas: u32 = escondidas.iter().filter_map(|id| self.nao_lidas.get(id)).sum();
+            let texto = format!("+{}", escondidas.len());
+            let mais = container(rotulo(texto, 12.0, if nao_lidas > 0 { ACCENT() } else { TEXTO_2() }).font(peso(CORPO, SEMI))).width(MAIS_NA_BARRA).center_x(MAIS_NA_BARRA);
+            let mais = container(mais).width(MAIS_NA_BARRA + FIM_DA_BARRA - 1.0).height(alto - 2.0).center_y(alto - 2.0);
+            let raio = if ligada { iced::border::bottom_right(dentro_do_canto) } else { iced::border::right(dentro_do_canto) };
+            let mais = trecho_da_barra(mais, raio, Mensagem::AlternarMaisConversas);
+            let dica_ = format!("Mais {} {}{}", escondidas.len(), if escondidas.len() == 1 { "conversa" } else { "conversas" }, match nao_lidas {
+                0 => String::new(),
+                1 => " (1 não lida)".to_owned(),
+                n => format!(" ({n} não lidas)"),
+            });
+            linha = linha.push(dica(mais, dica_));
+        }
+        // Sozinho e aberto, a curva da aba ainda precisa do lugar dela à direita
+        let fim = Space::new().width(if sozinho { if ligada { CURVA_DA_ABA } else { 0.0 } } else if escondidas.is_empty() { FIM_DA_BARRA } else { 1.0 });
+        let linha = container(linha.push(fim)).padding(Padding { top: cima, ..Padding::ZERO }).center_y(cima + alto);
+        // Ligada a uma janela, mais escura que ela, para a aba aparecer
+        // Com a última conversa aberta, a barra termina embaixo da aba dela: a sobra do fim aparecia como um toco vazio depois da aba
+        let ultima = lugares.last().filter(|_| ligada && !self.amigos_aberto && escondidas.is_empty() && self.conversa.as_ref() == self.chips.last());
+        let raio = if ultima.is_some() { iced::border::bottom_left(canto(10.0)) } else if ligada { iced::border::bottom(canto(10.0)) } else { canto(14.0).into() };
+        let comprimento = ultima.map_or(Length::Fill, |(x, _, _)| Length::Fixed(x + CURVA_DA_ABA));
+        // Sem conversas, a aba de Amigos fica sozinha: a barra sobrava como um toco vazio ao lado dela
+        let (cor, linha_) = if ligada && (self.chips.is_empty() || colada && self.chips.len() == 1) { (Color::TRANSPARENT, Color::TRANSPARENT) } else { (if ligada { PANEL_3() } else { FORTE() }, LINE()) };
+        let fundo_ = container(Space::new()).width(comprimento).height(alto).style(move |_| container::Style { background: Some(cor.into()), border: Border { color: linha_, width: 1.0, radius: raio }, ..container::Style::default() });
+        // A aba: a de Amigos, na ponta, ou a da conversa aberta
+        let aba = if colada { lugares.first().map(|(x, l, _)| (0.0, x + l, false)) } else if self.amigos_aberto { Some((0.0, self.largura_do_botao_amigos() + 12.0, false)) } else { self.chips.iter().zip(&lugares).find(|(id, _)| self.conversa.as_ref() == Some(*id)).map(|(_, (x, l, _))| (*x, *l, true)) };
+        let aba: Element<'_, Mensagem> = match aba.filter(|_| ligada) {
+            Some((x, l, do_meio)) => pin(fundo_da_aba(l, do_meio)).x(if do_meio { x - CURVA_DA_ABA } else { x }).into(),
+            None => Space::new().into(),
+        };
+        // A conversa debaixo do mouse clareia de alto a baixo, encostando no contorno e na aba vizinha (que fica por cima)
+        // A que o mouse deixou apaga enquanto fecha
+        let abriu = self.passo(self.conversa_sobre.as_ref().map(|s| s.desde), std::time::Duration::ZERO, crate::app::CONVERSA_ABRE);
+        let claro = |id: Option<&str>, forca: f32| -> Element<'_, Mensagem> {
+            let Some(i) = id.and_then(|id| self.chips.iter().take(lugares.len()).position(|c| c == id)).filter(|i| lugares[*i].2 && self.conversa.as_ref() != Some(&self.chips[*i])) else { return Space::new().into() };
+            let e_a_aba = |i: usize| ligada && !so_amigos && self.chips.get(i) == self.conversa.as_ref();
+            let ultima = i + 1 == self.chips.len();
+            let (x, l, _) = lugares[i];
+            let de = if i > 0 && e_a_aba(i - 1) { x - CURVA_DA_ABA } else if i == 0 && self.amigos_aberto { x - 4.0 } else { x };
+            let ate = if ultima { x + l + FIM_DA_BARRA - 1.0 } else if i + 1 < lugares.len() && e_a_aba(i + 1) { x + l + CURVA_DA_ABA } else { x + l };
+            let raio = if !ultima { 0.0.into() } else if ligada { iced::border::bottom_right(dentro_do_canto) } else { iced::border::right(dentro_do_canto) };
+            pin(container(Space::new()).width(ate - de).height(alto - 2.0).style(move |_| container::Style { background: Some(Color { a: 0.1 * forca, ..ACCENT() }.into()), border: Border { radius: raio, ..Border::default() }, ..container::Style::default() })).x(de).y(cima + 1.0).into()
+        };
+        let chegou = self.conversa_sobre.as_ref().map(|s| s.id.as_str());
+        let saiu = self.conversa_sobre.as_ref().and_then(|s| s.antes.as_ref()).map(|a| a.0.as_str()).filter(|id| chegou != Some(*id));
+        let (claro, apagando) = (claro(chegou, abriu), claro(saiu, 1.0 - abriu));
+        stack![linha].push_under(aba).push_under(claro).push_under(apagando).push_under(container(fundo_).padding(Padding { top: cima, ..Padding::ZERO })).into()
+    }
+
+    /// Onde a janela da conversa abre: no começo da barra, ou mais para a esquerda se não couber
+    fn x_da_conversa(&self) -> f32 {
+        self.x_dos_amigos().0.min((self.tamanho.width - 390.0).max(10.0))
+    }
+
+    /// Onde começam a aba e o painel de amigos. A barra anda com o palco no modo 3D e com o letreiro do E.V.A; o painel vai
+    /// junto e, sem espaço à direita, recua para caber na janela
+    pub(crate) fn x_dos_amigos(&self) -> (f32, f32) {
+        let na_sala = self.tela == Tela::Sala && !self.no_inicio;
+        let aba = 10.0 + if na_sala { self.x_do_palco() + if self.letreiro_do_lado() { 40.0 } else { 0.0 } } else { 0.0 };
+        let largura = if self.painel_de_amigos_largo() { crate::app::PAINEL_DE_AMIGOS } else { 400.0 };
+        (aba, aba.min((self.tamanho.width - 10.0 - largura).max(10.0)))
+    }
+
+    /// Uma conversa na barra: a foto, com a bolinha de online e as não lidas no canto. Com o mouse em cima, ou com a janela dela
+    /// aberta, também o nome e o X que a tira da barra. Apertar e soltar abre (ou minimiza a aberta); arrastar para outra muda a
+    /// ordem, e uma linha de destaque mostra de que lado ela cai
+    fn chip_da_conversa<'a>(&'a self, i: usize, id: &'a str, largura: f32, com_nome: bool) -> Element<'a, Mensagem> {
         let online = self.conta.amigos.iter().any(|a| a.id == id && a.online);
         let n = self.nao_lidas.get(id).copied().unwrap_or(0);
         let arrastando = self.arrasto_chip.as_deref() == Some(id);
-        let foto = stack![avatar(cor_da_pessoa(id, false), 26.0, false, false, false), pin(bolinha(online)).x(18.0).y(18.0)];
-        let foto = container(com_selo(foto, n, 16.0)).padding(1).style(redonda(Color::TRANSPARENT, if arrastando { ACCENT() } else { Color::TRANSPARENT }, 15.0));
-        let foto = self.com_novidade(crate::app::Novidade::Conversa(id.to_owned()), 15.0, foto);
-        let lado = |aceso: bool| container(Space::new()).width(2).height(24).style(fundo(if aceso { ACCENT() } else { Color::TRANSPARENT }));
+        // O contorno é de quem está sendo levada para outro lugar: um clique também começa apertando, e ainda está em cima dela mesma
+        let levando = arrastando && !matches!(self.sobre_chip, Some((em, _)) if em == i);
+        let contorno = container(Space::new()).width(22).height(22).style(redonda(Color::TRANSPARENT, if levando { ACCENT() } else { Color::TRANSPARENT }, 11.0));
+        let foto = stack![avatar(cor_da_pessoa(id, false), 22.0, false, false, false), contorno, pin(bolinha(online)).x(15.0).y(15.0)];
+        let foto = container(com_selo(foto, n, 14.0)).padding(1);
+        let foto = self.com_novidade(crate::app::Novidade::Conversa(id.to_owned()), 13.0, foto);
+        let lado = |aceso: bool| container(Space::new()).width(2).height(22).style(fundo(if aceso { ACCENT() } else { Color::TRANSPARENT }));
         let marca = |direita: bool| self.arrasto_chip.is_some() && !arrastando && self.sobre_chip == Some((i, direita));
-        let dentro = container(row![lado(marca(false)), foto, lado(marca(true))].spacing(1).align_y(Alignment::Center)).width(CHIP_NA_BARRA).center_x(CHIP_NA_BARRA);
+        let aberta = self.conversa.as_deref() == Some(id);
+        // O nome e o X estão sempre ali, sem espaço quando fechada: mudar a forma da árvore perderia o clique
+        let nome = container(rotulo(if com_nome { self.nome_na_barra(id).0 } else { String::new() }, 12.5, if aberta { ACCENT() } else { TEXTO() }).font(peso(CORPO, if aberta { SEMI } else { iced::font::Weight::Normal })).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true);
+        let xis = botao(container(icone(J_FECHAR, MUTED(), 11.0)).width(20).height(20).center(20), None, Color { a: 0.18, ..MUTED() }, Color::TRANSPARENT, 10.0, com_nome.then(|| Mensagem::XisDaConversa(id.to_owned())));
+        let xis = container(container(xis).id(format!("fechar-conversa-{i}"))).width(if com_nome { 22.0 } else { 0.0 }).clip(true);
+        let dentro = row![lado(marca(false)), Space::new().width(3), foto, Space::new().width(if com_nome { 6.0 } else { 0.0 }), nome, xis, lado(marca(true))].align_y(Alignment::Center);
+        let dentro = container(dentro).width(largura).height(26).center_y(26).clip(true);
         let mut area = mouse_area(dentro).interaction(mouse::Interaction::Pointer).on_press(Mensagem::PegarChip(id.to_owned()));
         // Só arrastando o mouse em cima conta
         if self.arrasto_chip.is_some() {
-            area = area.on_move(move |p| Mensagem::SobreChip(Some((i, p.x > CHIP_NA_BARRA / 2.0)))).on_exit(Mensagem::SobreChip(None));
+            area = area.on_move(move |p| Mensagem::SobreChip(Some((i, p.x > largura / 2.0)))).on_exit(Mensagem::SobreChip(None));
+        } else {
+            area = area.on_move(move |_| Mensagem::SobreConversa(id.to_owned()));
         }
-        let nome = self.nome_do_amigo(id);
-        let sobre = format!("{nome}{}{}", if online { " · online" } else { "" }, match n {
-            0 => String::new(),
-            1 => " · 1 não lida".to_owned(),
-            n => format!(" · {n} não lidas"),
-        });
-        dica(area, sobre)
-    }
-
-    /// A barra sem conversas: a última ("Beto · bora jogar?"), que abre com um clique; sem nenhuma, a dica, como `renderDmBarHint`
-    fn dica_da_barra(&self) -> Element<'_, Mensagem> {
-        let eu = self.conta.usuario.as_ref().map_or("", |u| u.id.as_str());
-        let ultima = self.conversas.iter().filter_map(|(id, lista)| lista.last().map(|m| (id, m))).max_by_key(|(_, m)| m.quando);
-        let Some((id, m)) = ultima else {
-            return mouse_area(rotulo("Converse com seus amigos ou adicione alguém", 12.0, MUTED())).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AlternarAmigos).into();
-        };
-        let minha = m.de == eu;
-        let online = self.conta.amigos.iter().any(|a| a.id == *id && a.online);
-        let mut linha = row![rotulo(self.nome_do_amigo(id), 12.0, if minha { MUTED() } else { TEXTO() }).font(peso(CORPO, SEMI))].spacing(4).align_y(Alignment::Center);
-        if online {
-            linha = linha.push(bolinha(true));
-        }
-        linha = linha.push(rotulo(format!(" · {}{}", if minha { "você: " } else { "" }, previa(m)), 12.0, MUTED()).wrapping(text::Wrapping::None));
-        let n = self.nao_lidas.get(id).copied().unwrap_or(0);
-        if n > 0 {
-            linha = linha.push(numero_de_novas(n));
-        }
-        dica(mouse_area(container(linha).clip(true)).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirConversa(id.clone())), format!("Abrir a conversa com {}", self.nome_do_amigo(id)))
-    }
-
-    /// Com uma conversa aberta: o trilho em pé, colado nela, com todas as conversas da barra (a aberta marcada) e o "+" que
-    /// abre o envelope, como `renderDmTrilho`
-    fn trilho(&self, aberta: &str, altura: f32) -> Element<'_, Mensagem> {
-        let mut lista = column![].spacing(6).align_x(Alignment::Center).width(Length::Fill);
-        for id in &self.chips {
-            let online = self.conta.amigos.iter().any(|a| a.id == *id && a.online);
-            let n = self.nao_lidas.get(id).copied().unwrap_or(0);
-            let ativa = id == aberta;
-            let foto = stack![avatar(cor_da_pessoa(id, false), 30.0, false, false, false), pin(bolinha(online)).x(22.0).y(22.0)];
-            let foto = container(com_selo(foto, n, 18.0)).padding(2).style(redonda(Color::TRANSPARENT, if ativa { ACCENT() } else { Color::TRANSPARENT }, 18.0));
-            // Na aberta, o clique só volta ao campo de escrever
-            let b = botao(foto, None, PANEL_3(), Color::TRANSPARENT, 18.0, Some(Mensagem::AbrirConversa(id.clone())));
-            lista = lista.push(dica(b, self.nome_do_amigo(id)));
-        }
-        let mais = botao_com_dica(MAIS, TEXTO(), 34.0, 16.0, "Abrir outra conversa", false, Mensagem::OutraConversa);
-        // Com muitas, a barra de rolar fica ao lado das fotos, sem cobrir as não lidas
-        let lista = rolagem(lista).height(Length::Fill).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(3).scroller_width(3).spacing(2)));
-        container(column![lista, mais].spacing(8).align_x(Alignment::Center)).padding(Padding::from([8, 4])).width(52).height(altura).style(elevado()).into()
+        area.into()
     }
 
     /// A lista do "+N": as conversas que não cabem na barra; clicar traz de volta e abre
@@ -979,12 +1147,13 @@ impl App {
         if amigo {
             cabeca = cabeca.push(botao_com_dica(MAIS_OPCOES, TEXTO(), 30.0, 20.0, "Mais opções", false, Mensagem::AlternarMaisDaConversa));
         }
-        // Ao lado da lista de amigos, quem fecha é o painel
+        // Na janela solta, minimizar e fechar ficam na aba dela, na barra. Ao lado da lista de amigos, o X fica aqui
         if !no_painel {
             cabeca = cabeca.push(botao_com_dica(ALFINETE, if travada { ACCENT() } else { TEXTO() }, 30.0, 15.0, if travada { "Destravar: clicar fora volta a minimizar" } else { "Travar aberta: clicar fora não minimiza" }, false, Mensagem::TravarConversa));
-            cabeca = cabeca.push(botao_com_dica(MINIMIZAR, TEXTO(), 30.0, 14.0, "Minimizar", false, Mensagem::MinimizarConversa));
         }
-        cabeca = cabeca.push(botao_com_dica(J_FECHAR, TEXTO(), 30.0, 14.0, "Fechar a conversa (o histórico fica salvo neste PC)", false, Mensagem::FecharConversa(id.to_owned())));
+        if no_painel {
+            cabeca = cabeca.push(botao_com_dica(J_FECHAR, TEXTO(), 30.0, 14.0, "Fechar a conversa (o histórico fica salvo neste PC)", false, Mensagem::FecharConversa(id.to_owned())));
+        }
         let mut cabeca = column![cabeca].spacing(6);
         if amigo && self.mais_da_conversa {
             cabeca = cabeca.push(row![Space::new().width(Length::Fill), botao_texto("Remover amigo", Tipo::Normal, 32.0, 12.5, Some(LIXEIRA), Some(Mensagem::RemoverAmigo(id.to_owned())))]);
@@ -1073,7 +1242,7 @@ impl App {
             coluna = coluna.push(row![icone(ANEXO, MUTED(), 12.0), rotulo(aviso, 11.5, MUTED())].spacing(6).align_y(Alignment::Center));
         }
         let dentro = container(coluna.push(campo_)).height(altura);
-        if no_painel { dentro.width(Length::Fill).into() } else { dentro.width(380).style(elevado()).into() }
+        if no_painel { dentro.width(Length::Fill).into() } else { dentro.width(380).clip(true).style(elevado_com_aba(self.x_dos_amigos().0 == self.x_da_conversa(), self.largura_das_conversas() > 370.0)).into() }
     }
 
     /// O Início do redesenho: uma coluna central com a saudação, os dois botões grandes, as salas dos amigos e os amigos online
@@ -1135,10 +1304,14 @@ impl App {
         .spacing(10)
         .align_y(Alignment::Center)
         .height(56);
+        // Novidades e Apoiar ficam só aqui, sempre à vista: não se repetem no menu da conta nem no Mais da sala
+        let pilula = |desenho: &'static str, texto: &'static str, sobre: &str, aperta: Mensagem| {
+            let dentro = container(row![icone(desenho, ACCENT(), 16.0), rotulo(texto, 13.5, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)].spacing(8).align_y(Alignment::Center)).padding(Padding::from([0, 14])).height(36).center_y(36);
+            dica(botao(dentro, Some(PANEL()), PANEL_2(), LINE(), 18.0, Some(aperta)), sobre.to_owned())
+        };
+        topo = topo.push(pilula(NOVIDADE, "Novidades", "O que mudou no Nebula", Mensagem::AbrirNovidades));
         if self.apoio_configurado() {
-            // Sempre à vista, como o "Apoiar" do topo do Início do app atual
-            let apoiar = container(row![icone(APOIO, ACCENT(), 16.0), rotulo("Apoiar", 13.5, TEXTO()).font(peso(CORPO, SEMI))].spacing(8).align_y(Alignment::Center)).padding(Padding::from([0, 14])).height(36).center_y(36);
-            topo = topo.push(dica(botao(apoiar, Some(PANEL()), PANEL_2(), LINE(), 18.0, Some(Mensagem::AbrirApoio)), "Apoiar o Nebula com Pix".to_owned()));
+            topo = topo.push(pilula(APOIO, "Apoiar", "Apoiar o Nebula com Pix", Mensagem::AbrirApoio));
         }
         let topo = topo.push(conta);
 
@@ -1171,7 +1344,8 @@ impl App {
         }
         coluna = coluna.push(ola);
 
-        // Os dois botões grandes
+        // Os dois botões grandes. O principal deixa lugar para a setinha, na ponta direita
+        const LARGURA_DA_SETINHA: f32 = 48.0;
         let grande = |desenho: &'static str, texto: String, primario: bool, aperta: Mensagem| {
             let letra = if primario { tinta_do_principal() } else { TEXTO() };
             // No Top Gun, o principal com as letras do MFD; no E.V.A, espaçado, na letra forte do painel e na quina cortada; no Arasaka,
@@ -1181,7 +1355,7 @@ impl App {
             let listrado = primario && arasaka();
             let texto = if eva_ || listrado { espacado(&texto.to_uppercase()) } else if primario && (cloud() || mfd) { texto.to_uppercase() } else { texto };
             let fonte_ = if mfd { MFD_FORTE } else if eva_ { CHAKRA_FORTE } else if listrado { crate::arasaka::LETRA_DO_BOTAO } else { peso(CORPO, SEMI) };
-            let dentro = |c: Color| container(row![icone(desenho, c, 22.0), rotulo(texto.clone(), if mfd || eva_ || listrado { 16.0 } else { 17.0 }, c).font(fonte_)].spacing(10).align_y(Alignment::Center)).padding(Padding::from([0, 30])).height(56).center_y(56);
+            let dentro = |c: Color| container(row![icone(desenho, c, 22.0), rotulo(texto.clone(), if mfd || eva_ || listrado { 16.0 } else { 17.0 }, c).font(fonte_)].spacing(10).align_y(Alignment::Center)).padding(Padding { left: 30.0, right: if primario { 20.0 + LARGURA_DA_SETINHA } else { 30.0 }, ..Padding::ZERO }).height(56).center_y(56);
             if eva_ {
                 // O conteúdo duas vezes: a de baixo dá o tamanho, a quina cortada pinta o fundo e a de cima fica à vista
                 botao(stack![dentro(letra), canvas(Chanfro { cor: ACCENT(), em_cima: clareado(ACCENT()), corte: 9.0 }).width(Length::Fill).height(Length::Fill), dentro(letra)], None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(aperta))
@@ -1195,10 +1369,22 @@ impl App {
                 botao(dentro(letra), (!principal_com_anel()).then(PANEL_2), PANEL_3(), LINE_STRONG(), 28.0, Some(aperta))
             }
         };
-        let botoes = row![grande(MAIS, if criando { "Criando a sala…".to_owned() } else { "Criar sala".to_owned() }, true, Mensagem::Criar), container(grande(PORTA, "Entrar com código".to_owned(), false, Mensagem::IrEntrar)).id(alvos::ENTRAR_COM_CODIGO)].spacing(14);
+        // A setinha por cima da ponta do Criar sala: outro botão, com o fundo do mouse em cima até a borda
+        let letra = tinta_do_principal();
+        let em_cima = Color { a: 0.14, ..letra };
+        let quina = canto(28.0);
+        let raio = iced::border::Radius { top_left: 0.0, top_right: quina, bottom_right: if crate::tema::desenho() == Desenho::Eva { 9.0 } else { quina }, bottom_left: 0.0 };
+        let menu_aberto = self.menu_de_criar.is_some();
+        let setinha = iced::widget::button(container(icone(if menu_aberto { SUBIR } else { SETA }, letra, 18.0)).center(Length::Fill)).padding(0).width(LARGURA_DA_SETINHA).height(56).on_press(Mensagem::AlternarMenuDeCriar).style(move |_, status| {
+            let aceso = menu_aberto || matches!(status, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
+            iced::widget::button::Style { background: aceso.then_some(Background::Color(em_cima)), border: Border { radius: raio, ..Border::default() }, ..iced::widget::button::Style::default() }
+        });
+        let divisa = container(Space::new()).width(1).height(26).style(fundo(Color { a: 0.28, ..letra }));
+        let ponta = container(row![divisa, container(setinha).id(alvos::OPCOES)].align_y(Alignment::Center)).align_right(Length::Fill).height(Length::Fill);
+        let criar = stack![grande(MAIS, if criando { "Criando a sala…".to_owned() } else { "Criar sala".to_owned() }, true, Mensagem::Criar), ponta];
+        let botoes = row![criar, container(grande(PORTA, "Entrar com código".to_owned(), false, Mensagem::IrEntrar)).id(alvos::ENTRAR_COM_CODIGO)].spacing(14);
         let pe_dos_botoes = row![
             rotulo("Abre na hora. Os amigos entram só com o código.", 13.0, MUTED()),
-            container(link("Opções", 13.0, MUTED(), Mensagem::AlternarOpcoes)).id(alvos::OPCOES),
             crate::onde::ao_apertar(link("Como entrar numa sala?", 13.0, if self.lista_do_passo_a_passo.is_some() { TEXTO() } else { MUTED() }, Mensagem::AbrirListaDoPassoAPasso), Mensagem::Apertou),
         ]
         .spacing(18);
@@ -1244,7 +1430,7 @@ impl App {
         if self.logado() {
             // Amigos online: a foto, o nome e o que estão fazendo. Clicar abre as ações (entrar na sala, mensagem, ligar, chamar)
             let online: Vec<&nebula_conta::Amigo> = self.conta.amigos.iter().filter(|a| a.online).collect();
-            let cabeca = row![text(format!("Amigos online · {}", online.len())).size(17).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Adicionar amigo", Tipo::Discreto, 32.0, 12.5, Some(MAIS), Some(Mensagem::AdicionandoAmigo(true)))].align_y(Alignment::Center);
+            let cabeca = row![text(format!("Amigos online · {}", online.len())).size(17).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Adicionar amigo", Tipo::Discreto, 32.0, 12.5, Some(AMIGO_MAIS), Some(Mensagem::AdicionandoAmigo(true)))].align_y(Alignment::Center);
             let mut amigos = if self.conta.amigos.is_empty() { column![self.cartao_sem_amigos()] } else { column![cabeca] }.spacing(12).width(Length::Fill);
             if online.is_empty() && !self.conta.amigos.is_empty() {
                 amigos = amigos.push(rotulo("Ninguém online agora.", 14.0, MUTED()));
@@ -1285,7 +1471,6 @@ impl App {
             rotulo(format!("Nebula {} · nativo", env!("CARGO_PKG_VERSION")), 13.0, MUTED()),
             Space::new().width(Length::Fill),
             link(if self.atualizacao.procurando { "Procurando…" } else { "Procurar atualização" }, 13.0, MUTED(), Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Inicio))),
-            link("Novidades", 13.0, MUTED(), Mensagem::AbrirNovidades),
         ]
         .spacing(16);
         // No Renascença, o conteúdo num cartão de nogueira escura com as folhas de ouro nos cantos (`.home-card`); no Top Gun, num MFD
@@ -1324,9 +1509,7 @@ impl App {
             item(ESTRELA_PERFIL, "Seu perfil", None, TEXTO(), Mensagem::AlternarConta),
             com_selo(item(AJUSTES, "Configurações", self.dica_dos_jogos_novos(), TEXTO(), self.abrir_configuracoes()), self.jogos_novos_da_steam(), 26.0),
             separador(),
-            item(NOVIDADE, "Novidades", None, TEXTO(), Mensagem::AbrirNovidades),
             item(FEEDBACK, "Feedback e bugs", Some("Um bug ou uma ideia"), TEXTO(), Mensagem::AbrirFeedback),
-            if self.apoio_configurado() { item(APOIO, "Apoiar o Nebula", Some("Com Pix, no valor que você quiser"), TEXTO(), Mensagem::AbrirApoio) } else { Space::new().into() },
             separador(),
             item(TESOURA, "Salvar clipe", Some("Os últimos segundos da transmissão"), TEXTO(), Mensagem::SalvarClipe),
             if self.chat_jogo.is_some() {
@@ -1383,19 +1566,28 @@ impl App {
         container(coluna).width(260).style(elevado()).into()
     }
 
-    /// As opções de criar. Sala no PC do host fica de fora: o nativo ainda não abre servidor
+    /// O menu da setinha do Criar sala
+    fn menu_de_criar_(&self) -> Element<'_, Mensagem> {
+        let textos = column![rotulo("Criar sala com senha", 14.0, TEXTO()), rotulo("Você define a senha agora", 12.0, MUTED())];
+        let dentro = container(row![icone(CADEADO, MUTED(), 18.0), textos].spacing(12).align_y(Alignment::Center)).padding(Padding::from([8, 12])).width(Length::Fill);
+        let item = container(botao(dentro, None, PANEL_3(), Color::TRANSPARENT, 10.0, Some(Mensagem::AlternarOpcoes))).id(alvos::CRIAR_COM_SENHA);
+        container(item).padding(6).width(LARGURA_DO_MENU_DE_CRIAR).style(elevado()).into()
+    }
+
+    /// O Criar sala com senha: a senha e quem entra sem ela. Sala no PC do host fica de fora: o nativo ainda não abre servidor
     fn dialogo_de_opcoes(&self) -> Element<'_, Mensagem> {
-        let curta = !self.senha_escolhida.trim().is_empty() && self.senha_escolhida.trim().len() < 4;
+        let vale = self.senha_escolhida_vale();
+        let curta = !self.senha_escolhida.trim().is_empty() && !vale;
         let mut coluna = column![
-            row![text("Opções da sala").size(20).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::AlternarOpcoes)].align_y(Alignment::Center),
-            container(rotulado("Senha", campo("Vazia, o app gera uma", &self.senha_escolhida, CORPO, false, Mensagem::SenhaDaSala, Some(Mensagem::Criar)))).id(alvos::SENHA_DA_SALA),
+            row![text("Criar sala com senha").size(20).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::AlternarOpcoes)].align_y(Alignment::Center),
+            container(rotulado("Senha", campo("Pelo menos 4 letras ou números", &self.senha_escolhida, CORPO, false, Mensagem::SenhaDaSala, vale.then_some(Mensagem::Criar)).id(CAMPO_DA_SENHA_NOVA))).id(alvos::SENHA_DA_SALA),
         ]
         .spacing(14);
         if curta {
             coluna = coluna.push(rotulo("A senha precisa ter pelo menos 4 caracteres.", 12.0, DANGER()));
         }
         coluna = coluna.push(container(row![rotulo("Amigos de quem está na sala podem entrar", 13.0, TEXTO()).width(Length::Fill), chave(self.amigos_ao_criar, Mensagem::AlternarAmigosAoCriar)].spacing(8).align_y(Alignment::Center)).id(alvos::AMIGOS_AO_CRIAR));
-        coluna = coluna.push(container(botao_texto("Criar sala", Tipo::Primario, 40.0, 14.0, None, (!curta).then_some(Mensagem::Criar)).width(Length::Fill)).id(alvos::CRIAR));
+        coluna = coluna.push(container(botao_texto("Criar sala", Tipo::Primario, 40.0, 14.0, None, vale.then_some(Mensagem::Criar)).width(Length::Fill)).id(alvos::CRIAR));
         let dialogo = container(coluna).padding(20).width(420).style(elevado());
         container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK })).into()
     }
@@ -1500,9 +1692,7 @@ impl App {
             if p.falando && !p.mudo {
                 pilula = pilula.push(barrinhas(self.segundos(), self.pode_animar()));
             }
-            if p.mudo {
-                pilula = pilula.push(icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, AVISO(), 13.0));
-            }
+            pilula = pilula.push(self.sinais_de_mudo(p, AVISO(), 13.0));
             camadas = camadas.push(container(container(pilula).padding(Padding::from([3, 8])).style(caixa(Color { a: 0.6, ..Color::BLACK }, Color::TRANSPARENT, 12.0))).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(8));
             let fundo_ = if p.transmitindo { CAMPO() } else { PANEL() };
             let cartao = container(camadas).width(largura).height(altura).clip(true).style(caixa(fundo_, borda, 8.0));
@@ -1675,7 +1865,7 @@ impl App {
             let nomes: Vec<&str> = self.videos.iter().map(|v| v.nome.as_str()).collect();
             let texto = if nomes.len() == 1 { format!("Assistindo {} (vídeo pausado)", nomes[0]) } else { format!("Assistindo {} telas (vídeo pausado)", nomes.len()) };
             let pilula = row![icone(MONITOR, ACCENT(), 16.0), rotulo(texto, 13.0, TEXTO()), botao_texto("Abrir as telas", Tipo::Normal, 30.0, 12.5, Some(RESTAURAR), Some(Mensagem::MinimizarTelas))].spacing(10).align_y(Alignment::Center);
-            camadas = camadas.push(container(container(pilula).padding(Padding::from([5, 6])).padding(Padding { top: 5.0, left: 14.0, right: 6.0, bottom: 5.0 }).style(caixa(PANEL(), LINE(), 20.0))).padding(Padding { top: 62.0, left: 16.0, right: 0.0, bottom: 0.0 }));
+            camadas = camadas.push(container(container(pilula).padding(Padding::from([5, 6])).padding(Padding { top: 5.0, left: 14.0, right: 6.0, bottom: 5.0 }).style(caixa(PANEL(), LINE(), 20.0))).padding(Padding { top: self.topo_dos_videos() - 32.0, left: 16.0, right: 0.0, bottom: 0.0 }));
         }
         if !self.modo_3d_ativo() {
             camadas = camadas.push(container(self.topo_da_sala()).width(Length::Fill).align_right(Length::Fill).padding(Padding { top: 12.0, left: 0.0, right: 12.0, bottom: 0.0 }));
@@ -1768,7 +1958,8 @@ impl App {
         if !self.modo_3d_ativo() {
             linha = linha.push(b(RECOLHER, if self.painel_aberto { "Ocultar painel" } else { "Mostrar painel" }, Mensagem::AlternarPainel, false));
         }
-        linha = linha.push(com_selo(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto), self.jogos_novos_da_steam(), if na_barra { 14.0 } else { 24.0 }));
+        let mais = com_selo(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto), self.jogos_novos_da_steam(), if na_barra { 14.0 } else { 24.0 });
+        linha = linha.push(mouse_area(mais).on_enter(Mensagem::MouseNoBotaoMais(true)).on_exit(Mensagem::MouseNoBotaoMais(false)));
         linha.into()
     }
 
@@ -1954,34 +2145,74 @@ impl App {
         .into()
     }
 
-    /// O menu Mais do topo da sala
-    fn menu_mais(&self) -> Element<'_, Mensagem> {
-        let item = |desenho: &'static str, texto: &'static str, sub: Option<&'static str>, cor_: Color, aperta: Mensagem| -> Element<'_, Mensagem> {
-            let mut textos = column![rotulo(texto, 14.0, cor_)];
-            if let Some(sub) = sub {
-                textos = textos.push(rotulo(sub, 12.0, MUTED()));
+    /// O que o Mais do topo da sala tem: o que se usa na sala, o resto do app e o Sair
+    fn itens_do_mais(&self) -> (Vec<ItemDoMais>, Vec<ItemDoMais>, ItemDoMais) {
+        let item = |desenho, nome, sub, aperta| ItemDoMais { desenho, nome, sub, ligado: None, selo: 0, cor: TEXTO(), aperta };
+        let liga = |desenho, nome, sub, ligado: bool, aperta| ItemDoMais { desenho, nome, sub, ligado: Some(ligado), selo: 0, cor: if ligado { ACCENT() } else { TEXTO() }, aperta };
+        let da_sala = vec![
+            item(INICIO, "Ir para o Início", "Sem sair da sala", Mensagem::IrParaInicio),
+            liga(SOBREPOSTO, "Modo 3D", if self.prefs.modo_3d { "Ligado: clique para voltar ao layout normal" } else { "Chat, telas e pessoas lado a lado" }, self.prefs.modo_3d, Mensagem::AlternarModo3D),
+            item(LISTA, "Música e playlists", "Toque, monte e salve as suas playlists", Mensagem::Playlist(crate::app::MsgPlaylist::Abrir)),
+            liga(GAMER, "Modo gamer", if self.prefs.modo_gamer { "Ligado: clique para desligar" } else { "Deixa o app mais leve durante o jogo" }, self.prefs.modo_gamer, Mensagem::AlternarModoGamer),
+        ];
+        let do_app = vec![
+            item(ESTRELA_PERFIL, "Seu perfil", "", Mensagem::AlternarConta),
+            ItemDoMais { selo: self.jogos_novos_da_steam(), ..item(AJUSTES, "Configurações", self.dica_dos_jogos_novos().unwrap_or(""), self.abrir_configuracoes()) },
+            item(FEEDBACK, "Feedback e bugs", "", Mensagem::AbrirFeedback),
+        ];
+        (da_sala, do_app, ItemDoMais { cor: AVISO(), ..item(SAIR, "Sair da sala", "", Mensagem::Sair) })
+    }
+
+    /// O Mais fora do modo gamer: o da sala em quatro blocos, o resto em duas colunas
+    fn blocos_do_mais(&self) -> Element<'_, Mensagem> {
+        let (da_sala, mut do_app, sair) = self.itens_do_mais();
+        do_app.push(sair);
+        let bloco = |i: ItemDoMais| -> Element<'_, Mensagem> {
+            let mut alto = row![container(icone(i.desenho, i.cor, 20.0)).width(Length::Fill)].height(24).align_y(Alignment::Center);
+            if let Some(ligado) = i.ligado {
+                // Só o desenho: quem recebe o clique é o bloco. Desligado, em cinza: o da `chave` some em cima do bloco no escuro
+                let trilho = if ligado { ACCENT() } else { MUTED() };
+                let bolinha = container(Space::new()).width(12).height(12).style(caixa(FORTE(), FORTE(), 6.0));
+                alto = alto.push(container(bolinha).width(28).height(16).padding(2).align_x(if ligado { Alignment::End } else { Alignment::Start }).style(caixa(trilho, trilho, 8.0)));
             }
-            let dentro = row![icone(desenho, if cor_ == TEXTO() { MUTED() } else { cor_ }, 18.0), textos].spacing(12).align_y(Alignment::Center);
-            botao(container(dentro).padding(Padding::from([8, 12])).width(Length::Fill), None, PANEL_3(), Color::TRANSPARENT, 10.0, Some(aperta)).into()
+            let dentro = column![alto, Space::new().height(Length::Fill), rotulo(i.nome, 14.0, i.cor).font(peso(CORPO, SEMI))];
+            botao(container(dentro).padding(12).width(Length::Fill).height(80), Some(Color { a: 0.05, ..TEXTO() }), PANEL_3(), Color::TRANSPARENT, 12.0, Some(i.aperta)).width(Length::Fill).into()
         };
-        let separador = || container(linha_fina()).padding(Padding::from([4, 6]));
-        let coluna = column![
-            item(INICIO, "Ir para o Início", Some("Sem sair da sala"), TEXTO(), Mensagem::IrParaInicio),
-            item(SOBREPOSTO, "Modo 3D", Some(if self.prefs.modo_3d { "Ligado: clique para voltar ao layout normal" } else { "Chat, telas e pessoas lado a lado" }), if self.prefs.modo_3d { ACCENT() } else { TEXTO() }, Mensagem::AlternarModo3D),
-            item(LISTA, "Música e playlists", Some("Toque, monte e salve as suas playlists"), TEXTO(), Mensagem::Playlist(crate::app::MsgPlaylist::Abrir)),
-            item(GAMER, "Modo gamer", Some(if self.prefs.modo_gamer { "Ligado: clique para desligar" } else { "Deixa o app mais leve durante o jogo" }), if self.prefs.modo_gamer { ACCENT() } else { TEXTO() }, Mensagem::AlternarModoGamer),
-            separador(),
-            item(ESTRELA_PERFIL, "Seu perfil", None, TEXTO(), Mensagem::AlternarConta),
-            com_selo(item(AJUSTES, "Configurações", self.dica_dos_jogos_novos(), TEXTO(), self.abrir_configuracoes()), self.jogos_novos_da_steam(), 26.0),
-            item(NOVIDADE, "Novidades", None, TEXTO(), Mensagem::AbrirNovidades),
-            item(FEEDBACK, "Feedback e bugs", None, TEXTO(), Mensagem::AbrirFeedback),
-            if self.apoio_configurado() { item(APOIO, "Apoiar o Nebula", None, TEXTO(), Mensagem::AbrirApoio) } else { Space::new().into() },
-            separador(),
-            item(SAIR, "Sair da sala", None, AVISO(), Mensagem::Sair),
-        ]
-        .spacing(2)
-        .padding(6);
-        container(coluna).width(270).style(elevado()).into()
+        let linha = |i: ItemDoMais| -> Element<'_, Mensagem> {
+            let dentro = row![icone(i.desenho, i.cor, 18.0), rotulo(i.nome, 13.5, i.cor)].spacing(10).align_y(Alignment::Center);
+            let b = com_selo(botao(container(dentro).padding(Padding::from([0, 10])).width(Length::Fill).height(40).center_y(40), None, PANEL_3(), Color::TRANSPARENT, 9.0, Some(i.aperta)).width(Length::Fill), i.selo, 22.0);
+            if i.sub.is_empty() { b } else { dica(b, i.sub.to_owned()) }
+        };
+        let coluna = column![em_duas_colunas(da_sala.into_iter().map(bloco).collect(), 8.0), em_duas_colunas(do_app.into_iter().map(linha).collect(), 2.0)].spacing(8).padding(10);
+        container(coluna).width(BLOCOS_DO_MAIS).style(elevado_redondo(16.0)).into()
+    }
+
+    /// O Mais no modo gamer: uma faixa só de ícones, com o nome do que está com o mouse em cima embaixo
+    fn barra_do_mais(&self) -> Element<'_, Mensagem> {
+        let (da_sala, do_app, sair) = self.itens_do_mais();
+        let (nome, sub) = da_sala.iter().chain(&do_app).chain([&sair]).find(|i| Some(i.nome) == self.item_do_mais).map_or(("Mais opções", "Passe o mouse para ver o nome"), |i| (i.nome, i.sub));
+        let botao_do_item = |i: ItemDoMais| -> Element<'_, Mensagem> {
+            let b = botao(container(icone(i.desenho, i.cor, 20.0)).center(ICONE_DO_MAIS), None, PANEL_3(), Color::TRANSPARENT, 11.0, Some(i.aperta));
+            mouse_area(container(com_selo(b, i.selo, 24.0)).id(i.nome)).on_enter(Mensagem::SobreItemDoMais(i.nome)).into()
+        };
+        let divisa = || -> Element<'_, Mensagem> { container(container(Space::new()).width(1).height(24).style(fundo(LINE()))).center_x(DIVISA_DO_MAIS).into() };
+        let mut icones = row![].align_y(Alignment::Center);
+        for i in da_sala {
+            icones = icones.push(botao_do_item(i));
+        }
+        icones = icones.push(divisa());
+        for i in do_app {
+            icones = icones.push(botao_do_item(i));
+        }
+        icones = icones.push(divisa()).push(botao_do_item(sair));
+        let nomes = row![rotulo(nome, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(sub, 13.0, MUTED())].spacing(8);
+        let coluna = column![icones, container(nomes).padding(Padding { top: 6.0, right: 10.0, bottom: 4.0, left: 10.0 })];
+        container(coluna.padding(6)).width(self.largura_da_barra_do_mais()).style(elevado_redondo(16.0)).into()
+    }
+
+    fn largura_da_barra_do_mais(&self) -> f32 {
+        // Quatro da sala, três do app e o Sair
+        8.0 * ICONE_DO_MAIS + 2.0 * DIVISA_DO_MAIS + 12.0
     }
 
     /// O painel Volume, que sobe do botão da barra
@@ -2045,13 +2276,13 @@ impl App {
     }
 
 
-    /// O vídeo é outra janela, por cima desta, e nada do app aparece sobre ele: a barra fica acima da tela, e as faixas abaixo das
-    /// pequenas. O que fica atrás é o espaço reservado, que recebe os cliques, porque a janela do vídeo deixa o mouse passar
+    /// O vídeo é outra janela, por cima desta, e nada do app aparece sobre ele: a barra da grande e as faixas das pequenas ficam
+    /// abaixo delas. O que fica atrás é o espaço reservado, que recebe os cliques, porque a janela do vídeo deixa o mouse passar
     fn reserva_de_video<'a>(&self, v: &'a Video, lugar: &Lugar) -> Element<'a, Mensagem> {
         if self.em_flutuante(&v.id) {
             return self.reserva_da_flutuante(v, lugar);
         }
-        let fundo_preto = container(rotulo(v.estado.as_str(), 13.0, MUTED())).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa(Color::BLACK, LINE(), if self.tela_cheia { 0.0 } else { 10.0 }));
+        let fundo_preto = container(rotulo(v.estado.as_str(), 13.0, MUTED())).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa_da_tela(Color::BLACK, lugar.grande, self.tela_cheia));
         let area = mouse_area(fundo_preto);
         let nome = v.nome.clone();
         let id = v.id.clone();
@@ -2118,57 +2349,70 @@ impl App {
         } else {
             coluna = coluna.push(botao_texto("Trazer de volta", Tipo::Normal, 28.0, 12.5, None, Some(Mensagem::FecharFlutuante(v.id.clone()))));
         }
-        container(coluna).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa(PANEL_2(), LINE(), 10.0)).into()
+        container(coluna).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa_da_tela(PANEL_2(), lugar.grande, false)).into()
     }
 
-    /// A barra da tela grande
-    fn barra_do_video<'a>(&self, v: &'a Video) -> Element<'a, Mensagem> {
+    /// A barra colada embaixo da tela grande, com fundo: a foto, o nome e quantos assistem à esquerda, os controles à direita. As dicas
+    /// abrem para baixo, porque em cima o vídeo as cobriria. Sem espaço, o nome é cortado e a barrinha do volume some (a roda e o
+    /// painel Volume continuam), para a tela cheia e o X não ficarem de fora
+    fn barra_do_video<'a>(&self, v: &'a Video, largura: f32) -> Element<'a, Mensagem> {
         let volume = self.volume_de_tela(&v.nome);
-        let mut barra = row![rotulo(v.nome.as_str(), 15.0, TEXTO()).font(peso(TITULO, SEMI))].spacing(10).align_y(Alignment::Center).height(36);
+        let eu = v.id == self.eu_na_sala();
+        let falando = self.pessoas.iter().any(|p| p.id == v.id && p.falando);
+        let foto = avatar_com(self.foto_de(&v.id), cor_da_pessoa(&v.id, eu), 28.0, falando, false, false);
+        let mut quem = row![foto, rotulo(v.nome.as_str(), 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)].spacing(10).align_y(Alignment::Center);
         if v.vendo > 0 {
-            barra = barra.push(row![icone(OLHO, MUTED(), 15.0), rotulo(v.vendo.to_string(), 12.0, MUTED())].spacing(4).align_y(Alignment::Center));
+            quem = quem.push(row![icone(OLHO, MUTED(), 15.0), rotulo(v.vendo.to_string(), 12.0, MUTED())].spacing(4).align_y(Alignment::Center));
         }
-        barra = barra.push(Space::new().width(Length::Fill));
+        let mut barra = row![container(quem).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center).height(36);
         // Quem transmite sem o som do PC não tem o que ouvir
         let com_som = self.pessoas.iter().find(|p| p.id == v.id).is_some_and(|p| p.som_da_tela);
+        // De quem assisto são seis botões, mais Só esta e os dois da câmera, de 40 com a folga; a barrinha do volume são 118, e a
+        // foto e o nome ficam com 140 pelo menos, já com a folga das bordas
+        let camera = if self.cameras_no_canto.contains(&v.id) { 2.0 } else { 0.0 };
+        let botoes = 6.0 + if self.videos.len() > 1 { 1.0 } else { 0.0 } + camera;
+        let cabe_o_volume = largura >= botoes * 40.0 + 118.0 + 140.0;
         // Na minha própria tela não há o que ouvir
         if v.id == self.eu_na_sala() {
             barra = barra.push(rotulo("a sua transmissão", 12.0, MUTED()));
         } else if com_som {
             let nome = v.nome.clone();
-            barra = barra.push(botao_icone(if volume > 0.0 { ALTO_FALANTE } else { SEM_SOM }, TEXTO(), 32.0, 16.0, false, Mensagem::AlternarSomDaTela(v.nome.clone())));
-            barra = barra.push(container(controle_de_volume(volume, 1.0, 1.0, None, move |g| Mensagem::VolumeDaTela(nome.clone(), g * 100.0))).width(110));
+            barra = barra.push(botao_com_dica(if volume > 0.0 { ALTO_FALANTE } else { SEM_SOM }, TEXTO(), 32.0, 16.0, if volume > 0.0 { "Silenciar a transmissão" } else { "Ligar o som da transmissão" }, true, Mensagem::AlternarSomDaTela(v.nome.clone())));
+            if cabe_o_volume {
+                barra = barra.push(container(controle_de_volume(volume, 1.0, 1.0, None, move |g| Mensagem::VolumeDaTela(nome.clone(), g * 100.0))).width(110));
+            }
         } else {
             barra = barra.push(rotulo("sem som", 12.0, MUTED()));
         }
         if self.videos.len() > 1 {
-            barra = barra.push(botao_icone(MONITOR, if self.so_esta { ACCENT() } else { TEXTO() }, 32.0, 16.0, self.so_esta, Mensagem::SoEsta));
+            barra = barra.push(dica_abaixo(botao_icone(MONITOR, if self.so_esta { ACCENT() } else { TEXTO() }, 32.0, 16.0, self.so_esta, Mensagem::SoEsta), if self.so_esta { "Voltar a ver todas as telas" } else { "Só esta (as outras ficam em pausa)" }));
         }
         // A câmera no canto de quem transmite: esconder só para mim, ou trocar com a tela de lugar
         if self.cameras_no_canto.contains(&v.id) {
             let escondida = self.cameras_escondidas.contains(&v.id);
-            barra = barra.push(dica(botao_icone(CAMERA, if escondida { MUTED() } else { TEXTO() }, 32.0, 16.0, false, Mensagem::EsconderCamera(v.id.clone())), if escondida { "Mostrar a câmera".to_owned() } else { "Esconder a câmera (só para você)".to_owned() }));
+            barra = barra.push(botao_com_dica(CAMERA, if escondida { MUTED() } else { TEXTO() }, 32.0, 16.0, if escondida { "Mostrar a câmera" } else { "Esconder a câmera (só para você)" }, true, Mensagem::EsconderCamera(v.id.clone())));
             if !escondida {
                 let em_foco = self.cameras_em_foco.contains(&v.id);
-                barra = barra.push(dica(botao_icone(TROCAR, if em_foco { ACCENT() } else { TEXTO() }, 32.0, 16.0, em_foco, Mensagem::TrocarCameraDeLugar(v.id.clone())), "Trocar a câmera e a tela de lugar".to_owned()));
+                barra = barra.push(dica_abaixo(botao_icone(TROCAR, if em_foco { ACCENT() } else { TEXTO() }, 32.0, 16.0, em_foco, Mensagem::TrocarCameraDeLugar(v.id.clone())), "Trocar a câmera e a tela de lugar"));
             }
         }
         // A tesoura: quem assisto grava sempre; a minha tela, só no "uma vez só"
         if v.id != self.eu_na_sala() || self.codificando_no_nvenc {
-            barra = barra.push(dica(botao_icone(TESOURA, TEXTO(), 32.0, 16.0, false, Mensagem::SalvarClipeDe(v.id.clone())), "Salvar clipe dos últimos segundos".to_owned()));
+            barra = barra.push(botao_com_dica(TESOURA, TEXTO(), 32.0, 16.0, "Salvar clipe dos últimos segundos", true, Mensagem::SalvarClipeDe(v.id.clone())));
         }
         if v.id != self.eu_na_sala() {
-            barra = barra.push(dica(botao_icone(SOBREPOSTO, TEXTO(), 32.0, 16.0, false, Mensagem::AbrirFlutuante(v.id.clone())), "Janela flutuante, por cima do jogo".to_owned()));
+            barra = barra.push(botao_com_dica(SOBREPOSTO, TEXTO(), 32.0, 16.0, "Janela flutuante, por cima do jogo", true, Mensagem::AbrirFlutuante(v.id.clone())));
         }
-        barra = barra.push(dica(botao_icone(MINIMIZAR, TEXTO(), 32.0, 16.0, false, Mensagem::MinimizarTelas), "Minimizar, sem parar de assistir".to_owned()));
-        barra = barra.push(botao_icone(TELA_CHEIA, TEXTO(), 32.0, 16.0, false, Mensagem::AlternarTelaCheia));
-        barra.push(botao_icone(J_FECHAR, TEXTO(), 32.0, 15.0, false, Mensagem::PararDeAssistir(v.id.clone()))).into()
+        barra = barra.push(botao_com_dica(MINIMIZAR, TEXTO(), 32.0, 16.0, "Minimizar, sem parar de assistir", true, Mensagem::MinimizarTelas));
+        barra = barra.push(botao_com_dica(TELA_CHEIA, TEXTO(), 32.0, 16.0, "Tela cheia", true, Mensagem::AlternarTelaCheia));
+        barra = barra.push(botao_com_dica(J_FECHAR, TEXTO(), 32.0, 15.0, "Parar de assistir", true, Mensagem::PararDeAssistir(v.id.clone())));
+        // Um a mais na altura: a linha de cima fica atrás do vídeo, e a barra e a tela viram uma peça só
+        container(barra).width(largura).height(CONTROLES_DA_TELA + 1.0).center_y(CONTROLES_DA_TELA + 1.0).padding(Padding::from([0, 8])).style(|t| container::Style { border: iced::Border { radius: iced::border::bottom(canto(10.0)), color: LINE(), width: 1.0 }, ..caixa(PANEL_2(), LINE(), 0.0)(t) }).into()
     }
 
-    /// O player é outra janela: o título fica em cima, e a barra e os controles embaixo dele
+    /// O player é outra janela: a barra e os controles ficam embaixo dele. Sem título: o próprio YouTube mostra o do vídeo
     fn palco_da_musica(&self) -> Element<'_, Mensagem> {
         let (largura, altura) = self.area_do_player();
-        let titulo = self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone());
         let tocando = self.musica.as_ref().is_some_and(|m| m.tocando);
         let na_fila = self.musica.as_ref().map_or(0, |m| m.fila.len());
         let na_flutuante = self.em_flutuante(MUSICA_NA_FLUTUANTE);
@@ -2219,8 +2463,9 @@ impl App {
         let pilula = if self.telas_minimizadas && !self.videos.is_empty() { PILULA_DAS_TELAS } else { 0.0 };
         let altura = altura - pilula;
         let reserva = container(dentro).width(largura).height(altura).center_x(largura).center_y(altura).style(caixa(if na_flutuante { PANEL_2() } else { Color::BLACK }, if na_flutuante { LINE() } else { Color::BLACK }, 10.0));
-        let titulo = column![container(rotulo(titulo, 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)).height(36).center_y(36).clip(true), Space::new().height(pilula)];
-        column![titulo, reserva, barra, controles].spacing(10).padding(Padding { top: 4.0, left: 16.0, right: 16.0, bottom: 8.0 }).into()
+        // Começa no mesmo lugar do player (lugar_da_musica); o palco já está abaixo da barra de título, de 32
+        let topo = self.topo_dos_videos() - 32.0 + pilula;
+        column![reserva, barra, controles].spacing(10).padding(Padding { top: topo, left: 16.0, right: 16.0, bottom: 8.0 }).into()
     }
 
     /// O que está tocando e o que vem depois
@@ -2276,21 +2521,21 @@ impl App {
         container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK })).into()
     }
 
-    /// A música como uma tela entre as transmissões: o espaço do player (que é outra janela, por cima) e, na grande, a barra com
-    /// o título e os controles em cima; na pequena, o título (que a traz para o destaque) embaixo
+    /// A música como uma tela entre as transmissões: o espaço do player (que é outra janela, por cima) e, embaixo dele, os
+    /// controles na grande (o título o próprio YouTube mostra) ou o título na pequena. Clicar na pequena, no vídeo ou no título, a traz para o destaque
     fn musica_entre_as_telas<'a>(&'a self, camadas: iced::widget::Stack<'a, Mensagem>, lugar: &Lugar, y0: f32) -> iced::widget::Stack<'a, Mensagem> {
-        let titulo = self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone());
         let na_flutuante = self.em_flutuante(MUSICA_NA_FLUTUANTE);
         let dentro: Element<'a, Mensagem> = if na_flutuante {
             column![icone(SOBREPOSTO, MUTED(), 22.0), rotulo("Tocando na janela flutuante", 13.0, TEXTO()), botao_texto("Trazer de volta", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))).width(140)].spacing(6).align_x(Alignment::Center).into()
         } else {
             rotulo(self.musica_estado.clone(), 13.0, MUTED()).into()
         };
-        // Na grande, o player deixa embaixo o espaço dos controles
-        let altura = if lugar.grande { lugar.altura - CONTROLES_DA_MUSICA } else { lugar.altura };
-        let reserva = container(dentro).width(lugar.largura).height(altura).center_x(lugar.largura).center_y(altura).style(caixa(if na_flutuante { PANEL_2() } else { Color::BLACK }, LINE(), 10.0));
+        let reserva = container(dentro).width(lugar.largura).height(lugar.altura).center_x(lugar.largura).center_y(lugar.altura).style(caixa(if na_flutuante { PANEL_2() } else { Color::BLACK }, LINE(), 10.0));
+        // Pequena, o player não pega o mouse (posicionar_player), e o clique no vídeo chega aqui, como nas transmissões
+        let reserva: Element<'a, Mensagem> = if lugar.grande || na_flutuante { reserva.into() } else { mouse_area(reserva).interaction(mouse::Interaction::Pointer).on_press(Mensagem::Destacar(MUSICA_NO_PALCO.into())).into() };
         let camadas = camadas.push(pin(reserva).x(lugar.x).y(lugar.y - y0));
         if !lugar.grande {
+            let titulo = self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone());
             let nome = botao(rotulo(titulo, 12.0, TEXTO()).wrapping(text::Wrapping::None), None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(Mensagem::Destacar(MUSICA_NO_PALCO.into()))).width(Length::Fill);
             let faixa = row![icone(MUSICA, ACCENT(), 13.0), nome, botao_icone(MINIMIZAR, MUTED(), 26.0, 13.0, false, Mensagem::MinimizarMusica)].spacing(4).align_y(Alignment::Center).height(32);
             return camadas.push(pin(container(faixa).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 + lugar.altura + 2.0));
@@ -2307,8 +2552,6 @@ impl App {
             Space::new().width(Length::Fill).into()
         };
         let volume = container(controle_de_volume(f32::from(self.prefs.volume_da_musica) / 100.0, 1.0, 0.6, None, |g| Mensagem::VolumeDaMusica((g * 100.0).round()))).width(80);
-        // O título em cima, como o nome de quem transmite (Convidar e Mais ficam por cima do fim dele)
-        let nome = row![icone(MUSICA, ACCENT(), 16.0), rotulo(titulo, 15.0, TEXTO()).font(peso(TITULO, SEMI)).wrapping(text::Wrapping::None)].spacing(8).align_y(Alignment::Center).height(36);
         let controles = row![
             botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO(), 32.0, 16.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
             botao_com_dica(PROXIMA, TEXTO(), 32.0, 16.0, "Próxima", true, Mensagem::Proxima),
@@ -2329,7 +2572,7 @@ impl App {
         .spacing(8)
         .align_y(Alignment::Center)
         .height(36);
-        camadas.push(pin(container(nome).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 - 46.0)).push(pin(container(controles).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 + altura + 10.0))
+        camadas.push(pin(container(controles).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 + lugar.altura + 10.0))
     }
 
     /// "Tirou … · Desfazer", no lugar do que saiu da fila
@@ -2351,7 +2594,7 @@ impl App {
             let Some(v) = self.videos.iter().find(|v| v.id == lugar.id) else { continue };
             camadas = camadas.push(pin(self.reserva_de_video(v, &lugar)).x(lugar.x).y(lugar.y - y0));
             if lugar.grande {
-                camadas = camadas.push(pin(container(self.barra_do_video(v)).width(lugar.largura)).x(lugar.x).y(lugar.y - y0 - 46.0));
+                camadas = camadas.push(pin(self.barra_do_video(v, lugar.largura)).x(lugar.x).y(lugar.y - y0 + lugar.altura - 1.0));
             } else {
                 let faixa = row![rotulo(v.nome.as_str(), 12.0, TEXTO()).wrapping(text::Wrapping::None).width(Length::Fill), botao_icone(J_FECHAR, MUTED(), 26.0, 13.0, false, Mensagem::PararDeAssistir(v.id.clone()))].align_y(Alignment::Center).height(32);
                 camadas = camadas.push(pin(container(faixa).width(lugar.largura)).x(lugar.x).y(lugar.y - y0 + lugar.altura + 2.0));
@@ -2362,7 +2605,7 @@ impl App {
         if !pausados.is_empty() {
             let nomes = pausados.iter().map(|v| botao_texto(v.nome.clone(), Tipo::Normal, 24.0, 12.0, None, Some(Mensagem::Destacar(v.id.clone()))).width(110).into());
             let pilula = container(row![rotulo("Em pausa", 12.0, MUTED()), iced::widget::Row::from_iter(nomes).spacing(4)].spacing(8).align_y(Alignment::Center)).padding(Padding::from([0, 10])).height(32).center_y(32).style(caixa(PANEL_2(), LINE(), 16.0));
-            let fim = self.lugares().first().map_or(0.0, |l| l.y + l.altura);
+            let fim = self.lugares().first().map_or(0.0, |l| l.y + l.altura + CONTROLES_DA_TELA);
             camadas = camadas.push(pin(pilula).x(16.0).y(fim - y0 + 6.0));
         }
         camadas.into()
@@ -2372,7 +2615,9 @@ impl App {
     fn aba<'a>(&self, nome: String, japones: &'static str, ligada: bool, novas: u32, aperta: Mensagem) -> Element<'a, Mensagem> {
         let vermelha = cloud() || arasaka();
         let marca: Element<'a, Mensagem> = if vermelha { Space::new().width(0).into() } else if ligada { estrela(ACCENT(), 9.0) } else { Space::new().width(9).into() };
-        let rotulo = text(espacado(&nome)).size(11).color(if ligada && vermelha { ACCENT() } else if ligada { TEXTO() } else { MUTED() }).font(MONO);
+        // A letra de terminal só nos temas que imitam um: pequena assim, numa tela a 100%, ela parece serrilhada
+        let (letra, tamanho) = if arasaka() || matches!(desenho(), Desenho::Eva | Desenho::TopGun) { (MONO, 11) } else { (peso(CORPO, SEMI), 12) };
+        let rotulo = text(espacado(&nome)).size(tamanho).color(if ligada && vermelha { ACCENT() } else if ligada { TEXTO() } else { MUTED() }).font(letra);
         let mut linha = row![marca, rotulo].spacing(6).align_y(Alignment::Center);
         if vermelha {
             linha = linha.push(text(japones).size(11).color(MUTED()));
@@ -2609,6 +2854,9 @@ impl App {
         if !self.anexos.is_empty() {
             let fichas = self.anexos.iter().enumerate().map(|(i, c)| {
                 let nome = c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if let Some(vista) = self.vistas_dos_anexos.get(c) {
+                    return miniatura_do_anexo(i, nome, vista);
+                }
                 container(row![icone(ARQUIVO, MUTED(), 15.0), rotulo(nome, 12.0, TEXTO()).wrapping(text::Wrapping::None), botao_icone(J_FECHAR, MUTED(), 22.0, 12.0, false, Mensagem::TirarAnexo(i))].spacing(6).align_y(Alignment::Center)).padding(Padding::from([2, 6])).style(caixa(PANEL_2(), LINE(), 6.0)).into()
             });
             coluna = coluna.push(iced::widget::Row::from_iter(fichas).spacing(4).wrap());
@@ -2678,14 +2926,14 @@ impl App {
         container(coluna).padding(Padding { top: 14.0, left: 14.0, right: 14.0, bottom: 6.0 }).into()
     }
 
-    /// A imagem grande, com o Salvar
+    /// A imagem grande, com o Salvar por cima. O clique fora, o zoom e o arrasto são do `Visor`
     fn imagem_grande(&self) -> Element<'_, Mensagem> {
         let Some(id) = &self.imagem_aberta else { return Space::new().into() };
         let Some(imagem) = self.imagem_do_chat(id) else { return Space::new().into() };
         let nome = self.chat.iter().filter_map(|l| l.arquivo.as_ref()).find(|a| &a.id == id).map(|a| a.nome.clone()).or_else(|| self.nome_do_arquivo_direto(id)).unwrap_or_default();
         let barra = row![Space::new().width(Length::Fill), botao_texto("Salvar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::SalvarArquivo(id.clone(), nome))).width(90), botao_icone(J_FECHAR, TEXTO(), 34.0, 16.0, false, Mensagem::FecharImagem)].spacing(8).align_y(Alignment::Center);
-        let foto = container(image(imagem).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::ScaleDown)).width(Length::Fill).height(Length::Fill).center(Length::Fill);
-        container(column![barra, foto].spacing(10)).padding(20).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.85, ..Color::BLACK })).into()
+        let foto = canvas(crate::visor::Visor { imagem }).width(Length::Fill).height(Length::Fill);
+        container(stack![foto, container(barra).padding(20)]).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.85, ..Color::BLACK })).into()
     }
 
     /// A linha de um canal: fora dele, clicar leva para lá
@@ -2748,12 +2996,28 @@ impl App {
         (coluna.into(), linhas)
     }
 
-    /// Uma pessoa na lista da voz. O botão direito abre o cartão dela no ponto do clique (volume, foto, perfil), como o
+    /// Uma pessoa na lista da voz. O clique (e o botão direito) abre o cartão dela no ponto do clique (volume, foto, perfil), como o
     /// `data-profile` do app atual: para todos, você incluído
     fn pessoa_na_voz(&self, p: &Pessoa) -> Element<'_, Mensagem> {
         let id = p.id.clone();
         let linha = crate::onde::ao_apertar_direito(self.linha_da_pessoa_na_voz(p), move |ponto| Mensagem::AbrirCartaoEm(id.clone(), ponto));
         self.com_novidade(crate::app::Novidade::Pessoa(p.id.clone()), 6.0, linha)
+    }
+
+    /// O microfone riscado (ou o cadeado, silenciada para a sala) e, com o fone silenciado, o fone riscado ao lado. Nada
+    /// quando a pessoa fala e ouve
+    fn sinais_de_mudo(&self, p: &Pessoa, c: Color, lado: f32) -> Option<Element<'_, Mensagem>> {
+        if !p.mudo && !p.surdo {
+            return None;
+        }
+        let mic = p.mudo.then(|| icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, c, lado));
+        let fone = p.surdo.then(|| icone(FONE_OFF, c, lado));
+        let texto = match (p.mudo, p.surdo) {
+            (true, true) => "Microfone e fone desligados",
+            (true, false) => "Microfone desligado",
+            _ => "Fone desligado",
+        };
+        Some(dica(row![].push(mic).push(fone).spacing(4).align_y(Alignment::Center), texto.to_owned()))
     }
 
     fn linha_da_pessoa_na_voz(&self, p: &Pessoa) -> Element<'_, Mensagem> {
@@ -2763,12 +3027,11 @@ impl App {
             linha = linha.push(barrinhas(self.segundos(), self.pode_animar()));
         }
         linha = linha.push(Space::new().width(Length::Fill));
-        if p.mudo {
-            linha = linha.push(icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, AMBAR(), 17.0));
-        }
+        linha = linha.push(self.sinais_de_mudo(p, AMBAR(), 14.0));
         if p.eu {
             // Você também dá para arrastar, para mudar de canal
-            return crate::onde::ao_segurar(container(linha).width(Length::Fill), Mensagem::SegurouPessoa(p.id.clone(), p.canal.clone()));
+            let eu = crate::onde::ao_apertar(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), Mensagem::Apertou);
+            return crate::onde::ao_segurar(eu, Mensagem::SegurouPessoa(p.id.clone(), p.canal.clone()));
         }
         // O volume dos outros: com contorno quando mudou, e Mudo quando silenciou
         let silenciado = self.silenciado_por_mim(&p.nome);
@@ -2867,12 +3130,13 @@ impl App {
             let borda = if alvo { ACCENT() } else { Color::TRANSPARENT };
             let fundo = if alvo { Color { a: 0.08, ..ACCENT() } } else { Color::TRANSPARENT };
             let caixa_do_canal = container(bloco).width(Length::Fill).style(caixa(fundo, borda, 8.0));
-            // Só durante o arraste: fora dele, passar o mouse não gera mensagem nenhuma
+            // Só durante o arraste: fora dele, passar o mouse não gera mensagem nenhuma. A área existe sempre: apertar alguém já
+            // começa o arraste, e se ela só aparecesse aí a lista seria remontada e o botão da pessoa perderia o clique
+            let mut area = mouse_area(caixa_do_canal);
             if self.arrasto_voz.is_some() {
-                coluna = coluna.push(mouse_area(caixa_do_canal).on_enter(Mensagem::SobreCanal(canal.clone())).on_exit(Mensagem::SaiuDoCanal(canal.clone())));
-            } else {
-                coluna = coluna.push(caixa_do_canal);
+                area = area.on_enter(Mensagem::SobreCanal(canal.clone())).on_exit(Mensagem::SaiuDoCanal(canal.clone()));
             }
+            coluna = coluna.push(area);
         }
         coluna = coluna.push(linha_fina());
         if self.tem_subsalas {
@@ -2993,8 +3257,9 @@ impl App {
         for p in fora {
             let (nome, linhas) = self.nome_com_atividade(p, CORPO, Some(p.detalhe.clone()));
             let linha = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, false, false, p.host), container(nome).width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(if linhas > 2 { 54 } else { 40 });
-            // O botão direito abre o cartão, como na voz
+            // O clique abre o cartão, como na voz (o botão direito também)
             let id = p.id.clone();
+            let linha = crate::onde::ao_apertar(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), Mensagem::Apertou);
             lista = lista.push(crate::onde::ao_apertar_direito(linha, move |ponto| Mensagem::AbrirCartaoEm(id.clone(), ponto)));
         }
         column![container(self.secao_voz()).height(Length::Fill), linha_fina(), container(rolagem(lista)).max_height(160)].into()
@@ -3404,7 +3669,7 @@ impl App {
                     .spacing(6)
                 },
                 linha_fina(),
-                rotulo("Entrar, criar conta, a frase, o identificador e a senha ficam no painel da conta.", 13.0, TEXTO_2()),
+                rotulo("Entrar, criar conta, a frase e o identificador ficam no painel da conta.", 13.0, TEXTO_2()),
                 botao_texto("Abrir a conta", Tipo::Normal, 38.0, 14.0, None, Some(Mensagem::AlternarConta)).width(160),
                 self.seguranca_da_conta(),
             ]
@@ -3436,7 +3701,9 @@ impl App {
         let separador = container(Space::new()).width(1).height(Length::Fill).style(fundo(LINE()));
         let largura = (self.tamanho.width - 80.0).min(900.0);
         let dialogo = moldura(container(row![rolagem(nav), separador, direita].spacing(18)).padding(20).width(largura).height((self.tamanho.height - 60.0).min(700.0)).style(elevado()));
-        container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK })).into()
+        // O clique que começa no fundo fecha, como o X; o que começa no cartão fica nele
+        let tudo = container(opaque(dialogo)).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK }));
+        mouse_area(tudo).on_press(Mensagem::FecharConfiguracoes).into()
     }
 
     /// Um som por evento, com o volume dele, como Configurações › Sons do app atual
@@ -3597,8 +3864,10 @@ impl App {
             let mostrado = digitado.cloned().unwrap_or_else(|| valor.map(crate::tema::em_hex).unwrap_or_default());
             let invalido = digitado.is_some_and(|t| crate::tema::ler_hex(t).is_none() && !(opcional && t.trim().is_empty()));
             let amostra = digitado.and_then(|t| crate::tema::ler_hex(t)).or(valor).map_or(automatica, cor);
+            let da_amostra = crate::tema::ler_hex(&crate::tema::hex_da_cor(amostra)).unwrap_or_default();
+            let aberto = self.seletor_de_cor.as_ref().filter(|s| s.campo == id);
             let linha = row![
-                container(Space::new()).width(26).height(26).style(caixa(amostra, LINE_STRONG(), 6.0)),
+                dica(botao(container(Space::new()).width(26).height(26).style(caixa(amostra, if aberto.is_some() { TEXTO() } else { LINE_STRONG() }, 6.0)), None, Color::TRANSPARENT, Color::TRANSPARENT, 6.0, Some(Mensagem::AlternarSeletorDeCor(id, da_amostra))), "Escolher na paleta".to_owned()),
                 column![rotulo(nome, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(explica, 11.5, MUTED())].spacing(1).width(Length::Fill),
                 campo(&crate::tema::hex_da_cor(automatica), &mostrado, CORPO, false, move |t| Mensagem::CorPropria(id, t), None).width(104),
             ]
@@ -3607,6 +3876,14 @@ impl App {
             let mut caixa_ = column![linha].spacing(4).width(330);
             if invalido {
                 caixa_ = caixa_.push(rotulo("Use 3 ou 6 dígitos hexadecimais.", 11.5, DANGER()));
+            }
+            if let Some(seletor) = aberto {
+                use crate::seletor_de_cor::{Area, Parte};
+                let area = |parte, altura: f32| {
+                    let cores = image(seletor.imagem(parte)).width(Length::Fill).height(altura).content_fit(ContentFit::Fill);
+                    stack![cores, canvas(Area { seletor, parte }).width(Length::Fill).height(altura)]
+                };
+                caixa_ = caixa_.push(column![area(Parte::Quadro, 150.0), area(Parte::Matiz, 18.0)].spacing(8).padding(Padding { top: 4.0, ..Padding::ZERO }));
             }
             caixa_.into()
         };
@@ -3666,29 +3943,31 @@ impl App {
             .spacing(12)
             .align_y(Alignment::Center),
         );
-        // O layout da sala: o modo 3D e a ordem dos três painéis
+        // O layout da sala: o modo 3D, numa caixa só dele com a ordem dos três painéis (travada com ele desligado), e o mapa
+        let em_3d = self.prefs.modo_3d;
         let ordem = self.prefs.ordem_dos_paineis;
         let nomes: Vec<String> = crate::tres_d::Painel::TODOS.iter().map(|p| p.nome().to_owned()).collect();
         let vaga = |i: usize, titulo_: &'static str| -> Element<'_, Mensagem> {
             let escolher = move |nome: String| crate::tres_d::Painel::do_nome(&nome).map_or(Mensagem::Nada, |p| Mensagem::OrdemDoPainel(i, p));
-            column![rotulo(titulo_, 12.0, MUTED()), lista(nomes.clone(), Some(ordem[i].nome().to_owned()), escolher)].spacing(4).width(Length::Fill).into()
+            let escolha = if em_3d { lista(nomes.clone(), Some(ordem[i].nome().to_owned()), escolher) } else { lista_travada(ordem[i].nome()) };
+            column![rotulo(titulo_, 12.0, MUTED()), escolha].spacing(4).width(Length::Fill).into()
         };
         let opcao = |nome: &'static str, sobre: &'static str, ligada: bool, aperta: Mensagem| row![column![rotulo(nome, 14.0, TEXTO()), rotulo(sobre, 12.0, MUTED())].spacing(2).width(Length::Fill), chave(ligada, aperta)].spacing(12).align_y(Alignment::Center);
+        let modo_3d = column![
+            opcao("Modo 3D", "O chat, as telas e as pessoas na sala lado a lado. O botão no alto de um painel mostra só ele.", em_3d, Mensagem::AlternarModo3D),
+            linha_fina(),
+            rotulo("Ordem dos painéis", 13.0, if em_3d { TEXTO() } else { MUTED() }),
+            row![vaga(0, "Esquerda"), vaga(1, "Meio"), vaga(2, "Direita")].spacing(10),
+            rotulo(if em_3d { "As telas ficam sempre com a parte maior. Com a janela mais estreita que 1100 px, a sala volta ao layout normal." } else { "Ligue o Modo 3D para mudar a ordem dos painéis." }, 12.0, MUTED()),
+        ]
+        .spacing(10);
         let layout_da_sala = column![
-            row![
-                column![rotulo("Modo 3D", 14.0, TEXTO()), rotulo("O chat, as telas e as pessoas na sala lado a lado. O botão no alto de um painel mostra só ele.", 12.0, MUTED())].spacing(2).width(Length::Fill),
-                chave(self.prefs.modo_3d, Mensagem::AlternarModo3D)
-            ]
-            .spacing(12)
-            .align_y(Alignment::Center),
+            container(modo_3d).padding(14).width(Length::Fill).style(caixa(Color::TRANSPARENT, LINE(), 10.0)),
             opcao("Mapa dos canais no centro", "Com ninguém transmitindo, o centro da sala mostra os canais e quem está em cada um. Desligado, os cartões das pessoas.", self.prefs.mapa_no_centro, Mensagem::MapaNoCentro(!self.prefs.mapa_no_centro)),
             opcao("Mapa parado", "O mapa do centro sem animação.", self.prefs.mapa_parado, Mensagem::AlternarMapaParado),
             opcao("Mapa pequeno em cima da lista", "Os canais num mapa pequeno, em cima da lista de Sua sala.", self.prefs.ceu_na_lista, Mensagem::AlternarCeuNaLista),
-            rotulo("Ordem dos painéis", 13.0, TEXTO()),
-            row![vaga(0, "Esquerda"), vaga(1, "Meio"), vaga(2, "Direita")].spacing(10),
-            rotulo("As telas ficam sempre com a parte maior. No layout normal, arraste o fundo da sala para o lado (ou use Shift+roda) para trocar entre eles nessa ordem. Com a janela mais estreita que 1100 px, o modo 3D volta ao layout normal.", 12.0, MUTED()),
         ]
-        .spacing(8);
+        .spacing(12);
         let tudo = column![
             janela,
             linha_fina(),
@@ -3699,7 +3978,7 @@ impl App {
             rotulo("As cores mudam na hora e ficam salvas neste PC.", 13.0, TEXTO_2()),
             iced::widget::Row::from_iter(cartoes).spacing(10).wrap(),
             text("Cores do layout").size(15).color(TEXTO()).font(peso(TITULO, SEMI)),
-            rotulo("Um código como #3366FF. Muda na hora.", 12.0, MUTED()),
+            rotulo("Clique no quadradinho para escolher na paleta, ou digite um código como #3366FF. Muda na hora.", 12.0, MUTED()),
             iced::widget::Row::from_iter(principais).spacing(16).wrap().vertical_spacing(10.0),
             rotulo("Em cinza: calculada a partir das cores principais. Escolha uma cor para usar a sua; apague o código para voltar ao automático.", 12.0, MUTED()),
             iced::widget::Row::from_iter(automaticas).spacing(16).wrap().vertical_spacing(10.0),
@@ -4225,7 +4504,9 @@ impl App {
 
         // Formas de entrar
         let mut botoes = Vec::new();
-        if !u.tem_senha {
+        if u.tem_senha {
+            botoes.push(pequeno("Trocar senha", Mensagem::AbrirSeguranca(AcaoDeSeguranca::TrocarSenha)));
+        } else {
             botoes.push(pequeno("Entrar também com senha", Mensagem::AbrirSeguranca(AcaoDeSeguranca::SenhaTambem)));
         }
         // Como o app atual: Vincular sem o Google; com ele, Trocar (e Desvincular, se a conta tem senha)
@@ -4235,7 +4516,7 @@ impl App {
         }
         let formas = match (u.tem_senha, u.google) {
             (true, true) => "Senha e Google",
-            (true, false) => "Senha. Trocar a senha fica no painel da conta",
+            (true, false) => "Senha",
             (false, true) => "Só pelo Google",
             (false, false) => "—",
         };
@@ -4298,6 +4579,7 @@ impl App {
                     AcaoDeSeguranca::DesligarDoisFatores => "Desligar a verificação em dois fatores",
                     AcaoDeSeguranca::NovosCodigos => "Gerar novos códigos de recuperação",
                     AcaoDeSeguranca::TrocarEmail => "Trocar o e-mail",
+                    AcaoDeSeguranca::TrocarSenha => "Trocar a senha",
                     AcaoDeSeguranca::SenhaTambem => "Entrar também com senha",
                     AcaoDeSeguranca::DesvincularGoogle => "Desvincular o Google",
                     AcaoDeSeguranca::VincularGoogle if self.conta.usuario.as_ref().is_some_and(|u| u.google) => "Trocar o Google",
@@ -4308,7 +4590,12 @@ impl App {
                 if com_email {
                     c = c.push(rotulado(if *acao == AcaoDeSeguranca::SenhaTambem { "E-mail para entrar com a senha" } else { "E-mail novo" }, campo("nome@exemplo.com", &self.seg_email, CORPO, false, Mensagem::SegEmail, None)));
                 }
-                if *acao == AcaoDeSeguranca::SenhaTambem {
+                // Trocar a senha pede sempre a atual, mesmo com dois fatores
+                let trocar_senha = *acao == AcaoDeSeguranca::TrocarSenha;
+                if trocar_senha {
+                    c = c.push(rotulado("Senha atual", campo("", &self.seg_senha, CORPO, true, Mensagem::SegSenha, None)));
+                }
+                if trocar_senha || *acao == AcaoDeSeguranca::SenhaTambem {
                     c = c.push(rotulado("Senha nova (8 letras ou mais)", campo("", &self.seg_nova_senha, CORPO, true, Mensagem::SegNovaSenha, None)));
                 }
                 // Com dois fatores, o servidor pede o código; sem, a senha atual (conta só do Google não tem nenhum dos dois). Vincular o
@@ -4319,15 +4606,17 @@ impl App {
                 }
                 if dois_fatores {
                     c = c.push(rotulado("Código do app autenticador (ou um de recuperação)", campo("6 dígitos", &self.seg_codigo, CORPO, false, Mensagem::SegCodigo, Some(Mensagem::ConfirmarSeguranca))));
-                } else if tem_senha {
+                } else if tem_senha && !trocar_senha {
                     c = c.push(rotulado("Sua senha, para confirmar", campo("", &self.seg_senha, CORPO, true, Mensagem::SegSenha, Some(Mensagem::ConfirmarSeguranca))));
                 }
                 let pronto = (!com_email || self.seg_email.contains('@'))
-                    && (*acao != AcaoDeSeguranca::SenhaTambem || self.seg_nova_senha.chars().count() >= 8)
+                    && (!(trocar_senha || *acao == AcaoDeSeguranca::SenhaTambem) || self.seg_nova_senha.chars().count() >= 8)
+                    && (!trocar_senha || !self.seg_senha.is_empty())
                     && (if dois_fatores { !self.seg_codigo.trim().is_empty() } else { !tem_senha || !self.seg_senha.is_empty() });
                 let (texto, tipo) = match acao {
                     AcaoDeSeguranca::DesligarDoisFatores | AcaoDeSeguranca::DesvincularGoogle => ("Confirmar", Tipo::Alerta),
                     AcaoDeSeguranca::TrocarEmail | AcaoDeSeguranca::SenhaTambem => ("Mandar o código", Tipo::Primario),
+                    AcaoDeSeguranca::TrocarSenha => ("Trocar", Tipo::Primario),
                     AcaoDeSeguranca::VincularGoogle => (if self.google_confirmado { "Vincular" } else { "Abrir o Google" }, Tipo::Primario),
                     _ => ("Continuar", Tipo::Primario),
                 };
@@ -4404,103 +4693,171 @@ impl App {
         container(c).padding(14).style(caixa(PANEL_2(), LINE(), 10.0)).into()
     }
 
-    /// O volume de uma pessoa. Só muda o que você ouve
+    /// A conta que a pessoa anunciou e o que ela é minha, para a dica do símbolo na capa. Quem diz ser um amigo e não provou leva o
+    /// nome da minha lista, para ficar claro de quem se trata. None: sem conta, ou eu
+    pub fn dica_de_amigo(&self, id: &str) -> Option<String> {
+        let c = self.conta_de(id).filter(|_| self.eu_na_sala() != id)?;
+        match self.conta.amigos.iter().find(|a| a.id == c.id) {
+            Some(_) if self.amigo_confirmado(id) => Some(format!("Amigos · conta {}", c.nome)),
+            Some(a) => Some(format!("Diz ser {} · não confirmado", a.nome)),
+            None => self.conta.usuario.is_some().then(|| format!("Adicionar como amigo · conta {}", c.nome)),
+        }
+    }
+
+    /// O símbolo ao lado do X: adiciona (a conta, e não o nome da sala), ou diz que já é amigo, ou que diz ser e não provou
+    fn selo_de_amigo<'a>(&'a self, p: &Pessoa) -> Option<Element<'a, Mensagem>> {
+        let texto = self.dica_de_amigo(&p.id)?;
+        let e_da_lista = self.conta_de(&p.id).is_some_and(|c| self.e_amigo(c));
+        let escuro = Color { a: 0.72, ..Color::BLACK };
+        let (desenho, cor, chao, aperta) = if !e_da_lista {
+            (AMIGO_MAIS, Color::WHITE, escuro, Some(Mensagem::AdicionarDaSala))
+        } else if self.amigo_confirmado(&p.id) {
+            (AMIGO_CERTO, BG(), OK(), None)
+        } else {
+            (AMIGO_DUVIDA, BG(), AVISO(), None)
+        };
+        let b = botao(container(icone(desenho, cor, 15.0)).width(28).height(28).center(28), Some(Color { a: chao.a.max(0.72), ..chao }), Color { a: 0.9, ..chao }, Color::TRANSPARENT, 14.0, aperta);
+        Some(container(dica(b, texto)).id(SELO_DE_AMIGO).into())
+    }
+
+    /// O topo do cartão da pessoa: o fundo do perfil dela (sem um, a cor dela), a foto pela metade em cima, o nome, onde ela está (para
+    /// quem pode mover, a lista dos canais) e as abas, em ícones
+    fn topo_do_cartao<'a>(&'a self, p: &Pessoa) -> Element<'a, Mensagem> {
+        let cor_dela = cor_da_pessoa(&p.id, p.eu);
+        let capa: Element<'a, Mensagem> = match self.fundo_de(&p.id, p.eu) {
+            Some(i) => image(i).width(Length::Fill).height(CAPA_DO_CARTAO).content_fit(ContentFit::Cover).into(),
+            None => container(Space::new()).width(Length::Fill).height(CAPA_DO_CARTAO).style(move |_| container::Style { background: Some(Background::Color(Color { a: 0.3, ..cor_dela })), ..container::Style::default() }).into(),
+        };
+        let fechar = botao(container(icone(J_FECHAR, Color::WHITE, 13.0)).width(28).height(28).center(28), Some(Color { a: 0.72, ..Color::BLACK }), Color { a: 0.9, ..Color::BLACK }, Color::TRANSPARENT, 14.0, Some(Mensagem::FecharVolume));
+        let recorte = Color { a: 1.0, ..FORTE() };
+        let foto = container(avatar_com(self.foto_no_cartao(&p.id), cor_dela, 60.0, p.falando, false, p.host)).width(70).height(70).center(70).style(redonda(recorte, Color::TRANSPARENT, 35.0));
+        // Mudar alguém de canal: arrastando na lista da voz, ou por aqui
+        let onde: Element<'a, Mensagem> = if self.pode_mover && p.na_voz {
+            self.pilula_do_canal(p)
+        } else {
+            rotulo(if p.na_voz { self.nome_do_canal(&p.canal) } else { "Fora da voz".to_owned() }, 12.0, MUTED()).wrapping(text::Wrapping::None).into()
+        };
+        let nomes = column![rotulo(p.nome.clone(), 16.0, TEXTO()).font(self.fonte_de(&p.id, peso(CORPO, SEMI))).wrapping(text::Wrapping::None), onde];
+        let aba = |desenho: &str, nome: &str, id: &'static str, voz: bool| {
+            let ligada = self.cartao_na_voz == voz;
+            let dentro = container(icone(desenho, if ligada { ACCENT() } else { MUTED() }, 16.0)).width(32).height(28).center_x(32).center_y(28);
+            let b = botao(dentro, ligada.then_some(Color { a: 0.16, ..ACCENT() }), if ligada { Color { a: 0.22, ..ACCENT() } } else { PANEL_3() }, Color::TRANSPARENT, 6.0, Some(Mensagem::AbaDoCartao(voz)));
+            container(dica(b, nome.to_owned())).id(id)
+        };
+        let abas = row![aba(RELOGIO, "Atividade", ABA_ATIVIDADE, false), aba(ALTO_FALANTE, "Voz", ABA_VOZ, true)].spacing(2);
+        stack![
+            column![capa, Space::new().height(ALTURA_DO_TOPO - CAPA_DO_CARTAO)],
+            container(row![].push(self.selo_de_amigo(p)).push(fechar).spacing(6)).width(Length::Fill).padding(10).align_x(iced::alignment::Horizontal::Right),
+            pin(foto).x(15.0).y(CAPA_DO_CARTAO - 28.0),
+            pin(container(nomes).width(154).clip(true)).x(97.0).y(NOME_NO_CARTAO),
+            pin(abas).x(340.0 - 15.0 - 66.0).y(CAPA_DO_CARTAO + 9.0),
+        ]
+        .width(Length::Fill)
+        .height(ALTURA_DO_TOPO)
+        .into()
+    }
+
+    /// O cartão de uma pessoa: a Atividade na frente, e o que se ajusta nela (volume, canal, silêncio) na aba Voz
     fn cartao_de_volume(&self) -> Element<'_, Mensagem> {
         let Some(p) = self.pessoa_do_volume() else { return Space::new().into() };
         let volume = self.volume_guardado(&p.nome);
         let silenciado = self.silenciado_por_mim(&p.nome);
-        let mudou = self.volume_mudou(&p.nome);
-        // O fundo do perfil atrás do nome, como a caixinha do app atual; escurecido, para o nome ler em cima
-        let imagem_de_fundo = self.fundo_de(&p.id, p.eu);
-        let (cor_do_nome, cor_de_baixo) = if imagem_de_fundo.is_some() { (Color::WHITE, Color { a: 0.8, ..Color::WHITE }) } else { (TEXTO(), MUTED()) };
-        let cabeca = row![avatar_com(self.foto_no_cartao(&p.id), cor_da_pessoa(&p.id, p.eu), 44.0, p.falando, false, false), column![rotulo(p.nome.clone(), 15.0, cor_do_nome).font(self.fonte_de(&p.id, peso(CORPO, SEMI))), rotulo("Só para você", 12.0, cor_de_baixo)].spacing(2).width(Length::Fill), botao_icone(J_FECHAR, cor_do_nome, 32.0, 15.0, false, Mensagem::FecharVolume)].spacing(10).align_y(Alignment::Center);
-        let com_fundo = imagem_de_fundo.is_some();
-        let cabeca: Element<'_, Mensagem> = match imagem_de_fundo {
-            Some(imagem_de_fundo) => stack![
-                image(imagem_de_fundo).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover),
-                container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.42, ..Color::BLACK })),
-                container(cabeca).width(Length::Fill).height(Length::Fill).padding(Padding { top: 0.0, left: 10.0, right: 6.0, bottom: 8.0 }).align_y(iced::alignment::Vertical::Bottom),
-            ]
-            .width(Length::Fill)
-            .height(110)
-            .into(),
-            None => cabeca.into(),
-        };
-        let voz = row![
-            column![row![rotulo("Voz", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), valor_do_volume(volume, 1.0, MUTED(), |g| Mensagem::VolumeDaPessoa(g * 100.0))], controle_de_volume(volume, 2.0, 1.0, Some(self.niveis_do_som.0.get(&p.id).copied().unwrap_or(0.0)), |g| Mensagem::VolumeDaPessoa(g * 100.0))].spacing(8).width(Length::Fill),
-            botao_redondo(if silenciado { SEM_SOM } else { ALTO_FALANTE }, TEXTO(), true, silenciado, Mensagem::SilenciarPessoa),
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center);
-        let mut coluna = column![cabeca].spacing(14).padding(16);
+        let na_voz = self.cartao_na_voz;
+        let mut coluna = column![].spacing(10).padding(Padding { top: 12.0, right: 15.0, bottom: 12.0, left: 15.0 });
         let (atividade, linhas) = self.atividade_no_cartao(&p.id);
         let historico = self.historico_no_cartao(&p.id);
-        let com_historico = historico.is_some();
-        if let Some(a) = atividade {
-            coluna = coluna.push(a);
-        }
-        if let Some(h) = historico {
-            coluna = coluna.push(h);
-        }
-        coluna = coluna.push(voz);
-        // As playlists que a pessoa mostra na sala
         let playlists = if p.eu { 0 } else { self.playlists_de(&p.id).len() };
-        if playlists > 0 {
+        let com_silencio = self.silencio_na_sala() && p.na_voz && !p.eu;
+        // O que a aba Atividade tem de altura: as linhas de agora (46, com 4 de vão), o nome Recentes e o mosaico com a legenda. O que não cabe na
+        // janela rola, e a setinha embaixo avisa
+        let mut da_lista = 50.0 * linhas as f32;
+        if let Some((_, altura)) = &historico {
+            da_lista += altura + if linhas > 0 { 26.0 } else { 0.0 };
+        }
+        let resto = ALTURA_DO_TOPO + 42.0 + if playlists > 0 { 46.0 } else { 0.0 };
+        let cabe = (self.tamanho.height - resto - 24.0).max(120.0);
+        let rola = da_lista > cabe;
+        let altura_da_lista = if rola { cabe } else { da_lista.max(50.0) };
+        if na_voz {
+            // Só muda o que você ouve
+            let nivel = self.niveis_do_som.0.get(&p.id).copied().unwrap_or(0.0);
+            let silenciar = if silenciado { "Voltar a ouvir, só para você" } else { "Silenciar só para você" };
+            coluna = coluna.push(
+                row![
+                    botao_com_dica(if silenciado { SEM_SOM } else { ALTO_FALANTE }, if silenciado { AVISO() } else { TEXTO() }, 30.0, 16.0, silenciar, false, Mensagem::SilenciarPessoa),
+                    barra_de_volume("Só para você", volume, 2.0, 1.0, nivel, |g| Mensagem::VolumeDaPessoa(g * 100.0)),
+                    container(valor_do_volume(volume, 1.0, MUTED(), |g| Mensagem::VolumeDaPessoa(g * 100.0))).width(44).align_x(iced::alignment::Horizontal::Right),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            );
+            if self.volume_mudou(&p.nome) {
+                coluna = coluna.push(container(link("Voltar a 100%", 12.0, ACCENT(), Mensagem::VoltarVolume)).width(Length::Fill).align_x(iced::alignment::Horizontal::Right));
+            }
+        } else {
+            let mut lista_ = column![].spacing(4);
+            let vazia = atividade.is_none() && historico.is_none();
+            let os_dois = linhas > 0 && historico.is_some();
+            if let Some(a) = atividade {
+                lista_ = lista_.push(a);
+            }
+            if let Some((h, _)) = historico {
+                if os_dois {
+                    lista_ = lista_.push(container(rotulo("Recentes", 12.0, MUTED())).height(22).center_y(22));
+                }
+                lista_ = lista_.push(h);
+            }
+            if vazia {
+                coluna = coluna.push(container(rotulo("Nada por aqui ainda.", 13.0, MUTED())).height(50).center_x(Length::Fill).center_y(50));
+            } else {
+                let corpo = scrollable(lista_)
+                    .id(CARTAO_DA_PESSOA)
+                    .direction(scrollable::Direction::Vertical(scrollable::Scrollbar::hidden()))
+                    .on_scroll(|v| Mensagem::CartaoNoFim(v.relative_offset().y > 0.98));
+                if rola {
+                    // A setinha some no fim, mas o lugar dela fica, para o cartão não mudar de altura
+                    let seta: Element<'_, Mensagem> = if self.cartao_no_fim {
+                        Space::new().height(18).into()
+                    } else {
+                        container(botao(container(icone(SETA, MUTED(), 16.0)).height(18).center_x(Length::Fill).center_y(18), None, PANEL_3(), Color::TRANSPARENT, 6.0, Some(Mensagem::DescerCartao)).width(Length::Fill)).id(SETA_DO_CARTAO).into()
+                    };
+                    coluna = coluna.push(column![container(corpo).height(altura_da_lista - 22.0), seta].spacing(4));
+                } else {
+                    coluna = coluna.push(corpo);
+                }
+            }
+        }
+        // As playlists que a pessoa mostra na sala
+        if playlists > 0 && !na_voz {
             let texto = if playlists == 1 { "1 playlist".to_owned() } else { format!("{playlists} playlists") };
             coluna = coluna.push(botao_texto(format!("Ver playlists ({texto})"), Tipo::Normal, 34.0, 13.0, Some(LISTA), Some(Mensagem::Playlist(crate::app::MsgPlaylist::DaPessoa(p.id.clone())))).width(Length::Fill));
         }
-        // Mudar alguém de canal: no app atual é arrastando. Aqui é por esta lista
-        if self.pode_mover && p.na_voz {
-            let nomes: Vec<String> = self.canais().into_iter().map(|c| c.1).collect();
-            coluna = coluna.push(row![rotulo("Canal", 13.0, TEXTO()).font(peso(CORPO, SEMI)).width(60), lista(nomes, Some(self.nome_do_canal(&p.canal)), Mensagem::MoverPessoa)].align_y(Alignment::Center));
-        }
-        if mudou {
-            coluna = coluna.push(botao_texto("Voltar a 100%", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::VoltarVolume)).width(Length::Fill));
-        }
-        // A conta que a pessoa anunciou: o nome do servidor embaixo e o Adicionar, que vai para a conta e não para o nome da sala
-        if let Some(c) = (!p.eu).then(|| self.conta_de(&p.id)).flatten() {
-            let amigo = self.conta.amigos.iter().find(|a| a.id == c.id);
-            let provou = self.amigo_confirmado(&p.id);
-            // Quem diz ser um amigo e não provou: o nome é o da minha lista, para ficar claro de quem se trata
-            let quem = match amigo {
-                Some(a) if !provou => format!("Diz ser {} · não confirmado", a.nome),
-                _ => format!("conta {}", c.nome),
-            };
-            let mut linha = row![rotulo(quem, 12.0, MUTED()).width(Length::Fill)].align_y(Alignment::Center);
-            if provou {
-                linha = linha.push(rotulo("Amigos", 12.0, OK()).font(peso(CORPO, SEMI)));
-            } else if amigo.is_none() && self.conta.usuario.is_some() {
-                linha = linha.push(botao_texto("Adicionar como amigo", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::AdicionarDaSala)));
-            }
-            coluna = coluna.push(linha);
-        }
         // Silenciar para a sala: qualquer um pode, e cada ação aparece no chat. Laranja, de cuidado
-        if self.silencio_na_sala() && p.na_voz && !p.eu {
-            coluna = coluna.push(linha_fina());
+        if na_voz && com_silencio {
+            let podem = self.silencio_de(&self.eu_na_sala()).is_none();
             match self.silencio_de(&p.id) {
                 Some(s) => {
                     let quem = format!("{} para a sala por {}", if s.surdo { "Ensurdecido" } else { "Silenciado" }, if s.por.is_empty() { "alguém" } else { &s.por });
-                    coluna = coluna.push(row![icone(CADEADO, AVISO(), 14.0), rotulo(quem, 12.0, MUTED())].spacing(8).align_y(Alignment::Center));
                     let liberar = if s.surdo { "Liberar áudio" } else { "Liberar microfone" };
-                    let podem = self.silencio_de(&self.eu_na_sala()).is_none();
-                    coluna = coluna.push(botao_texto(liberar, Tipo::Normal, 34.0, 13.0, None, podem.then_some(Mensagem::LiberarParaSala)).width(Length::Fill));
+                    coluna = coluna.push(row![icone(CADEADO, AVISO(), 14.0), rotulo(quem, 12.0, MUTED()).width(Length::Fill), acao(if s.surdo { FONE } else { MIC }, liberar, ACCENT(), podem.then_some(Mensagem::LiberarParaSala))].spacing(8).align_y(Alignment::Center));
                 }
                 None => {
-                    let podem = self.silencio_de(&self.eu_na_sala()).is_none();
                     coluna = coluna.push(row![
-                        botao_texto("Silenciar para a sala", Tipo::Alerta, 34.0, 13.0, None, podem.then_some(Mensagem::SilenciarParaSala(false))).width(Length::Fill),
-                        botao_texto("Ensurdecer", Tipo::Alerta, 34.0, 13.0, None, podem.then_some(Mensagem::SilenciarParaSala(true))).width(Length::Fill),
-                    ].spacing(8));
-                    coluna = coluna.push(rotulo("Ninguém mais ouve o microfone dela. Ensurdecer também corta o que ela ouve.", 12.0, MUTED()));
+                        dica(acao(MIC_OFF, "Silenciar para a sala", AVISO(), podem.then_some(Mensagem::SilenciarParaSala(false))), "Ninguém mais ouve o microfone dela".to_owned()),
+                        dica(acao(FONE_OFF, "Ensurdecer", AVISO(), podem.then_some(Mensagem::SilenciarParaSala(true))), "Também corta o que ela ouve".to_owned()),
+                    ].spacing(6));
                 }
             }
         }
         let fundo_escuro = mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.35, ..Color::BLACK }))).on_press(Mensagem::FecharVolume);
-        // Ao lado de onde clicou, como a miniatura do app atual; a altura é estimada pelo que o cartão mostra
-        let altura = if self.silencio_na_sala() { 470.0 } else { 380.0 } + if linhas > 0 { 24.0 + 54.0 * linhas as f32 } else { 0.0 } + if com_historico { 196.0 } else { 0.0 } + if com_fundo { 66.0 } else { 0.0 } + if playlists > 0 { 48.0 } else { 0.0 };
+        // Ao lado de onde clicou, como a miniatura do app atual; a altura é estimada pela maior das duas abas, para trocar de aba
+        // não tirar o cartão da janela
+        let da_atividade = altura_da_lista + if playlists > 0 { 46.0 } else { 0.0 };
+        let da_voz = 56.0 + if com_silencio { 38.0 } else { 0.0 };
+        let altura = ALTURA_DO_TOPO + 42.0 + da_atividade.max(da_voz);
         let lugar = crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho);
-        let cartao = container(opaque(container(coluna).width(340).style(elevado()))).padding(Padding { top: lugar.y, left: lugar.x, right: 0.0, bottom: 0.0 });
-        stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].into()
+        let cartao = container(opaque(container(column![self.topo_do_cartao(p), coluna]).width(340).style(elevado_com_capa()))).padding(Padding { top: lugar.y.round(), left: lugar.x.round(), right: 0.0, bottom: 0.0 });
+        stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].push(self.menu_de_canais(p, lugar)).into()
     }
 
     /// Quantos jogos novos da Steam esperam escolha (a bolinha), e a dica dela
@@ -4541,91 +4898,104 @@ impl App {
             let textos = column![rotulo(titulo, 13.5, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), sub].spacing(2).width(Length::Fill);
             row![figura, container(textos).clip(true).width(Length::Fill), tipo].spacing(10).align_y(Alignment::Center).height(46).into()
         };
-        let tipo = |desenho: &'static str, texto: &'static str| -> Element<'static, Mensagem> { row![icone(desenho, MUTED(), 12.0), rotulo(texto, 11.0, MUTED())].spacing(4).align_y(Alignment::Center).into() };
+        // Só o símbolo: o que ele quer dizer vai na dica
+        let tipo = |desenho: &'static str| -> Element<'static, Mensagem> { icone(desenho, MUTED(), 14.0).into() };
         let tempo = |desde: i64| -> Element<'static, Mensagem> {
             if desde == 0 { Space::new().into() } else { row![icone(RELOGIO, MUTED(), 11.0), rotulo(ha(desde, agora), 11.5, MUTED())].spacing(4).align_y(Alignment::Center).into() }
         };
-        let mut coluna = column![].spacing(8);
+        let mut coluna = column![].spacing(4);
         let mut linhas = 0;
         if let Some(m) = &a.musica {
             let titulo = if m.faixa.is_empty() { m.artista.clone() } else { m.faixa.clone() };
             let sub_texto = [if m.faixa.is_empty() { "" } else { m.artista.as_str() }, m.album.as_str()].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join(" · ");
             let sub: Element<'static, Mensagem> = rotulo(sub_texto, 12.0, MUTED()).wrapping(text::Wrapping::None).into();
             let marca: Element<'static, Mensagem> = if m.pausada {
-                tipo(MUSICA, "Pausada")
+                tipo(MUSICA)
             } else {
-                row![barrinhas(self.segundos(), self.pode_animar()), rotulo("Ouvindo agora", 11.0, MUTED())].spacing(4).align_y(Alignment::Center).into()
+                barrinhas(self.segundos(), self.pode_animar())
             };
             let nome = if m.faixa.is_empty() { m.artista.clone() } else { format!("{} — {}", m.faixa, m.artista) };
             let sobre = [nome, m.album.clone()].iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
             let aperta = Mensagem::AbrirLink(busca_no_spotify(&m.faixa, &m.artista));
             let corpo = botao(container(linha(&m.capa, MUSICA, titulo, sub, marca)).padding(Padding::from([0, 6])), None, PANEL_3(), Color::TRANSPARENT, 8.0, Some(aperta));
-            coluna = coluna.push(dica(corpo, format!("{sobre}\nAbrir no Spotify")));
+            coluna = coluna.push(dica(corpo, format!("{}: {sobre}\nAbrir no Spotify", if m.pausada { "Pausada" } else { "Ouvindo agora" })));
             linhas += 1;
         }
         if !a.jogo.is_empty() {
-            coluna = coluna.push(dica(container(linha(&a.jogo_imagem, JOGO, a.jogo.clone(), tempo(a.jogo_desde), tipo(JOGO, "Jogando"))).padding(Padding::from([0, 6])), a.jogo.clone()));
+            coluna = coluna.push(dica(container(linha(&a.jogo_imagem, JOGO, a.jogo.clone(), tempo(a.jogo_desde), tipo(JOGO))).padding(Padding::from([0, 6])), format!("Jogando {}", a.jogo)));
             linhas += 1;
         }
         if !a.tarefa.is_empty() {
             let desenho = if a.tarefa.starts_with("Codando") || a.tarefa.starts_with("Criando") { CODIGO } else { MONITOR };
-            coluna = coluna.push(container(linha("", desenho, a.tarefa.clone(), tempo(a.tarefa_desde), tipo(desenho, "Fazendo agora"))).padding(Padding::from([0, 6])));
+            coluna = coluna.push(container(linha("", desenho, a.tarefa.clone(), tempo(a.tarefa_desde), tipo(desenho))).padding(Padding::from([0, 6])));
             linhas += 1;
         }
-        (Some(container(coluna).padding(6).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 10.0)).into()), linhas)
+        (Some(coluna.into()), linhas)
     }
 
-    /// Os últimos jogos e músicas, como `sky-page-hist`: um mosaico do mais novo ao mais velho, o primeiro grande e os outros
-    /// quatro fechando a grade, menos o que já aparece agora
-    fn historico_no_cartao(&self, id: &str) -> Option<Element<'_, Mensagem>> {
+    /// Os últimos jogos e músicas, como `sky-page-hist`, e a altura disso: um mosaico do mais novo ao mais velho, o primeiro grande
+    /// e os outros quatro fechando a grade, menos o que já aparece agora. As imagens ficam limpas: o nome é um só, embaixo, do
+    /// quadrado em que o mouse passou por último (ao abrir, o mais novo). Com o mouse em um, os outros escurecem
+    fn historico_no_cartao(&self, id: &str) -> Option<(Element<'_, Mensagem>, f32)> {
         let itens = self.historico_de(id)?.mosaico(self.atividade_de(id));
-        if itens.is_empty() {
-            return None;
-        }
+        let qual = self.mosaico_em.min(itens.len().checked_sub(1)?);
         let agora = crate::atividade::agora_ms();
-        const LARGURA: f32 = 308.0;
         const VAO: f32 = 6.0;
-        let pequeno = (LARGURA - 3.0 * VAO) / 4.0;
-        let grande = 2.0 * pequeno + VAO;
-        let bloco = |x: &Lembranca, primeiro: bool| -> Element<'_, Mensagem> {
-            let lado = if primeiro { grande } else { pequeno };
-            let quando_ = quando(x.em, agora);
+        let luz = self.luz_do_mosaico();
+        let bloco = |n: usize| -> Element<'_, Mensagem> {
+            let x: &Lembranca = &itens[n];
+            let [_, _, lado] = lugar_no_mosaico(n);
+            // Ao abrir, um depois do outro: aparece e sobe até o lugar
+            let entrou = self.passo(self.mosaico_desde, QUADRADO_DEPOIS * n as u32, QUADRADO_ENTRA);
+            let raio = canto(8.0);
+            let forca = entrou * luz[n];
             let figura: Element<'_, Mensagem> = match self.atividade.imagem(&x.imagem) {
-                Some(img) => arte(img, x.imagem.starts_with("data:image/png"), Length::Fill, Length::Fill),
-                None => container(icone(if x.jogo { JOGO } else { MUSICA }, MUTED(), if primeiro { 34.0 } else { 20.0 })).width(Length::Fill).height(Length::Fill).center(Length::Fill).into(),
+                Some(img) if x.imagem.starts_with("data:image/png") => container(image(img).width(32).height(32).content_fit(ContentFit::Contain).opacity(forca)).width(Length::Fill).height(Length::Fill).center(Length::Fill).into(),
+                Some(img) => image(img).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Cover).border_radius(raio).opacity(forca).into(),
+                None => container(traco_a(if x.jogo { JOGO } else { MUSICA }, MUTED(), if n == 0 { 34.0 } else { 20.0 }, 2.0, forca)).width(Length::Fill).height(Length::Fill).center(Length::Fill).into(),
             };
-            // Embaixo, o nome; no grande, o "quando" fica no selo de cima e embaixo só o artista
-            let pe = [x.artista.clone(), if primeiro { String::new() } else { quando_.clone() }].iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
-            let mut textos = column![rotulo(x.nome.clone(), if primeiro { 13.0 } else { 11.0 }, Color::WHITE).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)].spacing(1);
-            if !pe.is_empty() {
-                textos = textos.push(rotulo(pe, if primeiro { 11.5 } else { 10.0 }, Color { a: 0.78, ..Color::WHITE }).wrapping(text::Wrapping::None));
-            }
-            let veu = container(container(textos).clip(true).padding(Padding::from([4, 6])).width(Length::Fill).style(fundo(Color { a: 0.62, ..Color::BLACK }))).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill);
-            let mut camadas = stack![figura, veu].width(lado).height(lado);
-            if primeiro {
-                let selo = container(row![icone(if x.jogo { JOGO } else { MUSICA }, Color::WHITE, 12.0), rotulo(quando_.clone(), 11.0, Color::WHITE)].spacing(4).align_y(Alignment::Center)).padding(Padding::from([3, 7])).style(caixa(Color { a: 0.6, ..Color::BLACK }, Color::TRANSPARENT, 10.0));
-                camadas = camadas.push(container(selo).padding(6));
-            }
-            let caixa_ = container(camadas).width(lado).height(lado).clip(true).style(caixa(PANEL_3(), LINE(), 8.0));
-            if x.jogo {
-                dica(caixa_, format!("{} · {quando_}", x.nome))
+            let chao = PANEL_3();
+            let caixa_ = container(figura).width(lado).height(lado).style(caixa(Color { a: chao.a * forca, ..chao }, Color::TRANSPARENT, 8.0));
+            let area = mouse_area(caixa_).on_enter(Mensagem::SobreRecente(n));
+            let quadrado: Element<'_, Mensagem> = if x.jogo {
+                area.into()
             } else {
                 // Como a música de agora: clicar abre a busca dela no Spotify
                 let (faixa, artista) = if x.artista.is_empty() { ("", x.nome.as_str()) } else { (x.nome.as_str(), x.artista.as_str()) };
-                let nome = if faixa.is_empty() { artista.to_owned() } else { format!("{faixa} — {artista}") };
-                let area = mouse_area(caixa_).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirLink(busca_no_spotify(faixa, artista)));
-                dica(area, format!("{nome} · {quando_}\nAbrir no Spotify"))
-            }
+                dica(area.interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirLink(busca_no_spotify(faixa, artista))), "Abrir no Spotify".to_owned())
+            };
+            float(quadrado).translate(move |_, _| iced::Vector::new(0.0, 10.0 * (1.0 - entrou))).into()
         };
-        let mut grade = row![bloco(&itens[0], true)].spacing(VAO);
+        let mut grade = row![bloco(0)].spacing(VAO);
         if itens.len() > 1 {
             let mut direita = column![].spacing(VAO);
-            for par in itens[1..].chunks(2) {
-                direita = direita.push(row(par.iter().map(|x| bloco(x, false))).spacing(VAO));
+            for inicio in (1..itens.len()).step_by(2) {
+                direita = direita.push(row((inicio..itens.len().min(inicio + 2)).map(&bloco)).spacing(VAO));
             }
             grade = grade.push(direita);
         }
-        Some(column![rotulo("Atividade", 13.0, TEXTO()).font(peso(CORPO, SEMI)), grade].spacing(8).into())
+        // Com algum nome comprido, a legenda já reserva a segunda linha: o cartão não muda de altura com o mouse
+        let altura = if itens.iter().any(|x| x.nome.chars().count() > 34) { 58.0 } else { 40.0 };
+        // Uma área só em volta de todos: passar pelo vão entre dois quadrados não pisca
+        let grade = container(mouse_area(grade).on_exit(Mensagem::SaiuDosRecentes)).width(Length::Fill).height(ALTURA_DO_MOSAICO);
+        // A legenda nova entra pelo lado para onde o mouse foi
+        let t = self.passo(self.legenda_desde, Duration::ZERO, FOCO_DURA);
+        let para = if lugar_no_mosaico(qual)[0] >= lugar_no_mosaico(self.mosaico_antes)[0] { 10.0 } else { -10.0 };
+        let legenda = |x: &Lembranca, a: f32, anda: f32| -> Element<'_, Mensagem> {
+            let embaixo = if x.jogo { "Jogo".to_owned() } else { x.artista.clone() };
+            let (forte, fraco) = (TEXTO(), MUTED());
+            let fraco = Color { a: fraco.a * a, ..fraco };
+            // Quando foi, na mesma linha do artista: o nome comprido dele é cortado antes, para a data sempre caber
+            let detalhe = row![container(rotulo(embaixo, 12.0, fraco).wrapping(text::Wrapping::None)).max_width(205).clip(true), rotulo(format!(" · {}", quando(x.em, agora)), 12.0, fraco).wrapping(text::Wrapping::None)];
+            let textos = column![rotulo(x.nome.clone(), 14.0, Color { a: forte.a * a, ..forte }).font(peso(CORPO, SEMI)).width(308), detalhe].spacing(1);
+            container(textos).padding(Padding { left: anda, ..Padding::ZERO }).into()
+        };
+        // A antiga some antes de a nova aparecer: as duas juntas viram um borrão
+        let mut legendas = stack![legenda(&itens[qual], (t * 2.0 - 1.0).max(0.0), para * (1.0 - t))];
+        if let Some(antes) = itens.get(self.mosaico_antes).filter(|_| t < 0.5) {
+            legendas = legendas.push(legenda(antes, 1.0 - t * 2.0, -para * t));
+        }
+        Some((column![grade, container(legendas).width(Length::Fill).height(altura).clip(true)].spacing(8).into(), ALTURA_DO_MOSAICO + 8.0 + altura))
     }
 
     /// "Ignorar o som destes apps", como `#excludeApps`: cada app é um chip que acende marcado. Trocando a fonte com a
@@ -4765,9 +5135,7 @@ impl App {
                 Some(Mensagem::AbrirVolume(p.id.clone())),
             );
             let mut linha = row![crate::onde::ao_apertar(dica(pessoa, format!("{}: volume e perfil", p.nome)), Mensagem::Apertou)].spacing(6).align_y(Alignment::Center);
-            if p.mudo {
-                linha = linha.push(icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, AMBAR(), 15.0));
-            }
+            linha = linha.push(self.sinais_de_mudo(p, AMBAR(), 14.0));
             if p.transmitindo {
                 linha = linha.push(container(text("AO VIVO").size(9).color(TINTA_VIVO()).font(peso(CORPO, font_extra()))).padding(Padding::from([3, 6])).style(caixa(VIVO(), VIVO(), 5.0)));
                 if !p.eu {
@@ -4891,30 +5259,108 @@ impl App {
         container(coluna).width(340).style(elevado()).id(alvos::MENU_DA_SALA_ABERTO).into()
     }
 
+    /// O topo do painel da conta: a capa só com o fundo do perfil (sem um, a cor da pessoa) e o botão de trocar; a foto pela
+    /// metade em cima dela, com o lápis, e o nome e o identificador embaixo, fora da imagem. Tirar e ajustar ficam em
+    /// Configurações › Perfil e conta
+    fn capa_da_conta<'a>(&'a self, u: &nebula_conta::Usuario) -> Element<'a, Mensagem> {
+        let capa: Element<'a, Mensagem> = match self.fundo_de("", true) {
+            Some(i) => image(i).width(Length::Fill).height(CAPA_DA_CONTA).content_fit(ContentFit::Cover).into(),
+            None => container(Space::new()).width(Length::Fill).height(CAPA_DA_CONTA).style(move |_| container::Style { background: Some(Background::Color(Color { a: 0.3, ..ACCENT() })), ..container::Style::default() }).into(),
+        };
+        let trocar = container(row![icone(LAPIS, Color::WHITE, 13.0), rotulo("Fundo", 12.0, Color::WHITE)].spacing(6).align_y(Alignment::Center)).padding(Padding::from([0, 11])).height(28).center_y(28);
+        let trocar = dica_abaixo(botao(trocar, Some(Color { a: 0.72, ..Color::BLACK }), Color { a: 0.9, ..Color::BLACK }, Color::TRANSPARENT, 14.0, Some(Mensagem::EscolherFundo)), "Trocar o fundo do perfil");
+        // O recorte em volta da foto e do lápis, na cor do painel
+        let recorte = Color { a: 1.0, ..FORTE() };
+        let lapis = container(icone(LAPIS, BG(), 12.0)).width(26).height(26).center(26).style(move |_| container::Style { background: Some(Background::Color(ACCENT())), border: Border { color: recorte, width: 2.0, radius: 13.0.into() }, ..container::Style::default() });
+        let foto = container(avatar_com(self.minha_foto_animada(), ACCENT(), 68.0, false, false, false)).width(76).height(76).center(76).style(redonda(recorte, Color::TRANSPARENT, 38.0));
+        let foto = botao(stack![foto, pin(lapis).x(50.0).y(50.0)].width(76).height(76), None, Color::TRANSPARENT, Color::TRANSPARENT, 38.0, Some(Mensagem::AlternarMenuDaFoto));
+        let identificador = row![text(u.identificador.clone()).size(12).color(MUTED()).font(MONO).wrapping(text::Wrapping::None), icone(COPIA, MUTED(), 14.0)].spacing(7).align_y(Alignment::Center);
+        let identificador = botao(container(identificador).height(22).center_y(22), None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(Mensagem::Copiar(u.identificador.clone())));
+        let nomes = column![rotulo(u.nome.clone(), 16.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), dica_abaixo(identificador, "Copiar o identificador")];
+        stack![
+            column![capa, Space::new().height(ALTURA_DA_CAPA - CAPA_DA_CONTA)],
+            container(trocar).width(Length::Fill).padding(10).align_x(iced::alignment::Horizontal::Right),
+            pin(foto).x(15.0).y(CAPA_DA_CONTA - 30.0),
+            pin(container(nomes).width(220).clip(true)).x(103.0).y(CAPA_DA_CONTA + 4.0),
+        ]
+        .width(Length::Fill)
+        .height(ALTURA_DA_CAPA)
+        .into()
+    }
+
+    /// O menu do lápis da foto. Clicar fora dele, no painel, fecha
+    fn menu_da_foto_(&self) -> Element<'_, Mensagem> {
+        let item = |desenho: &'static str, nome: &'static str, aperta: Mensagem| {
+            let dentro = container(row![icone(desenho, ACCENT(), 18.0), rotulo(nome, 13.0, TEXTO())].spacing(12).align_y(Alignment::Center)).padding(Padding::from([0, 12])).height(42).center_y(42).width(Length::Fill);
+            botao(dentro, None, PANEL_3(), Color::TRANSPARENT, 6.0, Some(aperta))
+        };
+        let menu = column![
+            item(MONITOR, "Escolher imagem deste computador", Mensagem::EscolherFoto),
+            item(ESTRELA_PERFIL, if self.tem_avatar { "Editar avatar do Nebula" } else { "Criar avatar pelo Nebula" }, Mensagem::AbrirAvatar),
+        ];
+        // Opaco mesmo com o vidro: fica por cima da frase
+        container(menu).padding(6).width(300).style(|t| container::Style { background: Some(Background::Color(Color { a: 1.0, ..FORTE() })), ..elevado()(t) }).into()
+    }
+
+    /// O fim do painel da conta: só os ícones, com o nome ao parar o mouse. Cada um clareia até o contorno do painel
+    fn rodape_da_conta(&self) -> Element<'_, Mensagem> {
+        let dentro = (canto(10.0) - 1.0).max(0.0);
+        let item = |id: &'static str, desenho: &'static str, nome: &'static str, raio: iced::border::Radius, aperta: Mensagem| {
+            let icone_ = container(icone(desenho, TEXTO_2(), 18.0)).width(Length::Fill).height(44).center_x(Length::Fill).center_y(44).id(id);
+            container(dica(trecho_da_barra(icone_, raio, aperta).width(Length::Fill), nome.to_owned())).width(Length::FillPortion(1))
+        };
+        let divisa = || container(Space::new()).width(1).height(44).style(fundo(LINE()));
+        let icones = row![
+            item(CONTA_NOME, LAPIS, "Trocar o nome", iced::border::bottom_left(dentro), Mensagem::AlternarTrocarIdentificador),
+            divisa(),
+            // Tirar e ajustar a foto e o fundo, a fonte do nome e a segurança (com a troca de senha)
+            item(CONTA_OPCOES, AJUSTES, "Mais opções do perfil", 0.0.into(), Mensagem::AbrirConfiguracoes(Aba::Conta)),
+            divisa(),
+            item(CONTA_SAIR, SAIR, "Sair da conta", iced::border::bottom_right(dentro), Mensagem::ContaSair),
+        ];
+        // Um de folga, para o mouse em cima não cobrir o contorno do painel
+        container(column![linha_fina(), icones]).padding(Padding { top: 0.0, right: 1.0, bottom: 1.0, left: 1.0 }).into()
+    }
+
     fn painel_conta(&self) -> Element<'_, Mensagem> {
-        let mut coluna = column![titulo(if self.logado() { "Sua conta" } else { "Conta Razze" })].spacing(12).padding(16);
+        // Com a conta, a capa do perfil no lugar do título
+        let mut coluna = if self.conta.usuario.is_some() { column![].spacing(12).padding(Padding { top: 10.0, right: 15.0, bottom: 14.0, left: 15.0 }) } else { column![titulo("Conta Razze")].spacing(12).padding(16) };
         let servidor = self.conta_servidor.unwrap_or(nebula_conta::ServidorDaConta { google: true, so_google: false, senha_antiga: true });
         // O formulário da senha some, como `.so-google` do app atual, até a pessoa dizer que já tinha uma
         let so_google = servidor.so_google && !self.conta_com_senha;
         let nome_pronto = !self.conta_ocupada && (2..=32).contains(&self.campo_nome.trim().len()) && self.campo_nome.trim().chars().all(|c| c.is_ascii_alphanumeric());
         if let Some(u) = &self.conta.usuario {
-            coluna = coluna.push(row![avatar(OK(), 44.0, false, false, false), column![rotulo(u.nome.clone(), 15.0, TEXTO()).font(peso(CORPO, SEMI)), text(u.identificador.clone()).size(12).color(MUTED()).font(MONO)].width(Length::Fill), botao_texto("Copiar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::Copiar(u.identificador.clone()))).width(64)].spacing(12).align_y(Alignment::Center));
-            let mudou = self.campo_frase.trim() != u.frase;
-            coluna = coluna.push(rotulado("Frase do perfil", row![campo("O que os amigos veem", &self.campo_frase, CORPO, false, Mensagem::CampoFrase, mudou.then_some(Mensagem::SalvarFrase)), botao_texto("Salvar", Tipo::Normal, 40.0, 13.0, None, mudou.then_some(Mensagem::SalvarFrase)).width(70)].spacing(6).align_y(Alignment::Center)));
+            let salvar = (self.frase_escrita() != u.frase).then_some(Mensagem::SalvarFrase);
+            // O Salvar só aparece com a frase mudada; a linha tem a mesma altura sem ele
+            let cabeca = row![rotulo("Frase do perfil", 12.0, MUTED()).width(Length::Fill)].push(salvar.clone().map(|m| botao_texto("Salvar", Tipo::Primario, 26.0, 12.0, None, Some(m)).width(70))).height(26).align_y(Alignment::Center);
+            // Três linhas à vista; a frase maior que isso rola. Enter salva: o servidor guarda tudo numa linha só
+            let frase = text_editor(&self.campo_frase)
+                .placeholder("O que os amigos veem")
+                .on_action(Mensagem::EditarFrase)
+                .size(13)
+                .font(CORPO)
+                .padding(9)
+                .height(72)
+                .key_binding(move |tecla| {
+                    use iced::keyboard::{Key, key::Named};
+                    use iced::widget::text_editor::Binding;
+                    match tecla.key {
+                        Key::Named(Named::Enter) => salvar.clone().map(Binding::Custom),
+                        _ => Binding::from_key_press(tecla),
+                    }
+                })
+                .style(|_, status| iced::widget::text_editor::Style {
+                    background: Background::Color(CAMPO()),
+                    border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: canto(6.0).into() },
+                    placeholder: MUTED(),
+                    value: TEXTO(),
+                    selection: Color { a: 0.35, ..ACCENT() },
+                });
+            coluna = coluna.push(column![cabeca, frase].spacing(5));
             if self.trocando_identificador {
                 let pode = (2..=32).contains(&self.campo_identificador.trim().len());
                 coluna = coluna.push(rotulado("Nome do identificador (uma vez a cada 7 dias)", row![campo("só letras sem acento e números", &self.campo_identificador, CORPO, false, Mensagem::CampoIdentificador, pode.then_some(Mensagem::TrocarIdentificador)), botao_texto("Trocar", Tipo::Primario, 40.0, 13.0, None, pode.then_some(Mensagem::TrocarIdentificador)).width(70)].spacing(6).align_y(Alignment::Center)));
             }
-            if self.trocando_senha {
-                let pode = !self.campo_senha.is_empty() && self.campo_senha_nova.len() >= 8;
-                let envia = pode.then_some(Mensagem::TrocarSenha);
-                coluna = coluna.push(rotulado("Senha atual", campo("", &self.campo_senha, CORPO, true, Mensagem::CampoSenha, None)));
-                coluna = coluna.push(rotulado("Senha nova (8 letras ou mais)", campo("", &self.campo_senha_nova, CORPO, true, Mensagem::CampoSenhaNova, envia.clone())));
-                coluna = coluna.push(rotulado("Código do app autenticador, se a conta tiver", campo("", &self.campo_codigo2, CORPO, false, Mensagem::CampoCodigo2, envia.clone())));
-                coluna = coluna.push(botao_texto("Trocar a senha", Tipo::Primario, 36.0, 13.0, None, envia).width(Length::Fill));
-            }
-            coluna = coluna.push(row![botao_texto("Trocar o nome", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::AlternarTrocarIdentificador)).width(Length::Fill), botao_texto("Trocar senha", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::AlternarTrocarSenha)).width(Length::Fill)].spacing(6));
-            coluna = coluna.push(botao_texto("Sair da conta", Tipo::Normal, 36.0, 14.0, None, Some(Mensagem::ContaSair)).width(Length::Fill));
         } else {
             if !self.conta_aviso.is_empty() {
                 coluna = coluna.push(rotulo(self.conta_aviso.as_str(), 13.0, TEXTO()));
@@ -5014,17 +5460,26 @@ impl App {
                 }
             }
         }
-        container(coluna).width(340).style(elevado()).id(alvos::CONTA).into()
+        let Some(u) = &self.conta.usuario else { return container(coluna).width(340).style(elevado()).id(alvos::CONTA).into() };
+        // Um de folga, para a capa não cobrir o contorno do painel
+        let painel = container(column![self.capa_da_conta(u), coluna, self.rodape_da_conta()]).width(340).style(elevado_com_capa()).id(alvos::CONTA);
+        if !self.menu_da_foto {
+            return painel.into();
+        }
+        let fora = opaque(mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_press(Mensagem::AlternarMenuDaFoto));
+        stack![painel, fora, pin(opaque(self.menu_da_foto_())).x(16.0).y(ALTURA_DA_CAPA + 8.0)].into()
     }
 
     /// Os amigos num lugar só: à esquerda, a lista; à direita, a conversa aberta ou como adicionar alguém. Numa janela estreita,
     /// um de cada vez
     fn painel_amigos(&self, altura: f32) -> Element<'_, Mensagem> {
+        let (aba, painel) = self.x_dos_amigos();
+        let no_canto = aba == painel;
         let largo = self.painel_de_amigos_largo();
         let adicionar = self.adicionando_amigo || self.conta.amigos.is_empty();
         if !largo {
             let dentro = if self.adicionando_amigo { self.lado_de_adicionar(false) } else { self.lista_de_amigos(380.0) };
-            return container(dentro).width(400).height(altura).style(elevado()).into();
+            return container(dentro).width(400).height(altura).clip(true).style(elevado_com_aba(no_canto, false)).into();
         }
         let direita: Element<'_, Mensagem> = if let Some(id) = &self.conversa {
             self.janela_da_conversa(id, altura, true)
@@ -5042,10 +5497,10 @@ impl App {
             container(dica_).width(Length::Fill).height(Length::Fill).center(Length::Fill).into()
         };
         let divisa = container(Space::new()).width(1).height(Length::Fill).style(fundo(LINE()));
-        container(row![self.lista_de_amigos(300.0), divisa, container(direita).width(Length::Fill)]).width(crate::app::PAINEL_DE_AMIGOS).height(altura).style(elevado()).into()
+        container(row![self.lista_de_amigos(300.0), divisa, container(direita).width(Length::Fill)]).width(crate::app::PAINEL_DE_AMIGOS).height(altura).clip(true).style(elevado_com_aba(no_canto, false)).into()
     }
 
-    /// Adicionar alguém: mandar o meu link ou usar o que recebi
+    /// Adicionar alguém: mandar o meu link ou usar o que recebi. Embaixo, os pedidos que mandei e ainda não aceitaram
     fn lado_de_adicionar(&self, ao_lado: bool) -> Element<'_, Mensagem> {
         fn quadro(dentro: iced::widget::Column<'_, Mensagem>) -> container::Container<'_, Mensagem> {
             container(dentro.spacing(10)).padding(14).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 12.0))
@@ -5056,6 +5511,12 @@ impl App {
             rotulo("O jeito mais fácil. Quem abrir e aceitar vira seu amigo. Cada link vale 7 dias, para 1 pessoa.", 12.5, MUTED()),
             botao_texto("Copiar meu link", Tipo::Primario, 38.0, 13.5, None, Some(Mensagem::CopiarMeuLink)).width(Length::Fill),
         ];
+        // O outro jeito de ser achado: passar o nome. Um nome comprido quebra a linha, sem empurrar o Copiar
+        if let Some(u) = self.conta.usuario.as_ref().filter(|u| !u.identificador.is_empty()) {
+            let nome = rotulo(u.identificador.clone(), 13.0, TEXTO()).font(MONO).wrapping(text::Wrapping::WordOrGlyph).width(Length::Fill);
+            let copiar = link("Copiar", 12.5, ACCENT(), Mensagem::Copiar(u.identificador.clone()));
+            mandar = mandar.push(column![rotulo("Ou passe o seu nome", 12.5, MUTED()), row![nome, copiar].spacing(8).align_y(Alignment::Center)].spacing(4));
+        }
         // Links ativos, como no app atual: até quando valem e Revogar
         for l in &self.conta.links {
             let dias = ((l.ate - crate::app::agora_ms()) / 86_400_000).max(0);
@@ -5079,32 +5540,36 @@ impl App {
         }
         let opcoes: Element<'_, Mensagem> = if ao_lado { row![mandar, receber].spacing(12).into() } else { column![mandar, receber].spacing(12).into() };
         let mut coluna = column![cabeca, rotulo("Com amigos aqui, você vê quem está online, entra na sala deles sem código nem senha e manda mensagem.", 13.0, TEXTO_2()), opcoes].spacing(12).padding(16);
-        if let Some(u) = self.conta.usuario.as_ref().filter(|u| !u.identificador.is_empty()) {
-            coluna = coluna.push(row![rotulo("O seu nome para os amigos:", 12.5, MUTED()), rotulo(u.identificador.clone(), 13.0, TEXTO()).font(MONO), link("Copiar", 12.5, ACCENT(), Mensagem::Copiar(u.identificador.clone()))].spacing(8).align_y(Alignment::Center));
+        if !self.conta.enviados.is_empty() {
+            let mut pendente = column![rotulo(format!("Pendente · {}", self.conta.enviados.len()), 15.0, TEXTO()).font(peso(CORPO, SEMI))];
+            for p in &self.conta.enviados {
+                let nome = column![rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)).wrapping(text::Wrapping::None), rotulo("Esperando aceitar", 12.0, MUTED())];
+                let cancelar = botao_com_dica(J_FECHAR, MUTED(), 30.0, 15.0, "Cancelar o pedido", false, Mensagem::CancelarPedido(p.id.clone()));
+                pendente = pendente.push(row![avatar(cor_da_pessoa(&p.id, false), 30.0, false, false, false), container(nome).width(Length::Fill).clip(true), cancelar].spacing(10).align_y(Alignment::Center));
+            }
+            coluna = coluna.push(quadro(pendente));
         }
         rolagem(coluna).height(Length::Fill).into()
     }
 
     fn lista_de_amigos(&self, largura: f32) -> Element<'_, Mensagem> {
         let sobre = |t: String| container(text(espacado(&t)).size(10).color(MUTED()).font(peso(CORPO, font_extra()))).padding(Padding { top: 8.0, left: 6.0, right: 0.0, bottom: 3.0 });
-        let acao_pequena = |desenho: &str, c: Color, dica: &'static str, m: Mensagem| botao_com_dica(desenho, c, 30.0, 15.0, dica, false, m);
+        let acao_pequena = |desenho: &str, c: Color, dica: &'static str, m: Mensagem| botao_com_dica(desenho, c, PORTA_FECHADA, 15.0, dica, false, m);
         let foto = |id: &str, online: bool| stack![avatar(cor_da_pessoa(id, false), 30.0, false, false, false), pin(bolinha(online)).x(24.0).y(24.0)];
-        let mut lista = column![].spacing(2).padding(Padding { top: 0.0, left: 0.0, right: 8.0, bottom: 0.0 });
+        let mut lista = column![].spacing(2).padding(Padding { top: 0.0, left: 0.0, right: 0.0, bottom: 8.0 });
+        // As linhas têm altura fixa: a soma diz se a lista passa do painel
+        const LINHA: f32 = 50.0;
+        const GRUPO: f32 = 26.0;
+        let mut altura_da_lista = 0.0;
         // Buscando, só os amigos com o nome, sem os pedidos nem os grupos
         let busca = sem_acento(self.busca_de_amigos.trim());
         if busca.is_empty() && !self.conta.recebidos.is_empty() {
             lista = lista.push(sobre(format!("PEDIDOS DE AMIZADE · {}", self.conta.recebidos.len())));
+            altura_da_lista += GRUPO + LINHA * self.conta.recebidos.len() as f32;
             for p in &self.conta.recebidos {
                 let nome = rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)).wrapping(text::Wrapping::None);
                 let aceitar = botao_texto("Aceitar", Tipo::Normal, 32.0, 12.5, None, Some(Mensagem::AceitarPedido(p.id.clone())));
                 lista = lista.push(row![avatar(cor_da_pessoa(&p.id, false), 30.0, false, false, false), container(nome).width(Length::Fill).clip(true), aceitar].spacing(10).align_y(Alignment::Center).height(48).padding(Padding::from([0, 6])));
-            }
-        }
-        if busca.is_empty() && !self.conta.enviados.is_empty() {
-            lista = lista.push(sobre(format!("PEDIDOS ENVIADOS · {}", self.conta.enviados.len())));
-            for p in &self.conta.enviados {
-                let nome = column![rotulo(p.nome.clone(), 14.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)).wrapping(text::Wrapping::None), rotulo("Esperando aceitar", 12.0, MUTED())];
-                lista = lista.push(row![avatar(cor_da_pessoa(&p.id, false), 30.0, false, false, false), container(nome).width(Length::Fill).clip(true), acao_pequena(J_FECHAR, MUTED(), "Cancelar o pedido", Mensagem::CancelarPedido(p.id.clone()))].spacing(10).align_y(Alignment::Center).height(48).padding(Padding::from([0, 6])));
             }
         }
         // Os online primeiro; em cada grupo, quem conversou por último, depois pelo nome
@@ -5125,6 +5590,7 @@ impl App {
                 let quantos = self.conta.amigos.iter().filter(|b| b.online == a.online).count();
                 lista = lista.push(sobre(format!("{} · {quantos}", if a.online { "ONLINE" } else { "OFFLINE" })));
                 grupo_de_antes = Some(a.online);
+                altura_da_lista += GRUPO;
             }
             // Na sala, o que está jogando ou ouvindo (a atividade da RazzeAPI), ou só Online, como `hub.js`
             let situacao = match &a.atividade {
@@ -5136,28 +5602,49 @@ impl App {
             let n = self.nao_lidas.get(&a.id).copied().unwrap_or(0);
             let ult = ultima(&a.id);
             let abaixo = ult.map_or(situacao, |m| format!("{}{}", if m.de == eu { "você: " } else { "" }, previa(m)));
-            let textos = column![rotulo(a.nome.clone(), 14.0, TEXTO()).wrapping(text::Wrapping::None), rotulo(abaixo, 12.0, if n > 0 { TEXTO() } else { MUTED() }).wrapping(text::Wrapping::None)];
-            let mut dados = row![foto(&a.id, a.online), container(textos).width(Length::Fill).clip(true)].spacing(10).align_y(Alignment::Center).height(48).padding(Padding::from([0, 6]));
-            let mut fim = column![].spacing(3).align_x(Alignment::End);
+            let sala = self.sala_do_amigo(&a.id);
+            let porta = self.porta_aberta(&a.id);
+            let convida = a.online && self.posso_convidar();
+            // O que sobra para a mensagem: ela termina em reticências, em vez de cortada no meio de uma letra
+            let ocupado = 24.0 + 12.0 + 40.0 + if n > 0 { 34.0 } else { 0.0 };
+            let abaixo = encurtar(&abaixo, (largura - ocupado).max(20.0), 12.0, CORPO);
+            let mut de_cima = row![container(rotulo(a.nome.clone(), 14.0, TEXTO()).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
             if let Some(m) = ult {
-                fim = fim.push(text(hora_da_conversa(m.quando, grupo_da_conversa(Some(m.quando), hoje), hoje)).size(11).color(MUTED()).font(MONO));
+                de_cima = de_cima.push(rotulo(hora_da_conversa(m.quando, grupo_da_conversa(Some(m.quando), hoje), hoje), 11.0, MUTED()).wrapping(text::Wrapping::None));
             }
+            // A porta e o Convidar ficam por cima da linha, na altura do nome e da hora: aqui vai só o lugar deles
+            let acoes = if sala.is_some() { PORTA_FECHADA + PORTA_ABRE * porta } else { 0.0 } + if convida { PORTA_FECHADA } else { 0.0 } + if sala.is_some() && convida { 4.0 } else { 0.0 };
+            if acoes > 0.0 {
+                de_cima = de_cima.push(Space::new().width(acoes - 2.0));
+            }
+            let mut de_baixo = row![container(rotulo(abaixo, 12.0, if n > 0 { TEXTO() } else { MUTED() }).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
             if n > 0 {
-                fim = fim.push(numero_de_novas(n));
+                de_baixo = de_baixo.push(numero_de_novas(n));
             }
-            dados = dados.push(fim);
+            let dados = row![foto(&a.id, a.online), column![de_cima.height(20), de_baixo.height(18)].width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(48).padding(Padding::from([0, 6]));
             let aberta = self.conversa.as_deref() == Some(a.id.as_str());
-            let conversa = botao(container(dados).clip(true), aberta.then_some(PANEL_2()), PANEL_2(), Color::TRANSPARENT, 8.0, Some(Mensagem::AbrirConversa(a.id.clone()))).width(Length::Fill);
+            // Com a porta, quem clareia é a linha inteira, junto com ela
+            let conversa = botao(container(dados).clip(true), (aberta && sala.is_none()).then_some(PANEL_2()), if sala.is_some() { Color::TRANSPARENT } else { PANEL_2() }, Color::TRANSPARENT, 8.0, Some(Mensagem::AbrirConversa(a.id.clone()))).width(Length::Fill);
             let conversa = if do_convite.as_deref() == Some(a.id.as_str()) { container(conversa).id(alvos::CONVERSA_DO_CONVITE) } else { container(conversa) };
-            let mut linha = row![conversa.width(Length::Fill)].spacing(4).align_y(Alignment::Center);
-            if let Some(i) = self.sala_do_amigo(&a.id) {
-                linha = linha.push(botao_texto("Entrar", Tipo::Normal, 32.0, 12.5, None, Some(Mensagem::EntrarNaSalaDoAmigo(i))));
+            let mut botoes = row![].spacing(4);
+            if let Some(i) = sala {
+                botoes = botoes.push(container(porta_do_amigo(porta, Mensagem::EntrarNaSalaDoAmigo(i))).id(PORTA_DO_AMIGO));
             }
-            if a.online && self.posso_convidar() {
+            if convida {
                 let convidar = acao_pequena(ENVIAR, TEXTO(), "Convidar para a sala", Mensagem::ConvidarAmigo(a.id.clone()));
-                linha = linha.push(if std::mem::replace(&mut convidar_aceso, true) { container(convidar) } else { container(convidar).id(alvos::CONVIDAR_AMIGO) });
+                botoes = botoes.push(if std::mem::replace(&mut convidar_aceso, true) { container(convidar) } else { container(convidar).id(alvos::CONVIDAR_AMIGO) });
             }
-            lista = lista.push(linha);
+            // A linha tem 48: 5 de folga em cima e 20 do nome, então o meio dele fica em 15
+            let botoes = container(botoes).width(Length::Fill).align_x(Alignment::End).padding(Padding { top: 15.0 - PORTA_FECHADA / 2.0, right: 4.0, ..Padding::ZERO });
+            let linha = stack![conversa.width(Length::Fill), botoes];
+            lista = if sala.is_some() {
+                let claro = if aberta { 1.0 } else { porta };
+                let linha = container(linha).width(Length::Fill).style(caixa(Color { a: PANEL_2().a * claro, ..PANEL_2() }, Color::TRANSPARENT, canto(8.0)));
+                lista.push(mouse_area(linha).on_enter(Mensagem::SobreAmigo(a.id.clone())).on_exit(Mensagem::SaiuDoAmigo(a.id.clone())))
+            } else {
+                lista.push(linha)
+            };
+            altura_da_lista += LINHA;
         }
         // As anotações: uma conversa com a própria conta, que abre em todos os seus aparelhos
         if !eu.is_empty() && (busca.is_empty() || "voce anotacoes".contains(busca.as_str())) {
@@ -5165,16 +5652,34 @@ impl App {
             let textos = column![rotulo("Você (anotações)", 14.0, TEXTO()), rotulo(abaixo, 12.0, MUTED()).wrapping(text::Wrapping::None)];
             let dados = row![avatar(cor_da_pessoa(eu, false), 30.0, false, false, false), container(textos).width(Length::Fill).clip(true)].spacing(10).align_y(Alignment::Center).height(48).padding(Padding::from([0, 6]));
             let aberta = self.conversa.as_deref() == Some(eu);
+            altura_da_lista += 10.0 + LINHA;
             lista = lista.push(Space::new().height(8)).push(botao(container(dados).clip(true), aberta.then_some(PANEL_2()), PANEL_2(), Color::TRANSPARENT, 8.0, Some(Mensagem::AbrirConversa(eu.to_owned()))).width(Length::Fill));
         }
-        let mut cabeca = row![container(titulo("Amigos")).width(Length::Fill)].height(32).align_y(Alignment::Center);
+        // Sem título: a aba embaixo já diz Amigos
+        let mut cabeca = row![container(campo("Buscar amigo", &self.busca_de_amigos, CORPO, false, Mensagem::BuscarAmigo, None)).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
         // Com o lado de adicionar já aberto, o botão sobra
         let aberto = self.painel_de_amigos_largo() && self.conversa.is_none() && (self.adicionando_amigo || self.conta.amigos.is_empty());
         if !aberto {
-            cabeca = cabeca.push(botao_texto("Adicionar", Tipo::Normal, 32.0, 12.5, Some(MAIS), Some(Mensagem::AdicionandoAmigo(true))));
+            let mais = botao(container(icone(AMIGO_MAIS, TEXTO(), 17.0)).width(36).height(36).center(36), None, PANEL_2(), LINE_STRONG(), 18.0, Some(Mensagem::AdicionandoAmigo(true)));
+            cabeca = cabeca.push(container(dica(mais, "Adicionar um amigo".to_owned())).id(ADICIONAR_NA_LISTA));
         }
-        let buscar = campo("Buscar amigo", &self.busca_de_amigos, CORPO, false, Mensagem::BuscarAmigo, None);
-        container(column![cabeca, buscar, rolagem(lista).height(Length::Fill)].spacing(10).padding(12)).width(largura).height(Length::Fill).into()
+        // Sem barra de rolagem: a lista vai até o fim do painel e some aos poucos ali, com uma setinha enquanto há mais embaixo
+        // (cortada antes, a aba, da mesma cor, parecia tapar o nome)
+        let cabe = altura_da_lista <= (self.tamanho.height - 80.0).min(560.0) - 60.0;
+        let lista = scrollable(lista).id(LISTA_DE_AMIGOS).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::hidden())).width(Length::Fill).height(Length::Fill).on_scroll(|v| Mensagem::AmigosNoFim(v.relative_offset().y > 0.98));
+        let pe: Element<'_, Mensagem> = if cabe || self.amigos_no_fim {
+            Space::new().into()
+        } else {
+            let (some, cheio) = (Color { a: 0.0, ..FORTE() }, FORTE());
+            let sumindo = iced::gradient::Linear::new(iced::Degrees(180.0)).add_stop(0.0, some).add_stop(0.6, cheio).add_stop(1.0, cheio);
+            let seta = botao(container(icone(SETA, TEXTO_2(), 16.0)).width(44).height(20).center_x(44).center_y(20), None, PANEL_3(), Color::TRANSPARENT, 10.0, Some(Mensagem::DescerAmigos));
+            container(container(container(seta).id(SETA_DOS_AMIGOS)).width(Length::Fill).height(SOME_NO_FIM).center_x(Length::Fill).align_bottom(SOME_NO_FIM).padding(Padding { bottom: 2.0, ..Padding::ZERO }).style(move |_| container::Style { background: Some(sumindo.into()), ..container::Style::default() }))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_bottom(Length::Fill)
+                .into()
+        };
+        container(column![cabeca, stack![lista, pe]].spacing(10)).padding(Padding { bottom: 1.0, ..Padding::new(12.0) }).width(largura).height(Length::Fill).into()
     }
 }
 
@@ -5214,7 +5719,7 @@ mod testes {
         assert_eq!(grupo_da_conversa(Some(em(2026, 12, 14, 23)), hoje), "Ontem");
         assert_eq!(grupo_da_conversa(Some(em(2026, 12, 10, 8)), hoje), "Esta semana");
         assert_eq!(grupo_da_conversa(Some(em(2026, 12, 8, 8)), hoje), "Antes");
-        assert_eq!(hora_da_conversa(em(2026, 12, 14, 22), "Ontem", hoje), "22:07");
+        assert_eq!(hora_da_conversa(em(2026, 12, 14, 22), "Ontem", hoje), "ontem 22:07");
         assert_eq!(hora_da_conversa(em(2026, 12, 10, 8), "Esta semana", hoje), "qui");
         assert_eq!(hora_da_conversa(em(2026, 10, 10, 8), "Antes", hoje), "10 out");
         assert_eq!(hora_da_conversa(em(2025, 10, 10, 8), "Antes", hoje), "10 out 2025");

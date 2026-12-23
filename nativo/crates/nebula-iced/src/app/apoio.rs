@@ -1,6 +1,6 @@
 //! Apoiar com Pix e Feedback e bugs no app, como `renderer/apoio.js` e `renderer/feedback.js` do app atual.
 //!
-//! As duas janelas abrem pelo menu da conta (Início) e pelo Mais (sala); o Apoiar também pelo botão do topo do Início.
+//! O Apoiar abre só pelo botão do topo do Início; o Feedback, pelo menu da conta (Início) e pelo Mais (sala).
 //! Fechar não apaga o que a pessoa escreveu no feedback: só enviar limpa. O print entra por Escolher, Ctrl+V ou arrastando
 //! o arquivo para a janela, e é reduzido aqui antes de ir.
 

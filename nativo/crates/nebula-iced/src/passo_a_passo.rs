@@ -18,6 +18,7 @@ pub mod alvos {
     pub const ENTRAR: &str = "passo-entrar";
     pub const ENTRAR_NA_VOZ: &str = "passo-entrar-na-voz";
     pub const OPCOES: &str = "passo-opcoes";
+    pub const CRIAR_COM_SENHA: &str = "passo-criar-com-senha";
     pub const SENHA_DA_SALA: &str = "passo-senha-da-sala";
     pub const AMIGOS_AO_CRIAR: &str = "passo-amigos-ao-criar";
     pub const CRIAR: &str = "passo-criar";
@@ -184,7 +185,12 @@ impl Operation<Option<Rectangle>> for Medir {
 
 /// Mede onde está o alvo agora
 pub fn medir(alvo: &'static str) -> Task<Mensagem> {
-    iced::advanced::widget::operate(Medir { alvo: Id::new(alvo), deslocamento: Vector::ZERO, rolagem: None, achou: None }).map(Mensagem::AlvoMedido)
+    onde_esta(alvo).map(Mensagem::AlvoMedido)
+}
+
+/// Onde um container está na janela, pelo id. None: não está na tela
+pub fn onde_esta(alvo: &'static str) -> Task<Option<Rectangle>> {
+    iced::advanced::widget::operate(Medir { alvo: Id::new(alvo), deslocamento: Vector::ZERO, rolagem: None, achou: None })
 }
 
 /// Onde o balão fica: embaixo do alvo, ou em cima, ou ao lado, sem sair da janela
@@ -287,8 +293,10 @@ impl App {
                 let amigos = if self.logado() { "Ligado, os amigos de quem está na sala entram sem senha, pela lista do Início deles." } else { "Com conta, os amigos de quem está na sala entram sem senha, pela lista do Início deles." };
                 let galera = if self.logado() { "Os seus amigos também veem a sala na lista do Início." } else { "Com uma conta, os seus amigos veem a sala na lista e entram com um clique." };
                 vec![
-                    Passo { feito: self.opcoes_abertas, ..passo(alvos::OPCOES, "Opções da sala", "Antes de criar, as opções deixam escolher a senha e quem entra sem ela. Criar sala, direto, usa o que estiver aqui.".to_owned(), None) },
-                    passo(alvos::SENHA_DA_SALA, "A senha", "Pela internet a sala sempre tem senha: vazia, o app gera uma; se você escolher, no mínimo 4 letras.".to_owned(), Some(Botao::Entendi)),
+                    Passo { feito: self.menu_de_criar.is_some() || self.opcoes_abertas, ..passo(alvos::OPCOES, "Mais jeitos de criar", "Criar sala, direto, abre na hora com uma senha gerada pelo app. A setinha mostra a opção de escolher a senha.".to_owned(), None) },
+                    Passo { feito: self.opcoes_abertas, ..passo(alvos::CRIAR_COM_SENHA, "Criar sala com senha", "Aqui você define a senha e quem entra sem ela, antes de a sala abrir.".to_owned(), None) },
+                    // Sem uma senha que valha, o Criar sala do diálogo fica desligado: o Entendi só aparece com ela
+                    passo(alvos::SENHA_DA_SALA, "A senha", "Digite a senha da sala, com pelo menos 4 letras ou números. É ela que os amigos usam junto com o código.".to_owned(), self.senha_escolhida_vale().then_some(Botao::Entendi)),
                     passo(alvos::AMIGOS_AO_CRIAR, "Quem pode entrar sem senha", format!("{amigos} Desligado, só com o código e a senha."), Some(Botao::Entendi)),
                     Passo { feito: self.tela == Tela::Sala, ..passo(alvos::CRIAR, "Criar a sala", "Isso abre uma sala de verdade. Ela fecha quando todo mundo sair, e no fim do passo a passo dá para encerrar.".to_owned(), None) },
                     Passo { feito: self.menu_aberto, ..passo(alvos::MENU_DA_SALA, "O menu da sala", "O nome da sala, no alto do painel, abre o que o host precisa: o código, a senha e quem pode entrar.".to_owned(), None) },

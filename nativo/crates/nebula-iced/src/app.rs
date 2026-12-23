@@ -26,6 +26,8 @@ use tokio::sync::mpsc;
 mod admin;
 mod apoio;
 mod playlists;
+mod canais;
+pub use canais::{Canais, MsgCanais};
 mod novidades;
 mod celular;
 mod comando;
@@ -56,13 +58,26 @@ const CANAL: &str = "";
 const ESPERA_DO_ERRO: Duration = Duration::from_secs(3);
 /// A música no palco, entre as transmissões: o lugar dela em `lugares` e o destaque, quando ela é a grande
 pub const MUSICA_NO_PALCO: &str = "musica";
-/// Na música grande entre as transmissões, os controles ficam embaixo do player, dentro do lugar dela: em cima, ficariam
-/// sob Convidar e Mais
-pub const CONTROLES_DA_MUSICA: f32 = 46.0;
+/// A frase do perfil, como `BIO_MAX` no servidor
+const MAX_FRASE: usize = 128;
+/// O mosaico dos recentes: quanto o foco e a legenda levam para trocar de quadrado, e cada quadrado para entrar, um depois do outro
+pub const FOCO_DURA: Duration = Duration::from_millis(240);
+/// Quanto sobra das outras capas enquanto o mouse está em uma
+const FORA_DO_FOCO: f32 = 0.38;
+pub const QUADRADO_ENTRA: Duration = Duration::from_millis(240);
+/// O painel de amigos subindo da aba
+pub const AMIGOS_SOBEM: Duration = Duration::from_millis(220);
+pub const QUADRADO_DEPOIS: Duration = Duration::from_millis(50);
+/// A lista da Atividade no cartão da pessoa, para a setinha descer
+pub const CARTAO_DA_PESSOA: &str = "cartao-da-pessoa";
+/// A barra dos controles embaixo da tela grande, seja uma transmissão (colada nela) ou a música (10 de folga e 36 de altura)
+pub const CONTROLES_DA_TELA: f32 = 46.0;
 /// O espaço da pílula "Abrir as telas" acima do player, quando as telas estão minimizadas e a música está no palco
-pub const PILULA_DAS_TELAS: f32 = 56.0;
+pub const PILULA_DAS_TELAS: f32 = 50.0;
 /// O campo de escrever da conversa aberta, para o foco ir para ele ao abrir
 pub const CAMPO_DA_CONVERSA: &str = "campo-da-conversa";
+/// A senha do Criar sala com senha: o diálogo abre com o cursor nela
+pub const CAMPO_DA_SENHA_NOVA: &str = "campo-da-senha-nova";
 /// Os campos da janela Música: o de cima (link ou nome) e o do nome da playlist
 pub const CAMPO_DA_MUSICA: &str = "campo-da-musica";
 pub const CAMPO_DA_PLAYLIST: &str = "campo-da-playlist";
@@ -74,6 +89,34 @@ pub const AMIGOS_COM_NOVAS: f32 = 122.0;
 pub const PAINEL_DE_AMIGOS: f32 = 800.0;
 pub const CHIP_NA_BARRA: f32 = 34.0;
 pub const MAIS_NA_BARRA: f32 = 44.0;
+/// Uma conversa aberta na barra: até quanto o nome ocupa, e o que ela cresce além dele (o X e os vãos)
+pub const NOME_NA_BARRA: f32 = 110.0;
+pub const CHIP_ABERTO: f32 = 32.0;
+/// A sobra no fim da barra, onde cabe a curva da última aba
+pub const FIM_DA_BARRA: f32 = 10.0;
+/// Até quando, depois de o mouse chegar da vizinha, o X ainda conta como clique na conversa
+const CLIQUE_AO_CHEGAR: Duration = Duration::from_millis(300);
+/// O Entrar na linha de um amigo: a porta que abre com o mouse e volta quando ele sai
+#[derive(Clone, Debug)]
+pub struct PortaDoAmigo {
+    pub id: String,
+    /// Quanto estava aberta quando começou este movimento
+    pub de: f32,
+    pub abrindo: bool,
+    pub desde: Instant,
+}
+/// A conversa da barra debaixo do mouse; sem `id`, o mouse já saiu e a de `antes` está fechando
+#[derive(Clone, Debug)]
+pub struct ConversaSobre {
+    pub id: String,
+    pub desde: Instant,
+    /// O menor tanto que ela cresce: o que a vizinha ocupava, para o mouse não cair fora dela
+    pub minimo: f32,
+    /// A vizinha de onde o mouse veio, fechando, e quanto ela tinha crescido
+    pub antes: Option<(String, f32)>,
+}
+pub const CONVERSA_ABRE: Duration = Duration::from_millis(160);
+pub const LISTA_DE_AMIGOS: &str = "lista-de-amigos";
 /// Quanto tempo o "Tirou … · Desfazer" fica na fila
 const DESFAZER_MS: u64 = 5000;
 /// Sem resposta do player nesse tempo, a página é carregada de novo (o WebView2 pode perder o primeiro pedido)
@@ -110,10 +153,9 @@ const IMAGEM_AUTOMATICA: u64 = 8 * 1024 * 1024;
 const ESPERA_DA_SUBSALA: Duration = Duration::from_secs(5);
 /// A coluna das telas pequenas
 const COLUNA_DE_VIDEOS: f32 = 240.0;
-/// Onde o vídeo do palco começa, na janela: a barra dele (nome e controles, 36 de altura, 10 acima do vídeo) fica logo abaixo do
-/// Convidar · Ocultar painel · Mais (12 abaixo do título, 38 de altura). Antes ela ficava na mesma altura, atrás deles, como o
-/// `.tile-topo` do app atual, que fica a 62 px; lá os controles vão por cima do vídeo, aqui o vídeo é outra janela
-const TOPO_DOS_VIDEOS: f32 = 134.0;
+/// Onde o vídeo do palco (ou o player da música) começa, na janela: 10 abaixo do Convidar · Ocultar painel · Mais (12 abaixo do
+/// título, 38 de altura). O nome e os controles ficam embaixo dele (CONTROLES_DA_TELA): o vídeo é outra janela e cobriria os dois
+const TOPO_DOS_VIDEOS: f32 = 92.0;
 const ALTURA_PEQUENA: f32 = 135.0;
 const FAIXA_PEQUENA: f32 = 40.0;
 pub const FAIXA_DE_PAUSA: f32 = 40.0;
@@ -150,6 +192,8 @@ pub enum AcaoDeSeguranca {
     DesligarDoisFatores,
     NovosCodigos,
     TrocarEmail,
+    /// A senha atual e a nova; com dois fatores, o código também
+    TrocarSenha,
     SenhaTambem,
     DesvincularGoogle,
     /// Vincular (ou trocar) o Google: com dois fatores, pede o código antes de abrir o navegador
@@ -201,6 +245,8 @@ pub struct Pessoa {
     pub transmitindo: bool,
     pub na_voz: bool,
     pub mudo: bool,
+    /// O fone silenciado: não ouve a voz
+    pub surdo: bool,
     pub falando: bool,
     pub som_da_tela: bool,
     pub tela_aberta: bool,
@@ -474,6 +520,12 @@ pub enum Mensagem {
     EscolherPrioridade(&'static str),
     /// Aparência › Cores: o código de uma das cores (`main`, `secondary`, `detail1`…) como foi digitado
     CorPropria(&'static str, String),
+    /// Aparência › Cores: a amostra abre ou fecha o seletor visual dessa cor (com a cor que ela mostra agora)
+    AlternarSeletorDeCor(&'static str, u32),
+    /// Arrastou no seletor: muda na hora, sem gravar
+    CorNoSeletor(crate::seletor_de_cor::Hsv),
+    /// Soltou o seletor: refaz o céu e grava
+    SalvarCorDoSeletor,
     /// O botão do aviso
     AcaoDoAviso,
     /// Abre ou fecha o chat por cima do jogo (menu Mais)
@@ -534,6 +586,8 @@ pub enum Mensagem {
     /// Os anexos já sem os metadados (ou o aviso de por que um não vai), com o texto que vai com eles
     AnexosPreparados(String, Vec<Result<std::path::PathBuf, String>>),
     TirarAnexo(usize),
+    /// As miniaturas das imagens que vão com a próxima mensagem
+    AnexosVistos(Vec<(std::path::PathBuf, image::Handle)>),
     Colar,
     BaixarArquivo(String, ArquivoChat),
     CancelarArquivo(String),
@@ -648,6 +702,14 @@ pub enum Mensagem {
     /// Esconde o aviso de falar no mudo até desligar o microfone de novo
     IgnorarMudo,
     AlternarMais,
+    /// O mouse entrou (ou saiu) do botão Mais, e do menu dele
+    MouseNoBotaoMais(bool),
+    MouseNoMenuMais(bool),
+    /// Os relógios do Mais: só vale o da vez
+    AbrirMais(u32),
+    FecharMais(u32),
+    /// O ícone com o mouse em cima na barra do Mais (no modo gamer), para o nome dele aparecer embaixo
+    SobreItemDoMais(&'static str),
     AlternarMenuDaConta,
     EscolherFoto,
     /// Silenciar (ou ensurdecer, com true) a pessoa do cartão para a sala toda
@@ -756,6 +818,16 @@ pub enum Mensagem {
     DivisoriaAutomatica,
     // Volume de uma pessoa
     AbrirVolume(String),
+    /// A aba do cartão da pessoa: Voz (true) ou Atividade
+    AbaDoCartao(bool),
+    /// A Atividade do cartão rolou: chegou ao fim (a setinha some) ou não
+    CartaoNoFim(bool),
+    /// O mouse passou num quadrado do mosaico: a legenda é dele
+    SobreRecente(usize),
+    /// O mouse saiu do mosaico: todas as capas voltam ao normal, e a legenda fica
+    SaiuDosRecentes,
+    /// A setinha de baixo do cartão: desce a lista
+    DescerCartao,
     /// O cartão da pessoa no ponto do clique (o botão direito no cartão do palco)
     AbrirCartaoEm(String, Point),
     /// O botão esquerdo apertou numa pessoa: o cartão dela nasce ali
@@ -766,6 +838,10 @@ pub enum Mensagem {
     VoltarVolume,
     // Opções da sala
     AlternarOpcoes,
+    /// A setinha do Criar sala: abre (ou fecha) o menu com o Criar sala com senha
+    AlternarMenuDeCriar,
+    /// Onde a setinha está, para o menu nascer embaixo dela
+    MenuDeCriar(Option<iced::Rectangle>),
     SenhaDaSala(String),
     AlternarAmigosAoCriar,
     AlternarAmigosNaSala,
@@ -806,7 +882,8 @@ pub enum Mensagem {
     LiderResponder(String, bool),
     LiderTirar(String),
     ApagarSubsala(String),
-    MoverPessoa(String),
+    /// O canal da pessoa, no cartão dela
+    CanaisDoCartao(MsgCanais),
     // Voz
     AlternarVoz,
     /// Só entra: o segundo clique de um clique duplo no canal não pode tirar da voz
@@ -890,8 +967,9 @@ pub enum Mensagem {
     CampoNovoNome(String),
     CampoIdentificador(String),
     CampoCodigo2(String),
-    CampoFrase(String),
-    CampoSenhaNova(String),
+    EditarFrase(text_editor::Action),
+    /// O menu do lápis da foto, no painel da conta
+    AlternarMenuDaFoto,
     ContaCriar,
     ContaConfirmar,
     ContaReenviar,
@@ -901,8 +979,6 @@ pub enum Mensagem {
     SalvarFrase,
     AlternarTrocarIdentificador,
     TrocarIdentificador,
-    AlternarTrocarSenha,
-    TrocarSenha,
     AbrirConversa(String),
     FecharConversa(String),
     MinimizarConversa,
@@ -914,13 +990,25 @@ pub enum Mensagem {
     /// Arrastar uma conversa da barra: pegou, está sobre outra (e na metade da direita dela; None: saiu), soltou
     PegarChip(String),
     SobreChip(Option<(usize, bool)>),
+    /// O mouse entrou numa conversa da barra: ela abre com o nome e o X
+    SobreConversa(String),
+    /// O mouse entrou na linha de um amigo que está numa sala: o Entrar abre
+    SobreAmigo(String),
+    /// Saiu dela: o Entrar volta a ser só a porta
+    SaiuDoAmigo(String),
+    /// O X de uma conversa da barra
+    XisDaConversa(String),
+    /// O mouse andou com uma aberta assim: fora das conversas, ela volta a ser só a foto
+    MouseNaBarra(iced::Point),
+    /// A lista de amigos rolou até o fim, e a setinha que desce
+    AmigosNoFim(bool),
+    DescerAmigos,
     SoltouChip,
     /// Alt+←/→ com a conversa aberta: ela anda um lugar na barra
     MoverConversa(i32),
     /// O "+N", com as conversas que não cabem na barra
     AlternarMaisConversas,
-    /// O "+" do trilho: minimiza a conversa e abre o envelope
-    OutraConversa,
+
     BuscarAmigo(String),
     /// Configurações › Privacidade: o histórico sai depois de 30 dias
     PrazoDasMensagens(bool),
@@ -1228,6 +1316,8 @@ pub struct App {
     pub chat_texto: text_editor::Content,
     /// O que vai junto com a próxima mensagem
     pub anexos: Vec<std::path::PathBuf>,
+    /// A miniatura de cada anexo que é imagem
+    pub vistas_dos_anexos: HashMap<std::path::PathBuf, image::Handle>,
     pub estados: HashMap<String, EstadoArquivo>,
     /// As imagens do chat, abertas (as animadas com os quadros)
     pub imagens: HashMap<String, crate::figura::Figura>,
@@ -1243,9 +1333,11 @@ pub struct App {
     pub mudo: bool,
     pub surdo: bool,
     pub voz_tempo: String,
-    /// O diálogo de Opções da sala, no Início
+    /// O menu da setinha do Criar sala, e onde ela está
+    pub menu_de_criar: Option<iced::Rectangle>,
+    /// O diálogo do Criar sala com senha, no Início
     pub opcoes_abertas: bool,
-    /// A senha que a pessoa escolheu. Vazia, o app gera uma
+    /// A senha digitada no diálogo. Só vale para a sala que está sendo criada
     pub senha_escolhida: String,
     pub amigos_ao_criar: bool,
     /// O campo de mudar a senha, no menu da sala
@@ -1276,6 +1368,23 @@ pub struct App {
     pub medidor: Option<(f64, f64, f64, bool)>,
     /// O id de quem está com o cartão de volume aberto
     pub volume_de: Option<String>,
+    /// O cartão da pessoa está na aba Voz; ele abre sempre na Atividade
+    pub cartao_na_voz: bool,
+    pub cartao_no_fim: bool,
+    pub canais_do_cartao: Canais,
+    /// O quadrado do mosaico que a legenda mostra
+    pub mosaico_em: usize,
+    /// O quadrado da legenda de antes, e quando ela trocou. None: parada
+    pub mosaico_antes: usize,
+    pub legenda_desde: Option<Instant>,
+    /// O quadrado com o mouse em cima, a luz de cada um quando isso mudou, e quando mudou
+    pub foco_em: Option<usize>,
+    pub foco_de: [f32; 5],
+    pub foco_desde: Option<Instant>,
+    /// Quando os quadrados começaram a entrar: ao abrir o cartão, ou quando os recentes da pessoa chegam
+    pub mosaico_desde: Option<Instant>,
+    /// Quando o painel de amigos começou a subir da aba
+    pub amigos_desde: Option<Instant>,
     pub escolhendo_tela: bool,
     pub fontes: Option<Vec<Fonte>>,
     pub ver_janelas: bool,
@@ -1320,6 +1429,8 @@ pub struct App {
     pub link_musica: String,
     pub conta: EstadoDaConta,
     pub conta_aberta: bool,
+    /// O menu do lápis da foto: imagem do computador ou avatar do Nebula
+    pub menu_da_foto: bool,
     pub amigos_aberto: bool,
     pub conta_etapa: Etapa,
     pub conta_erro: String,
@@ -1443,6 +1554,8 @@ pub struct App {
     avisou_da_bandeja: bool,
     /// Os códigos de cor como estão nos campos de Aparência › Cores (o inválido fica só aqui, com o aviso)
     pub cores_digitadas: HashMap<&'static str, String>,
+    /// O seletor visual aberto em Aparência › Cores
+    pub seletor_de_cor: Option<crate::seletor_de_cor::Seletor>,
     /// A música segue tocando, sem ocupar o palco
     pub musica_minimizada: bool,
     /// As telas que assisto fora da frente: o palco volta aos cartões, o som continua e o vídeo pausa até voltar
@@ -1461,6 +1574,12 @@ pub struct App {
     pub resposta_do_youtube: Option<String>,
     pub testes_abertos: bool,
     pub mais_aberto: bool,
+    /// Aberto por um clique: fica até clicar fora. Aberto pelo mouse em cima, fecha quando ele sai
+    pub mais_fixo: bool,
+    mouse_no_botao_mais: bool,
+    mouse_no_menu_mais: bool,
+    pub mais_vez: u32,
+    pub item_do_mais: Option<&'static str>,
     pub protecao: Option<Protecao>,
     /// Quanto o som das telas está agora (1 = inteiro) e até quando segura abaixado depois que a fala parou
     pub atenuado: f32,
@@ -1527,14 +1646,12 @@ pub struct App {
     pub campo_novo_nome: String,
     pub campo_identificador: String,
     pub campo_codigo2: String,
-    pub campo_frase: String,
-    pub campo_senha_nova: String,
+    pub campo_frase: text_editor::Content,
     /// O e-mail esperando o código da confirmação
     pub email_confirmando: String,
     /// A conta tem verificação em dois fatores: trocar a senha pede o código do app
     pub pede_dois_fatores: bool,
     pub trocando_identificador: bool,
-    pub trocando_senha: bool,
     pub conversas: HashMap<String, Vec<MensagemDireta>>,
     /// A conexão direta com cada amigo e os arquivos das conversas
     pub diretas: Diretas,
@@ -1551,6 +1668,13 @@ pub struct App {
     /// A conversa da barra sendo arrastada, e onde ela cairia (a conversa embaixo do mouse e se é a metade da direita)
     pub arrasto_chip: Option<String>,
     pub sobre_chip: Option<(usize, bool)>,
+    /// A conversa da barra debaixo do mouse, aberta com o nome e o X
+    pub conversa_sobre: Option<ConversaSobre>,
+    /// O Entrar de cada linha da lista de amigos que está aberto, abrindo ou fechando
+    pub portas: Vec<PortaDoAmigo>,
+    /// Quando a janela da conversa começou a subir da aba
+    pub conversa_desde: Option<Instant>,
+    pub amigos_no_fim: bool,
     /// A lista do "+N" aberta
     pub mais_conversas: bool,
     /// O que procuro na lista dos amigos
@@ -1946,6 +2070,7 @@ impl App {
             descer_o_chat: false,
             chat_texto: text_editor::Content::new(),
             anexos: Vec::new(),
+            vistas_dos_anexos: HashMap::new(),
             estados: HashMap::new(),
             imagens: HashMap::new(),
             imagem_aberta: None,
@@ -2004,6 +2129,7 @@ impl App {
             mudo: false,
             surdo: false,
             voz_tempo: "00:00".into(),
+            menu_de_criar: None,
             opcoes_abertas: false,
             senha_escolhida: String::new(),
             amigos_ao_criar: true,
@@ -2029,6 +2155,17 @@ impl App {
             escolhendo_tecla: false,
             medidor: None,
             volume_de: None,
+            cartao_na_voz: false,
+            cartao_no_fim: false,
+            canais_do_cartao: Canais::default(),
+            mosaico_em: 0,
+            mosaico_antes: 0,
+            legenda_desde: None,
+            foco_em: None,
+            foco_de: [1.0; 5],
+            foco_desde: None,
+            mosaico_desde: None,
+            amigos_desde: None,
             escolhendo_tela: false,
             fontes: None,
             ver_janelas: false,
@@ -2061,6 +2198,7 @@ impl App {
             link_musica: String::new(),
             conta: EstadoDaConta::default(),
             conta_aberta: false,
+            menu_da_foto: false,
             amigos_aberto: false,
             conta_etapa: Etapa::Login,
             conta_erro: String::new(),
@@ -2093,6 +2231,7 @@ impl App {
             bandeja,
             avisou_da_bandeja: false,
             cores_digitadas: HashMap::new(),
+            seletor_de_cor: None,
             musica_minimizada: false,
             telas_minimizadas: false,
             video_escondido: false,
@@ -2104,6 +2243,11 @@ impl App {
             resposta_do_youtube: None,
             testes_abertos: false,
             mais_aberto: false,
+            mais_fixo: false,
+            mouse_no_botao_mais: false,
+            mouse_no_menu_mais: false,
+            mais_vez: 0,
+            item_do_mais: None,
             protecao: None,
             atenuado: 1.0,
             religando_som: false,
@@ -2152,12 +2296,10 @@ impl App {
             campo_novo_nome: String::new(),
             campo_identificador: String::new(),
             campo_codigo2: String::new(),
-            campo_frase: String::new(),
-            campo_senha_nova: String::new(),
+            campo_frase: text_editor::Content::new(),
             email_confirmando: String::new(),
             pede_dois_fatores: false,
             trocando_identificador: false,
-            trocando_senha: false,
             conversas: HashMap::new(),
             diretas: Diretas::nova(pasta_direta),
             atividade: Atividades::nova(move |m| drop(saida_da_musica.send(Mensagem::MusicaMudou(m)))),
@@ -2168,6 +2310,10 @@ impl App {
             travadas: HashSet::new(),
             arrasto_chip: None,
             sobre_chip: None,
+            conversa_sobre: None,
+            portas: Vec::new(),
+            conversa_desde: None,
+            amigos_no_fim: false,
             mais_conversas: false,
             busca_de_amigos: String::new(),
             barra_de: String::new(),
@@ -2204,7 +2350,21 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.avatar.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
+        self.mais_aberto || self.tem_painel_fora_o_mais()
+    }
+
+    /// O fundo que fecha com um clique fora. O Mais aberto só pelo mouse não tem: o clique tem de chegar ao botão, que o fixa
+    pub fn fecha_com_clique_fora(&self) -> bool {
+        self.mais_aberto && self.mais_fixo || self.tem_painel_fora_o_mais()
+    }
+
+    fn tem_painel_fora_o_mais(&self) -> bool {
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.avatar.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.menu_de_criar.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
+    }
+
+    /// A espera antes de fechar o Mais, para o mouse poder ir do botão ao menu
+    fn fechar_mais_depois(&self) -> Task<Mensagem> {
+        if self.mais_aberto && !self.mais_fixo { esperar(220, Mensagem::FecharMais(self.mais_vez)) } else { Task::none() }
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -2338,14 +2498,15 @@ impl App {
         self.fotos.minha_figura().map(|f| f.quadro(self.segundos()).clone()).or_else(|| self.fotos.minha_imagem())
     }
 
-    /// Um GIF de perfil (foto ou fundo) no cartão aberto ou na aba do perfil, com a janela em foco: o relógio anda para os quadros
+    /// Um GIF de perfil (foto ou fundo) no cartão aberto, no painel da conta ou na aba do perfil, com a janela em foco: o relógio anda para os quadros
     pub fn perfil_animado_a_vista(&self) -> bool {
         use crate::figura::Figura;
         if !self.em_foco {
             return false;
         }
+        let no_painel = self.conta_aberta && self.logado();
         let no_cartao = self.pessoa_do_volume().is_some_and(|p| self.figura_do_fundo(&p.id, p.eu).is_some_and(Figura::animada) || self.figura_da_foto(&p.id).is_some_and(Figura::animada));
-        let na_aba = self.configuracoes == Some(Aba::Conta) && (self.fundos.meu().is_some_and(Figura::animada) || self.fotos.minha_figura().is_some_and(Figura::animada));
+        let na_aba = (no_painel || self.configuracoes == Some(Aba::Conta)) && (self.fundos.meu().is_some_and(Figura::animada) || self.fotos.minha_figura().is_some_and(Figura::animada));
         no_cartao || na_aba
     }
 
@@ -2519,7 +2680,9 @@ impl App {
         let destaque = telas.iter().copied().find(|id| Some(*id) == self.destaque.as_deref()).unwrap_or(primeiro.id.as_str());
         let (x, y) = (16.0, self.topo_dos_videos());
         // Embaixo ficam a barra da chamada e a das conversas: nada do app aparece em cima do vídeo
-        let (largura, altura) = (self.largura_do_palco() - 32.0, self.tamanho.height - y - ESPACO_DA_BARRA);
+        // Os controles da tela grande ficam embaixo dela, fora do lugar do vídeo. A coluna ao lado usa a altura toda
+        let (largura, total) = (self.largura_do_palco() - 32.0, self.tamanho.height - y - ESPACO_DA_BARRA);
+        let altura = total - CONTROLES_DA_TELA;
         let outros: Vec<&str> = telas.iter().copied().filter(|id| *id != destaque).collect();
         if outros.is_empty() {
             return vec![Lugar { id: destaque.to_owned(), x, y, largura, altura, grande: true }];
@@ -2530,7 +2693,7 @@ impl App {
         }
         let grande = largura - COLUNA_DE_VIDEOS - 12.0;
         let mut lugares = vec![Lugar { id: destaque.to_owned(), x, y, largura: grande, altura, grande: true }];
-        let cabem = (altura / (ALTURA_PEQUENA + FAIXA_PEQUENA)).floor() as usize;
+        let cabem = (total / (ALTURA_PEQUENA + FAIXA_PEQUENA)).floor() as usize;
         for (i, id) in outros.iter().take(cabem).enumerate() {
             lugares.push(Lugar { id: (*id).to_owned(), x: x + grande + 12.0, y: y + i as f32 * (ALTURA_PEQUENA + FAIXA_PEQUENA), largura: COLUNA_DE_VIDEOS, altura: ALTURA_PEQUENA, grande: false });
         }
@@ -2669,16 +2832,17 @@ impl App {
     /// noutra tela); só com a música, no palco dela
     pub fn lugar_da_musica(&self) -> Option<(f32, f32, f32, f32)> {
         if !self.videos.is_empty() && !self.telas_minimizadas {
-            return self.lugares().into_iter().find(|l| l.id == MUSICA_NO_PALCO).map(|l| (l.x, l.y, l.largura, if l.grande { l.altura - CONTROLES_DA_MUSICA } else { l.altura }));
+            return self.lugares().into_iter().find(|l| l.id == MUSICA_NO_PALCO).map(|l| (l.x, l.y, l.largura, l.altura));
         }
         let (l, a) = self.area_do_player();
         // Com as telas minimizadas, a pílula delas fica em cima e o player desce
         let pilula = if self.telas_minimizadas && !self.videos.is_empty() { PILULA_DAS_TELAS } else { 0.0 };
-        Some((16.0, 82.0 + pilula, l, a - pilula))
+        Some((16.0, self.topo_dos_videos() + pilula, l, a - pilula))
     }
 
     /// Põe o player no lugar da música, ou fora da tela (minimizada, com um painel por cima ou sem lugar entre as transmissões).
-    /// Fora da tela em vez de escondido, porque escondido o YouTube não começa a próxima da fila
+    /// Fora da tela em vez de escondido, porque escondido o YouTube não começa a próxima da fila. Pequeno, na coluna ao lado, ele
+    /// não pega o mouse: o clique passa para o espaço reservado atrás dele, que põe a música no destaque
     fn posicionar_player(&mut self) {
         // Na janela flutuante, o lugar dele é lá (acertar_a_musica_flutuante)
         if !self.ouvindo || self.em_flutuante(MUSICA_NA_FLUTUANTE) {
@@ -2686,6 +2850,7 @@ impl App {
         }
         let dx = self.x_do_palco();
         let lugar = self.lugar_da_musica().filter(|_| !self.cobre_palco() && !self.musica_minimizada).map(|(x, y, l, a)| (x + dx, y, l, a));
+        let pequena = self.lugares().iter().any(|l| l.id == MUSICA_NO_PALCO && !l.grande);
         let ouvinte = &mut self.ouvinte;
         let Some(player) = &ouvinte.player else { return };
         match lugar {
@@ -2696,13 +2861,15 @@ impl App {
             Some((x, y, l, a)) if ouvinte.lugar != Some((x as i64, y as i64, l as i64, a as i64)) => {
                 ouvinte.lugar = Some((x as i64, y as i64, l as i64, a as i64));
                 player.mostrar(f64::from(x), f64::from(y), f64::from(l), f64::from(a));
+                player.aceitar_o_mouse(!pequena);
             }
             _ => {}
         }
     }
 
+    /// O player com o palco só dele: embaixo ficam a barra do tempo e os controles (76 com as folgas) e o pé do palco
     pub fn area_do_player(&self) -> (f32, f32) {
-        (self.largura_do_palco() - 32.0, self.tamanho.height - 204.0 - 76.0)
+        (self.largura_do_palco() - 32.0, self.tamanho.height - self.topo_dos_videos() - 76.0 - 122.0)
     }
 
     /// A cor no meio do vídeo, para os testes conferirem o que apareceu
@@ -2788,6 +2955,7 @@ impl App {
                 transmitindo: m.transmitindo,
                 na_voz: m.na_voz,
                 mudo: m.mudo,
+                surdo: m.surdo,
                 falando: falando.get(&m.id).copied().unwrap_or(false),
                 som_da_tela: m.som_da_tela,
                 tela_aberta: m.tela_aberta,
@@ -3024,6 +3192,14 @@ impl App {
         self.salvar_voz();
         self.testes_abertos = false;
         self.configuracoes = None;
+        // Fechar esperando a tecla de um atalho: desiste, senão a próxima tecla ainda iria para ele
+        if self.trocando_atalho.take().is_some() {
+            ESCOLHENDO_ATALHO.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        // Fechar no meio do arrasto: o céu ainda está na cor de antes
+        if self.seletor_de_cor.take().is_some() {
+            self.refazer_ceu();
+        }
         // Fechar as Configurações fecha o servidor da rede local do backup, como `cancelPhone`
         if self.celular.ativo() {
             self.cancelar_celular(false);
@@ -3065,6 +3241,32 @@ impl App {
     pub(crate) fn aplicar_cores(&mut self) {
         crate::tema::usar_cores(crate::tema::paleta_das_cores(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref()), &self.prefs.aparencia, self.prefs.modo_gamer);
         self.refazer_ceu();
+    }
+
+    /// Muda uma das cores de Aparência › Cores, sem gravar nem refazer o céu (pesado demais para cada movimento
+    /// do arrasto; fica para o `SalvarCorDoSeletor`). Diz se o código valeu
+    fn mudar_cor(&mut self, campo: &'static str, texto: String) -> bool {
+        let automatica = !matches!(campo, "main" | "secondary" | "detail1" | "detail2");
+        let valor = if automatica && texto.trim().is_empty() { Some(None) } else { crate::tema::ler_hex(&texto).map(Some) };
+        self.cores_digitadas.insert(campo, texto);
+        let Some(valor) = valor else { return false };
+        let mut c = crate::tema::cores_de_agora(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref());
+        match (campo, valor) {
+            ("main", Some(v)) => c.fundo = v,
+            ("secondary", Some(v)) => c.painel = v,
+            ("detail1", Some(v)) => c.destaque = v,
+            ("detail2", Some(v)) => c.fala = v,
+            ("text", v) => c.texto = v,
+            ("live", v) => c.ao_vivo = v,
+            ("speaking", v) => c.quem_fala = v,
+            ("warn", v) => c.aviso = v,
+            ("line", v) => c.linha = v,
+            _ => return false,
+        }
+        self.prefs.cores_proprias = Some(c);
+        crate::tema::PERSONALIZADO.clone_into(&mut self.prefs.tema_de_cores);
+        crate::tema::usar_cores(crate::tema::paleta_das_cores(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref()), &self.prefs.aparencia, self.prefs.modo_gamer);
+        true
     }
 
     fn salvar_voz(&self) {
@@ -3256,6 +3458,7 @@ impl App {
         }
         self.chat_texto = text_editor::Content::new();
         let anexos = std::mem::take(&mut self.anexos);
+        self.vistas_dos_anexos.clear();
         if anexos.is_empty() {
             self.partes.enviar(Comando::Chat(texto));
             return Task::none();
@@ -4010,7 +4213,7 @@ impl App {
                     }
                     // A frase vem do servidor, mas não apaga o que a pessoa está digitando
                     if self.conta.usuario.as_ref().is_none_or(|antes| antes.frase != u.frase) {
-                        self.campo_frase.clone_from(&u.frase);
+                        self.campo_frase = text_editor::Content::with_text(&u.frase);
                     }
                 } else {
                     self.amigos_aberto = false;
@@ -4326,6 +4529,11 @@ impl App {
     }
 
     /// O texto do campo da conversa, sem a quebra de linha que o editor põe no fim
+    /// A frase do perfil como o servidor guarda (`cleanBio`): uma linha só, sem espaços seguidos
+    pub fn frase_escrita(&self) -> String {
+        self.campo_frase.text().split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
     pub fn texto_da_conversa(&self) -> String {
         self.conversa_texto.text().trim_end_matches('\n').to_owned()
     }
@@ -4378,12 +4586,112 @@ impl App {
 
     /// Quantas conversas cabem na barra; as outras vão para o "+N", como `dmVisibleCount`
     pub fn chips_que_cabem(&self) -> usize {
-        let livre = self.largura_da_barra() - 10.0 - self.largura_do_botao_amigos() - 6.0 - 10.0;
+        // Sempre sobra lugar para uma aberta, com o nome
+        let livre = self.largura_da_barra() - 20.0 - self.inicio_das_conversas() - FIM_DA_BARRA - NOME_NA_BARRA - CHIP_ABERTO;
         let n = self.chips.len();
         if n as f32 * CHIP_NA_BARRA <= livre {
             return n;
         }
-        (((livre - MAIS_NA_BARRA - 6.0) / CHIP_NA_BARRA).floor().max(1.0) as usize).min(n)
+        (((livre - MAIS_NA_BARRA) / CHIP_NA_BARRA).floor().max(1.0) as usize).min(n)
+    }
+
+    /// Com o painel de amigos aberto e uma conversa ao lado da lista: na barra, ela e Amigos são uma aba só
+    pub fn conversa_colada(&self) -> bool {
+        self.amigos_aberto && self.painel_de_amigos_largo() && self.conversa.is_some() && self.conversa.as_ref() == self.chips.first()
+    }
+
+    /// Traz a conversa aberta ao lado da lista para junto de Amigos na barra
+    fn colar_em_amigos(&mut self) {
+        if !self.amigos_aberto || !self.painel_de_amigos_largo() || self.arrasto_chip.is_some() {
+            return;
+        }
+        if let Some(i) = self.chips.iter().position(|c| self.conversa.as_ref() == Some(c)).filter(|i| *i > 0) {
+            let chip = self.chips.remove(i);
+            self.chips.insert(0, chip);
+            // As outras andaram: a debaixo do mouse é outra agora
+            self.conversa_sobre = None;
+            self.salvar_barra();
+        }
+    }
+
+    /// Onde a barra começa na janela
+    pub fn x_da_barra(&self) -> f32 {
+        self.x_dos_amigos().0
+    }
+
+    /// Onde as conversas começam dentro da barra, depois de Amigos
+    pub fn inicio_das_conversas(&self) -> f32 {
+        self.largura_do_botao_amigos() + 16.0
+    }
+
+    /// O nome como aparece na barra, com reticências se for comprido, e quanto ele ocupa
+    pub fn nome_na_barra(&self, id: &str) -> (String, f32) {
+        let mede = |t: &str| crate::tema::largura_do_texto(t, 12.5, crate::tema::peso(crate::tema::CORPO, iced::font::Weight::Semibold)).ceil() + 1.0;
+        let nome = self.nome_do_amigo(id);
+        let largura = mede(&nome);
+        if largura <= NOME_NA_BARRA {
+            return (nome, largura);
+        }
+        // 40 letras já passam da largura: um nome enorme não é medido inteiro a cada volta
+        let mut letras: Vec<char> = nome.chars().take(40).collect();
+        loop {
+            let curto = format!("{}…", letras.iter().collect::<String>().trim_end());
+            let largura = mede(&curto);
+            if largura <= NOME_NA_BARRA || letras.pop().is_none() {
+                return (curto, largura.min(NOME_NA_BARRA));
+            }
+        }
+    }
+
+    /// As conversas à vista na barra: o começo e a largura de cada uma, e se ela está aberta, com o nome e o X. Abrem só a da
+    /// janela e a que está debaixo do mouse
+    pub fn conversas_na_barra(&self) -> Vec<(f32, f32, bool)> {
+        let ids = &self.chips[..self.chips_que_cabem()];
+        let mais = if ids.len() < self.chips.len() { MAIS_NA_BARRA } else { 0.0 };
+        let mut livre = self.largura_da_barra() - 20.0 - self.inicio_das_conversas() - FIM_DA_BARRA - mais - ids.len() as f32 * CHIP_NA_BARRA;
+        let mut cresce = vec![0.0; ids.len()];
+        let sobre = self.conversa_sobre.as_ref();
+        let abriu = self.passo(sobre.map(|s| s.desde), Duration::ZERO, CONVERSA_ABRE);
+        // A da janela primeiro: ela abre sempre, e a do mouse só se ainda couber
+        for da_janela in [true, false] {
+            let Some(i) = ids.iter().position(|id| if da_janela { self.conversa.as_ref() == Some(id) } else { sobre.is_some_and(|s| s.id == *id) && self.conversa.as_ref() != Some(id) }) else { continue };
+            let minimo = sobre.filter(|s| s.id == ids[i]).map_or(0.0, |s| s.minimo);
+            let nome = self.nome_na_barra(&ids[i]).1 + CHIP_ABERTO;
+            let inteira = nome.max(minimo);
+            if !da_janela && inteira > livre {
+                continue;
+            }
+            livre -= inteira;
+            cresce[i] = if da_janela { nome + (inteira - nome) * abriu } else { inteira * abriu };
+        }
+        // A de onde o mouse veio fecha enquanto a outra abre
+        if let Some((de, largura)) = sobre.and_then(|s| s.antes.as_ref())
+            && let Some(i) = ids.iter().position(|id| id == de)
+        {
+            cresce[i] += largura * (1.0 - abriu);
+        }
+        let mut x = self.inicio_das_conversas();
+        cresce
+            .into_iter()
+            .map(|c| {
+                let aqui = (x, CHIP_NA_BARRA + c, c > 0.0);
+                x += aqui.1;
+                aqui
+            })
+            .collect()
+    }
+
+    /// A barra inteira, de Amigos ao fim das conversas
+    pub fn largura_das_conversas(&self) -> f32 {
+        // Sem conversas, a barra é só o botão Amigos
+        let Some(fim) = self.conversas_na_barra().last().map(|(x, l, _)| x + l) else { return self.largura_do_botao_amigos() + 12.0 };
+        fim + if self.chips_que_cabem() < self.chips.len() { MAIS_NA_BARRA } else { 0.0 } + FIM_DA_BARRA
+    }
+
+    /// Uma conversa abrindo na barra, ou a janela dela subindo
+    pub fn conversas_mexendo(&self) -> bool {
+        let falta = |d: Instant, dura: Duration| self.agora.saturating_duration_since(d) < dura;
+        self.pode_animar() && (self.conversa_sobre.as_ref().is_some_and(|s| falta(s.desde, CONVERSA_ABRE)) || self.conversa.is_some() && self.conversa_desde.is_some_and(|d| falta(d, AMIGOS_SOBEM)))
     }
 
     /// Abrir uma conversa que está no "+N": ela entra no lugar da última que aparece, como `dmBringIntoView`
@@ -4452,6 +4760,13 @@ impl App {
         }
         self.notar_clique_do_passo(&mensagem);
         let tarefa = self.tratar(mensagem);
+        self.colar_em_amigos();
+        // Fechado por qualquer caminho: o menu some sem avisar que o mouse saiu dele
+        if !self.mais_aberto {
+            self.mais_fixo = false;
+            self.mouse_no_menu_mais = false;
+            self.item_do_mais = None;
+        }
         // O passo cuja ação acabou de acontecer segue
         let mut tarefas = vec![tarefa, self.acompanhar_passo_a_passo()];
         // O chat à vista e no fim: as novas foram vistas
@@ -4641,6 +4956,7 @@ impl App {
             Mensagem::Quadro(agora) => {
                 self.agora = agora;
                 self.novidades.limpar(agora);
+                self.limpar_o_que_fechou();
             }
             Mensagem::Foco(foco) => {
                 self.em_foco = foco;
@@ -4679,7 +4995,21 @@ impl App {
             Mensagem::Endereco(t) => self.endereco = t,
             Mensagem::Codigo(t) => self.codigo = t,
             Mensagem::Senha(t) => self.senha = t,
-            Mensagem::AlternarOpcoes => self.opcoes_abertas = !self.opcoes_abertas,
+            Mensagem::AlternarMenuDeCriar => {
+                if self.menu_de_criar.take().is_none() {
+                    return crate::passo_a_passo::onde_esta(crate::passo_a_passo::alvos::OPCOES).map(Mensagem::MenuDeCriar);
+                }
+            }
+            Mensagem::MenuDeCriar(onde) => self.menu_de_criar = onde,
+            Mensagem::AlternarOpcoes => {
+                self.menu_de_criar = None;
+                self.opcoes_abertas = !self.opcoes_abertas;
+                // Fechou sem criar: a senha não sobra para o próximo Criar sala
+                self.senha_escolhida.clear();
+                if self.opcoes_abertas {
+                    return iced::widget::operation::focus(CAMPO_DA_SENHA_NOVA);
+                }
+            }
             Mensagem::SenhaDaSala(t) => self.senha_escolhida = t,
             Mensagem::AlternarAmigosAoCriar => self.amigos_ao_criar = !self.amigos_ao_criar,
             Mensagem::AlternarAmigosNaSala => {
@@ -4735,9 +5065,14 @@ impl App {
                 if self.tela != Tela::Inicio {
                     return Task::none();
                 }
+                // No diálogo a senha é de quem cria: curta ou vazia, não vira uma gerada sem a pessoa saber
+                if self.opcoes_abertas && !self.senha_escolhida_vale() {
+                    return Task::none();
+                }
                 self.aviso = None;
-                self.opcoes_abertas = false;
-                self.senha = if self.senha_escolhida.trim().len() >= 4 { self.senha_escolhida.trim().to_owned() } else { protocolo::senha_nova() };
+                self.menu_de_criar = None;
+                self.senha = if std::mem::take(&mut self.opcoes_abertas) { self.senha_escolhida.trim().to_owned() } else { protocolo::senha_nova() };
+                self.senha_escolhida.clear();
                 self.codigo.clear();
                 self.conectar(Config { url: com_esquema(&self.endereco), nome: self.nome.trim().to_owned(), senha: self.senha.clone(), sala: None, criar: true, passe: None });
             }
@@ -4830,6 +5165,7 @@ impl App {
                     self.estados.clear();
                     self.imagens.clear();
                     self.anexos.clear();
+                    self.vistas_dos_anexos.clear();
                     self.vistas.clear();
                     self.imagem_aberta = None;
                     self.transmitindo = false;
@@ -4992,7 +5328,21 @@ impl App {
             }
             Mensagem::SairDaTelaCheia => {
                 // Esc fecha o passo a passo antes de tudo, e deixa o app como está
-                if self.passo_a_passo.take().is_some() || self.lista_do_passo_a_passo.take().is_some() {
+                if self.passo_a_passo.take().is_some() || self.lista_do_passo_a_passo.take().is_some() || self.menu_de_criar.take().is_some() {
+                    return Task::none();
+                }
+                // e o recorte da foto, só ele: as Configurações de baixo continuam
+                if self.recorte.take().is_some() {
+                    return Task::none();
+                }
+                // e o menu dos canais no cartão da pessoa, que continua aberto
+                if self.volume_de.is_some() && self.canais_do_cartao.aberto() {
+                    self.abrir_menu_de_canais(false);
+                    return Task::none();
+                }
+                // e a imagem aberta, que fica por cima do resto
+                if self.imagem_aberta.take().is_some() {
+                    self.atualizar_janelas();
                     return Task::none();
                 }
                 // e o painel de administração (a pergunta por cima dele primeiro)
@@ -5002,7 +5352,7 @@ impl App {
                     }
                     return Task::none();
                 }
-                if self.avatar.take().is_some() {
+                if self.avatar.take().is_some() || std::mem::take(&mut self.menu_da_foto) {
                     return Task::none();
                 }
                 // e as janelas do feedback e do Pix
@@ -5014,6 +5364,11 @@ impl App {
                 // Esc minimiza a conversa aberta, mesmo travada
                 if self.conversa.take().is_some() {
                     self.salvar_barra();
+                    return Task::none();
+                }
+                // e as Configurações, como o X
+                if self.configuracoes.is_some() {
+                    self.fechar_configuracoes();
                     return Task::none();
                 }
                 // Esc também desiste de entrar numa sala
@@ -5166,8 +5521,10 @@ impl App {
                     return Task::none();
                 }
                 self.menu_do_amigo = None;
+                self.menu_de_criar = None;
                 self.lista_do_passo_a_passo = None;
                 self.conta_aberta = false;
+                self.menu_da_foto = false;
                 self.amigos_aberto = false;
                 self.menu_aberto = false;
                 self.escolhendo_tela = false;
@@ -5251,15 +5608,22 @@ impl App {
                         return self.carregar_print(c);
                     }
                 } else if self.em_sala() {
-                    self.anexos.extend(caminhos);
+                    self.anexos.extend(caminhos.iter().cloned());
+                    // Abertas fora da tela, uma por vez; até lá (e no que não é imagem) aparece o nome
+                    return em_thread(move || caminhos.into_iter().filter_map(|c| crate::figura::miniatura(&c, 320).map(|m| (c, m))).collect(), Mensagem::AnexosVistos);
                 }
             }
             Mensagem::AnexosPreparados(texto, prontos) => return self.mandar_anexos(texto, prontos),
             Mensagem::TirarAnexo(i) => {
                 if i < self.anexos.len() {
-                    self.anexos.remove(i);
+                    let tirado = self.anexos.remove(i);
+                    if !self.anexos.contains(&tirado) {
+                        self.vistas_dos_anexos.remove(&tirado);
+                    }
                 }
             }
+            // O que já foi mandado ou tirado enquanto a imagem abria não volta
+            Mensagem::AnexosVistos(vistas) => self.vistas_dos_anexos.extend(vistas.into_iter().filter(|(c, _)| self.anexos.contains(c))),
             Mensagem::Colar => {
                 if self.print_pelo_feedback() {
                     if self.aceita_print() {
@@ -5531,6 +5895,9 @@ impl App {
                 if aba != Aba::Voz && self.ajustes_de_voz {
                     self.fechar_ajustes_de_voz();
                 }
+                // O painel da conta fica por cima das Configurações: sai da frente
+                self.conta_aberta = false;
+                self.menu_da_foto = false;
                 self.configuracoes = Some(aba);
                 self.testes_abertos = aba == Aba::Testes;
                 // Privacidade: a prévia da atividade e os jogos da Steam
@@ -5579,6 +5946,7 @@ impl App {
                 }
                 self.prefs.tema_de_cores = id;
                 self.cores_digitadas.clear();
+                self.seletor_de_cor = None;
                 self.aplicar_cores();
                 self.salvar_voz();
                 // O ícone do Arasaka vai na cor de destaque
@@ -5611,6 +5979,7 @@ impl App {
                 }
                 self.prefs.tema = id;
                 self.cores_digitadas.clear();
+                self.seletor_de_cor = None;
                 usar_tema(&mut self.prefs);
                 self.refazer_ceu();
                 self.aplicar_voz();
@@ -5681,7 +6050,10 @@ impl App {
                 self.aplicar_voz();
                 self.salvar_voz();
             }
-            Mensagem::MedirSom => self.niveis_do_som = self.midia.niveis_do_som(),
+            Mensagem::MedirSom => {
+                self.renovar_historico();
+                self.niveis_do_som = self.midia.niveis_do_som();
+            }
             Mensagem::MapaNoCentro(sim) => {
                 self.prefs.mapa_no_centro = sim;
                 self.salvar_voz();
@@ -5767,11 +6139,47 @@ impl App {
             Mensagem::FalandoNoMudo(sim) => self.falando_no_mudo = sim,
             Mensagem::IgnorarMudo => self.mudo_ignorado = true,
             Mensagem::AlternarMais => {
-                self.mais_aberto = !self.mais_aberto;
+                // Já aberto pelo mouse, o clique fixa em vez de fechar
+                self.mais_aberto = !(self.mais_aberto && self.mais_fixo);
+                self.mais_fixo = self.mais_aberto;
+                self.mais_vez += 1;
                 self.volume_aberto = false;
             }
+            Mensagem::MouseNoBotaoMais(dentro) => {
+                self.mouse_no_botao_mais = dentro;
+                self.mais_vez += 1;
+                if !dentro {
+                    return self.fechar_mais_depois();
+                }
+                if !self.mais_aberto && !self.tem_painel() {
+                    // Com um vídeo no palco, abrir tira o vídeo da frente: espera mais, para não piscar quando o mouse só passa
+                    return esperar(if self.lugares_mostrados.is_empty() { 80 } else { 250 }, Mensagem::AbrirMais(self.mais_vez));
+                }
+            }
+            Mensagem::MouseNoMenuMais(dentro) => {
+                self.mouse_no_menu_mais = dentro;
+                if !dentro {
+                    self.mais_vez += 1;
+                    return self.fechar_mais_depois();
+                }
+            }
+            Mensagem::AbrirMais(vez) => {
+                if vez == self.mais_vez && self.mouse_no_botao_mais && self.tela == Tela::Sala && !self.no_inicio && !self.tem_painel() {
+                    self.mais_aberto = true;
+                }
+            }
+            Mensagem::FecharMais(vez) => {
+                // Do botão para o menu, o "saiu" e o "entrou" chegam em qualquer ordem: vale onde o mouse está agora
+                if vez == self.mais_vez && !self.mais_fixo && !self.mouse_no_botao_mais && !self.mouse_no_menu_mais {
+                    self.mais_aberto = false;
+                }
+            }
+            Mensagem::SobreItemDoMais(nome) => self.item_do_mais = Some(nome),
             Mensagem::AlternarMenuDaConta => self.menu_da_conta = !self.menu_da_conta,
-            Mensagem::EscolherFoto => return em_thread(|| rfd::FileDialog::new().add_filter("Imagem", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file(), Mensagem::FotoEscolhida),
+            Mensagem::EscolherFoto => {
+                self.menu_da_foto = false;
+                return em_thread(|| rfd::FileDialog::new().add_filter("Imagem", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file(), Mensagem::FotoEscolhida);
+            }
             // GIF vai como é (fica animado); o resto abre o editor de recorte
             Mensagem::FotoEscolhida(caminho) => {
                 if let Some(caminho) = caminho {
@@ -5816,6 +6224,7 @@ impl App {
                 self.fundos.usar_meu(None);
             }
             Mensagem::AbrirAvatar => {
+                self.menu_da_foto = false;
                 let s = self.saida.clone();
                 let area = self.area_do_youtube();
                 let guardado = crate::avatar::guardado(&pasta_dos_dados(self.lembrar));
@@ -6016,9 +6425,34 @@ impl App {
                 }
             }
             Mensagem::Apertou(p) => self.apertou_em = Some(p),
+            Mensagem::AbaDoCartao(voz) => {
+                self.cartao_na_voz = voz;
+                self.cartao_no_fim = false;
+                self.foco_em = None;
+                self.foco_desde = None;
+            }
+            Mensagem::SobreRecente(n) => {
+                self.focar_no_mosaico(Some(n));
+                if n != self.mosaico_em {
+                    self.legenda_desde = Some(self.agora);
+                    self.mosaico_antes = std::mem::replace(&mut self.mosaico_em, n);
+                }
+            }
+            Mensagem::SaiuDosRecentes => self.focar_no_mosaico(None),
+            Mensagem::CartaoNoFim(fim) => self.cartao_no_fim = fim,
+            Mensagem::DescerCartao => return iced::widget::operation::scroll_by(CARTAO_DA_PESSOA, iced::widget::operation::AbsoluteOffset { x: 0.0, y: 140.0 }),
             Mensagem::AbrirVolume(id) => {
+                self.cartao_na_voz = false;
+                self.canais_do_cartao = Canais::default();
+                self.mosaico_em = 0;
+                self.legenda_desde = None;
+                self.foco_em = None;
+                self.foco_desde = None;
+                self.entrar_o_mosaico();
+                self.cartao_no_fim = false;
                 self.cartao_em = self.apertou_em.take();
                 self.pedir_historico(&id); // e pelos últimos jogos e músicas
+                self.guardar_imagens_do_meu_historico();
                 // E o fundo do perfil dela, que pode ter mudado
                 if id != self.eu_na_sala()
                     && let Some(pedido) = self.fundos.pedir(&id, Instant::now())
@@ -6294,26 +6728,25 @@ impl App {
             Mensagem::SinalDeHistorico(de, dados) => self.sinal_de_historico(de, &dados),
             // Como os campos de `colors`: a cor válida vale na hora; a automática vazia volta ao automático; a inválida espera
             Mensagem::CorPropria(campo, texto) => {
-                let automatica = !matches!(campo, "main" | "secondary" | "detail1" | "detail2");
-                let valor = if automatica && texto.trim().is_empty() { Some(None) } else { crate::tema::ler_hex(&texto).map(Some) };
-                self.cores_digitadas.insert(campo, texto);
-                let Some(valor) = valor else { return Task::none() };
-                let mut c = crate::tema::cores_de_agora(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref());
-                match (campo, valor) {
-                    ("main", Some(v)) => c.fundo = v,
-                    ("secondary", Some(v)) => c.painel = v,
-                    ("detail1", Some(v)) => c.destaque = v,
-                    ("detail2", Some(v)) => c.fala = v,
-                    ("text", v) => c.texto = v,
-                    ("live", v) => c.ao_vivo = v,
-                    ("speaking", v) => c.quem_fala = v,
-                    ("warn", v) => c.aviso = v,
-                    ("line", v) => c.linha = v,
-                    _ => return Task::none(),
+                if let (Some(s), Some(c)) = (self.seletor_de_cor.as_mut().filter(|s| s.campo == campo), crate::tema::ler_hex(&texto)) {
+                    s.acompanhar(c);
                 }
-                self.prefs.cores_proprias = Some(c);
-                crate::tema::PERSONALIZADO.clone_into(&mut self.prefs.tema_de_cores);
-                self.aplicar_cores();
+                if self.mudar_cor(campo, texto) {
+                    return self.tratar(Mensagem::SalvarCorDoSeletor);
+                }
+            }
+            Mensagem::AlternarSeletorDeCor(campo, cor) => {
+                let aberto = self.seletor_de_cor.as_ref().is_some_and(|s| s.campo == campo);
+                self.seletor_de_cor = (!aberto).then(|| crate::seletor_de_cor::Seletor::novo(campo, cor));
+            }
+            Mensagem::CorNoSeletor(hsv) => {
+                let Some(s) = &mut self.seletor_de_cor else { return Task::none() };
+                s.mudar(hsv);
+                let campo = s.campo;
+                self.mudar_cor(campo, crate::tema::em_hex(hsv.em_rgb()));
+            }
+            Mensagem::SalvarCorDoSeletor => {
+                self.refazer_ceu();
                 self.salvar_voz();
                 if crate::tema::arasaka() {
                     return self.trocar_icone();
@@ -6649,12 +7082,7 @@ impl App {
             Mensagem::LiderResponder(id, aceitar) => self.partes.enviar(Comando::Sala(protocolo::lider_responder(&id, aceitar))),
             Mensagem::LiderTirar(id) => self.partes.enviar(Comando::Sala(protocolo::lider_tirar(&id))),
             Mensagem::ApagarSubsala(id) => self.partes.enviar(Comando::Subsala(protocolo::subsala_apagar(&id))),
-            Mensagem::MoverPessoa(nome_do_canal) => {
-                let canal = self.canais().into_iter().find(|c| c.1 == nome_do_canal).map(|c| c.0);
-                if let (Some(canal), Some(id)) = (canal, self.volume_de.clone()) {
-                    self.partes.enviar(Comando::Subsala(protocolo::subsala_mover(&id, &canal)));
-                }
-            }
+            Mensagem::CanaisDoCartao(m) => self.mensagem_de_canais(m),
             Mensagem::AlternarVoz => {
                 if self.na_voz {
                     self.midia.sair_da_voz();
@@ -6714,6 +7142,11 @@ impl App {
             Mensagem::SegNovaSenha(t) => self.seg_nova_senha = t,
             Mensagem::ConfirmarEmailAtual => self.com_a_conta(|c| c.seguranca(Seguranca::ConfirmarEmail)),
             Mensagem::ConfirmarSeguranca => {
+                // Como antes no painel da conta: o formulário fecha, e o aviso diz se trocou ou o que deu errado
+                if matches!(self.protecao, Some(Protecao::Pedir(AcaoDeSeguranca::TrocarSenha))) {
+                    self.com_a_conta(|c| c.trocar_senha(&self.seg_senha, &self.seg_nova_senha, &self.seg_codigo));
+                    return self.tratar(Mensagem::FecharSeguranca);
+                }
                 let confirmacao = Confirmacao { senha: self.seg_senha.clone(), codigo: self.seg_codigo.clone() };
                 let pedido = match self.protecao.clone() {
                     Some(Protecao::Pedir(acao)) => match acao {
@@ -6724,6 +7157,7 @@ impl App {
                         AcaoDeSeguranca::SenhaTambem => Seguranca::SenhaTambem { email: self.seg_email.clone(), senha: self.seg_nova_senha.clone(), confirmacao },
                         AcaoDeSeguranca::DesvincularGoogle => Seguranca::DesvincularGoogle(confirmacao),
                         AcaoDeSeguranca::VincularGoogle => Seguranca::VincularGoogle(self.seg_codigo.clone()),
+                        AcaoDeSeguranca::TrocarSenha => return Task::none(),
                     },
                     Some(Protecao::Qr { .. }) => Seguranca::LigarDoisFatores(self.seg_codigo.clone()),
                     Some(Protecao::CodigoDoEmail { confirmar, .. }) => Seguranca::CodigoDoEmail { codigo: self.seg_codigo.clone(), confirmar },
@@ -7042,8 +7476,16 @@ impl App {
             Mensagem::CampoNovoNome(t) => self.campo_novo_nome = t,
             Mensagem::CampoIdentificador(t) => self.campo_identificador = t,
             Mensagem::CampoCodigo2(t) => self.campo_codigo2 = t,
-            Mensagem::CampoFrase(t) => self.campo_frase = t.chars().take(160).collect(),
-            Mensagem::CampoSenhaNova(t) => self.campo_senha_nova = t,
+            Mensagem::AlternarMenuDaFoto => self.menu_da_foto = !self.menu_da_foto,
+            Mensagem::EditarFrase(acao) => {
+                let edita = acao.is_edit();
+                self.campo_frase.perform(acao);
+                if edita && self.campo_frase.text().trim_end_matches('\n').chars().count() > MAX_FRASE {
+                    let cortada: String = self.campo_frase.text().chars().take(MAX_FRASE).collect();
+                    self.campo_frase = text_editor::Content::with_text(&cortada);
+                    self.campo_frase.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+                }
+            }
             Mensagem::ContaCriar => {
                 self.conta_erro.clear();
                 self.conta_ocupada = true;
@@ -7074,7 +7516,7 @@ impl App {
                 let (codigo, senha, segundo) = (std::mem::take(&mut self.campo_codigo), std::mem::take(&mut self.campo_senha), std::mem::take(&mut self.campo_codigo2));
                 self.com_a_conta(|c| c.redefinir(&self.campo_login, &codigo, &senha, &segundo));
             }
-            Mensagem::SalvarFrase => self.com_a_conta(|c| c.frase(&self.campo_frase)),
+            Mensagem::SalvarFrase => self.com_a_conta(|c| c.frase(&self.frase_escrita())),
             Mensagem::AlternarTrocarIdentificador => {
                 self.conta_erro.clear();
                 self.trocando_identificador = !self.trocando_identificador;
@@ -7083,15 +7525,6 @@ impl App {
                 self.trocando_identificador = false;
                 let nome = std::mem::take(&mut self.campo_identificador);
                 self.com_a_conta(|c| c.trocar_identificador(&nome));
-            }
-            Mensagem::AlternarTrocarSenha => {
-                self.conta_erro.clear();
-                self.trocando_senha = !self.trocando_senha;
-            }
-            Mensagem::TrocarSenha => {
-                self.trocando_senha = false;
-                let (atual, nova, segundo) = (std::mem::take(&mut self.campo_senha), std::mem::take(&mut self.campo_senha_nova), std::mem::take(&mut self.campo_codigo2));
-                self.com_a_conta(|c| c.trocar_senha(&atual, &nova, &segundo));
             }
             Mensagem::AbrirConversa(id) => {
                 self.menu_do_amigo = None;
@@ -7110,6 +7543,10 @@ impl App {
                 self.adicionando_amigo = false;
                 self.mais_da_conversa = false;
                 let conectar = self.garantir_direto(&id);
+                if self.conversa.is_none() && !self.amigos_aberto {
+                    self.agora = self.agora.max(Instant::now());
+                    self.conversa_desde = Some(self.agora);
+                }
                 self.conversa = Some(id);
                 self.salvar_barra();
                 return Task::batch([iced::widget::operation::focus(CAMPO_DA_CONVERSA), conectar]);
@@ -7119,6 +7556,7 @@ impl App {
                 self.chips.retain(|c| *c != id);
                 self.travadas.remove(&id);
                 self.nao_lidas.remove(&id);
+                self.conversa_sobre = None;
                 if self.conversa.as_deref() == Some(id.as_str()) {
                     self.conversa = None;
                 }
@@ -7168,6 +7606,51 @@ impl App {
                     self.sobre_chip = onde;
                 }
             }
+            Mensagem::SobreConversa(id) => {
+                if self.arrasto_chip.is_some() || self.conversa_sobre.as_ref().is_some_and(|s| s.id == id) {
+                    return Task::none();
+                }
+                self.agora = self.agora.max(Instant::now());
+                // Vindo da vizinha, a soma das duas não diminui no caminho: a nova continua debaixo do mouse enquanto a outra fecha
+                let antes = self.conversa_deixada();
+                let minimo = antes.as_ref().filter(|a| a.0 != id).map_or(0.0, |a| a.1);
+                self.conversa_sobre = Some(ConversaSobre { id, desde: self.agora, minimo, antes });
+            }
+            // Indo para a direita, a vizinha fecha e o X da nova pode parar debaixo do mouse: um clique logo ao chegar é para abrir
+            Mensagem::XisDaConversa(id) => {
+                let chegou_agora = self.conversa_sobre.as_ref().is_some_and(|s| s.id == id && s.minimo > 0.0 && s.desde.elapsed() < CLIQUE_AO_CHEGAR);
+                if !chegou_agora {
+                    return self.tratar(Mensagem::FecharConversa(id));
+                }
+                if self.conversa.as_ref() != Some(&id) {
+                    return self.tratar(Mensagem::AbrirConversa(id));
+                }
+            }
+            Mensagem::MouseNaBarra(p) => {
+                let x = p.x - self.x_da_barra();
+                let fim = self.conversas_na_barra().last().map_or(0.0, |(x, l, _)| x + l);
+                if self.arrasto_chip.is_none() && (p.y < self.tamanho.height - 34.0 || x < self.inicio_das_conversas() || x > fim) && self.conversa_sobre.as_ref().is_some_and(|s| !s.id.is_empty()) {
+                    // Fora das conversas: a aberta fecha aos poucos, como abriu
+                    self.agora = self.agora.max(Instant::now());
+                    let antes = self.conversa_deixada();
+                    self.conversa_sobre = Some(ConversaSobre { id: String::new(), desde: self.agora, minimo: 0.0, antes });
+                    self.limpar_o_que_fechou();
+                }
+            }
+            Mensagem::SobreAmigo(id) => {
+                // Um só aberto por vez, mesmo se a saída de outra linha se perdeu (a lista mudou debaixo do mouse)
+                for outra in self.portas.iter().filter(|p| p.abrindo && p.id != id).map(|p| p.id.clone()).collect::<Vec<_>>() {
+                    self.mexer_na_porta(outra, false);
+                }
+                self.mexer_na_porta(id, true);
+                self.limpar_o_que_fechou();
+            }
+            Mensagem::SaiuDoAmigo(id) => {
+                self.mexer_na_porta(id, false);
+                self.limpar_o_que_fechou();
+            }
+            Mensagem::AmigosNoFim(fim) => self.amigos_no_fim = fim,
+            Mensagem::DescerAmigos => return iced::widget::operation::scroll_by(LISTA_DE_AMIGOS, iced::widget::operation::AbsoluteOffset { x: 0.0, y: 150.0 }),
             // Soltou: em cima de outra conversa, a pegada vai para antes ou depois dela; em cima dela mesma, foi um clique e ela abre
             Mensagem::SoltouChip => {
                 let (Some(id), sobre) = (self.arrasto_chip.take(), self.sobre_chip.take()) else { return Task::none() };
@@ -7179,6 +7662,8 @@ impl App {
                         self.chips.insert(para.min(self.chips.len()), chip);
                         self.salvar_barra();
                     }
+                    // A que já está aberta é a aba da janela: o clique minimiza
+                    None if alvo == de && self.conversa.as_ref() == Some(&id) && !self.amigos_aberto => return self.tratar(Mensagem::MinimizarConversa),
                     None if alvo == de => return self.tratar(Mensagem::AbrirConversa(id)),
                     None => {}
                 }
@@ -7202,7 +7687,7 @@ impl App {
                 self.adicionando_amigo = sim;
                 self.conta_erro.clear();
                 if sim {
-                    self.amigos_aberto = true;
+                    self.abrir_amigos();
                     if self.conversa.take().is_some() {
                         self.salvar_barra();
                     }
@@ -7210,13 +7695,6 @@ impl App {
                 }
             }
             Mensagem::AlternarMaisDaConversa => self.mais_da_conversa = !self.mais_da_conversa,
-            Mensagem::OutraConversa => {
-                self.adicionando_amigo = false;
-                self.conversa = None;
-                self.salvar_barra();
-                self.amigos_aberto = true;
-                self.com_a_conta(Conta::listar_links);
-            }
             Mensagem::BuscarAmigo(texto) => self.busca_de_amigos = texto.chars().take(60).collect(),
             Mensagem::PrazoDasMensagens(trinta) => {
                 self.prefs.mensagens_30_dias = trinta;
@@ -7252,6 +7730,7 @@ impl App {
                 self.partes.enviar(Comando::Sair);
             }
             Mensagem::AlternarConta => {
+                self.menu_da_foto = false;
                 self.conta_aberta = !self.conta_aberta;
                 if self.conta_aberta && !self.logado() {
                     self.com_a_conta(Conta::ver_servidor);
@@ -7259,7 +7738,11 @@ impl App {
             }
             Mensagem::AlternarAmigos => {
                 if self.logado() {
-                    self.amigos_aberto = !self.amigos_aberto;
+                    if self.amigos_aberto {
+                        self.amigos_aberto = false;
+                    } else {
+                        self.abrir_amigos();
+                    }
                     self.adicionando_amigo = false;
                     // Fechar o painel fecha a conversa ao lado dele; a travada continua, na janela dela
                     let fecha = !self.amigos_aberto && self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c));
@@ -7344,8 +7827,8 @@ impl App {
             Mensagem::ReconhecerAparelho(id) => self.com_a_conta(|c| c.reconhecer_aparelho(&id)),
             Mensagem::RemoverAparelhoNovo(id) => self.com_a_conta(|c| c.remover_aparelho(&id)),
             Mensagem::IrTrocarSenha => {
-                self.trocando_senha = true;
-                self.conta_aberta = true;
+                let abrir = self.tratar(Mensagem::AbrirConfiguracoes(Aba::Conta));
+                return Task::batch([abrir, self.tratar(Mensagem::AbrirSeguranca(AcaoDeSeguranca::TrocarSenha))]);
             }
             Mensagem::RemoverAparelho(id) => {
                 if self.aparelho_a_remover.as_deref() == Some(id.as_str()) {
@@ -7376,12 +7859,17 @@ impl App {
                 if self.tela == Tela::Sala {
                     return Task::done(Mensagem::ConvidarAmigo(id));
                 }
-                let senha = if self.senha_escolhida.trim().len() >= 4 { self.senha_escolhida.trim().to_owned() } else { protocolo::senha_nova() };
+                let senha = protocolo::senha_nova();
                 let config = Config { url: com_esquema(&self.endereco), nome: self.nome.trim().to_owned(), senha: senha.clone(), sala: None, criar: true, passe: None };
                 return self.entrar_em(Entrada { config, senha, voz: false, chamar: None, convidar: Some(id) });
             }
         }
         Task::none()
+    }
+
+    /// A senha do Criar sala com senha já serve (o servidor pede pelo menos 4)
+    pub fn senha_escolhida_vale(&self) -> bool {
+        self.senha_escolhida.trim().len() >= 4
     }
 
     /// A sala aberta para os amigos em que este amigo está (o índice em `conta.salas`), menos a minha, como `salaDoAmigo`
@@ -7401,10 +7889,116 @@ impl App {
             // Um GIF à vista
             || self.gif_a_vista()
             || self.perfil_animado_a_vista()
+            // As barrinhas da música que toca, no cartão da pessoa
+            || self.musica_no_cartao()
             // Um evento do céu andando (no mapa)
             || self.ver_mapa && self.ceu_eventos.iter().any(|(e, i, _)| i.elapsed().as_secs_f32() < e.duracao())
             // No mapa, as ondas de quem transmite e as notinhas da música
             || self.ver_mapa && self.sala.is_some() && (self.pessoas.iter().any(|p| p.na_voz && p.transmitindo) || !self.musicas.is_empty()))
+    }
+
+    pub(crate) fn entrar_o_mosaico(&mut self) {
+        self.agora = self.agora.max(Instant::now());
+        self.mosaico_desde = Some(self.agora);
+    }
+
+    /// O painel de amigos sobe do botão, que vira a aba dele
+    fn abrir_amigos(&mut self) {
+        if !std::mem::replace(&mut self.amigos_aberto, true) {
+            self.agora = self.agora.max(Instant::now());
+            self.amigos_desde = Some(self.agora);
+            self.amigos_no_fim = false;
+            self.portas.clear();
+        }
+    }
+
+    /// Quanto o Entrar da linha deste amigo está aberto, de 0 (só a porta) a 1
+    pub fn porta_aberta(&self, id: &str) -> f32 {
+        self.portas.iter().find(|p| p.id == id).map_or(0.0, |p| {
+            let t = self.passo(Some(p.desde), Duration::ZERO, CONVERSA_ABRE);
+            p.de * (1.0 - t) + if p.abrindo { t } else { 0.0 }
+        })
+    }
+
+    /// Abre ou fecha a partir de onde está: saindo no meio da abertura, volta dali, sem pular
+    fn mexer_na_porta(&mut self, id: String, abrindo: bool) {
+        if self.portas.iter().find(|p| p.id == id).is_some_and(|p| p.abrindo) == abrindo {
+            return;
+        }
+        self.agora = self.agora.max(Instant::now());
+        let de = self.porta_aberta(&id);
+        self.portas.retain(|p| p.id != id);
+        self.portas.push(PortaDoAmigo { id, de, abrindo, desde: self.agora });
+    }
+
+    pub fn portas_mexendo(&self) -> bool {
+        self.pode_animar() && self.portas.iter().any(|p| self.agora.saturating_duration_since(p.desde) < CONVERSA_ABRE)
+    }
+
+    /// O que terminou de voltar ao normal depois de o mouse sair
+    fn limpar_o_que_fechou(&mut self) {
+        let (agora, anima) = (self.agora, self.pode_animar());
+        let acabou = |desde: Instant| !anima || agora.saturating_duration_since(desde) >= CONVERSA_ABRE;
+        self.portas.retain(|p| p.abrindo || !acabou(p.desde));
+        if self.conversa_sobre.as_ref().is_some_and(|s| s.id.is_empty() && acabou(s.desde)) {
+            self.conversa_sobre = None;
+        }
+    }
+
+    /// A conversa da barra que o mouse está deixando, e quanto ela ainda está aberta. Passando depressa, a anterior ainda não
+    /// fechou toda: o que sobra dela também conta
+    fn conversa_deixada(&self) -> Option<(String, f32)> {
+        let s = self.conversa_sobre.as_ref()?;
+        let sobra = s.antes.as_ref().map_or(0.0, |a| a.1) * (1.0 - self.passo(Some(s.desde), Duration::ZERO, CONVERSA_ABRE));
+        // O mouse já tinha saído da barra, e a última ainda fechava
+        if s.id.is_empty() {
+            return s.antes.as_ref().map(|a| (a.0.clone(), sobra));
+        }
+        let nome = if self.conversa.as_ref() == Some(&s.id) { self.nome_na_barra(&s.id).1 + CHIP_ABERTO } else { 0.0 };
+        let i = self.chips.iter().position(|c| *c == s.id);
+        let largura = i.and_then(|i| self.conversas_na_barra().get(i).map(|l| l.1 - CHIP_NA_BARRA - nome)).unwrap_or(0.0);
+        Some((s.id.clone(), largura.max(0.0) + sobra))
+    }
+
+    pub fn amigos_subindo(&self) -> bool {
+        self.pode_animar() && self.amigos_aberto && self.amigos_desde.is_some_and(|d| self.agora.saturating_duration_since(d) < AMIGOS_SOBEM)
+    }
+
+    /// De 0 a 1, começando rápido e chegando devagar: quanto de um movimento curto já passou. Sem animação, inteiro
+    pub fn passo(&self, desde: Option<Instant>, atraso: Duration, dura: Duration) -> f32 {
+        let Some(desde) = desde.filter(|_| self.pode_animar()) else { return 1.0 };
+        let t = self.agora.saturating_duration_since(desde).saturating_sub(atraso).as_secs_f32() / dura.as_secs_f32();
+        1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(4)
+    }
+
+    /// O mouse foi para outro quadrado, ou saiu: cada capa parte da luz que tem agora, mesmo no meio do caminho
+    fn focar_no_mosaico(&mut self, em: Option<usize>) {
+        self.agora = self.agora.max(Instant::now());
+        if em != self.foco_em {
+            self.foco_de = self.luz_do_mosaico();
+            self.foco_desde = Some(self.agora);
+            self.foco_em = em;
+        }
+    }
+
+    /// A luz de cada quadrado do mosaico: com o mouse em um, os outros escurecem
+    pub fn luz_do_mosaico(&self) -> [f32; 5] {
+        let t = self.passo(self.foco_desde, Duration::ZERO, FOCO_DURA);
+        std::array::from_fn(|n| {
+            let ate = if self.foco_em.is_none_or(|f| f == n) { 1.0 } else { FORA_DO_FOCO };
+            self.foco_de[n] * (1.0 - t) + ate * t
+        })
+    }
+
+    /// O foco ou a legenda trocando ou os quadrados entrando, com o cartão aberto na Atividade
+    pub fn mosaico_mexendo(&self) -> bool {
+        let falta = |desde: Option<Instant>, dura: Duration| desde.is_some_and(|d| self.agora.saturating_duration_since(d) < dura);
+        self.pode_animar() && self.volume_de.is_some() && !self.cartao_na_voz && (falta(self.foco_desde, FOCO_DURA) || falta(self.legenda_desde, FOCO_DURA) || falta(self.mosaico_desde, QUADRADO_ENTRA * 2))
+    }
+
+    /// O cartão aberto na Atividade mostra uma música tocando
+    fn musica_no_cartao(&self) -> bool {
+        !self.cartao_na_voz && self.pessoa_do_volume().and_then(|p| self.atividade_de(&p.id)).and_then(|a| a.musica.as_ref()).is_some_and(|m| !m.pausada)
     }
 
     /// Um GIF (ou WebP, PNG animado) do chat à vista ou aberto grande, com a janela em foco: o relógio anda para os quadros
@@ -7585,7 +8179,9 @@ impl App {
             return None;
         }
         // O alto (abaixo dos botões do canto) e o fim (acima da barra e dos botões da miniatura)
-        let (alto, fim) = (62.0, self.tamanho.height - ESPACO_DA_BARRA - 44.0);
+        // Com telas no palco, acima também dos controles delas
+        let controles = if self.videos.is_empty() || self.telas_minimizadas { 0.0 } else { CONTROLES_DA_TELA };
+        let (alto, fim) = (62.0, self.tamanho.height - ESPACO_DA_BARRA - 44.0 - controles);
         if self.voce_grande {
             let (l, a) = (self.largura_do_palco() - 32.0, fim - alto);
             let largura = l.min(a * 16.0 / 9.0).max(160.0);
@@ -7730,6 +8326,9 @@ impl App {
         if self.playlists.arrasto.is_some() {
             lista.push(iced::event::listen_with(soltar_na_playlist));
         }
+        if self.conversa_sobre.is_some() {
+            lista.push(iced::event::listen_with(mouse_na_barra));
+        }
         if self.arrasto_chip.is_some() {
             lista.push(iced::event::listen_with(soltar_chip));
         }
@@ -7739,7 +8338,7 @@ impl App {
             lista.push(iced::time::every(Duration::from_millis(16)).map(Mensagem::Quadro));
         }
         // A luz da abertura e a do que mudou andam a cada quadro do monitor: com um relógio à parte, um quadro repetia e outro pulava
-        if self.abertura().is_some() || self.novidades.tem_acesas() {
+        if self.abertura().is_some() || self.novidades.tem_acesas() || self.mosaico_mexendo() || self.amigos_subindo() || self.conversas_mexendo() || self.portas_mexendo() || self.canais_mexendo() {
             lista.push(window::frames().map(Mensagem::Quadro));
         }
         if self.religando_som {
@@ -7774,6 +8373,15 @@ fn arrasto_da_voce(evento: iced::Event, _: iced::event::Status, _: window::Id) -
     match evento {
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Mensagem::ArrastarVoce(position)),
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => Some(Mensagem::SoltarVoce),
+        _ => None,
+    }
+}
+
+/// Onde o mouse está, para fechar as conversas da barra quando ele sai dela (ou da janela)
+fn mouse_na_barra(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
+    match evento {
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Mensagem::MouseNaBarra(position)),
+        iced::Event::Mouse(iced::mouse::Event::CursorLeft) => Some(Mensagem::MouseNaBarra(iced::Point::new(-1.0, -1.0))),
         _ => None,
     }
 }
@@ -7906,6 +8514,7 @@ pub fn rodar(opcoes: Opcoes) -> iced::Result {
     }
     let lembra = !opcoes.sem_som || std::env::var_os("NEBULA_PASTA").is_some();
     let escondida = lembra && Some(Preferencias::ler(&pasta_do_app())).is_some_and(|p| p.lembrar_janela && p.janela.is_some());
+    crate::tema::completar_fontes();
     let opcoes = Mutex::new(Some(opcoes));
     iced::application(move || App::nova(opcoes.lock().unwrap().take().unwrap_or_default()), App::update, App::view)
         .title(TITULO)

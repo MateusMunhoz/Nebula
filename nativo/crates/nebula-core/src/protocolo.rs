@@ -26,6 +26,8 @@ pub struct Membro {
     pub tela_aberta: bool,
     pub na_voz: bool,
     pub mudo: bool,
+    /// O fone silenciado (`deafened`): a pessoa não ouve a voz
+    pub surdo: bool,
     /// Onde a pessoa abriria a sala se virasse host, só em IPv4
     pub enderecos: Vec<String>,
     /// Sessão e canal de voz: quem está no mesmo canal se conecta (nebula-media)
@@ -399,6 +401,7 @@ fn ler_membro(v: &Value) -> Option<Membro> {
         enderecos: ler_enderecos(&v["addrs"]),
         na_voz: !sessao.is_empty(),
         mudo: v["muted"].as_bool().unwrap_or(false),
+        surdo: !sessao_vazia && v["deafened"].as_bool().unwrap_or(false),
         canal_voz: if sessao.is_empty() { String::new() } else { ler_canal(&v["voiceChannel"]) },
         sessao_voz: sessao,
         avatar: ler_hash(&v["avatar"]),
@@ -629,7 +632,7 @@ pub fn ler_entrada(v: &Value, meu_nome: &str) -> Option<Result<Sala, String>> {
         "error" => Some(Err(limpar(v["message"].as_str().unwrap_or("A sala recusou a entrada."), 200, false))),
         "welcome" => {
             let eu = ler_id(&v["id"])?;
-            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, tela_aberta: true, enderecos: Vec::new(), na_voz: false, mudo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new(), conta: None, fonte_do_nome: String::new(), na_voz_desde: None, conhece_lider: true, info_da_tela: InfoDaTela::default() }];
+            let mut membros = vec![Membro { id: eu.clone(), nome: ler_nome(&json!(meu_nome)), transmitindo: false, som_da_tela: true, tela_aberta: true, enderecos: Vec::new(), na_voz: false, mudo: false, surdo: false, sessao_voz: String::new(), canal_voz: String::new(), avatar: String::new(), conta: None, fonte_do_nome: String::new(), na_voz_desde: None, conhece_lider: true, info_da_tela: InfoDaTela::default() }];
             let outros = v["members"].as_array().map(Vec::as_slice).unwrap_or(&[]);
             membros.extend(outros.iter().filter_map(ler_membro).filter(|m| m.id != eu).take(MAX_MEMBROS - 1));
             let conversa = v["chat"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -736,12 +739,14 @@ impl Sala {
                 let sessao = ler_sessao(&v["session"]);
                 let canal = if sessao.is_empty() { String::new() } else { ler_canal(&v["channel"]) };
                 let mudo = v["muted"].as_bool().unwrap_or(false);
+                let surdo = !sessao.is_empty() && v["deafened"].as_bool().unwrap_or(false);
                 let desde = if sessao.is_empty() { None } else { desde_da_idade(&v["idade"]) };
                 self.membro(v)
                     .map(|m| {
                         m.na_voz_desde = desde;
                         m.na_voz = !sessao.is_empty();
                         m.mudo = mudo;
+                        m.surdo = surdo;
                         m.sessao_voz = sessao;
                         m.canal_voz = canal;
                     })
@@ -791,6 +796,22 @@ mod testes {
         let sem = ler_membro(&json!({ "id": "3", "name": "Beto" })).unwrap();
         let estranho = ler_membro(&json!({ "id": "4", "name": "Caio", "lider": "sim" })).unwrap();
         assert_eq!((com.conhece_lider, sem.conhece_lider, estranho.conhece_lider), (true, false, false));
+    }
+
+    #[test]
+    fn le_o_fone_silenciado() {
+        let na_entrada = ler_membro(&json!({ "id": "4", "name": "Caio", "voiceSession": "s4", "muted": true, "deafened": true })).unwrap();
+        assert!(na_entrada.mudo && na_entrada.surdo);
+        let mut s = sala();
+        let mut estado = |sessao: &str, mudo: bool, surdo: bool| {
+            assert!(s.aplicar(&json!({ "type": "voice-state", "id": "1", "session": sessao, "channel": "", "muted": mudo, "deafened": surdo })));
+            let m = s.membros.iter().find(|m| m.id == "1").unwrap();
+            (m.mudo, m.surdo)
+        };
+        assert_eq!(estado("s1", true, false), (true, false), "só o microfone");
+        assert_eq!(estado("s1", true, true), (true, true), "microfone e fone");
+        assert_eq!(estado("s1", false, false), (false, false));
+        assert!(!estado("", true, true).1, "fora da voz não há fone silenciado");
     }
 
     fn sala() -> Sala {

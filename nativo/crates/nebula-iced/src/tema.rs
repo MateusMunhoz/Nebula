@@ -866,11 +866,81 @@ mod testes_da_paleta {
 
 const CORES: [u32; 6] = [0xE3A76F, 0x8FC1E3, 0xD59BD0, 0x7FD1C1, 0xB9C7F2, 0xE6C3A0];
 
+use iced::advanced::graphics::text::cosmic_text::fontdb;
+
 pub const CORPO: Font = Font::with_name("Segoe UI Variable Text");
 pub const TITULO: Font = Font::with_name("Segoe UI Variable Display");
 pub const MONO: Font = Font::with_name("Cascadia Mono");
 pub const CHAT: Font = Font::with_name("Tahoma");
 pub const SORA: Font = Font::with_name("Sora");
+
+/// Completa as fontes do app que o Windows não tem inteiras. A Segoe UI Variable só vem no Windows 11, e o motor de texto só usa
+/// uma fonte que tenha o peso exato: sem ela, ou num peso que falta (o 800), o texto caía em qualquer fonte instalada com aquele
+/// peso, como a Rockwell Extra Bold do Office. Cada peso que falta passa a apontar para o mais próximo da reserva.
+/// Chamar antes de desenhar o primeiro texto
+pub fn completar_fontes() {
+    let mut fontes = iced::advanced::graphics::text::font_system().write().expect("as fontes do app");
+    let banco = fontes.raw().db_mut();
+    for (familia, reserva) in [("Segoe UI Variable Text", "Segoe UI"), ("Segoe UI Variable Display", "Segoe UI"), ("Cascadia Mono", "Consolas")] {
+        completar_familia(banco, familia, reserva);
+    }
+}
+
+fn completar_familia(banco: &mut fontdb::Database, familia: &str, reserva: &str) {
+    let da_familia = |banco: &fontdb::Database, nome: &str| -> Vec<fontdb::FaceInfo> {
+        banco.faces().filter(|f| f.style == fontdb::Style::Normal && f.stretch == fontdb::Stretch::Normal && f.families.iter().any(|(n, _)| n == nome)).cloned().collect()
+    };
+    let tem = da_familia(banco, familia);
+    let reservas = da_familia(banco, reserva);
+    for peso in (300..=900).step_by(100) {
+        if tem.iter().any(|f| f.weight.0 == peso) {
+            continue;
+        }
+        // No empate, o mais leve: em letra pequena, o 900 no lugar do 800 fecharia os vãos
+        let Some(perto) = reservas.iter().min_by_key(|f| (f.weight.0.abs_diff(peso), f.weight.0)) else { return };
+        let mut face = perto.clone();
+        face.families = vec![(familia.to_string(), fontdb::Language::English_UnitedStates)];
+        face.weight = fontdb::Weight(peso);
+        banco.push_face_info(face);
+    }
+}
+
+#[cfg(test)]
+mod testes_das_fontes {
+    use super::*;
+
+    #[test]
+    fn os_pesos_que_faltam_vem_da_reserva() {
+        let mut banco = fontdb::Database::new();
+        for peso in [400, 700, 900] {
+            banco.push_face_info(fontdb::FaceInfo {
+                id: fontdb::ID::dummy(),
+                source: fontdb::Source::File(format!("{peso}.ttf").into()),
+                index: 0,
+                families: vec![("Reserva".into(), fontdb::Language::English_UnitedStates)],
+                post_script_name: String::new(),
+                style: fontdb::Style::Normal,
+                weight: fontdb::Weight(peso),
+                stretch: fontdb::Stretch::Normal,
+                monospaced: false,
+            });
+        }
+        completar_familia(&mut banco, "Do app", "Reserva");
+        completar_familia(&mut banco, "Do app", "Reserva");
+        completar_familia(&mut banco, "Outra", "Não instalada");
+        assert_eq!(banco.len(), 3 + 7, "chamar de novo não repete, e sem a reserva nada muda");
+        let arquivo = |peso| {
+            let id = banco.query(&fontdb::Query { families: &[fontdb::Family::Name("Do app")], weight: fontdb::Weight(peso), ..Default::default() }).unwrap();
+            let f = banco.face(id).unwrap();
+            assert_eq!(f.weight.0, peso, "o motor exige o peso exato");
+            match &f.source {
+                fontdb::Source::File(p) => p.to_string_lossy().into_owned(),
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!([400, 600, 800, 900].map(arquivo), ["400.ttf", "700.ttf", "700.ttf", "900.ttf"]);
+    }
+}
 
 pub fn peso(base: Font, weight: font::Weight) -> Font {
     Font { weight, ..base }
@@ -925,6 +995,11 @@ pub mod icones {
     pub const CADEADO: &str = "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4";
     /// O alfinete de travar a conversa aberta, como `ICON.pin`
     pub const ALFINETE: &str = "M12 17v5M9 3h6l-1 6 4 4H6l4-4z";
+    pub const COPIA: &str = "M9 9h11v11H9zM5 15H4V4h11v1";
+    /// Uma pessoa com o +, o visto e o ?: adicionar como amigo, já é, e diz ser mas não provou
+    pub const AMIGO_MAIS: &str = "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M19 8v6M16 11h6";
+    pub const AMIGO_CERTO: &str = "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 11l2 2 4-4";
+    pub const AMIGO_DUVIDA: &str = "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M17 8.5a2.2 2.2 0 1 1 3 2c-.6.3-.8.7-.8 1.300M19.200 15v.01";
     pub const LAPIS: &str = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4";
     pub const MAIS_OPCOES: &str = "M5 12h.01M12 12h.01M19 12h.01";
     pub const ESTRELA_PERFIL: &str = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0";
@@ -980,8 +1055,13 @@ pub fn icone<'a>(desenho: &str, c: Color, lado: f32) -> Element<'a, Mensagem> {
 
 /// O ícone com a grossura do traço escolhida
 pub fn traco<'a>(desenho: &str, c: Color, lado: f32, grossura: f32) -> Element<'a, Mensagem> {
+    traco_a(desenho, c, lado, grossura, 1.0)
+}
+
+/// O ícone aparecendo ou sumindo: `a` de 0 a 1
+pub fn traco_a<'a>(desenho: &str, c: Color, lado: f32, grossura: f32, a: f32) -> Element<'a, Mensagem> {
     let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='{}' stroke-width='{grossura}' stroke-linecap='round' stroke-linejoin='round'><path d='{desenho}'/></svg>", hex(c));
-    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).into()
+    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).opacity(a).into()
 }
 
 /// O ícone preenchido, sem traço (o play da prévia do YouTube)
@@ -991,8 +1071,13 @@ pub fn cheio<'a>(desenho: &str, c: Color, lado: f32) -> Element<'a, Mensagem> {
 }
 
 pub fn estrela<'a>(c: Color, lado: f32) -> Element<'a, Mensagem> {
+    estrela_a(c, lado, 1.0)
+}
+
+/// A estrela aparecendo ou sumindo: `a` de 0 a 1
+pub fn estrela_a<'a>(c: Color, lado: f32, a: f32) -> Element<'a, Mensagem> {
     let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'><path fill='{}' d='{ESTRELA}'/></svg>", hex(c));
-    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).into()
+    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).opacity(a).into()
 }
 
 /// A largura de um texto numa linha só, medida pelo mesmo motor que desenha (com a fonte do tema)
@@ -1010,6 +1095,22 @@ pub fn largura_do_texto(texto: &str, tamanho: f32, fonte: Font) -> f32 {
         wrapping: t::Wrapping::None,
     };
     iced::advanced::graphics::text::Paragraph::with_text(medida).min_bounds().width
+}
+
+/// O texto que cabe em `max`, com reticências no fim se precisou cortar
+pub fn encurtar(texto: &str, max: f32, tamanho: f32, fonte: Font) -> String {
+    let letras: Vec<char> = texto.chars().take(120).collect();
+    let inteiro: String = letras.iter().collect();
+    if letras.len() == texto.chars().count() && largura_do_texto(&inteiro, tamanho, fonte) <= max {
+        return inteiro;
+    }
+    let corta = |n: usize| format!("{}…", letras[..n].iter().collect::<String>().trim_end());
+    let (mut cabe, mut passa) = (0, letras.len() + 1);
+    while passa - cabe > 1 {
+        let meio = (cabe + passa) / 2;
+        if largura_do_texto(&corta(meio), tamanho, fonte) <= max { cabe = meio } else { passa = meio }
+    }
+    corta(cabe)
 }
 
 pub fn rotulo<'a>(t: impl text::IntoFragment<'a>, tamanho: f32, c: Color) -> text::Text<'a> {
@@ -1031,6 +1132,59 @@ pub fn elevado() -> impl Fn(&Theme) -> container::Style {
         border: Border { color: LINE(), width: 1.0, radius: canto(10.0).into() },
         shadow: Shadow { color: Color { a: 0.45, ..Color::BLACK }, offset: iced::Vector::new(0.0, 8.0), blur_radius: 24.0 },
         ..container::Style::default()
+    }
+}
+
+/// O `elevado` com outro raio nos cantos
+pub fn elevado_redondo(raio: f32) -> impl Fn(&Theme) -> container::Style {
+    move |tema| {
+        let base = elevado()(tema);
+        container::Style { border: Border { radius: canto(raio).into(), ..base.border }, ..base }
+    }
+}
+
+/// O `elevado` do painel de amigos: o canto de baixo, à esquerda, é reto quando a aba continua dali. A sombra é mais leve para
+/// não pesar nas fotos da barra
+pub fn elevado_com_aba(no_canto: bool, barra_passa: bool) -> impl Fn(&Theme) -> container::Style {
+    move |tema| {
+        let base = elevado()(tema);
+        let sombra = Shadow { color: Color { a: 0.3, ..Color::BLACK }, offset: iced::Vector::new(0.0, 2.0), blur_radius: 24.0 };
+        container::Style { border: Border { radius: iced::border::radius(canto(10.0)).bottom_left(if no_canto { 0.0 } else { canto(10.0) }).bottom_right(if barra_passa { 0.0 } else { canto(10.0) }), ..base.border }, shadow: sombra, ..base }
+    }
+}
+
+/// O fundo da aba embaixo de uma janela da barra: tapa a linha de baixo dela e se junta com uma curva para fora. A do meio da barra
+/// tem a curva dos dois lados e começa `CURVA_DA_ABA` antes; a primeira continua a lateral da janela
+pub fn fundo_da_aba<'a>(largura: f32, do_meio: bool) -> Element<'a, Mensagem> {
+    let (a, r) = (ALTURA_DA_ABA, canto(CURVA_DA_ABA));
+    let o = if do_meio { CURVA_DA_ABA } else { 0.0 };
+    let (l, total) = (o + largura, o + largura + CURVA_DA_ABA);
+    let (forte, linha) = (FORTE(), LINE());
+    let (subida, borda) = if do_meio { (format!("M{} 0V1Q{o} 1 {o} {}", o - r, 1.0 + r), format!("M{} .5Q{} .5 {} {}", o - r, o + 0.5, o + 0.5, 1.0 + r)) } else { ("M0 0".to_owned(), "M.5 0".to_owned()) };
+    let cheio = format!("{subida}V{}Q{o} {a} {} {a}H{}Q{l} {a} {l} {}V{}Q{l} 1 {} 1V0z", a - r, o + r, l - r, a - r, 1.0 + r, l + r);
+    let (oe, dl, da) = (o + 0.5, l - 0.5, a - 0.5);
+    let contorno = format!("{borda}V{}Q{oe} {da} {} {da}H{}Q{dl} {da} {dl} {}V{}Q{dl} .5 {} .5", a - r, o + r, l - r, a - r, 1.0 + r, l + r);
+    // O desenho só dá a forma, e a cor vem por cima: colorido no próprio SVG, as bordas suaves das curvas saíam escuras
+    let parte = |forma: String, c: Color| {
+        let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {total} {a}'>{forma}</svg>");
+        svg(svg::Handle::from_memory(codigo.into_bytes())).width(total).height(a).style(move |_, _| svg::Style { color: Some(Color { a: 1.0, ..c }) })
+    };
+    iced::widget::stack![
+        parte(format!("<path d='{cheio}' fill-opacity='{}'/>", forte.a), forte),
+        parte(format!("<path d='{contorno}' fill='none' stroke='#000' stroke-opacity='{}'/>", linha.a), linha)
+    ]
+    .into()
+}
+pub const CURVA_DA_ABA: f32 = 9.0;
+/// Da linha de baixo do painel até o fim da aba
+pub const ALTURA_DA_ABA: f32 = 32.0;
+
+/// O `elevado` de quem tem uma capa no topo: em cima, cantos retos, porque a capa é um retângulo que vai de borda a borda e
+/// cobre o contorno (com o canto redondo, sobrava uma beirada clara em volta dela)
+pub fn elevado_com_capa() -> impl Fn(&Theme) -> container::Style {
+    |tema| {
+        let base = elevado()(tema);
+        container::Style { border: Border { radius: iced::border::bottom(canto(10.0)), ..base.border }, ..base }
     }
 }
 
@@ -1195,6 +1349,12 @@ pub fn botao_icone<'a>(desenho: &str, c: Color, lado: f32, tamanho: f32, ligado:
 pub fn dica<'a>(conteudo: impl Into<Element<'a, Mensagem>>, texto: String) -> Element<'a, Mensagem> {
     let balao = container(rotulo(texto, 12.0, TEXTO())).padding(Padding::from([4, 8])).style(caixa(PANEL_3(), LINE(), 6.0));
     tooltip(conteudo, balao, tooltip::Position::Top).gap(4).into()
+}
+
+/// A dica embaixo, para o que fica logo abaixo de um vídeo (ele é outra janela e cobriria a de cima)
+pub fn dica_abaixo<'a>(conteudo: impl Into<Element<'a, Mensagem>>, texto: &'a str) -> Element<'a, Mensagem> {
+    let balao = container(rotulo(texto, 12.0, TEXTO())).padding(Padding::from([4, 8])).style(caixa(PANEL_3(), LINE(), 6.0));
+    tooltip(conteudo, balao, tooltip::Position::Bottom).gap(4).into()
 }
 
 pub fn botao_com_dica<'a>(desenho: &str, c: Color, lado: f32, tamanho: f32, dica: &'a str, abaixo: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
@@ -1380,6 +1540,41 @@ pub fn controle_de_volume<'a>(ganho: f32, maximo: f32, padrao: f32, nivel: Optio
         .into()
 }
 
+/// O controle de volume em barra: ela mesma é o controle, com o nome dentro. Aceita o que o `controle_de_volume` aceita (a
+/// roda, Ctrl+clique e o medidor, aqui no pé da barra)
+pub fn barra_de_volume<'a>(nome: &'a str, ganho: f32, maximo: f32, padrao: f32, nivel: f32, muda: impl Fn(f32) -> Mensagem + Clone + 'a) -> Element<'a, Mensagem> {
+    const ALTURA: f32 = 30.0;
+    let posicao = posicao_do_volume(ganho, maximo);
+    let parte = |quanto: f32, altura: f32, c: Color, raio: f32| -> Element<'a, Mensagem> {
+        let cheio = (quanto * 10.0).round().clamp(0.0, 1000.0) as u16;
+        if cheio == 0 {
+            return Space::new().width(Length::Fill).height(altura).into();
+        }
+        let pintado = container(Space::new().height(altura)).width(Length::FillPortion(cheio)).style(caixa(c, Color::TRANSPARENT, raio));
+        if cheio == 1000 { pintado.into() } else { row![pintado, Space::new().width(Length::FillPortion(1000 - cheio))].into() }
+    };
+    let trilho = container(parte(posicao, ALTURA, Color { a: 0.3, ..ACCENT() }, 7.0)).width(Length::Fill).height(ALTURA).style(caixa(PANEL_3(), Color::TRANSPARENT, 7.0));
+    let no_deslizante = muda.clone();
+    let controle = slider(0.0..=100.0, posicao, move |p| no_deslizante(ganho_do_volume(p, maximo)))
+        .on_release(Mensagem::SalvarVoz)
+        .step(1.0f32)
+        .default(posicao_do_volume(padrao, maximo))
+        .height(ALTURA)
+        .style(|_, _| slider::Style {
+            rail: slider::Rail { backgrounds: (Background::Color(Color::TRANSPARENT), Background::Color(Color::TRANSPARENT)), width: ALTURA, border: Border::default() },
+            handle: slider::Handle { shape: slider::HandleShape::Rectangle { width: 3, border_radius: 1.5.into() }, background: Background::Color(ACCENT()), border_width: 0.0, border_color: Color::TRANSPARENT },
+        });
+    let letras = container(rotulo(nome, 12.0, TEXTO())).height(ALTURA).center_y(ALTURA).padding(Padding::from([0, 10]));
+    let medidor = container(parte(posicao_do_volume(nivel, 1.0), 2.0, Color { a: 0.7, ..ACCENT() }, 1.0)).height(ALTURA).align_y(Alignment::End).padding(Padding { top: 0.0, right: 7.0, bottom: 1.0, left: 7.0 });
+    iced::widget::mouse_area(stack![trilho, medidor, controle, letras].width(Length::Fill).height(ALTURA))
+        .on_scroll(move |d| {
+            let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = d;
+            let passo = 100.0 / FAIXA_DO_VOLUME_DB * y.signum();
+            Mensagem::Salvando(Box::new(muda(ganho_do_volume((posicao + passo).clamp(0.0, 100.0), maximo))))
+        })
+        .into()
+}
+
 /// O valor do volume ao lado do controle; clique duplo volta ao `padrao`
 pub fn valor_do_volume<'a>(ganho: f32, padrao: f32, cor: Color, muda: impl Fn(f32) -> Mensagem + 'a) -> Element<'a, Mensagem> {
     iced::widget::mouse_area(rotulo(texto_do_volume(ganho), 12.0, cor)).on_double_click(Mensagem::Salvando(Box::new(muda(padrao)))).into()
@@ -1400,6 +1595,20 @@ pub fn lista<'a>(opcoes: Vec<String>, escolhida: Option<String>, muda: impl Fn(S
             border: Border { color: if matches!(status, pick_list::Status::Opened { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: canto(6.0).into() },
         })
         .into()
+}
+
+/// A lista travada: o mesmo tamanho, apagada e sem abrir
+pub fn lista_travada<'a>(escolhida: &'a str) -> Element<'a, Mensagem> {
+    let apagado = Color { a: 0.55, ..MUTED() };
+    container(rotulo(escolhida, 13.0, apagado)).padding(10).width(Length::Fill).style(caixa(Color { a: 0.4, ..CAMPO() }, LINE(), 6.0)).into()
+}
+
+/// Uma ação só com o ícone e as letras, sem caixa: para várias caberem numa linha de cartão
+pub fn acao<'a>(desenho: &str, texto: &'a str, c: Color, aperta: Option<Mensagem>) -> button::Button<'a, Mensagem> {
+    let c = if aperta.is_some() { c } else { MUTED() };
+    let em_cima = if aperta.is_some() { Color { a: 0.12, ..c } } else { Color::TRANSPARENT };
+    let dentro = row![icone(desenho, c, 14.0), rotulo(texto, 12.0, c).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)].spacing(6).align_y(Alignment::Center);
+    botao(container(dentro).height(28).center_y(28).padding(Padding::from([0, 7])), None, em_cima, Color::TRANSPARENT, 6.0, aperta)
 }
 
 /// Opções lado a lado, uma ligada

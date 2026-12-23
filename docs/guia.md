@@ -163,6 +163,10 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   amigo; ele toca em **Entrar**, sem código nem senha, e o botão vira **Enviado**. **Copiar convite**, no alto do menu, copia um texto pronto para quem não é seu amigo (ou nem tem o app): o link para baixar e o link da sala, que a pessoa cola no campo **Entrar** do Início e entra direto, sem senha (com o passe da sala; sem ele, a senha vai escrita). Vale enquanto a sala existir; **Mudar** a senha cancela. O **Mais** tem: Ir para o
   Início (sem sair da sala), Chat por cima do jogo, Modo gamer, Seu perfil, Configurações, Feedback e bugs, Apoiar, a
   Nova versão, quando tem, e **Sair da sala** (em vermelho). A barrinha de ícones da direita saiu.
+- **Mais no app nativo:** abre só de passar o mouse e fecha quando ele sai; com um clique, fica aberto até você clicar fora.
+  **Novidades** e **Apoiar** não ficam nele: estão no topo do Início (**Mais › Ir para o Início** leva até lá sem sair da sala).
+  Fora do modo gamer, Ir para o Início, Modo 3D, Música e playlists e Modo gamer são quatro blocos, com o resto em duas
+  colunas embaixo. No modo gamer, vira uma barra só de ícones, e o nome de cada um aparece embaixo com o mouse em cima.
 - **Coluna do perfil:** começa recolhida; abre quando você pede o perfil completo de alguém.
 
 ### Como os PCs se conectam
@@ -378,7 +382,7 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
   silenciado), em laranja, e um alto-falante com X, em cinza, se você silenciou a pessoa. Passe o mouse para ver o que é.
 - **Quem está transmitindo**, no perfil, ganha um anel azul e o selo **Ao vivo** na foto, e uma barra no pé do perfil
   ("Rafa está transmitindo") com o botão **Assistir** (ou **Parar**, se você já está assistindo).
-- **Quem está falando** ganha 3 barrinhas verdes que mexem ao lado do nome, sem texto. Isso aparece na lista de pessoas, na tela dessa pessoa (a borda pisca em verde), nas janelas flutuantes e no chat por cima do jogo. Microfone desligado aparece com um ícone laranja.
+- **Quem está falando** ganha 3 barrinhas verdes que mexem ao lado do nome, sem texto. Isso aparece na lista de pessoas, na tela dessa pessoa (a borda pisca em verde), nas janelas flutuantes e no chat por cima do jogo. Microfone desligado aparece com um ícone laranja; com o fone também desligado, aparecem dois, lado a lado: o microfone riscado e o fone riscado.
 - **Volume de cada pessoa:** o botão de volume ao lado do nome é uma pílula: só o alto-falante, com contorno na cor
   de destaque quando o volume mudou (o valor só aparece no cartão, nunca na lista), e **Mudo** quando você silenciou a pessoa. Clicar abre um cartão no
   desenho do perfil: em cima, o fundo do perfil (ou a cor da pessoa) com a foto e a amizade no canto; o nome, com a
@@ -389,6 +393,9 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
 
   No pé, **Mandar mensagem** (para amigos) e o botão que abre o perfil inteiro. Só muda o que você ouve ("Só para
   você"). O volume só muda com esse cartão aberto: a roda do mouse no botão ou no nome não mexe nele. O app lembra o volume de cada pessoa para a próxima sala: pela conta dela (vale mesmo se ela trocar o nome na sala ou o nick da conta); sem conta, pelo nome da sala.
+- **Cartão da pessoa (app nativo):** ao lado do nome, dois ícones trocam o que aparece: o relógio é a **Atividade** e o
+  alto-falante é a **Voz**. Na Voz, a barra **Só para você** é o próprio controle do volume (arraste, use a roda do mouse, ou
+  Ctrl+clique para voltar a 0 dB). O canal fica embaixo do nome: quem pode mover pessoas clica nele para trocar.
 - **Silenciar para a sala:** para quem saiu do PC e deixou o microfone ligado (como o "silenciar no servidor" do Discord,
   mas sem cargos). No cartão de volume e na página da pessoa (lista e coluna do perfil) de quem está na voz, ao lado do
   **Silenciar para mim**, ficam em laranja **Silenciar para a sala** (ninguém mais ouve o microfone dela) e
@@ -540,6 +547,7 @@ palavra: **Na sala**, o jogo, **Ouvindo música** ou **Online**. Clicar na foto 
 (quando dá), **Mensagem**, **Ligar** e **Chamar para a minha sala**. A linha "Fulano abriu uma sala", embaixo da
 saudação, saiu: a sala já aparece no cartão. **Última sala** (só fora de sala) mostra de quem era, com **Entrar de novo**.
 No pé do Início fica a versão ("Nebula 1.18.10 · atualizado"), com **Procurar atualização** e **Novidades**.
+No app nativo, **Novidades** e **Apoiar** são dois botões no topo do Início, ao lado da sua conta, e não aparecem no menu dela.
 
 ## Senha e frase do perfil
 
@@ -551,6 +559,8 @@ No pé do Início fica a versão ("Nebula 1.18.10 · atualizado"), com **Procura
   nome**, uma vez a cada 7 dias; o número fica se estiver livre), o e-mail (**Confirmar**, **Trocar e-mail**: o código vai para o
   novo e o antigo recebe um aviso), a senha (**Trocar senha** ou, em conta do Google, **Entrar também com senha**, que pode usar
   outro e-mail), o Google (**Vincular**, **Trocar Google**, **Desvincular**) e a **verificação em dois fatores**.
+- **Painel da conta (app nativo):** embaixo da frase ficam três ícones: trocar o nome, mais opções do perfil e sair da conta. Pare
+  o mouse em cima para ver o nome de cada um.
 - **Trocar de conta:** no rodapé da aba **Conta** do Perfil. Sai desta conta e abre a tela **Sua conta** (a mesma da primeira
   entrada, sem os outros passos) para entrar com outra ou **Criar conta** nova; **Agora não** continua sem conta.
 - **Sair da conta:** no rodapé da aba **Conta** do Perfil, sempre à vista. Amigos, mensagens e salas dos amigos somem até entrar de novo.
@@ -570,7 +580,7 @@ No pé do Início fica a versão ("Nebula 1.18.10 · atualizado"), com **Procura
 - **Criar conta no app nativo:** segue as mesmas regras. Em servidor só com Google, o painel da conta mostra **Entrar com Google** (que também cria a conta) e **Tenho uma conta com e-mail e senha**. Na escolha do identificador, **Já tenho conta: vincular este Google** leva ao login com senha e **Voltar** desiste sem criar nada. O tempo para escolher é de 10 minutos; depois é só entrar com o Google de novo. Com dois fatores, vincular pede mais um código do app autenticador.
 - **Servidor só com Google:** quando o administrador liga essa opção, o passo 3 e o Perfil › Conta mostram só **Entrar com Google** (sem formulário de e-mail e senha, e sem **Criar conta**). Quem já tinha conta com senha toca em **Tenho uma conta com e-mail e senha** para entrar como antes. Conta nova de um e-mail que não está na lista de convidados fica **pendente**: avise o administrador e, depois que ele aprovar, toque em **Entrar com Google** de novo. Sem conta, o app continua funcionando por código e senha da sala.
 - **Administração (só administradores):** em Perfil › Conta, na sua conta, o botão **Administração** abre uma tela com **Visão geral** (online agora, ativos em 1, 7 e 30 dias, pico, contas novas, quem voltou, amizades, mensagens, versões em uso e 14 dias de gráfico), **Pedidos** (aprovar ou recusar contas pendentes), **Convidados** (e-mails que entram direto, com grupo Amigo, Teste ou Administrador), **Pessoas** (filtro Todos, Amigos, Teste, Admin, Pendentes e Desativados; mudar grupo, tornar administrador, desativar; quem ainda não vinculou o Google aparece com **Sem Google**: vincule todos antes de desligar a senha antiga), **Feedback** (o que chegou pelo ícone de feedback: filtro Abertos, Bugs, Sugestões, Avaliações, Resolvidos e Todos; ver o print, marcar como Novo, Visto ou Resolvido e apagar; o número na aba conta os novos) e **Servidor** (interruptores de só Google, senha antiga, aprovação e lista de convidados). Quem não é administrador não vê o botão, e o servidor recusa as chamadas dele.
-- **Trocar a senha:** Perfil › Conta › **Trocar senha** (pede a senha atual e, com dois fatores, o código; mínimo 8 caracteres).
+- **Trocar a senha:** Perfil › Conta › **Trocar senha** (no app nativo, Configurações › Perfil e conta › Segurança da conta › Formas de entrar; pede a senha atual e, com dois fatores, o código; mínimo 8 caracteres).
 - **Esqueci a senha:** na tela de entrar (Perfil › Conta ou o passo 3 da primeira entrada), **Esqueci a senha**. Com o e-mail
   ligado no servidor, digite o e-mail ou o identificador: o código vai para o e-mail confirmado da conta e, com ele (e o código do
   app, com dois fatores), você escolhe a senha nova e já entra. Sem e-mail no servidor (ou em **Tenho um código do
@@ -594,7 +604,7 @@ No rodapé, **Enviar dados técnicos** (marcado) manda a versão do app, o siste
 
 ## Apoiar o Nebula
 
-**Apoiar o Nebula** (no menu da sua conta ou em **Mais**) abre a janela de apoio com Pix: escolha um valor (R$ 5, 10, 20 ou 50) ou **Outro** (você digita o valor no banco), e leia o QR code no app do banco ou use **Copiar código Pix** em **Pix copia e cola**. Antes de confirmar, o banco mostra quem recebe: confira se é **CRISTIAN D VILELA**. É opcional: transmitir, a voz e a conexão pelo servidor continuam de graça. O Pix vai direto do seu banco para a conta, sem passar pelo app.
+**Apoiar o Nebula** (no menu da sua conta ou em **Mais**; no app nativo, o botão **Apoiar** no topo do Início) abre a janela de apoio com Pix: escolha um valor (R$ 5, 10, 20 ou 50) ou **Outro** (você digita o valor no banco), e leia o QR code no app do banco ou use **Copiar código Pix** em **Pix copia e cola**. Antes de confirmar, o banco mostra quem recebe: confira se é **CRISTIAN D VILELA**. É opcional: transmitir, a voz e a conexão pelo servidor continuam de graça. O Pix vai direto do seu banco para a conta, sem passar pelo app.
 
 ## Atividade no perfil
 
@@ -637,7 +647,7 @@ Embaixo, o perfil mostra **Atividade**: um mosaico com os últimos jogos e músi
 
 ## Amigos
 
-No **app nativo**, o botão **Amigos**, no começo da barra de baixo, abre tudo num painel só: à esquerda, os pedidos de amizade, quem está online (com **Entrar** para quem está numa sala, e **Convidar** quando você está numa) e quem está offline, com a última mensagem; à direita, a conversa de quem você escolher. **Adicionar** mostra os dois jeitos: **Copiar meu link** (vale 7 dias, para 1 pessoa) ou colar o link ou o `nome#1234` que você recebeu. **Remover amigo** fica no **⋯** da conversa. O botão mostra o número de mensagens não lidas e pedidos, com a luz correndo quando há algo novo. Numa janela estreita, aparece um lado de cada vez. Sem nenhum amigo, o Início mostra o cartão **Adicione seus amigos**. O que segue é do app em Electron:
+No **app nativo**, o botão **Amigos**, no começo da barra de baixo, abre tudo num painel só: à esquerda, os pedidos de amizade que chegaram, quem está online (com **Entrar** para quem está numa sala, e **Convidar** quando você está numa) e quem está offline, com a última mensagem; à direita, a conversa de quem você escolher. **Adicionar** mostra os dois jeitos: **Copiar meu link** (vale 7 dias, para 1 pessoa), com o seu `nome#1234` e **Copiar** logo abaixo, ou colar o link ou o `nome#1234` que você recebeu. Embaixo, **Pendente** lista os pedidos que você mandou e ainda não aceitaram, com o **X** para cancelar. **Remover amigo** fica no **⋯** da conversa. O botão mostra o número de mensagens não lidas e pedidos, com a luz correndo quando há algo novo. Numa janela estreita, aparece um lado de cada vez. Sem nenhum amigo, o Início mostra o cartão **Adicione seus amigos**. O que segue é do app em Electron:
 
 No **envelope**, no começo da barra de baixo, tudo fica num painel só: em cima, **Online** (a foto de cada amigo
 online, com a bolinha verde; clicar abre a conversa) e, embaixo, as **Conversas**. Quem está jogando ou ouvindo música tem
@@ -814,11 +824,11 @@ A configuração de outra pessoa só aparece se ela e o host estiverem na versã
 
 ## Tema
 
-Abra **Configurações** pela engrenagem no pé da barrinha da direita. A barrinha fica na borda direita da janela, no início e dentro de uma sala. À esquerda da janela ficam os grupos, em blocos: **Uso diário** (**Voz e sons**, **Transmissão e atalhos**), **Personalizar** (**Aparência**), **Você e seus dados** (**Privacidade e backup**, **Rede e diagnóstico**) e **Mais** (**Recursos extras**, **Ajuda**: passo a passo e as dicas). **Sons**, **Atalhos**, **Backup no celular** e o diagnóstico (**Desempenho** e **Transmissão**) são abas desses grupos; em cima, as abas do grupo escolhido, quando ele tem mais de uma. Tema, **Janela e fonte** (transparência, efeitos e fonte) e **Cores** (os temas prontos de cores e as cores de cada parte) ficam juntos em **Aparência**. Cada grupo lembra a última aba aberta.
+Abra **Configurações** pela engrenagem no pé da barrinha da direita. Fecha com o **X**, Esc ou um clique fora da janela (no app nativo também). A barrinha fica na borda direita da janela, no início e dentro de uma sala. À esquerda da janela ficam os grupos, em blocos: **Uso diário** (**Voz e sons**, **Transmissão e atalhos**), **Personalizar** (**Aparência**), **Você e seus dados** (**Privacidade e backup**, **Rede e diagnóstico**) e **Mais** (**Recursos extras**, **Ajuda**: passo a passo e as dicas). **Sons**, **Atalhos**, **Backup no celular** e o diagnóstico (**Desempenho** e **Transmissão**) são abas desses grupos; em cima, as abas do grupo escolhido, quando ele tem mais de uma. Tema, **Janela e fonte** (transparência, efeitos e fonte) e **Cores** (os temas prontos de cores e as cores de cada parte) ficam juntos em **Aparência**. Cada grupo lembra a última aba aberta.
 
 No app nativo, a janela abre do tamanho e no lugar em que você a deixou, até maximizada. Se o monitor não estiver mais lá, ela aparece no que sobrou. Para abrir sempre no tamanho padrão, desligue **Configurações › Aparência › Lembrar o tamanho e o lugar da janela**.
 
-No app nativo, a sala abre no **Modo 3D**: o chat, as telas e as pessoas lado a lado; o ícone no alto do chat ou das pessoas mostra só aquele painel, e de novo volta aos três. Para voltar ao layout normal, use **Mais › Modo 3D** na sala ou a chave em **Configurações › Aparência**; a escolha fica salva. Com a janela mais estreita que 1100 px, vale o layout normal. Em janela pequena, o convite e os enfeites do tema encolhem para caber; em monitor grande, o Início e o mapa dos canais crescem. Em todos os temas, os avisos (como o microfone desligado) têm uma cor diferente da de quem está falando.
+No app nativo, a sala abre no **Modo 3D**: o chat, as telas e as pessoas lado a lado; o ícone no alto do chat ou das pessoas mostra só aquele painel, e de novo volta aos três. Para voltar ao layout normal, use **Mais › Modo 3D** na sala ou a chave em **Configurações › Aparência › Cores › Layout da sala**; a escolha fica salva. A **ordem dos painéis** fica junto dessa chave e só pode ser mudada com o Modo 3D ligado; no layout normal, arrastar o fundo da sala para o lado (ou Shift+roda) troca de painel na ordem que ficou salva. Com a janela mais estreita que 1100 px, vale o layout normal. Em janela pequena, o convite e os enfeites do tema encolhem para caber; em monitor grande, o Início e o mapa dos canais crescem. Em todos os temas, os avisos (como o microfone desligado) têm uma cor diferente da de quem está falando.
 
 Prefere tudo do outro lado? **Configurações › Aparência › Espelhar a interface** troca os lados: a barrinha, o chat e a voz vão para a esquerda. O resto continua igual, e a escolha fica salva (trocar de tema não desfaz).
 
@@ -836,6 +846,8 @@ O painel **Voz** mostra os participantes, seus controles de volume e botões par
 - **Detalhes 2:** indicadores de voz, conexão e avisos.
 
 Digite um hexadecimal de três ou seis dígitos, com ou sem `#`, ou use a amostra de cor. A mudança aparece imediatamente, inclusive nas janelas flutuantes abertas. Textos e tons de apoio se adaptam às cores escolhidas. Valores inválidos não substituem a última cor válida. **Restaurar cores padrão** recupera o tema oliva e amarelo, sem alterar os sons.
+
+No app nativo, clique na amostra ao lado do nome da cor para abrir a paleta: arraste no quadro para escolher o tom e na barra colorida para trocar a cor. O app muda enquanto você arrasta e salva quando você solta. Clique na amostra de novo para fechar.
 
 No tema **Du'Sol** (aba Tema), o fundo é o Sol: um pedaço gigante dele à esquerda, com manchas e a borda brilhando, e o espaço com estrelas no resto. As cores ficam entre o preto, o amarelo e o laranja, e o nome **Du'Sol** aparece como no Arasaka: em pé no saguão, grande no palco sem transmissão e na barra de título. O fundo é parado e some no modo gamer.
 
@@ -857,7 +869,7 @@ Mensagens enviadas e recebidas fazem som quando chegam confirmadas pelo servidor
 
 Todas essas escolhas são salvas automaticamente no perfil local do app e continuam ao fechá-lo e abri-lo de novo. Cada pessoa pode usar suas próprias cores e sons.
 
-Fontes do próprio Windows: Segoe UI Variable no app e Tahoma no chat.
+Fontes do próprio Windows: Segoe UI Variable no app (Segoe UI no Windows 10, que não tem a Variable) e Tahoma no chat.
 
 ## Modo gamer
 

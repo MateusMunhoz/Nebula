@@ -31,6 +31,7 @@ fn main() {
         ("pessoa", vec![Mensagem::FecharConfiguracoes, Mensagem::Sala(Evento::Mudou(sala_com_perfis())), Mensagem::Apertou(iced::Point::new(1000.0, 300.0)), Mensagem::AbrirVolume("2".into())]),
         ("silenciado", vec![Mensagem::AbrirVolume("3".into())]),
         ("seguranca", vec![Mensagem::FecharVolume, Mensagem::Conta(EventoConta::Mudou(conta_de_exemplo())), Mensagem::AbrirConfiguracoes(Aba::Conta)]),
+        ("seguranca-senha", vec![Mensagem::AbrirSeguranca(AcaoDeSeguranca::TrocarSenha)]),
         ("seguranca-email", vec![Mensagem::AbrirSeguranca(AcaoDeSeguranca::TrocarEmail)]),
         ("atalhos", vec![Mensagem::FecharSeguranca, Mensagem::AbrirConfiguracoes(Aba::Atalhos), Mensagem::AtalhosSugeridos, Mensagem::TrocarAtalho(nebula_iced::atalhos::Acao::Surdo)]),
         ("atenuacao", vec![Mensagem::Atenuacao(60), Mensagem::AbrirConfiguracoes(Aba::Voz)]),

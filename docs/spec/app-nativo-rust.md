@@ -445,9 +445,11 @@ As linhas seguem o formato do console, com as mensagens seguidas da mesma pessoa
 `@nome` destaca e avisa (`nebula-core/src/chat.rs`). Enter envia, Shift+Enter quebra a linha, e `/musica link` põe a música.
 
 Arquivos usam a troca de mensagens de `renderer/chat.js`, em `nebula-core/src/arquivos.rs`: o chat só anuncia, e os pedaços de 48 KB vão
-pela sala para quem clicar em Baixar. Dá para anexar pelo clipe, arrastar para a janela ou colar um print. O que chega de outro PC é
+pela sala para quem clicar em Baixar. Dá para anexar pelo clipe, arrastar para a janela ou colar um print; antes de
+mandar, a imagem aparece em miniatura em cima da caixa de texto, com o X para tirar, e outro arquivo mostra o nome. O que chega de outro PC é
 conferido: o nome nunca vira caminho, um pedaço fora de ordem ou a mais derruba o download, e a imagem passa por limites de tamanho antes
-de ser aberta. Imagens até 8 MB aparecem sozinhas.
+de ser aberta. Imagens até 8 MB aparecem sozinhas. Clicar numa abre grande (`nebula-iced/src/visor.rs`): clicar nela dá zoom no
+ponto do clique e de novo volta, a roda também dá zoom, e com zoom ela se arrasta. Clicar fora, o X ou Esc fecham.
 
 GIF, WebP e PNG animados se mexem no chat e na imagem aberta (`nebula-iced/src/figura.rs`): cada quadro com o seu tempo, em volta, com o
 mesmo relógio dos outros desenhos. Ficam parados com Reduzir movimento, com a janela fora de foco e com o chat fora de vista. Para não
@@ -507,11 +509,11 @@ A música minimiza sem parar: o traço na tela dela, ou na linha da música no c
 abrir e parar de ouvir. Enquanto minimizado ou com um painel na frente, o player fica fora da tela em vez de escondido, porque escondido
 o YouTube não começa a próxima da fila (`examples/minimizar_real.rs`).
 
-Com transmissões abertas, a música é mais uma tela no palco, como no app atual. Ouvir põe a música como a tela grande, com o título em
-cima e os controles embaixo do player, porque em cima ficariam sob Convidar e Mais. Na coluna ao lado, clicar no título traz a música de
-volta para o destaque. Assistir a uma transmissão põe a transmissão no destaque e não minimiza a música. Com "Só esta" noutra tela ou as
-telas minimizadas, o player sai da coluna. Com as telas minimizadas, a música fica com o palco e o player desce para não cobrir a
-pílula "Abrir as telas".
+Com transmissões abertas, a música é mais uma tela no palco, como no app atual. Ouvir põe a música como a tela grande, com os
+controles embaixo do player. O título não se repete em cima: o próprio YouTube mostra o do vídeo. Na coluna ao lado, clicar no vídeo ou no título traz
+a música de volta para o destaque: ali o player fica desabilitado, como na janela flutuante, e o clique chega ao app. Assistir a uma
+transmissão põe a transmissão no destaque e não minimiza a música. Com "Só esta" noutra tela ou as telas minimizadas, o player sai da
+coluna. Com as telas minimizadas, a música fica com o palco e o player desce para não cobrir a pílula "Abrir as telas".
 
 Na live do YouTube (`isLive` do player, ou a duração que cresce), a barra vira o selo AO VIVO e o app só combina tocar e pausar. Na live,
 a posição não é combinada, porque cada um está no ao vivo do seu player.
@@ -595,9 +597,13 @@ Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não
   enquanto o nativo for beta os links continuam abrindo o app atual.
 
 ## Fase B: o redesenho
-- **Sala sem a barrinha da direita.** No alto do palco ficam Convidar, Ocultar painel e Mais (Ir para o Início, Seu perfil, Configurações,
-  Novidades e Sair da sala). A barra da tela grande (nome, olho, volume, tesoura, janelinha, minimizar, tela cheia e X) fica logo
-  abaixo deles, como o `.tile-topo` do app atual (a 62 px): até a 0.1.2 ela ficava na mesma altura, atrás deles, e não dava para clicar.
+- **O Mais abre com o mouse em cima** (`MouseNoBotaoMais`, `MouseNoMenuMais`): espera 80 ms para abrir (250 ms com vídeo no
+  palco, porque abrir tira o vídeo da frente) e 220 ms para fechar; o clique fixa (`mais_fixo`). Fora do modo gamer,
+  `blocos_do_mais`; no modo gamer, `barra_do_mais`.
+- **Sala sem a barrinha da direita.** No alto do palco ficam Convidar, Ocultar painel e Mais (Ir para o Início, Seu perfil, Configurações
+  e Sair da sala). A barra da tela grande (foto, nome, olho, volume, tesoura, janelinha, minimizar, tela cheia e X) fica
+  colada embaixo do vídeo, com fundo, formando uma peça só com ele, e o vídeo começa logo abaixo de Convidar. As dicas dela abrem para baixo, porque em
+  cima o vídeo (outra janela) as cobriria. A miniatura Você sobe para não cobrir essa barra.
 - **Barra da chamada no pé:** fora da voz, Entrar na voz; na voz, Microfone ou Mudo, Fone ou Sem som e Sair da voz. Depois vêm
   Transmitir minha tela (ou Parar de transmitir e Trocar), Volume e Sair (ou Fechar tela, assistindo). Quando a barra com os nomes não
   cabe no palco (a largura de cada nome é medida com a fonte do tema, `tema::largura_do_texto`), ficam só os ícones, com o nome na
@@ -639,7 +645,9 @@ Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não
 - **Entrando na sala…** com Cancelar (e Esc).
 
 ## Fase C: pessoas e perfil
-- **Foto de perfil,** como `renderer/fotos.js`, escolhida em Configurações › Perfil e conta.
+- **Foto de perfil,** como `renderer/fotos.js`, escolhida em Configurações › Perfil e conta ou no painel da conta: o fundo é a capa
+  dele, com o botão Fundo, e o lápis da foto abre um menu (imagem do computador ou avatar do Nebula). Tirar e ajustar ficam nas
+  Configurações, no ícone Mais opções do perfil, no fim do mesmo painel.
   - Vira o quadrado do meio, 128 × 128, em JPEG. GIF de até 128 KB e 512 px vai como é. Fica em `fotos/minha.img`.
   - Na sala só passa o SHA-256: `avatar` no hello de volta e na mensagem `avatar`, e `avatar-state` avisa a troca.
   - Quem não tem a foto pede direto ao dono pelo `signal` (`side: 'foto', want`) e recebe `{ hash, data }`. Só entra o que eu pedi,
@@ -703,9 +711,13 @@ Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não
   - Aberto pelo `telap2p://amigo/…`, o convite espera a conta e pergunta assim que ela entra.
   - Os links ainda válidos aparecem no painel Amigos (até quando valem e os usos), cada um com Revogar. A lista vem ao abrir o painel
     e depois de criar ou revogar.
+- **Cartão da pessoa:** o fundo do perfil é a capa, um retângulo de borda a borda (cantos retos em cima, como no painel da conta), com a foto, o nome e o canal embaixo. Tem duas abas e abre sempre na Atividade
+  (o que faz agora, os 5 últimos em mosaico, com uma legenda só embaixo, a do quadrado com o mouse, com o nome, o artista e quando foi (as outras capas escurecem enquanto o mouse está em uma, e ao abrir os quadrados entram em sequência; parado no modo gamer e sem animações do Windows), e as playlists; a capa do Spotify perde a moldura preta com a marca; a música entra depois de tocar 30 s; o último lugar é do último jogo, se só houver música entre os 5; guarda 6 jogos e 6 músicas, e na sala as imagens somam até 180 KB; quando não cabe, uma setinha embaixo no lugar da barra de rolagem); a Voz tem o volume, o canal e o silêncio para a sala.
+- **O símbolo de amigo na capa do cartão,** ao lado do X, com a conta na dica: o + adiciona, o visto verde diz que já é amigo, e o ?
+  laranja, que a pessoa diz ser um amigo e o app dela não provou.
 - **Cartão da pessoa no ponto do clique,** como `posicionarPerfilFixo`: à esquerda do clique, senão à direita, alinhado ao topo do
   clique e sem passar da janela (`onde.rs`). O clique é lido por um envoltório que não segura o botão de dentro. Abre pela lista da
-  voz, pelo planeta no céu e pelo palco em grade, como `data-profile`: o clique no cartão de quem não transmite e o botão direito em
+  voz (você e quem está fora da voz também), pelo planeta no céu e pelo palco em grade, como `data-profile`: o clique no cartão de quem não transmite e o botão direito em
   qualquer cartão (no de quem transmite, o clique continua assistindo).
 - **Ainda não feito:**
   - o fundo do perfil, que no app atual não passa pela sala;
@@ -911,9 +923,13 @@ amigos veem "A chave de segurança mudou", e o que chegou para a outra chave apa
 dois PCs no app atual.
 
 O envelope abre os amigos, agrupados pela última mensagem (Hoje, Ontem, Esta semana, Antes; quem nunca conversou fica em Amigos), com
-a hora ao lado e uma busca que ignora acentos. Cada conversa vira uma foto na barra de baixo, com a bolinha de online e as não lidas.
+a hora ao lado e uma busca que ignora acentos. O painel sobe encostado na barra e o botão Amigos vira a aba dele, na mesma cor; por
+isso não há título dentro, e o **+** ao lado da busca adiciona alguém. Cada conversa vira uma foto na barra de baixo, com a bolinha de online e as não lidas.
 Arrastar muda a ordem, e o que não cabe vai para o "+N". Sem conversa na barra, a última aparece no lugar e abre com um clique. A
-conversa abre numa janela com o trilho das outras ao lado. Clicar fora ou Esc minimiza, e o alfinete a deixa aberta. Alt+← e Alt+→ andam
+conversa abre numa janela em cima da barra, e a foto dela vira a aba: clicar nela de novo minimiza. Na barra, só a foto; com o mouse
+em cima, ou aberta, também o nome e o X, que a tira dali sem apagar o histórico. Na lista de amigos, quem está numa sala tem a
+porta, que abre em Entrar com o mouse na linha, e a última mensagem diz o dia (hoje 18:59, ontem 18:59, seg, 9 dez). Tudo que anima com o
+mouse em cima anima de volta quando ele sai. Clicar fora ou Esc minimiza, e o alfinete a deixa aberta. Alt+← e Alt+→ andam
 com ela na barra. Enter manda e Shift+Enter pula linha. A barra, a ordem, as travadas e as não lidas ficam nas preferências, por conta.
 Mensagem nova toca o som do chat se a conversa não está aberta, e a chamada toca o de menção. Em Configurações › Privacidade, o
 histórico deste PC pode apagar sozinho o que passou de 30 dias.
@@ -982,6 +998,10 @@ pergunta uma vez a quem chegou, e o que chega é conferido do mesmo jeito: texto
 miniatura da tela, o cartão Transmitindo do palco mostra a imagem do jogo. A Privacidade mostra a prévia e a lista da Steam: os novos
 esperam a escolha, os escolhidos mudam na hora.
 
+**O canal no cartão da pessoa** (`src/app/canais.rs` e `src/telas/canais.rs`): para quem pode mover, o canal é uma pílula embaixo do nome. Ela
+abre um menu com os rostos de quem está em cada canal (até 4, e o resto em "+2"); com o mouse numa linha, o rosto da pessoa sai do canal dela e entra na fila,
+e volta quando o mouse sai. Clicar leva pelo identificador do canal. Clicar fora ou Esc fecha só o menu.
+
 **O cartão da pessoa** mostra o que ela ouve (com a capa; clicar abre a busca no Spotify, pelo navegador), joga ou faz, com "há 40 min".
 Embaixo vem **Atividade**: um mosaico com os últimos jogos e músicas, do mais novo ao mais velho, o primeiro grande e com "hoje",
 "ontem" ou "há 2 semanas". São os 3 últimos de cada, guardados neste PC nas preferências, com a mesma conferência do app atual
@@ -1010,8 +1030,9 @@ sem ninguém mexendo no PC, isso não aconteceu. A suspeita era um clique extern
 usam o winit, então vale investigar se a causa está nele.
 
 ## Apoio e feedback
-Os mesmos do app atual (`renderer/apoio.js` e `renderer/feedback.js`), em `nebula-iced/src/apoio.rs` e `src/app/apoio.rs`. Abrem pelo
-menu da conta (Início) e pelo Mais (sala). O Apoiar também tem um botão sempre à vista no topo do Início. Esc e clicar fora fecham.
+Os mesmos do app atual (`renderer/apoio.js` e `renderer/feedback.js`), em `nebula-iced/src/apoio.rs` e `src/app/apoio.rs`. O Feedback
+abre pelo menu da conta (Início) e pelo Mais (sala). O Apoiar abre só pelo botão do topo do Início, ao lado do de Novidades; os dois não
+se repetem no menu da conta nem no Mais. Esc e clicar fora fecham.
 
 - **Apoiar com Pix:** os valores R$ 5, 10, 20, 50 ou Outro, o QR, o Pix copia e cola e a chave aleatória, com Copiar. O código é montado
   aqui, igual ao do app atual (o teste confere os mesmos códigos). Nada passa pelo app nem pela RazzeAPI.

@@ -91,6 +91,21 @@ pub fn abrir(caminho: &Path) -> Option<Figura> {
     Some(Figura::parada(para_a_tela(reduzida(imagem, LADO_NA_TELA))))
 }
 
+/// Os lados da imagem. As deste módulo já estão em pontos; de outra origem, conta como quadrada
+pub fn lados(imagem: &image::Handle) -> iced::Size {
+    match imagem {
+        image::Handle::Rgba { width, height, .. } => iced::Size::new((*width).max(1) as f32, (*height).max(1) as f32),
+        _ => iced::Size::new(1000.0, 1000.0),
+    }
+}
+
+/// A miniatura de um arquivo que vai para o chat: só o primeiro quadro, reduzido a `lado`. None: não é imagem ou passa dos limites
+pub fn miniatura(caminho: &Path, lado: u32) -> Option<image::Handle> {
+    let mut leitor = ImageReader::open(caminho).ok()?.with_guessed_format().ok()?;
+    leitor.limits(limites());
+    Some(para_a_tela(reduzida(leitor.decode().ok()?, lado)))
+}
+
 /// Uma imagem que veio em bytes (a foto ou o fundo do perfil), com os quadros reduzidos a `lado` e no máximo `teto` bytes de
 /// quadros (passou, fica o primeiro, parado). None: não é imagem ou passa dos limites
 pub fn de_bytes(bytes: &[u8], lado: u32, teto: usize) -> Option<Figura> {
