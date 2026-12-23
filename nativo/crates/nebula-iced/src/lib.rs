@@ -25,6 +25,7 @@ pub mod pedidos_livres;
 pub mod fundos;
 pub mod whisper;
 pub mod recorte;
+pub mod seletor_de_cor;
 pub mod janela;
 pub mod mapa;
 pub mod miniaturas;

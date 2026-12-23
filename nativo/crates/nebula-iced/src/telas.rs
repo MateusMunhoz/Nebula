@@ -3609,8 +3609,10 @@ impl App {
             let mostrado = digitado.cloned().unwrap_or_else(|| valor.map(crate::tema::em_hex).unwrap_or_default());
             let invalido = digitado.is_some_and(|t| crate::tema::ler_hex(t).is_none() && !(opcional && t.trim().is_empty()));
             let amostra = digitado.and_then(|t| crate::tema::ler_hex(t)).or(valor).map_or(automatica, cor);
+            let da_amostra = crate::tema::ler_hex(&crate::tema::hex_da_cor(amostra)).unwrap_or_default();
+            let aberto = self.seletor_de_cor.as_ref().filter(|s| s.campo == id);
             let linha = row![
-                container(Space::new()).width(26).height(26).style(caixa(amostra, LINE_STRONG(), 6.0)),
+                dica(botao(container(Space::new()).width(26).height(26).style(caixa(amostra, if aberto.is_some() { TEXTO() } else { LINE_STRONG() }, 6.0)), None, Color::TRANSPARENT, Color::TRANSPARENT, 6.0, Some(Mensagem::AlternarSeletorDeCor(id, da_amostra))), "Escolher na paleta".to_owned()),
                 column![rotulo(nome, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(explica, 11.5, MUTED())].spacing(1).width(Length::Fill),
                 campo(&crate::tema::hex_da_cor(automatica), &mostrado, CORPO, false, move |t| Mensagem::CorPropria(id, t), None).width(104),
             ]
@@ -3619,6 +3621,14 @@ impl App {
             let mut caixa_ = column![linha].spacing(4).width(330);
             if invalido {
                 caixa_ = caixa_.push(rotulo("Use 3 ou 6 dígitos hexadecimais.", 11.5, DANGER()));
+            }
+            if let Some(seletor) = aberto {
+                use crate::seletor_de_cor::{Area, Parte};
+                let area = |parte, altura: f32| {
+                    let cores = image(seletor.imagem(parte)).width(Length::Fill).height(altura).content_fit(ContentFit::Fill);
+                    stack![cores, canvas(Area { seletor, parte }).width(Length::Fill).height(altura)]
+                };
+                caixa_ = caixa_.push(column![area(Parte::Quadro, 150.0), area(Parte::Matiz, 18.0)].spacing(8).padding(Padding { top: 4.0, ..Padding::ZERO }));
             }
             caixa_.into()
         };
@@ -3711,7 +3721,7 @@ impl App {
             rotulo("As cores mudam na hora e ficam salvas neste PC.", 13.0, TEXTO_2()),
             iced::widget::Row::from_iter(cartoes).spacing(10).wrap(),
             text("Cores do layout").size(15).color(TEXTO()).font(peso(TITULO, SEMI)),
-            rotulo("Um código como #3366FF. Muda na hora.", 12.0, MUTED()),
+            rotulo("Clique no quadradinho para escolher na paleta, ou digite um código como #3366FF. Muda na hora.", 12.0, MUTED()),
             iced::widget::Row::from_iter(principais).spacing(16).wrap().vertical_spacing(10.0),
             rotulo("Em cinza: calculada a partir das cores principais. Escolha uma cor para usar a sua; apague o código para voltar ao automático.", 12.0, MUTED()),
             iced::widget::Row::from_iter(automaticas).spacing(16).wrap().vertical_spacing(10.0),

@@ -3020,6 +3020,43 @@ fn tema_especial_pela_aba_tema() {
     aplicar(&mut app, vec![Mensagem::AlternarFecharNaBandeja]);
     assert!(app.prefs.fechar_na_bandeja);
     aplicar(&mut app, vec![Mensagem::AlternarFecharNaBandeja]);
+    // O seletor visual: a amostra abre, arrastar muda a cor na hora, soltar salva, e o código digitado leva as marcas junto
+    {
+        use iced::mouse::{Button, Event as Rato};
+        use nebula_iced::tema::{PERSONALIZADO, em_hex, ler_hex};
+        // A lista rolada até a cor aparecer, e onde o nome dela está na janela
+        fn rolada(app: &App) -> (Simulator<'_, Mensagem>, iced::Rectangle) {
+            let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+            tela.point_at(Point::new(app.tamanho.width / 2.0 + 150.0, app.tamanho.height / 2.0));
+            let _ = tela.simulate([iced::Event::Mouse(Rato::WheelScrolled { delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -600.0 } })]);
+            let alvo = tela.find("Detalhes 1").unwrap_or_else(|e| panic!("não achou Detalhes 1: {e:?}"));
+            let lugar = iced_test::selector::Bounded::visible_bounds(&alvo).expect("Detalhes 1 à vista");
+            (tela, lugar)
+        }
+        let (mut tela, nome) = rolada(&app);
+        tela.point_at(Point::new(nome.x - 20.0, nome.y + 14.0));
+        let _ = tela.simulate(click());
+        let abriu = tela.into_messages().filter(|m| matches!(m, Mensagem::AlternarSeletorDeCor("detail1", 0xFF4FB3))).collect::<Vec<_>>();
+        assert_eq!(abriu.len(), 1);
+        aplicar(&mut app, abriu);
+        // Aperta no meio do quadro, arrasta para além do canto de cima à direita e solta: a cor mais viva dessa matiz
+        let (mut tela, nome) = rolada(&app);
+        let (x, y) = (nome.x - 36.0, nome.y + 50.0);
+        tela.point_at(Point::new(x + 165.0, y + 75.0));
+        let _ = tela.simulate([iced::Event::Mouse(Rato::ButtonPressed(Button::Left))]);
+        let longe = Point::new(x + 600.0, y - 200.0);
+        tela.point_at(longe);
+        let _ = tela.simulate([iced::Event::Mouse(Rato::CursorMoved { position: longe }), iced::Event::Mouse(Rato::ButtonReleased(Button::Left))]);
+        let m: Vec<Mensagem> = tela.into_messages().filter(|m| matches!(m, Mensagem::CorNoSeletor(_) | Mensagem::SalvarCorDoSeletor)).collect();
+        assert!(matches!(m[..], [Mensagem::CorNoSeletor(_), Mensagem::CorNoSeletor(c), Mensagem::SalvarCorDoSeletor] if c.s == 1.0 && c.v == 1.0), "{m:?}");
+        aplicar(&mut app, m);
+        let viva = app.prefs.cores_proprias.expect("a cor escolhida").destaque;
+        assert!(app.prefs.tema_de_cores == PERSONALIZADO && ve(&app, &em_hex(viva)) && viva >> 16 == 0xFF);
+        aplicar(&mut app, vec![Mensagem::CorPropria("detail1", "#00ff00".into())]);
+        assert_eq!(app.seletor_de_cor.as_ref().map(|s| s.hsv.em_rgb()), ler_hex("00ff00"));
+        aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("neon".into())]);
+        assert!(app.seletor_de_cor.is_none());
+    }
     // As cores uma a uma: o código muda na hora a partir das cores de agora; o inválido avisa e espera; a automática apagada
     // volta ao automático; Restaurar volta ao padrão
     {

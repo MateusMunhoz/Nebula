@@ -476,6 +476,12 @@ pub enum Mensagem {
     EscolherPrioridade(&'static str),
     /// Aparência › Cores: o código de uma das cores (`main`, `secondary`, `detail1`…) como foi digitado
     CorPropria(&'static str, String),
+    /// Aparência › Cores: a amostra abre ou fecha o seletor visual dessa cor (com a cor que ela mostra agora)
+    AlternarSeletorDeCor(&'static str, u32),
+    /// Arrastou no seletor: muda na hora, sem gravar
+    CorNoSeletor(crate::seletor_de_cor::Hsv),
+    /// Soltou o seletor: refaz o céu e grava
+    SalvarCorDoSeletor,
     /// O botão do aviso
     AcaoDoAviso,
     /// Abre ou fecha o chat por cima do jogo (menu Mais)
@@ -1445,6 +1451,8 @@ pub struct App {
     avisou_da_bandeja: bool,
     /// Os códigos de cor como estão nos campos de Aparência › Cores (o inválido fica só aqui, com o aviso)
     pub cores_digitadas: HashMap<&'static str, String>,
+    /// O seletor visual aberto em Aparência › Cores
+    pub seletor_de_cor: Option<crate::seletor_de_cor::Seletor>,
     /// A música segue tocando, sem ocupar o palco
     pub musica_minimizada: bool,
     /// As telas que assisto fora da frente: o palco volta aos cartões, o som continua e o vídeo pausa até voltar
@@ -2095,6 +2103,7 @@ impl App {
             bandeja,
             avisou_da_bandeja: false,
             cores_digitadas: HashMap::new(),
+            seletor_de_cor: None,
             musica_minimizada: false,
             telas_minimizadas: false,
             video_escondido: false,
@@ -3068,6 +3077,32 @@ impl App {
     pub(crate) fn aplicar_cores(&mut self) {
         crate::tema::usar_cores(crate::tema::paleta_das_cores(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref()), &self.prefs.aparencia, self.prefs.modo_gamer);
         self.refazer_ceu();
+    }
+
+    /// Muda uma das cores de Aparência › Cores, sem gravar nem refazer o céu (pesado demais para cada movimento
+    /// do arrasto; fica para o `SalvarCorDoSeletor`). Diz se o código valeu
+    fn mudar_cor(&mut self, campo: &'static str, texto: String) -> bool {
+        let automatica = !matches!(campo, "main" | "secondary" | "detail1" | "detail2");
+        let valor = if automatica && texto.trim().is_empty() { Some(None) } else { crate::tema::ler_hex(&texto).map(Some) };
+        self.cores_digitadas.insert(campo, texto);
+        let Some(valor) = valor else { return false };
+        let mut c = crate::tema::cores_de_agora(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref());
+        match (campo, valor) {
+            ("main", Some(v)) => c.fundo = v,
+            ("secondary", Some(v)) => c.painel = v,
+            ("detail1", Some(v)) => c.destaque = v,
+            ("detail2", Some(v)) => c.fala = v,
+            ("text", v) => c.texto = v,
+            ("live", v) => c.ao_vivo = v,
+            ("speaking", v) => c.quem_fala = v,
+            ("warn", v) => c.aviso = v,
+            ("line", v) => c.linha = v,
+            _ => return false,
+        }
+        self.prefs.cores_proprias = Some(c);
+        crate::tema::PERSONALIZADO.clone_into(&mut self.prefs.tema_de_cores);
+        crate::tema::usar_cores(crate::tema::paleta_das_cores(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref()), &self.prefs.aparencia, self.prefs.modo_gamer);
+        true
     }
 
     fn salvar_voz(&self) {
@@ -5582,6 +5617,7 @@ impl App {
                 }
                 self.prefs.tema_de_cores = id;
                 self.cores_digitadas.clear();
+                self.seletor_de_cor = None;
                 self.aplicar_cores();
                 self.salvar_voz();
                 // O ícone do Arasaka vai na cor de destaque
@@ -5614,6 +5650,7 @@ impl App {
                 }
                 self.prefs.tema = id;
                 self.cores_digitadas.clear();
+                self.seletor_de_cor = None;
                 usar_tema(&mut self.prefs);
                 self.refazer_ceu();
                 self.aplicar_voz();
@@ -6301,26 +6338,25 @@ impl App {
             Mensagem::SinalDeHistorico(de, dados) => self.sinal_de_historico(de, &dados),
             // Como os campos de `colors`: a cor válida vale na hora; a automática vazia volta ao automático; a inválida espera
             Mensagem::CorPropria(campo, texto) => {
-                let automatica = !matches!(campo, "main" | "secondary" | "detail1" | "detail2");
-                let valor = if automatica && texto.trim().is_empty() { Some(None) } else { crate::tema::ler_hex(&texto).map(Some) };
-                self.cores_digitadas.insert(campo, texto);
-                let Some(valor) = valor else { return Task::none() };
-                let mut c = crate::tema::cores_de_agora(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref());
-                match (campo, valor) {
-                    ("main", Some(v)) => c.fundo = v,
-                    ("secondary", Some(v)) => c.painel = v,
-                    ("detail1", Some(v)) => c.destaque = v,
-                    ("detail2", Some(v)) => c.fala = v,
-                    ("text", v) => c.texto = v,
-                    ("live", v) => c.ao_vivo = v,
-                    ("speaking", v) => c.quem_fala = v,
-                    ("warn", v) => c.aviso = v,
-                    ("line", v) => c.linha = v,
-                    _ => return Task::none(),
+                if let (Some(s), Some(c)) = (self.seletor_de_cor.as_mut().filter(|s| s.campo == campo), crate::tema::ler_hex(&texto)) {
+                    s.acompanhar(c);
                 }
-                self.prefs.cores_proprias = Some(c);
-                crate::tema::PERSONALIZADO.clone_into(&mut self.prefs.tema_de_cores);
-                self.aplicar_cores();
+                if self.mudar_cor(campo, texto) {
+                    return self.tratar(Mensagem::SalvarCorDoSeletor);
+                }
+            }
+            Mensagem::AlternarSeletorDeCor(campo, cor) => {
+                let aberto = self.seletor_de_cor.as_ref().is_some_and(|s| s.campo == campo);
+                self.seletor_de_cor = (!aberto).then(|| crate::seletor_de_cor::Seletor::novo(campo, cor));
+            }
+            Mensagem::CorNoSeletor(hsv) => {
+                let Some(s) = &mut self.seletor_de_cor else { return Task::none() };
+                s.mudar(hsv);
+                let campo = s.campo;
+                self.mudar_cor(campo, crate::tema::em_hex(hsv.em_rgb()));
+            }
+            Mensagem::SalvarCorDoSeletor => {
+                self.refazer_ceu();
                 self.salvar_voz();
                 if crate::tema::arasaka() {
                     return self.trocar_icone();
