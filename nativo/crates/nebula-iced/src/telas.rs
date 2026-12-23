@@ -1500,9 +1500,7 @@ impl App {
             if p.falando && !p.mudo {
                 pilula = pilula.push(barrinhas(self.segundos(), self.pode_animar()));
             }
-            if p.mudo {
-                pilula = pilula.push(icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, AVISO(), 13.0));
-            }
+            pilula = pilula.push(self.sinais_de_mudo(p, AVISO(), 13.0));
             camadas = camadas.push(container(container(pilula).padding(Padding::from([3, 8])).style(caixa(Color { a: 0.6, ..Color::BLACK }, Color::TRANSPARENT, 12.0))).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).padding(8));
             let fundo_ = if p.transmitindo { CAMPO() } else { PANEL() };
             let cartao = container(camadas).width(largura).height(altura).clip(true).style(caixa(fundo_, borda, 8.0));
@@ -2756,6 +2754,22 @@ impl App {
         self.com_novidade(crate::app::Novidade::Pessoa(p.id.clone()), 6.0, linha)
     }
 
+    /// O microfone riscado (ou o cadeado, silenciada para a sala) e, com o fone silenciado, o fone riscado ao lado. Nada
+    /// quando a pessoa fala e ouve
+    fn sinais_de_mudo(&self, p: &Pessoa, c: Color, lado: f32) -> Option<Element<'_, Mensagem>> {
+        if !p.mudo && !p.surdo {
+            return None;
+        }
+        let mic = p.mudo.then(|| icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, c, lado));
+        let fone = p.surdo.then(|| icone(FONE_OFF, c, lado));
+        let texto = match (p.mudo, p.surdo) {
+            (true, true) => "Microfone e fone desligados",
+            (true, false) => "Microfone desligado",
+            _ => "Fone desligado",
+        };
+        Some(dica(row![].push(mic).push(fone).spacing(4).align_y(Alignment::Center), texto.to_owned()))
+    }
+
     fn linha_da_pessoa_na_voz(&self, p: &Pessoa) -> Element<'_, Mensagem> {
         let (nome, linhas) = self.nome_com_atividade(p, CORPO, None);
         let mut linha = row![Space::new().width(6), avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando, false, p.host), nome].spacing(8).align_y(Alignment::Center).height(if linhas > 1 { 44 } else { 34 });
@@ -2763,9 +2777,7 @@ impl App {
             linha = linha.push(barrinhas(self.segundos(), self.pode_animar()));
         }
         linha = linha.push(Space::new().width(Length::Fill));
-        if p.mudo {
-            linha = linha.push(icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, AMBAR(), 17.0));
-        }
+        linha = linha.push(self.sinais_de_mudo(p, AMBAR(), 14.0));
         if p.eu {
             // Você também dá para arrastar, para mudar de canal
             return crate::onde::ao_segurar(container(linha).width(Length::Fill), Mensagem::SegurouPessoa(p.id.clone(), p.canal.clone()));
@@ -4765,9 +4777,7 @@ impl App {
                 Some(Mensagem::AbrirVolume(p.id.clone())),
             );
             let mut linha = row![crate::onde::ao_apertar(dica(pessoa, format!("{}: volume e perfil", p.nome)), Mensagem::Apertou)].spacing(6).align_y(Alignment::Center);
-            if p.mudo {
-                linha = linha.push(icone(if self.silencio_de(&p.id).is_some() { CADEADO } else { MIC_OFF }, AMBAR(), 15.0));
-            }
+            linha = linha.push(self.sinais_de_mudo(p, AMBAR(), 14.0));
             if p.transmitindo {
                 linha = linha.push(container(text("AO VIVO").size(9).color(TINTA_VIVO()).font(peso(CORPO, font_extra()))).padding(Padding::from([3, 6])).style(caixa(VIVO(), VIVO(), 5.0)));
                 if !p.eu {

@@ -340,6 +340,7 @@ async fn rodar(config: Config, mut comandos: mpsc::UnboundedReceiver<Comando>, a
                     eu.sessao_voz.clone_from(&volta.sessao_voz);
                     eu.canal_voz.clone_from(&volta.canal_voz);
                     eu.mudo = volta.mudo;
+                    eu.surdo = volta.surdo;
                     eu.transmitindo = volta.transmitindo;
                 }
                 ws = novo;

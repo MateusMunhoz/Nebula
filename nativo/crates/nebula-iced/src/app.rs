@@ -201,6 +201,8 @@ pub struct Pessoa {
     pub transmitindo: bool,
     pub na_voz: bool,
     pub mudo: bool,
+    /// O fone silenciado: não ouve a voz
+    pub surdo: bool,
     pub falando: bool,
     pub som_da_tela: bool,
     pub tela_aberta: bool,
@@ -2788,6 +2790,7 @@ impl App {
                 transmitindo: m.transmitindo,
                 na_voz: m.na_voz,
                 mudo: m.mudo,
+                surdo: m.surdo,
                 falando: falando.get(&m.id).copied().unwrap_or(false),
                 som_da_tela: m.som_da_tela,
                 tela_aberta: m.tela_aberta,

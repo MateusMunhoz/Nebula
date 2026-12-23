@@ -378,7 +378,7 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
   silenciado), em laranja, e um alto-falante com X, em cinza, se você silenciou a pessoa. Passe o mouse para ver o que é.
 - **Quem está transmitindo**, no perfil, ganha um anel azul e o selo **Ao vivo** na foto, e uma barra no pé do perfil
   ("Rafa está transmitindo") com o botão **Assistir** (ou **Parar**, se você já está assistindo).
-- **Quem está falando** ganha 3 barrinhas verdes que mexem ao lado do nome, sem texto. Isso aparece na lista de pessoas, na tela dessa pessoa (a borda pisca em verde), nas janelas flutuantes e no chat por cima do jogo. Microfone desligado aparece com um ícone laranja.
+- **Quem está falando** ganha 3 barrinhas verdes que mexem ao lado do nome, sem texto. Isso aparece na lista de pessoas, na tela dessa pessoa (a borda pisca em verde), nas janelas flutuantes e no chat por cima do jogo. Microfone desligado aparece com um ícone laranja; com o fone também desligado, aparecem dois, lado a lado: o microfone riscado e o fone riscado.
 - **Volume de cada pessoa:** o botão de volume ao lado do nome é uma pílula: só o alto-falante, com contorno na cor
   de destaque quando o volume mudou (o valor só aparece no cartão, nunca na lista), e **Mudo** quando você silenciou a pessoa. Clicar abre um cartão no
   desenho do perfil: em cima, o fundo do perfil (ou a cor da pessoa) com a foto e a amizade no canto; o nome, com a
