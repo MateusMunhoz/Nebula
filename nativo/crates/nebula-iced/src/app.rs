@@ -56,6 +56,8 @@ const CANAL: &str = "";
 const ESPERA_DO_ERRO: Duration = Duration::from_secs(3);
 /// A música no palco, entre as transmissões: o lugar dela em `lugares` e o destaque, quando ela é a grande
 pub const MUSICA_NO_PALCO: &str = "musica";
+/// O painel de amigos subindo da aba
+pub const AMIGOS_SOBEM: Duration = Duration::from_millis(220);
 /// A barra dos controles embaixo da tela grande, seja uma transmissão (colada nela) ou a música (10 de folga e 36 de altura)
 pub const CONTROLES_DA_TELA: f32 = 46.0;
 /// O espaço da pílula "Abrir as telas" acima do player, quando as telas estão minimizadas e a música está no palco
@@ -75,6 +77,34 @@ pub const AMIGOS_COM_NOVAS: f32 = 122.0;
 pub const PAINEL_DE_AMIGOS: f32 = 800.0;
 pub const CHIP_NA_BARRA: f32 = 34.0;
 pub const MAIS_NA_BARRA: f32 = 44.0;
+/// Uma conversa aberta na barra: até quanto o nome ocupa, e o que ela cresce além dele (o X e os vãos)
+pub const NOME_NA_BARRA: f32 = 110.0;
+pub const CHIP_ABERTO: f32 = 32.0;
+/// A sobra no fim da barra, onde cabe a curva da última aba
+pub const FIM_DA_BARRA: f32 = 10.0;
+/// Até quando, depois de o mouse chegar da vizinha, o X ainda conta como clique na conversa
+const CLIQUE_AO_CHEGAR: Duration = Duration::from_millis(300);
+/// O Entrar na linha de um amigo: a porta que abre com o mouse e volta quando ele sai
+#[derive(Clone, Debug)]
+pub struct PortaDoAmigo {
+    pub id: String,
+    /// Quanto estava aberta quando começou este movimento
+    pub de: f32,
+    pub abrindo: bool,
+    pub desde: Instant,
+}
+/// A conversa da barra debaixo do mouse; sem `id`, o mouse já saiu e a de `antes` está fechando
+#[derive(Clone, Debug)]
+pub struct ConversaSobre {
+    pub id: String,
+    pub desde: Instant,
+    /// O menor tanto que ela cresce: o que a vizinha ocupava, para o mouse não cair fora dela
+    pub minimo: f32,
+    /// A vizinha de onde o mouse veio, fechando, e quanto ela tinha crescido
+    pub antes: Option<(String, f32)>,
+}
+pub const CONVERSA_ABRE: Duration = Duration::from_millis(160);
+pub const LISTA_DE_AMIGOS: &str = "lista-de-amigos";
 /// Quanto tempo o "Tirou … · Desfazer" fica na fila
 const DESFAZER_MS: u64 = 5000;
 /// Sem resposta do player nesse tempo, a página é carregada de novo (o WebView2 pode perder o primeiro pedido)
@@ -934,13 +964,25 @@ pub enum Mensagem {
     /// Arrastar uma conversa da barra: pegou, está sobre outra (e na metade da direita dela; None: saiu), soltou
     PegarChip(String),
     SobreChip(Option<(usize, bool)>),
+    /// O mouse entrou numa conversa da barra: ela abre com o nome e o X
+    SobreConversa(String),
+    /// O mouse entrou na linha de um amigo que está numa sala: o Entrar abre
+    SobreAmigo(String),
+    /// Saiu dela: o Entrar volta a ser só a porta
+    SaiuDoAmigo(String),
+    /// O X de uma conversa da barra
+    XisDaConversa(String),
+    /// O mouse andou com uma aberta assim: fora das conversas, ela volta a ser só a foto
+    MouseNaBarra(iced::Point),
+    /// A lista de amigos rolou até o fim, e a setinha que desce
+    AmigosNoFim(bool),
+    DescerAmigos,
     SoltouChip,
     /// Alt+←/→ com a conversa aberta: ela anda um lugar na barra
     MoverConversa(i32),
     /// O "+N", com as conversas que não cabem na barra
     AlternarMaisConversas,
-    /// O "+" do trilho: minimiza a conversa e abre o envelope
-    OutraConversa,
+
     BuscarAmigo(String),
     /// Configurações › Privacidade: o histórico sai depois de 30 dias
     PrazoDasMensagens(bool),
@@ -1298,6 +1340,8 @@ pub struct App {
     pub medidor: Option<(f64, f64, f64, bool)>,
     /// O id de quem está com o cartão de volume aberto
     pub volume_de: Option<String>,
+    /// Quando o painel de amigos começou a subir da aba
+    pub amigos_desde: Option<Instant>,
     pub escolhendo_tela: bool,
     pub fontes: Option<Vec<Fonte>>,
     pub ver_janelas: bool,
@@ -1581,6 +1625,13 @@ pub struct App {
     /// A conversa da barra sendo arrastada, e onde ela cairia (a conversa embaixo do mouse e se é a metade da direita)
     pub arrasto_chip: Option<String>,
     pub sobre_chip: Option<(usize, bool)>,
+    /// A conversa da barra debaixo do mouse, aberta com o nome e o X
+    pub conversa_sobre: Option<ConversaSobre>,
+    /// O Entrar de cada linha da lista de amigos que está aberto, abrindo ou fechando
+    pub portas: Vec<PortaDoAmigo>,
+    /// Quando a janela da conversa começou a subir da aba
+    pub conversa_desde: Option<Instant>,
+    pub amigos_no_fim: bool,
     /// A lista do "+N" aberta
     pub mais_conversas: bool,
     /// O que procuro na lista dos amigos
@@ -2060,6 +2111,7 @@ impl App {
             escolhendo_tecla: false,
             medidor: None,
             volume_de: None,
+            amigos_desde: None,
             escolhendo_tela: false,
             fontes: None,
             ver_janelas: false,
@@ -2205,6 +2257,10 @@ impl App {
             travadas: HashSet::new(),
             arrasto_chip: None,
             sobre_chip: None,
+            conversa_sobre: None,
+            portas: Vec::new(),
+            conversa_desde: None,
+            amigos_no_fim: false,
             mais_conversas: false,
             busca_de_amigos: String::new(),
             barra_de: String::new(),
@@ -4462,12 +4518,112 @@ impl App {
 
     /// Quantas conversas cabem na barra; as outras vão para o "+N", como `dmVisibleCount`
     pub fn chips_que_cabem(&self) -> usize {
-        let livre = self.largura_da_barra() - 10.0 - self.largura_do_botao_amigos() - 6.0 - 10.0;
+        // Sempre sobra lugar para uma aberta, com o nome
+        let livre = self.largura_da_barra() - 20.0 - self.inicio_das_conversas() - FIM_DA_BARRA - NOME_NA_BARRA - CHIP_ABERTO;
         let n = self.chips.len();
         if n as f32 * CHIP_NA_BARRA <= livre {
             return n;
         }
-        (((livre - MAIS_NA_BARRA - 6.0) / CHIP_NA_BARRA).floor().max(1.0) as usize).min(n)
+        (((livre - MAIS_NA_BARRA) / CHIP_NA_BARRA).floor().max(1.0) as usize).min(n)
+    }
+
+    /// Com o painel de amigos aberto e uma conversa ao lado da lista: na barra, ela e Amigos são uma aba só
+    pub fn conversa_colada(&self) -> bool {
+        self.amigos_aberto && self.painel_de_amigos_largo() && self.conversa.is_some() && self.conversa.as_ref() == self.chips.first()
+    }
+
+    /// Traz a conversa aberta ao lado da lista para junto de Amigos na barra
+    fn colar_em_amigos(&mut self) {
+        if !self.amigos_aberto || !self.painel_de_amigos_largo() || self.arrasto_chip.is_some() {
+            return;
+        }
+        if let Some(i) = self.chips.iter().position(|c| self.conversa.as_ref() == Some(c)).filter(|i| *i > 0) {
+            let chip = self.chips.remove(i);
+            self.chips.insert(0, chip);
+            // As outras andaram: a debaixo do mouse é outra agora
+            self.conversa_sobre = None;
+            self.salvar_barra();
+        }
+    }
+
+    /// Onde a barra começa na janela
+    pub fn x_da_barra(&self) -> f32 {
+        self.x_dos_amigos().0
+    }
+
+    /// Onde as conversas começam dentro da barra, depois de Amigos
+    pub fn inicio_das_conversas(&self) -> f32 {
+        self.largura_do_botao_amigos() + 16.0
+    }
+
+    /// O nome como aparece na barra, com reticências se for comprido, e quanto ele ocupa
+    pub fn nome_na_barra(&self, id: &str) -> (String, f32) {
+        let mede = |t: &str| crate::tema::largura_do_texto(t, 12.5, crate::tema::peso(crate::tema::CORPO, iced::font::Weight::Semibold)).ceil() + 1.0;
+        let nome = self.nome_do_amigo(id);
+        let largura = mede(&nome);
+        if largura <= NOME_NA_BARRA {
+            return (nome, largura);
+        }
+        // 40 letras já passam da largura: um nome enorme não é medido inteiro a cada volta
+        let mut letras: Vec<char> = nome.chars().take(40).collect();
+        loop {
+            let curto = format!("{}…", letras.iter().collect::<String>().trim_end());
+            let largura = mede(&curto);
+            if largura <= NOME_NA_BARRA || letras.pop().is_none() {
+                return (curto, largura.min(NOME_NA_BARRA));
+            }
+        }
+    }
+
+    /// As conversas à vista na barra: o começo e a largura de cada uma, e se ela está aberta, com o nome e o X. Abrem só a da
+    /// janela e a que está debaixo do mouse
+    pub fn conversas_na_barra(&self) -> Vec<(f32, f32, bool)> {
+        let ids = &self.chips[..self.chips_que_cabem()];
+        let mais = if ids.len() < self.chips.len() { MAIS_NA_BARRA } else { 0.0 };
+        let mut livre = self.largura_da_barra() - 20.0 - self.inicio_das_conversas() - FIM_DA_BARRA - mais - ids.len() as f32 * CHIP_NA_BARRA;
+        let mut cresce = vec![0.0; ids.len()];
+        let sobre = self.conversa_sobre.as_ref();
+        let abriu = self.passo(sobre.map(|s| s.desde), Duration::ZERO, CONVERSA_ABRE);
+        // A da janela primeiro: ela abre sempre, e a do mouse só se ainda couber
+        for da_janela in [true, false] {
+            let Some(i) = ids.iter().position(|id| if da_janela { self.conversa.as_ref() == Some(id) } else { sobre.is_some_and(|s| s.id == *id) && self.conversa.as_ref() != Some(id) }) else { continue };
+            let minimo = sobre.filter(|s| s.id == ids[i]).map_or(0.0, |s| s.minimo);
+            let nome = self.nome_na_barra(&ids[i]).1 + CHIP_ABERTO;
+            let inteira = nome.max(minimo);
+            if !da_janela && inteira > livre {
+                continue;
+            }
+            livre -= inteira;
+            cresce[i] = if da_janela { nome + (inteira - nome) * abriu } else { inteira * abriu };
+        }
+        // A de onde o mouse veio fecha enquanto a outra abre
+        if let Some((de, largura)) = sobre.and_then(|s| s.antes.as_ref())
+            && let Some(i) = ids.iter().position(|id| id == de)
+        {
+            cresce[i] += largura * (1.0 - abriu);
+        }
+        let mut x = self.inicio_das_conversas();
+        cresce
+            .into_iter()
+            .map(|c| {
+                let aqui = (x, CHIP_NA_BARRA + c, c > 0.0);
+                x += aqui.1;
+                aqui
+            })
+            .collect()
+    }
+
+    /// A barra inteira, de Amigos ao fim das conversas
+    pub fn largura_das_conversas(&self) -> f32 {
+        // Sem conversas, a barra é só o botão Amigos
+        let Some(fim) = self.conversas_na_barra().last().map(|(x, l, _)| x + l) else { return self.largura_do_botao_amigos() + 12.0 };
+        fim + if self.chips_que_cabem() < self.chips.len() { MAIS_NA_BARRA } else { 0.0 } + FIM_DA_BARRA
+    }
+
+    /// Uma conversa abrindo na barra, ou a janela dela subindo
+    pub fn conversas_mexendo(&self) -> bool {
+        let falta = |d: Instant, dura: Duration| self.agora.saturating_duration_since(d) < dura;
+        self.pode_animar() && (self.conversa_sobre.as_ref().is_some_and(|s| falta(s.desde, CONVERSA_ABRE)) || self.conversa.is_some() && self.conversa_desde.is_some_and(|d| falta(d, AMIGOS_SOBEM)))
     }
 
     /// Abrir uma conversa que está no "+N": ela entra no lugar da última que aparece, como `dmBringIntoView`
@@ -4536,6 +4692,7 @@ impl App {
         }
         self.notar_clique_do_passo(&mensagem);
         let tarefa = self.tratar(mensagem);
+        self.colar_em_amigos();
         // Fechado por qualquer caminho: o menu some sem avisar que o mouse saiu dele
         if !self.mais_aberto {
             self.mais_fixo = false;
@@ -4731,6 +4888,7 @@ impl App {
             Mensagem::Quadro(agora) => {
                 self.agora = agora;
                 self.novidades.limpar(agora);
+                self.limpar_o_que_fechou();
             }
             Mensagem::Foco(foco) => {
                 self.em_foco = foco;
@@ -7258,6 +7416,10 @@ impl App {
                 self.adicionando_amigo = false;
                 self.mais_da_conversa = false;
                 let conectar = self.garantir_direto(&id);
+                if self.conversa.is_none() && !self.amigos_aberto {
+                    self.agora = self.agora.max(Instant::now());
+                    self.conversa_desde = Some(self.agora);
+                }
                 self.conversa = Some(id);
                 self.salvar_barra();
                 return Task::batch([iced::widget::operation::focus(CAMPO_DA_CONVERSA), conectar]);
@@ -7267,6 +7429,7 @@ impl App {
                 self.chips.retain(|c| *c != id);
                 self.travadas.remove(&id);
                 self.nao_lidas.remove(&id);
+                self.conversa_sobre = None;
                 if self.conversa.as_deref() == Some(id.as_str()) {
                     self.conversa = None;
                 }
@@ -7316,6 +7479,51 @@ impl App {
                     self.sobre_chip = onde;
                 }
             }
+            Mensagem::SobreConversa(id) => {
+                if self.arrasto_chip.is_some() || self.conversa_sobre.as_ref().is_some_and(|s| s.id == id) {
+                    return Task::none();
+                }
+                self.agora = self.agora.max(Instant::now());
+                // Vindo da vizinha, a soma das duas não diminui no caminho: a nova continua debaixo do mouse enquanto a outra fecha
+                let antes = self.conversa_deixada();
+                let minimo = antes.as_ref().filter(|a| a.0 != id).map_or(0.0, |a| a.1);
+                self.conversa_sobre = Some(ConversaSobre { id, desde: self.agora, minimo, antes });
+            }
+            // Indo para a direita, a vizinha fecha e o X da nova pode parar debaixo do mouse: um clique logo ao chegar é para abrir
+            Mensagem::XisDaConversa(id) => {
+                let chegou_agora = self.conversa_sobre.as_ref().is_some_and(|s| s.id == id && s.minimo > 0.0 && s.desde.elapsed() < CLIQUE_AO_CHEGAR);
+                if !chegou_agora {
+                    return self.tratar(Mensagem::FecharConversa(id));
+                }
+                if self.conversa.as_ref() != Some(&id) {
+                    return self.tratar(Mensagem::AbrirConversa(id));
+                }
+            }
+            Mensagem::MouseNaBarra(p) => {
+                let x = p.x - self.x_da_barra();
+                let fim = self.conversas_na_barra().last().map_or(0.0, |(x, l, _)| x + l);
+                if self.arrasto_chip.is_none() && (p.y < self.tamanho.height - 34.0 || x < self.inicio_das_conversas() || x > fim) && self.conversa_sobre.as_ref().is_some_and(|s| !s.id.is_empty()) {
+                    // Fora das conversas: a aberta fecha aos poucos, como abriu
+                    self.agora = self.agora.max(Instant::now());
+                    let antes = self.conversa_deixada();
+                    self.conversa_sobre = Some(ConversaSobre { id: String::new(), desde: self.agora, minimo: 0.0, antes });
+                    self.limpar_o_que_fechou();
+                }
+            }
+            Mensagem::SobreAmigo(id) => {
+                // Um só aberto por vez, mesmo se a saída de outra linha se perdeu (a lista mudou debaixo do mouse)
+                for outra in self.portas.iter().filter(|p| p.abrindo && p.id != id).map(|p| p.id.clone()).collect::<Vec<_>>() {
+                    self.mexer_na_porta(outra, false);
+                }
+                self.mexer_na_porta(id, true);
+                self.limpar_o_que_fechou();
+            }
+            Mensagem::SaiuDoAmigo(id) => {
+                self.mexer_na_porta(id, false);
+                self.limpar_o_que_fechou();
+            }
+            Mensagem::AmigosNoFim(fim) => self.amigos_no_fim = fim,
+            Mensagem::DescerAmigos => return iced::widget::operation::scroll_by(LISTA_DE_AMIGOS, iced::widget::operation::AbsoluteOffset { x: 0.0, y: 150.0 }),
             // Soltou: em cima de outra conversa, a pegada vai para antes ou depois dela; em cima dela mesma, foi um clique e ela abre
             Mensagem::SoltouChip => {
                 let (Some(id), sobre) = (self.arrasto_chip.take(), self.sobre_chip.take()) else { return Task::none() };
@@ -7327,6 +7535,8 @@ impl App {
                         self.chips.insert(para.min(self.chips.len()), chip);
                         self.salvar_barra();
                     }
+                    // A que já está aberta é a aba da janela: o clique minimiza
+                    None if alvo == de && self.conversa.as_ref() == Some(&id) && !self.amigos_aberto => return self.tratar(Mensagem::MinimizarConversa),
                     None if alvo == de => return self.tratar(Mensagem::AbrirConversa(id)),
                     None => {}
                 }
@@ -7350,7 +7560,7 @@ impl App {
                 self.adicionando_amigo = sim;
                 self.conta_erro.clear();
                 if sim {
-                    self.amigos_aberto = true;
+                    self.abrir_amigos();
                     if self.conversa.take().is_some() {
                         self.salvar_barra();
                     }
@@ -7358,13 +7568,6 @@ impl App {
                 }
             }
             Mensagem::AlternarMaisDaConversa => self.mais_da_conversa = !self.mais_da_conversa,
-            Mensagem::OutraConversa => {
-                self.adicionando_amigo = false;
-                self.conversa = None;
-                self.salvar_barra();
-                self.amigos_aberto = true;
-                self.com_a_conta(Conta::listar_links);
-            }
             Mensagem::BuscarAmigo(texto) => self.busca_de_amigos = texto.chars().take(60).collect(),
             Mensagem::PrazoDasMensagens(trinta) => {
                 self.prefs.mensagens_30_dias = trinta;
@@ -7407,7 +7610,11 @@ impl App {
             }
             Mensagem::AlternarAmigos => {
                 if self.logado() {
-                    self.amigos_aberto = !self.amigos_aberto;
+                    if self.amigos_aberto {
+                        self.amigos_aberto = false;
+                    } else {
+                        self.abrir_amigos();
+                    }
                     self.adicionando_amigo = false;
                     // Fechar o painel fecha a conversa ao lado dele; a travada continua, na janela dela
                     let fecha = !self.amigos_aberto && self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c));
@@ -7558,6 +7765,75 @@ impl App {
             || self.ver_mapa && self.ceu_eventos.iter().any(|(e, i, _)| i.elapsed().as_secs_f32() < e.duracao())
             // No mapa, as ondas de quem transmite e as notinhas da música
             || self.ver_mapa && self.sala.is_some() && (self.pessoas.iter().any(|p| p.na_voz && p.transmitindo) || !self.musicas.is_empty()))
+    }
+
+    /// O painel de amigos sobe do botão, que vira a aba dele
+    fn abrir_amigos(&mut self) {
+        if !std::mem::replace(&mut self.amigos_aberto, true) {
+            self.agora = self.agora.max(Instant::now());
+            self.amigos_desde = Some(self.agora);
+            self.amigos_no_fim = false;
+            self.portas.clear();
+        }
+    }
+
+    /// Quanto o Entrar da linha deste amigo está aberto, de 0 (só a porta) a 1
+    pub fn porta_aberta(&self, id: &str) -> f32 {
+        self.portas.iter().find(|p| p.id == id).map_or(0.0, |p| {
+            let t = self.passo(Some(p.desde), Duration::ZERO, CONVERSA_ABRE);
+            p.de * (1.0 - t) + if p.abrindo { t } else { 0.0 }
+        })
+    }
+
+    /// Abre ou fecha a partir de onde está: saindo no meio da abertura, volta dali, sem pular
+    fn mexer_na_porta(&mut self, id: String, abrindo: bool) {
+        if self.portas.iter().find(|p| p.id == id).is_some_and(|p| p.abrindo) == abrindo {
+            return;
+        }
+        self.agora = self.agora.max(Instant::now());
+        let de = self.porta_aberta(&id);
+        self.portas.retain(|p| p.id != id);
+        self.portas.push(PortaDoAmigo { id, de, abrindo, desde: self.agora });
+    }
+
+    pub fn portas_mexendo(&self) -> bool {
+        self.pode_animar() && self.portas.iter().any(|p| self.agora.saturating_duration_since(p.desde) < CONVERSA_ABRE)
+    }
+
+    /// O que terminou de voltar ao normal depois de o mouse sair
+    fn limpar_o_que_fechou(&mut self) {
+        let (agora, anima) = (self.agora, self.pode_animar());
+        let acabou = |desde: Instant| !anima || agora.saturating_duration_since(desde) >= CONVERSA_ABRE;
+        self.portas.retain(|p| p.abrindo || !acabou(p.desde));
+        if self.conversa_sobre.as_ref().is_some_and(|s| s.id.is_empty() && acabou(s.desde)) {
+            self.conversa_sobre = None;
+        }
+    }
+
+    /// A conversa da barra que o mouse está deixando, e quanto ela ainda está aberta. Passando depressa, a anterior ainda não
+    /// fechou toda: o que sobra dela também conta
+    fn conversa_deixada(&self) -> Option<(String, f32)> {
+        let s = self.conversa_sobre.as_ref()?;
+        let sobra = s.antes.as_ref().map_or(0.0, |a| a.1) * (1.0 - self.passo(Some(s.desde), Duration::ZERO, CONVERSA_ABRE));
+        // O mouse já tinha saído da barra, e a última ainda fechava
+        if s.id.is_empty() {
+            return s.antes.as_ref().map(|a| (a.0.clone(), sobra));
+        }
+        let nome = if self.conversa.as_ref() == Some(&s.id) { self.nome_na_barra(&s.id).1 + CHIP_ABERTO } else { 0.0 };
+        let i = self.chips.iter().position(|c| *c == s.id);
+        let largura = i.and_then(|i| self.conversas_na_barra().get(i).map(|l| l.1 - CHIP_NA_BARRA - nome)).unwrap_or(0.0);
+        Some((s.id.clone(), largura.max(0.0) + sobra))
+    }
+
+    pub fn amigos_subindo(&self) -> bool {
+        self.pode_animar() && self.amigos_aberto && self.amigos_desde.is_some_and(|d| self.agora.saturating_duration_since(d) < AMIGOS_SOBEM)
+    }
+
+    /// De 0 a 1, começando rápido e chegando devagar: quanto de um movimento curto já passou. Sem animação, inteiro
+    pub fn passo(&self, desde: Option<Instant>, atraso: Duration, dura: Duration) -> f32 {
+        let Some(desde) = desde.filter(|_| self.pode_animar()) else { return 1.0 };
+        let t = self.agora.saturating_duration_since(desde).saturating_sub(atraso).as_secs_f32() / dura.as_secs_f32();
+        1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(4)
     }
 
     /// Um GIF (ou WebP, PNG animado) do chat à vista ou aberto grande, com a janela em foco: o relógio anda para os quadros
@@ -7885,6 +8161,9 @@ impl App {
         if self.playlists.arrasto.is_some() {
             lista.push(iced::event::listen_with(soltar_na_playlist));
         }
+        if self.conversa_sobre.is_some() {
+            lista.push(iced::event::listen_with(mouse_na_barra));
+        }
         if self.arrasto_chip.is_some() {
             lista.push(iced::event::listen_with(soltar_chip));
         }
@@ -7894,7 +8173,7 @@ impl App {
             lista.push(iced::time::every(Duration::from_millis(16)).map(Mensagem::Quadro));
         }
         // A luz da abertura e a do que mudou andam a cada quadro do monitor: com um relógio à parte, um quadro repetia e outro pulava
-        if self.abertura().is_some() || self.novidades.tem_acesas() {
+        if self.abertura().is_some() || self.novidades.tem_acesas() || self.amigos_subindo() || self.conversas_mexendo() || self.portas_mexendo() {
             lista.push(window::frames().map(Mensagem::Quadro));
         }
         if self.religando_som {
@@ -7929,6 +8208,15 @@ fn arrasto_da_voce(evento: iced::Event, _: iced::event::Status, _: window::Id) -
     match evento {
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Mensagem::ArrastarVoce(position)),
         iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => Some(Mensagem::SoltarVoce),
+        _ => None,
+    }
+}
+
+/// Onde o mouse está, para fechar as conversas da barra quando ele sai dela (ou da janela)
+fn mouse_na_barra(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
+    match evento {
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Mensagem::MouseNaBarra(position)),
+        iced::Event::Mouse(iced::mouse::Event::CursorLeft) => Some(Mensagem::MouseNaBarra(iced::Point::new(-1.0, -1.0))),
         _ => None,
     }
 }

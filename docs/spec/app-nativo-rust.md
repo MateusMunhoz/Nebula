@@ -915,9 +915,13 @@ amigos veem "A chave de segurança mudou", e o que chegou para a outra chave apa
 dois PCs no app atual.
 
 O envelope abre os amigos, agrupados pela última mensagem (Hoje, Ontem, Esta semana, Antes; quem nunca conversou fica em Amigos), com
-a hora ao lado e uma busca que ignora acentos. Cada conversa vira uma foto na barra de baixo, com a bolinha de online e as não lidas.
+a hora ao lado e uma busca que ignora acentos. O painel sobe encostado na barra e o botão Amigos vira a aba dele, na mesma cor; por
+isso não há título dentro, e o **+** ao lado da busca adiciona alguém. Cada conversa vira uma foto na barra de baixo, com a bolinha de online e as não lidas.
 Arrastar muda a ordem, e o que não cabe vai para o "+N". Sem conversa na barra, a última aparece no lugar e abre com um clique. A
-conversa abre numa janela com o trilho das outras ao lado. Clicar fora ou Esc minimiza, e o alfinete a deixa aberta. Alt+← e Alt+→ andam
+conversa abre numa janela em cima da barra, e a foto dela vira a aba: clicar nela de novo minimiza. Na barra, só a foto; com o mouse
+em cima, ou aberta, também o nome e o X, que a tira dali sem apagar o histórico. Na lista de amigos, quem está numa sala tem a
+porta, que abre em Entrar com o mouse na linha, e a última mensagem diz o dia (hoje 18:59, ontem 18:59, seg, 9 dez). Tudo que anima com o
+mouse em cima anima de volta quando ele sai. Clicar fora ou Esc minimiza, e o alfinete a deixa aberta. Alt+← e Alt+→ andam
 com ela na barra. Enter manda e Shift+Enter pula linha. A barra, a ordem, as travadas e as não lidas ficam nas preferências, por conta.
 Mensagem nova toca o som do chat se a conversa não está aberta, e a chamada toca o de menção. Em Configurações › Privacidade, o
 histórico deste PC pode apagar sozinho o que passou de 30 dias.

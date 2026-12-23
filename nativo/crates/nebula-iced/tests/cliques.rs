@@ -1842,6 +1842,7 @@ fn o_passo_a_passo_sem_conta_mostra_a_sala_e_o_convite_de_exemplo() {
 fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
     use nebula_iced::passo_a_passo::{PassoAPasso, Roteiro, alvos};
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.reduzir_movimento = true; // o painel de amigos abre inteiro na hora
     let (eu, beto) = ("a".repeat(32), "b".repeat(32));
     let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
     let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
@@ -2245,13 +2246,19 @@ fn a_barra_de_conversas_completa() {
     let amigos: Vec<Amigo> = ids.iter().enumerate().map(|(i, id)| Amigo { id: id.clone(), nome: match i { 0 => "Beto".into(), 1 => "Cláudio".into(), _ => format!("Amigo {i}") }, identificador: format!("a#{i}"), online: i == 0, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None }).collect();
     let conta = EstadoDaConta { usuario: Some(usuario), amigos, ..EstadoDaConta::default() };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta.clone()))]);
-    // Sem conversa nenhuma, a dica no lugar
-    assert!(ve(&app, "Converse com seus amigos ou adicione alguém"));
+    // Sem conversa nenhuma, a barra é só Amigos, sem aviso
+    assert!(ve(&app, "Amigos") && !ve_id(&app, "amigos-novas"));
+    assert_eq!(app.largura_das_conversas(), app.largura_do_botao_amigos() + 12.0);
     let agora = chrono::Local::now().timestamp_millis();
     let de = |id: &String, n: u64, texto: &str| Mensagem::Conta(EventoConta::Mensagem { amigo: id.clone(), mensagem: MensagemDireta { id: n.to_string(), seq: n, de: id.clone(), texto: texto.into(), quando: agora + n as i64, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() } });
     aplicar(&mut app, vec![de(&beto, 1, "oi"), de(&claudio, 2, "bora jogar?")]);
     assert_eq!(app.chips, [beto.clone(), claudio.clone()]);
     assert_eq!(app.prefs.barras[&eu].nao_lidas.len(), 2, "a barra e as não lidas ficam guardadas por conta");
+    assert!(ve_id(&app, "amigos-novas"), "o aviso de não lidas em Amigos");
+    // Com as conversas fora da barra, a última mensagem não aparece nela; o aviso continua enquanto não ler
+    let chips = std::mem::take(&mut app.chips);
+    assert!(!ve(&app, "bora jogar?") && !ve(&app, "Cláudio") && ve_id(&app, "amigos-novas"));
+    app.chips = chips;
 
     // Arrastar o Cláudio para antes do Beto; apertar e soltar no mesmo lugar abre
     aplicar(&mut app, vec![Mensagem::PegarChip(claudio.clone()), Mensagem::SobreChip(Some((0, false))), Mensagem::SoltouChip]);
@@ -2284,8 +2291,7 @@ fn a_barra_de_conversas_completa() {
     assert_eq!(app.texto_da_conversa(), "  linha 1\nlinha 2  ");
     aplicar(&mut app, vec![Mensagem::EnviarConversa]);
     assert_eq!(app.texto_da_conversa(), "");
-    // O "+" do trilho minimiza e abre o envelope, mesmo travada
-    aplicar(&mut app, vec![Mensagem::OutraConversa]);
+    aplicar(&mut app, vec![Mensagem::MinimizarConversa, Mensagem::AlternarAmigos]);
     assert!(app.conversa.is_none() && app.amigos_aberto);
 
     // A busca acha sem acento; sem ninguém, avisa
@@ -2472,6 +2478,238 @@ fn a_atividade_na_privacidade_na_sala_e_nos_amigos() {
     assert!(!ve(&app, "Jogando Valorant") && app.atividade.da_sala.len() == 2);
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Terminou(String::new()))]);
     assert!(app.atividade.da_sala.is_empty());
+}
+
+#[test]
+fn as_conversas_da_barra_abrem_com_o_mouse_e_fecham_no_x() {
+    use std::time::Duration;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let ids: Vec<String> = (0..14).map(|i| format!("{:032x}", 0xb0 + i)).collect();
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigos: Vec<Amigo> = ids.iter().enumerate().map(|(i, id)| Amigo { id: id.clone(), nome: format!("Pessoa {i}"), identificador: format!("a#{i}"), online: i == 0, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None }).collect();
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos, ..EstadoDaConta::default() })), Mensagem::Foco(true)]);
+    app.reduzir_movimento = true;
+    app.chips = ids[..3].to_vec();
+    let base = app.tamanho.height - 16.0;
+    let meio = |app: &App, i: usize| app.x_da_barra() + app.conversas_na_barra()[i].0 + 14.0;
+    // Só as fotos; com o mouse em cima, o nome e o X
+    assert!(app.conversas_na_barra().iter().all(|(_, _, nome)| !nome));
+    aplicar(&mut app, vec![Mensagem::SobreConversa(ids[0].clone())]);
+    let segunda = meio(&app, 1);
+    let dentro = |app: &App, i: usize, x: f32| { let (c, l, _) = app.conversas_na_barra()[i]; (c..=c + l).contains(&(x - app.x_da_barra())) };
+    aplicar(&mut app, vec![Mensagem::SobreConversa(ids[1].clone())]);
+    // Só a do mouse fica aberta, e ela não foge dele quando a vizinha fecha
+    assert_eq!(app.conversas_na_barra().iter().map(|c| c.2).collect::<Vec<_>>(), [false, true, false]);
+    assert!(dentro(&app, 1, segunda));
+    aplicar(&mut app, vec![Mensagem::MouseNaBarra(iced::Point::new(segunda, base))]);
+    assert!(app.conversa_sobre.is_some(), "ainda nela");
+    // Clicar no X logo ao chegar da vizinha abre: o X é que veio parar debaixo do mouse
+    aplicar(&mut app, vec![Mensagem::XisDaConversa(ids[1].clone())]);
+    assert_eq!((app.chips.len(), app.conversa.as_ref()), (3, Some(&ids[1])));
+    aplicar(&mut app, vec![Mensagem::MinimizarConversa]);
+    std::thread::sleep(Duration::from_millis(320));
+    // Depois disso, o X tira da barra sem abrir a conversa
+    let m = clicar_id(&app, "fechar-conversa-1");
+    assert!(matches!(&m[..], [.., Mensagem::XisDaConversa(id)] if *id == ids[1]) && !m.iter().any(|m| matches!(m, Mensagem::PegarChip(_))), "{m:?}");
+    aplicar(&mut app, m);
+    assert_eq!(app.chips, [ids[0].clone(), ids[2].clone()]);
+    // Em cima de Amigos, ou fora da barra, fecha
+    let em_amigos = iced::Point::new(app.x_da_barra() + 20.0, base);
+    aplicar(&mut app, vec![Mensagem::SobreConversa(ids[0].clone()), Mensagem::MouseNaBarra(em_amigos)]);
+    assert!(app.conversa_sobre.is_none());
+    aplicar(&mut app, vec![Mensagem::SobreConversa(ids[0].clone())]);
+    aplicar(&mut app, vec![Mensagem::MouseNaBarra(iced::Point::new(segunda, 100.0))]);
+    assert!(app.conversas_na_barra().iter().all(|(_, _, nome)| !nome), "saiu da barra");
+
+    // Clicar abre a janela em cima da barra, com o nome; as outras seguem ali, e clicar nela de novo minimiza
+    for largura in [1280.0, 700.0] {
+        app.tamanho.width = largura;
+        let m = clicar_em(&app, meio(&app, 1), base);
+        assert!(m.iter().any(|m| matches!(m, Mensagem::PegarChip(id) if *id == ids[2])), "{m:?}");
+        aplicar(&mut app, vec![Mensagem::PegarChip(ids[2].clone()), Mensagem::SoltouChip]);
+        assert_eq!(app.conversa.as_ref(), Some(&ids[2]));
+        assert!(app.conversas_na_barra()[1].2 && !app.conversas_na_barra()[0].2);
+        assert!(clicar_em(&app, meio(&app, 0), base).iter().any(|m| matches!(m, Mensagem::PegarChip(id) if *id == ids[0])), "a outra continua clicável");
+        assert!(clicar_em(&app, meio(&app, 1), base).iter().any(|m| matches!(m, Mensagem::PegarChip(id) if *id == ids[2])));
+        aplicar(&mut app, vec![Mensagem::PegarChip(ids[2].clone()), Mensagem::SoltouChip]);
+        assert!(app.conversa.is_none());
+    }
+
+    // Muitas, com todas visitadas: a barra nunca passa da largura dela
+    app.chips = ids.clone();
+    for largura in [420.0, 700.0, 1280.0] {
+        app.tamanho.width = largura;
+        for id in &ids {
+            aplicar(&mut app, vec![Mensagem::SobreConversa(id.clone())]);
+            assert!(app.largura_das_conversas() <= app.largura_da_barra() - 20.0 + 0.5, "{largura}");
+        }
+        app.conversa_sobre = None;
+    }
+
+    // No painel de amigos, a conversa aberta ao lado da lista cola em Amigos; as outras vêm depois, na ordem em que estavam
+    app.chips = ids[..3].to_vec();
+    aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+    assert!(app.amigos_aberto && !app.conversa_colada());
+    aplicar(&mut app, vec![Mensagem::PegarChip(ids[2].clone()), Mensagem::SoltouChip]);
+    assert!(app.amigos_aberto && app.conversa_colada());
+    assert_eq!(app.chips, [ids[2].clone(), ids[0].clone(), ids[1].clone()]);
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(ids[5].clone())]);
+    assert_eq!(app.chips, [ids[5].clone(), ids[2].clone(), ids[0].clone(), ids[1].clone()]);
+    assert!(clicar_em(&app, meio(&app, 1), base).iter().any(|m| matches!(m, Mensagem::PegarChip(id) if *id == ids[2])));
+    // O X dela fecha a conversa, e o painel fica
+    aplicar(&mut app, vec![Mensagem::XisDaConversa(ids[5].clone())]);
+    assert!(app.amigos_aberto && app.conversa.is_none() && !app.conversa_colada());
+    aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+
+    // A setinha dos amigos: aparece quando há mais embaixo, desce, e some no fim ou quando cabe tudo
+    app.tamanho = iced::Size::new(1280.0, 640.0);
+    aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+    assert!(matches!(clicar_id(&app, "amigos-seta")[..], [.., Mensagem::DescerAmigos]));
+    aplicar(&mut app, vec![Mensagem::AmigosNoFim(true)]);
+    assert!(!ve_id(&app, "amigos-seta"));
+    aplicar(&mut app, vec![Mensagem::AmigosNoFim(false), Mensagem::BuscarAmigo("pessoa 1".into())]);
+    assert!(!ve_id(&app, "amigos-seta"), "cinco cabem");
+
+    // Com animação, indo da mais comprida para a mais curta, a nova fica debaixo do mouse o caminho todo
+    aplicar(&mut app, vec![Mensagem::FecharPaineis]);
+    app.conta.amigos[0].nome = "Um nome bem comprido mesmo".into();
+    app.conta.amigos[1].nome = "Lu".into();
+    app.conversa_sobre = None;
+    aplicar(&mut app, vec![Mensagem::SobreConversa(ids[0].clone())]);
+    let mouse = app.x_da_barra() + app.conversas_na_barra()[1].0 + 2.0;
+    app.reduzir_movimento = false;
+    let aberta = app.agora + Duration::from_millis(400);
+    aplicar(&mut app, vec![Mensagem::Quadro(aberta)]);
+    aplicar(&mut app, vec![Mensagem::SobreConversa(ids[1].clone())]);
+    let comeco = app.agora;
+    for ms in [0, 20, 60, 120, 200] {
+        aplicar(&mut app, vec![Mensagem::Quadro(comeco + Duration::from_millis(ms))]);
+        assert!(dentro(&app, 1, mouse), "{ms} ms");
+    }
+    // Depressa, passando por três: a do meio ainda abria quando o mouse chegou na última
+    app.chips = ids[..3].to_vec();
+    aplicar(&mut app, vec![Mensagem::SobreConversa(ids[0].clone())]);
+    let agora = app.agora + Duration::from_millis(400);
+    aplicar(&mut app, vec![Mensagem::Quadro(agora), Mensagem::SobreConversa(ids[1].clone())]);
+    let agora = app.agora + Duration::from_millis(40);
+    aplicar(&mut app, vec![Mensagem::Quadro(agora)]);
+    let mouse = app.x_da_barra() + app.conversas_na_barra()[2].0 + 2.0;
+    aplicar(&mut app, vec![Mensagem::SobreConversa(ids[2].clone())]);
+    let comeco = app.agora;
+    for ms in [0, 20, 60, 120, 200] {
+        aplicar(&mut app, vec![Mensagem::Quadro(comeco + Duration::from_millis(ms))]);
+        assert!(dentro(&app, 2, mouse), "depressa, {ms} ms");
+    }
+    app.conversa_sobre = None;
+
+    // Saindo da barra ela também fecha aos poucos, e voltar no meio parte de onde estava
+    app.chips = ids[..3].to_vec();
+    aplicar(&mut app, vec![Mensagem::SobreConversa(ids[0].clone())]);
+    let agora = app.agora + Duration::from_millis(400);
+    aplicar(&mut app, vec![Mensagem::Quadro(agora)]);
+    let inteira = app.conversas_na_barra()[0].1;
+    aplicar(&mut app, vec![Mensagem::MouseNaBarra(iced::Point::new(mouse, 100.0))]);
+    assert_eq!(app.conversas_na_barra()[0].1, inteira, "não pula ao sair");
+    let agora = app.agora + Duration::from_millis(30);
+    aplicar(&mut app, vec![Mensagem::Quadro(agora), Mensagem::MouseNaBarra(iced::Point::new(mouse, 90.0))]);
+    let no_meio = app.conversas_na_barra()[0].1;
+    assert!(no_meio < inteira && app.conversas_na_barra()[0].2 && app.conversas_mexendo());
+    aplicar(&mut app, vec![Mensagem::SobreConversa(ids[0].clone())]);
+    assert!((app.conversas_na_barra()[0].1 - no_meio).abs() < 1.0);
+    aplicar(&mut app, vec![Mensagem::MouseNaBarra(iced::Point::new(mouse, 100.0))]);
+    let agora = app.agora + Duration::from_millis(400);
+    aplicar(&mut app, vec![Mensagem::Quadro(agora)]);
+    assert!(app.conversa_sobre.is_none() && !app.conversas_na_barra()[0].2);
+
+    // Abre aos poucos e o relógio para
+    app.reduzir_movimento = false;
+    aplicar(&mut app, vec![Mensagem::SobreConversa(ids[0].clone())]);
+    assert!(app.conversas_mexendo());
+    let agora = app.agora + Duration::from_millis(400);
+    aplicar(&mut app, vec![Mensagem::Quadro(agora)]);
+    assert!(!app.conversas_mexendo());
+}
+
+#[test]
+fn o_entrar_do_amigo_abre_com_o_mouse_e_volta_quando_ele_sai() {
+    use std::time::Duration;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let (beto, lia) = ("b".repeat(32), "c".repeat(32));
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigo = |id: &String, nome: &str| Amigo { id: id.clone(), nome: nome.into(), identificador: format!("{nome}#1"), online: true, sala: "Na sala".into(), chave: None, aparelhos: Vec::new(), atividade: None };
+    let sala = nebula_conta::SalaDeAmigo { servidor: "ws://127.0.0.1:1".into(), codigo: "XYZ789".into(), passe: Some("p".repeat(43)), host: "Beto".into(), pessoas: 2, amigos: vec![beto.clone(), lia.clone()] };
+    let conta = EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo(&beto, "Beto"), amigo(&lia, "Lia")], salas: vec![sala], ..EstadoDaConta::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta)), Mensagem::Foco(true)]);
+    app.reduzir_movimento = true;
+    let ontem = (chrono::Local::now() - chrono::Duration::days(1)).timestamp_millis();
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem: MensagemDireta { id: "1".into(), seq: 1, de: beto.clone(), texto: "bora".into(), quando: ontem, trancada: false, ..Default::default() } }), Mensagem::AlternarAmigos]);
+    assert!(ve(&app, &chrono::DateTime::from_timestamp_millis(ontem).unwrap().with_timezone(&chrono::Local).format("ontem %H:%M").to_string()), "a hora diz o dia");
+    // A porta fica na altura da hora
+    let hora = chrono::DateTime::from_timestamp_millis(ontem).unwrap().with_timezone(&chrono::Local).format("ontem %H:%M").to_string();
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    let hora = tela.find(hora.as_str()).expect("a hora").bounds();
+    drop(tela);
+    assert!((hora.center_y() - onde_esta(&app, "amigos-entrar").center_y()).abs() < 1.0, "{hora:?}");
+    // Fechado, a porta já entra na sala
+    assert!(clicar_id(&app, "amigos-entrar").iter().any(|m| matches!(m, Mensagem::EntrarNaSalaDoAmigo(0))));
+    // Sem animação, abre e volta na hora
+    aplicar(&mut app, vec![Mensagem::SobreAmigo(beto.clone())]);
+    assert_eq!(app.porta_aberta(&beto), 1.0);
+    aplicar(&mut app, vec![Mensagem::SaiuDoAmigo(beto.clone())]);
+    assert!(app.portas.is_empty());
+    // Com animação, sai de onde está e volta aos poucos; indo para a linha de baixo ou a de cima, só a do mouse fica
+    app.reduzir_movimento = false;
+    aplicar(&mut app, vec![Mensagem::SobreAmigo(beto.clone())]);
+    let agora = app.agora + Duration::from_millis(40);
+    aplicar(&mut app, vec![Mensagem::Quadro(agora)]);
+    let no_meio = app.porta_aberta(&beto);
+    assert!(no_meio > 0.0 && no_meio < 1.0);
+    aplicar(&mut app, vec![Mensagem::SobreAmigo(lia.clone()), Mensagem::SaiuDoAmigo(beto.clone())]);
+    assert!((app.porta_aberta(&beto) - no_meio).abs() < 0.05 && app.portas_mexendo(), "volta de onde estava");
+    let agora = app.agora + Duration::from_millis(400);
+    aplicar(&mut app, vec![Mensagem::Quadro(agora)]);
+    assert_eq!((app.porta_aberta(&beto), app.porta_aberta(&lia)), (0.0, 1.0));
+    assert!(!app.portas_mexendo() && app.portas.len() == 1);
+}
+
+#[test]
+fn o_botao_amigos_vira_a_aba_do_painel() {
+    use nebula_conta::{Amigo, Usuario};
+    use nebula_iced::passo_a_passo::alvos;
+    use std::time::Duration;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigo = Amigo { id: "b".repeat(32), nome: "Beto".into(), identificador: "beto#1".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() })), Mensagem::Foco(true)]);
+    app.reduzir_movimento = true;
+    // O mesmo lugar abre e fecha, no Início e na sala, na janela larga e na estreita
+    for (na_sala, largura) in [(false, 1280.0), (true, 1280.0), (true, 1040.0), (true, 700.0)] {
+        if na_sala && largura == 1280.0 {
+            aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+        }
+        app.tamanho.width = largura;
+        let botao = onde_esta(&app, alvos::ENVELOPE);
+        let m = clicar_em(&app, botao.center_x(), botao.center_y());
+        assert!(matches!(m[..], [Mensagem::AlternarAmigos]), "{m:?}");
+        aplicar(&mut app, m);
+        assert!(app.amigos_aberto && ve(&app, "Buscar amigo") && !app.amigos_subindo());
+        let aba = onde_esta(&app, alvos::ENVELOPE);
+        assert!((aba.center_x() - botao.center_x()).abs() < 1.0 && (aba.center_y() - botao.center_y()).abs() < 1.0, "{aba:?} {botao:?}");
+        let mais = onde_esta(&app, "amigos-adicionar");
+        assert!(mais.x > 10.0 && mais.x + mais.width < largura, "o painel cabe na janela: {mais:?}");
+        assert!(matches!(clicar_id(&app, "amigos-adicionar")[..], [Mensagem::AdicionandoAmigo(true)]));
+        let m = clicar_em(&app, botao.center_x(), botao.center_y());
+        assert!(matches!(m[..], [Mensagem::AlternarAmigos]), "{m:?}");
+        aplicar(&mut app, m);
+        assert!(!app.amigos_aberto);
+    }
+    // Com animação, o painel sobe e o relógio para
+    app.reduzir_movimento = false;
+    aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+    assert!(app.amigos_subindo());
+    let agora = app.agora + Duration::from_millis(250);
+    aplicar(&mut app, vec![Mensagem::Quadro(agora)]);
+    assert!(!app.amigos_subindo());
 }
 
 #[test]
@@ -4071,6 +4309,7 @@ fn quem_entra_e_sai_da_transmissao() {
 #[test]
 fn os_amigos_num_lugar_so() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.reduzir_movimento = true; // o painel de amigos abre inteiro na hora
     let beto = "b".repeat(32);
     let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
     let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#1".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
@@ -4087,7 +4326,7 @@ fn os_amigos_num_lugar_so() {
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() })), Mensagem::AdicionandoAmigo(false)]);
     assert!(ve(&app, "Escolha um amigo para conversar") && !ve(&app, "Adicione seus amigos"));
     // Na linha do painel: "Beto" também está no Início, atrás dele
-    let m = clicar_em(&app, 150.0, 270.0);
+    let m = clicar_em(&app, 150.0, 236.0);
     aplicar(&mut app, m);
     assert!(app.amigos_aberto && app.conversa.as_ref() == Some(&beto) && ve(&app, "Buscar amigo"));
     // Remover fica nas opções da conversa
@@ -4103,6 +4342,30 @@ fn os_amigos_num_lugar_so() {
     aplicar(&mut app, vec![Mensagem::AlternarAmigos, Mensagem::AbrirConversa(beto)]);
     assert!(!app.amigos_aberto && app.conversa.is_some());
 }
+
+#[test]
+fn pedido_enviado_fica_em_pendente_no_adicionar() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigo = Amigo { id: "b".repeat(32), nome: "Beto".into(), identificador: "beto#1".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
+    let pedido = |letra: &str, nome: &str| nebula_conta::PedidoDeAmizade { id: letra.repeat(32), nome: nome.into() };
+    let conta = |enviados| Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario.clone()), amigos: vec![amigo.clone()], recebidos: vec![pedido("d", "Duda")], enviados, ..EstadoDaConta::default() }));
+    // Na janela larga (os dois lados) e na estreita (um de cada vez)
+    for largura in [1280.0, 810.0] {
+        app.tamanho = iced::Size::new(largura, 700.0);
+        aplicar(&mut app, vec![conta(vec![pedido("c", "Caio")]), Mensagem::AdicionandoAmigo(false)]);
+        app.amigos_aberto = true;
+        // A lista mostra só o pedido que chegou
+        assert!(ve(&app, "Duda") && !ve(&app, "Caio") && !ve(&app, "Esperando aceitar"), "{largura}");
+        aplicar(&mut app, vec![Mensagem::AdicionandoAmigo(true)]);
+        assert!(ve(&app, "Pendente · 1") && ve(&app, "Caio") && ve(&app, "Esperando aceitar"), "{largura}");
+        // Aceito ou cancelado: a área some
+        aplicar(&mut app, vec![conta(Vec::new())]);
+        assert!(ve(&app, "Mande o seu link") && !ve(&app, "Pendente · 1") && !ve(&app, "Caio"), "{largura}");
+    }
+}
+
+/// Aparência › Cores: a ordem dos painéis fica na caixa do Modo 3D e só abre com ele ligado
 #[test]
 fn novidades_e_apoiar_ficam_so_no_topo_do_inicio() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });

@@ -1084,6 +1084,22 @@ pub fn largura_do_texto(texto: &str, tamanho: f32, fonte: Font) -> f32 {
     iced::advanced::graphics::text::Paragraph::with_text(medida).min_bounds().width
 }
 
+/// O texto que cabe em `max`, com reticências no fim se precisou cortar
+pub fn encurtar(texto: &str, max: f32, tamanho: f32, fonte: Font) -> String {
+    let letras: Vec<char> = texto.chars().take(120).collect();
+    let inteiro: String = letras.iter().collect();
+    if letras.len() == texto.chars().count() && largura_do_texto(&inteiro, tamanho, fonte) <= max {
+        return inteiro;
+    }
+    let corta = |n: usize| format!("{}…", letras[..n].iter().collect::<String>().trim_end());
+    let (mut cabe, mut passa) = (0, letras.len() + 1);
+    while passa - cabe > 1 {
+        let meio = (cabe + passa) / 2;
+        if largura_do_texto(&corta(meio), tamanho, fonte) <= max { cabe = meio } else { passa = meio }
+    }
+    corta(cabe)
+}
+
 pub fn rotulo<'a>(t: impl text::IntoFragment<'a>, tamanho: f32, c: Color) -> text::Text<'a> {
     text(t).size(tamanho).color(c).font(CORPO)
 }
@@ -1113,6 +1129,42 @@ pub fn elevado_redondo(raio: f32) -> impl Fn(&Theme) -> container::Style {
         container::Style { border: Border { radius: canto(raio).into(), ..base.border }, ..base }
     }
 }
+
+/// O `elevado` do painel de amigos: o canto de baixo, à esquerda, é reto quando a aba continua dali. A sombra é mais leve para
+/// não pesar nas fotos da barra
+pub fn elevado_com_aba(no_canto: bool, barra_passa: bool) -> impl Fn(&Theme) -> container::Style {
+    move |tema| {
+        let base = elevado()(tema);
+        let sombra = Shadow { color: Color { a: 0.3, ..Color::BLACK }, offset: iced::Vector::new(0.0, 2.0), blur_radius: 24.0 };
+        container::Style { border: Border { radius: iced::border::radius(canto(10.0)).bottom_left(if no_canto { 0.0 } else { canto(10.0) }).bottom_right(if barra_passa { 0.0 } else { canto(10.0) }), ..base.border }, shadow: sombra, ..base }
+    }
+}
+
+/// O fundo da aba embaixo de uma janela da barra: tapa a linha de baixo dela e se junta com uma curva para fora. A do meio da barra
+/// tem a curva dos dois lados e começa `CURVA_DA_ABA` antes; a primeira continua a lateral da janela
+pub fn fundo_da_aba<'a>(largura: f32, do_meio: bool) -> Element<'a, Mensagem> {
+    let (a, r) = (ALTURA_DA_ABA, canto(CURVA_DA_ABA));
+    let o = if do_meio { CURVA_DA_ABA } else { 0.0 };
+    let (l, total) = (o + largura, o + largura + CURVA_DA_ABA);
+    let (forte, linha) = (FORTE(), LINE());
+    let (subida, borda) = if do_meio { (format!("M{} 0V1Q{o} 1 {o} {}", o - r, 1.0 + r), format!("M{} .5Q{} .5 {} {}", o - r, o + 0.5, o + 0.5, 1.0 + r)) } else { ("M0 0".to_owned(), "M.5 0".to_owned()) };
+    let cheio = format!("{subida}V{}Q{o} {a} {} {a}H{}Q{l} {a} {l} {}V{}Q{l} 1 {} 1V0z", a - r, o + r, l - r, a - r, 1.0 + r, l + r);
+    let (oe, dl, da) = (o + 0.5, l - 0.5, a - 0.5);
+    let contorno = format!("{borda}V{}Q{oe} {da} {} {da}H{}Q{dl} {da} {dl} {}V{}Q{dl} .5 {} .5", a - r, o + r, l - r, a - r, 1.0 + r, l + r);
+    // O desenho só dá a forma, e a cor vem por cima: colorido no próprio SVG, as bordas suaves das curvas saíam escuras
+    let parte = |forma: String, c: Color| {
+        let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {total} {a}'>{forma}</svg>");
+        svg(svg::Handle::from_memory(codigo.into_bytes())).width(total).height(a).style(move |_, _| svg::Style { color: Some(Color { a: 1.0, ..c }) })
+    };
+    iced::widget::stack![
+        parte(format!("<path d='{cheio}' fill-opacity='{}'/>", forte.a), forte),
+        parte(format!("<path d='{contorno}' fill='none' stroke='#000' stroke-opacity='{}'/>", linha.a), linha)
+    ]
+    .into()
+}
+pub const CURVA_DA_ABA: f32 = 9.0;
+/// Da linha de baixo do painel até o fim da aba
+pub const ALTURA_DA_ABA: f32 = 32.0;
 
 pub fn linha_fina<'a>() -> Element<'a, Mensagem> {
     container(Space::new()).width(Length::Fill).height(1).style(fundo(LINE())).into()
