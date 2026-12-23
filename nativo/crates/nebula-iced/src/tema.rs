@@ -1632,12 +1632,13 @@ pub fn lista_travada<'a>(escolhida: &'a str) -> Element<'a, Mensagem> {
     container(rotulo(escolhida, 13.0, apagado)).padding(10).width(Length::Fill).style(caixa(Color { a: 0.4, ..CAMPO() }, LINE(), 6.0)).into()
 }
 
-/// Uma ação só com o ícone e as letras, sem caixa: para várias caberem numa linha de cartão
-pub fn acao<'a>(desenho: &str, texto: &'a str, c: Color, aperta: Option<Mensagem>) -> button::Button<'a, Mensagem> {
-    let c = if aperta.is_some() { c } else { MUTED() };
-    let em_cima = if aperta.is_some() { Color { a: 0.12, ..c } } else { Color::TRANSPARENT };
-    let dentro = row![icone(desenho, c, 14.0), rotulo(texto, 12.0, c).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)].spacing(6).align_y(Alignment::Center);
-    botao(container(dentro).height(28).center_y(28).padding(Padding::from([0, 7])), None, em_cima, Color::TRANSPARENT, 6.0, aperta)
+/// Uma ação do cartão da pessoa: discreta, com o ícone e as letras, e em laranja só quando está valendo (`ligada`)
+pub fn acao<'a>(desenho: &str, texto: &'a str, ligada: bool, aperta: Option<Mensagem>) -> button::Button<'a, Mensagem> {
+    let ativa = aperta.is_some();
+    let c = if !ativa { MUTED() } else if ligada { AVISO() } else { TEXTO() };
+    let (normal, em_cima) = if ligada { (Color { a: 0.14, ..AVISO() }, Color { a: 0.22, ..AVISO() }) } else { (Color { a: 0.07, ..TEXTO() }, Color { a: 0.14, ..TEXTO() }) };
+    let dentro = row![icone(desenho, c, 15.0), rotulo(texto, 12.0, c).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)].spacing(8).align_y(Alignment::Center);
+    botao(container(dentro).height(34).center_x(Length::Fill).center_y(34), Some(normal), if ativa { em_cima } else { normal }, Color::TRANSPARENT, 8.0, aperta)
 }
 
 /// Opções lado a lado, uma ligada
