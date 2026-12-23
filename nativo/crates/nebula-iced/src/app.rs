@@ -656,6 +656,14 @@ pub enum Mensagem {
     /// Esconde o aviso de falar no mudo até desligar o microfone de novo
     IgnorarMudo,
     AlternarMais,
+    /// O mouse entrou (ou saiu) do botão Mais, e do menu dele
+    MouseNoBotaoMais(bool),
+    MouseNoMenuMais(bool),
+    /// Os relógios do Mais: só vale o da vez
+    AbrirMais(u32),
+    FecharMais(u32),
+    /// O ícone com o mouse em cima na barra do Mais (no modo gamer), para o nome dele aparecer embaixo
+    SobreItemDoMais(&'static str),
     AlternarMenuDaConta,
     EscolherFoto,
     /// Silenciar (ou ensurdecer, com true) a pessoa do cartão para a sala toda
@@ -1477,6 +1485,12 @@ pub struct App {
     pub resposta_do_youtube: Option<String>,
     pub testes_abertos: bool,
     pub mais_aberto: bool,
+    /// Aberto por um clique: fica até clicar fora. Aberto pelo mouse em cima, fecha quando ele sai
+    pub mais_fixo: bool,
+    mouse_no_botao_mais: bool,
+    mouse_no_menu_mais: bool,
+    pub mais_vez: u32,
+    pub item_do_mais: Option<&'static str>,
     pub protecao: Option<Protecao>,
     /// Quanto o som das telas está agora (1 = inteiro) e até quando segura abaixado depois que a fala parou
     pub atenuado: f32,
@@ -2122,6 +2136,11 @@ impl App {
             resposta_do_youtube: None,
             testes_abertos: false,
             mais_aberto: false,
+            mais_fixo: false,
+            mouse_no_botao_mais: false,
+            mouse_no_menu_mais: false,
+            mais_vez: 0,
+            item_do_mais: None,
             protecao: None,
             atenuado: 1.0,
             religando_som: false,
@@ -2222,7 +2241,21 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.avatar.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.menu_de_criar.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
+        self.mais_aberto || self.tem_painel_fora_o_mais()
+    }
+
+    /// O fundo que fecha com um clique fora. O Mais aberto só pelo mouse não tem: o clique tem de chegar ao botão, que o fixa
+    pub fn fecha_com_clique_fora(&self) -> bool {
+        self.mais_aberto && self.mais_fixo || self.tem_painel_fora_o_mais()
+    }
+
+    fn tem_painel_fora_o_mais(&self) -> bool {
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.avatar.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.menu_de_criar.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
+    }
+
+    /// A espera antes de fechar o Mais, para o mouse poder ir do botão ao menu
+    fn fechar_mais_depois(&self) -> Task<Mensagem> {
+        if self.mais_aberto && !self.mais_fixo { esperar(220, Mensagem::FecharMais(self.mais_vez)) } else { Task::none() }
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -4503,6 +4536,12 @@ impl App {
         }
         self.notar_clique_do_passo(&mensagem);
         let tarefa = self.tratar(mensagem);
+        // Fechado por qualquer caminho: o menu some sem avisar que o mouse saiu dele
+        if !self.mais_aberto {
+            self.mais_fixo = false;
+            self.mouse_no_menu_mais = false;
+            self.item_do_mais = None;
+        }
         // O passo cuja ação acabou de acontecer segue
         let mut tarefas = vec![tarefa, self.acompanhar_passo_a_passo()];
         // O chat à vista e no fim: as novas foram vistas
@@ -5843,9 +5882,42 @@ impl App {
             Mensagem::FalandoNoMudo(sim) => self.falando_no_mudo = sim,
             Mensagem::IgnorarMudo => self.mudo_ignorado = true,
             Mensagem::AlternarMais => {
-                self.mais_aberto = !self.mais_aberto;
+                // Já aberto pelo mouse, o clique fixa em vez de fechar
+                self.mais_aberto = !(self.mais_aberto && self.mais_fixo);
+                self.mais_fixo = self.mais_aberto;
+                self.mais_vez += 1;
                 self.volume_aberto = false;
             }
+            Mensagem::MouseNoBotaoMais(dentro) => {
+                self.mouse_no_botao_mais = dentro;
+                self.mais_vez += 1;
+                if !dentro {
+                    return self.fechar_mais_depois();
+                }
+                if !self.mais_aberto && !self.tem_painel() {
+                    // Com um vídeo no palco, abrir tira o vídeo da frente: espera mais, para não piscar quando o mouse só passa
+                    return esperar(if self.lugares_mostrados.is_empty() { 80 } else { 250 }, Mensagem::AbrirMais(self.mais_vez));
+                }
+            }
+            Mensagem::MouseNoMenuMais(dentro) => {
+                self.mouse_no_menu_mais = dentro;
+                if !dentro {
+                    self.mais_vez += 1;
+                    return self.fechar_mais_depois();
+                }
+            }
+            Mensagem::AbrirMais(vez) => {
+                if vez == self.mais_vez && self.mouse_no_botao_mais && self.tela == Tela::Sala && !self.no_inicio && !self.tem_painel() {
+                    self.mais_aberto = true;
+                }
+            }
+            Mensagem::FecharMais(vez) => {
+                // Do botão para o menu, o "saiu" e o "entrou" chegam em qualquer ordem: vale onde o mouse está agora
+                if vez == self.mais_vez && !self.mais_fixo && !self.mouse_no_botao_mais && !self.mouse_no_menu_mais {
+                    self.mais_aberto = false;
+                }
+            }
+            Mensagem::SobreItemDoMais(nome) => self.item_do_mais = Some(nome),
             Mensagem::AlternarMenuDaConta => self.menu_da_conta = !self.menu_da_conta,
             Mensagem::EscolherFoto => return em_thread(|| rfd::FileDialog::new().add_filter("Imagem", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file(), Mensagem::FotoEscolhida),
             // GIF vai como é (fica animado); o resto abre o editor de recorte

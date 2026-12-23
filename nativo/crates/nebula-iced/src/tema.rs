@@ -1106,6 +1106,14 @@ pub fn elevado() -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// O `elevado` com outro raio nos cantos
+pub fn elevado_redondo(raio: f32) -> impl Fn(&Theme) -> container::Style {
+    move |tema| {
+        let base = elevado()(tema);
+        container::Style { border: Border { radius: canto(raio).into(), ..base.border }, ..base }
+    }
+}
+
 pub fn linha_fina<'a>() -> Element<'a, Mensagem> {
     container(Space::new()).width(Length::Fill).height(1).style(fundo(LINE())).into()
 }

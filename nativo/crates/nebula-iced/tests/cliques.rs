@@ -37,6 +37,13 @@ fn no_layout_normal() -> App {
     app
 }
 
+fn mouse_em(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(Point::new(x, y));
+    let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: Point::new(x, y) })]);
+    tela.into_messages().collect()
+}
+
 fn clicar_em(app: &App, x: f32, y: f32) -> Vec<Mensagem> {
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     tela.point_at(Point::new(x, y));
@@ -340,7 +347,15 @@ fn o_primeiro_clique_vale() {
     aplicar(&mut app, vec![Mensagem::VerMapa(true)]);
     assert!(!app.ver_mapa, "o Mapa não abre no modo gamer");
     aplicar(&mut app, vec![Mensagem::AlternarMais]);
-    assert!(ve(&app, "Ligado: clique para desligar"));
+    // No modo gamer, o Mais é uma barra só de ícones: o nome e a explicação aparecem com o mouse em cima
+    assert!(ve(&app, "Mais opções") && !ve(&app, "Modo gamer"));
+    let m = clicar_id(&app, "Modo gamer");
+    assert!(matches!(m[..], [Mensagem::AlternarModoGamer]), "{m:?}");
+    let icone = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new("Modo gamer")).map(|t| t.bounds()).unwrap().center();
+    let m = mouse_em(&app, icone.x, icone.y);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::SobreItemDoMais("Modo gamer"))), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Modo gamer") && ve(&app, "Ligado: clique para desligar"));
     aplicar(&mut app, vec![Mensagem::AlternarModoGamer]);
     assert!(!app.prefs.modo_gamer && ve(&app, "Convidar") && ve(&app, "Transmitir minha tela"));
     app.tamanho = iced::Size::new(1186.0, 718.0);
@@ -399,6 +414,17 @@ fn o_primeiro_clique_vale() {
 
 fn ve(app: &App, texto: &str) -> bool {
     Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).is_ok()
+}
+
+/// O que não tem letras, achado pelo id
+fn ve_id(app: &App, id: &'static str) -> bool {
+    Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new(id)).is_ok()
+}
+
+fn clicar_id(app: &App, id: &'static str) -> Vec<Mensagem> {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.click(iced::widget::Id::new(id)).unwrap_or_else(|e| panic!("não achou {id}: {e:?}"));
+    tela.into_messages().collect()
 }
 
 #[test]
@@ -4076,4 +4102,89 @@ fn os_amigos_num_lugar_so() {
     app.tamanho = iced::Size::new(810.0, 700.0);
     aplicar(&mut app, vec![Mensagem::AlternarAmigos, Mensagem::AbrirConversa(beto)]);
     assert!(!app.amigos_aberto && app.conversa.is_some());
+}
+#[test]
+fn novidades_e_apoiar_ficam_so_no_topo_do_inicio() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.nome = "Maria Fernanda Souza".into();
+    // Na menor janela, os dois e a conta cabem inteiros na linha do topo, sem um por cima do outro
+    app.tamanho = iced::Size::new(820.0, 560.0);
+    let lugar = |app: &App, texto: &str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).map(|t| t.bounds()).unwrap();
+    let (novidades, apoiar, conta) = (lugar(&app, "Novidades"), lugar(&app, "Apoiar"), lugar(&app, "Maria Fernanda Souza"));
+    assert!(novidades.x > 0.0 && novidades.x + novidades.width < apoiar.x && apoiar.x + apoiar.width < conta.x && conta.x + conta.width < 820.0, "{novidades:?} {apoiar:?} {conta:?}");
+    assert!((novidades.center_y() - apoiar.center_y()).abs() < 1.0 && novidades.y < 88.0);
+    // O menu da conta não repete
+    aplicar(&mut app, vec![Mensagem::AlternarMenuDaConta]);
+    assert!(ve(&app, "Feedback e bugs") && !ve(&app, "Apoiar o Nebula"));
+    // Nem o Mais da sala, nos dois desenhos
+    let mut app = no_layout_normal();
+    app.tamanho = iced::Size::new(1186.0, 718.0);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AlternarMais]);
+    assert!(ve(&app, "Feedback e bugs") && !ve(&app, "Novidades") && !ve(&app, "Apoiar o Nebula"));
+    app.prefs.modo_gamer = true;
+    for nome in ["Novidades", "Apoiar o Nebula"] {
+        app.item_do_mais = Some(nome);
+        assert!(ve(&app, "Mais opções"), "{nome} não está na faixa");
+    }
+}
+
+#[test]
+fn o_mais_abre_com_o_mouse_em_cima_e_o_clique_fixa() {
+    let mut app = no_layout_normal();
+    app.tamanho = iced::Size::new(1186.0, 718.0);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    let botao = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Mais").map(|t| t.bounds()).unwrap().center();
+    for gamer in [false, true] {
+        app.prefs.modo_gamer = gamer;
+        // Só passou por cima: o relógio velho não abre
+        let m = mouse_em(&app, botao.x, botao.y);
+        assert!(matches!(m[..], [Mensagem::MouseNoBotaoMais(true)]), "{m:?}");
+        aplicar(&mut app, m);
+        let vez = app.mais_vez;
+        aplicar(&mut app, vec![Mensagem::MouseNoBotaoMais(false), Mensagem::AbrirMais(vez)]);
+        assert!(!app.mais_aberto);
+        // Parou em cima: abre, sem o fundo que engoliria o clique no botão
+        aplicar(&mut app, vec![Mensagem::MouseNoBotaoMais(true)]);
+        let vez = app.mais_vez;
+        aplicar(&mut app, vec![Mensagem::AbrirMais(vez)]);
+        assert!(app.mais_aberto && !app.mais_fixo && !app.fecha_com_clique_fora());
+        // O desenho de cada modo
+        assert_eq!((ve(&app, "Música e playlists"), ve(&app, "Mais opções")), (!gamer, gamer));
+        // O vão entre o botão e o menu já é do menu
+        let m = mouse_em(&app, botao.x, 32.0 + 12.0 + 38.0 + 4.0);
+        assert!(m.iter().any(|m| matches!(m, Mensagem::MouseNoMenuMais(true))), "{m:?}");
+        // Do botão ao menu, os avisos chegam em qualquer ordem e ele não fecha
+        for ordem in [[Mensagem::MouseNoMenuMais(true), Mensagem::MouseNoBotaoMais(false)], [Mensagem::MouseNoBotaoMais(false), Mensagem::MouseNoMenuMais(true)]] {
+            aplicar(&mut app, ordem.into());
+            let vez = app.mais_vez;
+            aplicar(&mut app, vec![Mensagem::FecharMais(vez)]);
+            assert!(app.mais_aberto);
+            aplicar(&mut app, vec![Mensagem::MouseNoBotaoMais(true), Mensagem::MouseNoMenuMais(false)]);
+        }
+        // Saiu dos dois: fecha
+        aplicar(&mut app, vec![Mensagem::MouseNoBotaoMais(false)]);
+        let vez = app.mais_vez;
+        aplicar(&mut app, vec![Mensagem::FecharMais(vez)]);
+        assert!(!app.mais_aberto);
+        // Aberto pelo mouse, o clique no botão fixa: sair não fecha, clicar fora sim
+        aplicar(&mut app, vec![Mensagem::MouseNoBotaoMais(true)]);
+        let vez = app.mais_vez;
+        aplicar(&mut app, vec![Mensagem::AbrirMais(vez)]);
+        let m = clicar_em(&app, botao.x, botao.y);
+        aplicar(&mut app, m);
+        assert!(app.mais_aberto && app.mais_fixo);
+        aplicar(&mut app, vec![Mensagem::MouseNoBotaoMais(false)]);
+        let vez = app.mais_vez;
+        aplicar(&mut app, vec![Mensagem::FecharMais(vez)]);
+        assert!(app.mais_aberto);
+        let m = clicar_em(&app, 100.0, 300.0);
+        assert!(matches!(m[..], [Mensagem::FecharPaineis]), "{m:?}");
+        aplicar(&mut app, m);
+        assert!(!app.mais_aberto && !app.mais_fixo);
+    }
+    // Com outro painel aberto, o mouse em cima não abre nada
+    aplicar(&mut app, vec![Mensagem::AlternarMenu, Mensagem::MouseNoBotaoMais(true)]);
+    let vez = app.mais_vez;
+    aplicar(&mut app, vec![Mensagem::AbrirMais(vez)]);
+    assert!(!app.mais_aberto && app.menu_aberto);
 }

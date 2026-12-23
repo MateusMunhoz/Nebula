@@ -595,6 +595,9 @@ Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não
   enquanto o nativo for beta os links continuam abrindo o app atual.
 
 ## Fase B: o redesenho
+- **O Mais abre com o mouse em cima** (`MouseNoBotaoMais`, `MouseNoMenuMais`): espera 80 ms para abrir (250 ms com vídeo no
+  palco, porque abrir tira o vídeo da frente) e 220 ms para fechar; o clique fixa (`mais_fixo`). Fora do modo gamer,
+  `blocos_do_mais`; no modo gamer, `barra_do_mais`.
 - **Sala sem a barrinha da direita.** No alto do palco ficam Convidar, Ocultar painel e Mais (Ir para o Início, Seu perfil, Configurações
   e Sair da sala). A barra da tela grande (foto, nome, olho, volume, tesoura, janelinha, minimizar, tela cheia e X) fica
   colada embaixo do vídeo, com fundo, formando uma peça só com ele, e o vídeo começa logo abaixo de Convidar. As dicas dela abrem para baixo, porque em

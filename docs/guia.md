@@ -163,6 +163,10 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   amigo; ele toca em **Entrar**, sem código nem senha, e o botão vira **Enviado**. **Copiar convite**, no alto do menu, copia um texto pronto para quem não é seu amigo (ou nem tem o app): o link para baixar e o link da sala, que a pessoa cola no campo **Entrar** do Início e entra direto, sem senha (com o passe da sala; sem ele, a senha vai escrita). Vale enquanto a sala existir; **Mudar** a senha cancela. O **Mais** tem: Ir para o
   Início (sem sair da sala), Chat por cima do jogo, Modo gamer, Seu perfil, Configurações, Feedback e bugs, Apoiar, a
   Nova versão, quando tem, e **Sair da sala** (em vermelho). A barrinha de ícones da direita saiu.
+- **Mais no app nativo:** abre só de passar o mouse e fecha quando ele sai; com um clique, fica aberto até você clicar fora.
+  **Novidades** e **Apoiar** não ficam nele: estão no topo do Início (**Mais › Ir para o Início** leva até lá sem sair da sala).
+  Fora do modo gamer, Ir para o Início, Modo 3D, Música e playlists e Modo gamer são quatro blocos, com o resto em duas
+  colunas embaixo. No modo gamer, vira uma barra só de ícones, e o nome de cada um aparece embaixo com o mouse em cima.
 - **Coluna do perfil:** começa recolhida; abre quando você pede o perfil completo de alguém.
 
 ### Como os PCs se conectam

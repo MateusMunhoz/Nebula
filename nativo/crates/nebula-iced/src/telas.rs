@@ -66,6 +66,33 @@ fn tamanho_legivel(bytes: u64) -> String {
 /// Quantas mensagens a janela desenha. O histórico inteiro fica guardado
 const MENSAGENS_NA_TELA: usize = 300;
 
+/// Os blocos do Mais, o lado de cada ícone da barra dele, a divisa entre os grupos e o vão até o botão
+const BLOCOS_DO_MAIS: f32 = 344.0;
+const ICONE_DO_MAIS: f32 = 46.0;
+const DIVISA_DO_MAIS: f32 = 13.0;
+const VAO_DO_MAIS: f32 = 8.0;
+
+/// Uma opção do menu Mais; `ligado`: as que ligam e desligam
+struct ItemDoMais {
+    desenho: &'static str,
+    nome: &'static str,
+    sub: &'static str,
+    ligado: Option<bool>,
+    selo: u32,
+    cor: Color,
+    aperta: Mensagem,
+}
+
+fn em_duas_colunas<'a>(itens: Vec<Element<'a, Mensagem>>, vao: f32) -> Element<'a, Mensagem> {
+    let mut coluna = column![].spacing(vao);
+    let mut itens = itens.into_iter();
+    while let Some(primeiro) = itens.next() {
+        let segundo = itens.next().unwrap_or_else(|| Space::new().into());
+        coluna = coluna.push(row![container(primeiro).width(Length::FillPortion(1)), container(segundo).width(Length::FillPortion(1))].spacing(vao));
+    }
+    coluna.into()
+}
+
 /// O número de não lidas num canto, como no envelope e nos chips
 fn com_selo<'a>(dentro: impl Into<Element<'a, Mensagem>>, n: u32, x: f32) -> Element<'a, Mensagem> {
     if n == 0 {
@@ -272,7 +299,7 @@ impl App {
             let cartao = row![icone(TELEFONE, OK(), 20.0), rotulo(format!("{nome} está te ligando"), 14.0, TEXTO()).font(peso(CORPO, SEMI)).width(Length::Fill), botao_texto("Recusar", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::RecusarChamada)).width(84), botao_texto("Atender", Tipo::Primario, 34.0, 13.0, None, Some(Mensagem::EntrarPeloConvite(convite.clone()))).width(84)].spacing(10).align_y(Alignment::Center);
             camadas = camadas.push(pin(opaque(container(cartao).padding(12).width(420).style(elevado()))).x((self.tamanho.width - 420.0) / 2.0).y(44.0));
         }
-        if self.tem_painel() {
+        if self.fecha_com_clique_fora() {
             camadas = camadas.push(mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_press(Mensagem::FecharPaineis));
         }
         if self.escolhendo_tela {
@@ -350,8 +377,12 @@ impl App {
         }
         if self.mais_aberto && self.tela == Tela::Sala {
             // No modo 3D, o Mais fica na barra do título, ao lado dos botões da janela
-            let (x, y) = if self.modo_3d_ativo() { (self.tamanho.width - 3.0 * 46.0 - 8.0 - 270.0, 32.0 + 4.0) } else { (self.x_do_palco() + self.largura_do_palco() - 12.0 - 270.0, 32.0 + 12.0 + 38.0 + 8.0) };
-            camadas = camadas.push(pin(opaque(self.menu_mais())).x(x).y(y));
+            let (direita, y) = if self.modo_3d_ativo() { (self.tamanho.width - 3.0 * 46.0 - 8.0, 32.0 + 4.0) } else { (self.x_do_palco() + self.largura_do_palco() - 12.0, 32.0 + 12.0 + 38.0 + 8.0) };
+            let (menu, largura) = if self.prefs.modo_gamer { (self.barra_do_mais(), self.largura_da_barra_do_mais()) } else { (self.blocos_do_mais(), BLOCOS_DO_MAIS) };
+            // O vão entre o botão e o menu é parte do menu: o mouse passa por ele sem fechar
+            let menu = container(menu).padding(Padding { top: VAO_DO_MAIS, ..Padding::ZERO });
+            let area = mouse_area(menu).on_enter(Mensagem::MouseNoMenuMais(true)).on_exit(Mensagem::MouseNoMenuMais(false));
+            camadas = camadas.push(pin(opaque(area)).x((direita - largura).max(8.0)).y(y - VAO_DO_MAIS));
         }
         if self.volume_aberto && self.tela == Tela::Sala {
             let x = self.x_do_palco() + (self.largura_do_palco() - 380.0) / 2.0;
@@ -1803,7 +1834,8 @@ impl App {
         if !self.modo_3d_ativo() {
             linha = linha.push(b(RECOLHER, if self.painel_aberto { "Ocultar painel" } else { "Mostrar painel" }, Mensagem::AlternarPainel, false));
         }
-        linha = linha.push(com_selo(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto), self.jogos_novos_da_steam(), if na_barra { 14.0 } else { 24.0 }));
+        let mais = com_selo(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto), self.jogos_novos_da_steam(), if na_barra { 14.0 } else { 24.0 });
+        linha = linha.push(mouse_area(mais).on_enter(Mensagem::MouseNoBotaoMais(true)).on_exit(Mensagem::MouseNoBotaoMais(false)));
         linha.into()
     }
 
@@ -1989,34 +2021,74 @@ impl App {
         .into()
     }
 
-    /// O menu Mais do topo da sala
-    fn menu_mais(&self) -> Element<'_, Mensagem> {
-        let item = |desenho: &'static str, texto: &'static str, sub: Option<&'static str>, cor_: Color, aperta: Mensagem| -> Element<'_, Mensagem> {
-            let mut textos = column![rotulo(texto, 14.0, cor_)];
-            if let Some(sub) = sub {
-                textos = textos.push(rotulo(sub, 12.0, MUTED()));
+    /// O que o Mais do topo da sala tem: o que se usa na sala, o resto do app e o Sair
+    fn itens_do_mais(&self) -> (Vec<ItemDoMais>, Vec<ItemDoMais>, ItemDoMais) {
+        let item = |desenho, nome, sub, aperta| ItemDoMais { desenho, nome, sub, ligado: None, selo: 0, cor: TEXTO(), aperta };
+        let liga = |desenho, nome, sub, ligado: bool, aperta| ItemDoMais { desenho, nome, sub, ligado: Some(ligado), selo: 0, cor: if ligado { ACCENT() } else { TEXTO() }, aperta };
+        let da_sala = vec![
+            item(INICIO, "Ir para o Início", "Sem sair da sala", Mensagem::IrParaInicio),
+            liga(SOBREPOSTO, "Modo 3D", if self.prefs.modo_3d { "Ligado: clique para voltar ao layout normal" } else { "Chat, telas e pessoas lado a lado" }, self.prefs.modo_3d, Mensagem::AlternarModo3D),
+            item(LISTA, "Música e playlists", "Toque, monte e salve as suas playlists", Mensagem::Playlist(crate::app::MsgPlaylist::Abrir)),
+            liga(GAMER, "Modo gamer", if self.prefs.modo_gamer { "Ligado: clique para desligar" } else { "Deixa o app mais leve durante o jogo" }, self.prefs.modo_gamer, Mensagem::AlternarModoGamer),
+        ];
+        let do_app = vec![
+            item(ESTRELA_PERFIL, "Seu perfil", "", Mensagem::AlternarConta),
+            ItemDoMais { selo: self.jogos_novos_da_steam(), ..item(AJUSTES, "Configurações", self.dica_dos_jogos_novos().unwrap_or(""), self.abrir_configuracoes()) },
+            item(FEEDBACK, "Feedback e bugs", "", Mensagem::AbrirFeedback),
+        ];
+        (da_sala, do_app, ItemDoMais { cor: AVISO(), ..item(SAIR, "Sair da sala", "", Mensagem::Sair) })
+    }
+
+    /// O Mais fora do modo gamer: o da sala em quatro blocos, o resto em duas colunas
+    fn blocos_do_mais(&self) -> Element<'_, Mensagem> {
+        let (da_sala, mut do_app, sair) = self.itens_do_mais();
+        do_app.push(sair);
+        let bloco = |i: ItemDoMais| -> Element<'_, Mensagem> {
+            let mut alto = row![container(icone(i.desenho, i.cor, 20.0)).width(Length::Fill)].height(24).align_y(Alignment::Center);
+            if let Some(ligado) = i.ligado {
+                // Só o desenho: quem recebe o clique é o bloco. Desligado, em cinza: o da `chave` some em cima do bloco no escuro
+                let trilho = if ligado { ACCENT() } else { MUTED() };
+                let bolinha = container(Space::new()).width(12).height(12).style(caixa(FORTE(), FORTE(), 6.0));
+                alto = alto.push(container(bolinha).width(28).height(16).padding(2).align_x(if ligado { Alignment::End } else { Alignment::Start }).style(caixa(trilho, trilho, 8.0)));
             }
-            let dentro = row![icone(desenho, if cor_ == TEXTO() { MUTED() } else { cor_ }, 18.0), textos].spacing(12).align_y(Alignment::Center);
-            botao(container(dentro).padding(Padding::from([8, 12])).width(Length::Fill), None, PANEL_3(), Color::TRANSPARENT, 10.0, Some(aperta)).into()
+            let dentro = column![alto, Space::new().height(Length::Fill), rotulo(i.nome, 14.0, i.cor).font(peso(CORPO, SEMI))];
+            botao(container(dentro).padding(12).width(Length::Fill).height(80), Some(Color { a: 0.05, ..TEXTO() }), PANEL_3(), Color::TRANSPARENT, 12.0, Some(i.aperta)).width(Length::Fill).into()
         };
-        let separador = || container(linha_fina()).padding(Padding::from([4, 6]));
-        let coluna = column![
-            item(INICIO, "Ir para o Início", Some("Sem sair da sala"), TEXTO(), Mensagem::IrParaInicio),
-            item(SOBREPOSTO, "Modo 3D", Some(if self.prefs.modo_3d { "Ligado: clique para voltar ao layout normal" } else { "Chat, telas e pessoas lado a lado" }), if self.prefs.modo_3d { ACCENT() } else { TEXTO() }, Mensagem::AlternarModo3D),
-            item(LISTA, "Música e playlists", Some("Toque, monte e salve as suas playlists"), TEXTO(), Mensagem::Playlist(crate::app::MsgPlaylist::Abrir)),
-            item(GAMER, "Modo gamer", Some(if self.prefs.modo_gamer { "Ligado: clique para desligar" } else { "Deixa o app mais leve durante o jogo" }), if self.prefs.modo_gamer { ACCENT() } else { TEXTO() }, Mensagem::AlternarModoGamer),
-            separador(),
-            item(ESTRELA_PERFIL, "Seu perfil", None, TEXTO(), Mensagem::AlternarConta),
-            com_selo(item(AJUSTES, "Configurações", self.dica_dos_jogos_novos(), TEXTO(), self.abrir_configuracoes()), self.jogos_novos_da_steam(), 26.0),
-            item(NOVIDADE, "Novidades", None, TEXTO(), Mensagem::AbrirNovidades),
-            item(FEEDBACK, "Feedback e bugs", None, TEXTO(), Mensagem::AbrirFeedback),
-            if self.apoio_configurado() { item(APOIO, "Apoiar o Nebula", None, TEXTO(), Mensagem::AbrirApoio) } else { Space::new().into() },
-            separador(),
-            item(SAIR, "Sair da sala", None, AVISO(), Mensagem::Sair),
-        ]
-        .spacing(2)
-        .padding(6);
-        container(coluna).width(270).style(elevado()).into()
+        let linha = |i: ItemDoMais| -> Element<'_, Mensagem> {
+            let dentro = row![icone(i.desenho, i.cor, 18.0), rotulo(i.nome, 13.5, i.cor)].spacing(10).align_y(Alignment::Center);
+            let b = com_selo(botao(container(dentro).padding(Padding::from([0, 10])).width(Length::Fill).height(40).center_y(40), None, PANEL_3(), Color::TRANSPARENT, 9.0, Some(i.aperta)).width(Length::Fill), i.selo, 22.0);
+            if i.sub.is_empty() { b } else { dica(b, i.sub.to_owned()) }
+        };
+        let coluna = column![em_duas_colunas(da_sala.into_iter().map(bloco).collect(), 8.0), em_duas_colunas(do_app.into_iter().map(linha).collect(), 2.0)].spacing(8).padding(10);
+        container(coluna).width(BLOCOS_DO_MAIS).style(elevado_redondo(16.0)).into()
+    }
+
+    /// O Mais no modo gamer: uma faixa só de ícones, com o nome do que está com o mouse em cima embaixo
+    fn barra_do_mais(&self) -> Element<'_, Mensagem> {
+        let (da_sala, do_app, sair) = self.itens_do_mais();
+        let (nome, sub) = da_sala.iter().chain(&do_app).chain([&sair]).find(|i| Some(i.nome) == self.item_do_mais).map_or(("Mais opções", "Passe o mouse para ver o nome"), |i| (i.nome, i.sub));
+        let botao_do_item = |i: ItemDoMais| -> Element<'_, Mensagem> {
+            let b = botao(container(icone(i.desenho, i.cor, 20.0)).center(ICONE_DO_MAIS), None, PANEL_3(), Color::TRANSPARENT, 11.0, Some(i.aperta));
+            mouse_area(container(com_selo(b, i.selo, 24.0)).id(i.nome)).on_enter(Mensagem::SobreItemDoMais(i.nome)).into()
+        };
+        let divisa = || -> Element<'_, Mensagem> { container(container(Space::new()).width(1).height(24).style(fundo(LINE()))).center_x(DIVISA_DO_MAIS).into() };
+        let mut icones = row![].align_y(Alignment::Center);
+        for i in da_sala {
+            icones = icones.push(botao_do_item(i));
+        }
+        icones = icones.push(divisa());
+        for i in do_app {
+            icones = icones.push(botao_do_item(i));
+        }
+        icones = icones.push(divisa()).push(botao_do_item(sair));
+        let nomes = row![rotulo(nome, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(sub, 13.0, MUTED())].spacing(8);
+        let coluna = column![icones, container(nomes).padding(Padding { top: 6.0, right: 10.0, bottom: 4.0, left: 10.0 })];
+        container(coluna.padding(6)).width(self.largura_da_barra_do_mais()).style(elevado_redondo(16.0)).into()
+    }
+
+    fn largura_da_barra_do_mais(&self) -> f32 {
+        // Quatro da sala, três do app e o Sair
+        8.0 * ICONE_DO_MAIS + 2.0 * DIVISA_DO_MAIS + 12.0
     }
 
     /// O painel Volume, que sobe do botão da barra
