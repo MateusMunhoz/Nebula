@@ -995,6 +995,7 @@ pub mod icones {
     pub const CADEADO: &str = "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4";
     /// O alfinete de travar a conversa aberta, como `ICON.pin`
     pub const ALFINETE: &str = "M12 17v5M9 3h6l-1 6 4 4H6l4-4z";
+    pub const COPIA: &str = "M9 9h11v11H9zM5 15H4V4h11v1";
     /// Uma pessoa com o +, o visto e o ?: adicionar como amigo, já é, e diz ser mas não provou
     pub const AMIGO_MAIS: &str = "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M19 8v6M16 11h6";
     pub const LAPIS: &str = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4";
@@ -1165,6 +1166,15 @@ pub fn fundo_da_aba<'a>(largura: f32, do_meio: bool) -> Element<'a, Mensagem> {
 pub const CURVA_DA_ABA: f32 = 9.0;
 /// Da linha de baixo do painel até o fim da aba
 pub const ALTURA_DA_ABA: f32 = 32.0;
+
+/// O `elevado` de quem tem uma capa no topo: em cima, cantos retos, porque a capa é um retângulo que vai de borda a borda e
+/// cobre o contorno (com o canto redondo, sobrava uma beirada clara em volta dela)
+pub fn elevado_com_capa() -> impl Fn(&Theme) -> container::Style {
+    |tema| {
+        let base = elevado()(tema);
+        container::Style { border: Border { radius: iced::border::bottom(canto(10.0)), ..base.border }, ..base }
+    }
+}
 
 pub fn linha_fina<'a>() -> Element<'a, Mensagem> {
     container(Space::new()).width(Length::Fill).height(1).style(fundo(LINE())).into()

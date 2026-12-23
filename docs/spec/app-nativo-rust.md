@@ -643,7 +643,9 @@ Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não
 - **Entrando na sala…** com Cancelar (e Esc).
 
 ## Fase C: pessoas e perfil
-- **Foto de perfil,** como `renderer/fotos.js`, escolhida em Configurações › Perfil e conta.
+- **Foto de perfil,** como `renderer/fotos.js`, escolhida em Configurações › Perfil e conta ou no painel da conta: o fundo é a capa
+  dele, com o botão Fundo, e o lápis da foto abre um menu (imagem do computador ou avatar do Nebula). Tirar e ajustar ficam nas
+  Configurações, no ícone Mais opções do perfil, no fim do mesmo painel.
   - Vira o quadrado do meio, 128 × 128, em JPEG. GIF de até 128 KB e 512 px vai como é. Fica em `fotos/minha.img`.
   - Na sala só passa o SHA-256: `avatar` no hello de volta e na mensagem `avatar`, e `avatar-state` avisa a troca.
   - Quem não tem a foto pede direto ao dono pelo `signal` (`side: 'foto', want`) e recebe `{ hash, data }`. Só entra o que eu pedi,

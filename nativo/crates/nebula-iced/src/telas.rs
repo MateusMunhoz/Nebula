@@ -182,6 +182,14 @@ const ADICIONAR_NA_LISTA: &str = "amigos-adicionar";
 /// A altura em que a lista de amigos some, no fim do painel
 const SOME_NO_FIM: f32 = 48.0;
 const SETA_DOS_AMIGOS: &str = "amigos-seta";
+/// A capa do painel da conta, e ela com a foto e o nome embaixo
+const CAPA_DA_CONTA: f32 = 96.0;
+/// Os ícones do fim do painel da conta
+const CONTA_NOME: &str = "conta-nome";
+const CONTA_OPCOES: &str = "conta-opcoes";
+const CONTA_SAIR: &str = "conta-sair";
+const ALTURA_DA_CAPA: f32 = CAPA_DA_CONTA + 46.0;
+
 /// O espaço de uma tela. A grande não arredonda embaixo, onde a barra dela encosta; em tela cheia, canto nenhum
 fn caixa_da_tela(fundo: Color, grande: bool, cheia: bool) -> impl Fn(&iced::Theme) -> container::Style {
     let raio = if cheia { 0.0 } else { canto(10.0) };
@@ -479,7 +487,8 @@ impl App {
             };
             camadas = camadas.push(pin(opaque(self.menu_da_sala())).x(x).y(80.0));
         }
-        if self.conta_aberta {
+        // O recorte da foto ou do fundo e o editor do avatar, abertos pelo painel da conta, ficam no lugar dele
+        if self.conta_aberta && self.recorte.is_none() && self.avatar.is_none() {
             camadas = camadas.push(pin(opaque(self.painel_conta())).x(self.tamanho.width - 10.0 - 340.0).y(40.0));
         }
         if self.amigos_aberto {
@@ -3621,7 +3630,7 @@ impl App {
                     .spacing(6)
                 },
                 linha_fina(),
-                rotulo("Entrar, criar conta, a frase, o identificador e a senha ficam no painel da conta.", 13.0, TEXTO_2()),
+                rotulo("Entrar, criar conta, a frase e o identificador ficam no painel da conta.", 13.0, TEXTO_2()),
                 botao_texto("Abrir a conta", Tipo::Normal, 38.0, 14.0, None, Some(Mensagem::AlternarConta)).width(160),
                 self.seguranca_da_conta(),
             ]
@@ -4452,7 +4461,9 @@ impl App {
 
         // Formas de entrar
         let mut botoes = Vec::new();
-        if !u.tem_senha {
+        if u.tem_senha {
+            botoes.push(pequeno("Trocar senha", Mensagem::AbrirSeguranca(AcaoDeSeguranca::TrocarSenha)));
+        } else {
             botoes.push(pequeno("Entrar também com senha", Mensagem::AbrirSeguranca(AcaoDeSeguranca::SenhaTambem)));
         }
         // Como o app atual: Vincular sem o Google; com ele, Trocar (e Desvincular, se a conta tem senha)
@@ -4462,7 +4473,7 @@ impl App {
         }
         let formas = match (u.tem_senha, u.google) {
             (true, true) => "Senha e Google",
-            (true, false) => "Senha. Trocar a senha fica no painel da conta",
+            (true, false) => "Senha",
             (false, true) => "Só pelo Google",
             (false, false) => "—",
         };
@@ -4525,6 +4536,7 @@ impl App {
                     AcaoDeSeguranca::DesligarDoisFatores => "Desligar a verificação em dois fatores",
                     AcaoDeSeguranca::NovosCodigos => "Gerar novos códigos de recuperação",
                     AcaoDeSeguranca::TrocarEmail => "Trocar o e-mail",
+                    AcaoDeSeguranca::TrocarSenha => "Trocar a senha",
                     AcaoDeSeguranca::SenhaTambem => "Entrar também com senha",
                     AcaoDeSeguranca::DesvincularGoogle => "Desvincular o Google",
                     AcaoDeSeguranca::VincularGoogle if self.conta.usuario.as_ref().is_some_and(|u| u.google) => "Trocar o Google",
@@ -4535,7 +4547,12 @@ impl App {
                 if com_email {
                     c = c.push(rotulado(if *acao == AcaoDeSeguranca::SenhaTambem { "E-mail para entrar com a senha" } else { "E-mail novo" }, campo("nome@exemplo.com", &self.seg_email, CORPO, false, Mensagem::SegEmail, None)));
                 }
-                if *acao == AcaoDeSeguranca::SenhaTambem {
+                // Trocar a senha pede sempre a atual, mesmo com dois fatores
+                let trocar_senha = *acao == AcaoDeSeguranca::TrocarSenha;
+                if trocar_senha {
+                    c = c.push(rotulado("Senha atual", campo("", &self.seg_senha, CORPO, true, Mensagem::SegSenha, None)));
+                }
+                if trocar_senha || *acao == AcaoDeSeguranca::SenhaTambem {
                     c = c.push(rotulado("Senha nova (8 letras ou mais)", campo("", &self.seg_nova_senha, CORPO, true, Mensagem::SegNovaSenha, None)));
                 }
                 // Com dois fatores, o servidor pede o código; sem, a senha atual (conta só do Google não tem nenhum dos dois). Vincular o
@@ -4546,15 +4563,17 @@ impl App {
                 }
                 if dois_fatores {
                     c = c.push(rotulado("Código do app autenticador (ou um de recuperação)", campo("6 dígitos", &self.seg_codigo, CORPO, false, Mensagem::SegCodigo, Some(Mensagem::ConfirmarSeguranca))));
-                } else if tem_senha {
+                } else if tem_senha && !trocar_senha {
                     c = c.push(rotulado("Sua senha, para confirmar", campo("", &self.seg_senha, CORPO, true, Mensagem::SegSenha, Some(Mensagem::ConfirmarSeguranca))));
                 }
                 let pronto = (!com_email || self.seg_email.contains('@'))
-                    && (*acao != AcaoDeSeguranca::SenhaTambem || self.seg_nova_senha.chars().count() >= 8)
+                    && (!(trocar_senha || *acao == AcaoDeSeguranca::SenhaTambem) || self.seg_nova_senha.chars().count() >= 8)
+                    && (!trocar_senha || !self.seg_senha.is_empty())
                     && (if dois_fatores { !self.seg_codigo.trim().is_empty() } else { !tem_senha || !self.seg_senha.is_empty() });
                 let (texto, tipo) = match acao {
                     AcaoDeSeguranca::DesligarDoisFatores | AcaoDeSeguranca::DesvincularGoogle => ("Confirmar", Tipo::Alerta),
                     AcaoDeSeguranca::TrocarEmail | AcaoDeSeguranca::SenhaTambem => ("Mandar o código", Tipo::Primario),
+                    AcaoDeSeguranca::TrocarSenha => ("Trocar", Tipo::Primario),
                     AcaoDeSeguranca::VincularGoogle => (if self.google_confirmado { "Vincular" } else { "Abrir o Google" }, Tipo::Primario),
                     _ => ("Continuar", Tipo::Primario),
                 };
@@ -5116,30 +5135,108 @@ impl App {
         container(coluna).width(340).style(elevado()).id(alvos::MENU_DA_SALA_ABERTO).into()
     }
 
+    /// O topo do painel da conta: a capa só com o fundo do perfil (sem um, a cor da pessoa) e o botão de trocar; a foto pela
+    /// metade em cima dela, com o lápis, e o nome e o identificador embaixo, fora da imagem. Tirar e ajustar ficam em
+    /// Configurações › Perfil e conta
+    fn capa_da_conta<'a>(&'a self, u: &nebula_conta::Usuario) -> Element<'a, Mensagem> {
+        let capa: Element<'a, Mensagem> = match self.fundo_de("", true) {
+            Some(i) => image(i).width(Length::Fill).height(CAPA_DA_CONTA).content_fit(ContentFit::Cover).into(),
+            None => container(Space::new()).width(Length::Fill).height(CAPA_DA_CONTA).style(move |_| container::Style { background: Some(Background::Color(Color { a: 0.3, ..ACCENT() })), ..container::Style::default() }).into(),
+        };
+        let trocar = container(row![icone(LAPIS, Color::WHITE, 13.0), rotulo("Fundo", 12.0, Color::WHITE)].spacing(6).align_y(Alignment::Center)).padding(Padding::from([0, 11])).height(28).center_y(28);
+        let trocar = dica_abaixo(botao(trocar, Some(Color { a: 0.72, ..Color::BLACK }), Color { a: 0.9, ..Color::BLACK }, Color::TRANSPARENT, 14.0, Some(Mensagem::EscolherFundo)), "Trocar o fundo do perfil");
+        // O recorte em volta da foto e do lápis, na cor do painel
+        let recorte = Color { a: 1.0, ..FORTE() };
+        let lapis = container(icone(LAPIS, BG(), 12.0)).width(26).height(26).center(26).style(move |_| container::Style { background: Some(Background::Color(ACCENT())), border: Border { color: recorte, width: 2.0, radius: 13.0.into() }, ..container::Style::default() });
+        let foto = container(avatar_com(self.minha_foto_animada(), ACCENT(), 68.0, false, false, false)).width(76).height(76).center(76).style(redonda(recorte, Color::TRANSPARENT, 38.0));
+        let foto = botao(stack![foto, pin(lapis).x(50.0).y(50.0)].width(76).height(76), None, Color::TRANSPARENT, Color::TRANSPARENT, 38.0, Some(Mensagem::AlternarMenuDaFoto));
+        let identificador = row![text(u.identificador.clone()).size(12).color(MUTED()).font(MONO).wrapping(text::Wrapping::None), icone(COPIA, MUTED(), 14.0)].spacing(7).align_y(Alignment::Center);
+        let identificador = botao(container(identificador).height(22).center_y(22), None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(Mensagem::Copiar(u.identificador.clone())));
+        let nomes = column![rotulo(u.nome.clone(), 16.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), dica_abaixo(identificador, "Copiar o identificador")];
+        stack![
+            column![capa, Space::new().height(ALTURA_DA_CAPA - CAPA_DA_CONTA)],
+            container(trocar).width(Length::Fill).padding(10).align_x(iced::alignment::Horizontal::Right),
+            pin(foto).x(15.0).y(CAPA_DA_CONTA - 30.0),
+            pin(container(nomes).width(220).clip(true)).x(103.0).y(CAPA_DA_CONTA + 4.0),
+        ]
+        .width(Length::Fill)
+        .height(ALTURA_DA_CAPA)
+        .into()
+    }
+
+    /// O menu do lápis da foto. Clicar fora dele, no painel, fecha
+    fn menu_da_foto_(&self) -> Element<'_, Mensagem> {
+        let item = |desenho: &'static str, nome: &'static str, aperta: Mensagem| {
+            let dentro = container(row![icone(desenho, ACCENT(), 18.0), rotulo(nome, 13.0, TEXTO())].spacing(12).align_y(Alignment::Center)).padding(Padding::from([0, 12])).height(42).center_y(42).width(Length::Fill);
+            botao(dentro, None, PANEL_3(), Color::TRANSPARENT, 6.0, Some(aperta))
+        };
+        let menu = column![
+            item(MONITOR, "Escolher imagem deste computador", Mensagem::EscolherFoto),
+            item(ESTRELA_PERFIL, if self.tem_avatar { "Editar avatar do Nebula" } else { "Criar avatar pelo Nebula" }, Mensagem::AbrirAvatar),
+        ];
+        // Opaco mesmo com o vidro: fica por cima da frase
+        container(menu).padding(6).width(300).style(|t| container::Style { background: Some(Background::Color(Color { a: 1.0, ..FORTE() })), ..elevado()(t) }).into()
+    }
+
+    /// O fim do painel da conta: só os ícones, com o nome ao parar o mouse. Cada um clareia até o contorno do painel
+    fn rodape_da_conta(&self) -> Element<'_, Mensagem> {
+        let dentro = (canto(10.0) - 1.0).max(0.0);
+        let item = |id: &'static str, desenho: &'static str, nome: &'static str, raio: iced::border::Radius, aperta: Mensagem| {
+            let icone_ = container(icone(desenho, TEXTO_2(), 18.0)).width(Length::Fill).height(44).center_x(Length::Fill).center_y(44).id(id);
+            container(dica(trecho_da_barra(icone_, raio, aperta).width(Length::Fill), nome.to_owned())).width(Length::FillPortion(1))
+        };
+        let divisa = || container(Space::new()).width(1).height(44).style(fundo(LINE()));
+        let icones = row![
+            item(CONTA_NOME, LAPIS, "Trocar o nome", iced::border::bottom_left(dentro), Mensagem::AlternarTrocarIdentificador),
+            divisa(),
+            // Tirar e ajustar a foto e o fundo, a fonte do nome e a segurança (com a troca de senha)
+            item(CONTA_OPCOES, AJUSTES, "Mais opções do perfil", 0.0.into(), Mensagem::AbrirConfiguracoes(Aba::Conta)),
+            divisa(),
+            item(CONTA_SAIR, SAIR, "Sair da conta", iced::border::bottom_right(dentro), Mensagem::ContaSair),
+        ];
+        // Um de folga, para o mouse em cima não cobrir o contorno do painel
+        container(column![linha_fina(), icones]).padding(Padding { top: 0.0, right: 1.0, bottom: 1.0, left: 1.0 }).into()
+    }
+
     fn painel_conta(&self) -> Element<'_, Mensagem> {
-        let mut coluna = column![titulo(if self.logado() { "Sua conta" } else { "Conta Razze" })].spacing(12).padding(16);
+        // Com a conta, a capa do perfil no lugar do título
+        let mut coluna = if self.conta.usuario.is_some() { column![].spacing(12).padding(Padding { top: 10.0, right: 15.0, bottom: 14.0, left: 15.0 }) } else { column![titulo("Conta Razze")].spacing(12).padding(16) };
         let servidor = self.conta_servidor.unwrap_or(nebula_conta::ServidorDaConta { google: true, so_google: false, senha_antiga: true });
         // O formulário da senha some, como `.so-google` do app atual, até a pessoa dizer que já tinha uma
         let so_google = servidor.so_google && !self.conta_com_senha;
         let nome_pronto = !self.conta_ocupada && (2..=32).contains(&self.campo_nome.trim().len()) && self.campo_nome.trim().chars().all(|c| c.is_ascii_alphanumeric());
         if let Some(u) = &self.conta.usuario {
-            coluna = coluna.push(row![avatar(OK(), 44.0, false, false, false), column![rotulo(u.nome.clone(), 15.0, TEXTO()).font(peso(CORPO, SEMI)), text(u.identificador.clone()).size(12).color(MUTED()).font(MONO)].width(Length::Fill), botao_texto("Copiar", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::Copiar(u.identificador.clone()))).width(64)].spacing(12).align_y(Alignment::Center));
-            let mudou = self.campo_frase.trim() != u.frase;
-            coluna = coluna.push(rotulado("Frase do perfil", row![campo("O que os amigos veem", &self.campo_frase, CORPO, false, Mensagem::CampoFrase, mudou.then_some(Mensagem::SalvarFrase)), botao_texto("Salvar", Tipo::Normal, 40.0, 13.0, None, mudou.then_some(Mensagem::SalvarFrase)).width(70)].spacing(6).align_y(Alignment::Center)));
+            let salvar = (self.frase_escrita() != u.frase).then_some(Mensagem::SalvarFrase);
+            // O Salvar só aparece com a frase mudada; a linha tem a mesma altura sem ele
+            let cabeca = row![rotulo("Frase do perfil", 12.0, MUTED()).width(Length::Fill)].push(salvar.clone().map(|m| botao_texto("Salvar", Tipo::Primario, 26.0, 12.0, None, Some(m)).width(70))).height(26).align_y(Alignment::Center);
+            // Três linhas à vista; a frase maior que isso rola. Enter salva: o servidor guarda tudo numa linha só
+            let frase = text_editor(&self.campo_frase)
+                .placeholder("O que os amigos veem")
+                .on_action(Mensagem::EditarFrase)
+                .size(13)
+                .font(CORPO)
+                .padding(9)
+                .height(72)
+                .key_binding(move |tecla| {
+                    use iced::keyboard::{Key, key::Named};
+                    use iced::widget::text_editor::Binding;
+                    match tecla.key {
+                        Key::Named(Named::Enter) => salvar.clone().map(Binding::Custom),
+                        _ => Binding::from_key_press(tecla),
+                    }
+                })
+                .style(|_, status| iced::widget::text_editor::Style {
+                    background: Background::Color(CAMPO()),
+                    border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: 1.0, radius: canto(6.0).into() },
+                    placeholder: MUTED(),
+                    value: TEXTO(),
+                    selection: Color { a: 0.35, ..ACCENT() },
+                });
+            coluna = coluna.push(column![cabeca, frase].spacing(5));
             if self.trocando_identificador {
                 let pode = (2..=32).contains(&self.campo_identificador.trim().len());
                 coluna = coluna.push(rotulado("Nome do identificador (uma vez a cada 7 dias)", row![campo("só letras sem acento e números", &self.campo_identificador, CORPO, false, Mensagem::CampoIdentificador, pode.then_some(Mensagem::TrocarIdentificador)), botao_texto("Trocar", Tipo::Primario, 40.0, 13.0, None, pode.then_some(Mensagem::TrocarIdentificador)).width(70)].spacing(6).align_y(Alignment::Center)));
             }
-            if self.trocando_senha {
-                let pode = !self.campo_senha.is_empty() && self.campo_senha_nova.len() >= 8;
-                let envia = pode.then_some(Mensagem::TrocarSenha);
-                coluna = coluna.push(rotulado("Senha atual", campo("", &self.campo_senha, CORPO, true, Mensagem::CampoSenha, None)));
-                coluna = coluna.push(rotulado("Senha nova (8 letras ou mais)", campo("", &self.campo_senha_nova, CORPO, true, Mensagem::CampoSenhaNova, envia.clone())));
-                coluna = coluna.push(rotulado("Código do app autenticador, se a conta tiver", campo("", &self.campo_codigo2, CORPO, false, Mensagem::CampoCodigo2, envia.clone())));
-                coluna = coluna.push(botao_texto("Trocar a senha", Tipo::Primario, 36.0, 13.0, None, envia).width(Length::Fill));
-            }
-            coluna = coluna.push(row![botao_texto("Trocar o nome", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::AlternarTrocarIdentificador)).width(Length::Fill), botao_texto("Trocar senha", Tipo::Normal, 34.0, 13.0, None, Some(Mensagem::AlternarTrocarSenha)).width(Length::Fill)].spacing(6));
-            coluna = coluna.push(botao_texto("Sair da conta", Tipo::Normal, 36.0, 14.0, None, Some(Mensagem::ContaSair)).width(Length::Fill));
         } else {
             if !self.conta_aviso.is_empty() {
                 coluna = coluna.push(rotulo(self.conta_aviso.as_str(), 13.0, TEXTO()));
@@ -5239,7 +5336,14 @@ impl App {
                 }
             }
         }
-        container(coluna).width(340).style(elevado()).id(alvos::CONTA).into()
+        let Some(u) = &self.conta.usuario else { return container(coluna).width(340).style(elevado()).id(alvos::CONTA).into() };
+        // Um de folga, para a capa não cobrir o contorno do painel
+        let painel = container(column![self.capa_da_conta(u), coluna, self.rodape_da_conta()]).width(340).style(elevado_com_capa()).id(alvos::CONTA);
+        if !self.menu_da_foto {
+            return painel.into();
+        }
+        let fora = opaque(mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_press(Mensagem::AlternarMenuDaFoto));
+        stack![painel, fora, pin(opaque(self.menu_da_foto_())).x(16.0).y(ALTURA_DA_CAPA + 8.0)].into()
     }
 
     /// Os amigos num lugar só: à esquerda, a lista; à direita, a conversa aberta ou como adicionar alguém. Numa janela estreita,

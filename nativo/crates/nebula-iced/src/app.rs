@@ -56,6 +56,8 @@ const CANAL: &str = "";
 const ESPERA_DO_ERRO: Duration = Duration::from_secs(3);
 /// A música no palco, entre as transmissões: o lugar dela em `lugares` e o destaque, quando ela é a grande
 pub const MUSICA_NO_PALCO: &str = "musica";
+/// A frase do perfil, como `BIO_MAX` no servidor
+const MAX_FRASE: usize = 128;
 /// O painel de amigos subindo da aba
 pub const AMIGOS_SOBEM: Duration = Duration::from_millis(220);
 /// A barra dos controles embaixo da tela grande, seja uma transmissão (colada nela) ou a música (10 de folga e 36 de altura)
@@ -180,6 +182,8 @@ pub enum AcaoDeSeguranca {
     DesligarDoisFatores,
     NovosCodigos,
     TrocarEmail,
+    /// A senha atual e a nova; com dois fatores, o código também
+    TrocarSenha,
     SenhaTambem,
     DesvincularGoogle,
     /// Vincular (ou trocar) o Google: com dois fatores, pede o código antes de abrir o navegador
@@ -940,8 +944,9 @@ pub enum Mensagem {
     CampoNovoNome(String),
     CampoIdentificador(String),
     CampoCodigo2(String),
-    CampoFrase(String),
-    CampoSenhaNova(String),
+    EditarFrase(text_editor::Action),
+    /// O menu do lápis da foto, no painel da conta
+    AlternarMenuDaFoto,
     ContaCriar,
     ContaConfirmar,
     ContaReenviar,
@@ -951,8 +956,6 @@ pub enum Mensagem {
     SalvarFrase,
     AlternarTrocarIdentificador,
     TrocarIdentificador,
-    AlternarTrocarSenha,
-    TrocarSenha,
     AbrirConversa(String),
     FecharConversa(String),
     MinimizarConversa,
@@ -1386,6 +1389,8 @@ pub struct App {
     pub link_musica: String,
     pub conta: EstadoDaConta,
     pub conta_aberta: bool,
+    /// O menu do lápis da foto: imagem do computador ou avatar do Nebula
+    pub menu_da_foto: bool,
     pub amigos_aberto: bool,
     pub conta_etapa: Etapa,
     pub conta_erro: String,
@@ -1601,14 +1606,12 @@ pub struct App {
     pub campo_novo_nome: String,
     pub campo_identificador: String,
     pub campo_codigo2: String,
-    pub campo_frase: String,
-    pub campo_senha_nova: String,
+    pub campo_frase: text_editor::Content,
     /// O e-mail esperando o código da confirmação
     pub email_confirmando: String,
     /// A conta tem verificação em dois fatores: trocar a senha pede o código do app
     pub pede_dois_fatores: bool,
     pub trocando_identificador: bool,
-    pub trocando_senha: bool,
     pub conversas: HashMap<String, Vec<MensagemDireta>>,
     /// A conexão direta com cada amigo e os arquivos das conversas
     pub diretas: Diretas,
@@ -2144,6 +2147,7 @@ impl App {
             link_musica: String::new(),
             conta: EstadoDaConta::default(),
             conta_aberta: false,
+            menu_da_foto: false,
             amigos_aberto: false,
             conta_etapa: Etapa::Login,
             conta_erro: String::new(),
@@ -2241,12 +2245,10 @@ impl App {
             campo_novo_nome: String::new(),
             campo_identificador: String::new(),
             campo_codigo2: String::new(),
-            campo_frase: String::new(),
-            campo_senha_nova: String::new(),
+            campo_frase: text_editor::Content::new(),
             email_confirmando: String::new(),
             pede_dois_fatores: false,
             trocando_identificador: false,
-            trocando_senha: false,
             conversas: HashMap::new(),
             diretas: Diretas::nova(pasta_direta),
             atividade: Atividades::nova(move |m| drop(saida_da_musica.send(Mensagem::MusicaMudou(m)))),
@@ -2445,14 +2447,15 @@ impl App {
         self.fotos.minha_figura().map(|f| f.quadro(self.segundos()).clone()).or_else(|| self.fotos.minha_imagem())
     }
 
-    /// Um GIF de perfil (foto ou fundo) no cartão aberto ou na aba do perfil, com a janela em foco: o relógio anda para os quadros
+    /// Um GIF de perfil (foto ou fundo) no cartão aberto, no painel da conta ou na aba do perfil, com a janela em foco: o relógio anda para os quadros
     pub fn perfil_animado_a_vista(&self) -> bool {
         use crate::figura::Figura;
         if !self.em_foco {
             return false;
         }
+        let no_painel = self.conta_aberta && self.logado();
         let no_cartao = self.pessoa_do_volume().is_some_and(|p| self.figura_do_fundo(&p.id, p.eu).is_some_and(Figura::animada) || self.figura_da_foto(&p.id).is_some_and(Figura::animada));
-        let na_aba = self.configuracoes == Some(Aba::Conta) && (self.fundos.meu().is_some_and(Figura::animada) || self.fotos.minha_figura().is_some_and(Figura::animada));
+        let na_aba = (no_painel || self.configuracoes == Some(Aba::Conta)) && (self.fundos.meu().is_some_and(Figura::animada) || self.fotos.minha_figura().is_some_and(Figura::animada));
         no_cartao || na_aba
     }
 
@@ -4150,7 +4153,7 @@ impl App {
                     }
                     // A frase vem do servidor, mas não apaga o que a pessoa está digitando
                     if self.conta.usuario.as_ref().is_none_or(|antes| antes.frase != u.frase) {
-                        self.campo_frase.clone_from(&u.frase);
+                        self.campo_frase = text_editor::Content::with_text(&u.frase);
                     }
                 } else {
                     self.amigos_aberto = false;
@@ -4466,6 +4469,11 @@ impl App {
     }
 
     /// O texto do campo da conversa, sem a quebra de linha que o editor põe no fim
+    /// A frase do perfil como o servidor guarda (`cleanBio`): uma linha só, sem espaços seguidos
+    pub fn frase_escrita(&self) -> String {
+        self.campo_frase.text().split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
     pub fn texto_da_conversa(&self) -> String {
         self.conversa_texto.text().trim_end_matches('\n').to_owned()
     }
@@ -5269,7 +5277,7 @@ impl App {
                     }
                     return Task::none();
                 }
-                if self.avatar.take().is_some() {
+                if self.avatar.take().is_some() || std::mem::take(&mut self.menu_da_foto) {
                     return Task::none();
                 }
                 // e as janelas do feedback e do Pix
@@ -5436,6 +5444,7 @@ impl App {
                 self.menu_de_criar = None;
                 self.lista_do_passo_a_passo = None;
                 self.conta_aberta = false;
+                self.menu_da_foto = false;
                 self.amigos_aberto = false;
                 self.menu_aberto = false;
                 self.escolhendo_tela = false;
@@ -5799,6 +5808,9 @@ impl App {
                 if aba != Aba::Voz && self.ajustes_de_voz {
                     self.fechar_ajustes_de_voz();
                 }
+                // O painel da conta fica por cima das Configurações: sai da frente
+                self.conta_aberta = false;
+                self.menu_da_foto = false;
                 self.configuracoes = Some(aba);
                 self.testes_abertos = aba == Aba::Testes;
                 // Privacidade: a prévia da atividade e os jogos da Steam
@@ -6077,7 +6089,10 @@ impl App {
             }
             Mensagem::SobreItemDoMais(nome) => self.item_do_mais = Some(nome),
             Mensagem::AlternarMenuDaConta => self.menu_da_conta = !self.menu_da_conta,
-            Mensagem::EscolherFoto => return em_thread(|| rfd::FileDialog::new().add_filter("Imagem", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file(), Mensagem::FotoEscolhida),
+            Mensagem::EscolherFoto => {
+                self.menu_da_foto = false;
+                return em_thread(|| rfd::FileDialog::new().add_filter("Imagem", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file(), Mensagem::FotoEscolhida);
+            }
             // GIF vai como é (fica animado); o resto abre o editor de recorte
             Mensagem::FotoEscolhida(caminho) => {
                 if let Some(caminho) = caminho {
@@ -6122,6 +6137,7 @@ impl App {
                 self.fundos.usar_meu(None);
             }
             Mensagem::AbrirAvatar => {
+                self.menu_da_foto = false;
                 let s = self.saida.clone();
                 let area = self.area_do_youtube();
                 let guardado = crate::avatar::guardado(&pasta_dos_dados(self.lembrar));
@@ -7020,6 +7036,11 @@ impl App {
             Mensagem::SegNovaSenha(t) => self.seg_nova_senha = t,
             Mensagem::ConfirmarEmailAtual => self.com_a_conta(|c| c.seguranca(Seguranca::ConfirmarEmail)),
             Mensagem::ConfirmarSeguranca => {
+                // Como antes no painel da conta: o formulário fecha, e o aviso diz se trocou ou o que deu errado
+                if matches!(self.protecao, Some(Protecao::Pedir(AcaoDeSeguranca::TrocarSenha))) {
+                    self.com_a_conta(|c| c.trocar_senha(&self.seg_senha, &self.seg_nova_senha, &self.seg_codigo));
+                    return self.tratar(Mensagem::FecharSeguranca);
+                }
                 let confirmacao = Confirmacao { senha: self.seg_senha.clone(), codigo: self.seg_codigo.clone() };
                 let pedido = match self.protecao.clone() {
                     Some(Protecao::Pedir(acao)) => match acao {
@@ -7030,6 +7051,7 @@ impl App {
                         AcaoDeSeguranca::SenhaTambem => Seguranca::SenhaTambem { email: self.seg_email.clone(), senha: self.seg_nova_senha.clone(), confirmacao },
                         AcaoDeSeguranca::DesvincularGoogle => Seguranca::DesvincularGoogle(confirmacao),
                         AcaoDeSeguranca::VincularGoogle => Seguranca::VincularGoogle(self.seg_codigo.clone()),
+                        AcaoDeSeguranca::TrocarSenha => return Task::none(),
                     },
                     Some(Protecao::Qr { .. }) => Seguranca::LigarDoisFatores(self.seg_codigo.clone()),
                     Some(Protecao::CodigoDoEmail { confirmar, .. }) => Seguranca::CodigoDoEmail { codigo: self.seg_codigo.clone(), confirmar },
@@ -7348,8 +7370,16 @@ impl App {
             Mensagem::CampoNovoNome(t) => self.campo_novo_nome = t,
             Mensagem::CampoIdentificador(t) => self.campo_identificador = t,
             Mensagem::CampoCodigo2(t) => self.campo_codigo2 = t,
-            Mensagem::CampoFrase(t) => self.campo_frase = t.chars().take(160).collect(),
-            Mensagem::CampoSenhaNova(t) => self.campo_senha_nova = t,
+            Mensagem::AlternarMenuDaFoto => self.menu_da_foto = !self.menu_da_foto,
+            Mensagem::EditarFrase(acao) => {
+                let edita = acao.is_edit();
+                self.campo_frase.perform(acao);
+                if edita && self.campo_frase.text().trim_end_matches('\n').chars().count() > MAX_FRASE {
+                    let cortada: String = self.campo_frase.text().chars().take(MAX_FRASE).collect();
+                    self.campo_frase = text_editor::Content::with_text(&cortada);
+                    self.campo_frase.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+                }
+            }
             Mensagem::ContaCriar => {
                 self.conta_erro.clear();
                 self.conta_ocupada = true;
@@ -7380,7 +7410,7 @@ impl App {
                 let (codigo, senha, segundo) = (std::mem::take(&mut self.campo_codigo), std::mem::take(&mut self.campo_senha), std::mem::take(&mut self.campo_codigo2));
                 self.com_a_conta(|c| c.redefinir(&self.campo_login, &codigo, &senha, &segundo));
             }
-            Mensagem::SalvarFrase => self.com_a_conta(|c| c.frase(&self.campo_frase)),
+            Mensagem::SalvarFrase => self.com_a_conta(|c| c.frase(&self.frase_escrita())),
             Mensagem::AlternarTrocarIdentificador => {
                 self.conta_erro.clear();
                 self.trocando_identificador = !self.trocando_identificador;
@@ -7389,15 +7419,6 @@ impl App {
                 self.trocando_identificador = false;
                 let nome = std::mem::take(&mut self.campo_identificador);
                 self.com_a_conta(|c| c.trocar_identificador(&nome));
-            }
-            Mensagem::AlternarTrocarSenha => {
-                self.conta_erro.clear();
-                self.trocando_senha = !self.trocando_senha;
-            }
-            Mensagem::TrocarSenha => {
-                self.trocando_senha = false;
-                let (atual, nova, segundo) = (std::mem::take(&mut self.campo_senha), std::mem::take(&mut self.campo_senha_nova), std::mem::take(&mut self.campo_codigo2));
-                self.com_a_conta(|c| c.trocar_senha(&atual, &nova, &segundo));
             }
             Mensagem::AbrirConversa(id) => {
                 self.menu_do_amigo = None;
@@ -7603,6 +7624,7 @@ impl App {
                 self.partes.enviar(Comando::Sair);
             }
             Mensagem::AlternarConta => {
+                self.menu_da_foto = false;
                 self.conta_aberta = !self.conta_aberta;
                 if self.conta_aberta && !self.logado() {
                     self.com_a_conta(Conta::ver_servidor);
@@ -7699,8 +7721,8 @@ impl App {
             Mensagem::ReconhecerAparelho(id) => self.com_a_conta(|c| c.reconhecer_aparelho(&id)),
             Mensagem::RemoverAparelhoNovo(id) => self.com_a_conta(|c| c.remover_aparelho(&id)),
             Mensagem::IrTrocarSenha => {
-                self.trocando_senha = true;
-                self.conta_aberta = true;
+                let abrir = self.tratar(Mensagem::AbrirConfiguracoes(Aba::Conta));
+                return Task::batch([abrir, self.tratar(Mensagem::AbrirSeguranca(AcaoDeSeguranca::TrocarSenha))]);
             }
             Mensagem::RemoverAparelho(id) => {
                 if self.aparelho_a_remover.as_deref() == Some(id.as_str()) {

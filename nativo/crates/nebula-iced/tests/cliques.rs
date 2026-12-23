@@ -512,7 +512,7 @@ fn mensagens_diretas_na_janela() {
     let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), frase: "oi".into(), ..Usuario::default() };
     let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() }))]);
-    assert_eq!(app.campo_frase, "oi");
+    assert_eq!(app.frase_escrita(), "oi");
 
     let agora = chrono::Local::now().timestamp_millis();
     let dele = |n: u64, texto: String, quando: i64| MensagemDireta { id: n.to_string(), seq: n, de: "b".repeat(32), texto, quando, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() };
@@ -746,6 +746,8 @@ fn aparelho_novo_na_minha_conta_pergunta_se_fui_eu() {
     aplicar(&mut app, m);
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     assert!(tela.find("Senha atual").is_ok());
+    drop(tela);
+    assert!(app.configuracoes == Some(Aba::Conta) && !app.conta_aberta);
 }
 
 #[test]
@@ -753,6 +755,17 @@ fn seguranca_da_conta_e_convite_de_amigo() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let usuario = Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), email: "cris@exemplo.com".into(), tem_senha: true, ..Usuario::default() };
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), ..EstadoDaConta::default() })), Mensagem::AbrirConfiguracoes(Aba::Conta)]);
+    // Trocar a senha: a atual e a nova, de 8 letras ou mais; ao mandar, o formulário fecha
+    let m = clicar(&app, "Trocar senha");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Senha atual") && !ve(&app, "Sua senha, para confirmar"));
+    aplicar(&mut app, vec![Mensagem::SegSenha("senha-123".into()), Mensagem::SegNovaSenha("curta".into())]);
+    assert!(clicar(&app, "Trocar").is_empty(), "senha curta, apagado");
+    aplicar(&mut app, vec![Mensagem::SegNovaSenha("senha-nova-1".into())]);
+    let m = clicar(&app, "Trocar");
+    assert!(matches!(m[..], [Mensagem::ConfirmarSeguranca]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.protecao.is_none() && app.seg_senha.is_empty() && app.seg_nova_senha.is_empty());
     // Ligar os dois fatores pede a senha antes
     let m = clicar(&app, "Ligar");
     assert!(matches!(m[..], [Mensagem::AbrirSeguranca(_)]), "{m:?}");
