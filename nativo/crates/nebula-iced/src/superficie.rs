@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLACK_BRUSH, DIB_RGB_COLORS, FillRect, GetDC, GetPixel, GetStockObject, HBRUSH, ReleaseDC, SetDIBitsToDevice};
+use windows_sys::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLACK_BRUSH, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DIB_RGB_COLORS, DeleteObject, FillRect, GetDC, GetPixel, GetStockObject, HBRUSH, RGN_DIFF, ReleaseDC, SetDIBitsToDevice, SetWindowRgn};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DefWindowProcW, DestroyWindow, GA_ROOT, GetAncestor, GetClientRect, GetWindowRect, MoveWindow, HTTRANSPARENT, RegisterClassW, SW_HIDE, SW_SHOWNA, ShowWindow, WM_NCHITTEST, WNDCLASSW, WS_CHILD, WS_CLIPSIBLINGS, WindowFromPoint};
 
@@ -29,6 +29,32 @@ unsafe extern "system" fn ao_receber(janela: HWND, mensagem: u32, w: WPARAM, l: 
 
 fn alca(janela: usize) -> HWND {
     janela as *mut c_void
+}
+
+/// Um retângulo de cantos redondos: x, y, largura, altura e o raio, em pixels
+pub type Furo = (i32, i32, i32, i32, i32);
+
+/// Abre um furo na janela filha (do vídeo ou do player), medido a partir do canto dela: ali aparece o que o app desenhou embaixo,
+/// e o mouse chega nele. O resto do vídeo segue à vista. None fecha o furo
+pub fn furar(janela: u64, furo: Option<Furo>) {
+    let janela = alca(janela as usize);
+    // Segurança: a janela é do app e vive nesta thread; as regiões criadas aqui são soltas, menos a que o Windows passa a guardar
+    unsafe {
+        let Some((x, y, l, a, raio)) = furo else {
+            SetWindowRgn(janela, null_mut(), 1);
+            return;
+        };
+        let mut area: RECT = std::mem::zeroed();
+        GetWindowRect(janela, &mut area);
+        let inteira = CreateRectRgn(0, 0, area.right - area.left, area.bottom - area.top);
+        // A região redonda do Windows não inclui a última coluna nem a última fileira
+        let buraco = CreateRoundRectRgn(x, y, x + l + 1, y + a + 1, raio * 2, raio * 2);
+        CombineRgn(inteira, inteira, buraco, RGN_DIFF);
+        DeleteObject(buraco as _);
+        if SetWindowRgn(janela, inteira, 1) == 0 {
+            DeleteObject(inteira as _);
+        }
+    }
 }
 
 impl Drop for Superficie {
@@ -74,6 +100,10 @@ impl Superficie {
         // Segurança: as duas janelas são do app e vivem nesta thread
         unsafe { SetParent(alca(self.janela), pai as usize as HWND) };
         self.tamanho.store(0, Ordering::Relaxed);
+    }
+
+    pub fn furar(&self, furo: Option<Furo>) {
+        furar(self.janela as u64, furo);
     }
 
     pub fn esconder(&self) {

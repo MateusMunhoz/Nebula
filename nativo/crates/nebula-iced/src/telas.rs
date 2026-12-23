@@ -70,6 +70,11 @@ const MENSAGENS_NA_TELA: usize = 300;
 
 /// Os blocos do Mais, o lado de cada ícone da barra dele, a divisa entre os grupos e o vão até o botão
 const BLOCOS_DO_MAIS: f32 = 344.0;
+/// As alturas do Mais, nos blocos e na barra: fixas, porque o vídeo embaixo abre um furo desse tamanho
+const ALTURA_DOS_BLOCOS_DO_MAIS: f32 = 278.0;
+const ALTURA_DA_BARRA_DO_MAIS: f32 = 86.0;
+/// O raio dos cantos do Mais
+const RAIO_DO_MAIS: f32 = 16.0;
 const ICONE_DO_MAIS: f32 = 46.0;
 const DIVISA_DO_MAIS: f32 = 13.0;
 const VAO_DO_MAIS: f32 = 8.0;
@@ -458,14 +463,12 @@ impl App {
             let x = (r.x + r.width - LARGURA_DO_MENU_DE_CRIAR).clamp(8.0, (self.tamanho.width - LARGURA_DO_MENU_DE_CRIAR - 8.0).max(8.0));
             camadas = camadas.push(pin(opaque(self.menu_de_criar_())).x(x).y(r.y + r.height + 8.0));
         }
-        if self.mais_aberto && self.tela == Tela::Sala {
-            // No modo 3D, o Mais fica na barra do título, ao lado dos botões da janela
-            let (direita, y) = if self.modo_3d_ativo() { (self.tamanho.width - 3.0 * 46.0 - 8.0, 32.0 + 4.0) } else { (self.x_do_palco() + self.largura_do_palco() - 12.0, 32.0 + 12.0 + 38.0 + 8.0) };
-            let (menu, largura) = if self.prefs.modo_gamer { (self.barra_do_mais(), self.largura_da_barra_do_mais()) } else { (self.blocos_do_mais(), BLOCOS_DO_MAIS) };
+        if let Some(lugar) = self.area_do_mais() {
+            let menu = if self.prefs.modo_gamer { self.barra_do_mais() } else { self.blocos_do_mais() };
             // O vão entre o botão e o menu é parte do menu: o mouse passa por ele sem fechar
             let menu = container(menu).padding(Padding { top: VAO_DO_MAIS, ..Padding::ZERO });
             let area = mouse_area(menu).on_enter(Mensagem::MouseNoMenuMais(true)).on_exit(Mensagem::MouseNoMenuMais(false));
-            camadas = camadas.push(pin(opaque(area)).x((direita - largura).max(8.0)).y(y - VAO_DO_MAIS));
+            camadas = camadas.push(pin(opaque(area)).x(lugar.x).y(lugar.y - VAO_DO_MAIS));
         }
         if self.volume_aberto && self.tela == Tela::Sala {
             let x = self.x_do_palco() + (self.largura_do_palco() - 380.0) / 2.0;
@@ -2185,7 +2188,7 @@ impl App {
             if i.sub.is_empty() { b } else { dica(b, i.sub.to_owned()) }
         };
         let coluna = column![em_duas_colunas(da_sala.into_iter().map(bloco).collect(), 8.0), em_duas_colunas(do_app.into_iter().map(linha).collect(), 2.0)].spacing(8).padding(10);
-        container(coluna).width(BLOCOS_DO_MAIS).style(elevado_redondo(16.0)).into()
+        container(coluna).id("mais").width(BLOCOS_DO_MAIS).height(ALTURA_DOS_BLOCOS_DO_MAIS).style(elevado_redondo(RAIO_DO_MAIS)).into()
     }
 
     /// O Mais no modo gamer: uma faixa só de ícones, com o nome do que está com o mouse em cima embaixo
@@ -2208,7 +2211,24 @@ impl App {
         icones = icones.push(divisa()).push(botao_do_item(sair));
         let nomes = row![rotulo(nome, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(sub, 13.0, MUTED())].spacing(8);
         let coluna = column![icones, container(nomes).padding(Padding { top: 6.0, right: 10.0, bottom: 4.0, left: 10.0 })];
-        container(coluna.padding(6)).width(self.largura_da_barra_do_mais()).style(elevado_redondo(16.0)).into()
+        container(coluna.padding(6)).id("mais").width(self.largura_da_barra_do_mais()).height(ALTURA_DA_BARRA_DO_MAIS).style(elevado_redondo(RAIO_DO_MAIS)).into()
+    }
+
+    /// Onde o Mais está, em pontos da janela (None fechado). O vídeo e o player abrem um furo aqui, para ele aparecer por cima
+    pub fn area_do_mais(&self) -> Option<Rectangle> {
+        if !self.mais_aberto || self.tela != Tela::Sala {
+            return None;
+        }
+        // No modo 3D, o Mais fica na barra do título, ao lado dos botões da janela
+        let (direita, y) = if self.modo_3d_ativo() { (self.tamanho.width - 3.0 * 46.0 - 8.0, 32.0 + 4.0) } else { (self.x_do_palco() + self.largura_do_palco() - 12.0, 32.0 + 12.0 + 38.0 + 8.0) };
+        let (width, height) = if self.prefs.modo_gamer { (self.largura_da_barra_do_mais(), ALTURA_DA_BARRA_DO_MAIS) } else { (BLOCOS_DO_MAIS, ALTURA_DOS_BLOCOS_DO_MAIS) };
+        Some(Rectangle { x: (direita - width).max(8.0), y, width, height })
+    }
+
+    /// O furo do Mais em pixels da janela do app, com o raio dos cantos do tema
+    pub(crate) fn furo_do_mais(&self) -> Option<crate::superficie::Furo> {
+        let e = self.escala;
+        self.area_do_mais().map(|r| ((r.x * e).round() as i32, (r.y * e).round() as i32, (r.width * e).round() as i32, (r.height * e).round() as i32, (canto(RAIO_DO_MAIS) * e).round() as i32))
     }
 
     fn largura_da_barra_do_mais(&self) -> f32 {

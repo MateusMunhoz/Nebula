@@ -48,7 +48,7 @@ use direto::Diretas;
 use crate::player::{Player, Situacao, id_do_link};
 use crate::preferencias::{BarraSalva, Preferencias, id_de_conta, pasta_do_app};
 use crate::prova::{Provas, Recebida};
-use crate::superficie::Superficie;
+use crate::superficie::{Furo, Superficie};
 use crate::tema::{CORPO, cor_da_pessoa};
 
 /// Segundos de diferença para o ponto da sala antes de corrigir, como em renderer/musica.js
@@ -1546,6 +1546,8 @@ pub struct App {
     /// As subsalas de quando pedi uma nova: a que aparecer é a minha, e eu entro nela
     esperando_subsala: Option<(Vec<String>, Instant)>,
     lugares_mostrados: HashMap<String, (i32, i32, i32, i32)>,
+    /// O furo aberto em cada janela de vídeo (e no player), com o lugar dela quando ele foi feito
+    furos: HashMap<String, ((i32, i32, i32, i32), Furo)>,
     ouvinte: Ouvinte,
     conta_servico: Option<Conta>,
     /// O ícone perto do relógio. Os testes não põem
@@ -2226,6 +2228,7 @@ impl App {
             aviso_n: 0,
             voz_desde: None,
             lugares_mostrados: HashMap::new(),
+            furos: HashMap::new(),
             ouvinte: Ouvinte::default(),
             conta_servico: conta_servico.flatten(),
             bandeja,
@@ -2341,11 +2344,12 @@ impl App {
         (app, window::oldest().and_then(|id| Task::done(Mensagem::Aberta(id))))
     }
 
-    /// Com um painel aberto, o vídeo e o player são outras janelas e cobririam ele, então saem da frente
+    /// Com um painel aberto, o vídeo e o player são outras janelas e cobririam ele, então saem da frente. O Mais não conta: é
+    /// pequeno, e eles só abrem um furo no lugar dele (`furar_os_videos`)
     pub fn cobre_palco(&self) -> bool {
         // No modo 3D com zoom no chat ou nas pessoas, as telas não aparecem
         let zoom_fora_das_telas = self.modo_3d_ativo() && matches!(self.zoom_3d, Some(crate::tres_d::Painel::Chat | crate::tres_d::Painel::Pessoas));
-        self.tem_painel() || self.no_inicio || self.chamada.is_some() || zoom_fora_das_telas
+        self.tem_painel_fora_o_mais() || self.no_inicio || self.chamada.is_some() || zoom_fora_das_telas
     }
 
     /// Algo aberto por cima da tela, que um clique fora fecha
@@ -3907,8 +3911,58 @@ impl App {
         self.hwnd
     }
 
-    /// Acerta a janela do vídeo. Ela só aparece com o primeiro quadro: até lá, a tela mostra "Conectando…"
+    /// Acerta as janelas de vídeo e o player, e abre neles o furo do menu Mais
     fn atualizar_janelas(&mut self) {
+        self.posicionar_janelas();
+        self.furar_os_videos();
+    }
+
+    /// O Mais aberto aparece por cima do vídeo e do player por um furo na janela deles, e eles continuam à vista em volta
+    fn furar_os_videos(&mut self) {
+        let furo = self.furo_do_mais();
+        if furo.is_none() && self.furos.is_empty() {
+            return;
+        }
+        let e = f64::from(self.escala);
+        let mut janelas = self.lugares_mostrados.clone();
+        if let Some((x, y, l, a)) = self.ouvinte.lugar.filter(|l| *l != FORA_DA_TELA) {
+            let px = |v: i64| (v as f64 * e).round() as i32;
+            janelas.insert(MUSICA_NO_PALCO.to_owned(), (px(x), px(y), px(l), px(a)));
+        }
+        let mut novos = HashMap::new();
+        if let Some((x, y, l, a, raio)) = furo {
+            for (id, lugar) in janelas {
+                let dentro = x < lugar.0 + lugar.2 && lugar.0 < x + l && y < lugar.1 + lugar.3 && lugar.1 < y + a;
+                // A que está numa janela flutuante não fica embaixo do menu
+                if dentro && !self.em_flutuante(&id) {
+                    novos.insert(id, (lugar, (x - lugar.0, y - lugar.1, l, a, raio)));
+                }
+            }
+        }
+        let musica_pequena = self.lugares().iter().any(|l| l.id == MUSICA_NO_PALCO && !l.grande);
+        let superficies = self.partes.superficies.lock().unwrap();
+        for id in self.furos.keys().chain(novos.keys()).collect::<HashSet<_>>() {
+            let novo = novos.get(id);
+            if self.furos.get(id) == novo {
+                continue;
+            }
+            let furo = novo.map(|(_, f)| *f);
+            if id != MUSICA_NO_PALCO {
+                if let Some(s) = superficies.get(id) {
+                    s.furar(furo);
+                }
+            } else if let Some(player) = &self.ouvinte.player {
+                crate::superficie::furar(player.hwnd(), furo);
+                // Com o Mais aberto, o clique fora dele tem de chegar ao app, que fecha o menu
+                player.aceitar_o_mouse(furo.is_none() && !musica_pequena);
+            }
+        }
+        drop(superficies);
+        self.furos = novos;
+    }
+
+    /// Acerta a janela do vídeo. Ela só aparece com o primeiro quadro: até lá, a tela mostra "Conectando…"
+    fn posicionar_janelas(&mut self) {
         self.acertar_a_musica_flutuante();
         self.posicionar_player();
         let e = self.escala;
@@ -4752,7 +4806,7 @@ impl App {
     }
 
     pub fn update(&mut self, mensagem: Mensagem) -> Task<Mensagem> {
-        let antes = self.cobre_palco();
+        let antes = (self.cobre_palco(), self.area_do_mais());
         // Escolher um item do menu Mais fecha o menu
         if (self.mais_aberto || self.menu_da_conta) && matches!(mensagem, Mensagem::IrParaInicio | Mensagem::AlternarConta | Mensagem::AbrirConfiguracoes(_) | Mensagem::AbrirNovidades | Mensagem::Sair | Mensagem::ContaSair) {
             self.mais_aberto = false;
@@ -4789,7 +4843,7 @@ impl App {
         if let Some(b) = &self.bandeja {
             b.em_call(self.na_voz);
         }
-        if antes != self.cobre_palco() {
+        if antes != (self.cobre_palco(), self.area_do_mais()) {
             self.atualizar_janelas();
             self.acompanhar_a_musica();
         }
@@ -6152,8 +6206,7 @@ impl App {
                     return self.fechar_mais_depois();
                 }
                 if !self.mais_aberto && !self.tem_painel() {
-                    // Com um vídeo no palco, abrir tira o vídeo da frente: espera mais, para não piscar quando o mouse só passa
-                    return esperar(if self.lugares_mostrados.is_empty() { 80 } else { 250 }, Mensagem::AbrirMais(self.mais_vez));
+                    return esperar(80, Mensagem::AbrirMais(self.mais_vez));
                 }
             }
             Mensagem::MouseNoMenuMais(dentro) => {
