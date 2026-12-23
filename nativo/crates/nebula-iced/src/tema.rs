@@ -866,11 +866,81 @@ mod testes_da_paleta {
 
 const CORES: [u32; 6] = [0xE3A76F, 0x8FC1E3, 0xD59BD0, 0x7FD1C1, 0xB9C7F2, 0xE6C3A0];
 
+use iced::advanced::graphics::text::cosmic_text::fontdb;
+
 pub const CORPO: Font = Font::with_name("Segoe UI Variable Text");
 pub const TITULO: Font = Font::with_name("Segoe UI Variable Display");
 pub const MONO: Font = Font::with_name("Cascadia Mono");
 pub const CHAT: Font = Font::with_name("Tahoma");
 pub const SORA: Font = Font::with_name("Sora");
+
+/// Completa as fontes do app que o Windows não tem inteiras. A Segoe UI Variable só vem no Windows 11, e o motor de texto só usa
+/// uma fonte que tenha o peso exato: sem ela, ou num peso que falta (o 800), o texto caía em qualquer fonte instalada com aquele
+/// peso, como a Rockwell Extra Bold do Office. Cada peso que falta passa a apontar para o mais próximo da reserva.
+/// Chamar antes de desenhar o primeiro texto
+pub fn completar_fontes() {
+    let mut fontes = iced::advanced::graphics::text::font_system().write().expect("as fontes do app");
+    let banco = fontes.raw().db_mut();
+    for (familia, reserva) in [("Segoe UI Variable Text", "Segoe UI"), ("Segoe UI Variable Display", "Segoe UI"), ("Cascadia Mono", "Consolas")] {
+        completar_familia(banco, familia, reserva);
+    }
+}
+
+fn completar_familia(banco: &mut fontdb::Database, familia: &str, reserva: &str) {
+    let da_familia = |banco: &fontdb::Database, nome: &str| -> Vec<fontdb::FaceInfo> {
+        banco.faces().filter(|f| f.style == fontdb::Style::Normal && f.stretch == fontdb::Stretch::Normal && f.families.iter().any(|(n, _)| n == nome)).cloned().collect()
+    };
+    let tem = da_familia(banco, familia);
+    let reservas = da_familia(banco, reserva);
+    for peso in (300..=900).step_by(100) {
+        if tem.iter().any(|f| f.weight.0 == peso) {
+            continue;
+        }
+        // No empate, o mais leve: em letra pequena, o 900 no lugar do 800 fecharia os vãos
+        let Some(perto) = reservas.iter().min_by_key(|f| (f.weight.0.abs_diff(peso), f.weight.0)) else { return };
+        let mut face = perto.clone();
+        face.families = vec![(familia.to_string(), fontdb::Language::English_UnitedStates)];
+        face.weight = fontdb::Weight(peso);
+        banco.push_face_info(face);
+    }
+}
+
+#[cfg(test)]
+mod testes_das_fontes {
+    use super::*;
+
+    #[test]
+    fn os_pesos_que_faltam_vem_da_reserva() {
+        let mut banco = fontdb::Database::new();
+        for peso in [400, 700, 900] {
+            banco.push_face_info(fontdb::FaceInfo {
+                id: fontdb::ID::dummy(),
+                source: fontdb::Source::File(format!("{peso}.ttf").into()),
+                index: 0,
+                families: vec![("Reserva".into(), fontdb::Language::English_UnitedStates)],
+                post_script_name: String::new(),
+                style: fontdb::Style::Normal,
+                weight: fontdb::Weight(peso),
+                stretch: fontdb::Stretch::Normal,
+                monospaced: false,
+            });
+        }
+        completar_familia(&mut banco, "Do app", "Reserva");
+        completar_familia(&mut banco, "Do app", "Reserva");
+        completar_familia(&mut banco, "Outra", "Não instalada");
+        assert_eq!(banco.len(), 3 + 7, "chamar de novo não repete, e sem a reserva nada muda");
+        let arquivo = |peso| {
+            let id = banco.query(&fontdb::Query { families: &[fontdb::Family::Name("Do app")], weight: fontdb::Weight(peso), ..Default::default() }).unwrap();
+            let f = banco.face(id).unwrap();
+            assert_eq!(f.weight.0, peso, "o motor exige o peso exato");
+            match &f.source {
+                fontdb::Source::File(p) => p.to_string_lossy().into_owned(),
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!([400, 600, 800, 900].map(arquivo), ["400.ttf", "700.ttf", "700.ttf", "900.ttf"]);
+    }
+}
 
 pub fn peso(base: Font, weight: font::Weight) -> Font {
     Font { weight, ..base }

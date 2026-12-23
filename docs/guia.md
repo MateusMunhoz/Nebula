@@ -857,7 +857,7 @@ Mensagens enviadas e recebidas fazem som quando chegam confirmadas pelo servidor
 
 Todas essas escolhas são salvas automaticamente no perfil local do app e continuam ao fechá-lo e abri-lo de novo. Cada pessoa pode usar suas próprias cores e sons.
 
-Fontes do próprio Windows: Segoe UI Variable no app e Tahoma no chat.
+Fontes do próprio Windows: Segoe UI Variable no app (Segoe UI no Windows 10, que não tem a Variable) e Tahoma no chat.
 
 ## Modo gamer
 

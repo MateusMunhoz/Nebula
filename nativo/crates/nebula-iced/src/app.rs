@@ -7906,6 +7906,7 @@ pub fn rodar(opcoes: Opcoes) -> iced::Result {
     }
     let lembra = !opcoes.sem_som || std::env::var_os("NEBULA_PASTA").is_some();
     let escondida = lembra && Some(Preferencias::ler(&pasta_do_app())).is_some_and(|p| p.lembrar_janela && p.janela.is_some());
+    crate::tema::completar_fontes();
     let opcoes = Mutex::new(Some(opcoes));
     iced::application(move || App::nova(opcoes.lock().unwrap().take().unwrap_or_default()), App::update, App::view)
         .title(TITULO)
