@@ -540,6 +540,7 @@ palavra: **Na sala**, o jogo, **Ouvindo música** ou **Online**. Clicar na foto 
 (quando dá), **Mensagem**, **Ligar** e **Chamar para a minha sala**. A linha "Fulano abriu uma sala", embaixo da
 saudação, saiu: a sala já aparece no cartão. **Última sala** (só fora de sala) mostra de quem era, com **Entrar de novo**.
 No pé do Início fica a versão ("Nebula 1.18.10 · atualizado"), com **Procurar atualização** e **Novidades**.
+No app nativo, **Novidades** e **Apoiar** são dois botões no topo do Início, ao lado da sua conta, e não aparecem no menu dela.
 
 ## Senha e frase do perfil
 
@@ -594,7 +595,7 @@ No rodapé, **Enviar dados técnicos** (marcado) manda a versão do app, o siste
 
 ## Apoiar o Nebula
 
-**Apoiar o Nebula** (no menu da sua conta ou em **Mais**) abre a janela de apoio com Pix: escolha um valor (R$ 5, 10, 20 ou 50) ou **Outro** (você digita o valor no banco), e leia o QR code no app do banco ou use **Copiar código Pix** em **Pix copia e cola**. Antes de confirmar, o banco mostra quem recebe: confira se é **CRISTIAN D VILELA**. É opcional: transmitir, a voz e a conexão pelo servidor continuam de graça. O Pix vai direto do seu banco para a conta, sem passar pelo app.
+**Apoiar o Nebula** (no menu da sua conta ou em **Mais**; no app nativo, o botão **Apoiar** no topo do Início) abre a janela de apoio com Pix: escolha um valor (R$ 5, 10, 20 ou 50) ou **Outro** (você digita o valor no banco), e leia o QR code no app do banco ou use **Copiar código Pix** em **Pix copia e cola**. Antes de confirmar, o banco mostra quem recebe: confira se é **CRISTIAN D VILELA**. É opcional: transmitir, a voz e a conexão pelo servidor continuam de graça. O Pix vai direto do seu banco para a conta, sem passar pelo app.
 
 ## Atividade no perfil
 

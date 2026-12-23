@@ -11,7 +11,7 @@ use nebula_core::chat::{self, Trecho};
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
 use crate::apoio::{AREAS, AREAS_DO_BUG, CampoFeedback, FREQUENCIAS, IMPACTOS, PIX_CHAVE, PIX_NOME, TipoFeedback, USA, USOS, VALORES, pix_texto, valor_do_pix};
 use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha, quando};
-use crate::app::{Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CONTROLES_DA_TELA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CHIP_NA_BARRA, CAMPO_DA_SENHA_NOVA, CONTROLES_DA_TELA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::app::{MsgAtualizacao, OrigemDaAtualizacao};
 use crate::tema::icones::*;
 use crate::tema::*;
@@ -166,6 +166,8 @@ fn dia_legivel(dia: chrono::NaiveDate) -> String {
 
 /// A largura do balão do passo a passo
 const LARGURA_DO_BALAO: f32 = 340.0;
+/// O menu da setinha do Criar sala
+const LARGURA_DO_MENU_DE_CRIAR: f32 = 270.0;
 /// A lista dos roteiros, embaixo do "Como entrar numa sala?"
 const LARGURA_DA_LISTA: f32 = 600.0;
 /// A altura de cada item da fila: fixa, para o arraste saber em que metade do item o mouse está
@@ -340,6 +342,11 @@ impl App {
             let embaixo = ponto.y + 70.0;
             let y = if embaixo + altura <= self.tamanho.height - 8.0 { embaixo } else { (ponto.y - 60.0 - altura).max(40.0) };
             camadas = camadas.push(pin(opaque(self.menu_do_amigo_(id))).x(x).y(y));
+        }
+        if let Some(r) = self.menu_de_criar.filter(|_| self.tela != Tela::Sala || self.no_inicio) {
+            // Embaixo da setinha, alinhado com a ponta direita do botão
+            let x = (r.x + r.width - LARGURA_DO_MENU_DE_CRIAR).clamp(8.0, (self.tamanho.width - LARGURA_DO_MENU_DE_CRIAR - 8.0).max(8.0));
+            camadas = camadas.push(pin(opaque(self.menu_de_criar_())).x(x).y(r.y + r.height + 8.0));
         }
         if self.mais_aberto && self.tela == Tela::Sala {
             // No modo 3D, o Mais fica na barra do título, ao lado dos botões da janela
@@ -1142,10 +1149,14 @@ impl App {
         .spacing(10)
         .align_y(Alignment::Center)
         .height(56);
+        // Novidades e Apoiar ficam só aqui, sempre à vista: não se repetem no menu da conta nem no Mais da sala
+        let pilula = |desenho: &'static str, texto: &'static str, sobre: &str, aperta: Mensagem| {
+            let dentro = container(row![icone(desenho, ACCENT(), 16.0), rotulo(texto, 13.5, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)].spacing(8).align_y(Alignment::Center)).padding(Padding::from([0, 14])).height(36).center_y(36);
+            dica(botao(dentro, Some(PANEL()), PANEL_2(), LINE(), 18.0, Some(aperta)), sobre.to_owned())
+        };
+        topo = topo.push(pilula(NOVIDADE, "Novidades", "O que mudou no Nebula", Mensagem::AbrirNovidades));
         if self.apoio_configurado() {
-            // Sempre à vista, como o "Apoiar" do topo do Início do app atual
-            let apoiar = container(row![icone(APOIO, ACCENT(), 16.0), rotulo("Apoiar", 13.5, TEXTO()).font(peso(CORPO, SEMI))].spacing(8).align_y(Alignment::Center)).padding(Padding::from([0, 14])).height(36).center_y(36);
-            topo = topo.push(dica(botao(apoiar, Some(PANEL()), PANEL_2(), LINE(), 18.0, Some(Mensagem::AbrirApoio)), "Apoiar o Nebula com Pix".to_owned()));
+            topo = topo.push(pilula(APOIO, "Apoiar", "Apoiar o Nebula com Pix", Mensagem::AbrirApoio));
         }
         let topo = topo.push(conta);
 
@@ -1178,7 +1189,8 @@ impl App {
         }
         coluna = coluna.push(ola);
 
-        // Os dois botões grandes
+        // Os dois botões grandes. O principal deixa lugar para a setinha, na ponta direita
+        const LARGURA_DA_SETINHA: f32 = 48.0;
         let grande = |desenho: &'static str, texto: String, primario: bool, aperta: Mensagem| {
             let letra = if primario { tinta_do_principal() } else { TEXTO() };
             // No Top Gun, o principal com as letras do MFD; no E.V.A, espaçado, na letra forte do painel e na quina cortada; no Arasaka,
@@ -1188,7 +1200,7 @@ impl App {
             let listrado = primario && arasaka();
             let texto = if eva_ || listrado { espacado(&texto.to_uppercase()) } else if primario && (cloud() || mfd) { texto.to_uppercase() } else { texto };
             let fonte_ = if mfd { MFD_FORTE } else if eva_ { CHAKRA_FORTE } else if listrado { crate::arasaka::LETRA_DO_BOTAO } else { peso(CORPO, SEMI) };
-            let dentro = |c: Color| container(row![icone(desenho, c, 22.0), rotulo(texto.clone(), if mfd || eva_ || listrado { 16.0 } else { 17.0 }, c).font(fonte_)].spacing(10).align_y(Alignment::Center)).padding(Padding::from([0, 30])).height(56).center_y(56);
+            let dentro = |c: Color| container(row![icone(desenho, c, 22.0), rotulo(texto.clone(), if mfd || eva_ || listrado { 16.0 } else { 17.0 }, c).font(fonte_)].spacing(10).align_y(Alignment::Center)).padding(Padding { left: 30.0, right: if primario { 20.0 + LARGURA_DA_SETINHA } else { 30.0 }, ..Padding::ZERO }).height(56).center_y(56);
             if eva_ {
                 // O conteúdo duas vezes: a de baixo dá o tamanho, a quina cortada pinta o fundo e a de cima fica à vista
                 botao(stack![dentro(letra), canvas(Chanfro { cor: ACCENT(), em_cima: clareado(ACCENT()), corte: 9.0 }).width(Length::Fill).height(Length::Fill), dentro(letra)], None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(aperta))
@@ -1202,10 +1214,22 @@ impl App {
                 botao(dentro(letra), (!principal_com_anel()).then(PANEL_2), PANEL_3(), LINE_STRONG(), 28.0, Some(aperta))
             }
         };
-        let botoes = row![grande(MAIS, if criando { "Criando a sala…".to_owned() } else { "Criar sala".to_owned() }, true, Mensagem::Criar), container(grande(PORTA, "Entrar com código".to_owned(), false, Mensagem::IrEntrar)).id(alvos::ENTRAR_COM_CODIGO)].spacing(14);
+        // A setinha por cima da ponta do Criar sala: outro botão, com o fundo do mouse em cima até a borda
+        let letra = tinta_do_principal();
+        let em_cima = Color { a: 0.14, ..letra };
+        let quina = canto(28.0);
+        let raio = iced::border::Radius { top_left: 0.0, top_right: quina, bottom_right: if crate::tema::desenho() == Desenho::Eva { 9.0 } else { quina }, bottom_left: 0.0 };
+        let menu_aberto = self.menu_de_criar.is_some();
+        let setinha = iced::widget::button(container(icone(if menu_aberto { SUBIR } else { SETA }, letra, 18.0)).center(Length::Fill)).padding(0).width(LARGURA_DA_SETINHA).height(56).on_press(Mensagem::AlternarMenuDeCriar).style(move |_, status| {
+            let aceso = menu_aberto || matches!(status, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
+            iced::widget::button::Style { background: aceso.then_some(Background::Color(em_cima)), border: Border { radius: raio, ..Border::default() }, ..iced::widget::button::Style::default() }
+        });
+        let divisa = container(Space::new()).width(1).height(26).style(fundo(Color { a: 0.28, ..letra }));
+        let ponta = container(row![divisa, container(setinha).id(alvos::OPCOES)].align_y(Alignment::Center)).align_right(Length::Fill).height(Length::Fill);
+        let criar = stack![grande(MAIS, if criando { "Criando a sala…".to_owned() } else { "Criar sala".to_owned() }, true, Mensagem::Criar), ponta];
+        let botoes = row![criar, container(grande(PORTA, "Entrar com código".to_owned(), false, Mensagem::IrEntrar)).id(alvos::ENTRAR_COM_CODIGO)].spacing(14);
         let pe_dos_botoes = row![
             rotulo("Abre na hora. Os amigos entram só com o código.", 13.0, MUTED()),
-            container(link("Opções", 13.0, MUTED(), Mensagem::AlternarOpcoes)).id(alvos::OPCOES),
             crate::onde::ao_apertar(link("Como entrar numa sala?", 13.0, if self.lista_do_passo_a_passo.is_some() { TEXTO() } else { MUTED() }, Mensagem::AbrirListaDoPassoAPasso), Mensagem::Apertou),
         ]
         .spacing(18);
@@ -1251,7 +1275,7 @@ impl App {
         if self.logado() {
             // Amigos online: a foto, o nome e o que estão fazendo. Clicar abre as ações (entrar na sala, mensagem, ligar, chamar)
             let online: Vec<&nebula_conta::Amigo> = self.conta.amigos.iter().filter(|a| a.online).collect();
-            let cabeca = row![text(format!("Amigos online · {}", online.len())).size(17).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Adicionar amigo", Tipo::Discreto, 32.0, 12.5, Some(MAIS), Some(Mensagem::AdicionandoAmigo(true)))].align_y(Alignment::Center);
+            let cabeca = row![text(format!("Amigos online · {}", online.len())).size(17).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Adicionar amigo", Tipo::Discreto, 32.0, 12.5, Some(AMIGO_MAIS), Some(Mensagem::AdicionandoAmigo(true)))].align_y(Alignment::Center);
             let mut amigos = if self.conta.amigos.is_empty() { column![self.cartao_sem_amigos()] } else { column![cabeca] }.spacing(12).width(Length::Fill);
             if online.is_empty() && !self.conta.amigos.is_empty() {
                 amigos = amigos.push(rotulo("Ninguém online agora.", 14.0, MUTED()));
@@ -1292,7 +1316,6 @@ impl App {
             rotulo(format!("Nebula {} · nativo", env!("CARGO_PKG_VERSION")), 13.0, MUTED()),
             Space::new().width(Length::Fill),
             link(if self.atualizacao.procurando { "Procurando…" } else { "Procurar atualização" }, 13.0, MUTED(), Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Inicio))),
-            link("Novidades", 13.0, MUTED(), Mensagem::AbrirNovidades),
         ]
         .spacing(16);
         // No Renascença, o conteúdo num cartão de nogueira escura com as folhas de ouro nos cantos (`.home-card`); no Top Gun, num MFD
@@ -1331,9 +1354,7 @@ impl App {
             item(ESTRELA_PERFIL, "Seu perfil", None, TEXTO(), Mensagem::AlternarConta),
             com_selo(item(AJUSTES, "Configurações", self.dica_dos_jogos_novos(), TEXTO(), self.abrir_configuracoes()), self.jogos_novos_da_steam(), 26.0),
             separador(),
-            item(NOVIDADE, "Novidades", None, TEXTO(), Mensagem::AbrirNovidades),
             item(FEEDBACK, "Feedback e bugs", Some("Um bug ou uma ideia"), TEXTO(), Mensagem::AbrirFeedback),
-            if self.apoio_configurado() { item(APOIO, "Apoiar o Nebula", Some("Com Pix, no valor que você quiser"), TEXTO(), Mensagem::AbrirApoio) } else { Space::new().into() },
             separador(),
             item(TESOURA, "Salvar clipe", Some("Os últimos segundos da transmissão"), TEXTO(), Mensagem::SalvarClipe),
             if self.chat_jogo.is_some() {
@@ -1390,19 +1411,28 @@ impl App {
         container(coluna).width(260).style(elevado()).into()
     }
 
-    /// As opções de criar. Sala no PC do host fica de fora: o nativo ainda não abre servidor
+    /// O menu da setinha do Criar sala
+    fn menu_de_criar_(&self) -> Element<'_, Mensagem> {
+        let textos = column![rotulo("Criar sala com senha", 14.0, TEXTO()), rotulo("Você define a senha agora", 12.0, MUTED())];
+        let dentro = container(row![icone(CADEADO, MUTED(), 18.0), textos].spacing(12).align_y(Alignment::Center)).padding(Padding::from([8, 12])).width(Length::Fill);
+        let item = container(botao(dentro, None, PANEL_3(), Color::TRANSPARENT, 10.0, Some(Mensagem::AlternarOpcoes))).id(alvos::CRIAR_COM_SENHA);
+        container(item).padding(6).width(LARGURA_DO_MENU_DE_CRIAR).style(elevado()).into()
+    }
+
+    /// O Criar sala com senha: a senha e quem entra sem ela. Sala no PC do host fica de fora: o nativo ainda não abre servidor
     fn dialogo_de_opcoes(&self) -> Element<'_, Mensagem> {
-        let curta = !self.senha_escolhida.trim().is_empty() && self.senha_escolhida.trim().len() < 4;
+        let vale = self.senha_escolhida_vale();
+        let curta = !self.senha_escolhida.trim().is_empty() && !vale;
         let mut coluna = column![
-            row![text("Opções da sala").size(20).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::AlternarOpcoes)].align_y(Alignment::Center),
-            container(rotulado("Senha", campo("Vazia, o app gera uma", &self.senha_escolhida, CORPO, false, Mensagem::SenhaDaSala, Some(Mensagem::Criar)))).id(alvos::SENHA_DA_SALA),
+            row![text("Criar sala com senha").size(20).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_icone(J_FECHAR, TEXTO(), 36.0, 16.0, false, Mensagem::AlternarOpcoes)].align_y(Alignment::Center),
+            container(rotulado("Senha", campo("Pelo menos 4 letras ou números", &self.senha_escolhida, CORPO, false, Mensagem::SenhaDaSala, vale.then_some(Mensagem::Criar)).id(CAMPO_DA_SENHA_NOVA))).id(alvos::SENHA_DA_SALA),
         ]
         .spacing(14);
         if curta {
             coluna = coluna.push(rotulo("A senha precisa ter pelo menos 4 caracteres.", 12.0, DANGER()));
         }
         coluna = coluna.push(container(row![rotulo("Amigos de quem está na sala podem entrar", 13.0, TEXTO()).width(Length::Fill), chave(self.amigos_ao_criar, Mensagem::AlternarAmigosAoCriar)].spacing(8).align_y(Alignment::Center)).id(alvos::AMIGOS_AO_CRIAR));
-        coluna = coluna.push(container(botao_texto("Criar sala", Tipo::Primario, 40.0, 14.0, None, (!curta).then_some(Mensagem::Criar)).width(Length::Fill)).id(alvos::CRIAR));
+        coluna = coluna.push(container(botao_texto("Criar sala", Tipo::Primario, 40.0, 14.0, None, vale.then_some(Mensagem::Criar)).width(Length::Fill)).id(alvos::CRIAR));
         let dialogo = container(coluna).padding(20).width(420).style(elevado());
         container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK })).into()
     }

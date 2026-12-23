@@ -67,13 +67,41 @@ fn aplicar(app: &mut App, mensagens: Vec<Mensagem>) {
 fn o_primeiro_clique_vale() {
     let mut app = no_layout_normal();
 
-    // As opções de criar: senha curta não passa
-    let m = clicar(&app, "Opções");
+    // A setinha do Criar sala abre o menu, e só ela: o resto do botão cria direto
+    use nebula_iced::passo_a_passo::alvos;
+    assert!(!ve(&app, "Opções"));
+    let r = onde_esta(&app, alvos::OPCOES);
+    let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(m[..], [Mensagem::AlternarMenuDeCriar]), "{m:?}");
+    let m = clicar_em(&app, r.x - 6.0, r.center_y());
+    assert!(matches!(m[..], [Mensagem::Criar]), "ao lado da setinha: {m:?}");
+    aplicar(&mut app, vec![Mensagem::MenuDeCriar(Some(r))]);
+    let item = onde_esta(&app, alvos::CRIAR_COM_SENHA);
+    assert!(item.y >= r.y + r.height, "o menu fica embaixo do botão: {item:?}");
+    // Clicar fora fecha
+    let m = clicar_em(&app, 40.0, 300.0);
+    assert!(matches!(m[..], [Mensagem::FecharPaineis]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.menu_de_criar.is_none());
+    aplicar(&mut app, vec![Mensagem::MenuDeCriar(Some(r))]);
+    let m = clicar(&app, "Criar sala com senha");
     assert!(matches!(m[..], [Mensagem::AlternarOpcoes]), "{m:?}");
-    aplicar(&mut app, vec![Mensagem::AlternarOpcoes, Mensagem::SenhaDaSala("abc".into())]);
-    let m = clicar(&app, "Criar sala");
-    assert!(m.is_empty(), "senha de 3 letras não cria: {m:?}");
-    aplicar(&mut app, vec![Mensagem::SenhaDaSala(String::new()), Mensagem::AlternarOpcoes]);
+    aplicar(&mut app, m);
+    assert!(app.opcoes_abertas && app.menu_de_criar.is_none());
+
+    // Sem senha, ou com uma curta, o diálogo não cria
+    let criar = onde_esta(&app, alvos::CRIAR);
+    assert!(clicar_em(&app, criar.center_x(), criar.center_y()).is_empty(), "sem senha não cria");
+    aplicar(&mut app, vec![Mensagem::SenhaDaSala("abc".into())]);
+    let criar = onde_esta(&app, alvos::CRIAR);
+    assert!(clicar_em(&app, criar.center_x(), criar.center_y()).is_empty(), "senha de 3 letras não cria");
+    aplicar(&mut app, vec![Mensagem::SenhaDaSala("pizza".into())]);
+    let criar = onde_esta(&app, alvos::CRIAR);
+    let m = clicar_em(&app, criar.center_x(), criar.center_y());
+    assert!(matches!(m[..], [Mensagem::Criar]), "{m:?}");
+    // Fechar sem criar esquece a senha
+    aplicar(&mut app, vec![Mensagem::AlternarOpcoes]);
+    assert!(app.senha_escolhida.is_empty() && !app.opcoes_abertas);
 
     // Início
     let m = clicar(&app, "Criar sala");
@@ -1685,12 +1713,20 @@ fn o_passo_a_passo_do_host_e_o_alvo_que_some() {
     let r = onde_esta(&app, alvos::OPCOES);
     aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
     let m = clicar_em(&app, r.center_x(), r.center_y());
+    assert!(matches!(&m[..], [Mensagem::AlternarMenuDeCriar]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::MenuDeCriar(Some(r))]);
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 1);
+    let r = onde_esta(&app, alvos::CRIAR_COM_SENHA);
+    aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    let m = clicar_em(&app, r.center_x(), r.center_y());
     assert!(matches!(&m[..], [Mensagem::AlternarOpcoes]), "{m:?}");
     aplicar(&mut app, m);
-    // As opções abertas: a senha e a chave dos amigos só se explicam
-    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 1);
+    // O diálogo aberto: a senha só segue quando vale; a chave dos amigos só se explica
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 2);
     let r = onde_esta(&app, alvos::SENHA_DA_SALA);
     aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
+    assert!(!ve(&app, "Entendi"));
+    aplicar(&mut app, vec![Mensagem::SenhaDaSala("pizza".into())]);
     let m = clicar(&app, "Entendi");
     aplicar(&mut app, m);
     let r = onde_esta(&app, alvos::AMIGOS_AO_CRIAR);
@@ -1698,7 +1734,7 @@ fn o_passo_a_passo_do_host_e_o_alvo_que_some() {
     assert!(ve(&app, "Quem pode entrar sem senha"));
     let m = clicar(&app, "Entendi");
     aplicar(&mut app, m);
-    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 3);
+    assert_eq!(app.passo_a_passo.as_ref().unwrap().i, 4);
     let r = onde_esta(&app, alvos::CRIAR);
     aplicar(&mut app, vec![Mensagem::AlvoMedido(Some(r))]);
     assert!(ve(&app, "Isso abre uma sala de verdade. Ela fecha quando todo mundo sair, e no fim do passo a passo dá para encerrar."));
@@ -1837,7 +1873,7 @@ fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
     // Na sala, o host com um amigo online: o Convidar do envelope acende, e clicar nele segue
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() })), Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
     let mut p = PassoAPasso::novo(Roteiro::Criar);
-    p.i = 5;
+    p.i = 6;
     app.passo_a_passo = Some(p);
     aplicar(&mut app, vec![Mensagem::PassoSeguinte]);
     assert!(app.amigos_aberto && !app.menu_aberto, "o envelope abre e o menu da sala fecha");
@@ -2592,11 +2628,6 @@ fn apoiar_com_pix_e_mandar_feedback() {
 
     // Na sala, pelo Mais; com o feedback aberto, o arquivo arrastado vira o print e não vai para o chat
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AlternarMais]);
-    let m = clicar(&app, "Apoiar o Nebula");
-    assert!(matches!(m[..], [Mensagem::AbrirApoio]), "{m:?}");
-    aplicar(&mut app, m);
-    assert!(app.apoio_aberto && !app.mais_aberto);
-    aplicar(&mut app, vec![Mensagem::FecharApoio, Mensagem::AlternarMais]);
     let m = clicar(&app, "Feedback e bugs");
     assert!(matches!(m[..], [Mensagem::AbrirFeedback]), "{m:?}");
     aplicar(&mut app, m);

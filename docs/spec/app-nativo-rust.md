@@ -1011,8 +1011,9 @@ sem ninguém mexendo no PC, isso não aconteceu. A suspeita era um clique extern
 usam o winit, então vale investigar se a causa está nele.
 
 ## Apoio e feedback
-Os mesmos do app atual (`renderer/apoio.js` e `renderer/feedback.js`), em `nebula-iced/src/apoio.rs` e `src/app/apoio.rs`. Abrem pelo
-menu da conta (Início) e pelo Mais (sala). O Apoiar também tem um botão sempre à vista no topo do Início. Esc e clicar fora fecham.
+Os mesmos do app atual (`renderer/apoio.js` e `renderer/feedback.js`), em `nebula-iced/src/apoio.rs` e `src/app/apoio.rs`. O Feedback
+abre pelo menu da conta (Início) e pelo Mais (sala). O Apoiar abre só pelo botão do topo do Início, ao lado do de Novidades; os dois não
+se repetem no menu da conta nem no Mais. Esc e clicar fora fecham.
 
 - **Apoiar com Pix:** os valores R$ 5, 10, 20, 50 ou Outro, o QR, o Pix copia e cola e a chave aleatória, com Copiar. O código é montado
   aqui, igual ao do app atual (o teste confere os mesmos códigos). Nada passa pelo app nem pela RazzeAPI.

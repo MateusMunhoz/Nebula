@@ -62,6 +62,8 @@ pub const CONTROLES_DA_TELA: f32 = 46.0;
 pub const PILULA_DAS_TELAS: f32 = 50.0;
 /// O campo de escrever da conversa aberta, para o foco ir para ele ao abrir
 pub const CAMPO_DA_CONVERSA: &str = "campo-da-conversa";
+/// A senha do Criar sala com senha: o diálogo abre com o cursor nela
+pub const CAMPO_DA_SENHA_NOVA: &str = "campo-da-senha-nova";
 /// Os campos da janela Música: o de cima (link ou nome) e o do nome da playlist
 pub const CAMPO_DA_MUSICA: &str = "campo-da-musica";
 pub const CAMPO_DA_PLAYLIST: &str = "campo-da-playlist";
@@ -772,6 +774,10 @@ pub enum Mensagem {
     VoltarVolume,
     // Opções da sala
     AlternarOpcoes,
+    /// A setinha do Criar sala: abre (ou fecha) o menu com o Criar sala com senha
+    AlternarMenuDeCriar,
+    /// Onde a setinha está, para o menu nascer embaixo dela
+    MenuDeCriar(Option<iced::Rectangle>),
     SenhaDaSala(String),
     AlternarAmigosAoCriar,
     AlternarAmigosNaSala,
@@ -1249,9 +1255,11 @@ pub struct App {
     pub mudo: bool,
     pub surdo: bool,
     pub voz_tempo: String,
-    /// O diálogo de Opções da sala, no Início
+    /// O menu da setinha do Criar sala, e onde ela está
+    pub menu_de_criar: Option<iced::Rectangle>,
+    /// O diálogo do Criar sala com senha, no Início
     pub opcoes_abertas: bool,
-    /// A senha que a pessoa escolheu. Vazia, o app gera uma
+    /// A senha digitada no diálogo. Só vale para a sala que está sendo criada
     pub senha_escolhida: String,
     pub amigos_ao_criar: bool,
     /// O campo de mudar a senha, no menu da sala
@@ -2012,6 +2020,7 @@ impl App {
             mudo: false,
             surdo: false,
             voz_tempo: "00:00".into(),
+            menu_de_criar: None,
             opcoes_abertas: false,
             senha_escolhida: String::new(),
             amigos_ao_criar: true,
@@ -2213,7 +2222,7 @@ impl App {
 
     /// Algo aberto por cima da tela, que um clique fora fecha
     pub fn tem_painel(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.avatar.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.avatar.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.mais_aberto || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.menu_de_criar.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
     }
 
     /// Onde a página do YouTube fica, abaixo do cabeçalho do quadro
@@ -4721,7 +4730,21 @@ impl App {
             Mensagem::Endereco(t) => self.endereco = t,
             Mensagem::Codigo(t) => self.codigo = t,
             Mensagem::Senha(t) => self.senha = t,
-            Mensagem::AlternarOpcoes => self.opcoes_abertas = !self.opcoes_abertas,
+            Mensagem::AlternarMenuDeCriar => {
+                if self.menu_de_criar.take().is_none() {
+                    return crate::passo_a_passo::onde_esta(crate::passo_a_passo::alvos::OPCOES).map(Mensagem::MenuDeCriar);
+                }
+            }
+            Mensagem::MenuDeCriar(onde) => self.menu_de_criar = onde,
+            Mensagem::AlternarOpcoes => {
+                self.menu_de_criar = None;
+                self.opcoes_abertas = !self.opcoes_abertas;
+                // Fechou sem criar: a senha não sobra para o próximo Criar sala
+                self.senha_escolhida.clear();
+                if self.opcoes_abertas {
+                    return iced::widget::operation::focus(CAMPO_DA_SENHA_NOVA);
+                }
+            }
             Mensagem::SenhaDaSala(t) => self.senha_escolhida = t,
             Mensagem::AlternarAmigosAoCriar => self.amigos_ao_criar = !self.amigos_ao_criar,
             Mensagem::AlternarAmigosNaSala => {
@@ -4777,9 +4800,14 @@ impl App {
                 if self.tela != Tela::Inicio {
                     return Task::none();
                 }
+                // No diálogo a senha é de quem cria: curta ou vazia, não vira uma gerada sem a pessoa saber
+                if self.opcoes_abertas && !self.senha_escolhida_vale() {
+                    return Task::none();
+                }
                 self.aviso = None;
-                self.opcoes_abertas = false;
-                self.senha = if self.senha_escolhida.trim().len() >= 4 { self.senha_escolhida.trim().to_owned() } else { protocolo::senha_nova() };
+                self.menu_de_criar = None;
+                self.senha = if std::mem::take(&mut self.opcoes_abertas) { self.senha_escolhida.trim().to_owned() } else { protocolo::senha_nova() };
+                self.senha_escolhida.clear();
                 self.codigo.clear();
                 self.conectar(Config { url: com_esquema(&self.endereco), nome: self.nome.trim().to_owned(), senha: self.senha.clone(), sala: None, criar: true, passe: None });
             }
@@ -5034,7 +5062,7 @@ impl App {
             }
             Mensagem::SairDaTelaCheia => {
                 // Esc fecha o passo a passo antes de tudo, e deixa o app como está
-                if self.passo_a_passo.take().is_some() || self.lista_do_passo_a_passo.take().is_some() {
+                if self.passo_a_passo.take().is_some() || self.lista_do_passo_a_passo.take().is_some() || self.menu_de_criar.take().is_some() {
                     return Task::none();
                 }
                 // e o painel de administração (a pergunta por cima dele primeiro)
@@ -5208,6 +5236,7 @@ impl App {
                     return Task::none();
                 }
                 self.menu_do_amigo = None;
+                self.menu_de_criar = None;
                 self.lista_do_passo_a_passo = None;
                 self.conta_aberta = false;
                 self.amigos_aberto = false;
@@ -7423,12 +7452,17 @@ impl App {
                 if self.tela == Tela::Sala {
                     return Task::done(Mensagem::ConvidarAmigo(id));
                 }
-                let senha = if self.senha_escolhida.trim().len() >= 4 { self.senha_escolhida.trim().to_owned() } else { protocolo::senha_nova() };
+                let senha = protocolo::senha_nova();
                 let config = Config { url: com_esquema(&self.endereco), nome: self.nome.trim().to_owned(), senha: senha.clone(), sala: None, criar: true, passe: None };
                 return self.entrar_em(Entrada { config, senha, voz: false, chamar: None, convidar: Some(id) });
             }
         }
         Task::none()
+    }
+
+    /// A senha do Criar sala com senha já serve (o servidor pede pelo menos 4)
+    pub fn senha_escolhida_vale(&self) -> bool {
+        self.senha_escolhida.trim().len() >= 4
     }
 
     /// A sala aberta para os amigos em que este amigo está (o índice em `conta.salas`), menos a minha, como `salaDoAmigo`

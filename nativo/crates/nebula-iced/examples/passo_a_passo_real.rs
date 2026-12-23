@@ -78,27 +78,27 @@ fn main() {
             // O roteiro do host, com uma sala de verdade
             13 if medido(0) => avancar(14, vec![foto("host-1")]),
             14 => avancar(15, vec![Mensagem::AlternarOpcoes]),
-            15 if medido(1) => avancar(16, vec![foto("host-2")]),
+            15 if medido(2) => avancar(16, vec![Mensagem::SenhaDaSala("pizza-azul".into()), foto("host-2")]),
             16 => avancar(17, vec![Mensagem::PassoSeguinte]),
-            17 if medido(2) => avancar(30, vec![foto("host-3")]),
+            17 if medido(3) => avancar(30, vec![foto("host-3")]),
             30 => avancar(18, vec![Mensagem::PassoSeguinte]),
-            18 if medido(3) => avancar(19, vec![foto("host-4")]),
+            18 if medido(4) => avancar(19, vec![foto("host-4")]),
             19 => avancar(20, vec![Mensagem::Criar]),
-            20 if a.tela == Tela::Sala && medido(4) => avancar(21, vec![foto("host-5")]),
+            20 if a.tela == Tela::Sala && medido(5) => avancar(21, vec![foto("host-5")]),
             21 => avancar(22, vec![Mensagem::AlternarMenu]),
-            22 if medido(5) => avancar(23, vec![foto("host-6")]),
+            22 if medido(6) => avancar(23, vec![foto("host-6")]),
             23 => avancar(24, vec![Mensagem::PassoSeguinte]),
-            // Sem conta, o "Convidar um amigo" (6) fica de fora: o próximo é o Convidar do topo
-            24 if medido(7) => {
+            // Sem conta, o "Convidar um amigo" (7) fica de fora: o próximo é o Convidar do topo
+            24 if medido(8) => {
                 assert!(!a.menu_aberto, "no Convidar, o menu da sala fecha (aberto, ele engoliria o clique)");
                 avancar(31, vec![foto("host-7"), Mensagem::PassoAnterior])
             }
             // Voltar ao passo do menu o abre de novo
-            31 if medido(5) => {
+            31 if medido(6) => {
                 assert!(a.menu_aberto, "voltando, o menu da sala abre");
                 avancar(32, vec![Mensagem::PassoSeguinte])
             }
-            32 if medido(7) => avancar(25, vec![]),
+            32 if medido(8) => avancar(25, vec![]),
             25 => avancar(26, vec![Mensagem::PassoSeguinte]),
             26 if p.is_some_and(|p| p.fim == Some(Fim::SalaAberta)) => avancar(27, vec![foto("host-fim")]),
             27 => avancar(28, vec![Mensagem::EncerrarSalaDeTeste]),
@@ -127,7 +127,7 @@ fn main() {
                 println!("EXEMPLOS OK");
                 let (eu, beto) = ("a".repeat(32), "b".repeat(32));
                 let usuario = Usuario { id: eu, nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
-                let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, atividade: None };
+                let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
                 let agora = chrono::Local::now().timestamp_millis() - 60_000;
                 let dele = |n: u64, texto: String| Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem: MensagemDireta { id: n.to_string(), seq: n, de: beto.clone(), texto, quando: agora + n as i64 * 1000, trancada: false, sem_criptografia: false, chave_mudou: false, ..Default::default() } });
                 let mut mensagens = vec![Mensagem::SairDoPassoAPasso, Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() }))];

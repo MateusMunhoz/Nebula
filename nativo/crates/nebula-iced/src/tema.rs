@@ -995,6 +995,8 @@ pub mod icones {
     pub const CADEADO: &str = "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4";
     /// O alfinete de travar a conversa aberta, como `ICON.pin`
     pub const ALFINETE: &str = "M12 17v5M9 3h6l-1 6 4 4H6l4-4z";
+    /// Uma pessoa com o +, o visto e o ?: adicionar como amigo, já é, e diz ser mas não provou
+    pub const AMIGO_MAIS: &str = "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M19 8v6M16 11h6";
     pub const LAPIS: &str = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4";
     pub const MAIS_OPCOES: &str = "M5 12h.01M12 12h.01M19 12h.01";
     pub const ESTRELA_PERFIL: &str = "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0";
