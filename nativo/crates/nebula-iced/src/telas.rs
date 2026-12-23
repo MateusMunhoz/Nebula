@@ -202,6 +202,7 @@ const NOME_NO_CARTAO: f32 = CAPA_DO_CARTAO + 2.0;
 /// As abas do cartão são só ícones: os testes acham cada uma por aqui
 const ABA_ATIVIDADE: &str = "cartao-atividade";
 const ABA_VOZ: &str = "cartao-voz";
+const LINHA_DO_VOLUME: &str = "cartao-volume";
 const PILULA_DO_CANAL: &str = "cartao-canal";
 const SELO_DE_AMIGO: &str = "cartao-amigo";
 const SETA_DO_CARTAO: &str = "cartao-seta";
@@ -2257,10 +2258,10 @@ impl App {
             let silenciado = self.silenciado_por_mim(&p.nome);
             let volume = self.volume_guardado(&p.nome);
             let nivel = self.niveis_do_som.0.get(&p.id).copied().unwrap_or(0.0);
-            let valor = if silenciado { "Mudo".to_owned() } else { texto_do_volume(volume) };
+            let valor = if silenciado { "Mudo".to_owned() } else { format!("{}%", em_porcento(volume)) };
             coluna = coluna.push(column![
                 row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando, false, false), rotulo(p.nome.clone(), 13.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)).width(Length::Fill), rotulo(valor, 12.0, if silenciado { AVISO() } else { MUTED() })].spacing(8).align_y(Alignment::Center),
-                controle_de_volume(volume, 2.0, 1.0, Some(nivel), move |g| Mensagem::VolumeDe(id.clone(), g * 100.0)),
+                controle_em_porcento(volume, 2.0, 1.0, Some(nivel), move |g| Mensagem::VolumeDe(id.clone(), g * 100.0)),
             ]
             .spacing(6));
         }
@@ -4785,15 +4786,11 @@ impl App {
             coluna = coluna.push(
                 row![
                     botao_com_dica(if silenciado { SEM_SOM } else { ALTO_FALANTE }, if silenciado { AVISO() } else { TEXTO() }, 30.0, 16.0, silenciar, false, Mensagem::SilenciarPessoa),
-                    barra_de_volume("Só para você", volume, 2.0, 1.0, nivel, |g| Mensagem::VolumeDaPessoa(g * 100.0)),
-                    container(valor_do_volume(volume, 1.0, MUTED(), |g| Mensagem::VolumeDaPessoa(g * 100.0))).width(44).align_x(iced::alignment::Horizontal::Right),
+                    volume_da_pessoa(LINHA_DO_VOLUME, volume, 2.0, 1.0, nivel, |g| Mensagem::VolumeDaPessoa(g * 100.0), Mensagem::VoltarVolume),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
             );
-            if self.volume_mudou(&p.nome) {
-                coluna = coluna.push(container(link("Voltar a 100%", 12.0, ACCENT(), Mensagem::VoltarVolume)).width(Length::Fill).align_x(iced::alignment::Horizontal::Right));
-            }
         } else {
             let mut lista_ = column![].spacing(4);
             let vazia = atividade.is_none() && historico.is_none();
@@ -4832,20 +4829,21 @@ impl App {
             let texto = if playlists == 1 { "1 playlist".to_owned() } else { format!("{playlists} playlists") };
             coluna = coluna.push(botao_texto(format!("Ver playlists ({texto})"), Tipo::Normal, 34.0, 13.0, Some(LISTA), Some(Mensagem::Playlist(crate::app::MsgPlaylist::DaPessoa(p.id.clone())))).width(Length::Fill));
         }
-        // Silenciar para a sala: qualquer um pode, e cada ação aparece no chat. Laranja, de cuidado
+        // Silenciar para a sala: qualquer um pode, e cada ação aparece no chat. Laranja só enquanto vale
         if na_voz && com_silencio {
             let podem = self.silencio_de(&self.eu_na_sala()).is_none();
             match self.silencio_de(&p.id) {
                 Some(s) => {
                     let quem = format!("{} para a sala por {}", if s.surdo { "Ensurdecido" } else { "Silenciado" }, if s.por.is_empty() { "alguém" } else { &s.por });
                     let liberar = if s.surdo { "Liberar áudio" } else { "Liberar microfone" };
-                    coluna = coluna.push(row![icone(CADEADO, AVISO(), 14.0), rotulo(quem, 12.0, MUTED()).width(Length::Fill), acao(if s.surdo { FONE } else { MIC }, liberar, ACCENT(), podem.then_some(Mensagem::LiberarParaSala))].spacing(8).align_y(Alignment::Center));
+                    coluna = coluna.push(row![icone(CADEADO, AVISO(), 14.0), rotulo(quem, 12.0, MUTED()).width(Length::Fill)].spacing(8).align_y(Alignment::Center));
+                    coluna = coluna.push(acao(if s.surdo { FONE } else { MIC }, liberar, true, podem.then_some(Mensagem::LiberarParaSala)).width(Length::Fill));
                 }
                 None => {
                     coluna = coluna.push(row![
-                        dica(acao(MIC_OFF, "Silenciar para a sala", AVISO(), podem.then_some(Mensagem::SilenciarParaSala(false))), "Ninguém mais ouve o microfone dela".to_owned()),
-                        dica(acao(FONE_OFF, "Ensurdecer", AVISO(), podem.then_some(Mensagem::SilenciarParaSala(true))), "Também corta o que ela ouve".to_owned()),
-                    ].spacing(6));
+                        dica(acao(MIC_OFF, "Silenciar para a sala", false, podem.then_some(Mensagem::SilenciarParaSala(false))).width(Length::FillPortion(3)), "Ninguém mais ouve o microfone dela".to_owned()),
+                        dica(acao(FONE_OFF, "Ensurdecer", false, podem.then_some(Mensagem::SilenciarParaSala(true))).width(Length::FillPortion(2)), "Também corta o que ela ouve".to_owned()),
+                    ].spacing(8));
                 }
             }
         }
@@ -4853,7 +4851,7 @@ impl App {
         // Ao lado de onde clicou, como a miniatura do app atual; a altura é estimada pela maior das duas abas, para trocar de aba
         // não tirar o cartão da janela
         let da_atividade = altura_da_lista + if playlists > 0 { 46.0 } else { 0.0 };
-        let da_voz = 56.0 + if com_silencio { 38.0 } else { 0.0 };
+        let da_voz = 30.0 + if com_silencio { 44.0 } else { 0.0 } + if self.silencio_de(&p.id).is_some() { 28.0 } else { 0.0 };
         let altura = ALTURA_DO_TOPO + 42.0 + da_atividade.max(da_voz);
         let lugar = crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho);
         let cartao = container(opaque(container(column![self.topo_do_cartao(p), coluna]).width(340).style(elevado_com_capa()))).padding(Padding { top: lugar.y.round(), left: lugar.x.round(), right: 0.0, bottom: 0.0 });
@@ -5156,7 +5154,7 @@ impl App {
 
     /// O diálogo de transmitir, como `#shareDialog`. Som do PC, quem pode assistir e o modo de codificação ainda não existem
     fn dialogo_transmitir(&self) -> Element<'_, Mensagem> {
-        let (largura, altura) = ((self.tamanho.width - 80.0).min(900.0), (self.tamanho.height - 80.0).min(600.0));
+        let (largura, altura) = ((self.tamanho.width - 80.0).min(900.0), (self.tamanho.height - 80.0).min(680.0));
         let lista = self.fontes.as_deref();
         let conta = |janelas: bool| lista.map_or(0, |l| l.iter().filter(|f| f.fonte.camera.is_none() && f.fonte.janela == janelas).count());
         let cameras = lista.map_or(0, |l| l.iter().filter(|f| f.fonte.camera.is_some()).count());
@@ -5198,6 +5196,8 @@ impl App {
         ]
         .spacing(6)
         .width(300);
+        // Com muitos apps na lista, os ajustes rolam em vez de passar por cima do pé; os 12 da direita são o lugar da barra
+        let ajustes = rolagem(container(ajustes).padding(Padding { top: 0.0, left: 0.0, right: 12.0, bottom: 0.0 })).height(Length::Fill);
 
         let escolhida = lista.and_then(|l| l.iter().find(|f| Some(f.fonte.id) == self.fonte));
         let resumo = escolhida.map_or("Escolha uma tela ou janela".to_owned(), |f| f.fonte.titulo.clone());

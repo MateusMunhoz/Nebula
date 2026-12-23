@@ -212,18 +212,36 @@ fn o_primeiro_clique_vale() {
     aplicar(&mut app, m);
     assert!(app.cartao_em.is_some_and(|p| p.y > 400.0), "o cartão nasce no ponto do clique");
     // Abre na Atividade; o volume fica na aba Voz
-    assert!(!app.cartao_na_voz && !ve(&app, "Só para você"));
+    assert!(!app.cartao_na_voz && !ve_id(&app, LINHA_DO_VOLUME));
     let m = clicar_id(&app, ABA_VOZ);
     assert!(matches!(m[..], [Mensagem::AbaDoCartao(true)]), "{m:?}");
     aplicar(&mut app, m);
-    // O nome fica em cima da barra do volume, que é o próprio controle: o clique passa por ele e não fecha o cartão
-    let m = clicar(&app, "Só para você");
-    assert!(matches!(m[..], [Mensagem::VolumeDaPessoa(_), Mensagem::SalvarVoz]), "{m:?}");
+    // Clicar na linha mexe no volume e não fecha o cartão (no meio dela já é 100%: só guarda)
+    let m = clicar_id(&app, LINHA_DO_VOLUME);
+    assert!(matches!(m[..], [Mensagem::SalvarVoz] | [Mensagem::VolumeDaPessoa(_), Mensagem::SalvarVoz]), "{m:?}");
     assert!(matches!(clicar_id(&app, ABA_ATIVIDADE)[..], [Mensagem::AbaDoCartao(false)]));
     aplicar(&mut app, vec![Mensagem::VolumeDaPessoa(150.0)]);
     assert_eq!(app.volume_guardado("Andrick"), 1.5);
+    // Em %, e a roda do mouse anda de 1 em 1
+    for (dentes, fica) in [(1.0, "151%"), (-1.0, "150%"), (-1.0, "149%")] {
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        let barra = tela.find(iced::widget::Id::new(LINHA_DO_VOLUME)).unwrap().visible_bounds().unwrap();
+        tela.point_at(barra.center());
+        let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: dentes } })]);
+        let m = tela.into_messages().collect();
+        aplicar(&mut app, m);
+        assert!(ve(&app, fica), "{fica}: {}", app.volume_guardado("Andrick"));
+    }
     assert_eq!(app.volume_guardado("Mateus"), 1.0);
-    let m = clicar(&app, "Voltar a 100%");
+    // O + e o − ficam colados no número, que volta a 100%
+    for (lado, fica) in [(34.0, "150%"), (-34.0, "149%")] {
+        let numero = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(format!("{}%", (app.volume_guardado("Andrick") * 100.0).round())).unwrap().visible_bounds().unwrap().center();
+        let m = clicar_em(&app, numero.x + lado, numero.y);
+        assert!(matches!(m[..], [Mensagem::Salvando(_)]), "{m:?}");
+        aplicar(&mut app, m);
+        assert!(ve(&app, fica), "{fica}: {}", app.volume_guardado("Andrick"));
+    }
+    let m = clicar(&app, "149%");
     assert!(matches!(m[..], [Mensagem::VoltarVolume]), "{m:?}");
     aplicar(&mut app, m);
     assert_eq!(app.volume_guardado("Andrick"), 1.0);
@@ -427,6 +445,7 @@ fn ve(app: &App, texto: &str) -> bool {
 /// As abas do cartão da pessoa, que são só ícones (telas.rs)
 const ABA_ATIVIDADE: &str = "cartao-atividade";
 const ABA_VOZ: &str = "cartao-voz";
+const LINHA_DO_VOLUME: &str = "cartao-volume";
 const SELO_DE_AMIGO: &str = "cartao-amigo";
 
 /// O que não tem letras, achado pelo id
@@ -1782,6 +1801,36 @@ fn com_varias_cameras_o_app_pergunta_qual_usar() {
     app.prefs.camera = String::new();
     aplicar(&mut app, vec![Mensagem::CamerasParaOCanto(vec![cam(3, "Única")])]);
     assert!(app.menu_de_cameras.is_none() && app.prefs.camera == "\\\\?\\usb#3");
+}
+
+/// Com muitos apps tocando som, os chips passavam por cima do Cancelar: agora a coluna dos ajustes rola
+#[test]
+fn a_lista_de_apps_ignorados_nao_passa_por_cima_do_pe() {
+    use nebula_media::som_do_pc::AppComSom;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.escolhendo_tela = true;
+    app.prefs.som_do_pc = true;
+    let nomes = ["Spotify", "Firefox", "Nebula", "Steam", "Wallpaper Engine", "Zen", "App A", "App B", "App C", "App D", "App E", "App F"];
+    aplicar(&mut app, vec![Mensagem::FontesProntas(Vec::new()), Mensagem::AppsComSom(nomes.iter().map(|n| AppComSom { exe: format!("{n}.exe"), nome: (*n).into() }).collect())]);
+    for tamanho in [iced::Size::new(1186.0, 718.0), iced::Size::new(820.0, 560.0)] {
+        app.tamanho = tamanho;
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        let pe = tela.find("Cancelar").expect("o Cancelar").bounds();
+        for nome in nomes {
+            if let Some(v) = tela.find(nome).ok().and_then(|t| t.visible_bounds()) {
+                assert!(v.y + v.height <= pe.y, "{nome} aparece em cima do pé em {tamanho:?}: {v:?} e {pe:?}");
+            }
+        }
+        assert!(matches!(clicar(&app, "Cancelar")[..], [Mensagem::FecharTransmitir]));
+        // O último app continua ao alcance, rolando
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        tela.point_at(Point::new(pe.x + 60.0, tamanho.height / 2.0));
+        let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -30.0 } })]);
+        tela.click("Zen").expect("o Zen, rolando");
+        let m: Vec<_> = tela.into_messages().collect();
+        assert!(matches!(&m[..], [Mensagem::IgnorarApp(e)] if e == "Zen.exe"), "{m:?}");
+    }
 }
 
 #[test]
@@ -4082,7 +4131,7 @@ fn o_volume_maximo_a_roda_e_o_igualar() {
     // A roda e o clique duplo mandam o volume novo e guardam
     aplicar(&mut app, vec![Mensagem::Salvando(Box::new(Mensagem::VolumeDe("2".into(), 50.0)))]);
     assert!((app.volume_guardado("Mateus") - 0.5).abs() < 1e-6);
-    assert!(ve(&app, "\u{2212}6 dB"));
+    assert!(ve(&app, "50%"), "o volume das pessoas é em %");
     // Igualar começa ligado, e desliga sozinho para vozes e telas
     assert!(app.prefs.igualar_vozes && app.prefs.igualar_telas);
     aplicar(&mut app, vec![Mensagem::AlternarIgualarVozes]);
