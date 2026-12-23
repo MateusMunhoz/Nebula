@@ -1511,12 +1511,26 @@ pub fn texto_do_volume(ganho: f32) -> String {
     }
 }
 
+/// O volume de uma pessoa em %, inteiro: 100 é o som como chega
+pub fn em_porcento(ganho: f32) -> f32 {
+    (ganho * 100.0).round()
+}
+
 /// O controle de volume: o deslizante em dB, a roda do mouse anda 1 dB, Ctrl+clique volta ao `padrao`. Com `nivel` (o pico que se
 /// ouve dessa fonte agora, de 0 a 1), um medidor fino embaixo mostra o som chegando. `muda` recebe o ganho novo
 pub fn controle_de_volume<'a>(ganho: f32, maximo: f32, padrao: f32, nivel: Option<f32>, muda: impl Fn(f32) -> Mensagem + Clone + 'a) -> Element<'a, Mensagem> {
-    let posicao = posicao_do_volume(ganho, maximo);
-    let no_deslizante = muda.clone();
-    let deslizante = deslizante(0.0..=100.0, posicao, move |p| no_deslizante(ganho_do_volume(p, maximo)), Mensagem::SalvarVoz).default(posicao_do_volume(padrao, maximo));
+    controle_na_escala((0.0..=100.0, posicao_do_volume(ganho, maximo), posicao_do_volume(padrao, maximo), 100.0 / FAIXA_DO_VOLUME_DB), nivel, move |p| muda(ganho_do_volume(p, maximo)))
+}
+
+/// O mesmo controle para o volume das pessoas, em %: arrastando ou na roda, anda de 1 em 1
+pub fn controle_em_porcento<'a>(ganho: f32, maximo: f32, padrao: f32, nivel: Option<f32>, muda: impl Fn(f32) -> Mensagem + Clone + 'a) -> Element<'a, Mensagem> {
+    controle_na_escala((0.0..=maximo * 100.0, em_porcento(ganho), em_porcento(padrao), 1.0), nivel, move |p| muda(p / 100.0))
+}
+
+/// O que os dois têm em comum. A escala: a faixa, a posição, a posição do padrão e quanto a roda anda
+fn controle_na_escala<'a>((faixa, posicao, padrao, passo): (std::ops::RangeInclusive<f32>, f32, f32, f32), nivel: Option<f32>, muda: impl Fn(f32) -> Mensagem + Clone + 'a) -> Element<'a, Mensagem> {
+    let (menor, maior) = (*faixa.start(), *faixa.end());
+    let deslizante = deslizante(faixa, posicao, muda.clone(), Mensagem::SalvarVoz).default(padrao);
     let mut coluna = column![deslizante].spacing(1);
     if let Some(nivel) = nivel {
         let cheio = (posicao_do_volume(nivel, 1.0) * 10.0).round() as u16;
@@ -1534,8 +1548,7 @@ pub fn controle_de_volume<'a>(ganho: f32, maximo: f32, padrao: f32, nivel: Optio
     iced::widget::mouse_area(coluna)
         .on_scroll(move |d| {
             let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = d;
-            let passo = 100.0 / FAIXA_DO_VOLUME_DB * y.signum();
-            Mensagem::Salvando(Box::new(muda(ganho_do_volume((posicao + passo).clamp(0.0, 100.0), maximo))))
+            Mensagem::Salvando(Box::new(muda((posicao + passo * y.signum()).clamp(menor, maior))))
         })
         .into()
 }
@@ -3282,6 +3295,14 @@ mod testes_do_volume {
         // Cada passo é igual em qualquer ponto: 0,48 dB
         let passo = |p: f32| 20.0 * (ganho_do_volume(p + 1.0, 1.0) / ganho_do_volume(p, 1.0)).log10();
         assert!((passo(5.0) - passo(90.0)).abs() < 1e-3 && (passo(5.0) - 0.48).abs() < 1e-3);
+    }
+
+    #[test]
+    fn o_volume_das_pessoas_anda_de_um_em_um_por_cento() {
+        // Todo valor inteiro volta igual: nenhum passo pula nem trava, nem com o arredondamento do f32
+        for p in 0..=200 {
+            assert_eq!(em_porcento(p as f32 / 100.0), p as f32);
+        }
     }
 
     #[test]

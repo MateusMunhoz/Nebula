@@ -2257,10 +2257,10 @@ impl App {
             let silenciado = self.silenciado_por_mim(&p.nome);
             let volume = self.volume_guardado(&p.nome);
             let nivel = self.niveis_do_som.0.get(&p.id).copied().unwrap_or(0.0);
-            let valor = if silenciado { "Mudo".to_owned() } else { texto_do_volume(volume) };
+            let valor = if silenciado { "Mudo".to_owned() } else { format!("{}%", em_porcento(volume)) };
             coluna = coluna.push(column![
                 row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, p.falando, false, false), rotulo(p.nome.clone(), 13.0, TEXTO()).font(self.fonte_de(&p.id, CORPO)).width(Length::Fill), rotulo(valor, 12.0, if silenciado { AVISO() } else { MUTED() })].spacing(8).align_y(Alignment::Center),
-                controle_de_volume(volume, 2.0, 1.0, Some(nivel), move |g| Mensagem::VolumeDe(id.clone(), g * 100.0)),
+                controle_em_porcento(volume, 2.0, 1.0, Some(nivel), move |g| Mensagem::VolumeDe(id.clone(), g * 100.0)),
             ]
             .spacing(6));
         }

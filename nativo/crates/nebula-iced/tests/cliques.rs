@@ -4082,7 +4082,7 @@ fn o_volume_maximo_a_roda_e_o_igualar() {
     // A roda e o clique duplo mandam o volume novo e guardam
     aplicar(&mut app, vec![Mensagem::Salvando(Box::new(Mensagem::VolumeDe("2".into(), 50.0)))]);
     assert!((app.volume_guardado("Mateus") - 0.5).abs() < 1e-6);
-    assert!(ve(&app, "\u{2212}6 dB"));
+    assert!(ve(&app, "50%"), "o volume das pessoas é em %");
     // Igualar começa ligado, e desliga sozinho para vozes e telas
     assert!(app.prefs.igualar_vozes && app.prefs.igualar_telas);
     aplicar(&mut app, vec![Mensagem::AlternarIgualarVozes]);
