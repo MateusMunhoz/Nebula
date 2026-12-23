@@ -1,3 +1,8 @@
 # O libwebrtc pronto usa o runtime C++ estático (/MT). Sem isso, o link falha com "RuntimeLibrary" diferente
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# No Mac, o libwebrtc precisa disto: sem o -ObjC o ligador deixa de fora as categorias de Objective-C dele, e o app fecha
+# ("unrecognized selector") assim que prepara a voz e o vídeo
+[target.'cfg(target_os = "macos")']
+rustflags = ["-C", "link-arg=-ObjC"]

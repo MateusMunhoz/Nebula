@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# Um push novo cancela a montagem anterior do mesmo ramo
+concurrency:
+  group: nativo-mac-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   app:
     name: Gerar Nebula.app (Apple Silicon)
@@ -38,6 +43,8 @@ jobs:
         run: cargo test --workspace --lib
       - name: Montar o Nebula.app
         run: ./mac/empacotar.sh
+      - name: Abrir o app e ver se ele fica de pé
+        run: ./mac/testar.sh
       - name: Montar o .dmg
         run: ./mac/dmg.sh
       - uses: actions/upload-artifact@v4
