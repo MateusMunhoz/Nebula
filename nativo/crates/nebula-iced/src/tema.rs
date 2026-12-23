@@ -978,6 +978,7 @@ pub mod icones {
     pub const MARCA: &str = "M20 6 9 17l-5-5";
     pub const MUSICA: &str = "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
     pub const MAIS: &str = "M12 5v14M5 12h14";
+    pub const MENOS: &str = "M5 12h14";
     pub const LINK: &str = "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7";
     pub const INICIO: &str = "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10";
     pub const SOBREPOSTO: &str = "M3 4h18v14H3zM6 12h7M6 15h5";
@@ -1553,39 +1554,54 @@ fn controle_na_escala<'a>((faixa, posicao, padrao, passo): (std::ops::RangeInclu
         .into()
 }
 
-/// O controle de volume em barra: ela mesma é o controle, com o nome dentro. Aceita o que o `controle_de_volume` aceita (a
-/// roda, Ctrl+clique e o medidor, aqui no pé da barra)
-pub fn barra_de_volume<'a>(nome: &'a str, ganho: f32, maximo: f32, padrao: f32, nivel: f32, muda: impl Fn(f32) -> Mensagem + Clone + 'a) -> Element<'a, Mensagem> {
+/// O volume de uma pessoa: a linha fina com a marca do `padrao` no lugar dele, e ao lado o − e o +. Em %, sempre de 1 em 1: arrastando,
+/// na roda ou nos botões. Ctrl+clique na linha ou um clique no número (`volta`) vão para o padrão
+pub fn volume_da_pessoa<'a>(id: &'static str, ganho: f32, maximo: f32, padrao: f32, nivel: f32, muda: impl Fn(f32) -> Mensagem + Clone + 'a, volta: Mensagem) -> Element<'a, Mensagem> {
     const ALTURA: f32 = 30.0;
-    let posicao = posicao_do_volume(ganho, maximo);
-    let parte = |quanto: f32, altura: f32, c: Color, raio: f32| -> Element<'a, Mensagem> {
-        let cheio = (quanto * 10.0).round().clamp(0.0, 1000.0) as u16;
-        if cheio == 0 {
-            return Space::new().width(Length::Fill).height(altura).into();
-        }
-        let pintado = container(Space::new().height(altura)).width(Length::FillPortion(cheio)).style(caixa(c, Color::TRANSPARENT, raio));
-        if cheio == 1000 { pintado.into() } else { row![pintado, Space::new().width(Length::FillPortion(1000 - cheio))].into() }
+    let (posicao, limite) = (em_porcento(ganho), maximo * 100.0);
+    let fica = {
+        let muda = muda.clone();
+        move |anda: f32| Mensagem::Salvando(Box::new(muda((posicao + anda).clamp(0.0, limite) / 100.0)))
     };
-    let trilho = container(parte(posicao, ALTURA, Color { a: 0.3, ..ACCENT() }, 7.0)).width(Length::Fill).height(ALTURA).style(caixa(PANEL_3(), Color::TRANSPARENT, 7.0));
-    let no_deslizante = muda.clone();
-    let controle = slider(0.0..=100.0, posicao, move |p| no_deslizante(ganho_do_volume(p, maximo)))
-        .on_release(Mensagem::SalvarVoz)
-        .step(1.0f32)
-        .default(posicao_do_volume(padrao, maximo))
-        .height(ALTURA)
-        .style(|_, _| slider::Style {
-            rail: slider::Rail { backgrounds: (Background::Color(Color::TRANSPARENT), Background::Color(Color::TRANSPARENT)), width: ALTURA, border: Border::default() },
-            handle: slider::Handle { shape: slider::HandleShape::Rectangle { width: 3, border_radius: 1.5.into() }, background: Background::Color(ACCENT()), border_width: 0.0, border_color: Color::TRANSPARENT },
-        });
-    let letras = container(rotulo(nome, 12.0, TEXTO())).height(ALTURA).center_y(ALTURA).padding(Padding::from([0, 10]));
-    let medidor = container(parte(posicao_do_volume(nivel, 1.0), 2.0, Color { a: 0.7, ..ACCENT() }, 1.0)).height(ALTURA).align_y(Alignment::End).padding(Padding { top: 0.0, right: 7.0, bottom: 1.0, left: 7.0 });
-    iced::widget::mouse_area(stack![trilho, medidor, controle, letras].width(Length::Fill).height(ALTURA))
-        .on_scroll(move |d| {
-            let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = d;
-            let passo = 100.0 / FAIXA_DO_VOLUME_DB * y.signum();
-            Mensagem::Salvando(Box::new(muda(ganho_do_volume((posicao + passo).clamp(0.0, 100.0), maximo))))
+    let linha = slider(0.0..=limite, posicao, move |p| muda(p / 100.0)).on_release(Mensagem::SalvarVoz).step(1.0f32).default(em_porcento(padrao)).height(ALTURA).style(|_, _| slider::Style {
+        rail: slider::Rail { backgrounds: (Background::Color(ACCENT()), Background::Color(PANEL_3())), width: 4.0, border: Border { radius: 2.0.into(), ..Border::default() } },
+        // Com contorno: nos temas claros, a bolinha branca some no cartão
+        handle: slider::Handle { shape: slider::HandleShape::Circle { radius: 8.0 }, background: Background::Color(Color::WHITE), border_width: 1.0, border_color: LINE_STRONG() },
+    });
+    // A marca e o medidor começam e acabam onde o meio da bolinha chega (8 de cada lado)
+    let parte = |quanto: f32| Length::FillPortion((quanto * 1000.0).round().clamp(1.0, 1000.0) as u16);
+    let no_padrao = padrao / maximo;
+    let marca = row![Space::new().width(parte(no_padrao)), container(Space::new()).width(2).height(12).style(caixa(LINE_STRONG(), Color::TRANSPARENT, 1.0)), Space::new().width(parte(1.0 - no_padrao))];
+    let marca = container(marca).height(ALTURA).center_y(ALTURA).padding(Padding::from([0, 8]));
+    let som = posicao_do_volume(nivel, 1.0) / 100.0;
+    let medidor: Element<'a, Mensagem> = if som <= 0.0 {
+        Space::new().into()
+    } else {
+        row![container(Space::new().height(2)).width(parte(som)).style(caixa(Color { a: 0.6, ..ACCENT() }, Color::TRANSPARENT, 1.0)), Space::new().width(parte(1.0 - som))].into()
+    };
+    let medidor = container(medidor).width(Length::Fill).height(ALTURA).align_y(Alignment::End).padding(Padding::from([1, 8]));
+    let na_roda = fica.clone();
+    let linha = iced::widget::mouse_area(stack![marca, medidor, linha].width(Length::Fill).height(ALTURA)).on_scroll(move |d| {
+        let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = d;
+        na_roda(y.signum())
+    });
+    // Os três dividem uma caixa só: o fundo do mouse em cima vai até a borda dela, com o canto dela nas pontas
+    let r = canto(8.0);
+    let pedaco = |dentro: Element<'a, Mensagem>, largura: f32, raio: iced::border::Radius, aperta: Option<Mensagem>| {
+        button(container(dentro).width(largura).height(ALTURA).center_x(largura).center_y(ALTURA)).padding(0).on_press_maybe(aperta).style(move |_, status| button::Style {
+            background: Some(Background::Color(Color { a: if matches!(status, button::Status::Hovered | button::Status::Pressed) { 0.14 } else { 0.07 }, ..TEXTO() })),
+            text_color: TEXTO(),
+            border: Border { radius: raio, ..Border::default() },
+            ..button::Style::default()
         })
-        .into()
+    };
+    let numero = rotulo(format!("{posicao}%"), 12.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None).into();
+    let caixinha = row![
+        dica(pedaco(icone(icones::MENOS, MUTED(), 13.0), 26.0, iced::border::left(r), (posicao > 0.0).then(|| fica(-1.0))), "Menos 1%".to_owned()),
+        dica(pedaco(numero, 42.0, 0.0.into(), Some(volta)), format!("Voltar a {}%", em_porcento(padrao))),
+        dica(pedaco(icone(icones::MAIS, MUTED(), 13.0), 26.0, iced::border::right(r), (posicao < limite).then(|| fica(1.0))), "Mais 1%".to_owned()),
+    ];
+    row![container(linha).width(Length::Fill).id(id), caixinha].spacing(12).align_y(Alignment::Center).into()
 }
 
 /// O valor do volume ao lado do controle; clique duplo volta ao `padrao`

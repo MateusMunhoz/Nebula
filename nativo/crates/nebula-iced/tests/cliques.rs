@@ -212,18 +212,36 @@ fn o_primeiro_clique_vale() {
     aplicar(&mut app, m);
     assert!(app.cartao_em.is_some_and(|p| p.y > 400.0), "o cartão nasce no ponto do clique");
     // Abre na Atividade; o volume fica na aba Voz
-    assert!(!app.cartao_na_voz && !ve(&app, "Só para você"));
+    assert!(!app.cartao_na_voz && !ve_id(&app, LINHA_DO_VOLUME));
     let m = clicar_id(&app, ABA_VOZ);
     assert!(matches!(m[..], [Mensagem::AbaDoCartao(true)]), "{m:?}");
     aplicar(&mut app, m);
-    // O nome fica em cima da barra do volume, que é o próprio controle: o clique passa por ele e não fecha o cartão
-    let m = clicar(&app, "Só para você");
-    assert!(matches!(m[..], [Mensagem::VolumeDaPessoa(_), Mensagem::SalvarVoz]), "{m:?}");
+    // Clicar na linha mexe no volume e não fecha o cartão (no meio dela já é 100%: só guarda)
+    let m = clicar_id(&app, LINHA_DO_VOLUME);
+    assert!(matches!(m[..], [Mensagem::SalvarVoz] | [Mensagem::VolumeDaPessoa(_), Mensagem::SalvarVoz]), "{m:?}");
     assert!(matches!(clicar_id(&app, ABA_ATIVIDADE)[..], [Mensagem::AbaDoCartao(false)]));
     aplicar(&mut app, vec![Mensagem::VolumeDaPessoa(150.0)]);
     assert_eq!(app.volume_guardado("Andrick"), 1.5);
+    // Em %, e a roda do mouse anda de 1 em 1
+    for (dentes, fica) in [(1.0, "151%"), (-1.0, "150%"), (-1.0, "149%")] {
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        let barra = tela.find(iced::widget::Id::new(LINHA_DO_VOLUME)).unwrap().visible_bounds().unwrap();
+        tela.point_at(barra.center());
+        let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: dentes } })]);
+        let m = tela.into_messages().collect();
+        aplicar(&mut app, m);
+        assert!(ve(&app, fica), "{fica}: {}", app.volume_guardado("Andrick"));
+    }
     assert_eq!(app.volume_guardado("Mateus"), 1.0);
-    let m = clicar(&app, "Voltar a 100%");
+    // O + e o − ficam colados no número, que volta a 100%
+    for (lado, fica) in [(34.0, "150%"), (-34.0, "149%")] {
+        let numero = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(format!("{}%", (app.volume_guardado("Andrick") * 100.0).round())).unwrap().visible_bounds().unwrap().center();
+        let m = clicar_em(&app, numero.x + lado, numero.y);
+        assert!(matches!(m[..], [Mensagem::Salvando(_)]), "{m:?}");
+        aplicar(&mut app, m);
+        assert!(ve(&app, fica), "{fica}: {}", app.volume_guardado("Andrick"));
+    }
+    let m = clicar(&app, "149%");
     assert!(matches!(m[..], [Mensagem::VoltarVolume]), "{m:?}");
     aplicar(&mut app, m);
     assert_eq!(app.volume_guardado("Andrick"), 1.0);
@@ -427,6 +445,7 @@ fn ve(app: &App, texto: &str) -> bool {
 /// As abas do cartão da pessoa, que são só ícones (telas.rs)
 const ABA_ATIVIDADE: &str = "cartao-atividade";
 const ABA_VOZ: &str = "cartao-voz";
+const LINHA_DO_VOLUME: &str = "cartao-volume";
 const SELO_DE_AMIGO: &str = "cartao-amigo";
 
 /// O que não tem letras, achado pelo id

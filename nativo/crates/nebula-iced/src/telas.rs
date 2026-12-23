@@ -202,6 +202,7 @@ const NOME_NO_CARTAO: f32 = CAPA_DO_CARTAO + 2.0;
 /// As abas do cartão são só ícones: os testes acham cada uma por aqui
 const ABA_ATIVIDADE: &str = "cartao-atividade";
 const ABA_VOZ: &str = "cartao-voz";
+const LINHA_DO_VOLUME: &str = "cartao-volume";
 const PILULA_DO_CANAL: &str = "cartao-canal";
 const SELO_DE_AMIGO: &str = "cartao-amigo";
 const SETA_DO_CARTAO: &str = "cartao-seta";
@@ -4785,15 +4786,11 @@ impl App {
             coluna = coluna.push(
                 row![
                     botao_com_dica(if silenciado { SEM_SOM } else { ALTO_FALANTE }, if silenciado { AVISO() } else { TEXTO() }, 30.0, 16.0, silenciar, false, Mensagem::SilenciarPessoa),
-                    barra_de_volume("Só para você", volume, 2.0, 1.0, nivel, |g| Mensagem::VolumeDaPessoa(g * 100.0)),
-                    container(valor_do_volume(volume, 1.0, MUTED(), |g| Mensagem::VolumeDaPessoa(g * 100.0))).width(44).align_x(iced::alignment::Horizontal::Right),
+                    volume_da_pessoa(LINHA_DO_VOLUME, volume, 2.0, 1.0, nivel, |g| Mensagem::VolumeDaPessoa(g * 100.0), Mensagem::VoltarVolume),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
             );
-            if self.volume_mudou(&p.nome) {
-                coluna = coluna.push(container(link("Voltar a 100%", 12.0, ACCENT(), Mensagem::VoltarVolume)).width(Length::Fill).align_x(iced::alignment::Horizontal::Right));
-            }
         } else {
             let mut lista_ = column![].spacing(4);
             let vazia = atividade.is_none() && historico.is_none();
