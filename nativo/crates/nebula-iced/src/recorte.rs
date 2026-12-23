@@ -200,7 +200,7 @@ impl canvas::Program<Mensagem> for Editor<'_> {
                     keyboard::Key::Named(keyboard::key::Named::ArrowDown) => Mensagem::RecorteArrastar(0.0, -passo),
                     keyboard::Key::Character("+" | "=") => Mensagem::RecorteRoda(1.1),
                     keyboard::Key::Character("-") => Mensagem::RecorteRoda(1.0 / 1.1),
-                    keyboard::Key::Named(keyboard::key::Named::Escape) => Mensagem::RecorteCancelar,
+                    // O Esc é do `SairDaTelaCheia` (app.rs): daqui também, o mesmo toque fecharia as Configurações de baixo
                     keyboard::Key::Named(keyboard::key::Named::Enter) => Mensagem::RecorteUsar,
                     _ => return None,
                 };

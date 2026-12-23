@@ -3654,6 +3654,47 @@ fn o_recorte_da_foto_abre_arrasta_e_usa() {
 }
 
 #[test]
+fn as_configuracoes_fecham_com_clique_fora_e_esc() {
+    use iced::keyboard::{Modifiers, key::Code, key::Physical};
+    use nebula_iced::atalhos::Acao;
+    use nebula_iced::recorte::{Para, Recorte};
+    let mut app = no_layout_normal();
+    let (l, a) = (app.tamanho.width, app.tamanho.height);
+    let abrir = || vec![Mensagem::AbrirConfiguracoes(Aba::Atalhos)];
+    for na_sala in [false, true] {
+        if na_sala {
+            aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+        }
+        for (x, y) in [(12.0, a / 2.0), (l - 12.0, a / 2.0), (l / 2.0, a - 8.0)] {
+            aplicar(&mut app, abrir());
+            let m = clicar_em(&app, x, y);
+            assert!(matches!(m[..], [Mensagem::FecharConfiguracoes]), "{x} {y}: {m:?}");
+            aplicar(&mut app, m);
+            assert!(app.configuracoes.is_none());
+        }
+        // Num vazio dentro do cartão, nada fecha
+        aplicar(&mut app, abrir());
+        let m = clicar_em(&app, l / 2.0, (a - (a - 60.0).min(700.0)) / 2.0 + 8.0);
+        assert!(m.is_empty(), "{m:?}");
+        aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+        assert!(app.configuracoes.is_none());
+    }
+    // Fechar esperando a tecla de um atalho desiste da troca
+    aplicar(&mut app, abrir());
+    aplicar(&mut app, vec![Mensagem::TrocarAtalho(Acao::Mudo), Mensagem::FecharConfiguracoes, Mensagem::TeclaDoAtalho(Physical::Code(Code::KeyK), Modifiers::CTRL)]);
+    assert!(app.trocando_atalho.is_none() && app.prefs.atalhos.is_empty());
+    // Com o recorte por cima, o Esc fecha só ele
+    let pasta = std::env::temp_dir().join(format!("nebula-fora-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    image_crate::RgbImage::from_pixel(60, 30, image_crate::Rgb([20, 120, 220])).save(pasta.join("f.png")).unwrap();
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Conta), Mensagem::RecorteAberto(Recorte::abrir(&pasta.join("f.png"), Para::Foto))]);
+    assert!(app.recorte.is_some());
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.recorte.is_none() && app.configuracoes.is_some());
+    let _ = std::fs::remove_dir_all(pasta);
+}
+
+#[test]
 fn a_versao_nova_pelo_inicio() {
     use nebula_iced::app::{MsgAtualizacao as A, OrigemDaAtualizacao as O};
     use nebula_iced::atualizacao::{Novidade, Versao};
@@ -4379,6 +4420,35 @@ fn pedido_enviado_fica_em_pendente_no_adicionar() {
 }
 
 /// Aparência › Cores: a ordem dos painéis fica na caixa do Modo 3D e só abre com ele ligado
+#[test]
+fn a_ordem_dos_paineis_so_muda_com_o_modo_3d_ligado() {
+    use nebula_iced::tres_d::Painel;
+    let mut app = no_layout_normal();
+    app.tamanho = iced::Size::new(1400.0, 1200.0);
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores)]);
+    let aviso = "Ligue o Modo 3D para mudar a ordem dos painéis.";
+    // Rola até o fim da aba e, em cima da lista da Esquerda, Ctrl+roda: a lista solta passa para a próxima opção (Telas)
+    let escolher = |app: &App| {
+        let roda = |y: f32| iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y } });
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        tela.point_at(Point::new(app.tamanho.width / 2.0 + 150.0, app.tamanho.height / 2.0));
+        let _ = tela.simulate([roda(-100.0)]);
+        let titulo = tela.find("Esquerda").map(|t| t.visible_bounds()).unwrap().expect("a lista à vista");
+        tela.point_at(Point::new(titulo.x + 20.0, titulo.y + titulo.height + 20.0));
+        // Soltar o botão encerra a rolagem, que senão fica com a roda por 1,5 s
+        let solta = iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left));
+        let _ = tela.simulate([solta, iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(iced::keyboard::Modifiers::COMMAND)), roda(-1.0)]);
+        tela.into_messages().collect::<Vec<_>>()
+    };
+    assert!(ve(&app, "Ordem dos painéis") && ve(&app, aviso));
+    let m = escolher(&app);
+    assert!(!m.iter().any(|m| matches!(m, Mensagem::OrdemDoPainel(..))), "desligado, não muda: {m:?}");
+    aplicar(&mut app, vec![Mensagem::AlternarModo3D]);
+    assert!(!ve(&app, aviso));
+    let m = escolher(&app);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::OrdemDoPainel(0, Painel::Telas))), "ligado, muda: {m:?}");
+}
+
 #[test]
 fn novidades_e_apoiar_ficam_so_no_topo_do_inicio() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });

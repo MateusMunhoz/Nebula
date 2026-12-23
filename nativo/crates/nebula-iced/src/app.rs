@@ -3141,6 +3141,14 @@ impl App {
         self.salvar_voz();
         self.testes_abertos = false;
         self.configuracoes = None;
+        // Fechar esperando a tecla de um atalho: desiste, senão a próxima tecla ainda iria para ele
+        if self.trocando_atalho.take().is_some() {
+            ESCOLHENDO_ATALHO.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        // Fechar no meio do arrasto: o céu ainda está na cor de antes
+        if self.seletor_de_cor.take().is_some() {
+            self.refazer_ceu();
+        }
         // Fechar as Configurações fecha o servidor da rede local do backup, como `cancelPhone`
         if self.celular.ativo() {
             self.cancelar_celular(false);
@@ -5270,6 +5278,10 @@ impl App {
                 if self.passo_a_passo.take().is_some() || self.lista_do_passo_a_passo.take().is_some() || self.menu_de_criar.take().is_some() {
                     return Task::none();
                 }
+                // e o recorte da foto, só ele: as Configurações de baixo continuam
+                if self.recorte.take().is_some() {
+                    return Task::none();
+                }
                 // e o painel de administração (a pergunta por cima dele primeiro)
                 if self.admin_aberto {
                     if self.admin.pergunta.take().is_none() {
@@ -5289,6 +5301,11 @@ impl App {
                 // Esc minimiza a conversa aberta, mesmo travada
                 if self.conversa.take().is_some() {
                     self.salvar_barra();
+                    return Task::none();
+                }
+                // e as Configurações, como o X
+                if self.configuracoes.is_some() {
+                    self.fechar_configuracoes();
                     return Task::none();
                 }
                 // Esc também desiste de entrar numa sala

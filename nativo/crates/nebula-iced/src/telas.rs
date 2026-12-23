@@ -3662,7 +3662,9 @@ impl App {
         let separador = container(Space::new()).width(1).height(Length::Fill).style(fundo(LINE()));
         let largura = (self.tamanho.width - 80.0).min(900.0);
         let dialogo = moldura(container(row![rolagem(nav), separador, direita].spacing(18)).padding(20).width(largura).height((self.tamanho.height - 60.0).min(700.0)).style(elevado()));
-        container(dialogo).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK })).into()
+        // O clique que começa no fundo fecha, como o X; o que começa no cartão fica nele
+        let tudo = container(opaque(dialogo)).width(Length::Fill).height(Length::Fill).center(Length::Fill).style(fundo(Color { a: 0.55, ..Color::BLACK }));
+        mouse_area(tudo).on_press(Mensagem::FecharConfiguracoes).into()
     }
 
     /// Um som por evento, com o volume dele, como Configurações › Sons do app atual
@@ -3902,29 +3904,31 @@ impl App {
             .spacing(12)
             .align_y(Alignment::Center),
         );
-        // O layout da sala: o modo 3D e a ordem dos três painéis
+        // O layout da sala: o modo 3D, numa caixa só dele com a ordem dos três painéis (travada com ele desligado), e o mapa
+        let em_3d = self.prefs.modo_3d;
         let ordem = self.prefs.ordem_dos_paineis;
         let nomes: Vec<String> = crate::tres_d::Painel::TODOS.iter().map(|p| p.nome().to_owned()).collect();
         let vaga = |i: usize, titulo_: &'static str| -> Element<'_, Mensagem> {
             let escolher = move |nome: String| crate::tres_d::Painel::do_nome(&nome).map_or(Mensagem::Nada, |p| Mensagem::OrdemDoPainel(i, p));
-            column![rotulo(titulo_, 12.0, MUTED()), lista(nomes.clone(), Some(ordem[i].nome().to_owned()), escolher)].spacing(4).width(Length::Fill).into()
+            let escolha = if em_3d { lista(nomes.clone(), Some(ordem[i].nome().to_owned()), escolher) } else { lista_travada(ordem[i].nome()) };
+            column![rotulo(titulo_, 12.0, MUTED()), escolha].spacing(4).width(Length::Fill).into()
         };
         let opcao = |nome: &'static str, sobre: &'static str, ligada: bool, aperta: Mensagem| row![column![rotulo(nome, 14.0, TEXTO()), rotulo(sobre, 12.0, MUTED())].spacing(2).width(Length::Fill), chave(ligada, aperta)].spacing(12).align_y(Alignment::Center);
+        let modo_3d = column![
+            opcao("Modo 3D", "O chat, as telas e as pessoas na sala lado a lado. O botão no alto de um painel mostra só ele.", em_3d, Mensagem::AlternarModo3D),
+            linha_fina(),
+            rotulo("Ordem dos painéis", 13.0, if em_3d { TEXTO() } else { MUTED() }),
+            row![vaga(0, "Esquerda"), vaga(1, "Meio"), vaga(2, "Direita")].spacing(10),
+            rotulo(if em_3d { "As telas ficam sempre com a parte maior. Com a janela mais estreita que 1100 px, a sala volta ao layout normal." } else { "Ligue o Modo 3D para mudar a ordem dos painéis." }, 12.0, MUTED()),
+        ]
+        .spacing(10);
         let layout_da_sala = column![
-            row![
-                column![rotulo("Modo 3D", 14.0, TEXTO()), rotulo("O chat, as telas e as pessoas na sala lado a lado. O botão no alto de um painel mostra só ele.", 12.0, MUTED())].spacing(2).width(Length::Fill),
-                chave(self.prefs.modo_3d, Mensagem::AlternarModo3D)
-            ]
-            .spacing(12)
-            .align_y(Alignment::Center),
+            container(modo_3d).padding(14).width(Length::Fill).style(caixa(Color::TRANSPARENT, LINE(), 10.0)),
             opcao("Mapa dos canais no centro", "Com ninguém transmitindo, o centro da sala mostra os canais e quem está em cada um. Desligado, os cartões das pessoas.", self.prefs.mapa_no_centro, Mensagem::MapaNoCentro(!self.prefs.mapa_no_centro)),
             opcao("Mapa parado", "O mapa do centro sem animação.", self.prefs.mapa_parado, Mensagem::AlternarMapaParado),
             opcao("Mapa pequeno em cima da lista", "Os canais num mapa pequeno, em cima da lista de Sua sala.", self.prefs.ceu_na_lista, Mensagem::AlternarCeuNaLista),
-            rotulo("Ordem dos painéis", 13.0, TEXTO()),
-            row![vaga(0, "Esquerda"), vaga(1, "Meio"), vaga(2, "Direita")].spacing(10),
-            rotulo("As telas ficam sempre com a parte maior. No layout normal, arraste o fundo da sala para o lado (ou use Shift+roda) para trocar entre eles nessa ordem. Com a janela mais estreita que 1100 px, o modo 3D volta ao layout normal.", 12.0, MUTED()),
         ]
-        .spacing(8);
+        .spacing(12);
         let tudo = column![
             janela,
             linha_fina(),

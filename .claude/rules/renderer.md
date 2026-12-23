@@ -33,6 +33,18 @@ paths:
   de `main.js`/`preload.js` e apresente o plano antes.
 - Textos da interface em pt-BR, curtos e no tom do resto do app.
 
+## Fechar sem o botão de fechar
+- Tudo que abre por cima da tela (menu, caixinha, painel, janela, Configurações) fecha também com **clique fora** e com
+  **Esc**. O X nunca é o único jeito. No menu e na caixinha, clicar de novo no botão que abriu também fecha.
+- Use o que já existe: `ligarMenu()` (`util.js`) para menu de botões; `setupUtilityPopup()` (`navegacao.js`) para janela com
+  fundo escuro; só `closeOnBackdrop()` (`util.js`) se o Esc já é tratado. Caixinha solta: `pointerdown` no `document`,
+  ignorando ela mesma e o botão que a abre.
+- O clique fora faz o mesmo que o X: chama a mesma função de fechar (foco de volta, timers parados), nunca só `hidden = true`.
+- Arrastar de dentro para fora (controle deslizante, seleção de texto) não fecha: vale onde o clique **começou**.
+- Com uma coisa aberta sobre a outra, o Esc e o clique fora fecham só a de cima.
+- Exceções: escolha obrigatória (atualização obrigatória, primeira entrada) e janela com algo digitado ou editado que se
+  perderia (senha, recorte de foto): nessa, o clique fora não fecha ou pergunta antes. Outra exceção, só pedindo.
+
 ## Layout (não há mais barra de cima)
 - `#workspaceNav` é a **barrinha da direita** (em pé, `--rail-w`), só com ícones. De cima
   para baixo: perfil · linha · `peopleBtn` (pessoas), Chat, Voz, Transmissão ·

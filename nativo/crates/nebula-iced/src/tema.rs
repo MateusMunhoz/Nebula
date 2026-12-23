@@ -1550,6 +1550,12 @@ pub fn lista<'a>(opcoes: Vec<String>, escolhida: Option<String>, muda: impl Fn(S
         .into()
 }
 
+/// A lista travada: o mesmo tamanho, apagada e sem abrir
+pub fn lista_travada<'a>(escolhida: &'a str) -> Element<'a, Mensagem> {
+    let apagado = Color { a: 0.55, ..MUTED() };
+    container(rotulo(escolhida, 13.0, apagado)).padding(10).width(Length::Fill).style(caixa(Color { a: 0.4, ..CAMPO() }, LINE(), 6.0)).into()
+}
+
 /// Opções lado a lado, uma ligada
 pub fn segmentos<'a>(opcoes: Vec<(&'static str, bool, Mensagem)>) -> Element<'a, Mensagem> {
     let botoes = opcoes.into_iter().map(|(nome, ligada, aperta)| {
