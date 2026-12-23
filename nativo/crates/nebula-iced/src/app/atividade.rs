@@ -24,7 +24,7 @@ use nebula_core::Comando;
 use serde_json::{Value, json};
 
 use super::{Aba, App, Mensagem, agora_ms, em_thread};
-use crate::atividade::{Atividade, Historico, JogoDaSteam, Leitor, Leitura, Musica, Opcoes, RENOVAR, STEAM_MAX, id_steam};
+use crate::atividade::{Atividade, Historico, JogoDaSteam, Leitor, Leitura, Musica, Ouvindo, Opcoes, RENOVAR, STEAM_MAX, id_steam};
 
 /// As caixinhas de Privacidade › O que os amigos veem
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +45,10 @@ const MAX_IMAGENS: usize = 600;
 pub struct Atividades {
     leitor: Arc<Mutex<Leitor>>,
     lendo: bool,
+    /// A música mudou com uma leitura no meio: a música que ela trouxer já é velha
+    mudou_lendo: bool,
+    /// Quanto a música de agora já tocou, para só entrar nos recentes o que foi ouvido
+    pub ouvindo: Option<Ouvindo>,
     /// A minha, como os outros veem (None: nada)
     pub minha: Option<Atividade>,
     /// A de cada pessoa da sala
@@ -70,6 +74,8 @@ pub struct Atividades {
     /// Os últimos jogos e músicas de quem está na sala (só de quem eu perguntei, ao abrir o cartão)
     pub historicos: HashMap<String, Historico>,
     historicos_pedidos: HashMap<String, Instant>,
+    /// Mudou depois da última resposta: com o cartão aberto, pergunta de novo
+    historicos_velhos: HashSet<String>,
     historicos_respondidos: HashMap<String, Instant>,
     /// Os jogos novos da Steam que esperam escolha e ainda não foram vistos: a bolinha nas Configurações
     pub steam_pendentes: Vec<String>,
@@ -87,7 +93,40 @@ fn decodificar(url: &str) -> Option<Handle> {
     let corpo = url.split_once(";base64,")?.1;
     // O app faz de até 192; o ícone de um .exe pode ter 256
     let bytes = STANDARD.decode(corpo).ok().filter(|b| crate::figura::cabe(b, 256))?;
+    if url.starts_with("data:image/jpeg")
+        && let Some(capa) = image_crate::load_from_memory(&bytes).ok().and_then(|i| sem_a_moldura_do_spotify(&i.into_rgba8()))
+    {
+        return Some(Handle::from_rgba(capa.width(), capa.height(), capa.into_raw()));
+    }
     Some(Handle::from_bytes(bytes))
+}
+
+/// O Spotify entrega ao Windows a capa dentro de uma moldura preta com a marca dele embaixo: em 300x300, a capa é o quadrado de 234
+/// a partir de (33, 0). Devolve só a capa; `None` se a imagem não tem a moldura (outro player, ou o Spotify mudou). Fica aqui, e não
+/// no midia.exe, para valer também para o que já estava guardado e para o que chega dos amigos
+fn sem_a_moldura_do_spotify(i: &image_crate::RgbaImage) -> Option<image_crate::RgbaImage> {
+    let l = i.width();
+    if l != i.height() || l < 90 {
+        return None;
+    }
+    let em = |parte: f32| (l as f32 * parte) as u32;
+    // Quanto do retângulo passa no teste, de 0 a 1
+    let quanto = |xs: std::ops::Range<u32>, ys: std::ops::Range<u32>, serve: fn(u8) -> bool| {
+        let total = (xs.len() * ys.len()).max(1);
+        ys.flat_map(|y| xs.clone().map(move |x| (x, y))).filter(|(x, y)| i.get_pixel(*x, *y).0[..3].iter().all(|c| serve(*c))).count() as f32 / total as f32
+    };
+    let preto = |c: u8| c < 32;
+    let lados = quanto(0..em(0.095), 0..l, preto).min(quanto(em(0.905)..l, 0..l, preto));
+    // O disco da marca, à esquerda, é quase todo branco; o nome, à direita, tem branco e preto
+    let disco = quanto(em(0.20)..em(0.33), em(0.84)..em(0.96), |c| c > 180);
+    let nome = quanto(em(0.38)..em(0.80), em(0.82)..em(0.97), |c| c > 180);
+    if lados < 0.99 || disco < 0.45 || !(0.12..0.75).contains(&nome) {
+        return None;
+    }
+    // Um pixel para dentro: a beirada da capa vem misturada com o preto
+    let x = (l as f32 * 0.11).ceil() as u32;
+    let lado = em(0.89) - x;
+    Some(image_crate::imageops::crop_imm(i, x, 0, lado, lado).to_image())
 }
 
 /// `{ side: 'atv', ... }` com a minha, ou só `{ side: 'atv' }` (nada para mostrar)
@@ -103,6 +142,8 @@ impl Atividades {
         Atividades {
             leitor: Arc::new(Mutex::new(Leitor::novo(ao_mudar_musica))),
             lendo: false,
+            mudou_lendo: false,
+            ouvindo: None,
             minha: None,
             da_sala: HashMap::new(),
             pedidas: HashSet::new(),
@@ -121,6 +162,7 @@ impl Atividades {
             imagens: HashMap::new(),
             historicos: HashMap::new(),
             historicos_pedidos: HashMap::new(),
+            historicos_velhos: HashSet::new(),
             historicos_respondidos: HashMap::new(),
             steam_pendentes: Vec::new(),
             procurando_novos: false,
@@ -162,6 +204,7 @@ impl Atividades {
         self.pedidas.clear();
         self.historicos.clear();
         self.historicos_pedidos.clear();
+        self.historicos_velhos.clear();
         self.historicos_respondidos.clear();
     }
 }
@@ -202,6 +245,7 @@ impl App {
             return Task::none();
         }
         self.atividade.lendo = true;
+        self.atividade.mudou_lendo = false;
         let leitor = self.atividade.leitor.clone();
         em_thread(move || leitor.lock().unwrap().ler(&o), Mensagem::AtividadeLida)
     }
@@ -218,7 +262,11 @@ impl App {
     }
 
     /// A leitura voltou: mostra a prévia, passa para a sala quando muda e manda ao servidor quando muda ou a cada minuto
-    pub(super) fn atividade_lida(&mut self, r: Leitura) -> Task<Mensagem> {
+    pub(super) fn atividade_lida(&mut self, mut r: Leitura) -> Task<Mensagem> {
+        // A faixa trocou enquanto lia: vale a do aviso. Senão a velha voltava por até 30 s, e a nova ia parar nos recentes
+        if std::mem::take(&mut self.atividade.mudou_lendo) {
+            r.musica = self.atividade.minha.as_ref().and_then(|m| m.musica.clone());
+        }
         let (jogos, musica, tarefa) = (self.prefs.atividade_jogo, self.prefs.atividade_musica, self.prefs.atividade_tarefa);
         let a = &mut self.atividade;
         a.lendo = false;
@@ -274,6 +322,10 @@ impl App {
 
     /// A minha mudou: quem está na sala fica sabendo
     fn mudar_minha_atividade(&mut self, nova: Option<Atividade>) {
+        // Antes de comparar: a mesma música, lida de novo, pode ter completado o tempo de entrar nos recentes
+        if let Some(m) = Ouvindo::acompanhar(&mut self.atividade.ouvindo, nova.as_ref().and_then(|n| n.musica.as_ref()), Instant::now()) {
+            self.guardar_musica(&m);
+        }
         if nova == self.atividade.minha {
             return;
         }
@@ -281,10 +333,6 @@ impl App {
             self.atividade.guardar_imagens_de(n);
         }
         self.atividade.minha = nova;
-        // Começou a tocar: entra nas últimas músicas
-        if let Some(m) = self.atividade.minha.as_ref().and_then(Atividade::tocando).cloned() {
-            self.guardar_musica(&m);
-        }
         let Some(sala) = &self.sala else { return };
         let dados = sinal(self.atividade.minha.as_ref());
         let outros: Vec<String> = sala.membros.iter().filter(|m| m.id != sala.eu).map(|m| m.id.clone()).collect();
@@ -298,6 +346,7 @@ impl App {
         if !self.prefs.atividade_musica {
             return Task::none();
         }
+        self.atividade.mudou_lendo = self.atividade.lendo;
         let a = &self.atividade;
         let bruta = Atividade { jogo: a.jogo.clone(), jogo_imagem: a.jogo_imagem.clone(), jogo_desde: a.jogo_desde, tarefa: a.tarefa.clone(), tarefa_desde: a.tarefa_desde, musica: m };
         self.mudar_minha_atividade(Atividade::da_sala(&bruta.em_json(), agora_ms()));
@@ -315,8 +364,14 @@ impl App {
             return;
         }
         let nova = Atividade::da_sala(dados, agora_ms());
-        if nova.as_ref() == self.atividade.da_sala.get(&de) {
+        let antes = self.atividade.da_sala.get(&de);
+        if nova.as_ref() == antes {
             return;
+        }
+        // O que ele largou agora está nos recentes dele, e a lista que tenho é de antes
+        let o_que = |a: Option<&Atividade>| a.map(|a| (a.jogo.clone(), a.musica.as_ref().map(|m| (m.artista.clone(), m.faixa.clone()))));
+        if o_que(nova.as_ref()) != o_que(antes) {
+            self.atividade.historicos_velhos.insert(de.clone());
         }
         match nova {
             Some(n) => {
@@ -337,6 +392,7 @@ impl App {
         self.atividade.pedidas.retain(|id| presentes.contains(id.as_str()));
         self.atividade.historicos.retain(|id, _| presentes.contains(id.as_str()));
         self.atividade.historicos_pedidos.retain(|id, _| presentes.contains(id.as_str()));
+        self.atividade.historicos_velhos.retain(|id| presentes.contains(id.as_str()));
         self.atividade.historicos_respondidos.retain(|id, _| presentes.contains(id.as_str()));
         let novos: Vec<String> = sala.membros.iter().filter(|m| m.id != sala.eu && !self.atividade.pedidas.contains(&m.id)).map(|m| m.id.clone()).collect();
         for id in novos {
@@ -577,10 +633,25 @@ impl App {
             return;
         }
         if self.atividade.historicos_pedidos.get(id).is_some_and(|t| t.elapsed() < HISTORICO_DE_NOVO) {
+            self.atividade.historicos_velhos.insert(id.to_owned()); // pediu agora há pouco: pergunta de novo já já
             return;
         }
+        self.atividade.historicos_velhos.remove(id);
         self.atividade.historicos_pedidos.insert(id.to_owned(), Instant::now());
         self.partes.enviar(Comando::Sinal { para: id.to_owned(), dados: json!({ "side": "atvh", "want": true }) });
+    }
+
+    /// Com o cartão de alguém aberto, os recentes acompanham o que ele troca. O outro lado ignora pedidos a menos de 3 s
+    pub(super) fn renovar_historico(&mut self) {
+        let Some(id) = self.volume_de.clone().filter(|id| self.atividade.historicos_velhos.contains(id)) else { return };
+        if self.atividade.historicos_pedidos.get(&id).is_none_or(|t| t.elapsed() > HISTORICO_DE_NOVO + Duration::from_secs(1)) {
+            self.pedir_historico(&id);
+        }
+    }
+
+    /// O cartão de alguém está com os recentes desatualizados (para os testes)
+    pub fn historico_velho(&self, id: &str) -> bool {
+        self.atividade.historicos_velhos.contains(id)
     }
 
     /// Pela sala: alguém abriu o meu cartão, ou respondeu com o dele. Só de quem está na sala, e só a resposta de quem perguntei
@@ -594,7 +665,7 @@ impl App {
                 return; // pedido repetido: não manda as imagens de novo
             }
             self.atividade.historicos_respondidos.insert(de.clone(), Instant::now());
-            let mut v = self.meu_historico().em_json();
+            let mut v = self.meu_historico().para_a_sala();
             v["side"] = json!("atvh");
             self.partes.enviar(Comando::Sinal { para: de, dados: v });
             return;
@@ -602,12 +673,12 @@ impl App {
         if !self.atividade.historicos_pedidos.contains_key(&de) {
             return;
         }
-        let h = Historico::de(dados, agora_ms());
+        let h = Historico::da_sala(dados, agora_ms());
         self.atividade.guardar_imagens_do_historico(&h);
         self.atividade.historicos.insert(de, h);
     }
 
-    /// A imagem do meu histórico, decodificada ao abrir o app
+    /// A imagem do meu histórico, decodificada ao abrir o app e o meu cartão (o cofre de imagens esvazia quando enche)
     pub(super) fn guardar_imagens_do_meu_historico(&mut self) {
         let h = self.prefs.atividade_hist.clone();
         self.atividade.guardar_imagens_do_historico(&h);
@@ -617,5 +688,34 @@ impl App {
     pub(super) fn esquecer_envio_da_atividade(&mut self) {
         self.atividade.ultimo = None;
         self.atividade.enviado_em = None;
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn a_capa_do_spotify_perde_a_moldura() {
+        use image_crate::{Rgba, RgbaImage};
+        let (preto, branco, cor) = (Rgba([0, 0, 0, 255]), Rgba([255, 255, 255, 255]), Rgba([200, 40, 90, 255]));
+        // Como o Spotify entrega: a capa no alto, o disco e as letras embaixo
+        let emoldurada = |l: u32| {
+            RgbaImage::from_fn(l, l, |x, y| {
+                let (px, py) = (x * 300 / l, y * 300 / l);
+                let letra = (112..240).contains(&px) && px % 12 < 5;
+                if (33..267).contains(&px) && py < 234 { cor } else if (246..294).contains(&py) && ((52..104).contains(&px) || letra) { branco } else { preto }
+            })
+        };
+        for l in [96, 128, 192] {
+            let capa = sem_a_moldura_do_spotify(&emoldurada(l)).unwrap();
+            assert!(capa.width() == capa.height() && capa.width() > l * 3 / 4, "{l}: {}", capa.width());
+            assert!(capa.pixels().all(|p| *p == cor), "{l}: só a capa");
+        }
+        // Capa sem moldura, capa toda preta e capa preta com um título branco embaixo ficam inteiras
+        assert!(sem_a_moldura_do_spotify(&RgbaImage::from_pixel(192, 192, cor)).is_none());
+        assert!(sem_a_moldura_do_spotify(&RgbaImage::from_pixel(192, 192, preto)).is_none());
+        let titulo = RgbaImage::from_fn(192, 192, |x, y| if (160..185).contains(&y) && (25..165).contains(&x) && x % 8 < 3 { branco } else { preto });
+        assert!(sem_a_moldura_do_spotify(&titulo).is_none());
     }
 }

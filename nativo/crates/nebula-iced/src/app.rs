@@ -5684,7 +5684,10 @@ impl App {
                 self.aplicar_voz();
                 self.salvar_voz();
             }
-            Mensagem::MedirSom => self.niveis_do_som = self.midia.niveis_do_som(),
+            Mensagem::MedirSom => {
+                self.renovar_historico();
+                self.niveis_do_som = self.midia.niveis_do_som();
+            }
             Mensagem::MapaNoCentro(sim) => {
                 self.prefs.mapa_no_centro = sim;
                 self.salvar_voz();
@@ -6022,6 +6025,7 @@ impl App {
             Mensagem::AbrirVolume(id) => {
                 self.cartao_em = self.apertou_em.take();
                 self.pedir_historico(&id); // e pelos últimos jogos e músicas
+                self.guardar_imagens_do_meu_historico();
                 // E o fundo do perfil dela, que pode ter mudado
                 if id != self.eu_na_sala()
                     && let Some(pedido) = self.fundos.pedir(&id, Instant::now())

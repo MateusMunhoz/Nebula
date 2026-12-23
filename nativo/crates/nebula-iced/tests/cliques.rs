@@ -2393,7 +2393,10 @@ fn o_historico_no_cartao_e_os_jogos_novos_da_steam() {
 
     // O jogo que abre e fecha e a música que começa a tocar entram no meu histórico; pausada não entra de novo
     aplicar(&mut app, vec![Mensagem::AtividadeLida(Leitura { jogo: "Hades".into(), ..Leitura::default() }), Mensagem::AtividadeLida(Leitura::default())]);
-    aplicar(&mut app, vec![Mensagem::MusicaMudou(Some(faixa.clone())), Mensagem::MusicaMudou(Some(Faixa { pausada: true, ..faixa.clone() }))]);
+    aplicar(&mut app, vec![Mensagem::MusicaMudou(Some(faixa.clone()))]);
+    assert!(app.prefs.atividade_hist.musicas.is_empty(), "acabou de começar: ainda não é recente");
+    app.atividade.ouvindo.as_mut().unwrap().tocou = nebula_iced::atividade::OUVIU_MIN;
+    aplicar(&mut app, vec![Mensagem::MusicaMudou(Some(Faixa { pausada: true, ..faixa.clone() }))]);
     let h = &app.prefs.atividade_hist;
     assert_eq!(h.jogos.iter().map(|j| j.nome.as_str()).collect::<Vec<_>>(), ["Hades"]);
     assert_eq!(h.musicas.iter().map(|m| (m.artista.as_str(), m.faixa.as_str())).collect::<Vec<_>>(), [("Banda", "Faixa")]);

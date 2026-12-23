@@ -534,7 +534,11 @@ pub fn agora_ms() -> i64 {
 }
 
 /// Quantos jogos e músicas o histórico guarda, e de até quantos dias, como `ATVH_MAX` e `ATVH_DIAS`
-pub const HISTORICO_MAX: usize = 3;
+///
+/// O mosaico mostra 5 e tira o que aparece agora: com 6 de cada, uma lista só ainda o enche. O app atual guarda e lê os 3 primeiros
+pub const HISTORICO_MAX: usize = 6;
+/// O peso das imagens do histórico numa mensagem: o servidor da sala derruba a conexão que passa de 256 KB
+const HISTORICO_NA_SALA_MAX: usize = 180_000;
 const HISTORICO_DIAS: i64 = 30;
 /// De quanto em quanto tempo procura jogos novos na Steam, como `STEAM_NOVOS_CADA_MS`
 pub const STEAM_NOVOS_CADA: Duration = Duration::from_secs(10 * 60);
@@ -559,7 +563,7 @@ pub struct MusicaOuvida {
     pub em: i64,
 }
 
-/// Os últimos 3 jogos e as últimas 3 músicas, como `atividadeHist` do app atual (uns 30 KB com as imagens, e não cresce)
+/// Os últimos 6 jogos e as últimas 6 músicas, como `atividadeHist` do app atual (uns 60 KB com as imagens, e não cresce)
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Historico {
     pub jogos: Vec<JogoVisto>,
@@ -576,8 +580,71 @@ pub struct Lembranca {
     pub em: i64,
 }
 
+/// Quanto uma música precisa tocar para entrar nos recentes: sem isto, pular faixas enchia o mosaico e empurrava o resto para fora
+pub const OUVIU_MIN: Duration = Duration::from_secs(30);
+
+/// A música de agora e quanto ela já tocou (o tempo em pausa não conta)
+#[derive(Clone, Debug)]
+pub struct Ouvindo {
+    pub musica: Musica,
+    pub tocou: Duration,
+    /// Desde quando toca sem parar; None: pausada
+    desde: Option<Instant>,
+    guardada: bool,
+}
+
+impl Ouvindo {
+    /// O que está tocando mudou, ou foi lido de novo. Devolve a música que deve entrar nos recentes: a de agora, quando completa o
+    /// tempo mínimo, e a que acabou de sair, com a hora em que parou
+    pub fn acompanhar(de: &mut Option<Ouvindo>, nova: Option<&Musica>, agora: Instant) -> Option<Musica> {
+        let mut entra = None;
+        if let Some(o) = de.as_mut() {
+            if let Some(d) = o.desde.take() {
+                o.tocou += agora.saturating_duration_since(d);
+            }
+            let valeu = o.tocou >= OUVIU_MIN;
+            match nova.filter(|n| n.artista == o.musica.artista && n.faixa == o.musica.faixa) {
+                Some(n) => {
+                    // A capa às vezes chega depois do nome, e às vezes some numa leitura
+                    let capa = if n.capa.is_empty() { o.musica.capa.clone() } else { n.capa.clone() };
+                    let capa_nova = capa != o.musica.capa;
+                    o.musica = Musica { capa, ..n.clone() };
+                    o.desde = (!n.pausada).then_some(agora);
+                    if valeu && (!o.guardada || capa_nova) {
+                        o.guardada = true;
+                        entra = Some(o.musica.clone());
+                    }
+                    return entra;
+                }
+                None if valeu => entra = Some(o.musica.clone()),
+                None => {}
+            }
+        }
+        *de = nova.map(|n| Ouvindo { musica: n.clone(), tocou: Duration::ZERO, desde: (!n.pausada).then_some(agora), guardada: false });
+        entra
+    }
+}
+
 impl Historico {
-    /// Vem de outro PC (ou do disco), conferido como `limparHist`: no máximo 3 de cada, texto curto, imagem pequena e a hora
+    /// O que veio de outro PC. Com o relógio de lá adiantado, os mais novos pareciam do futuro e eram jogados fora: a lista toda
+    /// volta o que passou de agora (até um dia; mais que isso não é relógio errado)
+    pub fn da_sala(v: &Value, agora_ms: i64) -> Historico {
+        let mut v = v.clone();
+        let horas = |v: &Value| ["jogos", "musicas"].iter().filter_map(|k| v[*k].as_array()).flat_map(|a| a.iter().take(HISTORICO_MAX)).filter_map(|x| x["em"].as_i64()).max();
+        let adiantado = horas(&v).map_or(0, |em| em.saturating_sub(agora_ms));
+        if (1..=86_400_000).contains(&adiantado) {
+            for k in ["jogos", "musicas"] {
+                for x in v[k].as_array_mut().into_iter().flatten().filter(|x| x.is_object()) {
+                    if let Some(em) = x["em"].as_i64() {
+                        x["em"] = json!(em.saturating_sub(adiantado));
+                    }
+                }
+            }
+        }
+        Historico::de(&v, agora_ms)
+    }
+
+    /// Vem de outro PC (ou do disco), conferido como `limparHist`: no máximo 6 de cada, texto curto, imagem pequena e a hora
     /// dos últimos 30 dias
     pub fn de(v: &Value, agora_ms: i64) -> Historico {
         let quando = |x: &Value| x.as_i64().filter(|n| *n >= agora_ms - HISTORICO_DIAS * 86_400_000 && *n <= agora_ms + 5 * 60_000).map_or(0, |n| n.min(agora_ms));
@@ -608,6 +675,21 @@ impl Historico {
         })
     }
 
+    /// O que vai para a sala: tudo, mas, passando do peso, os mais velhos vão sem imagem
+    pub fn para_a_sala(&self) -> Value {
+        let mut h = self.clone();
+        let mut imagens: Vec<(i64, &mut String)> = h.jogos.iter_mut().map(|j| (j.em, &mut j.imagem)).chain(h.musicas.iter_mut().map(|m| (m.em, &mut m.capa))).collect();
+        imagens.sort_by_key(|x| std::cmp::Reverse(x.0));
+        let mut peso = 0;
+        for (_, imagem) in imagens {
+            peso += imagem.len();
+            if peso > HISTORICO_NA_SALA_MAX {
+                imagem.clear();
+            }
+        }
+        h.em_json()
+    }
+
     pub fn vazio(&self) -> bool {
         self.jogos.is_empty() && self.musicas.is_empty()
     }
@@ -615,20 +697,25 @@ impl Historico {
     /// Abriu (ou fechou) um jogo: vai para o começo, sem repetir
     pub fn com_jogo(&self, nome: &str, imagem: &str, agora_ms: i64) -> Historico {
         let mut h = self.clone();
+        // Sem imagem desta vez, fica a que já tinha
+        let antes = h.jogos.iter().find(|j| j.nome == nome).map(|j| j.imagem.clone()).unwrap_or_default();
         h.jogos.retain(|j| j.nome != nome);
-        h.jogos.insert(0, JogoVisto { nome: nome.to_owned(), imagem: imagem.to_owned(), em: agora_ms });
+        h.jogos.insert(0, JogoVisto { nome: nome.to_owned(), imagem: if imagem.is_empty() { antes } else { imagem.to_owned() }, em: agora_ms });
         Historico::de(&h.em_json(), agora_ms)
     }
 
-    /// Começou a tocar: vai para o começo, sem repetir
+    /// Tocou o bastante (`Ouvindo`): vai para o começo, sem repetir
     pub fn com_musica(&self, m: &Musica, agora_ms: i64) -> Historico {
         let mut h = self.clone();
+        let antes = h.musicas.iter().find(|x| x.artista == m.artista && x.faixa == m.faixa).map(|x| x.capa.clone()).unwrap_or_default();
         h.musicas.retain(|x| !(x.artista == m.artista && x.faixa == m.faixa));
-        h.musicas.insert(0, MusicaOuvida { artista: m.artista.clone(), faixa: m.faixa.clone(), capa: m.capa.clone(), em: agora_ms });
+        h.musicas.insert(0, MusicaOuvida { artista: m.artista.clone(), faixa: m.faixa.clone(), capa: if m.capa.is_empty() { antes } else { m.capa.clone() }, em: agora_ms });
         Historico::de(&h.em_json(), agora_ms)
     }
 
-    /// O mosaico do perfil, como `sky-page-hist`: do mais novo ao mais velho, até 5, menos o que já aparece agora
+    /// O mosaico do perfil, como `sky-page-hist`: do mais novo ao mais velho, até 5, menos o que já aparece agora.
+    /// Ouve-se muito mais música do que se abre jogo: se só há música entre os 5, o último lugar é do último jogo (a não ser que ele
+    /// esteja jogando, e o jogo já apareça em cima)
     pub fn mosaico(&self, agora: Option<&Atividade>) -> Vec<Lembranca> {
         let jogo_agora = agora.map_or("", |a| a.jogo.as_str());
         let musica_agora = agora.and_then(|a| a.musica.as_ref());
@@ -642,6 +729,12 @@ impl Historico {
         });
         let mut itens: Vec<Lembranca> = jogos.chain(musicas).collect();
         itens.sort_by_key(|x| std::cmp::Reverse(x.em));
+        if jogo_agora.is_empty()
+            && !itens.iter().take(5).any(|x| x.jogo)
+            && let Some(jogo) = itens.iter().position(|x| x.jogo)
+        {
+            itens.swap(4, jogo);
+        }
         itens.truncate(5);
         itens
     }
@@ -1475,7 +1568,7 @@ mod testes {
     }
 
     #[test]
-    fn o_historico_guarda_tres_e_confere_o_que_chega() {
+    fn o_historico_guarda_seis_e_confere_o_que_chega() {
         let agora = 1_800_000_000_000i64;
         let dia = 86_400_000;
         let chegou = json!({
@@ -1483,7 +1576,10 @@ mod testes {
                 { "nome": "Hades\u{7}\nII", "imagem": JPEG, "em": agora - 1000 },
                 { "nome": "Velho", "imagem": "", "em": agora - 31 * dia },
                 { "nome": "Futuro", "em": agora + 10 * 60_000 },
-                { "nome": "Quarto", "em": agora - 2000 },
+                { "nome": "", "em": agora },
+                { "nome": "", "em": agora },
+                { "nome": "", "em": agora },
+                { "nome": "Sétimo", "em": agora - 2000 },
             ],
             "musicas": [
                 { "artista": "A", "faixa": "F", "capa": "data:image/svg+xml;base64,PHN2Zz4=", "em": agora - 3000 },
@@ -1492,7 +1588,7 @@ mod testes {
             ],
         });
         let h = Historico::de(&chegou, agora);
-        // Só os 3 primeiros contam (o quarto nem é olhado), e só os de até 30 dias, sem futuro distante
+        // Só os 6 primeiros contam (o sétimo nem é olhado), e só os de até 30 dias, sem futuro distante
         assert_eq!(h.jogos, vec![JogoVisto { nome: "Hades II".into(), imagem: JPEG.into(), em: agora - 1000 }]);
         assert_eq!(h.musicas.len(), 2);
         assert_eq!((h.musicas[0].capa.as_str(), h.musicas[1].em), ("", agora), "svg fora; relógio adiantado vira agora");
@@ -1500,20 +1596,87 @@ mod testes {
         assert!(Historico::de(&json!("lixo"), agora).vazio());
         // O nome de um arquivo guardado pelo app de antes some
         assert!(Historico::de(&json!({ "musicas": [{ "artista": "Gravação 22-12 14h00", "faixa": "", "em": agora }] }), agora).vazio());
-        // Entra no começo, sem repetir, e fica nos 3 últimos
+        // Entra no começo, sem repetir, e fica nos 6 últimos
         let mut g = Historico::default();
-        for (i, nome) in ["A", "B", "C", "A", "D"].iter().enumerate() {
+        for (i, nome) in ["X", "Y", "Z", "W", "B", "C", "A", "D"].iter().enumerate() {
             g = g.com_jogo(nome, "", agora + i as i64);
         }
-        assert_eq!(g.jogos.iter().map(|j| j.nome.as_str()).collect::<Vec<_>>(), ["D", "A", "C"]);
+        assert_eq!(g.jogos.iter().map(|j| j.nome.as_str()).collect::<Vec<_>>(), ["D", "A", "C", "B", "W", "Z"]);
         let m = Musica { artista: "Banda".into(), faixa: "Faixa".into(), capa: JPEG.into(), ..Musica::default() };
         let g = g.com_musica(&m, agora + 10).com_musica(&Musica { faixa: "Outra".into(), ..m.clone() }, agora + 11).com_musica(&m, agora + 12);
         assert_eq!(g.musicas.iter().map(|m| (m.faixa.as_str(), m.em)).collect::<Vec<_>>(), [("Faixa", agora + 12), ("Outra", agora + 11)]);
         // O mosaico: do mais novo ao mais velho, sem o que aparece agora, até 5
         let agora_toca = Atividade { jogo: "A".into(), musica: Some(m.clone()), ..Atividade::default() };
         let mosaico = g.mosaico(Some(&agora_toca));
-        assert_eq!(mosaico.iter().map(|x| (x.jogo, x.nome.as_str(), x.artista.as_str())).collect::<Vec<_>>(), [(false, "Outra", "Banda"), (true, "D", ""), (true, "C", "")]);
+        assert_eq!(mosaico.iter().map(|x| (x.jogo, x.nome.as_str(), x.artista.as_str())).collect::<Vec<_>>(), [(false, "Outra", "Banda"), (true, "D", ""), (true, "C", ""), (true, "B", ""), (true, "W", "")]);
         assert_eq!(g.mosaico(None).len(), 5);
+        // Na sala, no pior caso, cabe nos 256 KB do servidor: as imagens mais velhas ficam para trás, os nomes não
+        let cheia = "A".repeat(IMAGEM_MAX);
+        let pesado = Historico {
+            jogos: (0..6).map(|i| JogoVisto { nome: format!("J{i}"), imagem: cheia.clone(), em: agora - i }).collect(),
+            musicas: (0..6).map(|i| MusicaOuvida { artista: "B".into(), faixa: format!("F{i}"), capa: cheia.clone(), em: agora - 100 - i }).collect(),
+        };
+        let v = pesado.para_a_sala();
+        assert!(v.to_string().len() < 200 * 1024);
+        assert!(v["jogos"][0]["imagem"] != "" && v["musicas"][5]["capa"] == "" && v["musicas"][5]["faixa"] == "F5");
+        assert_eq!(g.para_a_sala(), g.em_json(), "no tamanho de sempre, vai tudo");
+    }
+
+    #[test]
+    fn o_ultimo_jogo_tem_lugar_no_mosaico() {
+        let agora = 1_800_000_000_000i64;
+        let mut h = Historico::default().com_jogo("Velho", "", agora).com_jogo("CS", "", agora + 1);
+        for i in 0..6 {
+            h = h.com_musica(&Musica { artista: "B".into(), faixa: format!("F{i}"), ..Musica::default() }, agora + 10 + i);
+        }
+        let nomes = |h: &Historico, a: Option<&Atividade>| h.mosaico(a).into_iter().map(|x| x.nome).collect::<Vec<_>>();
+        assert_eq!(nomes(&h, None), ["F5", "F4", "F3", "F2", "CS"]);
+        // Jogando agora, o jogo já está em cima: os 5 são das músicas
+        assert_eq!(nomes(&h, Some(&Atividade { jogo: "CS".into(), ..Atividade::default() })), ["F5", "F4", "F3", "F2", "F1"]);
+        // Com um jogo entre os 5 pela hora, nada muda; sem jogo nenhum, também não
+        assert_eq!(nomes(&h.com_jogo("CS", "", agora + 20).com_musica(&Musica { artista: "B".into(), faixa: "F6".into(), ..Musica::default() }, agora + 21), None), ["F6", "CS", "F5", "F4", "F3"]);
+        assert_eq!(nomes(&Historico { jogos: Vec::new(), ..h }, None), ["F5", "F4", "F3", "F2", "F1"]);
+    }
+
+    #[test]
+    fn so_entra_nos_recentes_o_que_tocou_o_bastante() {
+        let t = Instant::now();
+        let s = |n: u64| t + Duration::from_secs(n);
+        let m = |faixa: &str, pausada: bool| Musica { artista: "B".into(), faixa: faixa.into(), pausada, ..Musica::default() };
+        let mut o = None;
+        let mut le = |nova: Option<Musica>, n: u64| Ouvindo::acompanhar(&mut o, nova.as_ref(), s(n)).map(|m| m.faixa);
+        // Pular faixas não guarda nada
+        for (i, f) in ["1", "2", "3", "4", "5"].iter().enumerate() {
+            assert_eq!(le(Some(m(f, false)), i as u64 * 2), None);
+        }
+        // A quinta tocou 40 s: entra quando completa o tempo, uma vez só, e de novo ao sair (acerta a hora)
+        assert_eq!(le(Some(m("5", false)), 20), None);
+        assert_eq!(le(Some(m("5", false)), 48), Some("5".into()));
+        assert_eq!(le(Some(m("5", false)), 78), None);
+        assert_eq!(le(Some(m("6", false)), 80), Some("5".into()));
+        // O tempo em pausa não conta: 10 s tocando, 5 min parada, mais 10 s
+        assert_eq!(le(Some(m("6", true)), 90), None);
+        assert_eq!(le(Some(m("6", false)), 390), None);
+        assert_eq!(le(None, 400), None);
+        // Tocou entre duas leituras e parou: a que saiu entra
+        assert_eq!(le(Some(m("7", false)), 500), None);
+        assert_eq!(le(None, 535), Some("7".into()));
+    }
+
+    #[test]
+    fn a_capa_nao_se_perde_e_o_relogio_adiantado_nao_apaga() {
+        let agora = 1_800_000_000_000i64;
+        let m = Musica { artista: "B".into(), faixa: "F".into(), capa: JPEG.into(), ..Musica::default() };
+        let h = Historico::default().com_musica(&m, agora).com_musica(&Musica { capa: String::new(), ..m }, agora + 1).com_jogo("J", JPEG, agora).com_jogo("J", "", agora + 1);
+        assert!(h.musicas[0].capa == JPEG && h.jogos[0].imagem == JPEG);
+        // O relógio do amigo está 20 min adiantado: nada some, e a ordem fica
+        let min = 60_000;
+        let v = json!({ "jogos": [{ "nome": "J", "em": agora + 10 * min }], "musicas": [{ "artista": "B", "faixa": "Nova", "em": agora + 20 * min }, { "artista": "B", "faixa": "Velha", "em": agora - 40 * min }] });
+        let nomes: Vec<String> = Historico::da_sala(&v, agora).mosaico(None).into_iter().map(|x| x.nome).collect();
+        assert_eq!(nomes, ["Nova", "J", "Velha"]);
+        // Anos no futuro não é relógio errado: fica de fora
+        assert!(Historico::da_sala(&json!({ "jogos": [{ "nome": "J", "em": agora * 2 }] }), agora).vazio());
+        assert!(Historico::da_sala(&json!({ "jogos": ["lixo", 3], "musicas": 7 }), agora).vazio());
     }
 
     #[test]
