@@ -675,7 +675,10 @@ impl App {
         }
         let h = Historico::da_sala(dados, agora_ms());
         self.atividade.guardar_imagens_do_historico(&h);
-        self.atividade.historicos.insert(de, h);
+        // Os primeiros recentes dele com o cartão já aberto: os quadrados entram agora
+        if self.atividade.historicos.insert(de.clone(), h).is_none() && self.volume_de.as_ref() == Some(&de) {
+            self.entrar_o_mosaico();
+        }
     }
 
     /// A imagem do meu histórico, decodificada ao abrir o app e o meu cartão (o cofre de imagens esvazia quando enche)

@@ -211,7 +211,15 @@ fn o_primeiro_clique_vale() {
     assert!(matches!(&m[..], [Mensagem::SegurouPessoa(..), Mensagem::Apertou(_), Mensagem::AbrirVolume(id)] if id == "3"), "{m:?}");
     aplicar(&mut app, m);
     assert!(app.cartao_em.is_some_and(|p| p.y > 400.0), "o cartão nasce no ponto do clique");
-    assert!(clicar(&app, "Só para você").is_empty(), "clique no cartão não fecha ele");
+    // Abre na Atividade; o volume fica na aba Voz
+    assert!(!app.cartao_na_voz && !ve(&app, "Só para você"));
+    let m = clicar_id(&app, ABA_VOZ);
+    assert!(matches!(m[..], [Mensagem::AbaDoCartao(true)]), "{m:?}");
+    aplicar(&mut app, m);
+    // O nome fica em cima da barra do volume, que é o próprio controle: o clique passa por ele e não fecha o cartão
+    let m = clicar(&app, "Só para você");
+    assert!(matches!(m[..], [Mensagem::VolumeDaPessoa(_), Mensagem::SalvarVoz]), "{m:?}");
+    assert!(matches!(clicar_id(&app, ABA_ATIVIDADE)[..], [Mensagem::AbaDoCartao(false)]));
     aplicar(&mut app, vec![Mensagem::VolumeDaPessoa(150.0)]);
     assert_eq!(app.volume_guardado("Andrick"), 1.5);
     assert_eq!(app.volume_guardado("Mateus"), 1.0);
@@ -416,6 +424,11 @@ fn ve(app: &App, texto: &str) -> bool {
     Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).is_ok()
 }
 
+/// As abas do cartão da pessoa, que são só ícones (telas.rs)
+const ABA_ATIVIDADE: &str = "cartao-atividade";
+const ABA_VOZ: &str = "cartao-voz";
+const SELO_DE_AMIGO: &str = "cartao-amigo";
+
 /// O que não tem letras, achado pelo id
 fn ve_id(app: &App, id: &'static str) -> bool {
     Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new(id)).is_ok()
@@ -503,6 +516,139 @@ fn criar_conta_num_servidor_so_com_google() {
     assert!(matches!(m[..], [Mensagem::ConfirmarSeguranca]), "{m:?}");
     aplicar(&mut app, m);
     assert!(!app.esperando_google);
+}
+
+#[test]
+fn o_canal_no_cartao_abre_o_menu_com_os_rostos() {
+    use nebula_iced::app::MsgCanais;
+    use std::time::Duration;
+    let mut app = no_layout_normal();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::Foco(true), Mensagem::AbrirVolume("2".into())]);
+    app.reduzir_movimento = false;
+    let depois = |app: &mut App, ms: u64| {
+        let agora = app.agora + Duration::from_millis(ms);
+        aplicar(app, vec![Mensagem::Quadro(agora)]);
+    };
+    // A pílula abre o menu, e outro clique nela (ou fora) fecha
+    assert!(!ve_id(&app, "cartao-canal-1"));
+    let m = clicar_id(&app, "cartao-canal");
+    assert!(matches!(m[..], [Mensagem::CanaisDoCartao(MsgCanais::Alternar)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.canais_mexendo());
+    depois(&mut app, 300);
+    assert!(!app.canais_mexendo() && app.menu_de_canais_aberto() == 1.0);
+    let m = clicar_id(&app, "cartao-canal");
+    assert!(matches!(m[..], [Mensagem::CanaisDoCartao(MsgCanais::Alternar)]), "{m:?}");
+    // O mouse numa linha: o rosto entra; saindo no meio, volta de onde está
+    let linha = |em_cima| Mensagem::CanaisDoCartao(MsgCanais::Linha("1".into(), em_cima));
+    aplicar(&mut app, vec![linha(true)]);
+    depois(&mut app, 60);
+    let meio = app.linha_do_canal_acesa("1");
+    assert!(meio > 0.0 && meio < 1.0, "{meio}");
+    // O que entra num canal sai do outro: a pessoa nunca está nos dois
+    assert!((app.rosto_no_canal("", "1") + app.rosto_no_canal("", "") - 1.0).abs() < 0.001);
+    depois(&mut app, 300);
+    assert_eq!((app.rosto_no_canal("", ""), app.rosto_no_canal("", "1")), (0.0, 1.0));
+    aplicar(&mut app, vec![linha(false)]);
+    assert!(app.linha_do_canal_acesa("1") > 0.0 && app.canais_mexendo());
+    depois(&mut app, 300);
+    assert_eq!((app.rosto_no_canal("", ""), app.rosto_no_canal("", "1")), (1.0, 0.0));
+    aplicar(&mut app, vec![linha(true)]);
+    depois(&mut app, 300);
+    // Escolher leva pelo identificador do canal e fecha; fechando, o menu já não recebe clique
+    let m: Vec<_> = clicar_id(&app, "cartao-canal-1").into_iter().filter(|m| !matches!(m, Mensagem::CanaisDoCartao(MsgCanais::Linha(..)))).collect();
+    assert!(matches!(&m[..], [Mensagem::CanaisDoCartao(MsgCanais::Levar(c))] if c == "1"), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.canais_do_cartao.aberto() && app.volume_de.is_some());
+    assert_eq!(app.rosto_no_canal("", "1"), 1.0, "não volta para o canal de antes enquanto o menu some");
+    depois(&mut app, 300);
+    assert!(!ve_id(&app, "cartao-canal-1"));
+    // O Esc fecha só o menu
+    aplicar(&mut app, vec![Mensagem::CanaisDoCartao(MsgCanais::Alternar), Mensagem::SairDaTelaCheia]);
+    assert!(!app.canais_do_cartao.aberto() && app.volume_de.is_some());
+    // Fora da voz, ou num servidor que não deixa mover, é só o texto
+    aplicar(&mut app, vec![Mensagem::AbrirVolume("4".into())]);
+    assert!(!ve_id(&app, "cartao-canal") && ve(&app, "Fora da voz"));
+    app.pode_mover = false;
+    aplicar(&mut app, vec![Mensagem::AbrirVolume("2".into())]);
+    assert!(!ve_id(&app, "cartao-canal"));
+}
+
+#[test]
+fn o_clique_esquerdo_abre_o_cartao_de_qualquer_pessoa() {
+    use iced::advanced::widget::Tree;
+    let mut app = no_layout_normal();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.na_voz = true;
+    app.pode_mover = true;
+    // Você, alguém na voz e alguém fora dela
+    for p in app.pessoas.iter().map(|p| (p.id.clone(), p.nome.clone(), p.na_voz)).collect::<Vec<_>>() {
+        let m = if p.0 == "2" { continue } else { clicar(&app, &p.1) };
+        assert!(m.iter().any(|m| matches!(m, Mensagem::AbrirVolume(id) if *id == p.0)), "{p:?}: {m:?}");
+    }
+    // Apertar começa o arraste, e a tela é montada de novo antes de soltar. A forma dela não pode mudar: senão o botão
+    // esquece que foi apertado e o clique some
+    fn forma(t: &Tree) -> String {
+        format!("{:?}[{}]", t.tag, t.children.iter().map(forma).collect::<Vec<_>>().join(","))
+    }
+    let antes = forma(&Tree::new(app.view()));
+    aplicar(&mut app, vec![Mensagem::SegurouPessoa("3".into(), String::new())]);
+    assert!(app.arrasto_voz.is_some());
+    assert!(antes == forma(&Tree::new(app.view())), "a lista mudou de forma ao apertar");
+}
+
+#[test]
+fn o_painel_da_conta_troca_a_foto_o_fundo_e_a_frase() {
+    use iced::widget::text_editor::{Action, Edit, Motion};
+    use nebula_iced::fundos::{MeuFundo, hash_de};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), frase: "oi".into(), ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::TirarFundo, Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), ..EstadoDaConta::default() })), Mensagem::FecharConfiguracoes]);
+    app.conta_aberta = true;
+    assert!(ve(&app, "ana#0001"));
+    // No fim do painel, só os ícones; a troca de senha fica nas Configurações
+    assert!(!ve(&app, "Sair da conta") && !ve(&app, "Trocar o nome") && !ve(&app, "Trocar senha"));
+    let m = clicar_id(&app, "conta-nome");
+    assert!(matches!(m[..], [Mensagem::AlternarTrocarIdentificador]), "{m:?}");
+    let m = clicar_id(&app, "conta-sair");
+    assert!(matches!(m[..], [Mensagem::ContaSair]), "{m:?}");
+    // O fundo pelo botão da capa; a foto abre um menu com as duas opções
+    let m = clicar(&app, "Fundo");
+    assert!(matches!(m[..], [Mensagem::EscolherFundo]), "{m:?}");
+    let botao = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("ana#0001").unwrap().visible_bounds().unwrap();
+    let m = clicar_em(&app, botao.x - 38.0, botao.y);
+    assert!(matches!(m[..], [Mensagem::AlternarMenuDaFoto]), "{m:?}");
+    aplicar(&mut app, m);
+    let m = clicar(&app, "Escolher imagem deste computador");
+    assert!(matches!(m[..], [Mensagem::EscolherFoto]), "{m:?}");
+    let avatar = if app.tem_avatar { "Editar avatar do Nebula" } else { "Criar avatar pelo Nebula" };
+    let m = clicar(&app, avatar);
+    assert!(matches!(m[..], [Mensagem::AbrirAvatar]), "{m:?}");
+    // Clicar no resto do painel só fecha o menu, e Esc também
+    let m = clicar_id(&app, "conta-sair");
+    assert!(matches!(m[..], [Mensagem::AlternarMenuDaFoto]), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(!app.menu_da_foto && app.conta_aberta);
+    // Com um fundo, a capa passa a ser ele
+    let mut bytes = Vec::new();
+    image_crate::RgbImage::from_pixel(64, 64, image_crate::Rgb([40, 80, 160])).write_to(&mut std::io::Cursor::new(&mut bytes), image_crate::ImageFormat::WebP).unwrap();
+    aplicar(&mut app, vec![Mensagem::FundoPronto(Ok(MeuFundo { hash: hash_de(&bytes), mime: "image/webp", bytes }))]);
+    assert!(app.fundo_de("", true).is_some() && ve(&app, "Fundo") && ve(&app, "ana#0001"));
+    aplicar(&mut app, vec![Mensagem::TirarFundo]);
+    // A frase: sem mudança, não há Salvar; colada com linhas, vira uma só e para nas 128 letras do servidor
+    assert!(!ve(&app, "Salvar"));
+    let colar = |t: String| Mensagem::EditarFrase(Action::Edit(Edit::Paste(std::sync::Arc::new(t))));
+    aplicar(&mut app, vec![Mensagem::EditarFrase(Action::Move(Motion::DocumentEnd)), colar(" Ana\ntudo  bem".into())]);
+    assert_eq!(app.frase_escrita(), "oi Ana tudo bem");
+    let m = clicar(&app, "Salvar");
+    assert!(matches!(m[..], [Mensagem::SalvarFrase]), "{m:?}");
+    aplicar(&mut app, vec![colar("x".repeat(300))]);
+    assert!(app.frase_escrita().chars().count() <= 128);
+    // O resto fica nas Configurações: o atalho abre a aba e tira o painel da frente
+    let m = clicar_id(&app, "conta-opcoes");
+    assert!(matches!(m[..], [Mensagem::AbrirConfiguracoes(Aba::Conta)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.configuracoes == Some(Aba::Conta) && !app.conta_aberta && ve(&app, "Fonte do nome"));
 }
 
 #[test]
@@ -660,7 +806,7 @@ fn silenciar_para_a_sala_pelo_cartao_da_pessoa() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let mut sala = sala_cheia();
     sala.recursos.push("mute-room".into());
-    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::AbrirVolume("2".into())]);
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::AbrirVolume("2".into()), Mensagem::AbaDoCartao(true)]);
     let m = clicar(&app, "Silenciar para a sala");
     assert!(matches!(m[..], [Mensagem::SilenciarParaSala(false)]), "{m:?}");
     let m = clicar(&app, "Ensurdecer");
@@ -687,25 +833,21 @@ fn adicionar_como_amigo_a_partir_da_sala() {
     let mut sala = sala_cheia();
     sala.membros[1].conta = Some(nebula_core::protocolo::ContaNaSala { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into() });
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::AbrirVolume("2".into())]);
-    // Sem conta, só o nome da conta dele aparece
-    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
-    assert!(tela.find("conta Mateus Conta").is_ok());
-    assert!(tela.click("Adicionar como amigo").is_err());
-    drop(tela);
-    // Com conta, o botão aparece
+    // Sem conta, não há o que fazer: o símbolo nem aparece
+    assert!(!ve_id(&app, SELO_DE_AMIGO) && app.dica_de_amigo("2").is_none());
+    // Com conta, o símbolo de adicionar aparece, e a dica diz a conta
     app.conta = EstadoDaConta { usuario: Some(Usuario { id: "f".repeat(32), nome: "Cristian".into(), identificador: "cristian#0001".into(), frase: String::new(), ..Usuario::default() }), ..EstadoDaConta::default() };
-    let m = clicar(&app, "Adicionar como amigo");
+    assert_eq!(app.dica_de_amigo("2").as_deref(), Some("Adicionar como amigo · conta Mateus Conta"));
+    let m = clicar_id(&app, SELO_DE_AMIGO);
     assert!(matches!(m[..], [Mensagem::AdicionarDaSala]), "{m:?}");
     // Já é meu amigo, mas quem está na sala só diz ser ele: sem o selo e sem o botão
     let dele = "0123456789abcdef0123456789abcdef";
     let (meu_par, par_dele) = (Par::novo(), Par::novo());
     app.conta.amigos.push(Amigo { id: dele.into(), nome: "Mateus Lista".into(), identificador: "mateus#0420".into(), online: true, sala: String::new(), chave: Some(publica_em_base64(&par_dele.publica)), aparelhos: Vec::new(), atividade: None });
     app.prefs.volumes.insert(format!("razze:{dele}"), 0.3);
-    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
-    assert!(tela.find("Diz ser Mateus Lista · não confirmado").is_ok());
-    assert!(tela.find("conta Mateus Conta").is_err() && !app.amigo_confirmado("2"));
-    assert!(tela.click("Adicionar como amigo").is_err());
-    drop(tela);
+    assert_eq!(app.dica_de_amigo("2").as_deref(), Some("Diz ser Mateus Lista · não confirmado"));
+    assert!(ve_id(&app, SELO_DE_AMIGO) && !app.amigo_confirmado("2"));
+    assert!(clicar_id(&app, SELO_DE_AMIGO).is_empty(), "o aviso não adiciona");
     assert_eq!(app.volume_guardado("Mateus"), 1.0, "o volume do amigo é só dele");
     // O app dele prova: aparece Amigos, e o volume dele vale
     app.provas.usar(Arc::new(Provador::novo(&"f".repeat(32), &meu_par)));
@@ -714,10 +856,8 @@ fn adicionar_como_amigo_a_partir_da_sala() {
     let (ele, eu) = (Lado { membro: "2", conta: dele }, "f".repeat(32));
     let resposta = Provador::novo(dele, &par_dele).responder(&meu_par.publica, &desafio, "ABC123|", ele, Lado { membro: "1", conta: &eu }).unwrap();
     aplicar(&mut app, vec![Mensagem::SinalDeProva("2".into(), serde_json::json!({ "side": "prova", "d": pedido["d"], "k": publica_em_base64(&par_dele.publica), "r": publica_em_base64(&resposta) }))]);
-    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
-    assert!(app.amigo_confirmado("2"));
-    assert!(tela.find("conta Mateus Conta").is_ok());
-    drop(tela);
+    assert!(app.amigo_confirmado("2") && clicar_id(&app, SELO_DE_AMIGO).is_empty());
+    assert_eq!(app.dica_de_amigo("2").as_deref(), Some("Amigos · conta Mateus Conta"));
     assert_eq!(app.volume_guardado("Mateus"), 0.3);
     // Saiu e voltou outra pessoa com o mesmo número: prova de novo. Quem eu silenciei segue silenciado mesmo sem provar
     app.prefs.silenciados.insert(format!("razze:{dele}"));
@@ -2486,6 +2626,23 @@ fn a_atividade_na_privacidade_na_sala_e_nos_amigos() {
     // A música que muda chega na hora, sem esperar a leitura, e o jogo fica
     aplicar(&mut app, vec![Mensagem::MusicaMudou(Some(musica))]);
     assert!(ve(&app, "Artista") && app.atividade.minha.as_ref().is_some_and(|a| a.jogo == "Portal 2"));
+    // Com o cartão de quem ouve aberto, o relógio das barrinhas anda mesmo sem ninguém falando; pausada, na aba Voz ou fechado, não
+    aplicar(&mut app, vec![Mensagem::Foco(true)]);
+    app.reduzir_movimento = false;
+    for p in &mut app.pessoas {
+        p.falando = false;
+    }
+    app.aviso = None;
+    assert!(!app.animando());
+    let toca = |pausada: bool| Mensagem::SinalDeAtividade("4".into(), serde_json::json!({ "side": "atv", "artista": "Banda", "faixa": "A música", "pausada": pausada }));
+    aplicar(&mut app, vec![toca(false), Mensagem::AbrirVolume("4".into())]);
+    assert!(app.animando());
+    aplicar(&mut app, vec![Mensagem::AbaDoCartao(true)]);
+    assert!(!app.animando());
+    aplicar(&mut app, vec![Mensagem::AbaDoCartao(false), toca(true)]);
+    assert!(!app.animando());
+    aplicar(&mut app, vec![toca(false), Mensagem::FecharVolume]);
+    assert!(!app.animando());
     // Vazia apaga; saiu da sala, esquece todas
     aplicar(&mut app, vec![Mensagem::SinalDeAtividade("2".into(), serde_json::json!({ "side": "atv" }))]);
     assert!(!ve(&app, "Jogando Valorant") && app.atividade.da_sala.len() == 2);
@@ -2726,6 +2883,46 @@ fn o_botao_amigos_vira_a_aba_do_painel() {
 }
 
 #[test]
+fn o_foco_do_mosaico_escurece_os_outros_e_volta() {
+    use std::time::Duration;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::Foco(true), Mensagem::AbrirVolume("2".into())]);
+    app.reduzir_movimento = false;
+    let depois = |app: &mut App, ms: u64| {
+        let agora = app.agora + Duration::from_millis(ms);
+        aplicar(app, vec![Mensagem::Quadro(agora)]);
+    };
+    let so = |n: usize| -> [f32; 5] { std::array::from_fn(|i| if i == n { 1.0 } else { 0.38 }) };
+    // Os quadrados entram e o relógio para; sem o mouse, todos inteiros
+    assert!(app.mosaico_mexendo());
+    depois(&mut app, 500);
+    assert!(!app.mosaico_mexendo() && app.luz_do_mosaico() == [1.0; 5]);
+    // O primeiro já é o da legenda, e mesmo assim ganha o foco
+    aplicar(&mut app, vec![Mensagem::SobreRecente(0)]);
+    assert!(app.mosaico_mexendo());
+    depois(&mut app, 60);
+    let meio = app.luz_do_mosaico();
+    assert!(meio[0] == 1.0 && meio[1] > 0.38 && meio[1] < 1.0, "{meio:?}");
+    // Mudou de ideia no meio: cada um parte da luz que tem, sem pular
+    aplicar(&mut app, vec![Mensagem::SobreRecente(1)]);
+    assert_eq!(app.foco_de[2], app.foco_de[1]);
+    assert!(app.foco_de[1] <= meio[1] && app.foco_de[1] > 0.38);
+    depois(&mut app, 300);
+    assert!(!app.mosaico_mexendo() && app.luz_do_mosaico() == so(1));
+    // Saiu do mosaico: todos voltam, e a legenda fica no último
+    aplicar(&mut app, vec![Mensagem::SaiuDosRecentes]);
+    assert!(app.mosaico_mexendo());
+    depois(&mut app, 300);
+    assert!(!app.mosaico_mexendo() && app.luz_do_mosaico() == [1.0; 5] && app.mosaico_em == 1);
+    // Sem animação (ou no modo gamer), vai direto; trocar de aba com o mouse em cima não deixa o foco preso
+    app.reduzir_movimento = true;
+    aplicar(&mut app, vec![Mensagem::SobreRecente(3)]);
+    assert!(!app.mosaico_mexendo() && app.luz_do_mosaico() == so(3));
+    aplicar(&mut app, vec![Mensagem::AbaDoCartao(true), Mensagem::AbaDoCartao(false)]);
+    assert!(app.luz_do_mosaico() == [1.0; 5]);
+}
+
+#[test]
 fn o_historico_no_cartao_e_os_jogos_novos_da_steam() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let agora = nebula_iced::atividade::agora_ms();
@@ -2743,9 +2940,20 @@ fn o_historico_no_cartao_e_os_jogos_novos_da_steam() {
 
     // O meu cartão: a música de agora (pausada) e, no mosaico, só o que não está aparecendo agora
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AbrirVolume("1".into())]);
-    assert!(ve(&app, "Pausada") && ve(&app, "Faixa") && ve(&app, "Atividade") && ve(&app, "Hades"));
+    assert!(!ve(&app, "Pausada") && ve(&app, "Faixa") && ve_id(&app, ABA_ATIVIDADE) && ve(&app, "Hades"));
     let m = clicar(&app, "Faixa");
     assert!(matches!(&m[..], [Mensagem::AbrirLink(url)] if url == "https://open.spotify.com/search/Faixa%20Banda"), "a música abre no Spotify: {m:?}");
+
+    // Na menor janela não cabe tudo: a setinha desce a lista e some no fim. Na normal, cabe e não há setinha
+    let normal = app.tamanho;
+    let seta = |app: &App| ve_id(app, "cartao-seta") && matches!(clicar_id(app, "cartao-seta")[..], [Mensagem::DescerCartao]);
+    app.cartao_em = None;
+    assert!(!seta(&app));
+    app.tamanho = iced::Size::new(820.0, 400.0);
+    assert!(seta(&app));
+    aplicar(&mut app, vec![Mensagem::CartaoNoFim(true)]);
+    assert!(!seta(&app));
+    app.tamanho = normal;
 
     // O cartão de outra pessoa: pergunta ao abrir, e só vale a resposta de quem perguntei, de quem está na sala
     let dele = serde_json::json!({ "side": "atvh", "jogos": [{ "nome": "Celeste", "em": agora - 2 * 86_400_000 }], "musicas": [{ "artista": "Outra Banda", "faixa": "Outra", "em": agora }] });
@@ -2753,8 +2961,22 @@ fn o_historico_no_cartao_e_os_jogos_novos_da_steam() {
     assert!(app.atividade.historicos.is_empty(), "não perguntei");
     aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::AbrirVolume("2".into()), Mensagem::SinalDeHistorico("2".into(), dele.clone()), Mensagem::SinalDeHistorico("9".into(), dele)]);
     assert_eq!(app.atividade.historicos.keys().collect::<Vec<_>>(), ["2"]);
-    assert!(ve(&app, "Celeste") && ve(&app, "Outra") && ve(&app, "Outra Banda"));
-    let m = clicar(&app, "Outra");
+    // Ele trocou de música com o cartão aberto: a que largou não estava na lista que eu tinha, então pergunto de novo
+    assert!(!app.historico_velho("2"));
+    aplicar(&mut app, vec![Mensagem::SinalDeAtividade("2".into(), serde_json::json!({ "side": "atv", "artista": "X", "faixa": "Y" }))]);
+    assert!(app.historico_velho("2"));
+    aplicar(&mut app, vec![Mensagem::SinalDeAtividade("2".into(), serde_json::json!({ "side": "atv" }))]);
+    app.reduzir_movimento = true; // sem animação, a legenda troca na hora
+    // Uma legenda só: a do mais novo e, com o mouse no quadrado do lado, a dele. Reabrir o cartão volta ao mais novo
+    assert!(ve(&app, "Outra") && ve(&app, "Outra Banda") && ve(&app, " · hoje") && !ve(&app, "Celeste"));
+    let legenda = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Outra").unwrap().visible_bounds().unwrap();
+    let m = clicar_em(&app, legenda.x + 180.0, legenda.y - 140.0);
+    assert!(matches!(m[..], [Mensagem::SobreRecente(1)]), "o jogo não abre nada: {m:?}");
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Celeste") && ve(&app, "Jogo") && ve(&app, " · há 2 dias") && !ve(&app, "Outra"));
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::AbrirVolume("2".into())]);
+    assert!(ve(&app, "Outra") && !ve(&app, "Celeste"));
+    let m: Vec<_> = clicar_em(&app, legenda.x + 40.0, legenda.y - 40.0).into_iter().filter(|m| !matches!(m, Mensagem::SobreRecente(0))).collect();
     assert!(matches!(&m[..], [Mensagem::AbrirLink(url)] if url.ends_with("/Outra%20Outra%20Banda")), "{m:?}");
     // Quem transmite (o Mateus): o jogo dele embaixo do nome, no cartão do painel
     aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::SinalDeAtividade("2".into(), serde_json::json!({ "side": "atv", "jogo": "Portal" }))]);
@@ -3601,7 +3823,7 @@ fn o_fundo_do_perfil_chega_pelo_cartao() {
     assert!(app.fundo_de("2", false).is_none(), "o 9 não está na sala");
     aplicar(&mut app, partes.into_iter().map(|d| Mensagem::SinalDeFundo("2".into(), d)).collect());
     assert!(app.fundo_de("2", false).is_some());
-    assert!(ve(&app, "Só para você"), "o cartão continua com o nome");
+    assert!(ve_id(&app, ABA_ATIVIDADE), "o cartão continua aberto");
     // Saiu da sala: esquece de quem era
     aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::Sala(Evento::Terminou(String::new()))]);
     assert!(app.fundo_de("2", false).is_none());

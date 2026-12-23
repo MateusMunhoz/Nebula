@@ -26,6 +26,8 @@ use tokio::sync::mpsc;
 mod admin;
 mod apoio;
 mod playlists;
+mod canais;
+pub use canais::{Canais, MsgCanais};
 mod novidades;
 mod celular;
 mod comando;
@@ -58,8 +60,16 @@ const ESPERA_DO_ERRO: Duration = Duration::from_secs(3);
 pub const MUSICA_NO_PALCO: &str = "musica";
 /// A frase do perfil, como `BIO_MAX` no servidor
 const MAX_FRASE: usize = 128;
+/// O mosaico dos recentes: quanto o foco e a legenda levam para trocar de quadrado, e cada quadrado para entrar, um depois do outro
+pub const FOCO_DURA: Duration = Duration::from_millis(240);
+/// Quanto sobra das outras capas enquanto o mouse está em uma
+const FORA_DO_FOCO: f32 = 0.38;
+pub const QUADRADO_ENTRA: Duration = Duration::from_millis(240);
 /// O painel de amigos subindo da aba
 pub const AMIGOS_SOBEM: Duration = Duration::from_millis(220);
+pub const QUADRADO_DEPOIS: Duration = Duration::from_millis(50);
+/// A lista da Atividade no cartão da pessoa, para a setinha descer
+pub const CARTAO_DA_PESSOA: &str = "cartao-da-pessoa";
 /// A barra dos controles embaixo da tela grande, seja uma transmissão (colada nela) ou a música (10 de folga e 36 de altura)
 pub const CONTROLES_DA_TELA: f32 = 46.0;
 /// O espaço da pílula "Abrir as telas" acima do player, quando as telas estão minimizadas e a música está no palco
@@ -806,6 +816,16 @@ pub enum Mensagem {
     DivisoriaAutomatica,
     // Volume de uma pessoa
     AbrirVolume(String),
+    /// A aba do cartão da pessoa: Voz (true) ou Atividade
+    AbaDoCartao(bool),
+    /// A Atividade do cartão rolou: chegou ao fim (a setinha some) ou não
+    CartaoNoFim(bool),
+    /// O mouse passou num quadrado do mosaico: a legenda é dele
+    SobreRecente(usize),
+    /// O mouse saiu do mosaico: todas as capas voltam ao normal, e a legenda fica
+    SaiuDosRecentes,
+    /// A setinha de baixo do cartão: desce a lista
+    DescerCartao,
     /// O cartão da pessoa no ponto do clique (o botão direito no cartão do palco)
     AbrirCartaoEm(String, Point),
     /// O botão esquerdo apertou numa pessoa: o cartão dela nasce ali
@@ -860,7 +880,8 @@ pub enum Mensagem {
     LiderResponder(String, bool),
     LiderTirar(String),
     ApagarSubsala(String),
-    MoverPessoa(String),
+    /// O canal da pessoa, no cartão dela
+    CanaisDoCartao(MsgCanais),
     // Voz
     AlternarVoz,
     /// Só entra: o segundo clique de um clique duplo no canal não pode tirar da voz
@@ -1343,6 +1364,21 @@ pub struct App {
     pub medidor: Option<(f64, f64, f64, bool)>,
     /// O id de quem está com o cartão de volume aberto
     pub volume_de: Option<String>,
+    /// O cartão da pessoa está na aba Voz; ele abre sempre na Atividade
+    pub cartao_na_voz: bool,
+    pub cartao_no_fim: bool,
+    pub canais_do_cartao: Canais,
+    /// O quadrado do mosaico que a legenda mostra
+    pub mosaico_em: usize,
+    /// O quadrado da legenda de antes, e quando ela trocou. None: parada
+    pub mosaico_antes: usize,
+    pub legenda_desde: Option<Instant>,
+    /// O quadrado com o mouse em cima, a luz de cada um quando isso mudou, e quando mudou
+    pub foco_em: Option<usize>,
+    pub foco_de: [f32; 5],
+    pub foco_desde: Option<Instant>,
+    /// Quando os quadrados começaram a entrar: ao abrir o cartão, ou quando os recentes da pessoa chegam
+    pub mosaico_desde: Option<Instant>,
     /// Quando o painel de amigos começou a subir da aba
     pub amigos_desde: Option<Instant>,
     pub escolhendo_tela: bool,
@@ -2114,6 +2150,16 @@ impl App {
             escolhendo_tecla: false,
             medidor: None,
             volume_de: None,
+            cartao_na_voz: false,
+            cartao_no_fim: false,
+            canais_do_cartao: Canais::default(),
+            mosaico_em: 0,
+            mosaico_antes: 0,
+            legenda_desde: None,
+            foco_em: None,
+            foco_de: [1.0; 5],
+            foco_desde: None,
+            mosaico_desde: None,
             amigos_desde: None,
             escolhendo_tela: false,
             fontes: None,
@@ -5282,6 +5328,11 @@ impl App {
                 if self.recorte.take().is_some() {
                     return Task::none();
                 }
+                // e o menu dos canais no cartão da pessoa, que continua aberto
+                if self.volume_de.is_some() && self.canais_do_cartao.aberto() {
+                    self.abrir_menu_de_canais(false);
+                    return Task::none();
+                }
                 // e o painel de administração (a pergunta por cima dele primeiro)
                 if self.admin_aberto {
                     if self.admin.pergunta.take().is_none() {
@@ -6355,7 +6406,31 @@ impl App {
                 }
             }
             Mensagem::Apertou(p) => self.apertou_em = Some(p),
+            Mensagem::AbaDoCartao(voz) => {
+                self.cartao_na_voz = voz;
+                self.cartao_no_fim = false;
+                self.foco_em = None;
+                self.foco_desde = None;
+            }
+            Mensagem::SobreRecente(n) => {
+                self.focar_no_mosaico(Some(n));
+                if n != self.mosaico_em {
+                    self.legenda_desde = Some(self.agora);
+                    self.mosaico_antes = std::mem::replace(&mut self.mosaico_em, n);
+                }
+            }
+            Mensagem::SaiuDosRecentes => self.focar_no_mosaico(None),
+            Mensagem::CartaoNoFim(fim) => self.cartao_no_fim = fim,
+            Mensagem::DescerCartao => return iced::widget::operation::scroll_by(CARTAO_DA_PESSOA, iced::widget::operation::AbsoluteOffset { x: 0.0, y: 140.0 }),
             Mensagem::AbrirVolume(id) => {
+                self.cartao_na_voz = false;
+                self.canais_do_cartao = Canais::default();
+                self.mosaico_em = 0;
+                self.legenda_desde = None;
+                self.foco_em = None;
+                self.foco_desde = None;
+                self.entrar_o_mosaico();
+                self.cartao_no_fim = false;
                 self.cartao_em = self.apertou_em.take();
                 self.pedir_historico(&id); // e pelos últimos jogos e músicas
                 self.guardar_imagens_do_meu_historico();
@@ -6988,12 +7063,7 @@ impl App {
             Mensagem::LiderResponder(id, aceitar) => self.partes.enviar(Comando::Sala(protocolo::lider_responder(&id, aceitar))),
             Mensagem::LiderTirar(id) => self.partes.enviar(Comando::Sala(protocolo::lider_tirar(&id))),
             Mensagem::ApagarSubsala(id) => self.partes.enviar(Comando::Subsala(protocolo::subsala_apagar(&id))),
-            Mensagem::MoverPessoa(nome_do_canal) => {
-                let canal = self.canais().into_iter().find(|c| c.1 == nome_do_canal).map(|c| c.0);
-                if let (Some(canal), Some(id)) = (canal, self.volume_de.clone()) {
-                    self.partes.enviar(Comando::Subsala(protocolo::subsala_mover(&id, &canal)));
-                }
-            }
+            Mensagem::CanaisDoCartao(m) => self.mensagem_de_canais(m),
             Mensagem::AlternarVoz => {
                 if self.na_voz {
                     self.midia.sair_da_voz();
@@ -7800,10 +7870,17 @@ impl App {
             // Um GIF à vista
             || self.gif_a_vista()
             || self.perfil_animado_a_vista()
+            // As barrinhas da música que toca, no cartão da pessoa
+            || self.musica_no_cartao()
             // Um evento do céu andando (no mapa)
             || self.ver_mapa && self.ceu_eventos.iter().any(|(e, i, _)| i.elapsed().as_secs_f32() < e.duracao())
             // No mapa, as ondas de quem transmite e as notinhas da música
             || self.ver_mapa && self.sala.is_some() && (self.pessoas.iter().any(|p| p.na_voz && p.transmitindo) || !self.musicas.is_empty()))
+    }
+
+    pub(crate) fn entrar_o_mosaico(&mut self) {
+        self.agora = self.agora.max(Instant::now());
+        self.mosaico_desde = Some(self.agora);
     }
 
     /// O painel de amigos sobe do botão, que vira a aba dele
@@ -7873,6 +7950,36 @@ impl App {
         let Some(desde) = desde.filter(|_| self.pode_animar()) else { return 1.0 };
         let t = self.agora.saturating_duration_since(desde).saturating_sub(atraso).as_secs_f32() / dura.as_secs_f32();
         1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(4)
+    }
+
+    /// O mouse foi para outro quadrado, ou saiu: cada capa parte da luz que tem agora, mesmo no meio do caminho
+    fn focar_no_mosaico(&mut self, em: Option<usize>) {
+        self.agora = self.agora.max(Instant::now());
+        if em != self.foco_em {
+            self.foco_de = self.luz_do_mosaico();
+            self.foco_desde = Some(self.agora);
+            self.foco_em = em;
+        }
+    }
+
+    /// A luz de cada quadrado do mosaico: com o mouse em um, os outros escurecem
+    pub fn luz_do_mosaico(&self) -> [f32; 5] {
+        let t = self.passo(self.foco_desde, Duration::ZERO, FOCO_DURA);
+        std::array::from_fn(|n| {
+            let ate = if self.foco_em.is_none_or(|f| f == n) { 1.0 } else { FORA_DO_FOCO };
+            self.foco_de[n] * (1.0 - t) + ate * t
+        })
+    }
+
+    /// O foco ou a legenda trocando ou os quadrados entrando, com o cartão aberto na Atividade
+    pub fn mosaico_mexendo(&self) -> bool {
+        let falta = |desde: Option<Instant>, dura: Duration| desde.is_some_and(|d| self.agora.saturating_duration_since(d) < dura);
+        self.pode_animar() && self.volume_de.is_some() && !self.cartao_na_voz && (falta(self.foco_desde, FOCO_DURA) || falta(self.legenda_desde, FOCO_DURA) || falta(self.mosaico_desde, QUADRADO_ENTRA * 2))
+    }
+
+    /// O cartão aberto na Atividade mostra uma música tocando
+    fn musica_no_cartao(&self) -> bool {
+        !self.cartao_na_voz && self.pessoa_do_volume().and_then(|p| self.atividade_de(&p.id)).and_then(|a| a.musica.as_ref()).is_some_and(|m| !m.pausada)
     }
 
     /// Um GIF (ou WebP, PNG animado) do chat à vista ou aberto grande, com a janela em foco: o relógio anda para os quadros
@@ -8212,7 +8319,7 @@ impl App {
             lista.push(iced::time::every(Duration::from_millis(16)).map(Mensagem::Quadro));
         }
         // A luz da abertura e a do que mudou andam a cada quadro do monitor: com um relógio à parte, um quadro repetia e outro pulava
-        if self.abertura().is_some() || self.novidades.tem_acesas() || self.amigos_subindo() || self.conversas_mexendo() || self.portas_mexendo() {
+        if self.abertura().is_some() || self.novidades.tem_acesas() || self.mosaico_mexendo() || self.amigos_subindo() || self.conversas_mexendo() || self.portas_mexendo() || self.canais_mexendo() {
             lista.push(window::frames().map(Mensagem::Quadro));
         }
         if self.religando_som {

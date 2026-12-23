@@ -709,9 +709,13 @@ Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não
   - Aberto pelo `telap2p://amigo/…`, o convite espera a conta e pergunta assim que ela entra.
   - Os links ainda válidos aparecem no painel Amigos (até quando valem e os usos), cada um com Revogar. A lista vem ao abrir o painel
     e depois de criar ou revogar.
+- **Cartão da pessoa:** o fundo do perfil é a capa, um retângulo de borda a borda (cantos retos em cima, como no painel da conta), com a foto, o nome e o canal embaixo. Tem duas abas e abre sempre na Atividade
+  (o que faz agora, os 5 últimos em mosaico, com uma legenda só embaixo, a do quadrado com o mouse, com o nome, o artista e quando foi (as outras capas escurecem enquanto o mouse está em uma, e ao abrir os quadrados entram em sequência; parado no modo gamer e sem animações do Windows), e as playlists; a capa do Spotify perde a moldura preta com a marca; a música entra depois de tocar 30 s; o último lugar é do último jogo, se só houver música entre os 5; guarda 6 jogos e 6 músicas, e na sala as imagens somam até 180 KB; quando não cabe, uma setinha embaixo no lugar da barra de rolagem); a Voz tem o volume, o canal e o silêncio para a sala.
+- **O símbolo de amigo na capa do cartão,** ao lado do X, com a conta na dica: o + adiciona, o visto verde diz que já é amigo, e o ?
+  laranja, que a pessoa diz ser um amigo e o app dela não provou.
 - **Cartão da pessoa no ponto do clique,** como `posicionarPerfilFixo`: à esquerda do clique, senão à direita, alinhado ao topo do
   clique e sem passar da janela (`onde.rs`). O clique é lido por um envoltório que não segura o botão de dentro. Abre pela lista da
-  voz, pelo planeta no céu e pelo palco em grade, como `data-profile`: o clique no cartão de quem não transmite e o botão direito em
+  voz (você e quem está fora da voz também), pelo planeta no céu e pelo palco em grade, como `data-profile`: o clique no cartão de quem não transmite e o botão direito em
   qualquer cartão (no de quem transmite, o clique continua assistindo).
 - **Ainda não feito:**
   - o fundo do perfil, que no app atual não passa pela sala;
@@ -991,6 +995,10 @@ pergunta uma vez a quem chegou, e o que chega é conferido do mesmo jeito: texto
 últimas 48 h. Ela aparece embaixo do nome, na voz e em Fora da voz, e o jogo embaixo do nome no cartão de quem transmite. Sem a
 miniatura da tela, o cartão Transmitindo do palco mostra a imagem do jogo. A Privacidade mostra a prévia e a lista da Steam: os novos
 esperam a escolha, os escolhidos mudam na hora.
+
+**O canal no cartão da pessoa** (`src/app/canais.rs` e `src/telas/canais.rs`): para quem pode mover, o canal é uma pílula embaixo do nome. Ela
+abre um menu com os rostos de quem está em cada canal (até 4, e o resto em "+2"); com o mouse numa linha, o rosto da pessoa sai do canal dela e entra na fila,
+e volta quando o mouse sai. Clicar leva pelo identificador do canal. Clicar fora ou Esc fecha só o menu.
 
 **O cartão da pessoa** mostra o que ela ouve (com a capa; clicar abre a busca no Spotify, pelo navegador), joga ou faz, com "há 40 min".
 Embaixo vem **Atividade**: um mosaico com os últimos jogos e músicas, do mais novo ao mais velho, o primeiro grande e com "hoje",
