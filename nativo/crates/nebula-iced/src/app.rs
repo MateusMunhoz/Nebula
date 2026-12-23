@@ -800,6 +800,8 @@ pub enum Mensagem {
     SteamVistos(Vec<String>),
     /// O histórico (os últimos jogos e músicas) de outra pessoa, ou o pedido do meu, pela sala
     SinalDeHistorico(String, serde_json::Value),
+    /// A frase do perfil: alguém pergunta pela minha, ou responde com a dele
+    SinalDeFrase(String, serde_json::Value),
     /// O segundo botão do aviso ("Agora não")
     OutraAcaoDoAviso,
     /// A cada 8 s, com os cartões das telas à vista: pede a miniatura a quem transmite
@@ -826,6 +828,8 @@ pub enum Mensagem {
     SobreRecente(usize),
     /// O mouse saiu do mosaico: todas as capas voltam ao normal, e a legenda fica
     SaiuDosRecentes,
+    /// O mouse entrou no balão da frase, ou saiu dele
+    SobreFrase(bool),
     /// A setinha de baixo do cartão: desce a lista
     DescerCartao,
     /// O cartão da pessoa no ponto do clique (o botão direito no cartão do palco)
@@ -1381,6 +1385,10 @@ pub struct App {
     pub foco_em: Option<usize>,
     pub foco_de: [f32; 5],
     pub foco_desde: Option<Instant>,
+    /// O mouse está no balão da frase, quanto ele estava aberto quando isso mudou, e quando mudou
+    pub frase_aberta: bool,
+    pub frase_antes: f32,
+    pub frase_desde: Option<Instant>,
     /// Quando os quadrados começaram a entrar: ao abrir o cartão, ou quando os recentes da pessoa chegam
     pub mosaico_desde: Option<Instant>,
     /// Quando o painel de amigos começou a subir da aba
@@ -2164,6 +2172,9 @@ impl App {
             foco_em: None,
             foco_de: [1.0; 5],
             foco_desde: None,
+            frase_aberta: false,
+            frase_antes: 0.0,
+            frase_desde: None,
             mosaico_desde: None,
             amigos_desde: None,
             escolhendo_tela: false,
@@ -2908,6 +2919,7 @@ impl App {
             Evento::Sinal { de, dados } if dados["side"] == "atv" => drop(s.send(Mensagem::SinalDeAtividade(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "prova" => drop(s.send(Mensagem::SinalDeProva(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "atvh" => drop(s.send(Mensagem::SinalDeHistorico(de, dados))),
+            Evento::Sinal { de, dados } if dados["side"] == "bio" => drop(s.send(Mensagem::SinalDeFrase(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "pl" => drop(s.send(Mensagem::Playlist(MsgPlaylist::Sinal(de, dados)))),
             Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
             outro => {
@@ -6439,6 +6451,14 @@ impl App {
                 }
             }
             Mensagem::SaiuDosRecentes => self.focar_no_mosaico(None),
+            Mensagem::SobreFrase(em_cima) => {
+                self.agora = self.agora.max(Instant::now());
+                if em_cima != self.frase_aberta {
+                    self.frase_antes = self.abertura_da_frase();
+                    self.frase_desde = Some(self.agora);
+                    self.frase_aberta = em_cima;
+                }
+            }
             Mensagem::CartaoNoFim(fim) => self.cartao_no_fim = fim,
             Mensagem::DescerCartao => return iced::widget::operation::scroll_by(CARTAO_DA_PESSOA, iced::widget::operation::AbsoluteOffset { x: 0.0, y: 140.0 }),
             Mensagem::AbrirVolume(id) => {
@@ -6452,6 +6472,9 @@ impl App {
                 self.cartao_no_fim = false;
                 self.cartao_em = self.apertou_em.take();
                 self.pedir_historico(&id); // e pelos últimos jogos e músicas
+                self.pedir_frase(&id);
+                self.frase_aberta = false;
+                self.frase_desde = None;
                 self.guardar_imagens_do_meu_historico();
                 // E o fundo do perfil dela, que pode ter mudado
                 if id != self.eu_na_sala()
@@ -6726,6 +6749,7 @@ impl App {
                 self.steam_vistos(ids);
             }
             Mensagem::SinalDeHistorico(de, dados) => self.sinal_de_historico(de, &dados),
+            Mensagem::SinalDeFrase(de, dados) => self.sinal_de_frase(de, &dados),
             // Como os campos de `colors`: a cor válida vale na hora; a automática vazia volta ao automático; a inválida espera
             Mensagem::CorPropria(campo, texto) => {
                 if let (Some(s), Some(c)) = (self.seletor_de_cor.as_mut().filter(|s| s.campo == campo), crate::tema::ler_hex(&texto)) {
@@ -7996,6 +8020,20 @@ impl App {
         self.pode_animar() && self.volume_de.is_some() && !self.cartao_na_voz && (falta(self.foco_desde, FOCO_DURA) || falta(self.legenda_desde, FOCO_DURA) || falta(self.mosaico_desde, QUADRADO_ENTRA * 2))
     }
 
+    /// De 0 (duas linhas) a 1 (inteira): quanto o balão da frase está aberto. Vai e volta do ponto em que está
+    pub fn abertura_da_frase(&self) -> f32 {
+        let ate = if self.frase_aberta { 1.0 } else { 0.0 };
+        if self.frase_desde.is_none() {
+            return ate;
+        }
+        let t = self.passo(self.frase_desde, Duration::ZERO, FOCO_DURA);
+        self.frase_antes * (1.0 - t) + ate * t
+    }
+
+    pub fn frase_mexendo(&self) -> bool {
+        self.pode_animar() && self.volume_de.is_some() && self.frase_desde.is_some_and(|d| self.agora.saturating_duration_since(d) < FOCO_DURA)
+    }
+
     /// O cartão aberto na Atividade mostra uma música tocando
     fn musica_no_cartao(&self) -> bool {
         !self.cartao_na_voz && self.pessoa_do_volume().and_then(|p| self.atividade_de(&p.id)).and_then(|a| a.musica.as_ref()).is_some_and(|m| !m.pausada)
@@ -8338,7 +8376,7 @@ impl App {
             lista.push(iced::time::every(Duration::from_millis(16)).map(Mensagem::Quadro));
         }
         // A luz da abertura e a do que mudou andam a cada quadro do monitor: com um relógio à parte, um quadro repetia e outro pulava
-        if self.abertura().is_some() || self.novidades.tem_acesas() || self.mosaico_mexendo() || self.amigos_subindo() || self.conversas_mexendo() || self.portas_mexendo() || self.canais_mexendo() {
+        if self.abertura().is_some() || self.novidades.tem_acesas() || self.mosaico_mexendo() || self.frase_mexendo() || self.amigos_subindo() || self.conversas_mexendo() || self.portas_mexendo() || self.canais_mexendo() {
             lista.push(window::frames().map(Mensagem::Quadro));
         }
         if self.religando_som {

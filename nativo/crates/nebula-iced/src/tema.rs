@@ -1081,6 +1081,91 @@ pub fn estrela_a<'a>(c: Color, lado: f32, a: f32) -> Element<'a, Mensagem> {
     svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).opacity(a).into()
 }
 
+/// O texto em linhas que cabem na largura, quebrado nos espaços (a palavra maior que a linha quebra no meio). Para quem precisa saber
+/// quantas linhas deu antes de desenhar
+pub fn em_linhas(texto: &str, tamanho: f32, fonte: Font, largura: f32) -> Vec<String> {
+    let cabe = |t: &str| largura_do_texto(t, tamanho, fonte) <= largura;
+    let mut linhas = Vec::new();
+    let mut atual = String::new();
+    for palavra in texto.split_whitespace() {
+        let junto = if atual.is_empty() { palavra.to_owned() } else { format!("{atual} {palavra}") };
+        if cabe(&junto) {
+            atual = junto;
+            continue;
+        }
+        if !atual.is_empty() {
+            linhas.push(std::mem::take(&mut atual));
+        }
+        if cabe(palavra) {
+            atual = palavra.to_owned();
+            continue;
+        }
+        for letra in palavra.chars() {
+            atual.push(letra);
+            if atual.chars().count() > 1 && !cabe(&atual) {
+                atual.pop();
+                linhas.push(std::mem::replace(&mut atual, letra.to_string()));
+            }
+        }
+    }
+    if !atual.is_empty() {
+        linhas.push(atual);
+    }
+    linhas
+}
+
+/// A linha com reticências no fim, sem passar da largura
+pub fn com_reticencias(linha: &str, tamanho: f32, fonte: Font, largura: f32) -> String {
+    let mut t = linha.to_owned();
+    loop {
+        let com = format!("{}…", t.trim_end_matches([' ', ',', '.', ';', ':']));
+        if t.is_empty() || largura_do_texto(&com, tamanho, fonte) <= largura {
+            return com;
+        }
+        t.pop();
+    }
+}
+
+/// Um balão de conversa com a pontinha embaixo, à esquerda, num traço só. A pontinha fica a `base` do topo, mesmo se o balão crescer
+pub struct BalaoDeFala {
+    pub fundo: Color,
+    pub linha: Color,
+    pub base: f32,
+}
+
+/// Quanto a pontinha sai do balão
+pub const PONTA_DO_BALAO: f32 = 9.0;
+
+impl canvas::Program<Mensagem> for BalaoDeFala {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        // Meio pixel para dentro: o traço de 1 fica inteiro na área
+        let (e, d, t, b) = (PONTA_DO_BALAO + 0.5, bounds.width - 0.5, 0.5, bounds.height - 0.5);
+        let r = canto(10.0);
+        let p = Point::new;
+        let forma = canvas::Path::new(|c| {
+            c.move_to(p(e + r, t));
+            c.line_to(p(d - r, t));
+            c.quadratic_curve_to(p(d, t), p(d, t + r));
+            c.line_to(p(d, b - r));
+            c.quadratic_curve_to(p(d, b), p(d - r, b));
+            c.line_to(p(e + r, b));
+            c.quadratic_curve_to(p(e, b), p(e, b - r));
+            c.line_to(p(e, self.base - 10.5));
+            c.line_to(p(1.0, self.base - 5.0));
+            c.line_to(p(e, self.base - 17.0));
+            c.line_to(p(e, t + r));
+            c.quadratic_curve_to(p(e, t), p(e + r, t));
+            c.close();
+        });
+        quadro.fill(&forma, self.fundo);
+        quadro.stroke(&forma, canvas::Stroke::default().with_color(self.linha).with_width(1.0));
+        vec![quadro.into_geometry()]
+    }
+}
+
 /// A largura de um texto numa linha só, medida pelo mesmo motor que desenha (com a fonte do tema)
 pub fn largura_do_texto(texto: &str, tamanho: f32, fonte: Font) -> f32 {
     use iced::advanced::text::{self as t, Paragraph as _};

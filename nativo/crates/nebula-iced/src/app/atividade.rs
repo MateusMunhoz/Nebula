@@ -77,6 +77,9 @@ pub struct Atividades {
     /// Mudou depois da última resposta: com o cartão aberto, pergunta de novo
     historicos_velhos: HashSet<String>,
     historicos_respondidos: HashMap<String, Instant>,
+    /// A frase do perfil de quem está na sala (só de quem eu perguntei, ao abrir o cartão)
+    pub frases: HashMap<String, String>,
+    frases_pedidas: HashMap<String, Instant>,
     /// Os jogos novos da Steam que esperam escolha e ainda não foram vistos: a bolinha nas Configurações
     pub steam_pendentes: Vec<String>,
     procurando_novos: bool,
@@ -164,6 +167,8 @@ impl Atividades {
             historicos_pedidos: HashMap::new(),
             historicos_velhos: HashSet::new(),
             historicos_respondidos: HashMap::new(),
+            frases: HashMap::new(),
+            frases_pedidas: HashMap::new(),
             steam_pendentes: Vec::new(),
             procurando_novos: false,
         }
@@ -206,6 +211,8 @@ impl Atividades {
         self.historicos_pedidos.clear();
         self.historicos_velhos.clear();
         self.historicos_respondidos.clear();
+        self.frases.clear();
+        self.frases_pedidas.clear();
     }
 }
 
@@ -394,6 +401,8 @@ impl App {
         self.atividade.historicos_pedidos.retain(|id, _| presentes.contains(id.as_str()));
         self.atividade.historicos_velhos.retain(|id| presentes.contains(id.as_str()));
         self.atividade.historicos_respondidos.retain(|id, _| presentes.contains(id.as_str()));
+        self.atividade.frases.retain(|id, _| presentes.contains(id.as_str()));
+        self.atividade.frases_pedidas.retain(|id, _| presentes.contains(id.as_str()));
         let novos: Vec<String> = sala.membros.iter().filter(|m| m.id != sala.eu && !self.atividade.pedidas.contains(&m.id)).map(|m| m.id.clone()).collect();
         for id in novos {
             self.atividade.pedidas.insert(id.clone());
@@ -681,6 +690,45 @@ impl App {
         }
     }
 
+    /// A frase do perfil de alguém da sala (a minha, da conta); vazia: sem frase, ou ainda não chegou
+    pub fn frase_de(&self, id: &str) -> &str {
+        if self.sala.as_ref().is_none_or(|s| s.eu == id) {
+            return self.conta.usuario.as_ref().map_or("", |u| u.frase.as_str());
+        }
+        self.atividade.frases.get(id).map_or("", String::as_str)
+    }
+
+    /// Abriu o cartão de alguém: pergunta pela frase dele, como `pedirBio` (não de novo antes de 3 s)
+    pub(super) fn pedir_frase(&mut self, id: &str) {
+        let Some(sala) = &self.sala else { return };
+        if id == sala.eu || !sala.membros.iter().any(|m| m.id == id) || self.atividade.frases_pedidas.get(id).is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
+            return;
+        }
+        self.atividade.frases_pedidas.insert(id.to_owned(), Instant::now());
+        self.partes.enviar(Comando::Sinal { para: id.to_owned(), dados: json!({ "side": "bio", "want": true }) });
+    }
+
+    /// Pela sala, como `onBioSignal`: alguém pergunta pela minha frase, ou responde com a dele. Só de quem está na sala, e só a
+    /// resposta de quem perguntei
+    pub(super) fn sinal_de_frase(&mut self, de: String, dados: &Value) {
+        let Some(sala) = &self.sala else { return };
+        if de == sala.eu || !sala.membros.iter().any(|m| m.id == de) {
+            return;
+        }
+        if dados["want"] == true {
+            let texto = self.conta.usuario.as_ref().map_or("", |u| u.frase.as_str());
+            self.partes.enviar(Comando::Sinal { para: de, dados: json!({ "side": "bio", "text": texto }) });
+            return;
+        }
+        let Some(texto) = dados["text"].as_str().filter(|_| self.atividade.frases_pedidas.contains_key(&de)) else { return };
+        let frase = limpar_frase(texto);
+        if frase.is_empty() {
+            self.atividade.frases.remove(&de);
+        } else {
+            self.atividade.frases.insert(de, frase);
+        }
+    }
+
     /// A imagem do meu histórico, decodificada ao abrir o app e o meu cartão (o cofre de imagens esvazia quando enche)
     pub(super) fn guardar_imagens_do_meu_historico(&mut self) {
         let h = self.prefs.atividade_hist.clone();
@@ -692,6 +740,12 @@ impl App {
         self.atividade.ultimo = None;
         self.atividade.enviado_em = None;
     }
+}
+
+/// A frase que veio de outro PC, como `limparBio`: uma linha só, sem controles nem espaços seguidos, até o limite do servidor
+fn limpar_frase(texto: &str) -> String {
+    let limpo: String = texto.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    limpo.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(super::MAX_FRASE).collect::<String>().trim_end().to_owned()
 }
 
 #[cfg(test)]
