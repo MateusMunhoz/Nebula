@@ -6,3 +6,11 @@ members = ["crates/nebula-conta", "crates/nebula-core", "crates/nebula-iced", "c
 version = "0.1.20"
 edition = "2024"
 publish = false
+
+# Com a depuração completa, o padrão do cargo, cada teste ou exemplo vira um programa de uns 700 MB, em vez de uns 260. As
+# quedas ainda dizem o arquivo e a linha; só não dá para ver as variáveis num depurador (para isso, CARGO_PROFILE_DEV_DEBUG=full)
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

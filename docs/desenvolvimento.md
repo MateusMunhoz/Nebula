@@ -200,6 +200,10 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
 - `nativo/crates/nebula-conta`: login, sessão protegida pelo Windows, amigos e presença na RazzeAPI.
 - `nativo/crates/nebula-iced`: a janela em iced.
 - **Abrir:** `cd nativo` e `cargo run -p nebula-iced`. Precisa de Rust e do Visual Studio Build Tools.
+- **Espaço em disco:** `nativo/target` só tem compilação e pode ser apagada: o cargo refaz (uns 4 minutos do zero, com internet). No modo de
+  desenvolvimento, o `[profile.dev]` do `nativo/Cargo.toml` guarda só o arquivo e a linha de cada queda, porque com a depuração completa cada teste ou
+  exemplo vira um programa de uns 700 MB. Para ver as variáveis num depurador, rode antes `$env:CARGO_PROFILE_DEV_DEBUG='full'` (PowerShell). O cargo
+  não apaga cópias antigas: `cargo clean -p nebula-iced`, de dentro de `nativo`, apaga as do app e mantém as bibliotecas.
 - **Conta:** `cargo test -p nebula-conta` testa contra uma RazzeAPI local em memória, com contas de teste. `--example conta_real -- PASTA` faz o
   caminho completo com a janela, e `--example criar_real` testa o Criar sala. Nenhum deles toca a conta real.
 - **Avatar:** o editor 3D é uma página própria em `nativo/crates/nebula-iced/recursos/avatar` (o `avatar.js` monta o boneco com o three.js r128, licença
