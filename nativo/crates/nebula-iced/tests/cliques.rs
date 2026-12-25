@@ -673,6 +673,7 @@ fn o_painel_da_conta_troca_a_foto_o_fundo_e_a_frase() {
 #[test]
 fn mensagens_diretas_na_janela() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.reduzir_movimento = true; // a janela abre inteira, sem esperar os quadros da animação
     let (eu, beto) = ("a".repeat(32), "b".repeat(32));
     let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), frase: "oi".into(), ..Usuario::default() };
     let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0002".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
@@ -2209,7 +2210,7 @@ fn o_chat_conta_as_novas_e_mostra_a_previa_do_youtube() {
     sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
     let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
-    let chega = |sala: &mut nebula_core::Sala, id: &str, texto: &str| sala.chat.push(nebula_core::LinhaChat { id: id.into(), de: "2".into(), nome: "Mateus".into(), texto: texto.into(), quando: agora, arquivo: None });
+    let chega = |sala: &mut nebula_core::Sala, id: &str, texto: &str| sala.chat.push(nebula_core::LinhaChat { id: id.into(), de: "2".into(), nome: "Mateus".into(), texto: texto.into(), quando: agora, arquivo: None, sistema: false });
     // O histórico não conta como novo
     assert_eq!(app.chat_novas, 0);
     // Com o chat fechado, a mensagem do Mateus conta como nova
@@ -2538,6 +2539,265 @@ fn a_barra_de_conversas_completa() {
     assert!(app.prefs.mensagens_30_dias && ve(&app, "Mensagens guardadas com mais de 30 dias saem deste PC sozinhas."));
 }
 
+fn com_dois_amigos() -> (App, String, String, String) {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let (eu, beto, caio) = ("a".repeat(32), "b".repeat(32), "c".repeat(32));
+    let usuario = Usuario { id: eu.clone(), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigo = |id: &str, nome: &str| Amigo { id: id.into(), nome: nome.into(), identificador: format!("{nome}#0002"), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo(&beto, "Beto"), amigo(&caio, "Caio")], ..EstadoDaConta::default() })), Mensagem::Foco(true)]);
+    app.reduzir_movimento = true;
+    (app, eu, beto, caio)
+}
+
+fn conversa_chegou(amigo: &str, id: &str, de: &str, texto: &str, ha_ms: i64) -> Mensagem {
+    Mensagem::Conta(EventoConta::Mensagem { amigo: amigo.into(), mensagem: MensagemDireta { id: id.into(), de: de.into(), texto: texto.into(), quando: nebula_iced::app::agora_ms() - ha_ms, ..Default::default() } })
+}
+
+/// Aperta uma tecla com a tela aberta, clicando antes em `foco` (o texto de dentro do campo)
+fn teclar(app: &App, foco: Option<&'static str>, tecla: iced::keyboard::key::Named) -> Vec<Mensagem> {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    if let Some(id) = foco {
+        tela.click(iced::widget::Id::new(id)).unwrap();
+    }
+    let _ = tela.tap_key(tecla);
+    tela.into_messages().filter(|m| !matches!(m, Mensagem::EditarChat(_) | Mensagem::EditarConversa(_))).collect()
+}
+
+#[test]
+fn o_rascunho_fica_com_cada_amigo_e_o_convite_que_falha_nao_vai_para_o_campo() {
+    let (mut app, _, beto, caio) = com_dois_amigos();
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone()), Mensagem::CampoConversa("para o Beto".into()), Mensagem::AbrirConversa(caio.clone())]);
+    assert_eq!(app.texto_da_conversa(), "", "o texto do Beto não aparece para o Caio");
+    aplicar(&mut app, vec![Mensagem::CampoConversa("para o Caio".into()), Mensagem::MinimizarConversa, Mensagem::AbrirConversa(beto.clone())]);
+    assert_eq!(app.texto_da_conversa(), "para o Beto");
+    // Um envio antigo do Caio que falhou não entra no campo do Beto, nem por cima do que já escrevi para o Caio
+    let falhou = |amigo: &str, texto: &str| Mensagem::Conta(EventoConta::NaoEnviou { amigo: amigo.into(), texto: texto.into(), motivo: "sem rede".into() });
+    aplicar(&mut app, vec![falhou(&caio, "outra")]);
+    assert!(app.texto_da_conversa() == "para o Beto" && app.aviso.as_deref() == Some("A mensagem para Caio não foi: sem rede"));
+    aplicar(&mut app, vec![Mensagem::EnviarConversa, falhou(&beto, &texto_de_convite("ws://127.0.0.1:1", "ABC234", None, 1))]);
+    assert!(app.texto_da_conversa().is_empty() && app.aviso.as_deref() == Some("O convite não chegou a Beto: sem rede"));
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(caio)]);
+    assert_eq!(app.texto_da_conversa(), "para o Caio");
+}
+
+#[test]
+fn a_mensagem_que_nao_foi_diz_por_que_e_a_ordem_e_a_da_hora() {
+    use nebula_conta::mensagens::Envio;
+    let (mut app, eu, beto, _) = com_dois_amigos();
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone()), conversa_chegou(&beto, "1", &eu, "minha", 1000), conversa_chegou(&beto, "2", &beto, "escrita antes", 5000)]);
+    assert_eq!(app.conversas[&beto].iter().map(|m| m.texto.as_str()).collect::<Vec<_>>(), ["escrita antes", "minha"]);
+    let envio = |e: Envio| Mensagem::Conta(EventoConta::Envio { amigo: "b".repeat(32), id: "1".into(), envio: e });
+    aplicar(&mut app, vec![envio(Envio::Pendente), Mensagem::Conta(EventoConta::SemRede(true))]);
+    assert!(ve(&app, "Vai quando a internet voltar") && ve(&app, "Sem conexão com o servidor Razze: o que você escrever vai quando ela voltar."));
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::SemRede(false)), envio(Envio::Falhou("Beto precisa atualizar.".into()))]);
+    assert!(!ve(&app, "Vai quando a internet voltar") && ve(&app, "Beto precisa atualizar."));
+    assert!(matches!(&clicar(&app, "Tentar de novo")[..], [Mensagem::Reenviar(a, id)] if *a == beto && id == "1"));
+    assert!(matches!(&clicar(&app, "Apagar")[..], [Mensagem::ApagarNaoEnviada(a, id)] if *a == beto && id == "1"));
+    aplicar(&mut app, vec![envio(Envio::Foi)]);
+    assert!(!ve(&app, "Tentar de novo"));
+}
+
+#[test]
+fn as_novas_da_conversa_com_o_app_fora_de_foco() {
+    let (mut app, eu, beto, _) = com_dois_amigos();
+    aplicar(&mut app, vec![conversa_chegou(&beto, "0", &beto, "de antes", 9000), Mensagem::AbrirConversa(beto.clone())]);
+    assert!(ve(&app, "1 mensagem nova") && app.nao_lidas.is_empty());
+    // À vista: nada de novo. Fora de foco, com a conversa aberta, conta e marca onde começam
+    aplicar(&mut app, vec![Mensagem::MinimizarConversa, Mensagem::AbrirConversa(beto.clone()), conversa_chegou(&beto, "1", &beto, "à vista", 800)]);
+    assert!(app.nao_lidas.is_empty() && !ve(&app, "1 mensagem nova"));
+    aplicar(&mut app, vec![Mensagem::Foco(false), conversa_chegou(&beto, "2", &beto, "dois", 700), conversa_chegou(&beto, "3", &beto, "três", 600)]);
+    assert!(app.nao_lidas.get(&beto) == Some(&2) && app.novas_da_conversa == Some(("2".into(), 2)) && ve(&app, "2 mensagens novas"));
+    aplicar(&mut app, vec![Mensagem::Foco(true)]);
+    app.reduzir_movimento = true;
+    assert!(app.nao_lidas.is_empty(), "voltou: vistas");
+    // Respondi de outro aparelho: já li
+    aplicar(&mut app, vec![Mensagem::MinimizarConversa, conversa_chegou(&beto, "4", &beto, "quatro", 500)]);
+    assert_eq!(app.nao_lidas.get(&beto), Some(&1));
+    aplicar(&mut app, vec![conversa_chegou(&beto, "5", &eu, "do celular", 400)]);
+    assert!(app.nao_lidas.is_empty());
+    // Silenciar pelo Mais opções
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone()), Mensagem::AlternarMaisDaConversa]);
+    let m = clicar(&app, "Silenciar");
+    assert!(matches!(&m[..], [Mensagem::SilenciarConversa(id)] if *id == beto), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.prefs.conversas_silenciadas.contains(&beto) && ve(&app, "Voltar a avisar"));
+    // Rolada para cima: o botão que desce
+    aplicar(&mut app, vec![Mensagem::RolouAConversa(300.0, 2000.0)]);
+    assert!(ve(&app, "Ir para o fim"));
+    aplicar(&mut app, vec![conversa_chegou(&beto, "6", &beto, "seis", 10)]);
+    let m = clicar(&app, "Ir para as mensagens novas");
+    assert!(matches!(m[..], [Mensagem::IrParaOFimDaConversa]), "{m:?}");
+}
+
+#[test]
+fn as_mensagens_antigas_carregam_aos_poucos() {
+    let (mut app, _, beto, _) = com_dois_amigos();
+    let lista = (0..450).map(|i| MensagemDireta { id: i.to_string(), de: beto.clone(), texto: format!("texto {i}"), quando: 1_700_000_000_000 + i, ..Default::default() }).collect();
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Conversas(vec![(beto.clone(), lista)])), Mensagem::AbrirConversa(beto)]);
+    app.tamanho.height = 900.0;
+    assert_eq!(app.antigas_na_tela, 0);
+    let ha = |app: &App| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Carregar mensagens antigas").is_ok();
+    assert!(ha(&app));
+    aplicar(&mut app, vec![Mensagem::CarregarAntigas]);
+    assert!(!ha(&app), "as 450 estão na lista");
+}
+
+#[test]
+fn o_menu_da_mensagem_copia_apaga_e_fecha() {
+    let (mut app, _, beto, _) = com_dois_amigos();
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone()), conversa_chegou(&beto, "1", &beto, "olha https://exemplo.com/a", 1000)]);
+    let onde = Point::new(500.0, 300.0);
+    let abrir = Mensagem::AbrirMenuDaMensagem(Some(beto.clone()), "1".into(), onde);
+    aplicar(&mut app, vec![abrir.clone()]);
+    assert_eq!(app.texto_do_menu(), Some(("olha https://exemplo.com/a".into(), Some("https://exemplo.com/a".into()))));
+    assert!(matches!(clicar(&app, "Copiar mensagem")[..], [Mensagem::CopiarMensagem]) && matches!(clicar(&app, "Copiar link")[..], [Mensagem::CopiarLink]));
+    // Clique fora fecha só o menu; no vazio do cartão, não; Esc fecha só ele
+    assert!(matches!(clicar_em(&app, 900.0, 60.0)[..], [Mensagem::FecharMenuDaMensagem]));
+    assert!(clicar_em(&app, onde.x + 3.0, onde.y + 3.0).is_empty(), "o vazio do cartão não fecha");
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.menu_da_mensagem.is_none() && app.conversa.is_some());
+    aplicar(&mut app, vec![abrir.clone(), Mensagem::FecharPaineis]);
+    assert!(app.menu_da_mensagem.is_none() && app.conversa.is_some());
+    // Apagar pergunta no próprio item
+    aplicar(&mut app, vec![abrir]);
+    let m = clicar(&app, "Apagar deste PC");
+    assert!(matches!(m[..], [Mensagem::ApagarMensagem]));
+    aplicar(&mut app, m);
+    assert!(app.menu_da_mensagem.is_some() && ve(&app, "Apagar mesmo? Só some daqui"));
+    aplicar(&mut app, vec![Mensagem::ApagarMensagem]);
+    assert!(app.menu_da_mensagem.is_none());
+    // O botão direito em cima da mensagem abre o menu dela
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    let area = app.area_da_conversa().unwrap();
+    for y in 0..40 {
+        tela.point_at(Point::new(area.x + 60.0, area.y + 60.0 + y as f32 * 10.0));
+        let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Right))]);
+    }
+    assert!(tela.into_messages().any(|m| matches!(m, Mensagem::AbrirMenuDaMensagem(Some(a), id, _) if a == beto && id == "1")));
+    // E a lista de amigos sozinha também fecha com Esc
+    aplicar(&mut app, vec![Mensagem::MinimizarConversa, Mensagem::AlternarAmigos, Mensagem::SairDaTelaCheia]);
+    assert!(!app.amigos_aberto);
+}
+
+#[test]
+fn o_que_se_cola_ou_arrasta_vai_para_o_lugar_certo() {
+    let (mut app, _, beto, caio) = com_dois_amigos();
+    let foto = std::path::PathBuf::from("print.png");
+    // Fora de sala e sem conversa, avisa
+    aplicar(&mut app, vec![Mensagem::Soltou(foto.clone())]);
+    assert_eq!(app.aviso.as_deref(), Some("Para mandar um arquivo, entre numa sala ou abra uma conversa."));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::ArquivoPorCima(true)]);
+    assert!(ve(&app, "Solte para pôr no chat da sala"));
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone())]);
+    assert!(ve(&app, "Solte para mandar a Beto"));
+    // Com a conversa aberta, vai para ela, espera o Enviar e fica com o amigo
+    aplicar(&mut app, vec![Mensagem::Soltou(foto.clone())]);
+    assert!(!app.arrastando_arquivo && app.anexos.is_empty() && app.anexos_da_conversa[&beto] == [foto.clone()] && ve(&app, "print.png"));
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(caio)]);
+    assert!(!ve(&app, "print.png"));
+    // Sem a conexão direta, o Enviar manda o texto e guarda o arquivo
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone()), Mensagem::CampoConversa("oi".into()), Mensagem::EnviarConversa]);
+    assert!(app.texto_da_conversa().is_empty() && app.anexos_da_conversa.contains_key(&beto));
+    assert!(ve(&app, "Os arquivos ficam aqui: eles só vão pela conexão direta, e ela não está ligada com Beto."));
+    aplicar(&mut app, vec![Mensagem::TirarAnexoDaConversa(0)]);
+    assert!(app.anexos_da_conversa.is_empty());
+    // Sem conversa, vai para a sala, e o chat fechado abre
+    app.aba_chat = false;
+    aplicar(&mut app, vec![Mensagem::MinimizarConversa, Mensagem::Soltou(foto.clone())]);
+    assert!(app.anexos == [foto] && app.chat_aberto());
+}
+
+#[test]
+fn o_enter_so_manda_do_campo_e_o_teclado_escolhe_a_mencao() {
+    use iced::keyboard::key::Named;
+    use nebula_iced::app::{CAMPO_DA_CONVERSA, CAMPO_DO_CHAT};
+    let mut app = no_layout_normal();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::Aba("chat")]);
+    escrever_no_chat(&mut app, "oi");
+    assert!(teclar(&app, None, Named::Enter).is_empty(), "sem o cursor no campo, o Enter não manda");
+    assert!(matches!(teclar(&app, Some(CAMPO_DO_CHAT), Named::Enter)[..], [Mensagem::EnviarChat]));
+    // O @ com as setas: a segunda sugestão, e o Tab ou o Enter põem o nome
+    escrever_no_chat(&mut app, " @");
+    let nomes = app.sugestoes_de_mencao();
+    assert!(nomes.len() > 1);
+    let m = teclar(&app, Some(CAMPO_DO_CHAT), Named::ArrowDown);
+    assert!(matches!(m[..], [Mensagem::MoverMencao(1)]), "{m:?}");
+    aplicar(&mut app, m);
+    for tecla in [Named::Enter, Named::Tab] {
+        let m = teclar(&app, Some(CAMPO_DO_CHAT), tecla);
+        assert!(matches!(&m[..], [Mensagem::Mencionar(n)] if *n == nomes[1]), "{m:?}");
+    }
+    // Esc fecha as sugestões, e o Enter volta a mandar; escrever mais abre de novo
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.sugestoes_de_mencao().is_empty());
+    assert!(matches!(teclar(&app, Some(CAMPO_DO_CHAT), Named::Enter)[..], [Mensagem::EnviarChat]));
+    escrever_no_chat(&mut app, "t");
+    assert_eq!(app.sugestoes_de_mencao(), ["todos"]);
+    escrever_no_chat(&mut app, "odos");
+    assert!(matches!(teclar(&app, Some(CAMPO_DO_CHAT), Named::Enter)[..], [Mensagem::EnviarChat]), "o nome já está inteiro");
+    let (mut app, _, beto, _) = com_dois_amigos();
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto), Mensagem::CampoConversa("oi".into())]);
+    assert!(teclar(&app, None, Named::Enter).is_empty());
+    assert!(matches!(teclar(&app, Some(CAMPO_DA_CONVERSA), Named::Enter)[..], [Mensagem::EnviarConversa]));
+}
+
+#[test]
+fn o_chat_da_sala_na_queda_nos_avisos_e_no_download_que_falhou() {
+    let mut app = no_layout_normal();
+    let mut sala = sala_cheia();
+    sala.chat.clear();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::Aba("chat")]);
+    assert!(ve(&app, "Ninguém escreveu ainda. O que vocês mandarem aqui some quando a sala fechar."));
+    // Escrito com a conexão caída, aparece esperando; ao voltar, some (a sala devolve a mensagem de verdade)
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Caiu)]);
+    escrever_no_chat(&mut app, "na queda");
+    aplicar(&mut app, vec![Mensagem::EnviarChat]);
+    assert!(ve(&app, "na queda") && ve(&app, "Vai quando a conexão com a sala voltar"));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Voltou(sala.clone()))]);
+    assert!(!ve(&app, "Vai quando a conexão com a sala voltar") && !app.sala_caiu);
+    // O aviso da sala não conta como mensagem nova; a de ontem leva o dia
+    let agora = nebula_iced::app::agora_ms();
+    let arquivo = nebula_core::ArquivoChat { id: "f1".into(), nome: "notas.zip".into(), tamanho: 2048, mime: String::new() };
+    let linha = |id: &str, texto: &str, quando: i64, sistema: bool| nebula_core::LinhaChat { id: id.into(), de: "2".into(), nome: "Mateus".into(), texto: texto.into(), quando, arquivo: None, sistema };
+    aplicar(&mut app, vec![Mensagem::Aba("voz"), Mensagem::Aba("chat")]);
+    sala.chat.push(linha("a", "de ontem", agora - 86_400_000, false));
+    sala.chat.push(linha("b", "Aviso da sala", agora, true));
+    sala.chat.push(nebula_core::LinhaChat { arquivo: Some(arquivo), ..linha("c", "", agora, false) });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.chat[1].sistema && app.chat[1].dia.is_some());
+    if !app.chat_aberto() {
+        assert_eq!(app.chat_novas, 2, "o aviso não conta");
+        aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    }
+    assert!(ve(&app, "Ontem") && ve(&app, "Hoje") && ve(&app, "Aviso da sala"));
+    // O download que falhou tenta de novo; quem mandou saiu, não adianta
+    app.estados.insert("f1".into(), EstadoArquivo::Falhou("parou no meio".into()));
+    assert!(matches!(&clicar(&app, "Tentar de novo")[..], [Mensagem::BaixarArquivo(de, a)] if de == "2" && a.id == "f1"));
+    app.estados.insert("f1".into(), EstadoArquivo::Falhou(nebula_core::arquivos::QUEM_MANDOU_SAIU.into()));
+    assert!(!ve(&app, "Tentar de novo"));
+    // A mensagem que sai da lista leva a imagem e o estado dela
+    sala.chat.pop();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala))]);
+    assert!(app.estados.is_empty());
+}
+
+#[test]
+fn a_conexao_direta_fica_com_um_aparelho_do_amigo() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    let (eu, beto) = ("f".repeat(32), "b".repeat(32));
+    let usuario = Usuario { id: eu, nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    let amigo = Amigo { id: beto.clone(), nome: "Beto".into(), identificador: "beto#0001".into(), online: true, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None };
+    let oferta = |s: &str, aparelho: &str| Mensagem::Conta(EventoConta::Sinais(vec![("b".repeat(32), serde_json::json!({ "t": "oferta", "sdp": "v=0", "s": s.repeat(32) }).to_string(), aparelho.into())]));
+    let aberto = |s: &str| Mensagem::Direto(EventoDireto::Aberto { amigo: "b".repeat(32), sessao: s.repeat(32) });
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), amigos: vec![amigo], ..EstadoDaConta::default() })), oferta("1", "aaaaaaaaaaaaaaaa"), aberto("1")]);
+    assert_eq!(app.modo_direto(&beto), ModoDireto::Direto);
+    // O outro aparelho do Beto não derruba a que está aberta; o mesmo, reabrindo o app, sim
+    aplicar(&mut app, vec![oferta("2", "bbbbbbbbbbbbbbbb")]);
+    assert_eq!(app.modo_direto(&beto), ModoDireto::Direto);
+    aplicar(&mut app, vec![oferta("3", "aaaaaaaaaaaaaaaa")]);
+    assert_eq!(app.modo_direto(&beto), ModoDireto::Conectando);
+}
+
 #[test]
 fn a_conexao_direta_na_janela_da_conversa() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
@@ -2553,11 +2813,11 @@ fn a_conexao_direta_na_janela_da_conversa() {
     // (`sdp_plausivel`), que abortava o processo com ela
     let sessao = "1".repeat(32);
     let oferta = serde_json::json!({ "t": "oferta", "sdp": "v=0", "s": sessao }).to_string();
-    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Sinais(vec![(beto.clone(), oferta.clone())]))]);
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Sinais(vec![(beto.clone(), oferta.clone(), String::new())]))]);
     assert_eq!(app.modo_direto(&beto), ModoDireto::Conectando);
     assert!(ve(&app, "online · conectando…") && !ve(&app, "A conexão direta não deu: arquivos não vão por enquanto."));
     // Sinal de quem não é amigo, ou de outra sessão, não mexe em nada
-    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Sinais(vec![("c".repeat(32), oferta)])), Mensagem::Direto(EventoDireto::Aberto { amigo: beto.clone(), sessao: "2".repeat(32) })]);
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Sinais(vec![("c".repeat(32), oferta, String::new())])), Mensagem::Direto(EventoDireto::Aberto { amigo: beto.clone(), sessao: "2".repeat(32) })]);
     assert!(app.diretas.conexoes.len() == 1 && app.modo_direto(&beto) == ModoDireto::Conectando);
     aplicar(&mut app, vec![Mensagem::Direto(EventoDireto::Aberto { amigo: beto.clone(), sessao: sessao.clone() })]);
     assert!(ve(&app, "online · conexão direta"));
@@ -4610,7 +4870,7 @@ fn o_que_muda_com_o_app_fora_do_foco_acende_quando_ele_volta() {
     depois.membros[3].transmitindo = true;
     depois.membros[3].canal_voz = "1".into();
     depois.musicas[0].fila = vec![ItemDaFila { id: 9, video: "bbbbbbbbbbb".into(), titulo: "Da playlist".into(), por: "1".into() }];
-    depois.chat.push(nebula_core::protocolo::LinhaChat { id: "nova".into(), de: "2".into(), nome: "Mateus".into(), texto: "bora mais uma?".into(), quando: depois.chat.last().map_or(0, |l| l.quando) + 1_000, arquivo: None });
+    depois.chat.push(nebula_core::protocolo::LinhaChat { id: "nova".into(), de: "2".into(), nome: "Mateus".into(), texto: "bora mais uma?".into(), quando: depois.chat.last().map_or(0, |l| l.quando) + 1_000, arquivo: None, sistema: false });
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(depois))]);
     let todas = [Novidade::Transmissao("4".into()), Novidade::Pessoa("4".into()), Novidade::Musica(String::new()), Novidade::Mensagem("nova".into())];
     assert!(todas.iter().all(|n| app.novidades.pendente(n) && app.novidades.brilho(n, app.agora).is_none()));

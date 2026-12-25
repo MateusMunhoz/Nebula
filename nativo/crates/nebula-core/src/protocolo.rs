@@ -143,6 +143,8 @@ pub struct LinhaChat {
     /// Quando foi mandada, em milissegundos desde 1970
     pub quando: i64,
     pub arquivo: Option<ArquivoChat>,
+    /// Escrita pela sala, e não pela pessoa: "silenciou Beto para a sala"
+    pub sistema: bool,
 }
 
 /// O arquivo anunciado numa mensagem. Ele mesmo só vem quando alguém pede
@@ -494,7 +496,7 @@ fn ler_chat(v: &Value) -> Option<LinhaChat> {
         None if v["file"].is_object() => String::new(),
         None => return None,
     };
-    Some(LinhaChat { id: limpar(v["id"].as_str()?, 16, false), de: ler_id(&v["from"])?, nome: ler_nome(&v["name"]), texto, arquivo: ler_arquivo(&v["file"]), quando: v["ts"].as_i64().unwrap_or(0) })
+    Some(LinhaChat { id: limpar(v["id"].as_str()?, 16, false), de: ler_id(&v["from"])?, nome: ler_nome(&v["name"]), texto, arquivo: ler_arquivo(&v["file"]), quando: v["ts"].as_i64().unwrap_or(0), sistema: v["sistema"] == true })
 }
 
 /// O pedido de entrada. Não manda `version`: nenhum app tenta baixar atualização do protótipo

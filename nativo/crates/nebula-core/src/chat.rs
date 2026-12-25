@@ -65,6 +65,25 @@ fn inicio_de_link(texto: &str) -> Option<usize> {
     })
 }
 
+/// Tira do fim do endereço a pontuação da frase: "(veja https://a.com)." não leva o ")." junto. O parêntese que abre dentro do
+/// próprio endereço fica, como nos links da Wikipédia
+fn sem_pontuacao(link: &str) -> &str {
+    let mut link = link;
+    while let Some(c) = link.chars().next_back() {
+        let sobra = match c {
+            '.' | ',' | ';' | ':' | '!' | '?' | '"' | '\'' | '”' | '’' | '»' | '…' | '>' => true,
+            ')' => link.matches(')').count() > link.matches('(').count(),
+            ']' => link.matches(']').count() > link.matches('[').count(),
+            _ => false,
+        };
+        if !sobra || link.ends_with("//") {
+            break;
+        }
+        link = &link[..link.len() - c.len_utf8()];
+    }
+    link
+}
+
 /// Separa a mensagem em texto, links e menções. `nomes`: quem está na sala
 pub fn trechos(texto: &str, nomes: &[String], eu: &str) -> Vec<Trecho> {
     let mut saida = Vec::new();
@@ -76,14 +95,15 @@ pub fn trechos(texto: &str, nomes: &[String], eu: &str) -> Vec<Trecho> {
         };
         mencoes(&resto[..i], nomes, eu, &mut saida);
         let fim = resto[i..].find(char::is_whitespace).map_or(resto.len(), |f| i + f);
+        let fim = i + sem_pontuacao(&resto[i..fim]).len();
         saida.push(Trecho::Link(resto[i..fim].to_owned()));
         resto = &resto[fim..];
     }
 }
 
-/// A mensagem chama quem tem esse nome
-pub fn me_chamou(texto: &str, eu: &str) -> bool {
-    trechos(texto, &[eu.to_owned()], eu).iter().any(|t| matches!(t, Trecho::Mencao(_, true)))
+/// A mensagem chama você. Os trechos têm de vir com o nome de todos da sala: só com o seu, "@Ana Clara" chamaria também a "Ana"
+pub fn me_chamou(trechos: &[Trecho]) -> bool {
+    trechos.iter().any(|t| matches!(t, Trecho::Mencao(_, true)))
 }
 
 #[cfg(test)]
@@ -92,6 +112,19 @@ mod testes {
 
     fn nomes() -> Vec<String> {
         vec!["Ana".to_owned(), "Ana Clara".to_owned(), "Beto".to_owned()]
+    }
+
+    fn chama(texto: &str, eu: &str) -> bool {
+        me_chamou(&trechos(texto, &nomes(), eu))
+    }
+
+    #[test]
+    fn a_pontuacao_da_frase_nao_entra_no_link() {
+        let link = |texto: &str| trechos(texto, &[], "Eu").into_iter().find_map(|t| if let Trecho::Link(l) = t { Some(l) } else { None }).unwrap();
+        assert_eq!(link("(veja https://a.com/x)."), "https://a.com/x");
+        assert_eq!(link("https://a.com/?q=1, e depois"), "https://a.com/?q=1");
+        assert_eq!(link("https://pt.wikipedia.org/wiki/Rust_(linguagem)"), "https://pt.wikipedia.org/wiki/Rust_(linguagem)");
+        assert_eq!(trechos("https://a.com!", &[], "Eu"), [Trecho::Link("https://a.com".into()), Trecho::Texto("!".into())], "o que saiu do link continua no texto");
     }
 
     #[test]
@@ -117,16 +150,17 @@ mod testes {
     #[test]
     fn nome_dentro_de_outro_nome_nao_chama() {
         assert_eq!(trechos("@Anabela", &nomes(), "Ana"), [Trecho::Texto("@Anabela".into())]);
-        assert!(!me_chamou("@Anabela", "Ana"));
+        assert!(!chama("@Anabela", "Ana"));
+        assert!(!chama("@Ana Clara vem", "Ana") && chama("@Ana Clara vem", "Ana Clara"), "quem foi chamada é a Ana Clara");
         assert_eq!(trechos("mail@Beto.com", &nomes(), "Eu")[0], Trecho::Texto("mail".into()), "o app atual também marca aqui");
     }
 
     #[test]
     fn todos_chama_todo_mundo() {
-        assert!(me_chamou("oi @todos", "Qualquer"));
-        assert!(me_chamou("@TODOS", "Qualquer"));
-        assert!(me_chamou("cadê @ana?", "Ana"));
-        assert!(!me_chamou("cadê a Ana?", "Ana"));
+        assert!(chama("oi @todos", "Qualquer"));
+        assert!(chama("@TODOS", "Qualquer"));
+        assert!(chama("cadê @ana?", "Ana"));
+        assert!(!chama("cadê a Ana?", "Ana"));
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! servidor, a conexão morreu. Quando ela cai, volta sozinha com o mesmo número: as conexões diretas de voz e de tela não
 //! passam por aqui e seguem de pé. O nativo não abre sala, então na troca de host ele só segue quem assumiu.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -16,7 +17,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 
-use crate::protocolo::{self, Sala, Volta};
+use crate::protocolo::{self, LinhaChat, Sala, Volta};
 
 const PING: Duration = Duration::from_secs(5);
 const SEM_RESPOSTA: Duration = Duration::from_secs(15);
@@ -33,6 +34,8 @@ const ENTRE_TENTATIVAS: Duration = Duration::from_millis(1500);
 const ESPERA_DO_SUCESSOR: Duration = Duration::from_secs(15);
 /// Recusou mais rápido que isso: o PC do host responde, mas a sala não está mais lá
 const RECUSA_RAPIDA: Duration = Duration::from_secs(1);
+/// Quantas mensagens do chat esperam a conexão voltar
+const MAX_PENDENTES: usize = 100;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -228,11 +231,68 @@ fn lembrar(volta: &mut Volta, comando: &Comando) {
     }
 }
 
-/// O que chegou enquanto a conexão estava fora. Mensagens não têm como sair, mas o estado da voz e da tela vai na volta.
+/// Uma mensagem do chat que mandei e a sala ainda não devolveu (ela devolve todas, até para quem mandou). Se a conexão cair antes
+/// disso, vai de novo na volta
+#[derive(Clone, Debug, PartialEq)]
+struct Pendente {
+    texto: String,
+    arquivo: Option<String>,
+    mensagem: String,
+}
+
+impl Pendente {
+    fn de(comando: &Comando) -> Option<Pendente> {
+        let mensagem = match comando {
+            Comando::Chat(texto) if !texto.trim().is_empty() => protocolo::chat(texto),
+            Comando::ChatComArquivo(msg) => msg.to_string(),
+            _ => return None,
+        };
+        let v: Value = serde_json::from_str(&mensagem).ok()?;
+        Some(Pendente { texto: v["text"].as_str().unwrap_or("").to_owned(), arquivo: v["file"]["id"].as_str().map(str::to_owned), mensagem })
+    }
+
+    /// `linha` é esta mensagem, devolvida pela sala. O servidor corta por unidades de UTF-16, e um texto cheio de emojis volta menor
+    fn e_esta(&self, linha: &LinhaChat, eu: &str) -> bool {
+        let voltou = linha.texto.trim_end_matches('\u{FFFD}');
+        let cortado = linha.texto.encode_utf16().count() >= protocolo::MAX_TEXTO_CHAT - 1 && self.texto.starts_with(voltou);
+        linha.de == eu && !linha.sistema && linha.arquivo.as_ref().map(|a| &a.id) == self.arquivo.as_ref() && (linha.texto == self.texto || cortado)
+    }
+}
+
+fn guardar_pendente(pendentes: &mut VecDeque<Pendente>, comando: &Comando) {
+    if let Some(p) = Pendente::de(comando) {
+        if pendentes.len() >= MAX_PENDENTES {
+            pendentes.pop_front();
+        }
+        pendentes.push_back(p);
+    }
+}
+
+/// A sala devolveu uma mensagem: se é minha, ela deixou de esperar
+fn chegou(pendentes: &mut VecDeque<Pendente>, linha: &LinhaChat, eu: &str) {
+    if let Some(i) = pendentes.iter().position(|p| p.e_esta(linha, eu)) {
+        pendentes.remove(i);
+    }
+}
+
+/// Na volta, o servidor manda só as últimas mensagens: as de antes, que já estavam aqui, continuam, e as minhas que ele recebeu antes
+/// da queda deixam de esperar
+fn juntar_o_chat(antes: &[LinhaChat], nova: &mut Sala, pendentes: &mut VecDeque<Pendente>) {
+    for linha in nova.chat.iter().filter(|l| !antes.iter().any(|a| a.id == l.id)) {
+        chegou(pendentes, linha, &nova.eu);
+    }
+    let comeco = nova.chat.first().map_or(i64::MAX, |l| l.quando);
+    let mut chat: Vec<LinhaChat> = antes.iter().filter(|a| a.quando <= comeco && !nova.chat.iter().any(|l| l.id == a.id)).cloned().collect();
+    chat.append(&mut nova.chat);
+    nova.chat = chat.split_off(chat.len().saturating_sub(protocolo::CHAT_GUARDADO));
+}
+
+/// O que chegou enquanto a conexão estava fora. As mensagens do chat esperam a volta, e o estado da voz e da tela vai nela.
 /// Devolve se a pessoa pediu para sair
-fn drenar(comandos: &mut mpsc::UnboundedReceiver<Comando>, volta: &mut Volta, fila: &AtomicUsize) -> bool {
+fn drenar(comandos: &mut mpsc::UnboundedReceiver<Comando>, volta: &mut Volta, pendentes: &mut VecDeque<Pendente>, fila: &AtomicUsize) -> bool {
     while let Ok(comando) = comandos.try_recv() {
         lembrar(volta, &comando);
+        guardar_pendente(pendentes, &comando);
         match comando {
             Comando::Sinal { .. } => {
                 fila.fetch_sub(1, Ordering::Relaxed);
@@ -268,7 +328,8 @@ async fn tentar(url: &str, config: &Config, cliente: &str, volta: &Volta, sala_c
     }
 }
 
-async fn voltar(razao: &str, url: &str, config: &Config, cliente: &str, volta: &mut Volta, antes: &Sala, comandos: &mut mpsc::UnboundedReceiver<Comando>, fila: &AtomicUsize) -> Resultado {
+#[allow(clippy::too_many_arguments)]
+async fn voltar(razao: &str, url: &str, config: &Config, cliente: &str, volta: &mut Volta, antes: &Sala, comandos: &mut mpsc::UnboundedReceiver<Comando>, pendentes: &mut VecDeque<Pendente>, fila: &AtomicUsize) -> Resultado {
     let saiu = || Resultado::Saiu("Você saiu da sala.".to_owned());
     let codigo = (!antes.codigo.is_empty()).then_some(antes.codigo.as_str());
 
@@ -278,7 +339,7 @@ async fn voltar(razao: &str, url: &str, config: &Config, cliente: &str, volta: &
         let limite = Instant::now() + VOLTA;
         let mut recusas = 0;
         while Instant::now() < limite && (codigo.is_some() || recusas < 2) {
-            if drenar(comandos, volta, fila) {
+            if drenar(comandos, volta, pendentes, fila) {
                 return saiu();
             }
             match tentar(url, config, cliente, volta, codigo).await {
@@ -298,7 +359,7 @@ async fn voltar(razao: &str, url: &str, config: &Config, cliente: &str, volta: &
     for pessoa in protocolo::sucessores(antes).into_iter().filter(|m| m.id != eu) {
         let limite = Instant::now() + ESPERA_DO_SUCESSOR;
         while Instant::now() < limite && !pessoa.enderecos.is_empty() {
-            if drenar(comandos, volta, fila) {
+            if drenar(comandos, volta, pendentes, fila) {
                 return saiu();
             }
             for endereco in &pessoa.enderecos {
@@ -323,15 +384,16 @@ async fn rodar(config: Config, mut comandos: mpsc::UnboundedReceiver<Comando>, a
         Err(erro) => return erro,
     };
     let mut volta = Volta { eu: sala.eu.clone(), ..Volta::default() };
+    let mut pendentes = VecDeque::new();
     ao_evento(Evento::Entrou(sala.clone()));
     loop {
-        let razao = match conversar(ws, &mut sala, &config, &mut volta, &mut comandos, ao_evento, &fila).await {
+        let razao = match conversar(ws, &mut sala, &config, &mut volta, &mut comandos, &mut pendentes, ao_evento, &fila).await {
             Fim::Saiu(motivo) => return motivo,
             Fim::Caiu(razao) if razao == "room-closed" => return motivo_do_fechamento(&razao),
             Fim::Caiu(razao) => razao,
         };
         ao_evento(Evento::Caiu);
-        match voltar(&razao, &config.url, &config, &cliente, &mut volta, &sala, &mut comandos, &fila).await {
+        match voltar(&razao, &config.url, &config, &cliente, &mut volta, &sala, &mut comandos, &mut pendentes, &fila).await {
             Resultado::Saiu(motivo) => return motivo,
             Resultado::Voltou(novo, mut nova) => {
                 // A entrada não conta sobre mim: a voz e a tela voltam como eu disse que estavam
@@ -343,6 +405,7 @@ async fn rodar(config: Config, mut comandos: mpsc::UnboundedReceiver<Comando>, a
                     eu.surdo = volta.surdo;
                     eu.transmitindo = volta.transmitindo;
                 }
+                juntar_o_chat(&sala.chat, &mut nova, &mut pendentes);
                 ws = novo;
                 sala = nova;
                 ao_evento(Evento::Voltou(sala.clone()));
@@ -351,10 +414,17 @@ async fn rodar(config: Config, mut comandos: mpsc::UnboundedReceiver<Comando>, a
     }
 }
 
-async fn conversar(ws: Socket, sala: &mut Sala, config: &Config, volta: &mut Volta, comandos: &mut mpsc::UnboundedReceiver<Comando>, ao_evento: &mut (impl FnMut(Evento) + Send), fila: &AtomicUsize) -> Fim {
+#[allow(clippy::too_many_arguments)]
+async fn conversar(ws: Socket, sala: &mut Sala, config: &Config, volta: &mut Volta, comandos: &mut mpsc::UnboundedReceiver<Comando>, pendentes: &mut VecDeque<Pendente>, ao_evento: &mut (impl FnMut(Evento) + Send), fila: &AtomicUsize) -> Fim {
     let (mut escrita, mut leitura) = ws.split();
     let usa_ping = sala.tem_recurso("ping");
     let caiu = |razao: &str| Fim::Caiu(razao.to_owned());
+    // De volta: as mensagens que não chegaram na sala vão agora. Continuam esperando até ela devolver
+    for p in pendentes.iter() {
+        if escrita.send(Message::text(p.mensagem.clone())).await.is_err() {
+            return caiu("");
+        }
+    }
     let mut ultima = Instant::now();
     let mut relogio = interval(PING);
     loop {
@@ -391,6 +461,11 @@ async fn conversar(ws: Socket, sala: &mut Sala, config: &Config, volta: &mut Vol
                             let texto: String = v["text"].as_str().unwrap_or("Não deu para mexer na música.").chars().take(200).collect();
                             ao_evento(Evento::Aviso(texto));
                         } else if sala.aplicar(&v) {
+                            if v["type"] == "chat"
+                                && let Some(linha) = sala.chat.last()
+                            {
+                                chegou(pendentes, linha, &sala.eu);
+                            }
                             ao_evento(Evento::Mudou(sala.clone()));
                         }
                     }
@@ -412,6 +487,7 @@ async fn conversar(ws: Socket, sala: &mut Sala, config: &Config, volta: &mut Vol
             comando = comandos.recv() => {
                 if let Some(c) = &comando {
                     lembrar(volta, c);
+                    guardar_pendente(pendentes, c);
                 }
                 let texto = match comando {
                     Some(Comando::Derrubar) => return caiu(""),
@@ -463,5 +539,49 @@ mod testes {
         let v = serde_json::json!({ "type": "info", "app": "tela-p2p-internet", "stun": ["stun:vps.exemplo.com:3478", "turn:x", "stun:com espaço", "stuns:", 7, "stuns:a:5349", "stun:b", "stun:c", "stun:d", "stun:e"] });
         assert_eq!(stun_da_info(&v), ["stun:vps.exemplo.com:3478", "stuns:a:5349", "stun:b", "stun:c", "stun:d"]);
         assert!(stun_da_info(&serde_json::json!({ "type": "info", "app": "outro", "stun": ["stun:a"] })).is_empty());
+    }
+
+    fn linha(id: &str, de: &str, texto: &str, quando: i64) -> LinhaChat {
+        LinhaChat { id: id.into(), de: de.into(), nome: "Ana".into(), texto: texto.into(), quando, arquivo: None, sistema: false }
+    }
+
+    #[test]
+    fn na_volta_so_vai_de_novo_o_que_a_sala_nao_recebeu() {
+        let mut pendentes = VecDeque::new();
+        for texto in ["oi", "chegou antes da queda", "  ", "não chegou"] {
+            guardar_pendente(&mut pendentes, &Comando::Chat(texto.into()));
+        }
+        guardar_pendente(&mut pendentes, &Comando::Sair);
+        assert_eq!(pendentes.len(), 3, "vazia e o que não é chat não esperam");
+        // A sala devolveu a primeira; a mesma frase de outra pessoa ou de uma linha do sistema não conta
+        chegou(&mut pendentes, &linha("1", "9", "oi", 1), "2");
+        chegou(&mut pendentes, &LinhaChat { sistema: true, ..linha("1", "2", "oi", 1) }, "2");
+        assert_eq!(pendentes.len(), 3);
+        chegou(&mut pendentes, &linha("2", "2", "oi", 2), "2");
+        assert_eq!(pendentes.len(), 2);
+
+        let v = serde_json::json!({ "type": "welcome", "id": "2", "members": [], "chat": [
+            { "id": "2", "from": "2", "name": "Ana", "text": "oi", "ts": 2 },
+            { "id": "3", "from": "2", "name": "Ana", "text": "chegou antes da queda", "ts": 3 },
+        ] });
+        let mut nova = protocolo::ler_entrada(&v, "Ana").unwrap().unwrap();
+        juntar_o_chat(&[linha("1", "9", "antiga", 1), linha("2", "2", "oi", 2)], &mut nova, &mut pendentes);
+        assert_eq!(nova.chat.iter().map(|l| l.id.as_str()).collect::<Vec<_>>(), ["1", "2", "3"], "as de antes continuam, sem repetir");
+        assert_eq!(pendentes.iter().map(|p| p.texto.as_str()).collect::<Vec<_>>(), ["não chegou"]);
+    }
+
+    #[test]
+    fn o_texto_cortado_pela_sala_e_o_arquivo_sao_reconhecidos() {
+        let longo = "🎮".repeat(1500);
+        let mut pendentes = VecDeque::new();
+        guardar_pendente(&mut pendentes, &Comando::Chat(longo));
+        chegou(&mut pendentes, &linha("1", "2", &"🎮".repeat(1000), 1), "2");
+        assert!(pendentes.is_empty(), "2000 unidades de UTF-16 são 1000 emojis");
+        let arquivo = protocolo::ArquivoChat { id: "abcdefgh".into(), nome: "a.txt".into(), tamanho: 1, mime: String::new() };
+        guardar_pendente(&mut pendentes, &Comando::ChatComArquivo(protocolo::chat_com_arquivo("", &arquivo)));
+        chegou(&mut pendentes, &linha("2", "2", "", 1), "2");
+        assert_eq!(pendentes.len(), 1);
+        chegou(&mut pendentes, &LinhaChat { arquivo: Some(arquivo), ..linha("3", "2", "", 1) }, "2");
+        assert!(pendentes.is_empty());
     }
 }

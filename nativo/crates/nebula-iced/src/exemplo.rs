@@ -7,7 +7,7 @@ fn membro(id: &str, nome: &str, transmitindo: bool, na_voz: bool, mudo: bool) ->
 }
 
 fn linha(id: &str, de: &str, nome: &str, texto: &str, quando: i64) -> LinhaChat {
-    LinhaChat { id: id.into(), de: de.into(), nome: nome.into(), texto: texto.into(), quando, arquivo: None }
+    LinhaChat { id: id.into(), de: de.into(), nome: nome.into(), texto: texto.into(), quando, arquivo: None, sistema: false }
 }
 
 /// Sozinho na sala do modo Internet, como no convite do palco

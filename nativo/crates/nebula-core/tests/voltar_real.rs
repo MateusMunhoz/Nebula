@@ -134,9 +134,24 @@ fn volta_para_a_sala_do_modo_internet_sem_ninguem_perceber() {
     cai.enviar(Comando::Chat("voltei".into()));
     esperar(&da_outra, "a resposta", |e| if let Evento::Mudou(s) = e { s.chat.iter().any(|l| l.texto == "voltei").then_some(()) } else { None });
 
-    // Cair duas vezes também volta
+    // Cair duas vezes também volta. O que a pessoa manda na queda, antes e depois de o app perceber, chega na volta, uma vez só
     tunel.cortar();
-    esperar(&eventos, "voltar de novo", |e| matches!(e, Evento::Voltou(_)).then_some(()));
+    cai.enviar(Comando::Chat("mandei na queda".into()));
+    esperar(&eventos, "perceber a segunda queda", |e| matches!(e, Evento::Caiu).then_some(()));
+    cai.enviar(Comando::Chat("e mais uma".into()));
+    fica.enviar(Comando::Chat("você perdeu essa?".into()));
+    let de_volta = esperar(&eventos, "voltar de novo", |e| if let Evento::Voltou(s) = e { Some(s) } else { None });
+    assert!(de_volta.chat.iter().any(|l| l.texto == "voltou?"), "a conversa de antes continua");
+    let textos = |s: &Sala| s.chat.iter().map(|l| l.texto.clone()).collect::<Vec<_>>();
+    let mut da_queda = Vec::new();
+    while let Ok(evento) = da_outra.recv_timeout(Duration::from_secs(2)) {
+        if let Evento::Mudou(s) = evento {
+            da_queda = textos(&s);
+        }
+    }
+    for texto in ["mandei na queda", "e mais uma", "você perdeu essa?"] {
+        assert_eq!(da_queda.iter().filter(|t| *t == texto).count(), 1, "{texto}: {da_queda:?}");
+    }
 
     // Sair de propósito não fica tentando
     cai.enviar(Comando::Sair);

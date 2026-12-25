@@ -2,7 +2,9 @@
 //! 'ack', a volta pelo servidor e os arquivos da conversa. A conexão e as partes dos arquivos ficam em `nebula_media::direto`; os
 //! sinais vão cifrados pela conta (`Conta::sinal`).
 //! - Conecta ao abrir a conversa e ao mandar algo, com o amigo online. Quem tem a id menor oferece; o outro pede.
-//! - Texto com a conexão aberta vai direto; sem o 'ack' em 5 s (ou se ela cai), vai pelo servidor no lugar da cópia direta.
+//! - Texto com a conexão aberta vai direto; sem o 'ack' em 15 s (ou se ela cai), vai pelo servidor no lugar da cópia direta. Se eu ou
+//!   o amigo temos mais de um aparelho, vai sempre pelo servidor, que é quem entrega em todos; um 'buscar' faz ele ler na hora.
+//! - A conexão é entre dois aparelhos: a oferta vai para todos os do amigo, e fica com o primeiro que responder.
 //! - Arquivos só vão direto: ficam disponíveis enquanto o app estiver aberto. Imagens de até 8 MB chegam sozinhas e ficam guardadas.
 
 use std::collections::{HashMap, HashSet};
@@ -10,7 +12,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use iced::Task;
-use nebula_conta::mensagens::{self, ArquivoDireto, MensagemDireta, id_direto, id_nova};
+use nebula_conta::mensagens::{self, ArquivoDireto, Envio, MensagemDireta, id_direto, id_nova};
 use nebula_core::IceServidor;
 use serde_json::{Value, json};
 
@@ -22,8 +24,11 @@ const ESPERA_MS: u64 = 20_000;
 /// Depois de não dar, tenta de novo, como `DIRETO_DE_NOVO_MS`. Se caiu depois de abrir, logo
 const DE_NOVO: Duration = Duration::from_secs(60);
 const DE_NOVO_SE_CAIU: Duration = Duration::from_secs(5);
-/// Sem a confirmação nesse tempo, a mensagem vai pelo servidor, como `DIRETO_ACK_MS`
+/// De quanto em quanto tempo confere se a confirmação chegou, como `DIRETO_ACK_MS`
 const ACK_MS: u64 = 5_000;
+/// Com o canal aberto, espera até isso: um arquivo passando pelo mesmo canal atrasa a confirmação
+const ACK_LIMITE: Duration = Duration::from_secs(14);
+const NAO_CHEGOU: &str = "Não chegou: a conexão direta caiu.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Estado {
@@ -47,8 +52,12 @@ pub struct Conexao {
     /// Falhou: só tenta de novo depois disso
     prox: Instant,
     sessao: String,
-    /// As mensagens que foram direto e esperam o 'ack': id -> texto
-    acks: HashMap<String, String>,
+    /// O aparelho do amigo do outro lado. Vazio: a oferta foi para todos, ou o app dele não diz
+    aparelho: String,
+    /// Já aceitei a resposta de um aparelho
+    respondida: bool,
+    /// As mensagens que foram direto e esperam o 'ack': id -> quando foi e se é um arquivo (que não vai pelo servidor)
+    acks: HashMap<String, (Instant, bool)>,
 }
 
 /// Os avisos da conexão direta que vêm da mídia (`EventoMidia::Direto*`)
@@ -130,34 +139,44 @@ impl App {
             return Task::none();
         }
         if eu.as_str() < amigo {
-            return self.oferecer_direto(amigo);
+            return self.oferecer_direto(amigo, "");
         }
-        let tarefa = self.nova_conexao(amigo, id_nova());
-        self.com_a_conta(|c| c.sinal(amigo, &json!({ "t": "pedir" }).to_string()));
+        let tarefa = self.nova_conexao(amigo, id_nova(), "");
+        self.com_a_conta(|c| c.sinal(amigo, &json!({ "t": "pedir" }).to_string(), ""));
         tarefa
     }
 
+    /// A lista de amigos mudou: se a conversa aberta está sem a conexão direta, tenta de novo (o amigo pode ter acabado de entrar)
+    pub(super) fn tentar_direto_de_novo(&mut self) -> Task<Mensagem> {
+        self.conversa.clone().map_or(Task::none(), |amigo| self.garantir_direto(&amigo))
+    }
+
+    /// Eu ou o amigo temos mais de um aparelho: o que for direto só aparece nos dois que estão ligados
+    fn varios_aparelhos(&self, amigo: &str) -> bool {
+        self.conta.quantos_aparelhos > 1 || self.conta.amigos.iter().any(|a| a.id == amigo && a.aparelhos.len() > 1)
+    }
+
     /// Uma tentativa nova no lugar da que houver, que desiste em 20 s
-    fn nova_conexao(&mut self, amigo: &str, sessao: String) -> Task<Mensagem> {
+    fn nova_conexao(&mut self, amigo: &str, sessao: String, aparelho: &str) -> Task<Mensagem> {
         self.fechar_direto(amigo);
-        self.diretas.conexoes.insert(amigo.to_owned(), Conexao { estado: Estado::Conectando, prox: Instant::now(), sessao: sessao.clone(), acks: HashMap::new() });
+        self.diretas.conexoes.insert(amigo.to_owned(), Conexao { estado: Estado::Conectando, prox: Instant::now(), sessao: sessao.clone(), aparelho: aparelho.to_owned(), respondida: false, acks: HashMap::new() });
         self.sinais_rapidos();
         esperar(ESPERA_MS, Mensagem::DiretoDesistir(amigo.to_owned(), sessao))
     }
 
-    fn oferecer_direto(&mut self, amigo: &str) -> Task<Mensagem> {
+    fn oferecer_direto(&mut self, amigo: &str, aparelho: &str) -> Task<Mensagem> {
         let sessao = id_nova();
-        let tarefa = self.nova_conexao(amigo, sessao.clone());
+        let tarefa = self.nova_conexao(amigo, sessao.clone(), aparelho);
         let (ice, servidor) = self.ice_do_direto();
         self.midia.direto_oferecer(amigo, &sessao, ice, &servidor);
         tarefa
     }
 
     /// Os sinais que chegaram (decifrados e conferidos pela conta), como `diretoSinal`
-    pub(super) fn sinais_diretos(&mut self, sinais: Vec<(String, String)>) -> Task<Mensagem> {
+    pub(super) fn sinais_diretos(&mut self, sinais: Vec<(String, String, String)>) -> Task<Mensagem> {
         let eu = self.meu_id();
         let mut tarefas = Vec::new();
-        for (de, texto) in sinais {
+        for (de, texto, aparelho) in sinais {
             if eu.is_empty() || !id_direto(&de) || !self.conta.amigos.iter().any(|a| a.id == de) {
                 continue;
             }
@@ -165,16 +184,26 @@ impl App {
             let sessao = m["s"].as_str().filter(|s| id_direto(s)).map(str::to_owned);
             let sdp = m["sdp"].as_str().filter(|s| s.len() <= nebula_media::direto::MAX_SDP).map(str::to_owned);
             let oferece = eu < de;
-            let conectando = self.diretas.conexoes.get(&de).is_some_and(|c| c.estado == Estado::Conectando);
+            let conexao = self.diretas.conexoes.get(&de).filter(|c| c.estado != Estado::Falhou);
+            let conectando = conexao.is_some_and(|c| c.estado == Estado::Conectando);
+            // Já ligado (ou ligando) a outro aparelho dele: o segundo não derruba o primeiro
+            let outro = conexao.is_some_and(|c| !c.aparelho.is_empty() && !aparelho.is_empty() && c.aparelho != aparelho);
             match (m["t"].as_str(), sessao, sdp) {
+                _ if outro => {}
                 // Quem pede não tem conexão: oferece de novo (menos com uma oferta saindo agora)
-                (Some("pedir"), _, _) if oferece && !conectando => tarefas.push(self.oferecer_direto(&de)),
+                (Some("pedir"), _, _) if oferece && !conectando => tarefas.push(self.oferecer_direto(&de, &aparelho)),
                 (Some("oferta"), Some(s), Some(sdp)) if !oferece => {
-                    tarefas.push(self.nova_conexao(&de, s.clone()));
+                    tarefas.push(self.nova_conexao(&de, s.clone(), &aparelho));
                     let (ice, servidor) = self.ice_do_direto();
                     self.midia.direto_responder(&de, &s, &sdp, ice, &servidor);
                 }
-                (Some("resposta"), Some(s), Some(sdp)) if oferece && self.diretas.conexoes.get(&de).is_some_and(|c| c.sessao == s) => self.midia.direto_resposta(&de, &s, &sdp),
+                (Some("resposta"), Some(s), Some(sdp)) if oferece => {
+                    if let Some(c) = self.diretas.conexoes.get_mut(&de).filter(|c| c.sessao == s && !c.respondida) {
+                        c.respondida = true;
+                        c.aparelho = aparelho;
+                        self.midia.direto_resposta(&de, &s, &sdp);
+                    }
+                }
                 _ => {}
             }
         }
@@ -186,8 +215,8 @@ impl App {
             // Só o sinal da tentativa de agora: o de uma antiga pode chegar depois
             EventoDireto::Sinal { para, texto } => {
                 let sessao = serde_json::from_str::<Value>(&texto).ok().and_then(|v| v["s"].as_str().map(str::to_owned));
-                if self.diretas.conexoes.get(&para).is_some_and(|c| c.estado == Estado::Conectando && sessao.as_ref() == Some(&c.sessao)) {
-                    self.com_a_conta(|c| c.sinal(&para, &texto));
+                if let Some(aparelho) = self.diretas.conexoes.get(&para).filter(|c| c.estado == Estado::Conectando && sessao.as_ref() == Some(&c.sessao)).map(|c| c.aparelho.clone()) {
+                    self.com_a_conta(|c| c.sinal(&para, &texto, &aparelho));
                 }
             }
             EventoDireto::Aberto { amigo, sessao } => {
@@ -255,10 +284,14 @@ impl App {
                 }
             }
             Some("ack") => {
-                if let Some(c) = self.diretas.conexoes.get_mut(amigo) {
-                    c.acks.remove(&id);
+                let esperava = self.diretas.conexoes.get_mut(amigo).is_some_and(|c| c.acks.remove(&id).is_some());
+                // Chegou depois de eu desistir de esperar: se ainda não foi pelo servidor, não precisa mais
+                if !esperava && self.conversas.get(amigo).is_some_and(|l| l.iter().any(|m| m.id == id && m.envio != Envio::Foi)) {
+                    self.com_a_conta(|c| c.mudar_envio(amigo, &id, Envio::Foi));
                 }
             }
+            // O amigo mandou uma pelo servidor agora
+            Some("buscar") => self.com_a_conta(|c| c.ler_mensagens()),
             _ => {}
         }
         Task::none()
@@ -266,7 +299,7 @@ impl App {
 
     /// O texto vai direto se a conexão está aberta, como `diretoTexto`. None: não está, e ele vai pelo servidor
     pub(super) fn enviar_direto(&mut self, amigo: &str, texto: &str) -> Option<Task<Mensagem>> {
-        if self.modo_direto(amigo) != Modo::Direto {
+        if self.modo_direto(amigo) != Modo::Direto || self.varios_aparelhos(amigo) {
             return None;
         }
         let (id, quando) = (id_nova(), agora_ms());
@@ -275,17 +308,43 @@ impl App {
         }
         let mensagem = MensagemDireta { id: id.clone(), de: self.meu_id(), texto: texto.to_owned(), quando, direto: true, ..MensagemDireta::default() };
         self.com_a_conta(|c| c.guardar_direta(amigo, mensagem));
-        if let Some(c) = self.diretas.conexoes.get_mut(amigo) {
-            c.acks.insert(id.clone(), texto.to_owned());
-        }
-        Some(esperar(ACK_MS, Mensagem::DiretoSemAck(amigo.to_owned(), id)))
+        Some(self.esperar_ack(amigo, id, false))
     }
 
-    /// Sem a confirmação: vai pelo servidor, e a cópia direta sai
-    pub(super) fn direto_sem_ack(&mut self, amigo: &str, id: &str) {
-        if let Some(texto) = self.diretas.conexoes.get_mut(amigo).and_then(|c| c.acks.remove(id)) {
-            self.com_a_conta(|c| c.pelo_servidor(amigo, id, &texto));
+    fn esperar_ack(&mut self, amigo: &str, id: String, arquivo: bool) -> Task<Mensagem> {
+        if let Some(c) = self.diretas.conexoes.get_mut(amigo) {
+            c.acks.insert(id.clone(), (Instant::now(), arquivo));
         }
+        esperar(ACK_MS, Mensagem::DiretoSemAck(amigo.to_owned(), id))
+    }
+
+    /// Sem a confirmação: o texto vai pelo servidor, e a cópia direta sai; o arquivo fica com o Tentar de novo
+    pub(super) fn direto_sem_ack(&mut self, amigo: &str, id: &str) -> Task<Mensagem> {
+        let Some(c) = self.diretas.conexoes.get_mut(amigo) else { return Task::none() };
+        let Some((desde, arquivo)) = c.acks.get(id).copied() else { return Task::none() };
+        if desde.elapsed() < ACK_LIMITE {
+            return esperar(ACK_MS, Mensagem::DiretoSemAck(amigo.to_owned(), id.to_owned()));
+        }
+        c.acks.remove(id);
+        self.nao_chegou(amigo, id, arquivo);
+        Task::none()
+    }
+
+    fn nao_chegou(&self, amigo: &str, id: &str, arquivo: bool) {
+        self.com_a_conta(|c| if arquivo { c.mudar_envio(amigo, id, Envio::Falhou(NAO_CHEGOU.to_owned())) } else { c.pelo_servidor(amigo, id) });
+    }
+
+    /// Oferece outra vez um arquivo que não chegou. Só com o app aberto desde que ele foi escolhido
+    pub(super) fn reenviar_arquivo_direto(&mut self, amigo: &str, m: &MensagemDireta) -> Task<Mensagem> {
+        let Some(a) = m.arquivo.as_ref().filter(|a| self.diretas.meus.contains(&a.id)) else {
+            return self.avisar("O arquivo não está mais disponível: escolha ele de novo.");
+        };
+        if self.modo_direto(amigo) != Modo::Direto || !self.midia.direto_enviar(amigo, &json!({ "t": "msg", "id": m.id, "text": "", "createdAt": m.quando, "file": a.em_json() }).to_string()) {
+            self.erro_da_conversa = format!("Arquivos só vão pela conexão direta, e ela não está ligada com {}.", self.nome_do_amigo(amigo));
+            return self.garantir_direto(amigo);
+        }
+        self.com_a_conta(|c| c.mudar_envio(amigo, &m.id, Envio::Foi));
+        self.esperar_ack(amigo, m.id.clone(), true)
     }
 
     pub(super) fn direto_desistir(&mut self, amigo: &str, sessao: &str) {
@@ -301,8 +360,8 @@ impl App {
         c.prox = Instant::now() + if caiu { DE_NOVO_SE_CAIU } else { DE_NOVO };
         let acks = std::mem::take(&mut c.acks);
         self.midia.direto_fechar(amigo);
-        for (id, texto) in acks {
-            self.com_a_conta(|c| c.pelo_servidor(amigo, &id, &texto));
+        for (id, (_, arquivo)) in acks {
+            self.nao_chegou(amigo, &id, arquivo);
         }
         self.sinais_rapidos();
     }
@@ -311,8 +370,8 @@ impl App {
     pub(super) fn fechar_direto(&mut self, amigo: &str) {
         let Some(c) = self.diretas.conexoes.remove(amigo) else { return };
         self.midia.direto_fechar(amigo);
-        for (id, texto) in c.acks {
-            self.com_a_conta(|conta| conta.pelo_servidor(amigo, &id, &texto));
+        for (id, (_, arquivo)) in c.acks {
+            self.nao_chegou(amigo, &id, arquivo);
         }
         self.sinais_rapidos();
     }
@@ -398,7 +457,7 @@ impl App {
         if caminhos.is_empty() {
             return Task::none();
         }
-        self.erro_da_conversa.clear();
+        self.preparando_direto.insert(amigo.clone());
         let pastas: Vec<PathBuf> = caminhos.iter().map(|_| self.diretas.pasta.join("enviados").join(id_nova())).collect();
         em_thread(move || caminhos.iter().zip(&pastas).map(|(caminho, pasta)| crate::envio::preparar(caminho, pasta)).collect(), move |prontos| Mensagem::AnexosDaConversaProntos(amigo, prontos))
     }
@@ -406,6 +465,8 @@ impl App {
     /// Manda os arquivos prontos, como `diretoAnexar`: cada um vira uma mensagem com os dados dele, e fica disponível para o amigo pedir
     pub(super) fn mandar_anexos_diretos(&mut self, amigo: String, prontos: Vec<Result<PathBuf, String>>) -> Task<Mensagem> {
         let mut tarefas = Vec::new();
+        self.preparando_direto.remove(&amigo);
+        let mut sobraram = Vec::new();
         for pronto in prontos {
             let caminho = match pronto {
                 Ok(c) => c,
@@ -415,8 +476,8 @@ impl App {
                 }
             };
             if self.modo_direto(&amigo) != Modo::Direto {
-                self.erro_da_conversa = "A conexão direta caiu: o resto não foi enviado.".to_owned();
-                break;
+                sobraram.push(caminho);
+                continue;
             }
             let tamanho = std::fs::metadata(&caminho).map_or(0, |m| m.len());
             let nome = nome_do_arquivo(&caminho);
@@ -437,7 +498,13 @@ impl App {
             }
             let mensagem = MensagemDireta { id: id_nova(), de: self.meu_id(), quando: agora_ms(), direto: true, arquivo: Some(arquivo.clone()), ..MensagemDireta::default() };
             self.midia.direto_enviar(&amigo, &json!({ "t": "msg", "id": mensagem.id, "text": "", "createdAt": mensagem.quando, "file": arquivo.em_json() }).to_string());
+            let id = mensagem.id.clone();
             self.com_a_conta(|c| c.guardar_direta(&amigo, mensagem));
+            tarefas.push(self.esperar_ack(&amigo, id, true));
+        }
+        if !sobraram.is_empty() {
+            tarefas.push(self.anexar_a_conversa(amigo, sobraram));
+            self.erro_da_conversa = "A conexão direta caiu: os arquivos voltaram para cá.".to_owned();
         }
         Task::batch(tarefas)
     }
@@ -449,23 +516,32 @@ impl App {
         }
         if let Some(f) = figura {
             self.diretas.imagens.insert(id, f);
+            self.conferir_imagens();
         }
     }
 
-    /// As imagens da conversa guardadas neste PC: pede ao disco as que ainda não estão na tela
-    pub(super) fn pedir_imagens_diretas(&mut self) {
-        let faltam: Vec<String> = self
-            .conversas
-            .values()
-            .flatten()
-            .filter_map(|m| m.arquivo.as_ref())
-            .filter(|a| a.imagem_automatica() && !self.diretas.imagens.contains_key(&a.id) && !self.diretas.pedidas.contains(&a.id))
-            .map(|a| a.id.clone())
-            .collect();
-        for id in faltam {
-            self.diretas.pedidas.insert(id.clone());
-            self.com_a_conta(|c| c.ler_imagem(&id));
+    /// As imagens da conversa aberta que estão na tela: as que já vieram abrem de novo, e as outras são pedidas ao disco. As das outras
+    /// conversas saem da memória
+    pub(super) fn pedir_imagens_diretas(&mut self) -> Task<Mensagem> {
+        let lista = self.conversa.as_ref().and_then(|a| self.conversas.get(a)).map_or(&[][..], Vec::as_slice);
+        let na_tela = lista.len().saturating_sub(super::conversas::MENSAGENS_NA_TELA + self.antigas_na_tela);
+        let daqui: Vec<ArquivoDireto> = lista[na_tela..].iter().filter_map(|m| m.arquivo.clone()).filter(ArquivoDireto::imagem).collect();
+        let aberta = self.imagem_aberta.clone();
+        self.diretas.imagens.retain(|id, _| daqui.iter().any(|a| a.id == *id) || aberta.as_ref() == Some(id));
+        self.diretas.pedidas.retain(|id| daqui.iter().any(|a| a.id == *id));
+        let mut tarefas = Vec::new();
+        for a in daqui {
+            if self.diretas.imagens.contains_key(&a.id) || !self.diretas.pedidas.insert(a.id.clone()) {
+                continue;
+            }
+            match self.diretas.arquivos.get(&a.id) {
+                Some(EstadoArquivo::Pronto(caminho)) => tarefas.push(ver_imagem(a.id, caminho.clone(), None)),
+                Some(EstadoArquivo::Baixando(_)) => {}
+                _ if a.imagem_automatica() => self.com_a_conta(|c| c.ler_imagem(&a.id)),
+                _ => {}
+            }
         }
+        Task::batch(tarefas)
     }
 
     /// A imagem que veio do disco vai para a pasta da conversa (para o Salvar) e para a tela
@@ -487,6 +563,7 @@ impl App {
     pub(super) fn imagem_guardada(&mut self, id: String, caminho: PathBuf, figura: Figura) {
         self.diretas.arquivos.entry(id.clone()).or_insert(EstadoArquivo::Pronto(caminho));
         self.diretas.imagens.insert(id, figura);
+        self.conferir_imagens();
     }
 }
 
