@@ -1855,7 +1855,7 @@ fn com_esquema(texto: &str) -> String {
 /// Sem microfone nem alto-falante, depois que o fone saiu: o app tenta de novo sozinho
 const SEM_MICROFONE: &str = "Nenhum microfone ou alto-falante agora. A voz volta sozinha quando você conectar um.";
 
-fn relogio(segundos: f64) -> String {
+pub(crate) fn relogio(segundos: f64) -> String {
     let s = segundos.max(0.0) as u64;
     format!("{:02}:{:02}", s / 60, s % 60)
 }
