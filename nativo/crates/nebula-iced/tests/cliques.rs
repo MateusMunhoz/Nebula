@@ -3334,6 +3334,31 @@ fn o_foco_do_mosaico_escurece_os_outros_e_volta() {
 }
 
 #[test]
+fn o_topo_do_cartao_tem_a_foto_no_meio() {
+    let mut app = no_layout_normal();
+    app.reduzir_movimento = true;
+    let mut sala = sala_cheia();
+    sala.membros[1].conta = Some(nebula_core::protocolo::ContaNaSala { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into() });
+    app.conta.usuario = Some(Usuario { id: "f".repeat(32), nome: "Cristian".into(), ..Usuario::default() });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::AbrirVolume("2".into()), Mensagem::SinalDeFrase("2".into(), serde_json::json!({ "side": "bio", "text": "só mais uma música" }))]);
+    let onde = |app: &App, id: &'static str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new(id)).unwrap().bounds();
+    let cartao = onde(&app, "cartao-inteiro");
+    let meio = cartao.center_x();
+    // O canal e a amizade ficam um de cada lado da foto (78 de largura), na mesma linha, sem encostar nela
+    let (canal, amigo) = (onde(&app, "cartao-canal"), onde(&app, SELO_DE_AMIGO));
+    assert!(canal.x == cartao.x + 15.0 && canal.x + canal.width <= meio - 39.0, "{canal:?} {cartao:?}");
+    assert!(amigo.x >= meio + 39.0 && amigo.x + amigo.width == cartao.x + cartao.width - 15.0, "{amigo:?}");
+    assert!(canal.y == amigo.y && canal.height == 34.0 && amigo.height == 34.0, "{canal:?} {amigo:?}");
+    // As duas abas, com o nome escrito, no meio e embaixo
+    let (atividade, voz) = (onde(&app, ABA_ATIVIDADE), onde(&app, ABA_VOZ));
+    assert!(((atividade.x + voz.x + voz.width) / 2.0 - meio).abs() < 1.0 && atividade.y == voz.y && atividade.y > canal.y + canal.height, "{atividade:?} {voz:?}");
+    assert!(ve(&app, "Atividade") && atividade.x + atividade.width < voz.x);
+    // O balão da frase fica ao lado, com 12 de vão
+    let balao = onde(&app, "cartao-frase");
+    assert_eq!((balao.x + balao.width, balao.y), (cartao.x - 12.0, cartao.y + 44.0));
+}
+
+#[test]
 fn a_frase_do_perfil_no_balao_do_cartao() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     app.reduzir_movimento = true; // o balão abre e fecha na hora
@@ -3347,15 +3372,15 @@ fn a_frase_do_perfil_no_balao_do_cartao() {
     aplicar(&mut app, vec![Mensagem::SinalDeFrase("9".into(), frase("de fora")), Mensagem::SinalDeFrase("2".into(), frase("  só mais\numa   música\u{7} "))]);
     assert_eq!(app.atividade.frases.len(), 1);
     assert_eq!(app.frase_de("2"), "só mais uma música");
-    assert!(ve_id(&app, "cartao-frase") && ve(&app, "música"));
+    assert!(ve_id(&app, "cartao-frase") && ve(&app, "só mais uma música"));
     aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase(&"a".repeat(500)))]);
     assert_eq!(app.frase_de("2").chars().count(), 128);
 
-    // À esquerda do cartão, a frase longa aparece inteira, num balão mais alto que largo que não encosta no nome
+    // À esquerda do cartão, a frase longa aparece inteira, num balão que não encosta nele
     aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase("\"Then I heard the voice of the Lord saying, 'Whom shall I send? And who will go for us?' And I said, 'Here am I. Send me!'\""))]);
     let onde = |app: &App, id: &'static str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new(id)).unwrap().bounds();
     let (balao, cartao) = (onde(&app, "cartao-frase"), (app.tamanho.width - 340.0) / 2.0);
-    assert!(balao.height > balao.width && balao.width <= 142.0 && balao.x + balao.width < cartao, "{balao:?}");
+    assert!(balao.width <= 220.0 && balao.x >= 8.0 && balao.x + balao.width < cartao, "{balao:?}");
     // Clicar nele não fecha o cartão
     assert!(clicar_em(&app, balao.center_x(), balao.center_y()).is_empty());
     // Ao abrir, espera um pouco; aí o balão se desenha inteiro, e só depois as linhas chegam

@@ -201,25 +201,50 @@ pub fn lugar_no_mosaico(n: usize) -> [f32; 3] {
 }
 /// O mesmo no cartão das pessoas
 const CAPA_DO_CARTAO: f32 = 84.0;
-const ALTURA_DO_TOPO: f32 = CAPA_DO_CARTAO + 46.0;
-/// Onde começa o nome, com o canal embaixo
-const NOME_NO_CARTAO: f32 = CAPA_DO_CARTAO + 2.0;
-/// O balão da frase, na capa: a letra, a altura da linha, a largura do texto e as linhas à vista sem o mouse
+/// A foto, no meio do cartão, com o aro na cor de destaque: metade na capa, metade fora
+const FOTO_NO_CARTAO: f32 = 78.0;
+const FOTO_DO_CARTAO_Y: f32 = CAPA_DO_CARTAO - 26.0;
+/// A folga dos lados do cartão
+const LADO_DO_CARTAO: f32 = 15.0;
+/// A pílula do canal, à esquerda da foto, e o botão de amizade, à direita: a altura dos dois e onde começam
+const PILULA_NO_CARTAO: f32 = 34.0;
+const PILULA_NO_CARTAO_Y: f32 = CAPA_DO_CARTAO + 10.0;
+/// O que cabe entre a borda e a foto
+const LARGURA_DA_PILULA: f32 = 112.0;
+const NOME_NO_CARTAO: f32 = FOTO_DO_CARTAO_Y + FOTO_NO_CARTAO + 2.0;
+const ALTURA_DO_NOME: f32 = 32.0;
+const ABAS_DO_CARTAO: f32 = NOME_NO_CARTAO + ALTURA_DO_NOME + 4.0;
+const ALTURA_DAS_ABAS: f32 = 34.0;
+/// O topo inteiro, com a linha de baixo. No meu cartão não há abas
+fn altura_do_topo(eu: bool) -> f32 {
+    if eu { ABAS_DO_CARTAO + 5.0 } else { ABAS_DO_CARTAO + ALTURA_DAS_ABAS + 1.0 }
+}
+/// O tom do topo do cartão e do balão da frase: o do cartão com um toque do destaque, sem transparência
+fn tom_do_perfil() -> Color {
+    let (f, d) = (FORTE(), ACCENT());
+    let tom = |a: f32, b: f32| a + (b - a) * 0.075;
+    Color::from_rgb(tom(f.r, d.r), tom(f.g, d.g), tom(f.b, d.b))
+}
+/// O balão da frase, na capa: a letra, a altura da linha, a largura do texto e as linhas à vista sem o mouse. Só quando não há lugar ao lado
 const LETRA_DA_FRASE: f32 = 12.5;
 const LINHA_DA_FRASE: f32 = 17.0;
 const LARGURA_DA_FRASE: f32 = 204.0;
 const LINHAS_DA_FRASE: usize = 2;
 /// O cartão da pessoa inteiro
 const CAIXA_DO_CARTAO: &str = "cartao-inteiro";
-/// O balão da frase à esquerda do cartão, estreito para ter a forma dele: a letra, a altura da linha, a largura do texto, a folga em
-/// volta, a distância até o cartão e onde ele começa (o bico fica no meio da foto)
-const LETRA_AO_LADO: f32 = 13.0;
-const LINHA_AO_LADO: f32 = 18.0;
-const LARGURA_AO_LADO: f32 = 114.0;
-const FOLGA_AO_LADO: [f32; 2] = [12.0, 14.0];
-const VAO_AO_LADO: f32 = 3.0;
-const ALTO_AO_LADO: f32 = CAPA_DO_CARTAO - 4.0;
-/// As abas do cartão são só ícones: os testes acham cada uma por aqui
+/// O balão da frase à esquerda do cartão: a letra (na fonte do nome da pessoa), a altura da linha, a maior e a menor largura do texto, a
+/// folga em cima (com as aspas), embaixo e dos lados, a distância até o cartão e onde ele começa
+const LETRA_AO_LADO: f32 = 17.0;
+const LINHA_AO_LADO: f32 = 23.0;
+const LARGURA_AO_LADO: f32 = 188.0;
+const MENOR_AO_LADO: f32 = 110.0;
+const FOLGA_AO_LADO: [f32; 3] = [36.0, 16.0, 16.0];
+const VAO_AO_LADO: f32 = 12.0;
+const ALTO_AO_LADO: f32 = 44.0;
+/// O traço que liga o balão ao cartão, na altura do meio da foto, e quanto ele entra no cartão
+const TRACO_AO_LADO: f32 = FOTO_DO_CARTAO_Y + FOTO_NO_CARTAO / 2.0 + 3.0;
+const TRACO_ENTRA: f32 = 4.0;
+/// Os testes acham cada parte do cartão por aqui
 const ABA_ATIVIDADE: &str = "cartao-atividade";
 const ABA_VOZ: &str = "cartao-voz";
 const BALAO_DA_FRASE: &str = "cartao-frase";
@@ -5059,90 +5084,102 @@ impl App {
         }
     }
 
-    /// O símbolo ao lado do X: adiciona (a conta, e não o nome da sala), ou diz que já é amigo, ou que diz ser e não provou
+    /// O botão redondo à direita da foto: adiciona (a conta, e não o nome da sala), ou diz que já é amigo, ou que diz ser e não provou
     fn selo_de_amigo<'a>(&'a self, p: &Pessoa) -> Option<Element<'a, Mensagem>> {
+        const L: f32 = PILULA_NO_CARTAO;
         let texto = self.dica_de_amigo(&p.id)?;
         let e_da_lista = self.conta_de(&p.id).is_some_and(|c| self.e_amigo(c));
-        let escuro = Color { a: 0.72, ..Color::BLACK };
         let (desenho, cor, chao, aperta) = if !e_da_lista {
-            (AMIGO_MAIS, Color::WHITE, escuro, Some(Mensagem::AdicionarDaSala))
+            (AMIGO_MAIS, TINTA(), ACCENT(), Some(Mensagem::AdicionarDaSala))
         } else if self.amigo_confirmado(&p.id) {
             (AMIGO_CERTO, tinta_sobre(OK()), OK(), None)
         } else {
             (AMIGO_DUVIDA, tinta_sobre(AVISO()), AVISO(), None)
         };
-        let b = botao(container(icone(desenho, cor, 15.0)).width(28).height(28).center(28), Some(Color { a: chao.a.max(0.72), ..chao }), Color { a: 0.9, ..chao }, Color::TRANSPARENT, 14.0, aperta);
+        let b = botao(container(icone(desenho, cor, 18.0)).width(L).height(L).center(L), Some(chao), Color { a: 0.85, ..chao }, Color::TRANSPARENT, L / 2.0, aperta);
         Some(container(dica(b, texto)).id(SELO_DE_AMIGO).into())
     }
 
-    /// O topo do cartão da pessoa: o fundo do perfil dela (sem um, a cor dela), a foto pela metade em cima, o nome, onde ela está (para
-    /// quem pode mover, a lista dos canais) e as abas, em ícones
+    /// O topo do cartão da pessoa: o fundo do perfil dela (sem um, a cor dela), a foto no meio, onde ela está à esquerda (para quem pode
+    /// mover, a lista dos canais), a amizade à direita, e embaixo o nome e as abas
     fn topo_do_cartao<'a>(&'a self, p: &Pessoa) -> Element<'a, Mensagem> {
         let cor_dela = cor_da_pessoa(&p.id, p.eu);
+        let cantos = iced::border::top(canto(RAIO_DO_CARTAO));
         let capa: Element<'a, Mensagem> = match self.fundo_de(&p.id, p.eu) {
-            Some(i) => image(i).width(Length::Fill).height(CAPA_DO_CARTAO).content_fit(ContentFit::Cover).into(),
-            None => container(Space::new()).width(Length::Fill).height(CAPA_DO_CARTAO).style(move |_| container::Style { background: Some(Background::Color(Color { a: 0.3, ..cor_dela })), ..container::Style::default() }).into(),
+            Some(i) => image(i).width(Length::Fill).height(CAPA_DO_CARTAO).content_fit(ContentFit::Cover).border_radius(cantos).into(),
+            None => container(Space::new()).width(Length::Fill).height(CAPA_DO_CARTAO).style(move |_| container::Style { background: Some(Background::Color(Color { a: 0.3, ..cor_dela })), border: Border { radius: cantos, ..Border::default() }, ..container::Style::default() }).into(),
         };
-        let fechar = botao(container(icone(J_FECHAR, Color::WHITE, 13.0)).width(28).height(28).center(28), Some(Color { a: 0.72, ..Color::BLACK }), Color { a: 0.9, ..Color::BLACK }, Color::TRANSPARENT, 14.0, Some(Mensagem::FecharVolume));
-        let recorte = Color { a: 1.0, ..FORTE() };
-        let foto = container(avatar_com(self.foto_no_cartao(&p.id), cor_dela, 60.0, p.falando, false, p.host)).width(70).height(70).center(70).style(redonda(recorte, Color::TRANSPARENT, 35.0));
+        // Sem fundo, o X leva um contorno escuro para aparecer em qualquer capa
+        let x = stack![container(traco_a(J_FECHAR, Color::BLACK, 18.0, 5.0, 0.55)).center(28), container(icone(J_FECHAR, Color::WHITE, 18.0)).center(28)];
+        let fechar = botao(x, None, Color { a: 0.72, ..Color::BLACK }, Color::TRANSPARENT, 14.0, Some(Mensagem::FecharVolume));
+        let tom = tom_do_perfil();
+        const F: f32 = FOTO_NO_CARTAO;
+        let foto = container(avatar_com(self.foto_no_cartao(&p.id), cor_dela, F - 6.0, p.falando, true, p.host)).width(F).height(F).center(F).style(redonda(tom, Color::TRANSPARENT, F / 2.0));
         // Mudar alguém de canal: arrastando na lista da voz, ou por aqui
-        let onde: Element<'a, Mensagem> = if self.pode_mover && p.na_voz {
-            self.pilula_do_canal(p)
-        } else {
-            rotulo(if p.na_voz { self.nome_do_canal(&p.canal) } else { "Fora da voz".to_owned() }, 12.0, MUTED()).wrapping(text::Wrapping::None).into()
-        };
-        let nomes = column![rotulo(p.nome.clone(), 16.0, TEXTO()).font(self.fonte_de(&p.id, peso(CORPO, SEMI))).wrapping(text::Wrapping::None), onde];
-        let aba = |desenho: &str, nome: &str, id: &'static str, voz: bool| {
+        let onde = if self.pode_mover && p.na_voz { self.pilula_do_canal(p) } else { self.onde_a_pessoa_esta(p) };
+        const LARGO: f32 = 340.0 - 2.0 * LADO_DO_CARTAO;
+        let letra = self.fonte_de(&p.id, peso(CORPO, SEMI));
+        let nome = container(rotulo(encurtar(&p.nome, LARGO, 24.0, letra), 24.0, TEXTO()).font(letra).wrapping(text::Wrapping::None)).width(Length::Fill).height(ALTURA_DO_NOME).center_x(Length::Fill).center_y(ALTURA_DO_NOME);
+        let aba = |desenho: &str, nome: &'static str, id: &'static str, voz: bool| {
             let ligada = self.cartao_na_voz == voz;
-            let dentro = container(icone(desenho, if ligada { ACCENT() } else { MUTED() }, 16.0)).width(32).height(28).center_x(32).center_y(28);
-            let b = botao(dentro, ligada.then_some(Color { a: 0.16, ..ACCENT() }), if ligada { Color { a: 0.22, ..ACCENT() } } else { PANEL_3() }, Color::TRANSPARENT, 6.0, Some(Mensagem::AbaDoCartao(voz)));
-            container(dica(b, nome.to_owned())).id(id)
+            let cor = if ligada { ACCENT() } else { TEXTO_2() };
+            let dentro = container(row![icone(desenho, cor, 15.0), rotulo(nome, 13.0, cor).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)].spacing(7).align_y(Alignment::Center)).padding(Padding::from([0, 13])).center_y(ALTURA_DAS_ABAS);
+            let b = botao(dentro, None, Color { a: 0.1, ..ACCENT() }, Color::TRANSPARENT, 0.0, Some(Mensagem::AbaDoCartao(voz)));
+            // O traço embaixo da aba aberta
+            let traco = ligada.then(|| container(container(Space::new()).width(Length::Fill).height(2).style(fundo(ACCENT()))).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill));
+            container(stack![b].push(traco)).id(id)
         };
         // No meu cartão não há o que ajustar na Voz (não me ouço): fica só a Atividade, sem abas
-        let abas = (!p.eu).then(|| pin(row![aba(RELOGIO, "Atividade", ABA_ATIVIDADE, false), aba(ALTO_FALANTE, "Voz", ABA_VOZ, true)].spacing(2)).x(340.0 - 15.0 - 66.0).y(CAPA_DO_CARTAO + 9.0));
+        let abas = (!p.eu).then(|| pin(container(row![aba(RELOGIO, "Atividade", ABA_ATIVIDADE, false), aba(ALTO_FALANTE, "Voz", ABA_VOZ, true)].spacing(8)).center_x(Length::Fill)).y(ABAS_DO_CARTAO));
+        let selo = self.selo_de_amigo(p).map(|s| pin(s).x(340.0 - LADO_DO_CARTAO - PILULA_NO_CARTAO).y(PILULA_NO_CARTAO_Y));
+        let alto = altura_do_topo(p.eu);
         stack![
-            column![capa, Space::new().height(ALTURA_DO_TOPO - CAPA_DO_CARTAO)],
-            container(row![].push(self.selo_de_amigo(p)).push(fechar).spacing(6)).width(Length::Fill).padding(10).align_x(iced::alignment::Horizontal::Right),
-            pin(foto).x(15.0).y(CAPA_DO_CARTAO - 28.0),
-            pin(container(nomes).width(154).clip(true)).x(97.0).y(NOME_NO_CARTAO),
+            column![capa, container(Space::new()).width(Length::Fill).height(alto - CAPA_DO_CARTAO - 1.0).style(fundo(tom)), linha_fina()],
+            container(fechar).width(Length::Fill).padding(9).align_x(iced::alignment::Horizontal::Right),
+            pin(foto).x((340.0 - F) / 2.0).y(FOTO_DO_CARTAO_Y),
+            pin(onde).x(LADO_DO_CARTAO).y(PILULA_NO_CARTAO_Y),
+            pin(nome).y(NOME_NO_CARTAO),
         ]
+        .push(selo)
         .push(abas)
         .width(Length::Fill)
-        .height(ALTURA_DO_TOPO)
+        .height(alto)
         .into()
     }
 
-    /// A frase do perfil num balão à esquerda do cartão (em `lugar`), sempre inteira, com o bico na foto. None: sem frase, ou sem
-    /// espaço desse lado (aí ela vai na capa)
+    /// A frase do perfil num balão à esquerda do cartão (em `lugar`), sempre inteira, ligado a ele por um traço e na
+    /// fonte do nome da pessoa. None: sem frase, ou sem espaço desse lado (aí ela vai na capa)
     fn frase_ao_lado(&self, id: &str, lugar: iced::Point) -> Option<Element<'_, Mensagem>> {
         const M: f32 = 8.0;
-        let quebra = |l: f32| em_linhas(self.frase_de(id), LETRA_AO_LADO, CORPO, l);
-        let mut linhas = quebra(LARGURA_AO_LADO);
+        let letra = self.fonte_de(id, CORPO);
+        let [alto, pe, lado] = FOLGA_AO_LADO;
+        let (x0, y0) = (lugar.x.round(), lugar.y.round());
+        // Com pouco espaço, o balão estreita antes de ir para a capa
+        let cabe = (x0 - VAO_AO_LADO - 2.0 * lado - M).min(LARGURA_AO_LADO);
+        if cabe < MENOR_AO_LADO {
+            return None;
+        }
+        let quebra = |l: f32| em_linhas(self.frase_de(id), LETRA_AO_LADO, letra, l);
+        let mut linhas = quebra(cabe);
         if linhas.is_empty() {
             return None;
         }
         // Uma palavra sozinha no fim: estreita um pouco, se couber nas mesmas linhas
         let sozinha = |l: &[String]| l.len() > 1 && l.last().is_some_and(|u| !u.contains(' '));
         if sozinha(&linhas)
-            && let Some(melhor) = (1..=6).map(|n| quebra(LARGURA_AO_LADO - 4.0 * n as f32)).find(|l| l.len() == linhas.len() && !sozinha(l))
+            && let Some(melhor) = (1..=6).map(|n| quebra(cabe - 6.0 * n as f32)).find(|l| l.len() == linhas.len() && !sozinha(l))
         {
             linhas = melhor;
         }
-        let [alto, lado] = FOLGA_AO_LADO;
-        let largura = linhas.iter().map(|l| largura_do_texto(l, LETRA_AO_LADO, CORPO)).fold(0.0, f32::max).ceil() + 2.0 * lado;
-        let altura = linhas.len() as f32 * LINHA_AO_LADO + 2.0 * alto;
-        let (x0, y0) = (lugar.x.round(), lugar.y.round());
+        let largura = linhas.iter().map(|l| largura_do_texto(l, LETRA_AO_LADO, letra)).fold(0.0, f32::max).ceil() + 2.0 * lado;
+        let altura = linhas.len() as f32 * LINHA_AO_LADO + alto + pe;
         let x = x0 - VAO_AO_LADO - largura;
-        if x < M {
-            return None;
-        }
         let y = (y0 + ALTO_AO_LADO).min(self.tamanho.height - altura - M).max(M).round();
         // Ainda na espera: guarda o lugar deste lado, sem nada para ver nem para clicar
         if self.tempo_da_frase() < FRASE_ESPERA {
             return Some(Space::new().into());
         }
-        // Primeiro o balão se desenha: sai do bico para o lado e desce. Só com ele pronto as linhas chegam, uma a uma, do lado da foto
+        // Primeiro o balão se desenha: sai do traço para o lado e desce. Só com ele pronto as linhas chegam, uma a uma, do lado da foto
         let agora = self.tempo_da_frase();
         let quanto = |atraso: f32, dura: f32| {
             let falta = 1.0 - ((agora - atraso) / dura).clamp(0.0, 1.0);
@@ -5150,7 +5187,7 @@ impl App {
         };
         let abre = quanto(FRASE_ESPERA, BALAO_ABRE * 0.5);
         let desce = quanto(FRASE_ESPERA + BALAO_ABRE * 0.35, BALAO_ABRE * 0.65);
-        let menor = LINHA_AO_LADO + 2.0 * alto - 4.0;
+        let menor = LINHA_AO_LADO + alto + pe - 4.0;
         let altura_ = (menor + (altura - menor) * desce).round();
         let mut textos = column![];
         for (n, linha) in linhas.into_iter().enumerate() {
@@ -5159,22 +5196,25 @@ impl App {
                 break;
             }
             let cor = Color { a: TEXTO().a * chega, ..TEXTO() };
-            let linha = container(rotulo(linha, LETRA_AO_LADO, cor).wrapping(text::Wrapping::None)).height(LINHA_AO_LADO).center_y(LINHA_AO_LADO);
+            let linha = container(rotulo(linha, LETRA_AO_LADO, cor).font(letra).wrapping(text::Wrapping::None)).height(LINHA_AO_LADO).center_y(LINHA_AO_LADO);
             textos = textos.push(linha.padding(Padding { left: 8.0 * (1.0 - chega), ..Padding::ZERO }));
         }
-        // Um tom acima do cartão, sem transparência
-        let (p3, t) = (PANEL_3(), TEXTO());
-        let tom = |a: f32, b: f32| a + (b - a) * 0.025;
-        let fundo_ = Color { a: quanto(FRASE_ESPERA, 0.12), ..Color::from_rgb(tom(p3.r, t.r), tom(p3.g, t.g), tom(p3.b, t.b)) };
+        let surge = quanto(FRASE_ESPERA, 0.12);
+        let fundo_ = Color { a: surge, ..tom_do_perfil() };
         let largura_ = (largura * abre).round().clamp(20.0, largura);
-        let desenho = pin(canvas(BalaoComBico { fundo: fundo_ }).width(largura_ + BICO_DO_BALAO).height(altura_)).x(largura - largura_);
-        let area = Space::new().width(largura + BICO_DO_BALAO).height(altura_);
-        let dentro = container(textos).padding(Padding::from([alto, lado])).width(largura).height(altura_).clip(true).id(BALAO_DA_FRASE);
-        Some(container(opaque(stack![area, desenho, dentro])).padding(Padding { top: y, left: x, right: 0.0, bottom: 0.0 }).width(Length::Fill).height(Length::Fill).into())
+        let desenho = pin(container(Space::new()).width(largura_).height(altura_).style(caixa(fundo_, Color::TRANSPARENT, 14.0))).x(largura - largura_);
+        let area = Space::new().width(largura).height(altura_);
+        // As aspas chegam com a primeira linha
+        let aspas = pin(cheio_a(ASPAS, ACCENT(), 24.0, quanto(FRASE_ESPERA + BALAO_ABRE, LINHA_CHEGA))).x(lado - 3.0).y(10.0);
+        let dentro = container(textos).padding(Padding { top: alto, right: lado, bottom: pe, left: lado }).width(largura).height(altura_).clip(true).id(BALAO_DA_FRASE);
+        // O traço sai do cartão até o balão. Com o balão empurrado pela borda da janela, continua encostado nele
+        let na_altura = (y0 + TRACO_AO_LADO).clamp(y + 16.0, y + altura_ - 16.0).round();
+        let traco = pin(container(Space::new()).width(VAO_AO_LADO + TRACO_ENTRA).height(2).style(fundo(Color { a: surge, ..ACCENT() }))).x(x0 - VAO_AO_LADO).y(na_altura);
+        Some(stack![pin(opaque(stack![area, desenho, aspas, dentro])).x(x).y(y), traco].width(Length::Fill).height(Length::Fill).into())
     }
 
-    /// A frase do perfil num balão que sai da foto, por cima da capa. A frase longa mostra duas linhas e abre inteira com o mouse em cima.
-    /// Vai por cima do cartão todo, porque aberto o balão passa do nome
+    /// Sem lugar ao lado, a frase do perfil numa caixinha na capa, em cima da foto. A frase longa mostra duas linhas e abre inteira com o mouse em cima.
+    /// Vai por cima do cartão todo, porque aberta ela passa da capa
     fn balao_da_frase(&self, id: &str) -> Option<Element<'_, Mensagem>> {
         let linhas = em_linhas(self.frase_de(id), LETRA_DA_FRASE, CORPO, LARGURA_DA_FRASE);
         if linhas.is_empty() || self.tempo_da_frase() < FRASE_ESPERA {
@@ -5196,22 +5236,15 @@ impl App {
                 break;
             }
         }
-        // O tom da caixa puxado para o do texto, sem transparência: tem de ler em cima de qualquer capa
-        let tom = |quanto: f32| {
-            let (a, b) = (PANEL_3(), TEXTO());
-            Color::from_rgb(a.r + (b.r - a.r) * quanto, a.g + (b.g - a.g) * quanto, a.b + (b.b - a.b) * quanto)
-        };
-        let total = PONTA_DO_BALAO + largura + 24.0;
-        let desenho = canvas(BalaoDeFala { fundo: tom(0.09), linha: tom(0.36), base: fechado }).width(total).height(altura);
-        // As reticências podem passar um pouco da linha mais larga: o texto usa a folga da direita
-        let dentro = container(textos).padding(Padding { top: 5.0, right: 0.0, bottom: 0.0, left: PONTA_DO_BALAO + 12.0 }).width(total).height(altura).clip(true);
-        let mut balao = mouse_area(stack![desenho, dentro]);
+        // Sem transparência: tem de ler em cima de qualquer capa. As reticências podem passar um pouco da linha mais larga: usam a folga
+        // da direita
+        let dentro = container(textos).padding(Padding { top: 5.0, right: 0.0, bottom: 0.0, left: 12.0 }).width(largura + 24.0).height(altura).clip(true).style(caixa(tom_do_perfil(), LINE_STRONG(), 10.0));
+        let mut balao = mouse_area(dentro);
         if corta {
             balao = balao.on_enter(Mensagem::SobreFrase(true)).on_exit(Mensagem::SobreFrase(false));
         }
-        // O pé fica logo acima do nome, e o alto, abaixo do X
-        let y = CAPA_DO_CARTAO - 1.0 - fechado - if fechado < altura_de(LINHAS_DA_FRASE) { 4.0 } else { 0.0 };
-        Some(pin(container(balao).id(BALAO_DA_FRASE)).x(97.0 - PONTA_DO_BALAO).y(y).into())
+        // Em cima da foto, à esquerda do X
+        Some(pin(container(balao).id(BALAO_DA_FRASE)).x(LADO_DO_CARTAO).y(8.0).into())
     }
 
     /// O cartão de uma pessoa: a Atividade na frente, e o que se ajusta nela (volume, canal, silêncio) na aba Voz
@@ -5220,18 +5253,21 @@ impl App {
         let volume = self.volume_guardado(&p.nome);
         let silenciado = self.silenciado_por_mim(&p.nome);
         let na_voz = self.cartao_na_voz;
-        let mut coluna = column![].spacing(10).padding(Padding { top: 12.0, right: 15.0, bottom: 12.0, left: 15.0 });
+        let mut coluna = column![].spacing(10).padding(Padding { top: 12.0, right: 0.0, bottom: 12.0, left: 0.0 });
+        // As linhas da Atividade vão de borda a borda (o fundo do mouse também); o resto tem a folga dos lados
+        let folga = Padding::from([0.0, LADO_DO_CARTAO]);
+
         let (atividade, linhas) = self.atividade_no_cartao(&p.id);
         let historico = self.historico_no_cartao(&p.id);
         let playlists = if p.eu { 0 } else { self.playlists_de(&p.id).len() };
         let com_silencio = self.silencio_na_sala() && p.na_voz && !p.eu;
-        // O que a aba Atividade tem de altura: as linhas de agora (46, com 4 de vão), o nome Recentes e o mosaico com a legenda. O que não cabe na
+        // O que a aba Atividade tem de altura: as linhas de agora (46, com 6 de vão), o nome Recentes e o mosaico com a legenda. O que não cabe na
         // janela rola, e a setinha embaixo avisa
-        let mut da_lista = 50.0 * linhas as f32;
+        let mut da_lista = 52.0 * linhas as f32;
         if let Some((_, altura)) = &historico {
             da_lista += altura + if linhas > 0 { 26.0 } else { 0.0 };
         }
-        let resto = ALTURA_DO_TOPO + 42.0 + if playlists > 0 { 46.0 } else { 0.0 };
+        let resto = altura_do_topo(p.eu) + 42.0 + if playlists > 0 { 46.0 } else { 0.0 };
         let cabe = (self.tamanho.height - resto - 24.0).max(120.0);
         let rola = da_lista > cabe;
         let altura_da_lista = if rola { cabe } else { da_lista.max(50.0) };
@@ -5245,6 +5281,7 @@ impl App {
                     volume_da_pessoa(LINHA_DO_VOLUME, volume, 2.0, 1.0, nivel, |g| Mensagem::VolumeDaPessoa(g * 100.0), Mensagem::VoltarVolume),
                 ]
                 .spacing(6)
+                .padding(folga)
                 .align_y(Alignment::Center),
             );
         } else {
@@ -5256,9 +5293,9 @@ impl App {
             }
             if let Some((h, _)) = historico {
                 if os_dois {
-                    lista_ = lista_.push(container(rotulo("Recentes", 12.0, MUTED())).height(22).center_y(22));
+                    lista_ = lista_.push(container(rotulo("Recentes", 12.0, MUTED())).padding(folga).height(22).center_y(22));
                 }
-                lista_ = lista_.push(h);
+                lista_ = lista_.push(container(h).padding(folga));
             }
             if vazia {
                 coluna = coluna.push(container(rotulo("Nada por aqui ainda.", 13.0, MUTED())).height(50).center_x(Length::Fill).center_y(50));
@@ -5283,7 +5320,7 @@ impl App {
         // As playlists que a pessoa mostra na sala
         if playlists > 0 && !na_voz {
             let texto = if playlists == 1 { "1 playlist".to_owned() } else { format!("{playlists} playlists") };
-            coluna = coluna.push(botao_texto(format!("Ver playlists ({texto})"), Tipo::Normal, 34.0, 13.0, Some(LISTA), Some(Mensagem::Playlist(crate::app::MsgPlaylist::DaPessoa(p.id.clone())))).width(Length::Fill));
+            coluna = coluna.push(container(botao_texto(format!("Ver playlists ({texto})"), Tipo::Normal, 34.0, 13.0, Some(LISTA), Some(Mensagem::Playlist(crate::app::MsgPlaylist::DaPessoa(p.id.clone())))).width(Length::Fill)).padding(folga));
         }
         // Silenciar para a sala: qualquer um pode, e cada ação aparece no chat. Laranja só enquanto vale
         if na_voz && com_silencio {
@@ -5292,14 +5329,14 @@ impl App {
                 Some(s) => {
                     let quem = format!("{} para a sala por {}", if s.surdo { "Ensurdecido" } else { "Silenciado" }, if s.por.is_empty() { "alguém" } else { &s.por });
                     let liberar = if s.surdo { "Liberar áudio" } else { "Liberar microfone" };
-                    coluna = coluna.push(row![icone(CADEADO, AVISO(), 14.0), rotulo(quem, 12.0, MUTED()).width(Length::Fill)].spacing(8).align_y(Alignment::Center));
-                    coluna = coluna.push(acao(if s.surdo { FONE } else { MIC }, liberar, true, podem.then_some(Mensagem::LiberarParaSala)).width(Length::Fill));
+                    coluna = coluna.push(row![icone(CADEADO, AVISO(), 14.0), rotulo(quem, 12.0, MUTED()).width(Length::Fill)].spacing(8).padding(folga).align_y(Alignment::Center));
+                    coluna = coluna.push(container(acao(if s.surdo { FONE } else { MIC }, liberar, true, podem.then_some(Mensagem::LiberarParaSala)).width(Length::Fill)).padding(folga));
                 }
                 None => {
                     coluna = coluna.push(row![
                         dica(acao(MIC_OFF, "Silenciar para a sala", false, podem.then_some(Mensagem::SilenciarParaSala(false))).width(Length::FillPortion(3)), "Ninguém mais ouve o microfone dela".to_owned()),
                         dica(acao(FONE_OFF, "Ensurdecer", false, podem.then_some(Mensagem::SilenciarParaSala(true))).width(Length::FillPortion(2)), "Também corta o que ela ouve".to_owned()),
-                    ].spacing(8));
+                    ].spacing(8).padding(folga));
                 }
             }
         }
@@ -5310,14 +5347,14 @@ impl App {
         // não tirar o cartão da janela
         let da_atividade = altura_da_lista + if playlists > 0 { 46.0 } else { 0.0 };
         let da_voz = 30.0 + if com_silencio { 44.0 } else { 0.0 } + if self.silencio_de(&p.id).is_some() { 28.0 } else { 0.0 };
-        let altura = ALTURA_DO_TOPO + 42.0 + da_atividade.max(da_voz);
+        let altura = altura_do_topo(p.eu) + 42.0 + da_atividade.max(da_voz);
         let lugar = self.cartao_de.and_then(|l| crate::onde::ao_lado_da_pessoa(l, 340.0, altura, self.tamanho)).unwrap_or_else(|| crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho));
         // Cresce da foto pequena da linha, ou do ponto do clique
         let origem = self.cartao_de.map(|l| iced::Point::new(l.x + 20.0, l.center_y())).or(self.cartao_em).unwrap_or(lugar);
         let cresceu = 0.08 + 0.92 * self.passo(self.cartao_desde, Duration::ZERO, CARTAO_CRESCE);
         let ao_lado = self.frase_ao_lado(&p.id, lugar);
         let na_capa = if ao_lado.is_none() { self.balao_da_frase(&p.id) } else { None };
-        let cartao = container(opaque(container(stack![column![self.topo_do_cartao(p), coluna]].push(na_capa)).width(340).style(elevado_com_capa()).id(CAIXA_DO_CARTAO))).padding(Padding { top: lugar.y.round(), left: lugar.x.round(), right: 0.0, bottom: 0.0 });
+        let cartao = container(opaque(container(stack![column![self.topo_do_cartao(p), coluna]].push(na_capa)).width(340).style(elevado_do_cartao()).id(CAIXA_DO_CARTAO))).padding(Padding { top: lugar.y.round(), left: lugar.x.round(), right: 0.0, bottom: 0.0 });
         stack![fundo_escuro, crate::onde::crescer(container(cartao).width(Length::Fill).height(Length::Fill), cresceu, origem)].push(ao_lado).push(self.menu_de_canais(p, lugar)).into()
     }
 
@@ -5345,8 +5382,7 @@ impl App {
         Some((self.atividade.imagem(&a.jogo_imagem)?, a.jogo_imagem.starts_with("data:image/png")))
     }
 
-    /// O que a pessoa está ouvindo, jogando ou fazendo, como `sky-page-atv`: uma linha de cada, com a imagem, o nome e o tipo à
-    /// direita. A música abre a busca dela no Spotify. Também quantas linhas deu
+    /// O que a pessoa está ouvindo, jogando ou fazendo, como `sky-page-atv`: uma linha de cada, com a imagem e o nome. A música abre a busca dela no Spotify. Também quantas linhas deu
     fn atividade_no_cartao(&self, id: &str) -> (Option<Element<'_, Mensagem>>, usize) {
         let Some(a) = self.atividade_de(id) else { return (None, 0) };
         let agora = crate::atividade::agora_ms();
@@ -5357,38 +5393,37 @@ impl App {
             };
             let figura = container(figura).width(40).height(40).clip(true).style(caixa(PANEL_3(), LINE(), 6.0));
             let textos = column![rotulo(titulo, 13.5, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None), sub].spacing(2).width(Length::Fill);
-            row![figura, container(textos).clip(true).width(Length::Fill), tipo].spacing(10).align_y(Alignment::Center).height(46).into()
+            row![figura, container(textos).clip(true).width(Length::Fill), tipo].spacing(8).align_y(Alignment::Center).height(46).into()
         };
-        // Só o símbolo: o que ele quer dizer vai na dica
-        let tipo = |desenho: &'static str| -> Element<'static, Mensagem> { icone(desenho, MUTED(), 14.0).into() };
+        let nada = || -> Element<'static, Mensagem> { Space::new().into() };
         let tempo = |desde: i64| -> Element<'static, Mensagem> {
-            if desde == 0 { Space::new().into() } else { row![icone(RELOGIO, MUTED(), 11.0), rotulo(ha(desde, agora), 11.5, MUTED())].spacing(4).align_y(Alignment::Center).into() }
+            if desde == 0 { Space::new().into() } else { rotulo(ha(desde, agora), 12.0, MUTED()).into() }
         };
-        let mut coluna = column![].spacing(4);
+        let mut coluna = column![].spacing(6);
         let mut linhas = 0;
         if let Some(m) = &a.musica {
             let titulo = if m.faixa.is_empty() { m.artista.clone() } else { m.faixa.clone() };
             let sub_texto = [if m.faixa.is_empty() { "" } else { m.artista.as_str() }, m.album.as_str()].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join(" · ");
             let sub: Element<'static, Mensagem> = rotulo(sub_texto, 12.0, MUTED()).wrapping(text::Wrapping::None).into();
             let marca: Element<'static, Mensagem> = if m.pausada {
-                tipo(MUSICA)
+                icone(MUSICA, MUTED(), 14.0).into()
             } else {
-                barrinhas(self.segundos(), self.pode_animar())
+                ondas(self.segundos(), self.pode_animar())
             };
             let nome = if m.faixa.is_empty() { m.artista.clone() } else { format!("{} — {}", m.faixa, m.artista) };
             let sobre = [nome, m.album.clone()].iter().filter(|t| !t.is_empty()).cloned().collect::<Vec<_>>().join(" · ");
             let aperta = Mensagem::AbrirLink(busca_no_spotify(&m.faixa, &m.artista));
-            let corpo = botao(container(linha(&m.capa, MUSICA, titulo, sub, marca)).padding(Padding::from([0, 6])), None, PANEL_3(), Color::TRANSPARENT, 8.0, Some(aperta));
+            let corpo = botao(container(linha(&m.capa, MUSICA, titulo, sub, marca)).padding(Padding::from([0.0, LADO_DO_CARTAO])), None, PANEL_3(), Color::TRANSPARENT, 0.0, Some(aperta));
             coluna = coluna.push(dica(corpo, format!("{}: {sobre}\nAbrir no Spotify", if m.pausada { "Pausada" } else { "Ouvindo agora" })));
             linhas += 1;
         }
         if !a.jogo.is_empty() {
-            coluna = coluna.push(dica(container(linha(&a.jogo_imagem, JOGO, a.jogo.clone(), tempo(a.jogo_desde), tipo(JOGO))).padding(Padding::from([0, 6])), format!("Jogando {}", a.jogo)));
+            coluna = coluna.push(dica(container(linha(&a.jogo_imagem, JOGO, a.jogo.clone(), tempo(a.jogo_desde), nada())).padding(Padding::from([0.0, LADO_DO_CARTAO])), format!("Jogando {}", a.jogo)));
             linhas += 1;
         }
         if !a.tarefa.is_empty() {
             let desenho = if a.tarefa.starts_with("Codando") || a.tarefa.starts_with("Criando") { CODIGO } else { MONITOR };
-            coluna = coluna.push(container(linha("", desenho, a.tarefa.clone(), tempo(a.tarefa_desde), tipo(desenho))).padding(Padding::from([0, 6])));
+            coluna = coluna.push(container(linha("", desenho, a.tarefa.clone(), tempo(a.tarefa_desde), nada())).padding(Padding::from([0.0, LADO_DO_CARTAO])));
             linhas += 1;
         }
         (Some(coluna.into()), linhas)

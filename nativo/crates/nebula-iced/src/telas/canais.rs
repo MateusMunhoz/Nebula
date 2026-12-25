@@ -4,15 +4,26 @@ use super::*;
 use iced::widget::button;
 use crate::app::{MsgCanais, Pessoa};
 
-const PILULA: f32 = 22.0;
 const LINHA: f32 = 44.0;
 /// O que cabe sem rolar
 const LINHAS_A_VISTA: usize = 6;
-const LARGURA: f32 = 340.0 - 97.0 - 15.0;
+const LARGURA: f32 = 340.0 - 2.0 * LADO_DO_CARTAO;
 /// Um rosto com o aro, e quanto cada um anda depois do anterior
 const ROSTO: f32 = 24.0;
 const PASSO: f32 = 17.0;
 const ROSTOS: usize = 4;
+
+/// A folga dos lados da pílula, o vão e o tamanho dos ícones dela
+const FOLGA: f32 = 10.0;
+const VAO: f32 = 5.0;
+const ICONE: f32 = 13.0;
+
+/// O fundo da pílula: o tom do corpo do cartão, com `quanto` do destaque
+fn chao_da_pilula(quanto: f32) -> Color {
+    let (f, d) = (FORTE(), ACCENT());
+    let tom = |a: f32, b: f32| a + (b - a) * quanto;
+    Color::from_rgb(tom(f.r, d.r), tom(f.g, d.g), tom(f.b, d.b))
+}
 
 fn m(x: MsgCanais) -> Mensagem {
     Mensagem::CanaisDoCartao(x)
@@ -34,15 +45,30 @@ impl App {
     pub(super) fn pilula_do_canal(&self, p: &Pessoa) -> Element<'_, Mensagem> {
         let nome = self.canais().into_iter().find(|c| c.0 == p.canal).map_or_else(|| self.nome_do_canal(&p.canal), |c| c.1);
         let (acesa, aberto) = (self.pilula_do_canal_acesa(), self.menu_de_canais_aberto());
-        let dentro = row![container(rotulo(nome, 12.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)).max_width(116).clip(true), icone(TROCAR, ACCENT(), 12.0)].spacing(6).align_y(Alignment::Center);
-        let chao = Color { a: 0.14 + 0.14 * acesa.max(aberto), ..ACCENT() };
-        let b = button(container(dentro).height(PILULA).center_y(PILULA).padding(Padding::from([0, 8]))).padding(0).on_press(m(MsgCanais::Alternar)).style(move |_, _| button::Style {
+        let letra = peso(CORPO, SEMI);
+        let curto = encurtar(&nome, LARGURA_DA_PILULA - 2.0 * FOLGA - 2.0 * (ICONE + VAO), 13.0, letra);
+        let dentro = row![icone(MIC, ACCENT(), ICONE), rotulo(curto, 13.0, ACCENT()).font(letra).wrapping(text::Wrapping::None), icone(TROCAR, ACCENT(), ICONE)].spacing(VAO).align_y(Alignment::Center);
+        let chao = chao_da_pilula(0.14 * acesa.max(aberto));
+        let b = button(container(dentro).height(PILULA_NO_CARTAO).center_y(PILULA_NO_CARTAO).padding(Padding::from([0.0, FOLGA]))).padding(0).on_press(m(MsgCanais::Alternar)).style(move |_, _| button::Style {
             background: Some(Background::Color(chao)),
-            border: Border { radius: canto(PILULA / 2.0).into(), ..Border::default() },
+            border: Border { radius: canto(8.0).into(), ..Border::default() },
             ..button::Style::default()
         });
         let area = mouse_area(b).on_enter(m(MsgCanais::Pilula(true))).on_exit(m(MsgCanais::Pilula(false)));
-        container(dica(area, "Mudar de canal".to_owned())).id(PILULA_DO_CANAL).into()
+        container(dica(area, format!("{nome}: mudar de canal"))).id(PILULA_DO_CANAL).into()
+    }
+
+    /// A mesma pílula sem clique, para quem não pode mover ou para quem está fora da voz
+    pub(super) fn onde_a_pessoa_esta(&self, p: &Pessoa) -> Element<'_, Mensagem> {
+        let letra = peso(CORPO, SEMI);
+        let nome = if p.na_voz { self.nome_do_canal(&p.canal) } else { "Fora da voz".to_owned() };
+        let cabe = LARGURA_DA_PILULA - 2.0 * FOLGA - if p.na_voz { ICONE + VAO } else { 0.0 };
+        let curto = encurtar(&nome, cabe, 13.0, letra);
+        let cortado = curto != nome;
+        let cor = if p.na_voz { TEXTO_2() } else { MUTED() };
+        let dentro = row![].push(p.na_voz.then(|| icone(MIC, cor, ICONE))).push(rotulo(curto, 13.0, cor).font(letra).wrapping(text::Wrapping::None)).spacing(VAO).align_y(Alignment::Center);
+        let pilula = container(dentro).height(PILULA_NO_CARTAO).center_y(PILULA_NO_CARTAO).padding(Padding::from([0.0, FOLGA])).style(caixa(chao_da_pilula(0.0), Color::TRANSPARENT, 8.0));
+        if cortado { dica(pilula, nome).into() } else { pilula.into() }
     }
 
     /// Uma linha do menu: o canal e quem está nele. Com o mouse em cima, o rosto da pessoa do cartão sai do canal
@@ -93,9 +119,9 @@ impl App {
         let linhas = canais.into_iter().enumerate().map(|(i, (id, nome, _))| self.linha_do_canal(p, id, nome, i == 0, i + 1 == n));
         let corpo = scrollable(column(linhas)).direction(scrollable::Direction::Vertical(scrollable::Scrollbar::hidden())).width(Length::Fill).height(Length::Fill);
         let menu = container(corpo).width(LARGURA).height(altura).padding(1).clip(true).style(elevado());
-        let (cima, baixo) = (lugar.y + NOME_NO_CARTAO + 21.0, lugar.y + NOME_NO_CARTAO + 21.0 + PILULA + 4.0);
+        let (cima, baixo) = (lugar.y + PILULA_NO_CARTAO_Y, lugar.y + PILULA_NO_CARTAO_Y + PILULA_NO_CARTAO + 4.0);
         let y = if baixo + inteira + 8.0 <= self.tamanho.height { baixo } else { (cima - 4.0 - altura).max(8.0) };
-        let menu = pin(menu).x((lugar.x + 97.0).round()).y(y.round());
+        let menu = pin(menu).x((lugar.x + LADO_DO_CARTAO).round()).y(y.round());
         if !self.canais_do_cartao.aberto() {
             return Some(menu.into());
         }
