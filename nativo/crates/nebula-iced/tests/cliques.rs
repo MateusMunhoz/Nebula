@@ -3084,7 +3084,8 @@ fn o_historico_no_cartao_e_os_jogos_novos_da_steam() {
 
     // O meu cartão: a música de agora (pausada) e, no mosaico, só o que não está aparecendo agora
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AbrirVolume("1".into())]);
-    assert!(!ve(&app, "Pausada") && ve(&app, "Faixa") && ve_id(&app, ABA_ATIVIDADE) && ve(&app, "Hades"));
+    assert!(!ve(&app, "Pausada") && ve(&app, "Faixa") && ve(&app, "Hades"));
+    assert!(!ve_id(&app, ABA_ATIVIDADE) && !ve_id(&app, ABA_VOZ), "no meu cartão, só a Atividade: não me ouço, então não há volume");
     let m = clicar(&app, "Faixa");
     assert!(matches!(&m[..], [Mensagem::AbrirLink(url)] if url == "https://open.spotify.com/search/Faixa%20Banda"), "a música abre no Spotify: {m:?}");
 

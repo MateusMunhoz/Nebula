@@ -4751,14 +4751,15 @@ impl App {
             let b = botao(dentro, ligada.then_some(Color { a: 0.16, ..ACCENT() }), if ligada { Color { a: 0.22, ..ACCENT() } } else { PANEL_3() }, Color::TRANSPARENT, 6.0, Some(Mensagem::AbaDoCartao(voz)));
             container(dica(b, nome.to_owned())).id(id)
         };
-        let abas = row![aba(RELOGIO, "Atividade", ABA_ATIVIDADE, false), aba(ALTO_FALANTE, "Voz", ABA_VOZ, true)].spacing(2);
+        // No meu cartão não há o que ajustar na Voz (não me ouço): fica só a Atividade, sem abas
+        let abas = (!p.eu).then(|| pin(row![aba(RELOGIO, "Atividade", ABA_ATIVIDADE, false), aba(ALTO_FALANTE, "Voz", ABA_VOZ, true)].spacing(2)).x(340.0 - 15.0 - 66.0).y(CAPA_DO_CARTAO + 9.0));
         stack![
             column![capa, Space::new().height(ALTURA_DO_TOPO - CAPA_DO_CARTAO)],
             container(row![].push(self.selo_de_amigo(p)).push(fechar).spacing(6)).width(Length::Fill).padding(10).align_x(iced::alignment::Horizontal::Right),
             pin(foto).x(15.0).y(CAPA_DO_CARTAO - 28.0),
             pin(container(nomes).width(154).clip(true)).x(97.0).y(NOME_NO_CARTAO),
-            pin(abas).x(340.0 - 15.0 - 66.0).y(CAPA_DO_CARTAO + 9.0),
         ]
+        .push(abas)
         .width(Length::Fill)
         .height(ALTURA_DO_TOPO)
         .into()

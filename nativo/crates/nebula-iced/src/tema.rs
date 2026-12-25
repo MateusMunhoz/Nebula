@@ -978,7 +978,6 @@ pub mod icones {
     pub const MARCA: &str = "M20 6 9 17l-5-5";
     pub const MUSICA: &str = "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
     pub const MAIS: &str = "M12 5v14M5 12h14";
-    pub const MENOS: &str = "M5 12h14";
     pub const LINK: &str = "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7";
     pub const INICIO: &str = "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10";
     pub const SOBREPOSTO: &str = "M3 4h18v14H3zM6 12h7M6 15h5";
@@ -1639,6 +1638,13 @@ fn controle_na_escala<'a>((faixa, posicao, padrao, passo): (std::ops::RangeInclu
         .into()
 }
 
+/// O − ou o + em barrinhas cheias. Em SVG, os dois são só a linha do meio, que some quando o ícone cai em meio pixel
+fn sinal<'a>(mais: bool, vale: bool) -> Element<'a, Mensagem> {
+    let c = if vale { TEXTO() } else { Color { a: 0.45, ..MUTED() } };
+    let barra = move |largura: f32, altura: f32| container(container(Space::new()).width(largura).height(altura).style(fundo(c))).width(12).height(12).center(12);
+    stack![barra(12.0, 2.0)].push(mais.then(|| barra(2.0, 12.0))).width(12).height(12).into()
+}
+
 /// O volume de uma pessoa: a linha fina com a marca do `padrao` no lugar dele, e ao lado o − e o +. Em %, sempre de 1 em 1: arrastando,
 /// na roda ou nos botões. Ctrl+clique na linha ou um clique no número (`volta`) vão para o padrão
 pub fn volume_da_pessoa<'a>(id: &'static str, ganho: f32, maximo: f32, padrao: f32, nivel: f32, muda: impl Fn(f32) -> Mensagem + Clone + 'a, volta: Mensagem) -> Element<'a, Mensagem> {
@@ -1670,11 +1676,12 @@ pub fn volume_da_pessoa<'a>(id: &'static str, ganho: f32, maximo: f32, padrao: f
         let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = d;
         na_roda(y.signum())
     });
-    // Os três dividem uma caixa só: o fundo do mouse em cima vai até a borda dela, com o canto dela nas pontas
+    // Os três dividem uma caixa só: o fundo do mouse em cima vai até a borda dela, com o canto dela nas pontas. O − e o + são mais
+    // claros que o número, para se ver que são botões
     let r = canto(8.0);
-    let pedaco = |dentro: Element<'a, Mensagem>, largura: f32, raio: iced::border::Radius, aperta: Option<Mensagem>| {
+    let pedaco = |dentro: Element<'a, Mensagem>, largura: f32, raio: iced::border::Radius, tom: f32, aperta: Option<Mensagem>| {
         button(container(dentro).width(largura).height(ALTURA).center_x(largura).center_y(ALTURA)).padding(0).on_press_maybe(aperta).style(move |_, status| button::Style {
-            background: Some(Background::Color(Color { a: if matches!(status, button::Status::Hovered | button::Status::Pressed) { 0.14 } else { 0.07 }, ..TEXTO() })),
+            background: Some(Background::Color(Color { a: if matches!(status, button::Status::Hovered | button::Status::Pressed) { tom + 0.1 } else { tom }, ..TEXTO() })),
             text_color: TEXTO(),
             border: Border { radius: raio, ..Border::default() },
             ..button::Style::default()
@@ -1682,9 +1689,9 @@ pub fn volume_da_pessoa<'a>(id: &'static str, ganho: f32, maximo: f32, padrao: f
     };
     let numero = rotulo(format!("{posicao}%"), 12.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None).into();
     let caixinha = row![
-        dica(pedaco(icone(icones::MENOS, MUTED(), 13.0), 26.0, iced::border::left(r), (posicao > 0.0).then(|| fica(-1.0))), "Menos 1%".to_owned()),
-        dica(pedaco(numero, 42.0, 0.0.into(), Some(volta)), format!("Voltar a {}%", em_porcento(padrao))),
-        dica(pedaco(icone(icones::MAIS, MUTED(), 13.0), 26.0, iced::border::right(r), (posicao < limite).then(|| fica(1.0))), "Mais 1%".to_owned()),
+        dica(pedaco(sinal(false, posicao > 0.0), 30.0, iced::border::left(r), 0.16, (posicao > 0.0).then(|| fica(-1.0))), "Menos 1%".to_owned()),
+        dica(pedaco(numero, 42.0, 0.0.into(), 0.06, Some(volta)), format!("Voltar a {}%", em_porcento(padrao))),
+        dica(pedaco(sinal(true, posicao < limite), 30.0, iced::border::right(r), 0.16, (posicao < limite).then(|| fica(1.0))), "Mais 1%".to_owned()),
     ];
     row![container(linha).width(Length::Fill).id(id), caixinha].spacing(12).align_y(Alignment::Center).into()
 }
