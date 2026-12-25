@@ -2603,7 +2603,7 @@ impl App {
             com_selo(botao_com_dica(LISTA, TEXTO_NO_FUNDO(), 36.0, 17.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 22.0),
             Space::new().width(Length::Fill),
             if largura >= 560.0 { self.musica_no_surdo(36.0, 17.0, true) } else { Space::new().into() },
-            icone(ALTO_FALANTE, MUTED_NO_FUNDO(), 16.0),
+            self.som_da_musica(),
             volume,
             if na_flutuante {
                 botao_com_dica(SOBREPOSTO, ACCENT(), 36.0, 17.0, "Trazer de volta da janela flutuante", true, Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))
@@ -2729,7 +2729,7 @@ impl App {
             com_selo(botao_com_dica(LISTA, TEXTO_NO_FUNDO(), 32.0, 16.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 20.0),
             container(tempo).width(Length::Fill),
             if lugar.largura >= 560.0 { self.musica_no_surdo(32.0, 16.0, true) } else { Space::new().into() },
-            icone(ALTO_FALANTE, MUTED_NO_FUNDO(), 15.0),
+            self.som_da_musica(),
             volume,
             if na_flutuante {
                 botao_com_dica(SOBREPOSTO, ACCENT(), 32.0, 16.0, "Trazer de volta da janela flutuante", true, Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))

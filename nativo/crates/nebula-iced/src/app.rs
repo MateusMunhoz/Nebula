@@ -990,6 +990,8 @@ pub enum Mensagem {
     /// Confere se a rádio parada de algum canal já pode sair do painel
     RadioEsfriou,
     VolumeDaMusica(f32),
+    /// O alto-falante ao lado do volume: zera, ou volta ao que estava
+    AlternarSomDaMusica,
     /// Entrar na rádio de um canal, tenha música ou não. Sair é o `PararDeOuvir`
     EntrarNaRadio(String),
     PararDeOuvir,
@@ -1219,7 +1221,8 @@ struct Ouvinte {
     video: String,
     lugar: Option<(i64, i64, i64, i64)>,
     contou_titulo: bool,
-    contou_duracao: bool,
+    /// Quando contei a duração à sala por último
+    contou_duracao: Option<Instant>,
     volume: Option<u8>,
     aberto_em: Option<Instant>,
     tentativas: u32,
@@ -1511,6 +1514,9 @@ pub struct App {
     /// Onde a música está, em segundos, e quanto dura
     pub musica_pos: f32,
     pub musica_dur: f32,
+    /// O volume da música antes de zerar, para o alto-falante devolver, e quando ele mudou por último
+    volume_da_musica_antes: u8,
+    volume_da_musica_mexido: Option<Instant>,
     /// O que acabei de tirar da fila, com Desfazer por 5 s, como `filaDesfazer`
     pub fila_desfazer: Option<Desfazer>,
     desfazer_n: u64,
@@ -2332,6 +2338,8 @@ impl App {
             fila_aberta: false,
             musica_pos: 0.0,
             musica_dur: 0.0,
+            volume_da_musica_antes: 60,
+            volume_da_musica_mexido: None,
             fila_desfazer: None,
             desfazer_n: 0,
             arrasto_fila: None,
@@ -4390,7 +4398,7 @@ impl App {
             }
             ouvinte.video.clone_from(&musica.video);
             ouvinte.contou_titulo = false;
-            ouvinte.contou_duracao = false;
+            ouvinte.contou_duracao = None;
             ouvinte.volume = None;
             ouvinte.tentativas = 0;
             ouvinte.situacao = Situacao::default();
@@ -4441,8 +4449,10 @@ impl App {
             self.partes.enviar(Comando::Musica(protocolo::musica_controle(&musica.canal, "titulo", json!({ "title": agora.titulo }))));
         }
         // A live não tem duração: o que o player diz é só o que já foi transmitido
-        if !ouvinte.contou_duracao && agora.duracao >= 1.0 && !agora.ao_vivo {
-            ouvinte.contou_duracao = true;
+        // Quem põe o mesmo vídeo de novo zera a duração na sala, sem o player recarregar: enquanto ela não sabe, conta outra vez.
+        // Sem ela, a sala não vê a música acabar
+        if musica.duracao <= 0.0 && agora.duracao >= 1.0 && !agora.ao_vivo && ouvinte.contou_duracao.is_none_or(|quando| quando.elapsed() > Duration::from_secs(3)) {
+            ouvinte.contou_duracao = Some(Instant::now());
             self.partes.enviar(Comando::Musica(protocolo::musica_controle(&musica.canal, "duracao", json!({ "dur": agora.duracao, "videoId": musica.video }))));
         }
         for acerto in crate::player::acertos(&agora, musica.tocando, posicao) {
@@ -7748,8 +7758,24 @@ impl App {
                 }
             }
             Mensagem::VolumeDaMusica(volume) => {
+                // Arrastar até o zero passa por todos os volumes: o que vale guardar é o de antes de começar a mexer
+                let parado = self.volume_da_musica_mexido.is_none_or(|quando| quando.elapsed() > Duration::from_secs(1));
+                if parado && self.prefs.volume_da_musica > 0 {
+                    self.volume_da_musica_antes = self.prefs.volume_da_musica;
+                }
+                self.volume_da_musica_mexido = Some(Instant::now());
                 self.prefs.volume_da_musica = volume.clamp(0.0, 100.0) as u8;
                 self.ouvinte.volume = None; // o próximo tique aplica
+            }
+            Mensagem::AlternarSomDaMusica => {
+                let volume = self.prefs.volume_da_musica;
+                if volume > 0 {
+                    self.volume_da_musica_antes = volume;
+                }
+                self.prefs.volume_da_musica = if volume > 0 { 0 } else { self.volume_da_musica_antes };
+                self.volume_da_musica_mexido = None;
+                self.ouvinte.volume = None; // o próximo tique aplica
+                self.salvar_voz();
             }
             Mensagem::Ouvir(canal) => {
                 // Só uma música por vez: se estava em outro canal, aquela para antes
@@ -7810,7 +7836,11 @@ impl App {
                     self.controlar("pular", json!({ "videoId": m.video }));
                 }
             }
-            Mensagem::Player(situacao) => self.ouvinte.situacao = situacao,
+            Mensagem::Player(situacao) => {
+                if situacao.video == self.ouvinte.video {
+                    self.ouvinte.situacao = situacao;
+                }
+            }
             Mensagem::Conta(evento) => return self.mudar_conta(evento),
             Mensagem::AbrirYoutube(modo) => self.abrir_youtube(modo, None),
             Mensagem::FecharYoutube => {
