@@ -544,6 +544,8 @@ pub enum Mensagem {
     EscolherParteDaCor(&'static str),
     /// O mouse entrou (ou saiu) de uma parte da faixa: a miniatura contorna o que ela pinta
     SobreAParteDaCor(&'static str, bool),
+    /// O mouse entrou (ou saiu) de um tema: a miniatura mostra as cores dele
+    SobreOTemaDeCores(String, bool),
     /// Aparência › Cores: a amostra abre ou fecha o seletor visual dessa cor (com a cor que ela mostra agora)
     AlternarSeletorDeCor(&'static str, u32),
     /// Arrastou no seletor: muda na hora, sem gravar
@@ -6253,6 +6255,14 @@ impl App {
                 if entrou {
                     *sob = Some(campo);
                 } else if *sob == Some(campo) {
+                    *sob = None;
+                }
+            }
+            Mensagem::SobreOTemaDeCores(id, entrou) => {
+                let sob = &mut self.edicao_de_cores.tema_sob;
+                if entrou {
+                    *sob = Some(id);
+                } else if sob.as_ref() == Some(&id) {
                     *sob = None;
                 }
             }

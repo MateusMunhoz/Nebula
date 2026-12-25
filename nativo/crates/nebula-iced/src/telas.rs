@@ -4123,7 +4123,7 @@ impl App {
             }
             let dentro = container(row![bolinhas, rotulo(nome, 12.5, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)].spacing(8).align_y(Alignment::Center)).padding(Padding { left: 8.0, right: 13.0, ..Padding::ZERO }).height(32).center_y(32);
             let b = botao(dentro, Some(if escolhido { PANEL_3() } else { PANEL_2() }), PANEL_3(), if escolhido { ACCENT() } else { LINE() }, 16.0, Some(Mensagem::EscolherTemaDeCores(id.to_owned())));
-            b.into()
+            mouse_area(b).on_enter(Mensagem::SobreOTemaDeCores(id.to_owned(), true)).on_exit(Mensagem::SobreOTemaDeCores(id.to_owned(), false)).into()
         });
         iced::widget::Row::from_iter(pilulas).spacing(8).wrap().vertical_spacing(8.0).into()
     }
@@ -4131,7 +4131,7 @@ impl App {
     /// A miniatura, a faixa com as partes e, embaixo, a cor da parte escolhida
     fn suas_cores(&self) -> Element<'_, Mensagem> {
         use crate::edicao_de_cores::{PARTES, automatica, codigo, mostrada, valor};
-        use crate::tema::{como_aparece, cor, em_hex, ler_hex, paleta_das_cores};
+        use crate::tema::{aparencia_do_tema, como_aparece, cor, em_hex, ler_hex, paleta_das_cores};
         let e = &self.edicao_de_cores;
         let proprias = self.prefs.cores_proprias.as_ref();
         let agora = self.cores_de_agora();
@@ -4142,7 +4142,12 @@ impl App {
         .spacing(8)
         .align_y(Alignment::Center);
 
-        let (paleta, vidro) = como_aparece(paleta_das_cores(&self.prefs.tema_de_cores, proprias), &self.prefs.aparencia, self.prefs.modo_gamer);
+        // Com o mouse num tema, a miniatura mostra ele (com o material dele), sem aplicar
+        let (tema, aparencia) = match e.tema_sob.as_deref() {
+            Some(t) => (t, aparencia_do_tema(t).unwrap_or(self.prefs.aparencia)),
+            None => (self.prefs.tema_de_cores.as_str(), self.prefs.aparencia),
+        };
+        let (paleta, vidro) = como_aparece(paleta_das_cores(tema, proprias), &aparencia, self.prefs.modo_gamer);
         let previa = canvas(previa_das_cores::Previa { paleta, vidro, parte: e.parte_sob.unwrap_or(e.parte) }).width(Length::Fill).height(previa_das_cores::ALTURA);
 
         // A faixa: cada parte na cor dela, a escolhida mais larga
@@ -4313,7 +4318,7 @@ impl App {
         .spacing(12);
         // Os temas são o ponto de partida; a miniatura, a faixa e a cor escolhida ficam juntas, sem nada no meio
         let tudo = column![
-            rotulo("As cores mudam na hora e ficam salvas neste PC.", 12.0, MUTED()),
+            rotulo("Passe o mouse num tema para ver como fica. As cores ficam salvas neste PC.", 12.0, MUTED()),
             self.temas_de_cores(),
             self.suas_cores(),
             linha_fina(),

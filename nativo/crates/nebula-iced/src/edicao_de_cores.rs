@@ -82,11 +82,13 @@ pub struct Edicao {
     pub parte: &'static str,
     /// A parte da faixa debaixo do mouse, que a miniatura contorna
     pub parte_sob: Option<&'static str>,
+    /// O tema debaixo do mouse, que a miniatura mostra sem aplicar
+    pub tema_sob: Option<String>,
 }
 
 impl Default for Edicao {
     fn default() -> Self {
-        Edicao { parte: "main", parte_sob: None }
+        Edicao { parte: "main", parte_sob: None, tema_sob: None }
     }
 }
 
@@ -94,6 +96,7 @@ impl Edicao {
     /// Nada debaixo do mouse (as Configurações fecharam ou mudaram de aba)
     pub fn soltar_mouse(&mut self) {
         self.parte_sob = None;
+        self.tema_sob = None;
     }
 }
 

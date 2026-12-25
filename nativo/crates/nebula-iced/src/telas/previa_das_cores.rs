@@ -1,5 +1,5 @@
-//! A miniatura do app em Aparência › Cores: uma sala de mentira nas cores de agora. Contorna o que a
-//! parte escolhida pinta, e clicar num pedaço escolhe a cor dele. Só é refeita quando muda uma cor, o contorno ou o tamanho.
+//! A miniatura do app em Aparência › Cores: uma sala de mentira nas cores de agora, ou nas do tema debaixo do mouse. Contorna o que
+//! a parte escolhida pinta, e clicar num pedaço escolhe a cor dele. Só é refeita quando muda uma cor, o contorno ou o tamanho.
 
 use std::cell::Cell;
 
