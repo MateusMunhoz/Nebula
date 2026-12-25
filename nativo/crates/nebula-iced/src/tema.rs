@@ -212,9 +212,9 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
         panel_3: cor(if claro { misturar(c.fundo, 0x000000, 0.07) } else { misturar(c.painel, sobre_painel, 0.13) }),
         line: cor(linha),
         line_strong: cor(if c.linha.is_some() { misturar(linha, sobre_painel, 0.15) } else { misturar(c.painel, sobre_painel, 0.3) }),
-        texto: cor(sobre_fundo),
-        texto_2: cor(misturar(sobre_fundo, c.fundo, 0.15)),
-        muted: cor(misturar(sobre_fundo, c.fundo, 0.3)),
+        texto: cor(sobre_painel),
+        texto_2: cor(misturar(sobre_painel, c.painel, 0.15)),
+        muted: cor(misturar(sobre_painel, c.painel, 0.3)),
         texto_no_fundo: cor(sobre_fundo),
         texto_2_no_fundo: cor(misturar(sobre_fundo, c.fundo, 0.15)),
         muted_no_fundo: cor(misturar(sobre_fundo, c.fundo, 0.3)),
@@ -846,6 +846,23 @@ mod testes_da_paleta {
         assert_eq!((ler_hex("#f0a"), ler_hex(" 3366ff "), ler_hex("12"), ler_hex("#12345g"), ler_hex("")), (Some(0xFF00AA), Some(0x3366FF), None, None, None));
         assert_eq!((em_hex(0x0B0D10), hex_da_cor(cor(0x7FA3C7))), ("#0B0D10".to_owned(), "#7FA3C7".to_owned()));
         assert_eq!(cores_de_json(&cores_em_json(&minhas)), Some(minhas));
+    }
+
+    /// O contraste entre duas cores, como no WCAG (1 a 21)
+    fn contraste(a: Color, b: Color) -> f32 {
+        let luz = |c: Color| [(c.r, 0.2126), (c.g, 0.7152), (c.b, 0.0722)].map(|(v, peso)| peso * if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }).iter().sum::<f32>();
+        let (x, y) = (luz(a), luz(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn mudar_so_o_painel_troca_a_letra_dele_e_nao_a_do_fundo() {
+        for (id, painel) in [(6, 0x13161B), (1, 0xFFFFFF), (4, 0xFFFFFF)] {
+            let antes = paleta_de(&TEMAS_DE_CORES[id].cores);
+            let p = paleta_de(&CoresDoTema { painel, ..TEMAS_DE_CORES[id].cores });
+            assert!(contraste(p.texto, p.panel) >= 4.5 && contraste(p.texto, p.campo) >= 4.5);
+            assert_eq!((p.texto_no_fundo, p.muted_no_fundo, p.bg), (antes.texto_no_fundo, antes.muted_no_fundo, antes.bg));
+        }
     }
 
     #[test]
