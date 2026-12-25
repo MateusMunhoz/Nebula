@@ -277,7 +277,7 @@ impl Mapa {
         for i in 0..110u32 {
             let h = espalhar(&format!("ceu{i}"));
             let p = Point::new((h % 1000) as f32 / 1000.0 * area.width, ((h >> 10) % 1000) as f32 / 1000.0 * area.height);
-            quadro.fill(&canvas::Path::circle(p, if (h >> 20).is_multiple_of(3) { 0.9 } else { 0.6 }), com(MUTED(), 0.4));
+            quadro.fill(&canvas::Path::circle(p, if (h >> 20).is_multiple_of(3) { 0.9 } else { 0.6 }), com(MUTED_NO_FUNDO(), 0.4));
         }
         // Dois braços numa espiral logarítmica, deitados como as plataformas
         let longe = [(0.0, 0.0), (area.width, 0.0), (0.0, area.height), (area.width, area.height)].iter().map(|(x, y)| (x - centro.x).hypot((y - centro.y) / 0.55)).fold(0.0f32, f32::max);
@@ -291,7 +291,7 @@ impl Mapa {
                 continue;
             }
             let forte = 0.3 + ((h2 >> 20) % 100) as f32 / 100.0 * 0.45;
-            quadro.fill(&canvas::Path::circle(p, 0.5 + ((h >> 20) % 100) as f32 / 100.0 * 0.7), com(if (h >> 14) % 5 == 0 { ACCENT() } else { MUTED() }, forte));
+            quadro.fill(&canvas::Path::circle(p, 0.5 + ((h >> 20) % 100) as f32 / 100.0 * 0.7), com(if (h >> 14) % 5 == 0 { ACCENT() } else { MUTED_NO_FUNDO() }, forte));
         }
         let (s, r) = (cena.s, cena.raio * cena.s);
         for i in 1..cena.meios.len() {
@@ -299,7 +299,7 @@ impl Mapa {
             quadro.stroke(&canvas::Path::new(|p| {
                 p.move_to(a);
                 p.quadratic_curve_to(c, b);
-            }), traco(com(MUTED(), 0.25), 1.0));
+            }), traco(com(MUTED_NO_FUNDO(), 0.25), 1.0));
         }
         for (canal, m) in self.canais.iter().zip(&cena.meios) {
             let c = cor_da_nebulosa(&canal.id);
@@ -320,13 +320,13 @@ impl Mapa {
             }
             let y = m.y + r * 0.5 + 5.0 * s + 5.0;
             let escrita = |conteudo: String, y: f32, c: Color, tamanho: f32| canvas::Text { content: conteudo, position: Point::new(m.x, y), color: c, size: tamanho.into(), font: MONO, align_x: text::Alignment::Center, ..canvas::Text::default() };
-            quadro.fill_text(escrita(curto(&canal.nome, 20), y, if canal.aqui { ACCENT() } else { TEXTO() }, 12.5));
+            quadro.fill_text(escrita(curto(&canal.nome, 20), y, if canal.aqui { ACCENT() } else { TEXTO_NO_FUNDO() }, 12.5));
             let quantos = match canal.gente.len() {
                 0 => "VAZIO".to_owned(),
                 1 => "1 PESSOA".to_owned(),
                 n => format!("{n} PESSOAS"),
             };
-            quadro.fill_text(escrita(quantos, y + 17.0, com(MUTED(), 0.9), 9.5));
+            quadro.fill_text(escrita(quantos, y + 17.0, com(MUTED_NO_FUNDO(), 0.9), 9.5));
         }
     }
 
@@ -351,9 +351,9 @@ impl Mapa {
         let vazio = canal.gente.is_empty();
         let respira = if vazio { 1.0 } else { 1.0 + 0.05 * (t * TAU / 4.0 + i as f32).sin() };
         let k = 2.3 * s * if sob { 1.2 } else { 1.0 };
-        let c = if vazio { MUTED() } else { SOL() };
+        let c = if vazio { MUTED_NO_FUNDO() } else { SOL() };
         if vazio {
-            let tracejado = canvas::Stroke { line_dash: canvas::LineDash { segments: &[1.6, 3.2], offset: 0 }, ..traco(MUTED(), 1.0) };
+            let tracejado = canvas::Stroke { line_dash: canvas::LineDash { segments: &[1.6, 3.2], offset: 0 }, ..traco(MUTED_NO_FUNDO(), 1.0) };
             quadro.stroke(&canvas::Path::circle(p, 6.0 * k), tracejado);
         } else {
             quadro.fill(&canvas::Path::circle(p, 6.0 * k * respira), com(c, 0.25));
@@ -395,7 +395,7 @@ impl Mapa {
         let meio = Point::new(cena.meios[i].x, cena.meios[i].y - ALTO * cena.s);
         let (x, y) = (p.x - meio.x, (p.y - meio.y) * 2.0);
         let (r, a) = (x.hypot(y), y.atan2(x));
-        let c = if sob { ACCENT() } else if pessoa.falando && !pessoa.mudo { OK() } else { TEXTO() };
+        let c = if sob { ACCENT() } else if pessoa.falando && !pessoa.mudo { OK() } else { TEXTO_NO_FUNDO() };
         for (graus, forte) in [(46.0f32, 0.1), (28.0, 0.14), (12.0, 0.2)] {
             quadro.stroke(&elipse(meio, r, r * 0.5, 0.0, a - graus.to_radians(), a), traco(com(c, forte), 2.4).with_line_cap(canvas::LineCap::Round));
         }
@@ -412,7 +412,7 @@ impl Mapa {
             let h = espalhar(&format!("cintila{i}"));
             let p = Point::new((h % 1000) as f32 / 1000.0 * area.width, ((h >> 10) % 1000) as f32 / 1000.0 * area.height);
             let forte = 0.5 - 0.5 * (t * TAU / (3.0 + (h >> 24) as f32 / 40.0) + i as f32).cos();
-            quadro.fill(&canvas::Path::circle(p, 1.1), com(TEXTO(), 0.12 + 0.55 * forte));
+            quadro.fill(&canvas::Path::circle(p, 1.1), com(TEXTO_NO_FUNDO(), 0.12 + 0.55 * forte));
         }
         for i in 1..cena.meios.len() {
             let (a, c, b) = self.ponte(cena, i);
@@ -429,7 +429,7 @@ impl Mapa {
             if q > 0.0 {
                 let p = Point::new(area.width * (fx - 0.45 * q * q), area.height * fy + area.width * 0.22 * q * q);
                 let fim = Point::new(p.x + area.width * 0.09, p.y - area.width * 0.045);
-                let cauda = canvas::gradient::Linear::new(p, fim).add_stop(0.0, com(TEXTO(), 0.9 * (1.0 - q))).add_stop(1.0, Color::TRANSPARENT);
+                let cauda = canvas::gradient::Linear::new(p, fim).add_stop(0.0, com(TEXTO_NO_FUNDO(), 0.9 * (1.0 - q))).add_stop(1.0, Color::TRANSPARENT);
                 quadro.stroke(&canvas::Path::line(p, fim), canvas::Stroke { style: canvas::Style::Gradient(canvas::Gradient::Linear(cauda)), width: 1.3, ..canvas::Stroke::default() });
             }
         }
@@ -439,7 +439,7 @@ impl Mapa {
     #[allow(clippy::too_many_arguments)]
     fn desenhar_pessoa(&self, quadro: &mut canvas::Frame, pessoa: &Pessoa, p: Point, r: f32, sob: bool, t: f32, nome: (f32, bool)) {
         let fala = pessoa.falando && !pessoa.mudo;
-        let c = if fala { OK() } else if pessoa.eu { ACCENT() } else { TEXTO() };
+        let c = if fala { OK() } else if pessoa.eu { ACCENT() } else { TEXTO_NO_FUNDO() };
         let c = com(c, if pessoa.mudo { 0.5 } else { 1.0 });
         let r = if sob { r * 1.2 } else { r };
         if fala {
@@ -459,7 +459,7 @@ impl Mapa {
         quadro.fill_text(canvas::Text {
             content: curto(&pessoa.nome, 14),
             position: Point::new(p.x, if nome.1 { p.y + r + 2.0 } else { p.y - r - 17.0 }),
-            color: com(if sob || pessoa.eu { TEXTO() } else { TEXTO_2() }, nome.0),
+            color: com(if sob || pessoa.eu { TEXTO_NO_FUNDO() } else { TEXTO_2_NO_FUNDO() }, nome.0),
             size: 10.5.into(),
             font: MONO,
             align_x: text::Alignment::Center,
@@ -596,7 +596,7 @@ impl canvas::Program<Mensagem> for Mapa {
         }
         let cena = self.cena(estado, bounds.size());
         // O fundo guardado vale até mudar um canal, quantos estão nele, onde eu estou ou as cores
-        let cores_de_agora = [PANEL(), PANEL_2(), TEXTO(), MUTED(), ACCENT(), SOL()].map(|c| c.into_rgba8());
+        let cores_de_agora = [PANEL(), PANEL_2(), TEXTO_NO_FUNDO(), MUTED_NO_FUNDO(), ACCENT(), SOL()].map(|c| c.into_rgba8());
         let resumo: String = self.canais.iter().map(|c| format!("{}/{}/{}/{};", c.id, c.nome, c.gente.len(), c.aqui)).collect();
         let chave = espalhar(&format!("{}|{resumo}|{cores_de_agora:?}", self.semente));
         if estado.chave.replace(chave) != chave {
