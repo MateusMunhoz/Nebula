@@ -2054,6 +2054,8 @@ impl App {
             Space::new().into()
         } else {
             let dentro = container(self.conteudo_3d(p)).width(Length::Fill).height(Length::Fill).clip(true);
+            // Com o fundo e o painel opostos (um claro e o outro escuro), as letras do painel sumiriam no fundo: aí ele volta
+            let dentro = if TEXTO_NO_FUNDO() == TEXTO() { dentro } else { dentro.style(caixa(PANEL(), LINE(), 14.0)) };
             // Tudo acompanha a inclinação e a profundidade. No modo gamer, reto: pesa menos
             if self.prefs.modo_gamer { dentro.into() } else { crate::perspectiva::em_perspectiva(dentro, antes_das_telas) }
         };
