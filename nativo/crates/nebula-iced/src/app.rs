@@ -540,6 +540,8 @@ pub enum Mensagem {
     EscolherPrioridade(&'static str),
     /// Aparência › Cores: o código de uma das cores (`main`, `secondary`, `detail1`…) como foi digitado
     CorPropria(&'static str, String),
+    /// Aparência › Cores: escolheu uma parte na faixa
+    EscolherParteDaCor(&'static str),
     /// Aparência › Cores: a amostra abre ou fecha o seletor visual dessa cor (com a cor que ela mostra agora)
     AlternarSeletorDeCor(&'static str, u32),
     /// Arrastou no seletor: muda na hora, sem gravar
@@ -1633,6 +1635,8 @@ pub struct App {
     avisou_da_bandeja: bool,
     /// Os códigos de cor como estão nos campos de Aparência › Cores (o inválido fica só aqui, com o aviso)
     pub cores_digitadas: HashMap<&'static str, String>,
+    /// A parte escolhida em Aparência › Cores
+    pub edicao_de_cores: crate::edicao_de_cores::Edicao,
     /// O seletor visual aberto em Aparência › Cores
     pub seletor_de_cor: Option<crate::seletor_de_cor::Seletor>,
     /// A música segue tocando, sem ocupar o palco
@@ -2353,6 +2357,7 @@ impl App {
             bandeja,
             avisou_da_bandeja: false,
             cores_digitadas: HashMap::new(),
+            edicao_de_cores: crate::edicao_de_cores::Edicao::default(),
             seletor_de_cor: None,
             musica_minimizada: false,
             telas_minimizadas: false,
@@ -3386,25 +3391,33 @@ impl App {
         self.refazer_ceu();
     }
 
+    pub(crate) fn cores_de_agora(&self) -> crate::tema::CoresDoTema {
+        crate::tema::cores_de_agora(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref())
+    }
+
+    /// As cores do tema de onde as de agora partiram
+    pub(crate) fn cores_da_base(&self) -> crate::tema::CoresDoTema {
+        if self.prefs.tema_de_cores != crate::tema::PERSONALIZADO {
+            return self.cores_de_agora();
+        }
+        *self.prefs.base_das_cores.as_deref().and_then(crate::tema::cores_pelo_id).unwrap_or(&crate::tema::TEMAS_DE_CORES[0].cores)
+    }
+
     /// Muda uma das cores de Aparência › Cores, sem gravar nem refazer o céu (pesado demais para cada movimento
     /// do arrasto; fica para o `SalvarCorDoSeletor`). Diz se o código valeu
     fn mudar_cor(&mut self, campo: &'static str, texto: String) -> bool {
-        let automatica = !matches!(campo, "main" | "secondary" | "detail1" | "detail2");
-        let valor = if automatica && texto.trim().is_empty() { Some(None) } else { crate::tema::ler_hex(&texto).map(Some) };
+        let vazia = crate::edicao_de_cores::automatica(campo) && texto.trim().is_empty();
+        let valor = if vazia { Some(None) } else { crate::tema::ler_hex(&texto).map(Some) };
         self.cores_digitadas.insert(campo, texto);
         let Some(valor) = valor else { return false };
-        let mut c = crate::tema::cores_de_agora(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref());
-        match (campo, valor) {
-            ("main", Some(v)) => c.fundo = v,
-            ("secondary", Some(v)) => c.painel = v,
-            ("detail1", Some(v)) => c.destaque = v,
-            ("detail2", Some(v)) => c.fala = v,
-            ("text", v) => c.texto = v,
-            ("live", v) => c.ao_vivo = v,
-            ("speaking", v) => c.quem_fala = v,
-            ("warn", v) => c.aviso = v,
-            ("line", v) => c.linha = v,
-            _ => return false,
+        self.por_cor(campo, valor)
+    }
+
+    /// Põe a cor (nada: a automática) e pinta o app
+    fn por_cor(&mut self, campo: &'static str, valor: Option<u32>) -> bool {
+        let mut c = self.cores_de_agora();
+        if !crate::edicao_de_cores::por(&mut c, campo, valor) {
+            return false;
         }
         if self.prefs.tema_de_cores != crate::tema::PERSONALIZADO {
             self.prefs.base_das_cores = Some(self.prefs.tema_de_cores.clone());
@@ -6218,6 +6231,17 @@ impl App {
                 }
                 self.prefs.tema_de_cores = id;
                 return self.trocar_cores();
+            }
+            Mensagem::EscolherParteDaCor(campo) => {
+                if self.edicao_de_cores.parte != campo {
+                    self.edicao_de_cores.parte = campo;
+                    self.cores_digitadas.clear();
+                    // Com a paleta aberta, ela passa para a cor desta parte
+                    if self.seletor_de_cor.is_some() {
+                        let cor = crate::edicao_de_cores::mostrada(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref(), &self.cores_de_agora(), campo);
+                        self.seletor_de_cor = Some(crate::seletor_de_cor::Seletor::novo(campo, cor));
+                    }
+                }
             }
             // Como `chooseSkin`: o tema traz as cores dele (dá para trocar depois na aba Cores sem perder o desenho), e voltar ao
             // Padrão devolve as cores de antes

@@ -4127,9 +4127,94 @@ impl App {
         iced::widget::Row::from_iter(pilulas).spacing(8).wrap().vertical_spacing(8.0).into()
     }
 
+    /// A faixa com as partes e, embaixo, a cor da parte escolhida
+    fn suas_cores(&self) -> Element<'_, Mensagem> {
+        use crate::edicao_de_cores::{PARTES, automatica, codigo, mostrada, valor};
+        use crate::tema::{cor, em_hex, ler_hex};
+        let e = &self.edicao_de_cores;
+        let proprias = self.prefs.cores_proprias.as_ref();
+        let agora = self.cores_de_agora();
+        let cabeca = row![
+            text("Suas cores").size(15).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill),
+            botao_texto("Restaurar cores padrão", Tipo::Normal, 32.0, 12.5, None, Some(Mensagem::EscolherTemaDeCores("grafiteaco".to_owned()))).width(190),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+
+        // A faixa: cada parte na cor dela, a escolhida mais larga
+        let ultima = PARTES.len() - 1;
+        let faixa = PARTES.iter().enumerate().map(|(i, parte)| {
+            let desenho_ = match parte.id {
+                "main" => MAPA,
+                "secondary" => RECOLHER,
+                "detail1" => ESTRELA_PERFIL,
+                "speaking" => MIC,
+                "text" => LAPIS,
+                "live" => MONITOR,
+                "warn" => MIC_OFF,
+                _ => J_MAXIMIZAR,
+            };
+            let desta = parte.id == e.parte;
+            let fundo_ = cor(mostrada(&self.prefs.tema_de_cores, proprias, &agora, parte.id));
+            let tinta = tinta_sobre(fundo_);
+            let marca = container(Space::new()).width(16).height(3).style(caixa(if desta { tinta } else { Color::TRANSPARENT }, Color::TRANSPARENT, 1.5));
+            let nome = rotulo(parte.nome, if desta { 12.5 } else { 11.0 }, tinta).font(peso(CORPO, if desta { BOLD } else { SEMI })).wrapping(text::Wrapping::None);
+            let dentro = column![icone(desenho_, tinta, 18.0), nome, marca].spacing(5).align_x(Alignment::Center);
+            let quina = canto(16.0);
+            let raio = iced::border::Radius { top_left: if i == 0 { quina } else { 0.0 }, bottom_left: if i == 0 { quina } else { 0.0 }, top_right: if i == ultima { quina } else { 0.0 }, bottom_right: if i == ultima { quina } else { 0.0 } };
+            let b = iced::widget::button(container(dentro).center(Length::Fill).clip(true)).padding(0).width(Length::Fill).height(78).on_press(Mensagem::EscolherParteDaCor(parte.id)).style(move |_, status| {
+                // O mouse em cima puxa a cor um pouco para a da letra
+                let em_cima = matches!(status, iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed);
+                let q = if em_cima { 0.12 } else { 0.0 };
+                let puxa = |a: f32, b: f32| a + (b - a) * q;
+                iced::widget::button::Style {
+                    background: Some(Background::Color(Color::from_rgb(puxa(fundo_.r, tinta.r), puxa(fundo_.g, tinta.g), puxa(fundo_.b, tinta.b)))),
+                    text_color: tinta,
+                    border: Border { color: LINE_STRONG(), width: 1.0, radius: raio },
+                    ..iced::widget::button::Style::default()
+                }
+            });
+            container(b).width(Length::FillPortion(if desta { 17 } else { 10 })).into()
+        });
+
+        // A cor da parte escolhida: a amostra abre a paleta, e o código (3 ou 6 dígitos) muda na hora. Na automática, o campo mostra
+        // em cinza a cor calculada, e apagar o código volta a ela
+        let id = e.parte;
+        let parte = PARTES.iter().find(|p| p.id == id).unwrap_or(&PARTES[0]);
+        let atual = mostrada(&self.prefs.tema_de_cores, proprias, &agora, id);
+        let digitado = self.cores_digitadas.get(id);
+        let escrito = digitado.cloned().unwrap_or_else(|| codigo(&agora, id));
+        let invalido = digitado.is_some_and(|t| ler_hex(t).is_none() && !(automatica(id) && t.trim().is_empty()));
+        let sua = valor(&agora, id) != valor(&self.cores_da_base(), id);
+        let origem = if sua { "cor sua" } else if valor(&agora, id).is_some() { "cor do tema" } else { "automática" };
+        let aberto = self.seletor_de_cor.as_ref().filter(|s| s.campo == id);
+        let amostra = container(Space::new()).width(44).height(34).style(caixa(cor(atual), if aberto.is_some() { TEXTO() } else { LINE_STRONG() }, 10.0));
+        let linha = row![
+            dica(botao(amostra, None, Color::TRANSPARENT, Color::TRANSPARENT, 10.0, Some(Mensagem::AlternarSeletorDeCor(id, atual))), "Escolher na paleta".to_owned()),
+            column![rotulo(parte.nome, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(format!("{} · {origem}", parte.sobre), 11.5, MUTED())].spacing(1).width(Length::Fill),
+            campo(&em_hex(atual), &escrito, CORPO, false, move |t| Mensagem::CorPropria(id, t), None).width(100),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+        let mut cor_ = column![linha].spacing(8);
+        if invalido {
+            cor_ = cor_.push(rotulo("Use 3 ou 6 dígitos hexadecimais.", 11.5, DANGER()));
+        }
+        if let Some(seletor) = aberto {
+            use crate::seletor_de_cor::{Area, Parte};
+            let area = |parte, altura: f32| {
+                let cores = image(seletor.imagem(parte)).width(Length::Fill).height(altura).content_fit(ContentFit::Fill);
+                stack![cores, canvas(Area { seletor, parte }).width(Length::Fill).height(altura)]
+            };
+            cor_ = cor_.push(column![area(Parte::Quadro, 130.0), area(Parte::Matiz, 18.0)].spacing(8));
+        }
+        let tudo = column![cabeca, iced::widget::Row::from_iter(faixa), container(cor_).padding(Padding::from([10, 12])).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 14.0))].spacing(10);
+        tudo.into()
+    }
+
     /// Aparência › Cores: os temas prontos, as cores de cada parte, o material, a janela e o layout da sala
     fn corpo_das_cores(&self) -> Element<'_, Mensagem> {
-        use crate::tema::{Bordas, Material, cor};
+        use crate::tema::{Bordas, Material};
         // Como o `fecharNaBandeja` da Aparência do app atual
         let bandeja = row![
             column![
@@ -4153,51 +4238,6 @@ impl App {
         ]
         .spacing(12)
         .align_y(Alignment::Center);
-        // As cores uma a uma, como os campos de `colors`: o código (3 ou 6 dígitos) muda na hora; as automáticas mostram em cinza
-        // a cor calculada, e apagar o código volta a ela
-        let agora = crate::tema::cores_de_agora(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref());
-        let campo_de_cor = |id: &'static str, nome: &'static str, explica: &'static str, valor: Option<u32>, automatica: Color| -> Element<'_, Mensagem> {
-            let digitado = self.cores_digitadas.get(id);
-            let opcional = !matches!(id, "main" | "secondary" | "detail1" | "detail2");
-            let mostrado = digitado.cloned().unwrap_or_else(|| valor.map(crate::tema::em_hex).unwrap_or_default());
-            let invalido = digitado.is_some_and(|t| crate::tema::ler_hex(t).is_none() && !(opcional && t.trim().is_empty()));
-            let amostra = digitado.and_then(|t| crate::tema::ler_hex(t)).or(valor).map_or(automatica, cor);
-            let da_amostra = crate::tema::ler_hex(&crate::tema::hex_da_cor(amostra)).unwrap_or_default();
-            let aberto = self.seletor_de_cor.as_ref().filter(|s| s.campo == id);
-            let linha = row![
-                dica(botao(container(Space::new()).width(26).height(26).style(caixa(amostra, if aberto.is_some() { TEXTO() } else { LINE_STRONG() }, 6.0)), None, Color::TRANSPARENT, Color::TRANSPARENT, 6.0, Some(Mensagem::AlternarSeletorDeCor(id, da_amostra))), "Escolher na paleta".to_owned()),
-                column![rotulo(nome, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(explica, 11.5, MUTED())].spacing(1).width(Length::Fill),
-                campo(&crate::tema::hex_da_cor(automatica), &mostrado, CORPO, false, move |t| Mensagem::CorPropria(id, t), None).width(104),
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center);
-            let mut caixa_ = column![linha].spacing(4).width(330);
-            if invalido {
-                caixa_ = caixa_.push(rotulo("Use 3 ou 6 dígitos hexadecimais.", 11.5, DANGER()));
-            }
-            if let Some(seletor) = aberto {
-                use crate::seletor_de_cor::{Area, Parte};
-                let area = |parte, altura: f32| {
-                    let cores = image(seletor.imagem(parte)).width(Length::Fill).height(altura).content_fit(ContentFit::Fill);
-                    stack![cores, canvas(Area { seletor, parte }).width(Length::Fill).height(altura)]
-                };
-                caixa_ = caixa_.push(column![area(Parte::Quadro, 150.0), area(Parte::Matiz, 18.0)].spacing(8).padding(Padding { top: 4.0, ..Padding::ZERO }));
-            }
-            caixa_.into()
-        };
-        let principais = [
-            campo_de_cor("main", "Principal", "Fundo do aplicativo", Some(agora.fundo), BG()),
-            campo_de_cor("secondary", "Secundária", "Painéis e cartões", Some(agora.painel), PANEL()),
-            campo_de_cor("detail1", "Detalhes 1", "Botões e destaques", Some(agora.destaque), ACCENT()),
-            campo_de_cor("detail2", "Detalhes 2", "Indicadores e avisos", Some(agora.fala), cor(agora.fala)),
-        ];
-        let automaticas = [
-            campo_de_cor("text", "Texto", "Letras do app", agora.texto, TEXTO()),
-            campo_de_cor("live", "Ao vivo", "Quem transmite e o botão Transmitir", agora.ao_vivo, VIVO()),
-            campo_de_cor("speaking", "Quem fala", "Borda e barrinhas de quem fala", agora.quem_fala, OK()),
-            campo_de_cor("warn", "Avisos", "Erros e alertas", agora.aviso, AMBAR()),
-            campo_de_cor("line", "Bordas", "Linhas dos painéis e campos", agora.linha, LINE()),
-        ];
         // O material das janelas e as bordas, como a Aparência do app atual (sem o desfoque, que o iced não faz)
         let a = self.prefs.aparencia;
         let explica_material = match a.material {
@@ -4266,21 +4306,17 @@ impl App {
             opcao("Mapa pequeno em cima da lista", "Os canais num mapa pequeno, em cima da lista de Sua sala.", self.prefs.ceu_na_lista, Mensagem::AlternarCeuNaLista),
         ]
         .spacing(12);
+        // Os temas são o ponto de partida; a faixa e a cor escolhida ficam juntas, sem nada no meio
         let tudo = column![
-            janela,
-            linha_fina(),
-            bandeja,
+            rotulo("As cores mudam na hora e ficam salvas neste PC.", 12.0, MUTED()),
+            self.temas_de_cores(),
+            self.suas_cores(),
             linha_fina(),
             material,
             linha_fina(),
-            rotulo("As cores mudam na hora e ficam salvas neste PC.", 13.0, TEXTO_2()),
-            self.temas_de_cores(),
-            text("Cores do layout").size(15).color(TEXTO()).font(peso(TITULO, SEMI)),
-            rotulo("Clique no quadradinho para escolher na paleta, ou digite um código como #3366FF. Muda na hora.", 12.0, MUTED()),
-            iced::widget::Row::from_iter(principais).spacing(16).wrap().vertical_spacing(10.0),
-            rotulo("Em cinza: calculada a partir das cores principais. Escolha uma cor para usar a sua; apague o código para voltar ao automático.", 12.0, MUTED()),
-            iced::widget::Row::from_iter(automaticas).spacing(16).wrap().vertical_spacing(10.0),
-            botao_texto("Restaurar cores padrão", Tipo::Normal, 32.0, 12.5, None, Some(Mensagem::EscolherTemaDeCores("grafiteaco".to_owned()))).width(190),
+            janela,
+            linha_fina(),
+            bandeja,
             linha_fina(),
             text("Layout da sala").size(15).color(TEXTO()).font(peso(TITULO, SEMI)),
             layout_da_sala,

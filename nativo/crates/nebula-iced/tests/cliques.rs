@@ -4080,27 +4080,29 @@ fn tema_especial_pela_aba_tema() {
     {
         use iced::mouse::{Button, Event as Rato};
         use nebula_iced::tema::{PERSONALIZADO, em_hex, ler_hex};
-        // A lista rolada até a cor aparecer, e onde o nome dela está na janela
-        fn rolada(app: &App) -> (Simulator<'_, Mensagem>, iced::Rectangle) {
+        // A tela e onde está a linha da cor escolhida
+        fn com_a_cor(app: &App) -> (Simulator<'_, Mensagem>, iced::Rectangle) {
             let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
-            tela.point_at(Point::new(app.tamanho.width / 2.0 + 150.0, app.tamanho.height / 2.0));
-            let _ = tela.simulate([iced::Event::Mouse(Rato::WheelScrolled { delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -600.0 } })]);
-            let alvo = tela.find("Detalhes 1").unwrap_or_else(|e| panic!("não achou Detalhes 1: {e:?}"));
-            let lugar = iced_test::selector::Bounded::visible_bounds(&alvo).expect("Detalhes 1 à vista");
+            let alvo = tela.find("Botões e seleção · cor do tema").unwrap_or_else(|e| panic!("não achou a cor escolhida: {e:?}"));
+            let lugar = iced_test::selector::Bounded::visible_bounds(&alvo).expect("a cor escolhida à vista, sem rolar");
             (tela, lugar)
         }
-        let (mut tela, nome) = rolada(&app);
-        tela.point_at(Point::new(nome.x - 20.0, nome.y + 14.0));
+        // A parte é escolhida na faixa
+        let m: Vec<Mensagem> = clicar(&app, "Destaque").into_iter().filter(|m| matches!(m, Mensagem::EscolherParteDaCor("detail1"))).collect();
+        assert_eq!(m.len(), 1);
+        aplicar(&mut app, m);
+        let (mut tela, nome) = com_a_cor(&app);
+        tela.point_at(Point::new(nome.x - 30.0, nome.y));
         let _ = tela.simulate(click());
         let abriu = tela.into_messages().filter(|m| matches!(m, Mensagem::AlternarSeletorDeCor("detail1", 0xFF4FB3))).collect::<Vec<_>>();
         assert_eq!(abriu.len(), 1);
         aplicar(&mut app, abriu);
-        // Aperta no meio do quadro, arrasta para além do canto de cima à direita e solta: a cor mais viva dessa matiz
-        let (mut tela, nome) = rolada(&app);
-        let (x, y) = (nome.x - 36.0, nome.y + 50.0);
-        tela.point_at(Point::new(x + 165.0, y + 75.0));
+        // Aperta no quadro, arrasta para além do canto de cima à direita e solta: a cor mais viva dessa matiz
+        let (mut tela, nome) = com_a_cor(&app);
+        tela.point_at(Point::new(nome.x + 100.0, nome.y + 90.0));
         let _ = tela.simulate([iced::Event::Mouse(Rato::ButtonPressed(Button::Left))]);
-        let longe = Point::new(x + 600.0, y - 200.0);
+        // Passa da borda do quadro, ainda dentro da lista que rola
+        let longe = Point::new(app.tamanho.width / 2.0 + 420.0, nome.y - 200.0);
         tela.point_at(longe);
         let _ = tela.simulate([iced::Event::Mouse(Rato::CursorMoved { position: longe }), iced::Event::Mouse(Rato::ButtonReleased(Button::Left))]);
         let m: Vec<Mensagem> = tela.into_messages().filter(|m| matches!(m, Mensagem::CorNoSeletor(_) | Mensagem::SalvarCorDoSeletor)).collect();
@@ -4117,11 +4119,11 @@ fn tema_especial_pela_aba_tema() {
     // volta ao automático; Restaurar volta ao padrão
     {
         use nebula_iced::tema::{ACCENT, PERSONALIZADO, VIVO, cor};
-        assert!(ve(&app, "Cores do layout") && ve(&app, "#FF4FB3"));
+        assert!(ve(&app, "Suas cores") && ve(&app, "#FF4FB3"));
         aplicar(&mut app, vec![Mensagem::CorPropria("detail1", "#3366ff".into())]);
         assert_eq!((app.prefs.tema_de_cores.as_str(), ACCENT()), (PERSONALIZADO, cor(0x3366FF)));
         assert_eq!(app.prefs.cores_proprias.map(|c| c.fundo), Some(0x0B0A14));
-        aplicar(&mut app, vec![Mensagem::CorPropria("live", "12".into())]);
+        aplicar(&mut app, vec![Mensagem::EscolherParteDaCor("live"), Mensagem::CorPropria("live", "12".into())]);
         assert!(ve(&app, "Use 3 ou 6 dígitos hexadecimais.") && VIVO() == ACCENT());
         aplicar(&mut app, vec![Mensagem::CorPropria("live", "f00".into())]);
         assert!(!ve(&app, "Use 3 ou 6 dígitos hexadecimais.") && VIVO() == cor(0xFF0000));

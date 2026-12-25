@@ -1,4 +1,4 @@
-//! As partes de Aparência › Cores: as que dá para mudar.
+//! O que Aparência › Cores guarda enquanto a pessoa mexe: as partes que dá para mudar e qual está escolhida.
 
 use crate::tema::{CoresDoTema, em_hex, hex_da_cor, ler_hex, paleta_das_cores};
 
@@ -75,6 +75,17 @@ pub fn mostrada(tema: &str, proprias: Option<&CoresDoTema>, c: &CoresDoTema, id:
 /// O código no campo: vazio na automática
 pub fn codigo(c: &CoresDoTema, id: &str) -> String {
     valor(c, id).map(em_hex).unwrap_or_default()
+}
+
+pub struct Edicao {
+    /// A parte escolhida na faixa
+    pub parte: &'static str,
+}
+
+impl Default for Edicao {
+    fn default() -> Self {
+        Edicao { parte: "main" }
+    }
 }
 
 #[cfg(test)]
