@@ -52,6 +52,8 @@ pub enum MsgPlaylist {
     PorNaFila,
     /// Uma música só da playlist aberta
     PorUmaNaFila(usize),
+    /// O clique na música da playlist aberta: toca ela já
+    TocarUma(usize),
     /// O campo da janela: links ou o nome de uma música
     Procura(String),
     /// O que está no campo vai para a rádio do canal
@@ -283,6 +285,7 @@ impl App {
                 let Some(m) = self.playlist_aberta().and_then(|p| p.musicas.get(i)).cloned() else { return Task::none() };
                 return self.por_na_fila("", vec![m]);
             }
+            MsgPlaylist::TocarUma(i) => return self.tocar_uma(i),
             MsgPlaylist::Procura(texto) => self.playlists.procura = texto.chars().take(20_000).collect(),
             MsgPlaylist::Procurar => return self.procurar(),
             MsgPlaylist::Prontas(musicas) => return self.por_na_fila("", musicas),
@@ -834,6 +837,33 @@ impl App {
         self.playlists.alimentador = Some(Alimentador::depois_da_troca(canal, &p));
         let resto = if na_fila > 0 && p.musicas.len() > 1 { " O resto entra depois do que já estava na fila." } else { "" };
         self.avisar(format!("Tocando \"{}\".{resto}", p.nome))
+    }
+
+    /// Toca uma música da playlist aberta já, no lugar da que toca no canal. A fila fica como está, e a janela continua aberta
+    fn tocar_uma(&mut self, i: usize) -> Task<Mensagem> {
+        let Some(m) = self.playlist_aberta().and_then(|p| p.musicas.get(i)).cloned() else { return Task::none() };
+        if let Err(aviso) = self.pode_por_musica() {
+            return self.avisar(aviso);
+        }
+        let canal = self.canal_para_por();
+        let msg = match self.musica_do_meu_canal() {
+            // Já é ela: não volta ao começo. Pausada, continua
+            Some(atual) if atual.video == m.video => {
+                let pausada = !atual.tocando;
+                let ouco = self.ouvindo && self.canal_da_musica() == canal;
+                let ouvir = if ouco { Task::none() } else { self.update(Mensagem::Ouvir(canal)) };
+                return if pausada { Task::batch([ouvir, self.update(Mensagem::TocarOuPausar)]) } else { ouvir };
+            }
+            Some(_) => protocolo::musica_controle(&canal, "trocar", json!({ "videoId": m.video, "title": m.titulo })),
+            None => {
+                let mut msg = protocolo::musica_por(&m.video);
+                msg["title"] = json!(m.titulo);
+                msg
+            }
+        };
+        self.ouvir_ao_chegar = Some(canal);
+        self.partes.enviar(Comando::Musica(msg));
+        self.avisar(if m.titulo.is_empty() { "Tocando a música.".to_owned() } else { format!("Tocando: {}", m.titulo) })
     }
 
     /// Põe as músicas no fim da fila; sem música no canal, a primeira já toca. Se uma playlist ainda está enchendo a fila,

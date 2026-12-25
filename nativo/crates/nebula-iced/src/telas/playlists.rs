@@ -319,14 +319,20 @@ impl App {
         coluna.into()
     }
 
-    /// Uma música da playlist aberta: a capa e o nome. Os botões só aparecem com o mouse em cima (Subir e Descer são o jeito de
+    /// Uma música da playlist aberta: a capa e o nome, que tocam ela. Os botões só aparecem com o mouse em cima (Subir e Descer são o jeito de
     /// ordenar sem arrastar), e a que toca no canal vai na cor de destaque
     fn linha_da_musica<'a>(&'a self, x: &'a MusicaSalva, i: usize, total: usize, minha: bool) -> Element<'a, Mensagem> {
         let arrastado = self.playlists.arrasto == Some(i);
         let com_mouse = self.playlists.passando == Some(i) && self.playlists.arrasto.is_none();
         let toca = self.musica_do_meu_canal().is_some_and(|m| m.video == x.video);
         let nome = cortado(nome_da_musica(x), 13.0, if toca { ACCENT() } else { TEXTO() }, if toca { peso(CORPO, SEMI) } else { CORPO });
-        let mut linha = row![self.capa(Some(&x.video), 50.0, 28.0), Space::new().width(4), nome].spacing(4).align_y(Alignment::Center);
+        let mut capa = stack![self.capa(Some(&x.video), 50.0, 28.0)];
+        if com_mouse {
+            capa = capa.push(container(icone(TOCAR, Color::WHITE, 14.0)).width(50).height(28).center_x(50).center_y(28).style(caixa(Color { a: 0.55, ..Color::BLACK }, Color::TRANSPARENT, 5.0)));
+        }
+        let toca_ela = container(row![capa, nome].spacing(12).align_y(Alignment::Center)).width(Length::Fill).height(Length::Fill).center_y(Length::Fill);
+        let toca_ela = mouse_area(toca_ela).interaction(mouse::Interaction::Pointer).on_press(m(MsgPlaylist::TocarUma(i)));
+        let mut linha = row![toca_ela].spacing(4).align_y(Alignment::Center);
         if com_mouse || arrastado {
             if minha && com_mouse {
                 if i > 0 {
@@ -393,6 +399,12 @@ impl App {
         let dentro = self.radio.as_deref() == Some(canal);
         let textos = column![rotulo(if dentro { "Rádio ligada" } else { "Rádio" }, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(if dentro { "Esperando a próxima música" } else { "Sem música agora" }, 11.5, MUTED())].spacing(1).width(Length::Fill);
         row![eclipse(self.eclipse_do_canal(None, canal, false, false), 64.0, 64.0), textos, self.botao_da_radio(canal)].spacing(10).align_y(Alignment::Center).width(Length::Fill).into()
+    }
+
+    /// O alto-falante ao lado do volume da música: clicar silencia, e de novo volta ao volume de antes. No zero, ele fica laranja
+    pub(super) fn som_da_musica(&self) -> Element<'_, Mensagem> {
+        let mudo = self.prefs.volume_da_musica == 0;
+        botao_com_dica(if mudo { SEM_SOM } else { ALTO_FALANTE }, if mudo { AVISO() } else { MUTED_NO_FUNDO() }, 28.0, 16.0, if mudo { "Ligar o som da música" } else { "Silenciar a música só para você" }, true, Mensagem::AlternarSomDaMusica)
     }
 
     /// Continuar ouvindo a música com o fone desligado: aceso, está ligado. O mesmo ajuste de Configurações › Microfone e vozes

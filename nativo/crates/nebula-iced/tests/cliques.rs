@@ -4876,6 +4876,14 @@ fn montar_e_tocar_uma_playlist_na_janela_da_musica() {
     // Os títulos chegam do YouTube
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Titulos(vec![("9bZkp7q19f0".into(), "Segunda\u{0}música".into()), ("dQw4w9WgXcQ".into(), "Primeira".into())]))]);
     assert_eq!(app.playlists.lista[0].musicas[1].titulo, "Segunda música");
+    // Clicar no nome ou na capa toca a música, sem fechar a janela
+    let m = clicar(&app, "Segunda música");
+    assert!(m.iter().any(|m| matches!(m, Mensagem::Playlist(MsgPlaylist::TocarUma(1)))), "{m:?}");
+    let nome = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Segunda música").map(|t| t.bounds()).unwrap();
+    let na_capa = clicar_em(&app, nome.x - 35.0, nome.center_y());
+    assert!(na_capa.iter().any(|m| matches!(m, Mensagem::Playlist(MsgPlaylist::TocarUma(1)))), "{na_capa:?}");
+    aplicar(&mut app, m);
+    assert!(app.playlists.aberta);
     // Tirar e desfazer: volta ao mesmo lugar
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Tirar(0))]);
     assert_eq!(videos(&app), ["9bZkp7q19f0"]);
@@ -5060,6 +5068,21 @@ fn a_radio_continua_sem_musica_ate_a_pessoa_sair() {
     // Sair da sala tira da rádio
     aplicar(&mut app, vec![Mensagem::EntrarNaRadio(String::new()), Mensagem::Sala(Evento::Terminou(String::new()))]);
     assert!(app.radio.is_none());
+}
+
+#[test]
+fn o_alto_falante_silencia_a_musica_e_devolve_o_volume() {
+    let mut app = no_layout_normal();
+    let volume = |app: &App| app.prefs.volume_da_musica;
+    aplicar(&mut app, vec![Mensagem::VolumeDaMusica(35.0), Mensagem::AlternarSomDaMusica]);
+    assert_eq!((volume(&app), app.volume_do_player()), (0, 0));
+    aplicar(&mut app, vec![Mensagem::AlternarSomDaMusica]);
+    assert_eq!(volume(&app), 35);
+    // Arrastando até o zero, volta ao de antes do arrasto, e não ao último antes do zero
+    aplicar(&mut app, vec![Mensagem::VolumeDaMusica(20.0), Mensagem::VolumeDaMusica(3.0), Mensagem::VolumeDaMusica(0.0)]);
+    assert_eq!(volume(&app), 0);
+    aplicar(&mut app, vec![Mensagem::AlternarSomDaMusica]);
+    assert_eq!(volume(&app), 35);
 }
 
 #[test]

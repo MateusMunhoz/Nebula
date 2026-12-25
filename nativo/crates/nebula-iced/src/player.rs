@@ -24,7 +24,7 @@ const HTML: &str = r#"<!doctype html><meta charset="utf-8">
 const YT = 'https://www.youtube-nocookie.com';
 const f = document.getElementById('f');
 const pedido = new URLSearchParams(location.search);
-const mu = { estado: -1, tempo: 0, duracao: 0, titulo: '', erro: 0, vivo: false };
+const mu = { video: pedido.get('v') || '', estado: -1, tempo: 0, duracao: 0, titulo: '', erro: 0, vivo: false };
 let pronto = false;
 // O vídeo abre mudo e só solta o som depois de receber o volume da pessoa: sem isso, o começo sai no volume do YouTube
 const mudo = !!pedido.get('m');
@@ -77,6 +77,8 @@ if (/^[\w-]{11}$/.test(id || '')) {
 /// O que o player disse por último. Estado como na API do YouTube: 1 tocando, 2 pausado, 3 carregando, 0 acabou
 #[derive(Clone, Debug, PartialEq)]
 pub struct Situacao {
+    /// De que vídeo é: ao trocar de música, a página da anterior ainda fala um pouco
+    pub video: String,
     pub estado: i64,
     pub tempo: f64,
     pub duracao: f64,
@@ -90,13 +92,14 @@ pub struct Situacao {
 impl Default for Situacao {
     /// -1: o player ainda não disse nada. O 0 da API do YouTube quer dizer que o vídeo acabou
     fn default() -> Self {
-        Situacao { estado: -1, tempo: 0.0, duracao: 0.0, titulo: String::new(), erro: 0, ao_vivo: false }
+        Situacao { video: String::new(), estado: -1, tempo: 0.0, duracao: 0.0, titulo: String::new(), erro: 0, ao_vivo: false }
     }
 }
 
 fn ler_situacao(texto: &str) -> Option<Situacao> {
     let v: Value = serde_json::from_str(texto).ok()?;
     Some(Situacao {
+        video: v["video"].as_str().filter(|id| id_valido(id)).unwrap_or("").to_owned(),
         estado: v["estado"].as_i64()?,
         tempo: v["tempo"].as_f64().filter(|t| t.is_finite())?,
         duracao: v["duracao"].as_f64().filter(|t| t.is_finite()).unwrap_or(0.0),
@@ -122,15 +125,23 @@ pub enum Acerto {
 /// relógio passaria do que já foi transmitido, e o player pararia esperando
 pub fn acertos(agora: &Situacao, tocando_na_sala: bool, posicao: f64) -> Vec<Acerto> {
     let mut lista = Vec::new();
+    let tocando = agora.estado == 1 || agora.estado == 3;
     if !agora.ao_vivo {
         if agora.duracao >= 1.0 && posicao >= agora.duracao {
-            return lista; // acabou: a sala passa para a próxima
+            // Acabou: a sala passa para a próxima, e o player termina os segundos que faltam. Se ele recomeçou, ou se pausaram, para
+            if tocando && (!tocando_na_sala || agora.tempo < agora.duracao - 2.0 * DESVIO_DA_MUSICA) {
+                lista.push(Acerto::Pausar);
+            }
+            return lista;
+        }
+        // Chegou ao fim um pouco antes do relógio da sala: tocar agora recomeçaria a música
+        if agora.estado == 0 && agora.duracao >= 1.0 && posicao >= agora.duracao - DESVIO_DA_MUSICA {
+            return lista;
         }
         if (agora.tempo - posicao).abs() > DESVIO_DA_MUSICA {
             lista.push(Acerto::IrPara(posicao));
         }
     }
-    let tocando = agora.estado == 1 || agora.estado == 3;
     if tocando_na_sala && !tocando {
         lista.push(Acerto::Tocar);
     } else if !tocando_na_sala && tocando {
@@ -342,6 +353,13 @@ mod testes {
         assert_eq!(acertos(&comum, true, 3.0), vec![Acerto::IrPara(3.0), Acerto::Tocar]);
         assert_eq!(acertos(&comum, true, 5001.0), vec![Acerto::Tocar], "perto do ponto, não mexe");
         assert_eq!(acertos(&comum, true, 5010.0), vec![]);
+        assert_eq!(acertos(&Situacao { estado: 0, tempo: 5010.0, ..comum.clone() }, true, 5009.0), vec![], "acabou: não recomeça");
+        assert_eq!(acertos(&Situacao { estado: 0, tempo: 5010.0, ..comum.clone() }, true, 3.0), vec![Acerto::IrPara(3.0), Acerto::Tocar], "voltaram a música");
+        // Depois do fim, ele termina o que falta; mas recomeçado, ou com a sala pausada, para
+        let tocando = Situacao { estado: 1, tempo: 5008.0, ..comum };
+        assert_eq!(acertos(&tocando, true, 5011.0), vec![]);
+        assert_eq!(acertos(&tocando, false, 5011.0), vec![Acerto::Pausar]);
+        assert_eq!(acertos(&Situacao { tempo: 4.0, ..tocando }, true, 5011.0), vec![Acerto::Pausar]);
         assert!(!ler_situacao(r#"{"estado":1,"tempo":3.5}"#).unwrap().ao_vivo);
     }
 
