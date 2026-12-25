@@ -49,7 +49,7 @@ use crate::testes::Situacao;
 
 /// A cor do título do Início: no Top Gun, o fósforo
 fn cor_do_titulo() -> Color {
-    if desenho() == Desenho::TopGun { cor(VERDE) } else { TEXTO() }
+    if desenho() == Desenho::TopGun { cor(VERDE) } else { TEXTO_NO_FUNDO() }
 }
 
 mod admin;
@@ -1486,18 +1486,18 @@ impl App {
         let mut ola = column![].spacing(8).align_x(Alignment::Center);
         if nome.is_empty() || self.editando_nome {
             ola = ola.push(titulo_do_inicio("Sua tela, direto no PC dos amigos.").size(34).color(cor_do_titulo()));
-            ola = ola.push(rotulo("Você entra como", 14.0, MUTED()));
+            ola = ola.push(rotulo("Você entra como", 14.0, MUTED_NO_FUNDO()));
             ola = ola.push(container(campo("Seu nome", &self.nome, CORPO, false, Mensagem::Nome, (!nome.is_empty()).then_some(Mensagem::EditarNome)).size(16).padding(11)).width(280));
         } else {
-            ola = ola.push(row![titulo_do_inicio(&format!("{saudacao}, {nome}")).size(36).color(cor_do_titulo()), botao_com_dica(LAPIS, MUTED(), 32.0, 15.0, "Mudar o nome", false, Mensagem::EditarNome)].spacing(8).align_y(Alignment::Center));
-            ola = ola.push(rotulo("Abra uma sala com um clique ou entre direto onde seus amigos já estão.", 16.0, MUTED()));
+            ola = ola.push(row![titulo_do_inicio(&format!("{saudacao}, {nome}")).size(36).color(cor_do_titulo()), botao_com_dica(LAPIS, MUTED_NO_FUNDO(), 32.0, 15.0, "Mudar o nome", false, Mensagem::EditarNome)].spacing(8).align_y(Alignment::Center));
+            ola = ola.push(rotulo("Abra uma sala com um clique ou entre direto onde seus amigos já estão.", 16.0, MUTED_NO_FUNDO()));
         }
         coluna = coluna.push(ola);
 
         // Os dois botões grandes. O principal deixa lugar para a setinha, na ponta direita
         const LARGURA_DA_SETINHA: f32 = 48.0;
         let grande = |desenho: &'static str, texto: String, primario: bool, aperta: Mensagem| {
-            let letra = if primario { tinta_do_principal() } else { TEXTO() };
+            let letra = if primario { tinta_do_principal() } else if principal_com_anel() { TEXTO_NO_FUNDO() } else { TEXTO() };
             // No Top Gun, o principal com as letras do MFD; no E.V.A, espaçado, na letra forte do painel e na quina cortada; no Arasaka,
             // espaçado, nas listras de monitor
             let mfd = primario && crate::tema::desenho() == Desenho::TopGun;
@@ -1516,7 +1516,7 @@ impl App {
             } else if primario {
                 botao_principal(dentro(letra), 28.0, self.luz_correndo(), Some(aperta))
             } else {
-                botao(dentro(letra), (!principal_com_anel()).then(PANEL_2), PANEL_3(), LINE_STRONG(), 28.0, Some(aperta))
+                botao(dentro(letra), (!principal_com_anel()).then(PANEL_2), if principal_com_anel() { em_cima_no_fundo(PANEL_3()) } else { PANEL_3() }, LINE_STRONG(), 28.0, Some(aperta))
             }
         };
         // A setinha por cima da ponta do Criar sala: outro botão, com o fundo do mouse em cima até a borda
@@ -1534,16 +1534,16 @@ impl App {
         let criar = stack![grande(MAIS, if criando { "Criando a sala…".to_owned() } else { "Criar sala".to_owned() }, true, Mensagem::Criar), ponta];
         let botoes = row![criar, container(grande(PORTA, "Entrar com código".to_owned(), false, Mensagem::IrEntrar)).id(alvos::ENTRAR_COM_CODIGO)].spacing(14);
         let pe_dos_botoes = row![
-            rotulo("Abre na hora. Os amigos entram só com o código.", 13.0, MUTED()),
-            crate::onde::ao_apertar(link("Como entrar numa sala?", 13.0, if self.lista_do_passo_a_passo.is_some() { TEXTO() } else { MUTED() }, Mensagem::AbrirListaDoPassoAPasso), Mensagem::Apertou),
+            rotulo("Abre na hora. Os amigos entram só com o código.", 13.0, MUTED_NO_FUNDO()),
+            crate::onde::ao_apertar(link("Como entrar numa sala?", 13.0, if self.lista_do_passo_a_passo.is_some() { TEXTO_NO_FUNDO() } else { MUTED_NO_FUNDO() }, Mensagem::AbrirListaDoPassoAPasso), Mensagem::Apertou),
         ]
         .spacing(18);
         coluna = coluna.push(column![botoes, pe_dos_botoes].spacing(14).align_x(Alignment::Center));
 
         // Salas dos amigos, em cartões
-        let mut salas = column![text("Salas dos seus amigos").size(20).color(TEXTO()).font(peso(TITULO, BOLD))].spacing(14).width(Length::Fill);
+        let mut salas = column![text("Salas dos seus amigos").size(20).color(TEXTO_NO_FUNDO()).font(peso(TITULO, BOLD))].spacing(14).width(Length::Fill);
         if self.conta.salas.is_empty() && !self.mostra_sala_de_exemplo() {
-            salas = salas.push(rotulo(if self.logado() { "Nenhum amigo com sala aberta agora. Crie uma e chame os amigos." } else { "Entre na sua conta para ver as salas dos seus amigos aqui." }, 14.0, MUTED()));
+            salas = salas.push(rotulo(if self.logado() { "Nenhum amigo com sala aberta agora. Crie uma e chame os amigos." } else { "Entre na sua conta para ver as salas dos seus amigos aqui." }, 14.0, MUTED_NO_FUNDO()));
         }
         let do_passo = self.passo_atual().is_some_and(|p| p.alvo == Some(alvos::SALA_DO_AMIGO)).then(|| self.sala_real_do_passo()).flatten();
         let cartao_de_sala = |host: String, pessoas: u32, exemplo: bool, entrar: Mensagem, aceso: bool| -> Element<'_, Mensagem> {
@@ -1572,7 +1572,7 @@ impl App {
         let aqui = |s: &nebula_conta::SalaDeAmigo| self.sala.as_ref().is_some_and(|m| m.codigo == s.codigo) && self.servidor == s.servidor;
         let minhas: Vec<Element<'_, Mensagem>> = self.conta.minhas.iter().enumerate().filter(|(_, s)| !aqui(s)).take(6).map(|(i, s)| cartao_de_sala(s.host.clone(), s.pessoas, false, Mensagem::EntrarNaMinhaSala(i), false)).collect();
         if !minhas.is_empty() {
-            let suas = column![text("Suas salas em outro aparelho").size(20).color(TEXTO()).font(peso(TITULO, BOLD)), iced::widget::Row::from_iter(minhas).spacing(14).wrap()].spacing(14).width(Length::Fill);
+            let suas = column![text("Suas salas em outro aparelho").size(20).color(TEXTO_NO_FUNDO()).font(peso(TITULO, BOLD)), iced::widget::Row::from_iter(minhas).spacing(14).wrap()].spacing(14).width(Length::Fill);
             coluna = coluna.push(suas);
         }
         coluna = coluna.push(salas);
@@ -1580,10 +1580,10 @@ impl App {
         if self.logado() {
             // Amigos online: a foto, o nome e o que estão fazendo. Clicar abre as ações (entrar na sala, mensagem, ligar, chamar)
             let online: Vec<&nebula_conta::Amigo> = self.conta.amigos.iter().filter(|a| a.online).collect();
-            let cabeca = row![text(format!("Amigos online · {}", online.len())).size(17).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Adicionar amigo", Tipo::Discreto, 32.0, 12.5, Some(AMIGO_MAIS), Some(Mensagem::AdicionandoAmigo(true)))].align_y(Alignment::Center);
+            let cabeca = row![text(format!("Amigos online · {}", online.len())).size(17).color(TEXTO_NO_FUNDO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Adicionar amigo", Tipo::DiscretoNoFundo, 32.0, 12.5, Some(AMIGO_MAIS), Some(Mensagem::AdicionandoAmigo(true)))].align_y(Alignment::Center);
             let mut amigos = if self.conta.amigos.is_empty() { column![self.cartao_sem_amigos()] } else { column![cabeca] }.spacing(12).width(Length::Fill);
             if online.is_empty() && !self.conta.amigos.is_empty() {
-                amigos = amigos.push(rotulo("Ninguém online agora.", 14.0, MUTED()));
+                amigos = amigos.push(rotulo("Ninguém online agora.", 14.0, MUTED_NO_FUNDO()));
             }
             let rostos = online.iter().take(8).map(|a| {
                 // Embaixo do nome: na sala, o jogo, "Ouvindo música" ou Online, como `primeira-entrada.js`
@@ -1618,9 +1618,9 @@ impl App {
         }
 
         let rodape = row![
-            rotulo(format!("Nebula {} · nativo", env!("CARGO_PKG_VERSION")), 13.0, MUTED()),
+            rotulo(format!("Nebula {} · nativo", env!("CARGO_PKG_VERSION")), 13.0, MUTED_NO_FUNDO()),
             Space::new().width(Length::Fill),
-            link(if self.atualizacao.procurando { "Procurando…" } else { "Procurar atualização" }, 13.0, MUTED(), Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Inicio))),
+            link(if self.atualizacao.procurando { "Procurando…" } else { "Procurar atualização" }, 13.0, MUTED_NO_FUNDO(), Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Inicio))),
         ]
         .spacing(16);
         // No Renascença, o conteúdo num cartão de nogueira escura com as folhas de ouro nos cantos (`.home-card`); no Top Gun, num MFD
@@ -1761,7 +1761,7 @@ impl App {
             campos = campos.push(rotulo(aviso.as_str(), 13.0, DANGER()));
         }
         campos = campos.push(container(botao_texto(if self.tela == Tela::Conectando { "Conectando…" } else { "Entrar" }, Tipo::Primario, 40.0, 14.0, None, ativo.then_some(Mensagem::Entrar)).width(Length::Fill)).id(alvos::ENTRAR));
-        let cabeca = row![text("Entrar numa sala").size(24).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Voltar", Tipo::Discreto, 36.0, 14.0, None, Some(Mensagem::Voltar)).width(90)].align_y(Alignment::Center);
+        let cabeca = row![text("Entrar numa sala").size(24).color(TEXTO_NO_FUNDO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Voltar", Tipo::DiscretoNoFundo, 36.0, 14.0, None, Some(Mensagem::Voltar)).width(90)].align_y(Alignment::Center);
         let cartao = container(campos).padding(19).style(caixa(PANEL(), LINE(), 12.0));
         container(column![cabeca, cartao].spacing(14).width(466)).width(Length::Fill).height(Length::Fill).center(Length::Fill).into()
     }
