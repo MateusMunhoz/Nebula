@@ -3412,6 +3412,23 @@ impl App {
         true
     }
 
+    /// Uma cor mudou: refaz o céu e grava
+    fn salvar_cor(&mut self) -> Task<Mensagem> {
+        self.refazer_ceu();
+        self.salvar_voz();
+        if crate::tema::arasaka() { self.trocar_icone() } else { Task::none() }
+    }
+
+    /// As cores mudaram por inteiro (um tema): fecha o seletor, pinta e grava
+    fn trocar_cores(&mut self) -> Task<Mensagem> {
+        self.cores_digitadas.clear();
+        self.seletor_de_cor = None;
+        self.aplicar_cores();
+        self.salvar_voz();
+        // O ícone do Arasaka vai na cor de destaque
+        if crate::tema::arasaka() { self.trocar_icone() } else { Task::none() }
+    }
+
     fn salvar_voz(&self) {
         if self.lembrar {
             self.prefs.salvar(&pasta_do_app());
@@ -6197,14 +6214,7 @@ impl App {
                     self.prefs.aparencia = a;
                 }
                 self.prefs.tema_de_cores = id;
-                self.cores_digitadas.clear();
-                self.seletor_de_cor = None;
-                self.aplicar_cores();
-                self.salvar_voz();
-                // O ícone do Arasaka vai na cor de destaque
-                if crate::tema::arasaka() {
-                    return self.trocar_icone();
-                }
+                return self.trocar_cores();
             }
             // Como `chooseSkin`: o tema traz as cores dele (dá para trocar depois na aba Cores sem perder o desenho), e voltar ao
             // Padrão devolve as cores de antes
@@ -7012,7 +7022,7 @@ impl App {
                     s.acompanhar(c);
                 }
                 if self.mudar_cor(campo, texto) {
-                    return self.tratar(Mensagem::SalvarCorDoSeletor);
+                    return self.salvar_cor();
                 }
             }
             Mensagem::AlternarSeletorDeCor(campo, cor) => {
@@ -7026,11 +7036,7 @@ impl App {
                 self.mudar_cor(campo, crate::tema::em_hex(hsv.em_rgb()));
             }
             Mensagem::SalvarCorDoSeletor => {
-                self.refazer_ceu();
-                self.salvar_voz();
-                if crate::tema::arasaka() {
-                    return self.trocar_icone();
-                }
+                return self.salvar_cor();
             }
             // Como `setGamerMode`: sem mudar as escolhas salvas, desligar devolve tudo como estava
             Mensagem::EscolherPrioridade(nivel) => {
