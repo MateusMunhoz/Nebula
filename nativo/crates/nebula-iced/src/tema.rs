@@ -177,6 +177,12 @@ pub fn tinta_de(hex: u32) -> u32 {
     if apca(0x000000, hex).abs() > apca(0xFFFFFF, hex).abs() { 0x000000 } else { 0xFFFFFF }
 }
 
+/// O que clareia com o mouse em cima, num botão sem fundo que fica direto sobre o fundo do app. Com o fundo e o painel opostos (um
+/// claro e o outro escuro), o tom do painel esconderia a letra: vai um pouco da cor dela
+pub fn em_cima_no_fundo(do_painel: Color) -> Color {
+    if TEXTO_NO_FUNDO() == TEXTO() { do_painel } else { Color { a: 0.14, ..TEXTO_NO_FUNDO() } }
+}
+
 fn e_claro(hex: u32) -> bool {
     tinta_de(hex) == 0x000000
 }
@@ -1503,7 +1509,8 @@ pub fn degrade_de_fundo(angulo: f32, paradas: Paradas, claro: f32) -> Background
 
 pub fn botao_icone<'a>(desenho: &str, c: Color, lado: f32, tamanho: f32, ligado: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
     let conteudo = container(icone(desenho, c, tamanho)).width(lado).height(lado).center(lado);
-    botao(conteudo, ligado.then_some(PANEL_2()), PANEL_2(), Color::TRANSPARENT, 6.0, Some(aperta)).into()
+    let em_cima = if c == TEXTO_NO_FUNDO() || c == MUTED_NO_FUNDO() { em_cima_no_fundo(PANEL_2()) } else { PANEL_2() };
+    botao(conteudo, ligado.then_some(PANEL_2()), em_cima, Color::TRANSPARENT, 6.0, Some(aperta)).into()
 }
 
 /// Só o símbolo, com o nome ao parar o mouse em cima. No palco a dica vai para baixo: em cima dos botões fica o player, que cobre tudo
