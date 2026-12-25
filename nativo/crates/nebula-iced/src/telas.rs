@@ -12,7 +12,7 @@ use nebula_core::chat::{self, Trecho};
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
 use crate::apoio::{AREAS, AREAS_DO_BUG, CampoFeedback, FREQUENCIAS, IMPACTOS, PIX_CHAVE, PIX_NOME, TipoFeedback, USA, USOS, VALORES, pix_texto, valor_do_pix};
 use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha, quando};
-use crate::app::{FIM_DA_BARRA, LISTA_DE_AMIGOS, Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CAMPO_DA_SENHA_NOVA, AMIGOS_SOBEM, FOCO_DURA, CARTAO_DA_PESSOA, CONTROLES_DA_TELA, QUADRADO_DEPOIS, QUADRADO_ENTRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{FIM_DA_BARRA, LISTA_DE_AMIGOS, Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CAMPO_DA_SENHA_NOVA, AMIGOS_SOBEM, FOCO_DURA, FRASE_ESPERA, LINHA_CHEGA, LINHA_ESPERA, CARTAO_DA_PESSOA, CONTROLES_DA_TELA, QUADRADO_DEPOIS, QUADRADO_ENTRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::app::{MsgAtualizacao, OrigemDaAtualizacao};
 use crate::nitido::{image, svg};
 use crate::tema::icones::*;
@@ -206,12 +206,13 @@ const LINHA_DA_FRASE: f32 = 17.0;
 const LARGURA_DA_FRASE: f32 = 204.0;
 const LINHAS_DA_FRASE: usize = 2;
 /// O balão da frase à esquerda do cartão, estreito para ter a forma dele: a letra, a altura da linha, a largura do texto, a folga em
-/// volta (com a borda) e a distância até o cartão
+/// volta, a distância até o cartão e onde ele começa (o bico fica no meio da foto)
 const LETRA_AO_LADO: f32 = 13.0;
 const LINHA_AO_LADO: f32 = 18.0;
 const LARGURA_AO_LADO: f32 = 114.0;
-const FOLGA_AO_LADO: [f32; 2] = [13.0, 14.0];
-const VAO_AO_LADO: f32 = 4.0;
+const FOLGA_AO_LADO: [f32; 2] = [12.0, 14.0];
+const VAO_AO_LADO: f32 = 3.0;
+const ALTO_AO_LADO: f32 = CAPA_DO_CARTAO - 4.0;
 /// As abas do cartão são só ícones: os testes acham cada uma por aqui
 const ABA_ATIVIDADE: &str = "cartao-atividade";
 const ABA_VOZ: &str = "cartao-voz";
@@ -4774,7 +4775,7 @@ impl App {
         .into()
     }
 
-    /// A frase do perfil num balão à esquerda do cartão (em `lugar`), sempre inteira, com a pontinha na foto. None: sem frase, ou sem
+    /// A frase do perfil num balão à esquerda do cartão (em `lugar`), sempre inteira, com o bico na foto. None: sem frase, ou sem
     /// espaço desse lado (aí ela vai na capa)
     fn frase_ao_lado(&self, id: &str, lugar: iced::Point) -> Option<Element<'_, Mensagem>> {
         const M: f32 = 8.0;
@@ -4798,24 +4799,30 @@ impl App {
         if x < M {
             return None;
         }
-        // No meio da foto, sem sair da janela. A pontinha acompanha a foto
-        let foto = y0 + CAPA_DO_CARTAO + 7.0;
-        let y = (foto - altura / 2.0).min(self.tamanho.height - altura - M).max(M).round();
-        let meio = PONTA_AO_LADO.height / 2.0;
-        let da_ponta = (foto - y - meio).clamp(10.0, (altura - 2.0 * meio - 10.0).max(10.0)).round();
-        let fundo_ = Color { a: 1.0, ..FORTE() };
+        let y = (y0 + ALTO_AO_LADO).min(self.tamanho.height - altura - M).max(M).round();
+        // Ao aparecer, o balão desce enquanto cada linha chega deslizando do lado da foto
+        let agora = self.tempo_da_frase();
+        let quanto = |atraso: f32, dura: f32| {
+            let falta = 1.0 - ((agora - atraso) / dura).clamp(0.0, 1.0);
+            1.0 - falta * falta
+        };
+        let desce = quanto(FRASE_ESPERA, LINHA_ESPERA * (linhas.len() as f32 + 2.0));
+        let menor = LINHA_AO_LADO + 2.0 * alto - 4.0;
+        let altura_ = (menor + (altura - menor) * desce).round();
         let mut textos = column![];
-        for linha in linhas {
-            textos = textos.push(container(rotulo(linha, LETRA_AO_LADO, TEXTO()).wrapping(text::Wrapping::None)).height(LINHA_AO_LADO).center_y(LINHA_AO_LADO));
+        for (n, linha) in linhas.into_iter().enumerate() {
+            let chega = quanto(FRASE_ESPERA + LINHA_ESPERA * (n as f32 + 1.0), LINHA_CHEGA);
+            let cor = Color { a: TEXTO().a * chega, ..TEXTO() };
+            let linha = container(rotulo(linha, LETRA_AO_LADO, cor).wrapping(text::Wrapping::None)).height(LINHA_AO_LADO).center_y(LINHA_AO_LADO);
+            textos = textos.push(linha.padding(Padding { left: 8.0 * (1.0 - chega), ..Padding::ZERO }));
         }
-        let caixa_ = container(textos).padding(Padding::from([alto, lado])).width(largura).height(altura).style(move |t| container::Style {
-            background: Some(Background::Color(fundo_)),
-            border: Border { color: LINE_STRONG(), width: 1.0, radius: canto(10.0).into() },
-            ..elevado()(t)
-        });
-        let ponta = canvas(PontaParaADireita { fundo: fundo_, linha: LINE_STRONG() }).width(PONTA_AO_LADO.width).height(PONTA_AO_LADO.height);
-        let balao = stack![container(container(caixa_).id(BALAO_DA_FRASE)).width(largura + PONTA_AO_LADO.width - 1.0), pin(ponta).x(largura - 1.0).y(da_ponta)];
-        Some(container(opaque(balao)).padding(Padding { top: y, left: x, right: 0.0, bottom: 0.0 }).width(Length::Fill).height(Length::Fill).into())
+        // Um tom acima do cartão, sem transparência
+        let (p3, t) = (PANEL_3(), TEXTO());
+        let tom = |a: f32, b: f32| a + (b - a) * 0.025;
+        let fundo_ = Color { a: quanto(FRASE_ESPERA, 0.12), ..Color::from_rgb(tom(p3.r, t.r), tom(p3.g, t.g), tom(p3.b, t.b)) };
+        let desenho = canvas(BalaoComBico { fundo: fundo_ }).width(largura + BICO_DO_BALAO).height(altura_);
+        let dentro = container(textos).padding(Padding::from([alto, lado])).width(largura).height(altura_).clip(true).id(BALAO_DA_FRASE);
+        Some(container(opaque(stack![desenho, dentro])).padding(Padding { top: y, left: x, right: 0.0, bottom: 0.0 }).width(Length::Fill).height(Length::Fill).into())
     }
 
     /// A frase do perfil num balão que sai da foto, por cima da capa. A frase longa mostra duas linhas e abre inteira com o mouse em cima.

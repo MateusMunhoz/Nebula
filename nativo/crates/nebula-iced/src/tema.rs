@@ -1141,28 +1141,36 @@ pub struct BalaoDeFala {
     pub base: f32,
 }
 
-/// A pontinha do balão que fica à esquerda do que fala: aponta para a direita e tapa a borda do balão onde encosta
-pub struct PontaParaADireita {
+/// O balão à esquerda de quem fala: o canto de cima, à direita, estica num bico até a pessoa. O texto desce a partir dali
+pub struct BalaoComBico {
     pub fundo: Color,
-    pub linha: Color,
 }
 
-/// O tamanho dela
-pub const PONTA_AO_LADO: iced::Size = iced::Size::new(18.0, 18.0);
+/// Quanto o bico sai do balão
+pub const BICO_DO_BALAO: f32 = 16.0;
 
-impl canvas::Program<Mensagem> for PontaParaADireita {
+impl canvas::Program<Mensagem> for BalaoComBico {
     type State = ();
 
     fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
         let mut quadro = canvas::Frame::new(renderer, bounds.size());
-        let (alto, bico, baixo) = (Point::new(0.0, 1.0), Point::new(bounds.width - 1.0, bounds.height / 2.0), Point::new(0.0, bounds.height - 1.0));
-        let lados = canvas::Path::new(|c| {
-            c.move_to(alto);
-            c.line_to(bico);
-            c.line_to(baixo);
+        let (d, b) = (bounds.width - BICO_DO_BALAO, bounds.height);
+        let r = canto(14.0).min(b / 2.0);
+        let p = Point::new;
+        let forma = canvas::Path::new(|c| {
+            c.move_to(p(r, 0.0));
+            c.line_to(p(d + 12.0, 0.0));
+            c.quadratic_curve_to(p(d + 16.0, 0.0), p(d + 13.5, 3.0));
+            c.line_to(p(d, 17.0));
+            c.line_to(p(d, b - r));
+            c.quadratic_curve_to(p(d, b), p(d - r, b));
+            c.line_to(p(r, b));
+            c.quadratic_curve_to(p(0.0, b), p(0.0, b - r));
+            c.line_to(p(0.0, r));
+            c.quadratic_curve_to(p(0.0, 0.0), p(r, 0.0));
+            c.close();
         });
-        quadro.fill(&lados, self.fundo);
-        quadro.stroke(&lados, canvas::Stroke::default().with_color(self.linha).with_width(1.0));
+        quadro.fill(&forma, self.fundo);
         vec![quadro.into_geometry()]
     }
 }

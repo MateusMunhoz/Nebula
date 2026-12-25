@@ -62,6 +62,12 @@ pub const MUSICA_NO_PALCO: &str = "musica";
 const MAX_FRASE: usize = 128;
 /// O mosaico dos recentes: quanto o foco e a legenda levam para trocar de quadrado, e cada quadrado para entrar, um depois do outro
 pub const FOCO_DURA: Duration = Duration::from_millis(240);
+/// O balão da frase aparecendo, em segundos: a espera depois do cartão, de uma linha para a outra, e o que cada linha leva para chegar
+pub const FRASE_ESPERA: f32 = 0.08;
+pub const LINHA_ESPERA: f32 = 0.055;
+pub const LINHA_CHEGA: f32 = 0.2;
+/// O bastante para a frase mais longa
+const FRASE_ENTRA: Duration = Duration::from_millis(1500);
 /// Quanto sobra das outras capas enquanto o mouse está em uma
 const FORA_DO_FOCO: f32 = 0.38;
 pub const QUADRADO_ENTRA: Duration = Duration::from_millis(240);
@@ -1389,6 +1395,8 @@ pub struct App {
     pub frase_aberta: bool,
     pub frase_antes: f32,
     pub frase_desde: Option<Instant>,
+    /// Quando a frase apareceu no cartão: ao abrir, ou quando ela chega
+    pub frase_entrou: Option<Instant>,
     /// Quando os quadrados começaram a entrar: ao abrir o cartão, ou quando os recentes da pessoa chegam
     pub mosaico_desde: Option<Instant>,
     /// Quando o painel de amigos começou a subir da aba
@@ -2175,6 +2183,7 @@ impl App {
             frase_aberta: false,
             frase_antes: 0.0,
             frase_desde: None,
+            frase_entrou: None,
             mosaico_desde: None,
             amigos_desde: None,
             escolhendo_tela: false,
@@ -6475,6 +6484,7 @@ impl App {
                 self.pedir_frase(&id);
                 self.frase_aberta = false;
                 self.frase_desde = None;
+                self.entrar_a_frase();
                 self.guardar_imagens_do_meu_historico();
                 // E o fundo do perfil dela, que pode ter mudado
                 if id != self.eu_na_sala()
@@ -7926,6 +7936,19 @@ impl App {
         self.mosaico_desde = Some(self.agora);
     }
 
+    pub(crate) fn entrar_a_frase(&mut self) {
+        self.agora = self.agora.max(Instant::now());
+        self.frase_entrou = Some(self.agora);
+    }
+
+    /// Há quantos segundos a frase apareceu no cartão. Sem animação, já chegou inteira
+    pub fn tempo_da_frase(&self) -> f32 {
+        match self.frase_entrou.filter(|_| self.pode_animar()) {
+            Some(d) => self.agora.saturating_duration_since(d).as_secs_f32(),
+            None => f32::INFINITY,
+        }
+    }
+
     /// O painel de amigos sobe do botão, que vira a aba dele
     fn abrir_amigos(&mut self) {
         if !std::mem::replace(&mut self.amigos_aberto, true) {
@@ -8031,7 +8054,8 @@ impl App {
     }
 
     pub fn frase_mexendo(&self) -> bool {
-        self.pode_animar() && self.volume_de.is_some() && self.frase_desde.is_some_and(|d| self.agora.saturating_duration_since(d) < FOCO_DURA)
+        let falta = |desde: Option<Instant>, dura: Duration| desde.is_some_and(|d| self.agora.saturating_duration_since(d) < dura);
+        self.pode_animar() && self.volume_de.as_ref().is_some_and(|id| !self.frase_de(id).is_empty()) && (falta(self.frase_desde, FOCO_DURA) || falta(self.frase_entrou, FRASE_ENTRA))
     }
 
     /// O cartão aberto na Atividade mostra uma música tocando

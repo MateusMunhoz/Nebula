@@ -3047,6 +3047,21 @@ fn a_frase_do_perfil_no_balao_do_cartao() {
     assert!(balao.height > balao.width && balao.width <= 142.0 && balao.x + balao.width < cartao, "{balao:?}");
     // Clicar nele não fecha o cartão
     assert!(clicar_em(&app, balao.center_x(), balao.center_y()).is_empty());
+    // Ao abrir, o balão começa na primeira linha, desce até a última e para
+    app.reduzir_movimento = false;
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::AbrirVolume("2".into())]);
+    let inicio = app.frase_entrou.unwrap();
+    let mut antes = 0.0;
+    for ms in [0, 150, 300, 1200] {
+        app.agora = inicio + std::time::Duration::from_millis(ms);
+        let h = onde(&app, "cartao-frase").height;
+        assert!(h > antes && app.frase_mexendo(), "{ms}: {h}");
+        antes = h;
+    }
+    assert_eq!(antes, balao.height);
+    app.agora = inicio + std::time::Duration::from_millis(1600);
+    assert!(!app.frase_mexendo());
+    app.reduzir_movimento = true;
     // No alto da janela, o balão não sai dela
     app.cartao_em = Some(iced::Point::new(1000.0, 0.0));
     assert!(onde(&app, "cartao-frase").y >= 8.0);
