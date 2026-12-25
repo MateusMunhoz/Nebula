@@ -3397,7 +3397,7 @@ impl App {
             }
             // A música do canal como um cartão, como os de transmissão
             if let Some(m) = self.musicas.iter().find(|m| m.canal == canal) {
-                bloco = bloco.push(self.cartao_da_musica(m, &canal));
+                bloco = bloco.push(self.cartao_da_musica(m, &canal, false));
             } else if let Some(radio) = self.linha_da_radio(&canal) {
                 bloco = bloco.push(radio);
             }

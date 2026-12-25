@@ -135,6 +135,8 @@ pub const CONVERSA_ABRE: Duration = Duration::from_millis(160);
 pub const LISTA_DE_AMIGOS: &str = "lista-de-amigos";
 /// Quanto tempo o "Tirou … · Desfazer" fica na fila
 const DESFAZER_MS: u64 = 5000;
+/// Quanto a rádio de um canal continua no painel depois da última música
+const RADIO_ESFRIA: Duration = Duration::from_secs(3 * 60);
 /// Sem resposta do player nesse tempo, a página é carregada de novo (o WebView2 pode perder o primeiro pedido)
 const SEM_RESPOSTA_DO_PLAYER: Duration = Duration::from_secs(8);
 const TENTATIVAS_DO_PLAYER: u32 = 3;
@@ -985,6 +987,8 @@ pub enum Mensagem {
     SoltouNaFila,
     ArrastarMusica(f32),
     SoltarMusica,
+    /// Confere se a rádio parada de algum canal já pode sair do painel
+    RadioEsfriou,
     VolumeDaMusica(f32),
     /// Entrar na rádio de um canal, tenha música ou não. Sair é o `PararDeOuvir`
     EntrarNaRadio(String),
@@ -1497,6 +1501,10 @@ pub struct App {
     pub ouvindo: bool,
     /// As músicas da sala, uma por canal
     pub musicas: Vec<Musica>,
+    /// Quando a música de cada canal acabou: a rádio parada fica no painel só por um tempo (`RADIO_ESFRIA`)
+    pub musica_saiu: HashMap<String, Instant>,
+    /// O som da música que ouço, para a coroa do eclipse
+    pub ouvido: Arc<nebula_media::som_da_musica::Ouvido>,
     /// A música do canal em que estou, ou da que estou ouvindo
     pub musica: Option<Musica>,
     pub fila_aberta: bool,
@@ -2318,6 +2326,8 @@ impl App {
             espectadores_avisados: HashSet::new(),
             ouvindo: false,
             musicas: Vec::new(),
+            musica_saiu: HashMap::new(),
+            ouvido: Arc::default(),
             musica: None,
             fila_aberta: false,
             musica_pos: 0.0,
@@ -3227,6 +3237,11 @@ impl App {
             self.codigo.clone_from(&sala.codigo);
         }
         self.meu_canal = sala.membros.iter().find(|m| m.id == sala.eu).map(|m| m.canal_voz.clone()).unwrap_or_default();
+        for m in &self.musicas {
+            if !sala.musicas.iter().any(|n| n.canal == m.canal) {
+                self.musica_saiu.insert(m.canal.clone(), Instant::now());
+            }
+        }
         self.musicas.clone_from(&sala.musicas);
         self.atualizar_musica();
         self.subsalas.clone_from(&sala.subsalas);
@@ -5202,7 +5217,11 @@ impl App {
                 }
             }
             Mensagem::FimDoRoteiro => self.roteiro = None,
-            Mensagem::Tique => self.acompanhar_a_musica(),
+            Mensagem::Tique => {
+                self.acompanhar_a_musica();
+                self.medir_a_musica();
+            }
+            Mensagem::RadioEsfriou => self.musica_saiu.retain(|_, quando| quando.elapsed() < RADIO_ESFRIA),
             Mensagem::Quadro(agora) => {
                 self.agora = agora;
                 self.novidades.limpar(agora);
@@ -5454,6 +5473,7 @@ impl App {
                     self.registrar_atalhos();
                     self.musica = None;
                     self.musicas.clear();
+                    self.musica_saiu.clear();
                     self.fila_aberta = false;
                     self.youtube = None;
                     self.playlists.escolhendo = false;
@@ -8693,6 +8713,28 @@ impl App {
         self.pode_animar() && self.sala.is_some() && (self.ver_mapa || self.prefs.ceu_na_lista) && (self.pessoas.iter().any(|p| p.na_voz) || crate::tema::desenho() == crate::tema::Desenho::TopGun)
     }
 
+    /// A coroa do eclipse na tela pede o som da música: começa a medir só o processo do player. Sem ninguém pedindo, a medida acaba
+    /// sozinha (`som_da_musica.rs`)
+    fn medir_a_musica(&self) {
+        if self.ouvindo && !self.sem_som && self.ouvido.falta_medir() {
+            if let Some(player) = &self.ouvinte.player {
+                self.ouvido.medir(player.processo());
+            }
+        }
+    }
+
+    /// Tocou algo neste canal há pouco (ou toca agora)
+    pub fn radio_quente(&self, canal: &str) -> bool {
+        self.musicas.iter().any(|m| m.canal == canal) || self.musica_saiu.get(canal).is_some_and(|quando| quando.elapsed() < RADIO_ESFRIA)
+    }
+
+    /// A coroa reage ao som: só na música que eu ouço. No painel, com o app em foco; na janela Música, enquanto ela está aberta (e
+    /// à vista: minimizado, não)
+    pub fn coroa_reage(&self, canal: &str, na_janela: bool) -> bool {
+        let ouco = self.ouvindo && self.canal_da_musica() == canal && self.musica.as_ref().is_some_and(|m| m.tocando);
+        ouco && !self.reduzir_movimento && !self.prefs.modo_gamer && if na_janela { self.playlists.aberta && (self.em_foco || self.janela_a_vista()) } else { self.em_foco && !self.playlists.aberta }
+    }
+
     pub fn segundos(&self) -> f32 {
         if self.pode_animar() { self.agora.saturating_duration_since(*INICIO_DAS_ANIMACOES).as_secs_f32() } else { 0.0 }
     }
@@ -8702,6 +8744,10 @@ impl App {
         // Os relógios só rodam quando servem: cada tique recalcula a tela
         if self.ouvindo {
             lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::Tique));
+        }
+        // A rádio parada sai do painel uns minutos depois da última música
+        if !self.musica_saiu.is_empty() {
+            lista.push(iced::time::every(Duration::from_secs(5)).map(|_| Mensagem::RadioEsfriou));
         }
         // A versão nova: só o app instalado se atualiza
         if self.atualizacao.instalado.is_some() {

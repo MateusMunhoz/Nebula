@@ -4879,6 +4879,39 @@ fn a_borda_do_eclipse_leva_a_musica_para_outro_ponto() {
 }
 
 #[test]
+fn no_painel_a_borda_do_eclipse_tambem_leva_a_musica_e_a_coroa_so_reage_em_foco() {
+    use nebula_iced::app::MsgPlaylist;
+    let mut app = no_layout_normal();
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    sala.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Uma boa".into(), tocando: true, pos: 10.0, at: 0.0, duracao: 200.0, por: "2".into(), fila: Vec::new() }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::EstadoDeVoz(true, false, false)]);
+    let titulo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Uma boa").map(|t| t.bounds()).unwrap();
+    // Do título para a esquerda, na altura do meio do cartão: primeiro a borda, depois o miolo do disco, que abre a música
+    let toques: Vec<Vec<Mensagem>> = (0..16).map(|i| clicar_em(&app, titulo.x - 12.0 - i as f32 * 5.0, titulo.y + 32.0)).collect();
+    let na_borda = toques.iter().position(|m| m.iter().any(|m| matches!(m, Mensagem::ArrastarMusica(s) if (30.0..70.0).contains(s)))).unwrap_or_else(|| panic!("{toques:?}"));
+    assert!(!toques[na_borda].iter().any(|m| matches!(m, Mensagem::Ouvir(_))), "na borda não abre a música: {:?}", toques[na_borda]);
+    assert!(toques[na_borda..].iter().any(|m| m.iter().any(|m| matches!(m, Mensagem::Ouvir(_)))), "o miolo abre: {toques:?}");
+
+    // Quem não ouve a música não tem som para mostrar
+    assert!(!app.coroa_reage("", false));
+    app.ouvindo = true;
+    assert!(app.coroa_reage("", false) && !app.coroa_reage("", true) && !app.coroa_reage("outro", false));
+    // No painel, só em foco; com a janela Música aberta, é a dela que reage, até fora de foco
+    app.em_foco = false;
+    assert!(!app.coroa_reage("", false));
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Abrir)]);
+    // Sem janela não há player, e o app desiste de ouvir a cada mensagem
+    app.ouvindo = true;
+    assert!(app.coroa_reage("", true) && !app.coroa_reage("", false));
+    app.em_foco = true;
+    assert!(app.coroa_reage("", true) && !app.coroa_reage("", false));
+    app.prefs.modo_gamer = true;
+    assert!(!app.coroa_reage("", true));
+}
+
+#[test]
 fn a_janela_da_musica_pequena_mostra_a_radio_e_guarda_sem_perder_o_que_foi_escrito() {
     use nebula_iced::app::MsgPlaylist;
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
@@ -4921,6 +4954,19 @@ fn a_radio_continua_sem_musica_ate_a_pessoa_sair() {
     assert!(matches!(&m[..], [Mensagem::PararDeOuvir]), "{m:?}");
     aplicar(&mut app, m);
     assert!(app.radio.is_none() && ve(&app, "Sem música agora"));
+    // Uns minutos depois da última música, a rádio parada sai do painel; tocando de novo, volta
+    let velha = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(181)).unwrap();
+    app.musica_saiu.insert(String::new(), velha);
+    assert!(!ve(&app, "Sem música agora") && !ve(&app, "Entrar na rádio"));
+    aplicar(&mut app, vec![Mensagem::RadioEsfriou]);
+    assert!(app.musica_saiu.is_empty());
+    // Quem está dentro continua vendo: é ali que se sai
+    aplicar(&mut app, vec![Mensagem::EntrarNaRadio(String::new())]);
+    assert!(ve(&app, "Esperando a próxima música") && ve(&app, "Sair da rádio"));
+    aplicar(&mut app, vec![Mensagem::PararDeOuvir, mudou(&tocando)]);
+    assert!(ve(&app, "Primeira"));
+    aplicar(&mut app, vec![mudou(&calada)]);
+    assert!(ve(&app, "Sem música agora"));
     // Subsala apagada: a rádio dela acaba
     aplicar(&mut app, vec![Mensagem::EntrarNaRadio("99".into()), mudou(&calada)]);
     assert!(app.radio.is_none());

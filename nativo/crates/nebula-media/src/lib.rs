@@ -14,6 +14,7 @@ pub mod estatisticas;
 pub use estatisticas::{Estatisticas, VideoChegando, VideoSaindo};
 mod porta;
 mod som;
+pub mod som_da_musica;
 pub mod som_do_pc;
 pub mod camera;
 mod teclas;

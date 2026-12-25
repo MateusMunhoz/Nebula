@@ -1,6 +1,7 @@
 //! A rádio de um canal como um eclipse: o disco escuro com a coroa em volta. Tocando, a coroa cresce nas cores da capa e um ponto de
-//! luz anda pela borda, marcando onde a música está; sem música, sobra um fio de luz. Na janela Música a coroa se mexe e a borda
-//! leva a música para outro ponto; no cartão do painel ela fica parada, e só o ponto anda, uma vez por segundo.
+//! luz anda pela borda, marcando onde a música está; sem música, sobra um fio de luz. Para quem está ouvindo, a coroa reage ao som
+//! (`nebula_media::som_da_musica`): o grave estica os lados, e o agudo, o alto e o pé. Clicar na borda, ou arrastar por ela, leva a
+//! música para outro ponto. No cartão do painel, sem o som, a coroa fica parada, e só o ponto anda, uma vez por segundo.
 
 use crate::app::{Mensagem, relogio};
 use crate::mapa::{com, fumaca, traco};
@@ -8,8 +9,10 @@ use crate::tema::*;
 use iced::widget::canvas::{self, gradient};
 use iced::widget::{image, stack};
 use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse, window};
+use nebula_media::som_da_musica::{FAIXAS, Ouvido};
 use std::cell::Cell;
 use std::f32::consts::{FRAC_PI_2, TAU};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const QUADRO: Duration = Duration::from_millis(33);
@@ -17,8 +20,9 @@ const SEGUNDO: Duration = Duration::from_secs(1);
 const RAIOS: u32 = 260;
 /// O disco, em relação ao lado do quadro. O resto é da coroa
 const DISCO: f32 = 0.345;
-/// Até onde, da borda para dentro e para fora, o clique pega a música
-const PEGA: f32 = 15.0;
+/// Até onde, da borda para dentro e para fora, o clique pega a música. No cartão, menos para dentro: o meio abre a tela dela
+const PEGA: (f32, f32) = (15.0, 15.0);
+const PEGA_NO_CARTAO: (f32, f32) = (10.0, 13.0);
 
 /// Onde a música estava quando a tela foi montada
 #[derive(Clone, Copy)]
@@ -37,18 +41,20 @@ impl Toque {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Eclipse {
     pub toque: Option<Toque>,
     /// A cor da capa. Sem ela, só as do tema
     pub cor: Option<Color>,
     /// Estou nesta rádio: o disco sem música ganha a borda na cor de destaque
     pub dentro: bool,
+    /// O som da música, quando a coroa reage a ele
+    pub ouvido: Option<Arc<Ouvido>>,
     /// Pode animar (o app em foco, sem reduzir movimento)
     pub anima: bool,
     /// O app está em foco: fora dele nem o ponto anda, para não gastar nada atrás de um jogo
     pub em_foco: bool,
-    /// O grande, da janela: a coroa se mexe e o tempo aparece escrito
+    /// O grande, da janela: a coroa se mexe mesmo sem o som, e o tempo fica sempre escrito
     pub grande: bool,
     /// Clicar na borda (ou arrastar por ela) muda o ponto da música
     pub busca: bool,
@@ -62,6 +68,13 @@ pub struct Estado {
     /// O tamanho da coroa, de 0 a 1, indo aos poucos até o de agora
     forca: Option<f32>,
     ultimo: Option<Instant>,
+    /// As faixas do som, já suaves, e quanto elas valem (0 a 1): o som chega e some aos poucos
+    niveis: [f32; FAIXAS],
+    som: f32,
+    /// Quanto o mouse em cima já acendeu a borda, de 0 a 1. Sai aos poucos, como entra
+    aceso: f32,
+    /// Quantos quadros a coroa já mudou
+    passo: u32,
     segurando: bool,
     coroa: canvas::Cache,
     chave: Cell<u32>,
@@ -92,6 +105,14 @@ fn raio(i: u32) -> (f32, f32, f32, f32) {
     (a, (dos_lados * (0.4 + 0.75 * jato) * (0.6 + 0.4 * sorte(10))).min(1.0), 0.5 + sorte(20), sorte(5) * TAU)
 }
 
+/// A força do som num raio: a coroa é um espelho, com o grave nos lados (onde ela é mais comprida) e o agudo no alto e no pé
+fn som_no_raio(niveis: &[f32; FAIXAS], a: f32) -> f32 {
+    let onde = a.sin().abs().asin() / FRAC_PI_2 * (FAIXAS - 1) as f32;
+    let i = (onde as usize).min(FAIXAS - 2);
+    let entre = onde - i as f32;
+    niveis[i] * (1.0 - entre) + niveis[i + 1] * entre
+}
+
 impl Eclipse {
     fn forca_certa(&self) -> f32 {
         match self.toque {
@@ -118,8 +139,14 @@ impl Eclipse {
         Some((self.arrastando.map_or_else(|| t.agora(), f64::from) / t.duracao).clamp(0.0, 1.0) as f32)
     }
 
+    fn da_para_buscar(&self) -> bool {
+        self.busca && self.toque.is_some_and(|t| t.duracao > 0.0)
+    }
+
     fn na_borda(&self, p: Point, area: Size) -> bool {
-        self.busca && self.toque.is_some_and(|t| t.duracao > 0.0) && (p.distance(Point::new(area.width / 2.0, area.height / 2.0)) - Self::raio_do_disco(area)).abs() <= PEGA
+        let (dentro, fora) = if self.grande { PEGA } else { PEGA_NO_CARTAO };
+        let da_borda = p.distance(Point::new(area.width / 2.0, area.height / 2.0)) - Self::raio_do_disco(area);
+        self.da_para_buscar() && (-dentro..=fora).contains(&da_borda)
     }
 
     fn segundos_em(&self, p: Point, bounds: Rectangle) -> f32 {
@@ -127,7 +154,7 @@ impl Eclipse {
         volta_em(p.x - meio.x, p.y - meio.y) * self.toque.map_or(0.0, |t| t.duracao) as f32
     }
 
-    fn desenhar_coroa(&self, quadro: &mut canvas::Frame, forca: f32, t: f32) {
+    fn desenhar_coroa(&self, quadro: &mut canvas::Frame, estado: &Estado, forca: f32) {
         let area = quadro.size();
         let (meio, r, cores) = (quadro.center(), Self::raio_do_disco(area), self.cores());
         // No pequeno, menos raios e mais largos: 260 virariam um borrão
@@ -135,7 +162,11 @@ impl Eclipse {
         for i in (0..RAIOS).step_by(passo) {
             let (a, comprido, largo, fase) = raio(i);
             let alcance = (ate_a_beira(area, a) - r).max(0.0).min(r * 0.95);
-            let ponta = r + alcance * comprido * (0.12 + 0.88 * forca) * (1.0 + 0.1 * (t * 0.8 + fase).sin()).min(1.0 / comprido);
+            let parado = comprido * (0.12 + 0.88 * forca) * (1.0 + 0.1 * (estado.t * 0.8 + fase).sin());
+            // Com o som, o raio encolhe para um fio e é a música que o estica, até a beira
+            let bate = som_no_raio(&estado.niveis, a);
+            let ouvindo = 0.16 + comprido * 0.2 + bate * (0.3 + 0.5 * comprido);
+            let ponta = r + alcance * (parado + (ouvindo - parado) * estado.som * forca).clamp(0.0, 1.0);
             // A base entra um pouco no disco, que cobre a emenda
             let meia = largo * passo as f32 * TAU / RAIOS as f32 * 0.42;
             let (b1, b2, p) = (no_angulo(meio, a - meia, r * 0.97), no_angulo(meio, a + meia, r * 0.97), no_angulo(meio, a + 0.03, ponta));
@@ -153,22 +184,31 @@ impl Eclipse {
         // Opaco até no vidro: é ele que tapa a luz, e o texto vai em cima
         quadro.fill(&disco, Color { a: 1.0, ..BG() });
         let borda = if self.toque.is_none() && self.dentro { ACCENT() } else { cores[0] };
-        quadro.stroke(&disco, traco(com(borda, 0.45 + 0.35 * forca), (r / 90.0).max(1.0)));
+        let grave = estado.niveis[0].max(estado.niveis[1]) * estado.som;
+        quadro.stroke(&disco, traco(com(borda, (0.45 + 0.35 * forca + 0.2 * grave).min(1.0)), (r / 90.0).max(1.0) * (1.0 + 1.2 * grave)));
     }
 
     /// O caminho andado e o ponto de luz na borda, como o "anel de diamante" de um eclipse
-    fn desenhar_ponto(&self, quadro: &mut canvas::Frame, parte: f32) {
+    fn desenhar_ponto(&self, quadro: &mut canvas::Frame, parte: f32, aceso: f32, mira: Option<f32>) {
         let (meio, r) = (quadro.center(), Self::raio_do_disco(quadro.size()));
         let a = parte * TAU - FRAC_PI_2;
+        // Com o mouse em cima, a borda inteira vira um trilho
+        if aceso > 0.0 {
+            quadro.stroke(&canvas::Path::circle(meio, r), traco(com(LINE_STRONG(), aceso), (r / 36.0).max(1.6) + 1.6 * aceso));
+        }
         if parte > 0.001 {
             let andado = canvas::Path::new(|d| d.arc(canvas::path::Arc { center: meio, radius: r, start_angle: iced::Radians(-FRAC_PI_2), end_angle: iced::Radians(a) }));
-            quadro.stroke(&andado, traco(ACCENT(), (r / 36.0).max(1.6)).with_line_cap(canvas::LineCap::Round));
+            quadro.stroke(&andado, traco(ACCENT(), (r / 36.0).max(1.6) + 1.6 * aceso).with_line_cap(canvas::LineCap::Round));
+        }
+        // Para onde a música vai, se a pessoa clicar
+        if let Some(mira) = mira {
+            quadro.stroke(&canvas::Path::circle(no_angulo(meio, mira * TAU - FRAC_PI_2, r), (r * 0.06).max(3.5)), traco(TEXTO(), 1.4));
         }
         let p = no_angulo(meio, a, r);
         for (tamanho, luz) in [(0.17, 0.12), (0.115, 0.2), (0.075, 0.4)] {
             quadro.fill(&canvas::Path::circle(p, (r * tamanho).max(3.0)), com(TEXTO(), luz));
         }
-        quadro.fill(&canvas::Path::circle(p, (r * 0.04).max(2.0)), TEXTO());
+        quadro.fill(&canvas::Path::circle(p, (r * 0.04).max(2.0) + aceso), TEXTO());
     }
 }
 
@@ -179,10 +219,17 @@ impl canvas::Program<Mensagem> for Eclipse {
         match evento {
             canvas::Event::Window(window::Event::RedrawRequested(agora)) => {
                 let (certa, tocando) = (self.forca_certa(), self.toque.is_some_and(|t| t.tocando));
+                let certo_aceso = f32::from(u8::from(self.da_para_buscar() && (estado.segurando || cursor.is_over(bounds))));
                 let forca = estado.forca.unwrap_or(certa);
-                if !self.anima || !self.grande || (!tocando && forca == certa) {
-                    estado.forca = Some(certa);
-                    estado.ultimo = None;
+                if let Some(o) = &self.ouvido {
+                    o.pedir();
+                }
+                let mexe = tocando && (self.grande || self.ouvido.is_some()) || forca != certa || estado.aceso != certo_aceso || estado.som > 0.0;
+                if !self.anima || !mexe {
+                    if estado.som > 0.0 {
+                        estado.passo = estado.passo.wrapping_add(1);
+                    }
+                    (estado.forca, estado.aceso, estado.som, estado.ultimo) = (Some(certa), certo_aceso, 0.0, None);
                     // Só o ponto e o tempo andam
                     return (tocando && self.em_foco).then(|| canvas::Action::request_redraw_at(*agora + SEGUNDO));
                 }
@@ -193,9 +240,23 @@ impl canvas::Program<Mensagem> for Eclipse {
                         return Some(canvas::Action::request_redraw_at(antes + QUADRO));
                     }
                     let dt = passou.as_secs_f32().min(0.2);
-                    estado.t += dt;
-                    let nova = forca + (certa - forca) * (1.0 - (-dt * 5.0).exp());
-                    estado.forca = Some(if (certa - nova).abs() < 0.004 { certa } else { nova });
+                    // Vai até o valor certo aos poucos, e para nele
+                    let rumo = |de: f32, ate: f32, pressa: f32| {
+                        let novo = de + (ate - de) * (1.0 - (-dt * pressa).exp());
+                        if (ate - novo).abs() < 0.004 { ate } else { novo }
+                    };
+                    if self.grande || self.ouvido.is_some() {
+                        estado.t += dt;
+                    }
+                    estado.forca = Some(rumo(forca, certa, 5.0));
+                    estado.aceso = rumo(estado.aceso, certo_aceso, 14.0);
+                    let ouvidos = self.ouvido.as_ref().and_then(|o| o.ler());
+                    estado.som = rumo(estado.som, if ouvidos.is_some() { 1.0 } else { 0.0 }, 4.0);
+                    for (n, novo) in estado.niveis.iter_mut().zip(ouvidos.unwrap_or_default()) {
+                        // A batida entra quase inteira num quadro e sai mais devagar
+                        *n = rumo(*n, novo, if novo > *n { 45.0 } else { 12.0 });
+                    }
+                    estado.passo = estado.passo.wrapping_add(1);
                 } else {
                     estado.forca = Some(forca);
                 }
@@ -210,6 +271,8 @@ impl canvas::Program<Mensagem> for Eclipse {
             canvas::Event::Mouse(mouse::Event::CursorMoved { .. }) if estado.segurando => {
                 Some(canvas::Action::publish(Mensagem::ArrastarMusica(self.segundos_em(cursor.position()?, bounds))).and_capture())
             }
+            // O mouse chegou, saiu ou anda pela borda: o tempo e a mira seguem ele
+            canvas::Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft) if self.da_para_buscar() && (cursor.is_over(bounds) || estado.aceso > 0.0) => Some(canvas::Action::request_redraw()),
             canvas::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if estado.segurando => {
                 estado.segurando = false;
                 Some(canvas::Action::publish(Mensagem::SoltarMusica).and_capture())
@@ -218,26 +281,37 @@ impl canvas::Program<Mensagem> for Eclipse {
         }
     }
 
-    fn draw(&self, estado: &Estado, renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+    fn draw(&self, estado: &Estado, renderer: &Renderer, _: &Theme, bounds: Rectangle, cursor: mouse::Cursor) -> Vec<canvas::Geometry> {
         if bounds.width < 16.0 || bounds.height < 16.0 {
             return Vec::new();
         }
         let forca = estado.forca.unwrap_or_else(|| self.forca_certa());
         // A coroa guardada vale até ela se mexer ou mudar de cor
-        let chave = espalhar(&format!("{}|{forca}|{}|{:?}", estado.t, self.dentro, [BG(), self.cores()[0], self.cores()[1], self.cores()[2]].map(|c| c.into_rgba8())));
+        let chave = espalhar(&format!("{}|{forca}|{}|{:?}", estado.passo, self.dentro, [BG(), self.cores()[0], self.cores()[1], self.cores()[2]].map(|c| c.into_rgba8())));
         if estado.chave.replace(chave) != chave {
             estado.coroa.clear();
         }
-        let coroa = estado.coroa.draw(renderer, bounds.size(), |quadro| self.desenhar_coroa(quadro, forca, estado.t));
+        let coroa = estado.coroa.draw(renderer, bounds.size(), |quadro| self.desenhar_coroa(quadro, estado, forca));
         let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        let mira = cursor.position_in(bounds).filter(|p| !estado.segurando && self.na_borda(*p, bounds.size())).map(|p| volta_em(p.x - bounds.width / 2.0, p.y - bounds.height / 2.0));
         if let Some(parte) = self.parte() {
-            self.desenhar_ponto(&mut quadro, parte);
+            self.desenhar_ponto(&mut quadro, parte, estado.aceso, mira);
         }
-        if let Some(t) = self.toque.filter(|_| self.grande) {
-            let onde = relogio(self.arrastando.map_or_else(|| t.agora(), f64::from));
-            let tempo = if t.duracao > 0.0 { format!("{onde} de {}", relogio(t.duracao)) } else { onde };
-            let meio = quadro.center();
-            quadro.fill_text(canvas::Text { content: tempo, position: Point::new(meio.x, meio.y + Self::raio_do_disco(bounds.size()) * 0.56), color: MUTED(), size: 12.0.into(), font: CORPO, align_x: iced::widget::text::Alignment::Center, ..canvas::Text::default() });
+        if let Some(t) = &self.toque {
+            // Na borda, o tempo para onde a música iria
+            let onde = relogio(match (self.arrastando, mira) {
+                (Some(s), _) => f64::from(s),
+                (None, Some(mira)) => f64::from(mira) * t.duracao,
+                (None, None) => t.agora(),
+            });
+            let (meio, c) = (quadro.center(), if self.arrastando.is_some() || mira.is_some() { TEXTO() } else { MUTED() });
+            let escrita = |conteudo: String, y: f32, c: Color, tamanho: f32| canvas::Text { content: conteudo, position: Point::new(meio.x, y), color: c, size: tamanho.into(), font: CORPO, align_x: iced::widget::text::Alignment::Center, align_y: iced::alignment::Vertical::Center, ..canvas::Text::default() };
+            if self.grande {
+                let tempo = if t.duracao > 0.0 { format!("{onde} de {}", relogio(t.duracao)) } else { onde };
+                quadro.fill_text(escrita(tempo, meio.y + Self::raio_do_disco(bounds.size()) * 0.63, c, 12.0));
+            } else if estado.aceso > 0.0 {
+                quadro.fill_text(escrita(onde, meio.y, com(c, estado.aceso), 11.0));
+            }
         }
         vec![coroa, quadro.into_geometry()]
     }
@@ -256,9 +330,10 @@ impl canvas::Program<Mensagem> for Eclipse {
 /// O eclipse num quadro de `largura` por `altura`, com o clarão por baixo. O canvas desenha imagens por cima das formas, por isso o
 /// clarão é outra camada
 pub fn eclipse<'a>(e: Eclipse, largura: f32, altura: f32) -> Element<'a, Mensagem> {
+    let (toque, cor) = (e.toque, e.cores()[0]);
     let desenho = canvas::Canvas::new(e).width(largura).height(altura);
-    let Some(t) = e.toque else { return desenho.into() };
-    let clarao = image(fumaca(e.cores()[0], 0)).width(largura).height(altura).content_fit(iced::ContentFit::Fill).opacity(if t.tocando { 0.55_f32 } else { 0.25 });
+    let Some(t) = toque else { return desenho.into() };
+    let clarao = image(fumaca(cor, 0)).width(largura).height(altura).content_fit(iced::ContentFit::Fill).opacity(if t.tocando { 0.55_f32 } else { 0.25 });
     stack![clarao, desenho].width(Length::Fixed(largura)).height(Length::Fixed(altura)).into()
 }
 
@@ -313,6 +388,18 @@ mod testes {
         assert!(r > 220 && g < 80 && b < 80, "{r} {g} {b}");
         assert_eq!(cor_da_capa(&capa(|x| [x as u8 * 3; 3])), None, "preto e branco");
         assert_eq!(cor_da_capa(b"nada"), None);
+    }
+
+    #[test]
+    fn o_grave_vai_para_os_lados_e_o_agudo_para_o_alto() {
+        let mut niveis = [0.0; FAIXAS];
+        niveis[0] = 1.0;
+        for a in [0.0, TAU / 2.0] {
+            assert!(som_no_raio(&niveis, a) > 0.99 && som_no_raio(&niveis, a + FRAC_PI_2) < 0.01);
+        }
+        niveis = [0.0; FAIXAS];
+        niveis[FAIXAS - 1] = 1.0;
+        assert!(som_no_raio(&niveis, FRAC_PI_2) > 0.99 && som_no_raio(&niveis, 0.0) < 0.01);
     }
 
     #[test]

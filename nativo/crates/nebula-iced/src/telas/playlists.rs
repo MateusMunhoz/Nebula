@@ -78,7 +78,7 @@ impl App {
             let mut coluna = column![].spacing(12);
             if self.sala.is_some() {
                 coluna = coluna.push(match self.musica_do_meu_canal() {
-                    Some(x) => self.cartao_da_musica(x, &canal),
+                    Some(x) => self.cartao_da_musica(x, &canal, true),
                     None => self.radio_sem_musica(&canal),
                 });
             }
@@ -96,16 +96,18 @@ impl App {
     }
 
     /// O eclipse da rádio de um canal, com a música que toca nele
-    fn eclipse_do_canal(&self, x: Option<&Musica>, canal: &str, grande: bool) -> Eclipse {
+    fn eclipse_do_canal(&self, x: Option<&Musica>, canal: &str, grande: bool, na_janela: bool) -> Eclipse {
         let agora = self.sala.as_ref().map(nebula_core::Sala::agora);
         let toque = x.zip(agora).map(|(x, agora)| Toque { pos: x.posicao(agora), desde: std::time::Instant::now(), duracao: x.duracao, tocando: x.tocando });
         // Os controles agem na música que eu ouço: a borda só muda o ponto se for ela
-        let busca = grande && x.is_some_and(|x| self.musica.as_ref().is_some_and(|atual| atual.canal == x.canal));
+        let busca = x.is_some_and(|x| self.musica.as_ref().is_some_and(|atual| atual.canal == x.canal));
+        let reage = self.coroa_reage(canal, na_janela);
         Eclipse {
             toque,
             cor: x.and_then(|x| self.playlists.cores.get(&x.video)).copied(),
             dentro: self.radio.as_deref() == Some(canal),
-            anima: self.pode_animar(),
+            anima: self.pode_animar() || reage,
+            ouvido: reage.then(|| self.ouvido.clone()),
             em_foco: self.em_foco,
             grande,
             busca,
@@ -132,7 +134,7 @@ impl App {
         // Com música, o tempo vai escrito embaixo do título (`eclipse.rs`)
         let folga = if x.is_some() { altura * 0.07 } else { 0.0 };
         let texto = container(no_disco).padding(Padding { bottom: folga, ..Padding::ZERO }).center(Length::Fill);
-        let ceu = stack![eclipse(self.eclipse_do_canal(x, canal, true), COLUNA_DO_ECLIPSE, altura), texto].width(COLUNA_DO_ECLIPSE).height(altura);
+        let ceu = stack![eclipse(self.eclipse_do_canal(x, canal, true, true), COLUNA_DO_ECLIPSE, altura), texto].width(COLUNA_DO_ECLIPSE).height(altura);
 
         let mut controles = row![].spacing(2).align_y(Alignment::Center);
         let mut coluna = column![ceu].spacing(4).align_x(Alignment::Center).width(COLUNA_DO_ECLIPSE);
@@ -365,9 +367,10 @@ impl App {
         }
     }
 
-    /// A rádio de um canal sem música: quem está nela espera a próxima, e no meu canal dá para entrar
+    /// A rádio de um canal sem música. Quem está nela espera a próxima, e precisa do botão de sair; para quem está fora, ela só
+    /// aparece no meu canal, por uns minutos depois da última música. Depois disso, entra-se pela janela Música
     pub(super) fn linha_da_radio(&self, canal: &str) -> Option<Element<'_, Mensagem>> {
-        let aparece = self.radio.as_deref() == Some(canal) || canal == self.canal_para_por() && self.sala_tem_musica();
+        let aparece = self.radio.as_deref() == Some(canal) || canal == self.canal_para_por() && self.sala_tem_musica() && self.radio_quente(canal);
         aparece.then(|| self.radio_sem_musica(canal))
     }
 
@@ -375,7 +378,7 @@ impl App {
     fn radio_sem_musica(&self, canal: &str) -> Element<'_, Mensagem> {
         let dentro = self.radio.as_deref() == Some(canal);
         let textos = column![rotulo(if dentro { "Rádio ligada" } else { "Rádio" }, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(if dentro { "Esperando a próxima música" } else { "Sem música agora" }, 11.5, MUTED())].spacing(1).width(Length::Fill);
-        row![eclipse(self.eclipse_do_canal(None, canal, false), 64.0, 64.0), textos, self.botao_da_radio(canal)].spacing(10).align_y(Alignment::Center).width(Length::Fill).into()
+        row![eclipse(self.eclipse_do_canal(None, canal, false, false), 64.0, 64.0), textos, self.botao_da_radio(canal)].spacing(10).align_y(Alignment::Center).width(Length::Fill).into()
     }
 
     /// Continuar ouvindo a música com o fone desligado: aceso, está ligado. O mesmo ajuste de Configurações › Microfone e vozes
@@ -387,12 +390,12 @@ impl App {
 
     /// A música de um canal: o eclipse dela, o título e os controles de quem está ouvindo. Clicar no eclipse ou no título abre a
     /// música (ou traz de volta a tela dela)
-    pub(super) fn cartao_da_musica<'a>(&'a self, x: &'a Musica, canal: &str) -> Element<'a, Mensagem> {
+    pub(super) fn cartao_da_musica<'a>(&'a self, x: &'a Musica, canal: &str, na_janela: bool) -> Element<'a, Mensagem> {
         let ouvindo = self.ouvindo && self.canal_da_musica() == canal;
         let aperta = if ouvindo && self.musica_minimizada { Mensagem::MinimizarMusica } else { Mensagem::Ouvir(canal.to_owned()) };
-        let dica_ = if !ouvindo { "Entrar na rádio" } else if self.musica_minimizada { "Abrir a tela da música" } else { "Tocando" };
+        let dica_ = if !ouvindo { "Entrar na rádio" } else if self.musica_minimizada { "Abrir a tela da música" } else { "Clique na borda para ir a outro ponto da música" };
         let abre = |dentro: Element<'a, Mensagem>| mouse_area(dentro).interaction(mouse::Interaction::Pointer).on_press(aperta.clone());
-        let desenho = dica(abre(eclipse(self.eclipse_do_canal(Some(x), canal, false), 96.0, 92.0)), dica_.to_owned());
+        let desenho = dica(abre(eclipse(self.eclipse_do_canal(Some(x), canal, false, na_janela), 96.0, 92.0)), dica_.to_owned());
         let desenho = self.com_novidade(crate::app::Novidade::Musica(canal.to_owned()), 46.0, desenho);
 
         let mut estado = row![rotulo(if x.tocando { "Tocando" } else { "Pausada" }, 11.5, MUTED())].spacing(10);
