@@ -3298,7 +3298,7 @@ impl canvas::Program<Mensagem> for Abertura {
         quadro.fill_text(canvas::Text {
             content: "N E B U L A".into(),
             position: Point::new(centro.x, centro.y + lado / 2.0 + 28.0),
-            color: Color { a: 0.55 * alfa, ..TEXTO() },
+            color: Color { a: 0.55 * alfa, ..TEXTO_NO_FUNDO() },
             size: 13.0.into(),
             font: peso(CORPO, SEMI),
             align_x: iced::widget::text::Alignment::Center,
