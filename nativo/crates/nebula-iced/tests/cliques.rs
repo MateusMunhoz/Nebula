@@ -4903,6 +4903,9 @@ fn no_painel_a_borda_do_eclipse_tambem_leva_a_musica_e_a_coroa_so_reage_em_foco(
     // Quem não ouve a música não tem som para mostrar
     assert!(!app.coroa_reage("", false));
     app.ouvindo = true;
+    // Os controles, da esquerda para a direita, na linha deles
+    let linha: Vec<Mensagem> = [17.0, 51.0, 89.0, 121.0, 153.0].iter().flat_map(|x| clicar_em(&app, titulo.x + x, titulo.y + 58.0)).collect();
+    assert!(matches!(linha[..], [Mensagem::TocarOuPausar, Mensagem::Proxima, Mensagem::MinimizarMusica, Mensagem::AlternarMusicaNoSurdo, Mensagem::PararDeOuvir]), "{linha:?}");
     assert!(app.coroa_reage("", false) && !app.coroa_reage("", true) && !app.coroa_reage("outro", false));
     // No painel, só em foco; com a janela Música aberta, é a dela que reage, até fora de foco
     app.em_foco = false;

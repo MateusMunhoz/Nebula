@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::app::{MsgPlaylist, Qual, CAMPO_DA_MUSICA, CAMPO_DA_PLAYLIST};
+use crate::controle::{Controle, Desenho, controle};
 use crate::eclipse::{Eclipse, Toque, eclipse};
 use crate::playlists::{MAX_MUSICAS, Musica as MusicaSalva, Playlist, quantas};
 use iced::widget::column;
@@ -116,6 +117,17 @@ impl App {
         }
     }
 
+    fn controle<'a>(&self, desenho: Desenho, lado: f32, dica: &'a str, aperta: Mensagem) -> Element<'a, Mensagem> {
+        controle(Controle { desenho, cheio: None, anima: !self.reduzir_movimento && !self.prefs.modo_gamer, aperta }, lado, dica)
+    }
+
+    /// O principal: cheio, na cor da capa, como a coroa
+    fn controle_de_tocar<'a>(&self, x: &Musica, lado: f32) -> Element<'a, Mensagem> {
+        let cor = self.playlists.cores.get(&x.video).copied().unwrap_or_else(ACCENT);
+        let c = Controle { desenho: Desenho::Tocar { tocando: x.tocando }, cheio: Some(cor), anima: !self.reduzir_movimento && !self.prefs.modo_gamer, aperta: Mensagem::TocarOuPausar };
+        controle(c, lado, if x.tocando { "Pausar para todos" } else { "Continuar para todos" })
+    }
+
     /// O eclipse grande da janela: o título no disco, quem pôs e os controles embaixo
     fn eclipse_da_janela(&self, canal: &str, altura: f32) -> Element<'_, Mensagem> {
         let x = self.musica_do_meu_canal();
@@ -145,9 +157,9 @@ impl App {
             // Os controles agem na música que aparece: ouvindo outro canal, os daqui são os de lá
             if self.musica.as_ref().is_some_and(|atual| atual.canal == x.canal) {
                 controles = controles
-                    .push(botao_com_dica(if x.tocando { PAUSAR } else { TOCAR }, TEXTO(), 34.0, 15.0, if x.tocando { "Pausar para todos" } else { "Continuar para todos" }, false, Mensagem::TocarOuPausar))
-                    .push(botao_com_dica(PROXIMA, TEXTO(), 34.0, 15.0, "Próxima", false, Mensagem::Proxima))
-                    .push(botao_com_dica(SALVAR, TEXTO(), 34.0, 15.0, "Salvar na playlist", false, m(MsgPlaylist::Guardar(MusicaSalva { video: x.video.clone(), titulo: x.titulo.clone() }))))
+                    .push(self.controle_de_tocar(x, 40.0))
+                    .push(self.controle(Desenho::Proxima, 34.0, "Próxima", Mensagem::Proxima))
+                    .push(self.controle(Desenho::Salvar, 34.0, "Salvar na playlist", m(MsgPlaylist::Guardar(MusicaSalva { video: x.video.clone(), titulo: x.titulo.clone() }))))
                     .push(quieto(if x.fila.is_empty() { "Fila".to_owned() } else { format!("Fila · {}", x.fila.len()) }, 34.0, Some(Mensagem::AlternarFila)));
             }
             let ouvindo = self.ouvindo && self.canal_da_musica() == x.canal;
@@ -404,14 +416,18 @@ impl App {
             estado = estado.push(rotulo(format!("{} na fila", x.fila.len()), 11.5, MUTED()));
         }
         let controles: Element<'_, Mensagem> = if ouvindo {
-            let (desenho, dica_min) = if self.musica_minimizada { (RESTAURAR, "Abrir a tela da música") } else { (MINIMIZAR, "Minimizar, sem parar a música") };
+            let dica_min = if self.musica_minimizada { "Abrir a tela da música" } else { "Minimizar, sem parar a música" };
+            let no_surdo = self.prefs.musica_no_surdo;
             row![
-                botao_com_dica(if x.tocando { PAUSAR } else { TOCAR }, TEXTO(), 28.0, 14.0, if x.tocando { "Pausar para todos" } else { "Continuar para todos" }, false, Mensagem::TocarOuPausar),
-                botao_com_dica(PROXIMA, TEXTO(), 28.0, 14.0, "Próxima", false, Mensagem::Proxima),
-                botao_com_dica(desenho, TEXTO(), 28.0, 14.0, dica_min, false, Mensagem::MinimizarMusica),
-                self.musica_no_surdo(28.0, 14.0, false),
-                botao_com_dica(J_FECHAR, TEXTO(), 28.0, 13.0, "Sair da rádio", false, Mensagem::PararDeOuvir),
+                self.controle_de_tocar(x, 34.0),
+                self.controle(Desenho::Proxima, 30.0, "Próxima", Mensagem::Proxima),
+                // Daqui para a direita, o que é só meu
+                Space::new().width(4),
+                self.controle(Desenho::Minimizar { minimizada: self.musica_minimizada }, 30.0, dica_min, Mensagem::MinimizarMusica),
+                self.controle(Desenho::FoneDesligado { ligado: no_surdo }, 30.0, if no_surdo { "Com o fone desligado, a música continua" } else { "Ouvir a música mesmo com o fone desligado" }, Mensagem::AlternarMusicaNoSurdo),
+                self.controle(Desenho::Sair, 30.0, "Sair da rádio", Mensagem::PararDeOuvir),
             ]
+            .align_y(Alignment::Center)
             .spacing(2)
             .into()
         } else {
