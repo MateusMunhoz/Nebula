@@ -4201,13 +4201,16 @@ impl App {
         let origem = if sua { "cor sua" } else if valor(&agora, id).is_some() { "cor do tema" } else { "automática" };
         let aberto = self.seletor_de_cor.as_ref().filter(|s| s.campo == id);
         let amostra = container(Space::new()).width(44).height(34).style(caixa(cor(atual), if aberto.is_some() { TEXTO() } else { LINE_STRONG() }, 10.0));
-        let linha = row![
+        let mut linha = row![
             dica(botao(amostra, None, Color::TRANSPARENT, Color::TRANSPARENT, 10.0, Some(Mensagem::AlternarSeletorDeCor(id, atual))), "Escolher na paleta".to_owned()),
             column![rotulo(parte.nome, 13.0, TEXTO()).font(peso(CORPO, SEMI)), rotulo(format!("{} · {origem}", parte.sobre), 11.5, MUTED())].spacing(1).width(Length::Fill),
             campo(&em_hex(atual), &escrito, CORPO, false, move |t| Mensagem::CorPropria(id, t), None).width(100),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
+        if sua {
+            linha = linha.push(botao_texto("Voltar esta cor", Tipo::Normal, 32.0, 12.5, None, Some(Mensagem::VoltarCor(id))).width(130));
+        }
         let mut cor_ = column![linha].spacing(8);
         if invalido {
             cor_ = cor_.push(rotulo("Use 3 ou 6 dígitos hexadecimais.", 11.5, DANGER()));

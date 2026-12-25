@@ -546,6 +546,8 @@ pub enum Mensagem {
     SobreAParteDaCor(&'static str, bool),
     /// O mouse entrou (ou saiu) de um tema: a miniatura mostra as cores dele
     SobreOTemaDeCores(String, bool),
+    /// Uma cor só volta à do tema de onde as cores partiram
+    VoltarCor(&'static str),
     DesfazerCores,
     /// Aparência › Cores: a amostra abre ou fecha o seletor visual dessa cor (com a cor que ela mostra agora)
     AlternarSeletorDeCor(&'static str, u32),
@@ -6266,6 +6268,13 @@ impl App {
                 self.prefs.cores_proprias = antes.cores_proprias;
                 self.prefs.base_das_cores = antes.base;
                 self.prefs.aparencia = antes.aparencia;
+                return self.trocar_cores();
+            }
+            Mensagem::VoltarCor(campo) => {
+                let base = self.cores_da_base();
+                self.edicao_de_cores.terminar();
+                self.por_cor(campo, crate::edicao_de_cores::valor(&base, campo));
+                self.edicao_de_cores.terminar();
                 return self.trocar_cores();
             }
             Mensagem::EscolherParteDaCor(campo) => {
