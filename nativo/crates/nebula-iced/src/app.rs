@@ -540,7 +540,7 @@ pub enum Mensagem {
     EscolherPrioridade(&'static str),
     /// Aparência › Cores: o código de uma das cores (`main`, `secondary`, `detail1`…) como foi digitado
     CorPropria(&'static str, String),
-    /// Aparência › Cores: escolheu uma parte na faixa
+    /// Aparência › Cores: escolheu uma parte na faixa ou na miniatura
     EscolherParteDaCor(&'static str),
     /// Aparência › Cores: a amostra abre ou fecha o seletor visual dessa cor (com a cor que ela mostra agora)
     AlternarSeletorDeCor(&'static str, u32),

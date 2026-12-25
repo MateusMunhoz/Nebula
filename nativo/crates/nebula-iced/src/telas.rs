@@ -56,6 +56,7 @@ mod admin;
 mod canais;
 mod celular;
 mod playlists;
+pub mod previa_das_cores;
 mod temas;
 
 fn tamanho_legivel(bytes: u64) -> String {
@@ -4127,10 +4128,10 @@ impl App {
         iced::widget::Row::from_iter(pilulas).spacing(8).wrap().vertical_spacing(8.0).into()
     }
 
-    /// A faixa com as partes e, embaixo, a cor da parte escolhida
+    /// A miniatura, a faixa com as partes e, embaixo, a cor da parte escolhida
     fn suas_cores(&self) -> Element<'_, Mensagem> {
         use crate::edicao_de_cores::{PARTES, automatica, codigo, mostrada, valor};
-        use crate::tema::{cor, em_hex, ler_hex};
+        use crate::tema::{como_aparece, cor, em_hex, ler_hex, paleta_das_cores};
         let e = &self.edicao_de_cores;
         let proprias = self.prefs.cores_proprias.as_ref();
         let agora = self.cores_de_agora();
@@ -4140,6 +4141,9 @@ impl App {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
+
+        let (paleta, vidro) = como_aparece(paleta_das_cores(&self.prefs.tema_de_cores, proprias), &self.prefs.aparencia, self.prefs.modo_gamer);
+        let previa = canvas(previa_das_cores::Previa { paleta, vidro, parte: e.parte }).width(Length::Fill).height(previa_das_cores::ALTURA);
 
         // A faixa: cada parte na cor dela, a escolhida mais larga
         let ultima = PARTES.len() - 1;
@@ -4208,7 +4212,7 @@ impl App {
             };
             cor_ = cor_.push(column![area(Parte::Quadro, 130.0), area(Parte::Matiz, 18.0)].spacing(8));
         }
-        let tudo = column![cabeca, iced::widget::Row::from_iter(faixa), container(cor_).padding(Padding::from([10, 12])).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 14.0))].spacing(10);
+        let tudo = column![cabeca, previa, iced::widget::Row::from_iter(faixa), container(cor_).padding(Padding::from([10, 12])).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 14.0))].spacing(10);
         tudo.into()
     }
 
@@ -4306,7 +4310,7 @@ impl App {
             opcao("Mapa pequeno em cima da lista", "Os canais num mapa pequeno, em cima da lista de Sua sala.", self.prefs.ceu_na_lista, Mensagem::AlternarCeuNaLista),
         ]
         .spacing(12);
-        // Os temas são o ponto de partida; a faixa e a cor escolhida ficam juntas, sem nada no meio
+        // Os temas são o ponto de partida; a miniatura, a faixa e a cor escolhida ficam juntas, sem nada no meio
         let tudo = column![
             rotulo("As cores mudam na hora e ficam salvas neste PC.", 12.0, MUTED()),
             self.temas_de_cores(),

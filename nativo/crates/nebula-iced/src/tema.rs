@@ -367,10 +367,14 @@ pub fn com_aparencia(p: Paleta, a: &Aparencia) -> (Paleta, Option<FundoDeVidro>)
     (q, fundo)
 }
 
-/// Usa as cores com o material e as bordas. No modo gamer o material fica opaco (as bordas continuam), como `glassMode`
+/// A paleta como ela aparece: com o material e as bordas. No modo gamer o material fica opaco (as bordas continuam), como `glassMode`
+pub fn como_aparece(paleta: Paleta, a: &Aparencia, gamer: bool) -> (Paleta, Option<FundoDeVidro>) {
+    com_aparencia(paleta, &if gamer { Aparencia { material: Material::Opaco, ..*a } } else { *a })
+}
+
+/// Usa as cores com o material e as bordas
 pub fn usar_cores(paleta: Paleta, a: &Aparencia, gamer: bool) {
-    let a = if gamer { Aparencia { material: Material::Opaco, ..*a } } else { *a };
-    let (p, fundo) = com_aparencia(paleta, &a);
+    let (p, fundo) = como_aparece(paleta, a, gamer);
     usar_paleta(p);
     *VIDRO.write().unwrap_or_else(std::sync::PoisonError::into_inner) = fundo;
 }
