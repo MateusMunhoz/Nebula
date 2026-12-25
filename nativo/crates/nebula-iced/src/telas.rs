@@ -1964,7 +1964,8 @@ impl App {
         }
         // No modo 3D não há o painel de lado: o chat e as pessoas têm os deles
         if !self.modo_3d_ativo() {
-            linha = linha.push(b(RECOLHER, if self.painel_aberto { "Ocultar painel" } else { "Mostrar painel" }, Mensagem::AlternarPainel, false));
+            let (desenho, nome) = if self.painel_aberto { (RECOLHER, "Ocultar painel") } else { (MOSTRAR_PAINEL, "Mostrar painel") };
+            linha = linha.push(b(desenho, nome, Mensagem::AlternarPainel, false));
         }
         let mais = com_selo(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto), self.jogos_novos_da_steam(), if na_barra { 14.0 } else { 24.0 });
         linha = linha.push(mouse_area(mais).on_enter(Mensagem::MouseNoBotaoMais(true)).on_exit(Mensagem::MouseNoBotaoMais(false)));
