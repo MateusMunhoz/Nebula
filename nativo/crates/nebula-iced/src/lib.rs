@@ -26,6 +26,7 @@ pub mod fundos;
 pub mod visor;
 pub mod whisper;
 pub mod recorte;
+pub mod edicao_de_cores;
 pub mod selecionavel;
 pub mod seletor_de_cor;
 pub mod janela;
