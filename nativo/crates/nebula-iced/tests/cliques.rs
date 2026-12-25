@@ -3633,6 +3633,70 @@ fn backup_no_celular_pelas_configuracoes() {
     assert!(!app.celular.ativo());
 }
 
+/// Aparência › Cores: os temas, a faixa, voltar uma cor, desfazer, restaurar e o aviso do texto. A paleta é uma só no processo:
+/// aqui só as escolhas e a tela
+#[test]
+fn as_cores_voltam_desfazem_e_avisam() {
+    use nebula_iced::tema::{Aparencia, Bordas, Material, PERSONALIZADO};
+    let mut app = no_layout_normal();
+    app.tamanho = iced::Size::new(1280.0, 800.0);
+    aplicar(&mut app, vec![Mensagem::AbrirConfiguracoes(Aba::Cores), Mensagem::EscolherTemaDeCores("claro".into())]);
+    assert!(ve(&app, "Atrás de tudo · cor do tema") && !ve(&app, "Minhas cores") && !ve(&app, "Voltar esta cor"));
+    // Todas as partes estão na faixa, e a escolhida mostra o que ela pinta
+    for (nome, id) in [("Painéis", "secondary"), ("Quem fala", "speaking"), ("Texto", "text"), ("Ao vivo", "live"), ("Avisos", "warn"), ("Bordas", "line"), ("Fundo", "main")] {
+        let m: Vec<Mensagem> = clicar(&app, nome).into_iter().filter(|m| matches!(m, Mensagem::EscolherParteDaCor(_))).collect();
+        assert!(matches!(m[..], [Mensagem::EscolherParteDaCor(x)] if x == id), "{nome}: {m:?}");
+        aplicar(&mut app, m);
+        assert_eq!(app.edicao_de_cores.parte, id);
+    }
+    // O fundo do bug: muda só ele, e aparece Minhas cores com o Voltar
+    aplicar(&mut app, vec![Mensagem::CorPropria("main", "#5E9FFF".into())]);
+    let c = app.prefs.cores_proprias.expect("as cores");
+    assert_eq!((c.fundo, c.painel, c.destaque, c.texto), (0x5E9FFF, 0xFFFFFF, 0x3455DB, None));
+    assert_eq!(app.prefs.base_das_cores.as_deref(), Some("claro"));
+    assert!(ve(&app, "Minhas cores") && ve(&app, "Atrás de tudo · cor sua") && !ve(&app, "O texto está difícil de ler com estas cores."));
+    // Voltar esta cor: a do tema de onde ela partiu
+    let m = clicar(&app, "Voltar esta cor");
+    assert!(m.iter().any(|m| matches!(m, Mensagem::VoltarCor("main"))), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::VoltarCor("main")]);
+    assert_eq!(app.prefs.cores_proprias.map(|c| c.fundo), Some(0xEEF2F8));
+    // Desfazer, um passo por vez: o Voltar, a cor e o tema (com o material dele)
+    aplicar(&mut app, vec![Mensagem::DesfazerCores]);
+    assert_eq!(app.prefs.cores_proprias.map(|c| c.fundo), Some(0x5E9FFF));
+    aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("meianoite".into())]);
+    assert!(app.prefs.aparencia.material == Material::Liquido && ve(&app, "Minhas cores"), "as minhas continuam guardadas");
+    aplicar(&mut app, vec![Mensagem::DesfazerCores]);
+    assert_eq!((app.prefs.tema_de_cores.as_str(), app.prefs.aparencia), (PERSONALIZADO, Aparencia::default()));
+    aplicar(&mut app, vec![Mensagem::DesfazerCores]);
+    assert_eq!((app.prefs.tema_de_cores.as_str(), app.prefs.cores_proprias), ("claro", None));
+    // Um tema e a volta para as minhas pelo cartão
+    aplicar(&mut app, vec![Mensagem::CorPropria("detail1", "#ff0000".into()), Mensagem::EscolherTemaDeCores("neon".into())]);
+    let m: Vec<Mensagem> = clicar(&app, "Minhas cores").into_iter().filter(|m| matches!(m, Mensagem::EscolherTemaDeCores(_))).collect();
+    aplicar(&mut app, m);
+    assert_eq!((app.prefs.tema_de_cores.as_str(), app.prefs.cores_proprias.map(|c| c.destaque)), (PERSONALIZADO, Some(0xFF0000)));
+    // Restaurar só as cores: o material e as bordas ficam
+    let vidro = Aparencia { material: Material::Transparente, nivel: 40, bordas: Bordas::Liquido };
+    app.prefs.aparencia = vidro;
+    aplicar(&mut app, vec![Mensagem::RestaurarCores]);
+    assert_eq!((app.prefs.tema_de_cores.as_str(), app.prefs.aparencia), ("grafiteaco", vidro));
+    // O texto escolhido que some avisa, e Corrigir devolve o automático
+    aplicar(&mut app, vec![Mensagem::EscolherTemaDeCores("claro".into()), Mensagem::CorPropria("text", "#f0f0f0".into())]);
+    assert!(ve(&app, "O texto está difícil de ler com estas cores."));
+    let m = clicar(&app, "Corrigir");
+    assert!(m.iter().any(|m| matches!(m, Mensagem::CorrigirTexto)), "{m:?}");
+    aplicar(&mut app, vec![Mensagem::CorrigirTexto]);
+    assert!(app.prefs.cores_proprias.is_some_and(|c| c.texto.is_none()) && !ve(&app, "O texto está difícil de ler com estas cores."));
+    // O mouse num tema só aponta: nada muda até clicar, e a saída atrasada de um não apaga o do lado
+    let antes = app.prefs.tema_de_cores.clone();
+    aplicar(&mut app, vec![Mensagem::SobreOTemaDeCores("neon".into(), true), Mensagem::SobreOTemaDeCores("claro".into(), true), Mensagem::SobreOTemaDeCores("neon".into(), false)]);
+    assert_eq!((app.edicao_de_cores.tema_sob.as_deref(), &app.prefs.tema_de_cores), (Some("claro"), &antes));
+    // Na janela mais estreita, a faixa inteira continua à vista
+    app.tamanho = iced::Size::new(820.0, 560.0);
+    assert!(["Fundo", "Painéis", "Destaque", "Quem fala", "Texto", "Ao vivo", "Avisos", "Bordas"].iter().all(|n| ve(&app, n)));
+    aplicar(&mut app, vec![Mensagem::FecharConfiguracoes]);
+    assert!(app.edicao_de_cores.tema_sob.is_none());
+}
+
 /// O vidro pela Aparência. A paleta é uma só no processo e outros testes a refazem em paralelo: aqui só as escolhas e a tela; as
 /// contas do vidro ficam no teste de `tema.rs`
 fn o_vidro_pela_aparencia(app: &mut App) {
@@ -3681,27 +3745,29 @@ fn tema_especial_pela_aba_tema() {
     {
         use iced::mouse::{Button, Event as Rato};
         use nebula_iced::tema::{PERSONALIZADO, em_hex, ler_hex};
-        // A lista rolada até a cor aparecer, e onde o nome dela está na janela
-        fn rolada(app: &App) -> (Simulator<'_, Mensagem>, iced::Rectangle) {
+        // A tela e onde está a linha da cor escolhida
+        fn com_a_cor(app: &App) -> (Simulator<'_, Mensagem>, iced::Rectangle) {
             let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
-            tela.point_at(Point::new(app.tamanho.width / 2.0 + 150.0, app.tamanho.height / 2.0));
-            let _ = tela.simulate([iced::Event::Mouse(Rato::WheelScrolled { delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -600.0 } })]);
-            let alvo = tela.find("Detalhes 1").unwrap_or_else(|e| panic!("não achou Detalhes 1: {e:?}"));
-            let lugar = iced_test::selector::Bounded::visible_bounds(&alvo).expect("Detalhes 1 à vista");
+            let alvo = tela.find("Botões e seleção · cor do tema").unwrap_or_else(|e| panic!("não achou a cor escolhida: {e:?}"));
+            let lugar = iced_test::selector::Bounded::visible_bounds(&alvo).expect("a cor escolhida à vista, sem rolar");
             (tela, lugar)
         }
-        let (mut tela, nome) = rolada(&app);
-        tela.point_at(Point::new(nome.x - 20.0, nome.y + 14.0));
+        // A parte é escolhida na faixa
+        let m: Vec<Mensagem> = clicar(&app, "Destaque").into_iter().filter(|m| matches!(m, Mensagem::EscolherParteDaCor("detail1"))).collect();
+        assert_eq!(m.len(), 1);
+        aplicar(&mut app, m);
+        let (mut tela, nome) = com_a_cor(&app);
+        tela.point_at(Point::new(nome.x - 30.0, nome.y));
         let _ = tela.simulate(click());
         let abriu = tela.into_messages().filter(|m| matches!(m, Mensagem::AlternarSeletorDeCor("detail1", 0xFF4FB3))).collect::<Vec<_>>();
         assert_eq!(abriu.len(), 1);
         aplicar(&mut app, abriu);
-        // Aperta no meio do quadro, arrasta para além do canto de cima à direita e solta: a cor mais viva dessa matiz
-        let (mut tela, nome) = rolada(&app);
-        let (x, y) = (nome.x - 36.0, nome.y + 50.0);
-        tela.point_at(Point::new(x + 165.0, y + 75.0));
+        // Aperta no quadro, arrasta para além do canto de cima à direita e solta: a cor mais viva dessa matiz
+        let (mut tela, nome) = com_a_cor(&app);
+        tela.point_at(Point::new(nome.x + 100.0, nome.y + 90.0));
         let _ = tela.simulate([iced::Event::Mouse(Rato::ButtonPressed(Button::Left))]);
-        let longe = Point::new(x + 600.0, y - 200.0);
+        // Passa da borda do quadro, ainda dentro da lista que rola
+        let longe = Point::new(app.tamanho.width / 2.0 + 420.0, nome.y - 200.0);
         tela.point_at(longe);
         let _ = tela.simulate([iced::Event::Mouse(Rato::CursorMoved { position: longe }), iced::Event::Mouse(Rato::ButtonReleased(Button::Left))]);
         let m: Vec<Mensagem> = tela.into_messages().filter(|m| matches!(m, Mensagem::CorNoSeletor(_) | Mensagem::SalvarCorDoSeletor)).collect();
@@ -3718,11 +3784,11 @@ fn tema_especial_pela_aba_tema() {
     // volta ao automático; Restaurar volta ao padrão
     {
         use nebula_iced::tema::{ACCENT, PERSONALIZADO, VIVO, cor};
-        assert!(ve(&app, "Cores do layout") && ve(&app, "#FF4FB3"));
+        assert!(ve(&app, "Suas cores") && ve(&app, "#FF4FB3"));
         aplicar(&mut app, vec![Mensagem::CorPropria("detail1", "#3366ff".into())]);
         assert_eq!((app.prefs.tema_de_cores.as_str(), ACCENT()), (PERSONALIZADO, cor(0x3366FF)));
         assert_eq!(app.prefs.cores_proprias.map(|c| c.fundo), Some(0x0B0A14));
-        aplicar(&mut app, vec![Mensagem::CorPropria("live", "12".into())]);
+        aplicar(&mut app, vec![Mensagem::EscolherParteDaCor("live"), Mensagem::CorPropria("live", "12".into())]);
         assert!(ve(&app, "Use 3 ou 6 dígitos hexadecimais.") && VIVO() == ACCENT());
         aplicar(&mut app, vec![Mensagem::CorPropria("live", "f00".into())]);
         assert!(!ve(&app, "Use 3 ou 6 dígitos hexadecimais.") && VIVO() == cor(0xFF0000));

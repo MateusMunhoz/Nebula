@@ -362,10 +362,14 @@ pub fn com_aparencia(p: Paleta, a: &Aparencia) -> (Paleta, Option<FundoDeVidro>)
     (q, fundo)
 }
 
-/// Usa as cores com o material e as bordas. No modo gamer o material fica opaco (as bordas continuam), como `glassMode`
+/// A paleta como ela aparece: com o material e as bordas. No modo gamer o material fica opaco (as bordas continuam), como `glassMode`
+pub fn como_aparece(paleta: Paleta, a: &Aparencia, gamer: bool) -> (Paleta, Option<FundoDeVidro>) {
+    com_aparencia(paleta, &if gamer { Aparencia { material: Material::Opaco, ..*a } } else { *a })
+}
+
+/// Usa as cores com o material e as bordas
 pub fn usar_cores(paleta: Paleta, a: &Aparencia, gamer: bool) {
-    let a = if gamer { Aparencia { material: Material::Opaco, ..*a } } else { *a };
-    let (p, fundo) = com_aparencia(paleta, &a);
+    let (p, fundo) = como_aparece(paleta, a, gamer);
     usar_paleta(p);
     *VIDRO.write().unwrap_or_else(std::sync::PoisonError::into_inner) = fundo;
 }
@@ -446,6 +450,11 @@ pub fn cores_de_agora(id: &str, proprias: Option<&CoresDoTema>) -> CoresDoTema {
         Some(c) => *c,
         None => *cores_pelo_id(id).unwrap_or(&TEMAS_DE_CORES[0].cores),
     }
+}
+
+/// O texto escolhido some no fundo ou nos painéis. O automático nunca some: sai da cor que está atrás dele
+pub fn texto_dificil(c: &CoresDoTema) -> bool {
+    c.texto.is_some_and(|t| [c.fundo, c.painel].iter().any(|atras| apca(t, *atras).abs() < 45.0))
 }
 
 /// Um código de cor, como `hex` do app atual: 3 ou 6 dígitos hexadecimais, com ou sem "#"
@@ -910,6 +919,19 @@ mod testes_da_paleta {
                 }
             }
         }
+    }
+
+    #[test]
+    fn avisa_do_texto_que_some() {
+        for t in &TEMAS_DE_CORES {
+            assert!(!texto_dificil(&t.cores), "{}", t.id);
+        }
+        let claro = TEMAS_DE_CORES[6].cores;
+        assert!(texto_dificil(&CoresDoTema { texto: Some(0xE0E0E0), ..claro }));
+        // Some só no fundo, ou só nos painéis
+        assert!(texto_dificil(&CoresDoTema { texto: Some(0x000000), fundo: 0x101010, ..claro }));
+        assert!(texto_dificil(&CoresDoTema { texto: Some(0xFFFFFF), fundo: 0x000000, ..claro }));
+        assert!(!texto_dificil(&CoresDoTema { texto: None, fundo: 0x000000, ..claro }));
     }
 
     #[test]
