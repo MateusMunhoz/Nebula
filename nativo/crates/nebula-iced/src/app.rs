@@ -549,6 +549,8 @@ pub enum Mensagem {
     /// Uma cor só volta à do tema de onde as cores partiram
     VoltarCor(&'static str),
     DesfazerCores,
+    /// As cores do padrão, sem mexer no material nem nas bordas
+    RestaurarCores,
     /// Aparência › Cores: a amostra abre ou fecha o seletor visual dessa cor (com a cor que ela mostra agora)
     AlternarSeletorDeCor(&'static str, u32),
     /// Arrastou no seletor: muda na hora, sem gravar
@@ -6268,6 +6270,13 @@ impl App {
                 self.prefs.cores_proprias = antes.cores_proprias;
                 self.prefs.base_das_cores = antes.base;
                 self.prefs.aparencia = antes.aparencia;
+                return self.trocar_cores();
+            }
+            Mensagem::RestaurarCores => {
+                let antes = self.passo_das_cores();
+                // Com um tema especial, o padrão são as cores que ele traz
+                self.prefs.tema_de_cores = if self.prefs.tema.is_empty() { "grafiteaco".to_owned() } else { self.prefs.tema.clone() };
+                self.guardar_se_mudou(antes);
                 return self.trocar_cores();
             }
             Mensagem::VoltarCor(campo) => {

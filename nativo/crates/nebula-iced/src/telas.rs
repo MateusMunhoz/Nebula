@@ -4139,7 +4139,7 @@ impl App {
         let cabeca = row![
             text("Suas cores").size(15).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill),
             botao_texto("Desfazer", Tipo::Discreto, 32.0, 12.5, None, e.tem_passo().then_some(Mensagem::DesfazerCores)).width(96),
-            botao_texto("Restaurar cores padrão", Tipo::Normal, 32.0, 12.5, None, Some(Mensagem::EscolherTemaDeCores("grafiteaco".to_owned()))).width(190),
+            botao_texto("Restaurar só as cores", Tipo::Normal, 32.0, 12.5, None, Some(Mensagem::RestaurarCores)).width(180),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
