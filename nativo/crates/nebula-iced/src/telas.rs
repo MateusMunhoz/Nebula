@@ -213,11 +213,17 @@ const PILULA_NO_CARTAO_Y: f32 = CAPA_DO_CARTAO + 10.0;
 const LARGURA_DA_PILULA: f32 = 112.0;
 const NOME_NO_CARTAO: f32 = FOTO_DO_CARTAO_Y + FOTO_NO_CARTAO + 2.0;
 const ALTURA_DO_NOME: f32 = 32.0;
-const ABAS_DO_CARTAO: f32 = NOME_NO_CARTAO + ALTURA_DO_NOME + 4.0;
+/// Os status, embaixo do nome: quem não tem nenhum fica sem a linha
+const STATUS_NO_CARTAO: f32 = NOME_NO_CARTAO + ALTURA_DO_NOME;
+const ALTURA_DO_STATUS: f32 = 22.0;
+/// Onde começam as abas
+fn abas_do_cartao(com_status: bool) -> f32 {
+    STATUS_NO_CARTAO + 4.0 + if com_status { ALTURA_DO_STATUS } else { 0.0 }
+}
 const ALTURA_DAS_ABAS: f32 = 34.0;
 /// O topo inteiro, com a linha de baixo. No meu cartão não há abas
-fn altura_do_topo(eu: bool) -> f32 {
-    if eu { ABAS_DO_CARTAO + 5.0 } else { ABAS_DO_CARTAO + ALTURA_DAS_ABAS + 1.0 }
+fn altura_do_topo(eu: bool, com_status: bool) -> f32 {
+    abas_do_cartao(com_status) + if eu { 5.0 } else { ALTURA_DAS_ABAS + 1.0 }
 }
 /// O tom do topo do cartão e do balão da frase: o do cartão com um toque do destaque, sem transparência
 fn tom_do_perfil() -> Color {
@@ -248,6 +254,7 @@ const TRACO_ENTRA: f32 = 4.0;
 const ABA_ATIVIDADE: &str = "cartao-atividade";
 const ABA_VOZ: &str = "cartao-voz";
 const BALAO_DA_FRASE: &str = "cartao-frase";
+const STATUS_DO_CARTAO: &str = "cartao-status";
 const LINHA_DO_VOLUME: &str = "cartao-volume";
 const PILULA_DO_CANAL: &str = "cartao-canal";
 const SELO_DE_AMIGO: &str = "cartao-amigo";
@@ -5129,10 +5136,19 @@ impl App {
             let traco = ligada.then(|| container(container(Space::new()).width(Length::Fill).height(2).style(fundo(ACCENT()))).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill));
             container(stack![b].push(traco)).id(id)
         };
+        let com_status = !self.status_de(&p.id).is_empty();
         // No meu cartão não há o que ajustar na Voz (não me ouço): fica só a Atividade, sem abas
-        let abas = (!p.eu).then(|| pin(container(row![aba(RELOGIO, "Atividade", ABA_ATIVIDADE, false), aba(ALTO_FALANTE, "Voz", ABA_VOZ, true)].spacing(8)).center_x(Length::Fill)).y(ABAS_DO_CARTAO));
+        let abas = (!p.eu).then(|| pin(container(row![aba(RELOGIO, "Atividade", ABA_ATIVIDADE, false), aba(ALTO_FALANTE, "Voz", ABA_VOZ, true)].spacing(8)).center_x(Length::Fill)).y(abas_do_cartao(com_status)));
         let selo = self.selo_de_amigo(p).map(|s| pin(s).x(340.0 - LADO_DO_CARTAO - PILULA_NO_CARTAO).y(PILULA_NO_CARTAO_Y));
-        let alto = altura_do_topo(p.eu);
+        let alto = altura_do_topo(p.eu, com_status);
+        let status = com_status.then(|| {
+            let linha = row(crate::status::escolhidos(self.status_de(&p.id)).map(|s| {
+                let dentro = row![icone(s.icone, ACCENT(), 14.0), rotulo(s.curto, 12.5, ACCENT()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)].spacing(5).align_y(Alignment::Center);
+                dica(container(dentro).center_y(ALTURA_DO_STATUS), s.nome.to_owned()).into()
+            }))
+            .spacing(14);
+            pin(container(container(linha).id(STATUS_DO_CARTAO)).center_x(Length::Fill)).y(STATUS_NO_CARTAO)
+        });
         stack![
             column![capa, container(Space::new()).width(Length::Fill).height(alto - CAPA_DO_CARTAO - 1.0).style(fundo(tom)), linha_fina()],
             container(fechar).width(Length::Fill).padding(9).align_x(iced::alignment::Horizontal::Right),
@@ -5141,6 +5157,7 @@ impl App {
             pin(nome).y(NOME_NO_CARTAO),
         ]
         .push(selo)
+        .push(status)
         .push(abas)
         .width(Length::Fill)
         .height(alto)
@@ -5267,7 +5284,8 @@ impl App {
         if let Some((_, altura)) = &historico {
             da_lista += altura + if linhas > 0 { 26.0 } else { 0.0 };
         }
-        let resto = altura_do_topo(p.eu) + 42.0 + if playlists > 0 { 46.0 } else { 0.0 };
+        let topo = altura_do_topo(p.eu, !self.status_de(&p.id).is_empty());
+        let resto = topo + 42.0 + if playlists > 0 { 46.0 } else { 0.0 };
         let cabe = (self.tamanho.height - resto - 24.0).max(120.0);
         let rola = da_lista > cabe;
         let altura_da_lista = if rola { cabe } else { da_lista.max(50.0) };
@@ -5347,7 +5365,7 @@ impl App {
         // não tirar o cartão da janela
         let da_atividade = altura_da_lista + if playlists > 0 { 46.0 } else { 0.0 };
         let da_voz = 30.0 + if com_silencio { 44.0 } else { 0.0 } + if self.silencio_de(&p.id).is_some() { 28.0 } else { 0.0 };
-        let altura = altura_do_topo(p.eu) + 42.0 + da_atividade.max(da_voz);
+        let altura = topo + 42.0 + da_atividade.max(da_voz);
         let lugar = self.cartao_de.and_then(|l| crate::onde::ao_lado_da_pessoa(l, 340.0, altura, self.tamanho)).unwrap_or_else(|| crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho));
         // Cresce da foto pequena da linha, ou do ponto do clique
         let origem = self.cartao_de.map(|l| iced::Point::new(l.x + 20.0, l.center_y())).or(self.cartao_em).unwrap_or(lugar);
@@ -5820,6 +5838,25 @@ impl App {
         container(column![linha_fina(), icones]).padding(Padding { top: 0.0, right: 1.0, bottom: 1.0, left: 1.0 }).into()
     }
 
+    /// Os status do meu perfil, em duas linhas de três: clicar põe ou tira
+    fn escolha_de_status(&self) -> Element<'_, Mensagem> {
+        use crate::status::{MAXIMO, TODOS};
+        let meus = &self.prefs.status;
+        let (conta, cor) = if self.status_cheio { (format!("Já são {MAXIMO}: tire um"), AVISO()) } else { (format!("{} de {MAXIMO}", meus.len()), MUTED()) };
+        let cabeca = row![rotulo("Status", 12.0, MUTED()).width(Length::Fill), rotulo(conta, 12.0, cor)].align_y(Alignment::Center);
+        let botao_ = |s: &'static crate::status::Status| -> Element<'_, Mensagem> {
+            let ligado = meus.contains(&s.id);
+            let cor = if ligado { ACCENT() } else { TEXTO_2() };
+            let dentro = row![icone(s.icone, cor, 14.0), rotulo(s.curto, 12.0, cor).wrapping(text::Wrapping::None)].spacing(5).align_y(Alignment::Center);
+            let dentro = container(dentro).width(Length::Fill).height(34).center_x(Length::Fill).center_y(34);
+            let (chao, em_cima) = if ligado { (Color { a: 0.16, ..ACCENT() }, Color { a: 0.24, ..ACCENT() }) } else { (CAMPO(), PANEL_3()) };
+            let b = botao(dentro, Some(chao), em_cima, if ligado { ACCENT() } else { LINE() }, 6.0, Some(Mensagem::AlternarStatus(s.id))).width(Length::Fill);
+            container(dica(b, s.nome.to_owned())).width(Length::FillPortion(1)).id(format!("conta-status-{}", s.id)).into()
+        };
+        let linhas = TODOS.chunks(3).map(|c| row(c.iter().map(botao_)).spacing(6).into());
+        column![cabeca, column(linhas).spacing(6)].spacing(7).into()
+    }
+
     fn painel_conta(&self) -> Element<'_, Mensagem> {
         // Com a conta, a capa do perfil no lugar do título
         let mut coluna = if self.conta.usuario.is_some() { column![].spacing(12).padding(Padding { top: 10.0, right: 15.0, bottom: 14.0, left: 15.0 }) } else { column![titulo("Conta Razze")].spacing(12).padding(16) };
@@ -5855,6 +5892,7 @@ impl App {
                     selection: Color { a: 0.35, ..ACCENT() },
                 });
             coluna = coluna.push(column![cabeca, frase].spacing(5));
+            coluna = coluna.push(self.escolha_de_status());
             if self.trocando_identificador {
                 let pode = (2..=32).contains(&self.campo_identificador.trim().len());
                 coluna = coluna.push(rotulado("Nome do identificador (uma vez a cada 7 dias)", row![campo("só letras sem acento e números", &self.campo_identificador, CORPO, false, Mensagem::CampoIdentificador, pode.then_some(Mensagem::TrocarIdentificador)), botao_texto("Trocar", Tipo::Primario, 40.0, 13.0, None, pode.then_some(Mensagem::TrocarIdentificador)).width(70)].spacing(6).align_y(Alignment::Center)));

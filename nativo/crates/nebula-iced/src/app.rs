@@ -1039,6 +1039,8 @@ pub enum Mensagem {
     CampoIdentificador(String),
     CampoCodigo2(String),
     EditarFrase(text_editor::Action),
+    /// Um dos status do meu perfil, pelo id
+    AlternarStatus(&'static str),
     /// O menu do lápis da foto, no painel da conta
     AlternarMenuDaFoto,
     ContaCriar,
@@ -1748,6 +1750,8 @@ pub struct App {
     pub campo_identificador: String,
     pub campo_codigo2: String,
     pub campo_frase: text_editor::Content,
+    /// Tentou pôr mais status do que cabem: o painel pede para tirar um
+    pub status_cheio: bool,
     /// O e-mail esperando o código da confirmação
     pub email_confirmando: String,
     /// A conta tem verificação em dois fatores: trocar a senha pede o código do app
@@ -2439,6 +2443,7 @@ impl App {
             campo_identificador: String::new(),
             campo_codigo2: String::new(),
             campo_frase: text_editor::Content::new(),
+            status_cheio: false,
             email_confirmando: String::new(),
             pede_dois_fatores: false,
             trocando_identificador: false,
@@ -7878,6 +7883,7 @@ impl App {
             Mensagem::CampoNovoNome(t) => self.campo_novo_nome = t,
             Mensagem::CampoIdentificador(t) => self.campo_identificador = t,
             Mensagem::CampoCodigo2(t) => self.campo_codigo2 = t,
+            Mensagem::AlternarStatus(id) => self.alternar_status(id),
             Mensagem::AlternarMenuDaFoto => self.menu_da_foto = !self.menu_da_foto,
             Mensagem::EditarFrase(acao) => {
                 let edita = acao.is_edit();
@@ -8125,6 +8131,7 @@ impl App {
             Mensagem::AlternarConta => {
                 self.menu_da_foto = false;
                 self.conta_aberta = !self.conta_aberta;
+                self.status_cheio = false;
                 if self.conta_aberta && !self.logado() {
                     self.com_a_conta(Conta::ver_servidor);
                 }

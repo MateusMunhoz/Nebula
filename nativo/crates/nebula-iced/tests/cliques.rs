@@ -3359,6 +3359,54 @@ fn o_topo_do_cartao_tem_a_foto_no_meio() {
 }
 
 #[test]
+fn os_status_no_painel_e_no_cartao() {
+    use nebula_iced::preferencias::Preferencias;
+    let mut app = no_layout_normal();
+    app.reduzir_movimento = true;
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), ..EstadoDaConta::default() }))]);
+    app.prefs.status.clear();
+    app.conta_aberta = true;
+    assert!(ve(&app, "0 de 3"));
+    // Três entram; o quarto não, e o painel pede para tirar um. Clicar num marcado tira
+    for id in ["conta-status-duo", "conta-status-pc", "conta-status-competitivo", "conta-status-madrugada"] {
+        let m = clicar_id(&app, id);
+        assert!(matches!(m[..], [Mensagem::AlternarStatus(_)]), "{m:?}");
+        aplicar(&mut app, m);
+    }
+    assert!(app.prefs.status == ["duo", "pc", "competitivo"] && ve(&app, "Já são 3: tire um"));
+    assert_eq!(Preferencias::de_json(&app.prefs.em_json()).status, app.prefs.status, "fica guardado");
+    let m = clicar_id(&app, "conta-status-competitivo");
+    aplicar(&mut app, m);
+    assert!(app.prefs.status == ["duo", "pc"] && ve(&app, "2 de 3"));
+    app.conta_aberta = false;
+
+    // No cartão de outra pessoa: só de quem perguntei, só os da lista e até três. Sem status, sem a linha
+    let bio = |s: serde_json::Value| Mensagem::SinalDeFrase("2".into(), serde_json::json!({ "side": "bio", "text": "", "status": s }));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), bio(serde_json::json!(["pc"]))]);
+    assert!(app.status_de("2").is_empty(), "não perguntei");
+    aplicar(&mut app, vec![Mensagem::AbrirVolume("2".into())]);
+    assert!(!ve_id(&app, "cartao-status"));
+    let onde = |app: &App, id: &'static str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new(id)).unwrap().bounds();
+    let antes = onde(&app, ABA_VOZ).y - onde(&app, "cartao-inteiro").y;
+    aplicar(&mut app, vec![bio(serde_json::json!(["competitivo", "<b>", "duo", "duo", "madrugada", "pc"]))]);
+    assert_eq!(app.status_de("2"), ["competitivo", "duo", "madrugada"]);
+    assert!(ve(&app, "Competitivo") && ve(&app, "Busco duo") && ve(&app, "Madrugada"));
+    // Os três mais compridos cabem na largura do cartão, entre o nome e as abas
+    let (linha, cartao, aba) = (onde(&app, "cartao-status"), onde(&app, "cartao-inteiro"), onde(&app, ABA_VOZ));
+    assert!(linha.width <= 310.0 && (linha.center_x() - cartao.center_x()).abs() < 1.0 && linha.y + linha.height <= aba.y, "{linha:?} {aba:?}");
+    assert_eq!(aba.y - cartao.y, antes + 22.0);
+    // O app antigo responde sem os status
+    aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), serde_json::json!({ "side": "bio", "text": "oi" }))]);
+    assert!(app.status_de("2").is_empty() && app.frase_de("2") == "oi");
+    // No meu cartão, os meus. Saiu da sala, esquece os dos outros
+    aplicar(&mut app, vec![bio(serde_json::json!(["pc"])), Mensagem::FecharVolume, Mensagem::AbrirVolume("1".into())]);
+    assert!(ve_id(&app, "cartao-status") && ve(&app, "Busco duo"));
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::Sala(Evento::Terminou(String::new()))]);
+    assert!(app.atividade.status.is_empty());
+}
+
+#[test]
 fn a_frase_do_perfil_no_balao_do_cartao() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     app.reduzir_movimento = true; // o balão abre e fecha na hora
