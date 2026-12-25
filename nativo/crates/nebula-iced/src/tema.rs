@@ -50,6 +50,10 @@ pub struct Paleta {
     pub texto: Color,
     pub texto_2: Color,
     pub muted: Color,
+    /// O texto do que fica direto sobre o fundo do app, sem painel atrás (os três de cima são para os painéis)
+    pub texto_no_fundo: Color,
+    pub texto_2_no_fundo: Color,
+    pub muted_no_fundo: Color,
     pub accent: Color,
     /// O texto em cima do destaque: preto ou branco, o que tiver mais contraste
     pub tinta: Color,
@@ -80,6 +84,9 @@ pub const ESTELAR: Paleta = Paleta {
     texto: cor(0xD7DCE3),
     texto_2: cor(0xB8BDC3),
     muted: cor(0x989DA3),
+    texto_no_fundo: cor(0xD7DCE3),
+    texto_2_no_fundo: cor(0xB8BDC3),
+    muted_no_fundo: cor(0x989DA3),
     accent: cor(0x7FA3C7),
     tinta: Color::WHITE,
     ok: cor(0x39FF9F),
@@ -116,7 +123,8 @@ macro_rules! cores_da_paleta {
 
 cores_da_paleta! {
     BG => bg, PANEL => panel, PE => pe, CAMPO => campo, PANEL_2 => panel_2, PANEL_3 => panel_3, LINE => line, LINE_STRONG => line_strong,
-    TEXTO => texto, TEXTO_2 => texto_2, MUTED => muted, ACCENT => accent, TINTA => tinta, OK => ok, DANGER => danger, AMBAR => ambar,
+    TEXTO => texto, TEXTO_2 => texto_2, MUTED => muted,
+    TEXTO_NO_FUNDO => texto_no_fundo, TEXTO_2_NO_FUNDO => texto_2_no_fundo, MUTED_NO_FUNDO => muted_no_fundo, ACCENT => accent, TINTA => tinta, OK => ok, DANGER => danger, AMBAR => ambar,
     AVISO => aviso, COROA => coroa, SOL => sol, VIVO => vivo, TINTA_VIVO => tinta_vivo, FORTE => forte,
 }
 
@@ -175,7 +183,8 @@ fn e_claro(hex: u32) -> bool {
 
 /// As cores derivadas, quase com as mesmas contas de `palette` (renderer/preferencias-modelo.js)
 pub fn paleta_de(c: &CoresDoTema) -> Paleta {
-    let texto = c.texto.unwrap_or_else(|| tinta_de(c.fundo));
+    // Cada texto automático sai da cor que fica atrás dele, como `--text` e `--surface-text`
+    let sobre_fundo = c.texto.unwrap_or_else(|| tinta_de(c.fundo));
     let sobre_painel = c.texto.unwrap_or_else(|| tinta_de(c.painel));
     let claro = e_claro(c.fundo) && e_claro(c.painel);
     // Sem um aviso próprio, laranja: o verde é só de quem fala, e o microfone desligado não pode parecer alguém falando
@@ -191,9 +200,12 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
         panel_3: cor(if claro { misturar(c.fundo, 0x000000, 0.07) } else { misturar(c.painel, sobre_painel, 0.13) }),
         line: cor(linha),
         line_strong: cor(if c.linha.is_some() { misturar(linha, sobre_painel, 0.15) } else { misturar(c.painel, sobre_painel, 0.3) }),
-        texto: cor(texto),
-        texto_2: cor(misturar(texto, c.fundo, 0.15)),
-        muted: cor(misturar(texto, c.fundo, 0.3)),
+        texto: cor(sobre_fundo),
+        texto_2: cor(misturar(sobre_fundo, c.fundo, 0.15)),
+        muted: cor(misturar(sobre_fundo, c.fundo, 0.3)),
+        texto_no_fundo: cor(sobre_fundo),
+        texto_2_no_fundo: cor(misturar(sobre_fundo, c.fundo, 0.15)),
+        muted_no_fundo: cor(misturar(sobre_fundo, c.fundo, 0.3)),
         accent: cor(c.destaque),
         tinta: cor(tinta_de(c.destaque)),
         ok: cor(c.quem_fala.unwrap_or(c.fala)),
