@@ -1545,6 +1545,8 @@ pub enum Tipo {
     Contorno,
     /// Só as letras: cancelar, voltar, agora não
     Discreto,
+    /// O `Discreto` direto sobre o fundo do app, sem painel atrás
+    DiscretoNoFundo,
     /// Laranja, de cuidado: age nos outros
     Alerta,
 }
@@ -1560,11 +1562,13 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
         _ => 38.0,
     };
     let cor_texto = if !ativo {
-        MUTED()
+        if tipo == Tipo::DiscretoNoFundo { MUTED_NO_FUNDO() } else { MUTED() }
     } else if tipo == Tipo::Primario {
         tinta_do_principal()
     } else if tipo == Tipo::Discreto {
         TEXTO_2()
+    } else if tipo == Tipo::DiscretoNoFundo {
+        TEXTO_2_NO_FUNDO()
     } else if tipo == Tipo::Alerta {
         AVISO()
     } else {
@@ -1624,6 +1628,7 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
         Tipo::Primario if estelar => (Some(PANEL_3()), PANEL_3(), Color::TRANSPARENT),
         Tipo::Normal if estelar => (None, if ativo { PANEL_3() } else { Color::TRANSPARENT }, if ativo { LINE_STRONG() } else { LINE() }),
         Tipo::Discreto => (None, if ativo { PANEL_3() } else { Color::TRANSPARENT }, Color::TRANSPARENT),
+        Tipo::DiscretoNoFundo => (None, if ativo { em_cima_no_fundo(PANEL_3()) } else { Color::TRANSPARENT }, Color::TRANSPARENT),
         Tipo::Primario => (Some(if ativo { ACCENT() } else { PANEL_3() }), ACCENT(), ACCENT()),
         Tipo::Normal => (Some(PANEL_2()), PANEL_3(), LINE()),
         Tipo::Pilula => (Some(Color { a: 0.1, ..TEXTO() }), Color { a: 0.16, ..TEXTO() }, Color::TRANSPARENT),
