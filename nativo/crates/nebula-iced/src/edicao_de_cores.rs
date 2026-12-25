@@ -1,6 +1,7 @@
-//! O que Aparência › Cores guarda enquanto a pessoa mexe: as partes que dá para mudar, qual está escolhida e o que o mouse aponta.
+//! O que Aparência › Cores guarda enquanto a pessoa mexe: as partes que dá para mudar, qual está escolhida, o que o mouse aponta e
+//! os passos do Desfazer.
 
-use crate::tema::{CoresDoTema, em_hex, hex_da_cor, ler_hex, paleta_das_cores};
+use crate::tema::{Aparencia, CoresDoTema, em_hex, hex_da_cor, ler_hex, paleta_das_cores};
 
 /// Uma parte do app que tem cor própria: o id é o de `colors` do app atual
 pub struct Parte {
@@ -77,6 +78,18 @@ pub fn codigo(c: &CoresDoTema, id: &str) -> String {
     valor(c, id).map(em_hex).unwrap_or_default()
 }
 
+/// Como as cores estavam antes de um passo
+#[derive(Clone, Debug, PartialEq)]
+pub struct Passo {
+    pub tema_de_cores: String,
+    pub cores_proprias: Option<CoresDoTema>,
+    pub base: Option<String>,
+    pub aparencia: Aparencia,
+}
+
+/// Quantos passos o Desfazer lembra
+const PASSOS: usize = 50;
+
 pub struct Edicao {
     /// A parte escolhida na faixa
     pub parte: &'static str,
@@ -84,17 +97,59 @@ pub struct Edicao {
     pub parte_sob: Option<&'static str>,
     /// O tema debaixo do mouse, que a miniatura mostra sem aplicar
     pub tema_sob: Option<String>,
+    passos: Vec<Passo>,
+    /// A cor que está mudando agora: o arrasto inteiro, ou o código inteiro digitado, é um passo só
+    mexendo: Option<&'static str>,
 }
 
 impl Default for Edicao {
     fn default() -> Self {
-        Edicao { parte: "main", parte_sob: None, tema_sob: None }
+        Edicao { parte: "main", parte_sob: None, tema_sob: None, passos: Vec::new(), mexendo: None }
     }
 }
 
 impl Edicao {
-    /// Nada debaixo do mouse (as Configurações fecharam ou mudaram de aba)
+    pub fn guardar(&mut self, antes: Passo) {
+        self.mexendo = None;
+        if self.passos.last() != Some(&antes) {
+            if self.passos.len() == PASSOS {
+                self.passos.remove(0);
+            }
+            self.passos.push(antes);
+        }
+    }
+
+    /// O passo de uma cor, uma vez por arrasto ou por código digitado
+    pub fn guardar_da_cor(&mut self, id: &'static str, antes: Passo) {
+        if self.mexendo != Some(id) {
+            self.guardar(antes);
+            self.mexendo = Some(id);
+        }
+    }
+
+    /// Acabou de mexer: a próxima mudança é outro passo
+    pub fn terminar(&mut self) {
+        self.mexendo = None;
+    }
+
+    pub fn desfazer(&mut self) -> Option<Passo> {
+        self.mexendo = None;
+        self.passos.pop()
+    }
+
+    pub fn tem_passo(&self) -> bool {
+        !self.passos.is_empty()
+    }
+
+    /// Outro tema especial, outras cores por baixo: os passos de antes não valem mais
+    pub fn esquecer(&mut self) {
+        self.passos.clear();
+        self.mexendo = None;
+    }
+
+    /// Nada debaixo do mouse nem no meio de uma mudança (as Configurações fecharam ou mudaram de aba)
     pub fn soltar_mouse(&mut self) {
+        self.mexendo = None;
         self.parte_sob = None;
         self.tema_sob = None;
     }
@@ -128,5 +183,22 @@ mod testes {
         assert_eq!(valor(&c, "speaking"), Some(0x222222));
         por(&mut c, "speaking", Some(0x333333));
         assert_eq!((c.fala, c.quem_fala), (0x333333, None));
+    }
+
+    #[test]
+    fn um_arrasto_e_um_passo_so() {
+        let passo = |n: u32| Passo { tema_de_cores: "x".into(), cores_proprias: Some(CoresDoTema { fundo: n, ..TEMAS_DE_CORES[0].cores }), base: None, aparencia: Aparencia::default() };
+        let mut e = Edicao::default();
+        for n in 0..10 {
+            e.guardar_da_cor("main", passo(n));
+        }
+        e.terminar();
+        e.guardar_da_cor("main", passo(10));
+        e.guardar_da_cor("text", passo(11));
+        assert_eq!([e.desfazer(), e.desfazer(), e.desfazer(), e.desfazer()], [Some(passo(11)), Some(passo(10)), Some(passo(0)), None]);
+        for n in 0..80 {
+            e.guardar(passo(n));
+        }
+        assert_eq!(e.passos.len(), PASSOS);
     }
 }

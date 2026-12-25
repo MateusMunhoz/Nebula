@@ -4138,6 +4138,7 @@ impl App {
         let agora = self.cores_de_agora();
         let cabeca = row![
             text("Suas cores").size(15).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill),
+            botao_texto("Desfazer", Tipo::Discreto, 32.0, 12.5, None, e.tem_passo().then_some(Mensagem::DesfazerCores)).width(96),
             botao_texto("Restaurar cores padrão", Tipo::Normal, 32.0, 12.5, None, Some(Mensagem::EscolherTemaDeCores("grafiteaco".to_owned()))).width(190),
         ]
         .spacing(8)

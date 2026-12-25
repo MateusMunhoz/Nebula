@@ -546,6 +546,7 @@ pub enum Mensagem {
     SobreAParteDaCor(&'static str, bool),
     /// O mouse entrou (ou saiu) de um tema: a miniatura mostra as cores dele
     SobreOTemaDeCores(String, bool),
+    DesfazerCores,
     /// Aparência › Cores: a amostra abre ou fecha o seletor visual dessa cor (com a cor que ela mostra agora)
     AlternarSeletorDeCor(&'static str, u32),
     /// Arrastou no seletor: muda na hora, sem gravar
@@ -1639,7 +1640,7 @@ pub struct App {
     avisou_da_bandeja: bool,
     /// Os códigos de cor como estão nos campos de Aparência › Cores (o inválido fica só aqui, com o aviso)
     pub cores_digitadas: HashMap<&'static str, String>,
-    /// A parte escolhida e o que o mouse aponta em Aparência › Cores
+    /// A parte escolhida, o que o mouse aponta e o Desfazer de Aparência › Cores
     pub edicao_de_cores: crate::edicao_de_cores::Edicao,
     /// O seletor visual aberto em Aparência › Cores
     pub seletor_de_cor: Option<crate::seletor_de_cor::Seletor>,
@@ -3396,6 +3397,19 @@ impl App {
         self.refazer_ceu();
     }
 
+    /// As cores de agora, para guardar no Desfazer
+    fn passo_das_cores(&self) -> crate::edicao_de_cores::Passo {
+        let p = &self.prefs;
+        crate::edicao_de_cores::Passo { tema_de_cores: p.tema_de_cores.clone(), cores_proprias: p.cores_proprias, base: p.base_das_cores.clone(), aparencia: p.aparencia }
+    }
+
+    /// Escolher de novo o mesmo tema não vira um passo vazio no Desfazer
+    fn guardar_se_mudou(&mut self, antes: crate::edicao_de_cores::Passo) {
+        if self.passo_das_cores() != antes {
+            self.edicao_de_cores.guardar(antes);
+        }
+    }
+
     pub(crate) fn cores_de_agora(&self) -> crate::tema::CoresDoTema {
         crate::tema::cores_de_agora(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref())
     }
@@ -3418,12 +3432,14 @@ impl App {
         self.por_cor(campo, valor)
     }
 
-    /// Põe a cor (nada: a automática) e pinta o app
+    /// Põe a cor (nada: a automática) e pinta o app, guardando antes o passo do Desfazer
     fn por_cor(&mut self, campo: &'static str, valor: Option<u32>) -> bool {
         let mut c = self.cores_de_agora();
         if !crate::edicao_de_cores::por(&mut c, campo, valor) {
             return false;
         }
+        let antes = self.passo_das_cores();
+        self.edicao_de_cores.guardar_da_cor(campo, antes);
         if self.prefs.tema_de_cores != crate::tema::PERSONALIZADO {
             self.prefs.base_das_cores = Some(self.prefs.tema_de_cores.clone());
         }
@@ -3440,7 +3456,7 @@ impl App {
         if crate::tema::arasaka() { self.trocar_icone() } else { Task::none() }
     }
 
-    /// As cores mudaram por inteiro (um tema): fecha o seletor, pinta e grava
+    /// As cores mudaram por inteiro (um tema, Desfazer, Restaurar): fecha o seletor, pinta e grava
     fn trocar_cores(&mut self) -> Task<Mensagem> {
         self.cores_digitadas.clear();
         self.seletor_de_cor = None;
@@ -6235,16 +6251,27 @@ impl App {
                 if id == crate::tema::PERSONALIZADO && self.prefs.cores_proprias.is_none() {
                     return Task::none();
                 }
+                let antes = self.passo_das_cores();
                 // Como `applyTheme`: o tema pronto traz o material e as bordas dele
                 if let Some(a) = crate::tema::aparencia_do_tema(&id) {
                     self.prefs.aparencia = a;
                 }
                 self.prefs.tema_de_cores = id;
+                self.guardar_se_mudou(antes);
+                return self.trocar_cores();
+            }
+            Mensagem::DesfazerCores => {
+                let Some(antes) = self.edicao_de_cores.desfazer() else { return Task::none() };
+                self.prefs.tema_de_cores = antes.tema_de_cores;
+                self.prefs.cores_proprias = antes.cores_proprias;
+                self.prefs.base_das_cores = antes.base;
+                self.prefs.aparencia = antes.aparencia;
                 return self.trocar_cores();
             }
             Mensagem::EscolherParteDaCor(campo) => {
                 if self.edicao_de_cores.parte != campo {
                     self.edicao_de_cores.parte = campo;
+                    self.edicao_de_cores.terminar();
                     self.cores_digitadas.clear();
                     // Com a paleta aberta, ela passa para a cor desta parte
                     if self.seletor_de_cor.is_some() {
@@ -6294,6 +6321,7 @@ impl App {
                     self.prefs.sons = nebula_media::avisos::AjustesDeSom { geral, ..self.prefs.sons_antes.take().unwrap_or_default() };
                 }
                 self.prefs.tema = id;
+                self.edicao_de_cores.esquecer();
                 self.cores_digitadas.clear();
                 self.seletor_de_cor = None;
                 usar_tema(&mut self.prefs);
@@ -7090,6 +7118,7 @@ impl App {
                 self.mudar_cor(campo, crate::tema::em_hex(hsv.em_rgb()));
             }
             Mensagem::SalvarCorDoSeletor => {
+                self.edicao_de_cores.terminar();
                 return self.salvar_cor();
             }
             // Como `setGamerMode`: sem mudar as escolhas salvas, desligar devolve tudo como estava
