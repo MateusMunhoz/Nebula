@@ -3,28 +3,54 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Shell, Widget, mouse, overlay, renderer};
-use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
+use iced::advanced::Renderer as _;
+use iced::{Element, Event, Length, Point, Rectangle, Size, Transformation, Vector};
+use std::cell::Cell;
+
+thread_local! {
+    /// O mouse na janela. Numa lista rolada ou na lateral inclinada do 3D, quem está dentro só vê a posição já convertida
+    static NA_JANELA: Cell<Option<Point>> = const { Cell::new(None) };
+}
+
+/// Envolve a tela inteira e guarda onde o mouse está, para `ao_apertar` dar os pontos da janela mesmo de dentro de uma lista rolada
+pub fn guardar_o_mouse<'a, M: Clone + 'a>(tela: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Element::new(AoApertar { conteudo: tela.into(), aviso: None, cresce: None, raiz: true })
+}
+
+/// Desenha `conteudo` em `escala`, a partir de `origem` (um ponto da janela). O lugar e os cliques já são os do tamanho final
+pub fn crescer<'a, M: Clone + 'a>(conteudo: impl Into<Element<'a, M>>, escala: f32, origem: Point) -> Element<'a, M> {
+    Element::new(AoApertar { conteudo: conteudo.into(), aviso: None, cresce: Some((escala, origem)).filter(|(e, _)| *e < 1.0), raiz: false })
+}
 
 /// Envolve `conteudo` e avisa `aviso(ponto)` quando o botão esquerdo é apertado em cima dele, antes do conteúdo tratar o clique.
 /// O ponto é da janela. Não segura o clique: o botão de dentro funciona como antes
 pub fn ao_apertar<'a, M: Clone + 'a>(conteudo: impl Into<Element<'a, M>>, aviso: fn(Point) -> M) -> Element<'a, M> {
-    Element::new(AoApertar { conteudo: conteudo.into(), aviso: Box::new(aviso), botao: mouse::Button::Left })
+    ao_apertar_em(conteudo, mouse::Button::Left, move |p, _| aviso(p))
+}
+
+/// Como `ao_apertar`, com o botão que quiser, e avisa também o retângulo do conteúdo na janela (só o que está à vista)
+pub fn ao_apertar_em<'a, M: Clone + 'a>(conteudo: impl Into<Element<'a, M>>, botao: mouse::Button, aviso: impl Fn(Point, Rectangle) -> M + 'a) -> Element<'a, M> {
+    Element::new(AoApertar { conteudo: conteudo.into(), aviso: Some((botao, Box::new(aviso))), cresce: None, raiz: false })
 }
 
 /// Como `ao_apertar`, com o botão direito: o menu da tela assistida nasce onde ele foi apertado
 pub fn ao_apertar_direito<'a, M: Clone + 'a>(conteudo: impl Into<Element<'a, M>>, aviso: impl Fn(Point) -> M + 'a) -> Element<'a, M> {
-    Element::new(AoApertar { conteudo: conteudo.into(), aviso: Box::new(aviso), botao: mouse::Button::Right })
+    ao_apertar_em(conteudo, mouse::Button::Right, move |p, _| aviso(p))
 }
 
 /// Como `ao_apertar`, mas avisa sempre a mesma mensagem: começar a arrastar alguém sem tirar o clique da linha
 pub fn ao_segurar<'a, M: Clone + 'a>(conteudo: impl Into<Element<'a, M>>, aviso: M) -> Element<'a, M> {
-    Element::new(AoApertar { conteudo: conteudo.into(), aviso: Box::new(move |_| aviso.clone()), botao: mouse::Button::Left })
+    ao_apertar_em(conteudo, mouse::Button::Left, move |_, _| aviso.clone())
 }
+
+type Aviso<'a, M> = Box<dyn Fn(Point, Rectangle) -> M + 'a>;
 
 struct AoApertar<'a, M> {
     conteudo: Element<'a, M>,
-    aviso: Box<dyn Fn(Point) -> M + 'a>,
-    botao: mouse::Button,
+    aviso: Option<(mouse::Button, Aviso<'a, M>)>,
+    cresce: Option<(f32, Point)>,
+    /// A tela inteira: só guarda onde o mouse está
+    raiz: bool,
 }
 
 impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for AoApertar<'_, M> {
@@ -50,15 +76,25 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for AoApertar<'_, M> {
         self.conteudo.as_widget_mut().layout(arvore, r, limites)
     }
     fn draw(&self, arvore: &Tree, r: &mut iced::Renderer, tema: &iced::Theme, estilo: &renderer::Style, l: Layout<'_>, cursor: mouse::Cursor, vista: &Rectangle) {
-        self.conteudo.as_widget().draw(arvore, r, tema, estilo, l, cursor, vista);
+        let Some((escala, o)) = self.cresce else { return self.conteudo.as_widget().draw(arvore, r, tema, estilo, l, cursor, vista) };
+        let t = Transformation::translate(o.x * (1.0 - escala), o.y * (1.0 - escala)) * Transformation::scale(escala);
+        r.with_transformation(t, |r| self.conteudo.as_widget().draw(arvore, r, tema, estilo, l, mouse::Cursor::Unavailable, vista));
     }
     fn operate(&mut self, arvore: &mut Tree, l: Layout<'_>, r: &iced::Renderer, op: &mut dyn Operation) {
         self.conteudo.as_widget_mut().operate(arvore, l, r, op);
     }
     fn update(&mut self, arvore: &mut Tree, evento: &Event, l: Layout<'_>, cursor: mouse::Cursor, r: &iced::Renderer, area: &mut dyn Clipboard, shell: &mut Shell<'_, M>, vista: &Rectangle) {
         if let Event::Mouse(mouse::Event::ButtonPressed(botao)) = evento {
-            if let Some(ponto) = cursor.position_over(l.bounds()).filter(|_| *botao == self.botao) {
-                shell.publish((self.aviso)(ponto));
+            match &self.aviso {
+                Some((meu, aviso)) if meu == botao => {
+                    if let Some(ponto) = cursor.position_over(l.bounds()) {
+                        let na_janela = NA_JANELA.get().unwrap_or(ponto);
+                        shell.publish(aviso(na_janela, l.bounds().intersection(vista).unwrap_or(l.bounds()) + (na_janela - ponto)));
+                    }
+                }
+                Some(_) => {}
+                None if self.raiz => NA_JANELA.set(cursor.position()),
+                None => {}
             }
         }
         self.conteudo.as_widget_mut().update(arvore, evento, l, cursor, r, area, shell, vista);
@@ -187,6 +223,21 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for ArrastarParaOLado<'_, 
     }
 }
 
+/// Onde o cartão fica ao abrir pela linha de uma pessoa: à esquerda dela, com o topo na altura da linha. Sem espaço, à direita; e sem
+/// espaço em nenhum lado, None
+pub fn ao_lado_da_pessoa(linha: Rectangle, l: f32, a: f32, janela: Size) -> Option<Point> {
+    const M: f32 = 12.0;
+    let (esquerda, direita) = (linha.x - l - M, linha.x + linha.width + M);
+    let x = if esquerda >= M {
+        esquerda
+    } else if direita + l + M <= janela.width {
+        direita
+    } else {
+        return None;
+    };
+    Some(Point::new(x, linha.y.min(janela.height - a - M).max(M + 32.0)))
+}
+
 /// Onde o cartão (largura `l`, altura `a`) fica numa janela `janela`: à esquerda do clique, senão à direita, alinhado ao topo do
 /// clique e sem passar da janela. Sem clique, no meio
 pub fn lugar_do_cartao(clique: Option<Point>, l: f32, a: f32, janela: Size) -> Point {
@@ -212,6 +263,16 @@ mod testes {
         assert_eq!(direcao_do_arrasto(p(500.0, 300.0), p(600.0, 290.0)), Some(-1), "para a direita: o de antes");
         assert_eq!(direcao_do_arrasto(p(500.0, 300.0), p(470.0, 300.0)), None, "curto");
         assert_eq!(direcao_do_arrasto(p(500.0, 300.0), p(420.0, 380.0)), None, "na diagonal");
+    }
+
+    #[test]
+    fn o_cartao_fica_ao_lado_da_linha_da_pessoa() {
+        let janela = Size::new(1400.0, 900.0);
+        let linha = |x, y| Rectangle::new(Point::new(x, y), Size::new(300.0, 40.0));
+        assert_eq!(ao_lado_da_pessoa(linha(1000.0, 200.0), 340.0, 400.0, janela), Some(Point::new(648.0, 200.0)), "à esquerda, no topo da linha");
+        assert_eq!(ao_lado_da_pessoa(linha(1000.0, 850.0), 340.0, 400.0, janela), Some(Point::new(648.0, 488.0)), "embaixo, sobe para caber");
+        assert_eq!(ao_lado_da_pessoa(linha(100.0, 200.0), 340.0, 400.0, janela), Some(Point::new(412.0, 200.0)), "sem espaço, à direita");
+        assert_eq!(ao_lado_da_pessoa(linha(200.0, 200.0), 340.0, 400.0, Size::new(700.0, 900.0)), None);
     }
 
     #[test]

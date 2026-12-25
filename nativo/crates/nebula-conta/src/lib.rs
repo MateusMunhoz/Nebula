@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use api::{Api, ErroApi};
 use cofre::Cofre;
-use mensagens::{Aberta, Chaveiro, Historico, MensagemDireta, Provador, Tipo};
+use mensagens::{Aberta, Chaveiro, Envio, Historico, MensagemDireta, Provador, Tipo};
 
 /// O servidor da equipe. Mesmo padrão de `main/razze-service.js`
 pub const API_PADRAO: &str = "https://nebula-sys.duckdns.org";
@@ -38,6 +38,8 @@ const PAGINAS_POR_LEITURA: usize = 50;
 const MAX_LISTA: usize = 500;
 /// De quanto em quanto tempo olha se a minha conta ganhou um aparelho
 const INTERVALO_DOS_APARELHOS: Duration = Duration::from_secs(60);
+/// De quanto em quanto tempo tira o que passou do prazo de 30 dias
+const INTERVALO_DO_PRAZO: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Usuario {
@@ -266,6 +268,8 @@ pub struct EstadoDaConta {
     pub aparelhos: Vec<AparelhoDaConta>,
     /// Aparelhos que entraram na minha conta e que eu ainda não disse se fui eu
     pub aparelhos_novos: Vec<AparelhoDaConta>,
+    /// Em quantos aparelhos esta conta recebe mensagens (0: ainda não sei)
+    pub quantos_aparelhos: usize,
 }
 
 /// Um aparelho de mensagens da minha conta, como o servidor lista
@@ -344,10 +348,15 @@ pub enum EventoConta {
     Conversas(Vec<(String, Vec<MensagemDireta>)>),
     /// Mensagem nova numa conversa, recebida ou enviada
     Mensagem { amigo: String, mensagem: MensagemDireta },
-    /// Não saiu: o texto volta para o campo
+    /// Não saiu, e não fica na conversa (um convite ou uma chamada, que não valem mais depois)
     NaoEnviou { amigo: String, texto: String, motivo: String },
-    /// Sinais da conexão direta que chegaram, já abertos e conferidos: (de quem, texto)
-    Sinais(Vec<(String, String)>),
+    /// Uma mensagem minha que está na conversa mudou: saiu, espera ou não vai
+    Envio { amigo: String, id: String, envio: Envio },
+    /// A conexão com a RazzeAPI caiu (`true`) ou voltou
+    SemRede(bool),
+    /// Sinais da conexão direta que chegaram, já abertos e conferidos: (de quem, texto, de que aparelho). O aparelho vem vazio dos
+    /// apps que não dizem
+    Sinais(Vec<(String, String, String)>),
     /// O servidor ainda não tem a conexão direta (responde 404)
     SemSinais,
     /// O sinal não saiu (o amigo sem chave, com a chave trocada, sem rede)
@@ -421,10 +430,15 @@ enum Pedido {
     TrocarSenha { atual: String, nova: String, dois_fatores: String },
     Prazo(u32),
     Importar { conta: String, conversas: Vec<(String, Vec<MensagemDireta>)> },
-    Sinal { para: String, texto: String },
+    /// `aparelho` vazio: para todos os do amigo
+    Sinal { para: String, texto: String, aparelho: String },
     SinaisRapidos(bool),
     GuardarDireta { amigo: String, mensagem: MensagemDireta },
-    PeloServidor { amigo: String, id: String, texto: String },
+    PeloServidor { amigo: String, id: String },
+    Mandar { para: String, texto: String },
+    MudarEnvio { amigo: String, id: String, envio: Envio },
+    Apagar { amigo: String, id: String },
+    LerMensagens,
     GuardarImagem { id: String, mime: String, bytes: Vec<u8> },
     LerImagem(String),
     Feedback(Value),
@@ -638,14 +652,36 @@ impl Conta {
         self.pedir(Pedido::Checar);
     }
 
-    /// Manda uma mensagem direta, cifrada para o amigo
+    /// Manda uma mensagem direta, cifrada para o amigo. Se não der, avisa em `EventoConta::NaoEnviou` e esquece: é para o que só vale
+    /// agora, como um convite. O que a pessoa escreve vai por `mandar`
     pub fn enviar(&self, para: &str, texto: &str) {
         self.pedir(Pedido::Enviar { para: para.to_owned(), texto: texto.to_owned() });
     }
 
-    /// Manda um sinal da conexão direta (oferta, resposta, pedido), cifrado para o amigo, por `POST /v1/signals`
-    pub fn sinal(&self, para: &str, texto: &str) {
-        self.pedir(Pedido::Sinal { para: para.to_owned(), texto: texto.to_owned() });
+    /// Põe o texto na conversa e manda. Sem internet, ele fica esperando, mesmo fechando o app, e vai sozinho quando ela voltar
+    pub fn mandar(&self, para: &str, texto: &str) {
+        self.pedir(Pedido::Mandar { para: para.to_owned(), texto: texto.to_owned() });
+    }
+
+    /// Muda em que pé está uma mensagem minha: `Pendente` manda (de novo), e os outros só marcam
+    pub fn mudar_envio(&self, amigo: &str, id: &str, envio: Envio) {
+        self.pedir(Pedido::MudarEnvio { amigo: amigo.to_owned(), id: id.to_owned(), envio });
+    }
+
+    /// Tira a mensagem deste PC. Volta em `EventoConta::Tirou`
+    pub fn apagar_mensagem(&self, amigo: &str, id: &str) {
+        self.pedir(Pedido::Apagar { amigo: amigo.to_owned(), id: id.to_owned() });
+    }
+
+    /// Busca as mensagens agora, sem esperar a próxima vez
+    pub fn ler_mensagens(&self) {
+        self.pedir(Pedido::LerMensagens);
+    }
+
+    /// Manda um sinal da conexão direta (oferta, resposta, pedido), cifrado para o amigo, por `POST /v1/signals`. `aparelho`: para qual
+    /// dos aparelhos dele; vazio, para todos
+    pub fn sinal(&self, para: &str, texto: &str, aparelho: &str) {
+        self.pedir(Pedido::Sinal { para: para.to_owned(), texto: texto.to_owned(), aparelho: aparelho.to_owned() });
     }
 
     /// Busca os sinais a cada 1 s (uma conexão sendo feita) em vez de a cada 3 s
@@ -659,8 +695,8 @@ impl Conta {
     }
 
     /// A mensagem direta `id` ficou sem confirmação: vai pelo servidor, e a cópia direta sai (`EventoConta::Tirou`)
-    pub fn pelo_servidor(&self, amigo: &str, id: &str, texto: &str) {
-        self.pedir(Pedido::PeloServidor { amigo: amigo.to_owned(), id: id.to_owned(), texto: texto.to_owned() });
+    pub fn pelo_servidor(&self, amigo: &str, id: &str) {
+        self.pedir(Pedido::PeloServidor { amigo: amigo.to_owned(), id: id.to_owned() });
     }
 
     /// Guarda neste PC, protegida, uma imagem da conexão direta
@@ -688,6 +724,11 @@ impl Conta {
 
 fn texto(v: &Value, max: usize) -> String {
     v.as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
+/// Id de um aparelho: 16 letras hexadecimais
+fn aparelho_valido(id: &str) -> bool {
+    id.len() == 16 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Id de conta ou de pedido: 32 letras hexadecimais. Vai no endereço do pedido
@@ -749,7 +790,7 @@ fn ler_crua(v: &Value) -> Option<Crua> {
     if !id_valido(id) || !id_valido(de) || !id_valido(para) {
         return None;
     }
-    Some(Crua { id: id.to_owned(), seq: v["seq"].as_u64()?, de: de.to_owned(), para: para.to_owned(), carga: v["text"].as_str()?.chars().take(9000).collect(), quando: v["createdAt"].as_i64().unwrap_or(0) })
+    Some(Crua { id: id.to_owned(), seq: v["seq"].as_u64()?, de: de.to_owned(), para: para.to_owned(), carga: v["text"].as_str()?.chars().take(mensagens::MAX_CIFRADA_V2).collect(), quando: v["createdAt"].as_i64().unwrap_or(0) })
 }
 
 fn ler_link(v: &Value) -> Option<LinkAtivo> {
@@ -811,6 +852,30 @@ fn nome_da_plataforma(p: &str) -> &'static str {
     }
 }
 
+/// Por que uma mensagem não saiu, e se vale tentar de novo sozinho (a internet caiu, o servidor está ocupado)
+struct NaoFoi {
+    motivo: String,
+    de_novo: bool,
+}
+
+impl From<ErroApi> for NaoFoi {
+    fn from(e: ErroApi) -> NaoFoi {
+        NaoFoi { de_novo: e.status == 0 || e.status == 429 || e.status >= 500, motivo: e.mensagem }
+    }
+}
+
+impl From<String> for NaoFoi {
+    fn from(motivo: String) -> NaoFoi {
+        NaoFoi { motivo, de_novo: false }
+    }
+}
+
+impl From<&str> for NaoFoi {
+    fn from(motivo: &str) -> NaoFoi {
+        motivo.to_owned().into()
+    }
+}
+
 fn corpo_do_batimento(sala: Option<&MinhaSala>) -> Value {
     let mut corpo = json!({ "clientName": "Nebula nativo", "connections": [], "room": null });
     if let Some(s) = sala {
@@ -835,6 +900,8 @@ struct Cifradas {
     sem_aparelhos: bool,
     /// O que é cada aparelho dos amigos, pela chave: para o aviso dizer "Android"
     plataformas: HashMap<String, &'static str>,
+    /// Os aparelhos de cada amigo: (id, chave)
+    dos_amigos: HashMap<String, Vec<(String, String)>>,
 }
 
 impl Cifradas {
@@ -843,15 +910,36 @@ impl Cifradas {
         for amigo in resposta["friends"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().take(MAX_LISTA) {
             // Servidor sem aparelhos: não conta como lista vista
             let (Some(id), Some(aparelhos)) = (amigo["id"].as_str().filter(|i| id_valido(i)), amigo["dmKeys"].as_array()) else { continue };
-            let mut chaves = Vec::new();
+            let (mut chaves, mut com_id) = (Vec::new(), Vec::new());
             for d in aparelhos.iter().take(10) {
                 if let Some(chave) = d["publicKey"].as_str().filter(|c| mensagens::ler_publica(c).is_some()) {
                     self.plataformas.insert(chave.to_owned(), nome_da_plataforma(d["plataforma"].as_str().unwrap_or("")));
                     chaves.push(chave.to_owned());
+                    if let Some(aparelho) = d["id"].as_str().filter(|i| aparelho_valido(i)) {
+                        com_id.push((aparelho.to_owned(), chave.to_owned()));
+                    }
                 }
             }
             self.chaveiro.ver_aparelhos(id, &chaves);
+            self.dos_amigos.insert(id.to_owned(), com_id);
         }
+    }
+
+    /// Para quem vai um sinal da conexão direta: (id do aparelho, chave). Só para chaves que este PC já conhece: um aparelho novo, ou
+    /// a chave trocada, espera uma mensagem dele. `aparelho` vazio: todos, e também a chave principal, de quem usa um app sem
+    /// aparelhos (vai sem id)
+    fn destinos_do_sinal(&mut self, para: &str, principal: &str, aparelho: &str) -> Vec<(Option<String>, String)> {
+        let dele = if self.sem_aparelhos { Vec::new() } else { self.dos_amigos.get(para).cloned().unwrap_or_default() };
+        let mut destinos: Vec<(Option<String>, String)> = dele.iter().filter(|(id, chave)| (aparelho.is_empty() || id == aparelho) && self.chaveiro.conhece(para, chave)).map(|(id, chave)| (Some(id.clone()), chave.clone())).collect();
+        if (aparelho.is_empty() || destinos.is_empty()) && !dele.iter().any(|(_, chave)| chave == principal) {
+            if self.chaveiro.fixada(para).is_none() {
+                self.chaveiro.fixar(para, principal);
+            }
+            if self.chaveiro.conhece(para, principal) {
+                destinos.push((None, principal.to_owned()));
+            }
+        }
+        destinos
     }
 
     /// Marca na mensagem os aparelhos do amigo que este PC ainda não conhecia
@@ -916,6 +1004,20 @@ struct Servico {
     sinais_rapidos: bool,
     /// Quando olhei os aparelhos da minha conta por último
     vi_aparelhos: Option<Instant>,
+    /// Um envio ficou sem resposta: ele pode ter chegado. Antes de mandar de novo, confere no que o servidor tem
+    duvida: bool,
+    /// O que a tela sabe: a RazzeAPI está sem responder
+    sem_rede: bool,
+    /// O app abriu sem internet: a conta que aparece é a cópia deste PC, e a sessão ainda não foi conferida
+    so_local: bool,
+    /// A cópia da conta que está no disco, para gravar só quando muda
+    copia: String,
+    /// O meu usuário como veio do servidor
+    eu_cru: Value,
+    /// Já avisei que o histórico não está sendo gravado
+    avisei_do_disco: bool,
+    /// Quando o amigo pediu para eu buscar mensagens por último
+    li_a_pedido: Option<Instant>,
     /// O número da tentativa pelo Google que vale, dividido com a `Conta`
     vez_do_google: Arc<AtomicU64>,
     /// Nos testes entra outra no lugar
@@ -924,7 +1026,7 @@ struct Servico {
 
 impl Servico {
     fn new(api: Api, cofre: Cofre, pasta: PathBuf, vez_do_google: Arc<AtomicU64>, avisar: Box<dyn Fn(EventoConta) + Send>) -> Servico {
-        Servico { api, cofre, pasta, cifradas: None, avisar, estado: EstadoDaConta::default(), desafio: String::new(), ticket: String::new(), ticket_mover: String::new(), sala: None, prazo_dias: 0, sem_sinais: false, sinais_rapidos: false, vi_aparelhos: None, vez_do_google, abrir_navegador: google::abrir_navegador }
+        Servico { api, cofre, pasta, cifradas: None, avisar, estado: EstadoDaConta::default(), desafio: String::new(), ticket: String::new(), ticket_mover: String::new(), sala: None, prazo_dias: 0, sem_sinais: false, sinais_rapidos: false, vi_aparelhos: None, duvida: false, sem_rede: false, so_local: false, copia: String::new(), eu_cru: Value::Null, avisei_do_disco: false, li_a_pedido: None, vez_do_google, abrir_navegador: google::abrir_navegador }
     }
 
     fn rodar(mut self, pedidos: &Receiver<Pedido>) {
@@ -933,6 +1035,7 @@ impl Servico {
             self.abrir_sessao();
         }
         let (mut batimento, mut leitura, mut sinais) = (Instant::now(), Instant::now(), Instant::now());
+        let mut prazo = Instant::now();
         loop {
             let a_cada = if self.sinais_rapidos { INTERVALO_DOS_SINAIS_RAPIDO } else { INTERVALO_DOS_SINAIS };
             let espera = INTERVALO_DAS_MENSAGENS.saturating_sub(leitura.elapsed()).min(a_cada.saturating_sub(sinais.elapsed()));
@@ -950,12 +1053,20 @@ impl Servico {
                 if self.falta_entrar() {
                     self.abrir_sessao();
                 }
+                // A chave estava presa por outro programa ao entrar
+                if let Some(id) = self.estado.usuario.as_ref().filter(|_| self.cifradas.is_none()).map(|u| u.id.clone()) {
+                    self.abrir_mensagens(&id);
+                }
                 if batimento.elapsed() >= INTERVALO {
                     self.atualizar();
                     batimento = Instant::now();
                 }
-                self.ler_mensagens();
+                self.cuidar_das_mensagens();
                 leitura = Instant::now();
+            }
+            if prazo.elapsed() >= INTERVALO_DO_PRAZO {
+                prazo = Instant::now();
+                self.tirar_o_que_passou_do_prazo();
             }
         }
         if self.api.tem_token() {
@@ -1177,15 +1288,17 @@ impl Servico {
             }
             Pedido::Atualizar => {
                 self.atualizar();
-                self.ler_mensagens();
+                self.cuidar_das_mensagens();
+            }
+            Pedido::LerMensagens => {
+                if self.li_a_pedido.is_none_or(|q| q.elapsed() >= Duration::from_secs(1)) {
+                    self.li_a_pedido = Some(Instant::now());
+                    self.cuidar_das_mensagens();
+                }
             }
             Pedido::Prazo(dias) => {
                 self.prazo_dias = dias;
-                if let Some(c) = self.cifradas.as_mut()
-                    && c.historico.usar_prazo(dias, mensagens::agora_ms())
-                {
-                    (self.avisar)(EventoConta::Conversas(c.todas()));
-                }
+                self.tirar_o_que_passou_do_prazo();
             }
             Pedido::Importar { conta, conversas } => {
                 if let Some(c) = self.cifradas.as_mut().filter(|c| c.eu == conta) {
@@ -1203,17 +1316,49 @@ impl Servico {
                 }
             }
             Pedido::Enviar { para, texto } => {
-                if let Err(motivo) = self.enviar(&para, &texto) {
-                    (self.avisar)(EventoConta::NaoEnviou { amigo: para, texto, motivo });
+                if let Err(e) = self.enviar(&para, &texto) {
+                    (self.avisar)(EventoConta::NaoEnviou { amigo: para, texto, motivo: e.motivo });
                 }
             }
-            Pedido::Sinal { para, texto } => {
-                if let Err(motivo) = self.enviar_sinal(&para, &texto) {
+            Pedido::Mandar { para, texto } => {
+                let texto = texto.trim().to_owned();
+                let quando = self.api.agora_ms();
+                let Some(c) = self.cifradas.as_mut().filter(|_| id_valido(&para) && !texto.is_empty()) else {
+                    return (self.avisar)(EventoConta::NaoEnviou { amigo: para, texto, motivo: "Suas mensagens ainda não abriram neste PC. Tente de novo em alguns segundos.".to_owned() });
+                };
+                let mensagem = MensagemDireta { id: mensagens::id_nova(), de: c.eu.clone(), texto, quando, envio: Envio::Pendente, ..MensagemDireta::default() };
+                c.historico.guardar(&para, mensagem.clone());
+                c.historico.salvar(&para);
+                (self.avisar)(EventoConta::Mensagem { amigo: para, mensagem });
+                self.escoar();
+            }
+            Pedido::MudarEnvio { amigo, id, envio } => {
+                self.marcar_envio(&amigo, &id, envio.clone());
+                if envio == Envio::Pendente {
+                    self.escoar();
+                }
+            }
+            Pedido::Apagar { amigo, id } => {
+                if let Some(c) = self.cifradas.as_mut() {
+                    let arquivo = c.historico.achar(&amigo, &id).and_then(|m| m.arquivo.as_ref()).map(|a| a.id.clone());
+                    if c.historico.tirar(&amigo, &id) {
+                        if let Some(a) = arquivo {
+                            c.historico.apagar_imagem(&a);
+                        }
+                        c.historico.salvar(&amigo);
+                        (self.avisar)(EventoConta::Tirou { amigo, id });
+                    }
+                }
+            }
+            Pedido::Sinal { para, texto, aparelho } => {
+                if let Err(motivo) = self.enviar_sinal(&para, &texto, &aparelho) {
                     (self.avisar)(EventoConta::SinalNaoFoi { amigo: para, motivo });
                 }
             }
             Pedido::SinaisRapidos(rapidos) => self.sinais_rapidos = rapidos,
-            Pedido::GuardarDireta { amigo, mensagem } => {
+            Pedido::GuardarDireta { amigo, mut mensagem } => {
+                // Na hora do servidor, como as que passam por ele: com o relógio deste PC errado, a conversa sairia da ordem
+                mensagem.quando += self.api.agora_ms() - mensagens::agora_ms();
                 if let Some(c) = self.cifradas.as_mut().filter(|_| id_valido(&amigo))
                     && c.historico.guardar(&amigo, mensagem.clone())
                 {
@@ -1221,17 +1366,10 @@ impl Servico {
                     (self.avisar)(EventoConta::Mensagem { amigo, mensagem });
                 }
             }
-            Pedido::PeloServidor { amigo, id, texto } => match self.enviar(&amigo, &texto) {
-                Ok(()) => {
-                    if let Some(c) = self.cifradas.as_mut()
-                        && c.historico.tirar(&amigo, &id)
-                    {
-                        c.historico.salvar(&amigo);
-                        (self.avisar)(EventoConta::Tirou { amigo, id });
-                    }
-                }
-                Err(motivo) => (self.avisar)(EventoConta::Erro(format!("Uma mensagem pode não ter chegado: {motivo}"))),
-            },
+            Pedido::PeloServidor { amigo, id } => {
+                self.marcar_envio(&amigo, &id, Envio::Pendente);
+                self.escoar();
+            }
             Pedido::GuardarImagem { id, mime, bytes } => {
                 if let Some(c) = &self.cifradas {
                     c.historico.guardar_imagem(&id, &mime, &bytes);
@@ -1388,34 +1526,101 @@ impl Servico {
         Ok(())
     }
 
-    fn enviar(&mut self, para: &str, texto: &str) -> Result<(), String> {
+    fn marcar_envio(&mut self, amigo: &str, id: &str, envio: Envio) {
+        if let Some(c) = self.cifradas.as_mut()
+            && c.historico.marcar(amigo, id, &envio)
+        {
+            c.historico.salvar(amigo);
+            (self.avisar)(EventoConta::Envio { amigo: amigo.to_owned(), id: id.to_owned(), envio });
+        }
+    }
+
+    /// Manda o que espera. Com um envio sem resposta antes, primeiro confere se ele não tinha chegado
+    fn escoar(&mut self) {
+        if !self.duvida || self.ler_mensagens() {
+            self.mandar_pendentes();
+        }
+    }
+
+    /// Manda os textos que esperam, na ordem. Sem internet, para no primeiro e tenta de novo na próxima leitura
+    fn mandar_pendentes(&mut self) {
+        let fila = self.cifradas.as_ref().map(|c| c.historico.pendentes()).unwrap_or_default();
+        self.duvida = false;
+        for (amigo, id, texto) in fila {
+            match self.enviar(&amigo, &texto) {
+                Ok(()) => {
+                    if let Some(c) = self.cifradas.as_mut()
+                        && c.historico.tirar(&amigo, &id)
+                    {
+                        c.historico.salvar(&amigo);
+                        (self.avisar)(EventoConta::Tirou { amigo, id });
+                    }
+                }
+                Err(e) if e.de_novo => {
+                    self.duvida = true;
+                    return;
+                }
+                Err(e) => self.marcar_envio(&amigo, &id, Envio::Falhou(e.motivo)),
+            }
+        }
+    }
+
+    /// Busca o que chegou, manda o que espera e grava o que faltou gravar
+    fn cuidar_das_mensagens(&mut self) {
+        if self.ler_mensagens() {
+            self.mandar_pendentes();
+        }
+        let gravou = self.cifradas.as_mut().is_none_or(|c| c.historico.gravar_o_que_falta());
+        if !gravou && !self.avisei_do_disco {
+            (self.avisar)(EventoConta::Aviso("Não deu para gravar as mensagens neste PC. Confira o espaço em disco.".to_owned()));
+        }
+        self.avisei_do_disco = !gravou;
+    }
+
+    fn tirar_o_que_passou_do_prazo(&mut self) {
+        if let Some(c) = self.cifradas.as_mut()
+            && c.historico.usar_prazo(self.prazo_dias, mensagens::agora_ms())
+        {
+            (self.avisar)(EventoConta::Conversas(c.todas()));
+        }
+    }
+
+    /// A tela mostra que a RazzeAPI não responde, em vez de parecer que ninguém escreveu
+    fn rede(&mut self, sem: bool) {
+        if self.sem_rede != sem {
+            self.sem_rede = sem;
+            (self.avisar)(EventoConta::SemRede(sem));
+        }
+    }
+
+    fn enviar(&mut self, para: &str, texto: &str) -> Result<(), NaoFoi> {
         let texto = texto.trim();
         if !id_valido(para) || texto.is_empty() {
-            return Err("Mensagem inválida.".to_owned());
+            return Err("Mensagem inválida.".into());
         }
         if texto.chars().count() > mensagens::MAX_TEXTO {
-            return Err(format!("A mensagem passa de {} letras.", mensagens::MAX_TEXTO));
+            return Err(format!("A mensagem passa de {} letras.", mensagens::MAX_TEXTO).into());
         }
-        self.publicar_chave().map_err(|e| e.mensagem)?;
+        self.publicar_chave()?;
         let eu = self.cifradas.as_ref().map(|c| c.eu.clone()).unwrap_or_default();
-        let meus = self.meus_aparelhos();
+        let meus = self.meus_aparelhos()?;
         if para == eu {
             // As anotações: cifradas só para os meus aparelhos
-            let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".to_owned()) };
+            let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".into()) };
             if c.sem_aparelhos || meus.is_empty() {
-                return Err("O servidor Razze ainda não guarda as anotações. Peça para quem cuida dele atualizar.".to_owned());
+                return Err("O servidor Razze ainda não guarda as anotações. Peça para quem cuida dele atualizar.".into());
             }
             let carga = mensagens::selar_v2(&c.chaveiro.par, &meus, &c.eu, para, texto).ok_or("Não deu para cifrar a anotação.")?;
             return self.postar(para, texto, carga, false, &[]);
         }
         // A chave atual do amigo, buscada a cada envio: se ele trocou de PC, a mensagem já vai para a chave nova
-        let resposta = self.api.get("/v1/friends").map_err(|e| e.mensagem)?;
+        let resposta = self.api.get("/v1/friends")?;
         let amigo = resposta["friends"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(ler_amigo).find(|a| a.id == para);
-        let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".to_owned()) };
+        let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".into()) };
         c.ver_aparelhos(&resposta);
         let nome = amigo.as_ref().map_or("Esse amigo", |a| a.nome.as_str());
         let Some(chave) = amigo.as_ref().and_then(|a| a.chave.as_deref()) else {
-            return Err(if c.servidor_antigo { "O servidor Razze ainda não tem mensagens criptografadas. Peça para quem cuida dele atualizar.".to_owned() } else { format!("{nome} precisa atualizar o Nebula para receber mensagens criptografadas.") });
+            return Err(if c.servidor_antigo { "O servidor Razze ainda não tem mensagens criptografadas. Peça para quem cuida dele atualizar.".to_owned() } else { format!("{nome} precisa atualizar o Nebula para receber mensagens criptografadas.") }.into());
         };
         let dele = mensagens::ler_publica(chave).ok_or("A chave desse amigo é inválida.")?;
         let aparelhos_dele: Vec<[u8; 32]> = amigo.as_ref().map(|a| a.aparelhos.iter().filter_map(|k| mensagens::ler_publica(k)).collect()).unwrap_or_default();
@@ -1442,19 +1647,23 @@ impl Servico {
         self.postar(para, texto, carga, chave_mudou, &aparelhos)
     }
 
-    /// As públicas dos aparelhos da minha conta (este sempre incluído, para a enviada abrir aqui). Servidor sem aparelhos: vazio
-    fn meus_aparelhos(&mut self) -> Vec<[u8; 32]> {
-        let Some(c) = self.cifradas.as_ref() else { return Vec::new() };
+    /// As públicas dos aparelhos da minha conta (este sempre incluído, para a enviada abrir aqui). Servidor sem aparelhos: vazio. Sem
+    /// internet é erro, e não vazio: a mensagem iria no formato antigo e não abriria nos outros aparelhos
+    fn meus_aparelhos(&mut self) -> Result<Vec<[u8; 32]>, ErroApi> {
+        let Some(c) = self.cifradas.as_ref() else { return Ok(Vec::new()) };
         if c.sem_aparelhos {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let minha = c.chaveiro.par.publica;
-        let Ok(resposta) = self.api.get("/v1/me/dm-devices") else { return Vec::new() };
+        let resposta = match self.api.get("/v1/me/dm-devices") {
+            Err(e) if e.status == 404 => return Ok(Vec::new()),
+            r => r?,
+        };
         let mut lista: Vec<[u8; 32]> = resposta["devices"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|d| d["publicKey"].as_str().and_then(mensagens::ler_publica)).take(10).collect();
         if !lista.contains(&minha) {
             lista.push(minha);
         }
-        lista
+        Ok(lista)
     }
 
     fn listar_aparelhos(&mut self) {
@@ -1485,18 +1694,20 @@ impl Servico {
     fn guardar_novos(&mut self, v: &Value) {
         let Some(c) = self.cifradas.as_mut().filter(|_| v["devices"].is_array()) else { return };
         let aparelhos = ler_aparelhos(v, c.chaveiro.aparelho());
+        self.estado.quantos_aparelhos = aparelhos.len();
         let novos = c.chaveiro.meus_novos(&aparelhos.iter().map(|a| a.chave.clone()).collect::<Vec<_>>());
         self.estado.aparelhos_novos = aparelhos.into_iter().filter(|a| novos.contains(&a.chave)).collect();
     }
 
     /// Manda a carga já cifrada e guarda a mensagem na conversa. `aparelhos`: os do amigo que recebem, para avisar dos novos
-    fn postar(&mut self, para: &str, texto: &str, carga: String, chave_mudou: bool, aparelhos: &[String]) -> Result<(), String> {
+    fn postar(&mut self, para: &str, texto: &str, carga: String, chave_mudou: bool, aparelhos: &[String]) -> Result<(), NaoFoi> {
         if !mensagens::cabe(&carga) {
-            return Err("A mensagem ficou grande demais. Mande em duas partes.".to_owned());
+            return Err("A mensagem ficou grande demais. Mande em duas partes.".into());
         }
-        let resposta = self.api.post("/v1/messages", Some(&json!({ "to": para, "text": carga }))).map_err(|e| e.mensagem)?;
-        let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".to_owned()) };
-        let enviada = ler_crua(&resposta["message"]).ok_or("O servidor respondeu sem a mensagem.")?;
+        let resposta = self.api.post("/v1/messages", Some(&json!({ "to": para, "text": carga })))?;
+        let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".into()) };
+        // A resposta veio cortada: a mensagem deve ter chegado, e a próxima leitura confere
+        let enviada = ler_crua(&resposta["message"]).ok_or(NaoFoi { motivo: "O servidor respondeu sem a mensagem.".to_owned(), de_novo: true })?;
         let mut mensagem = MensagemDireta { id: enviada.id, seq: enviada.seq, de: c.eu.clone(), texto: texto.to_owned(), quando: enviada.quando, chave_mudou, ..MensagemDireta::default() };
         c.conhecer(&mut mensagem, para, aparelhos);
         if c.historico.guardar(para, mensagem.clone()) {
@@ -1506,39 +1717,44 @@ impl Servico {
         Ok(())
     }
 
-    /// Cifra e manda um sinal, como `sendSignal`: só para a chave que já está fixada (a chave trocada espera uma mensagem)
-    fn enviar_sinal(&mut self, para: &str, texto: &str) -> Result<(), String> {
+    /// Cifra e manda um sinal, como `sendSignal`: um para cada aparelho do amigo que este PC conhece, cada um com a chave dele
+    fn enviar_sinal(&mut self, para: &str, texto: &str, aparelho: &str) -> Result<(), String> {
         if !id_valido(para) || texto.is_empty() || texto.len() > MAX_SINAL {
             return Err("Sinal inválido.".to_owned());
         }
         self.publicar_chave().map_err(|e| e.mensagem)?;
         let chave = self.estado.amigos.iter().find(|a| a.id == para).and_then(|a| a.chave.clone()).ok_or("Esse amigo ainda não tem a conexão direta.")?;
         let Some(c) = self.cifradas.as_mut() else { return Err("Entre na sua conta Razze.".to_owned()) };
-        match c.chaveiro.fixada(para) {
-            Some(fixada) if fixada != chave => return Err("A chave desse amigo mudou: a conexão direta espera uma mensagem dele.".to_owned()),
-            Some(_) => {}
-            None => {
-                c.chaveiro.fixar(para, &chave);
-            }
+        let destinos = c.destinos_do_sinal(para, &chave, aparelho);
+        if destinos.is_empty() {
+            return Err("A chave desse amigo mudou: a conexão direta espera uma mensagem dele.".to_owned());
         }
-        let dele = mensagens::ler_publica(&chave).ok_or("A chave desse amigo é inválida.")?;
-        let carga = mensagens::selar(&c.chaveiro.par, &dele, &c.eu, para, texto, Tipo::Sinal).ok_or("A chave desse amigo é inválida.")?;
         let de_aparelho = (!c.sem_aparelhos).then(|| c.chaveiro.aparelho().to_owned());
-        match self.api.post("/v1/signals", Some(&json!({ "to": para, "text": carga, "fromDevice": de_aparelho }))) {
-            Ok(_) => Ok(()),
-            Err(e) if e.status == 404 => {
-                self.sem_sinais = true;
-                (self.avisar)(EventoConta::SemSinais);
-                Err(e.mensagem)
+        let mut erro = None;
+        for (destino, chave) in &destinos {
+            let dele = mensagens::ler_publica(chave).ok_or("A chave desse amigo é inválida.")?;
+            let carga = mensagens::selar(&c.chaveiro.par, &dele, &c.eu, para, texto, Tipo::Sinal).ok_or("A chave desse amigo é inválida.")?;
+            let mut corpo = json!({ "to": para, "text": carga, "fromDevice": de_aparelho });
+            if let Some(d) = destino {
+                corpo["toDevice"] = json!(d);
             }
-            Err(e) => Err(e.mensagem),
+            match self.api.post("/v1/signals", Some(&corpo)) {
+                Ok(_) => {}
+                Err(e) if e.status == 404 => {
+                    self.sem_sinais = true;
+                    (self.avisar)(EventoConta::SemSinais);
+                    return Err(e.mensagem);
+                }
+                Err(e) => erro = Some(e.mensagem),
+            }
         }
+        erro.map_or(Ok(()), Err)
     }
 
     /// Busca os sinais que chegaram, como `signals`: cada um vem uma vez só. Os velhos, os que não abrem e os de outra chave
     /// ficam de fora
     fn buscar_sinais(&mut self) {
-        if self.sem_sinais || !self.api.tem_token() || self.publicar_chave().is_err() {
+        if self.sem_sinais || !self.api.tem_token() || self.so_local || self.publicar_chave().is_err() {
             return;
         }
         // Com aparelhos, só os sinais deste aparelho e os sem destino: o celular não pega os do PC
@@ -1557,7 +1773,7 @@ impl Servico {
             }
         };
         let Some(c) = self.cifradas.as_mut() else { return };
-        let agora = mensagens::agora_ms();
+        let agora = self.api.agora_ms();
         let mut sinais = Vec::new();
         for v in resposta["signals"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().take(MAX_LISTA) {
             let (Some(de), Some(carga)) = (v["from"].as_str(), v["text"].as_str()) else { continue };
@@ -1568,31 +1784,44 @@ impl Servico {
             if texto.len() > MAX_SINAL {
                 continue;
             }
+            // De um aparelho que este PC ainda não viu mandar mensagem: espera uma
             let chave = mensagens::publica_em_base64(&remetente);
-            match c.chaveiro.fixada(de) {
-                Some(fixada) if fixada != chave => continue,
-                Some(_) => {}
-                None => {
-                    c.chaveiro.fixar(de, &chave);
+            if !c.chaveiro.conhece(de, &chave) {
+                if c.chaveiro.fixada(de).is_some() {
+                    continue;
                 }
+                c.chaveiro.fixar(de, &chave);
             }
-            sinais.push((de.to_owned(), texto));
+            let aparelho = v["fromDevice"].as_str().filter(|a| aparelho_valido(a)).unwrap_or("");
+            sinais.push((de.to_owned(), texto, aparelho.to_owned()));
         }
         if !sinais.is_empty() {
             (self.avisar)(EventoConta::Sinais(sinais));
         }
     }
 
-    /// Busca o que chegou. A primeira leitura nesta conta traz o histórico que o servidor guarda, sem contar como mensagem nova
-    fn ler_mensagens(&mut self) {
-        if !self.api.tem_token() || self.publicar_chave().is_err() {
-            return;
+    /// Busca o que chegou. A primeira leitura nesta conta traz o histórico que o servidor guarda, sem contar como mensagem nova.
+    /// `true` se leu tudo
+    fn ler_mensagens(&mut self) -> bool {
+        if !self.api.tem_token() || self.cifradas.is_none() || self.so_local {
+            return false;
         }
-        let Some(c) = self.cifradas.as_mut() else { return };
+        if let Err(e) = self.publicar_chave() {
+            self.rede(e.status == 0);
+            return false;
+        }
+        let Some(c) = self.cifradas.as_mut() else { return false };
         let primeira = !c.historico.ja_leu;
-        let mut novas = Vec::new();
+        let (mut novas, mut tiradas) = (Vec::new(), Vec::new());
+        let (mut leu, mut sem_rede) = (false, false);
         for _ in 0..PAGINAS_POR_LEITURA {
-            let Ok(resposta) = self.api.get(&format!("/v1/messages?after={}", c.historico.apos)) else { break };
+            let resposta = match self.api.get(&format!("/v1/messages?after={}", c.historico.apos)) {
+                Ok(r) => r,
+                Err(e) => {
+                    sem_rede = e.status == 0;
+                    break;
+                }
+            };
             let mut ultima = c.historico.apos;
             let mut tocadas = BTreeSet::new();
             for v in resposta["messages"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
@@ -1601,6 +1830,11 @@ impl Servico {
                 let amigo = if crua.de == c.eu { crua.para.clone() } else { crua.de.clone() };
                 let mensagem = c.abrir(&crua);
                 if c.historico.guardar(&amigo, mensagem.clone()) {
+                    if crua.de == c.eu
+                        && let Some(id) = c.historico.ja_tinha_ido(&amigo, &mensagem)
+                    {
+                        tiradas.push((amigo.clone(), id));
+                    }
                     tocadas.insert(amigo.clone());
                     novas.push((amigo, mensagem));
                 }
@@ -1611,6 +1845,7 @@ impl Servico {
             let andou = ultima > c.historico.apos;
             c.historico.li_ate(ultima);
             if resposta["more"] != true || !andou {
+                leu = true;
                 break;
             }
         }
@@ -1618,11 +1853,16 @@ impl Servico {
             if !novas.is_empty() {
                 (self.avisar)(EventoConta::Conversas(c.todas()));
             }
-            return;
+        } else {
+            for (amigo, mensagem) in novas {
+                (self.avisar)(EventoConta::Mensagem { amigo, mensagem });
+            }
+            for (amigo, id) in tiradas {
+                (self.avisar)(EventoConta::Tirou { amigo, id });
+            }
         }
-        for (amigo, mensagem) in novas {
-            (self.avisar)(EventoConta::Mensagem { amigo, mensagem });
-        }
+        self.rede(sem_rede);
+        leu
     }
 
     /// Abre o chaveiro e o histórico da conta, cada conta na sua pasta
@@ -1634,9 +1874,16 @@ impl Servico {
         if std::fs::create_dir_all(&pasta).is_err() {
             return;
         }
+        // O arquivo da chave está preso por outro programa: tenta de novo daqui a pouco, em vez de fazer uma chave nova
+        let Some(chaveiro) = Chaveiro::abrir(&pasta) else { return };
         let mut historico = Historico::abrir(&pasta);
         historico.usar_prazo(self.prazo_dias, mensagens::agora_ms());
-        let cifradas = Cifradas { eu: id.to_owned(), chaveiro: Chaveiro::abrir(&pasta), historico, publicada: false, servidor_antigo: false, sem_aparelhos: false, plataformas: HashMap::new() };
+        if chaveiro.perdeu {
+            (self.avisar)(EventoConta::Aviso("A chave das suas mensagens neste PC não abriu, e o app fez uma nova. Mensagens antigas podem não abrir. O arquivo de antes ficou guardado na pasta do app.".to_owned()));
+        } else if historico.estragadas > 0 {
+            (self.avisar)(EventoConta::Aviso("Uma parte das conversas deste PC não abriu. Os arquivos ficaram guardados na pasta do app.".to_owned()));
+        }
+        let cifradas = Cifradas { eu: id.to_owned(), chaveiro, historico, publicada: false, servidor_antigo: false, sem_aparelhos: false, plataformas: HashMap::new(), dos_amigos: HashMap::new() };
         (self.avisar)(EventoConta::Provador(Arc::new(Provador::novo(id, &cifradas.chaveiro.par))));
         (self.avisar)(EventoConta::Conversas(cifradas.todas()));
         self.cifradas = Some(cifradas);
@@ -1760,7 +2007,37 @@ impl Servico {
 
     /// Tem a sessão guardada, mas o app abriu sem rede e ainda não sabe de quem ela é
     fn falta_entrar(&self) -> bool {
-        self.api.tem_token() && self.estado.usuario.is_none()
+        self.api.tem_token() && (self.estado.usuario.is_none() || self.so_local)
+    }
+
+    /// Onde fica a cópia da conta (quem sou e os amigos), protegida, para as conversas abrirem sem internet
+    fn arquivo_da_copia(&self) -> PathBuf {
+        self.pasta.join("mensagens").join("conta.copia")
+    }
+
+    fn guardar_copia(&mut self, amigos: &Value) {
+        let campos = |v: &Value| json!({ "id": v["id"], "displayName": v["displayName"], "handle": v["handle"], "bio": v["bio"], "dmKey": v["dmKey"] });
+        let amigos: Vec<Value> = amigos.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().take(MAX_LISTA).map(campos).collect();
+        let copia = json!({ "user": self.eu_cru, "friends": amigos }).to_string();
+        if copia != self.copia
+            && let Some(fechada) = cofre::fechar_texto(&copia)
+            && cofre::gravar_inteiro(&self.arquivo_da_copia(), &fechada)
+        {
+            self.copia = copia;
+        }
+    }
+
+    /// O app abriu sem internet: mostra as conversas guardadas neste PC, com os amigos offline. O que a pessoa escrever espera
+    fn abrir_a_copia(&mut self) {
+        let copia = std::fs::read_to_string(self.arquivo_da_copia()).ok().and_then(|t| cofre::abrir_texto(t.trim())).and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        let Some(v) = copia.filter(|v| v["user"]["id"].as_str().is_some_and(id_valido)) else { return };
+        let usuario = ler_usuario(&v["user"]);
+        self.so_local = true;
+        self.abrir_mensagens(&usuario.id);
+        self.estado.usuario = Some(usuario);
+        self.estado.amigos = lista(&v["friends"], ler_amigo);
+        (self.avisar)(EventoConta::Mudou(self.estado.clone()));
+        self.rede(true);
     }
 
     /// Entra com a sessão guardada. Sem rede, ela continua guardada e a próxima volta tenta de novo
@@ -1768,16 +2045,20 @@ impl Servico {
         match self.api.get("/v1/me") {
             Ok(v) => self.entrou_com(&v),
             Err(e) if e.status == 401 || e.status == 403 => self.limpar_sessao(),
+            Err(_) if self.estado.usuario.is_none() => self.abrir_a_copia(),
             Err(_) => {}
         }
     }
 
     fn entrou_com(&mut self, v: &Value) {
         let usuario = ler_usuario(&v["user"]);
+        self.so_local = false;
+        self.eu_cru = v["user"].clone();
         self.abrir_mensagens(&usuario.id);
         self.estado.usuario = Some(usuario);
         self.atualizar();
-        self.ler_mensagens();
+        // Pode haver envio sem resposta de antes de o app fechar: a leitura vem primeiro e confere
+        self.cuidar_das_mensagens();
     }
 
     fn limpar_sessao(&mut self) {
@@ -1785,6 +2066,12 @@ impl Servico {
         self.ticket_mover.clear();
         self.ticket.clear();
         self.cofre.apagar();
+        let _ = std::fs::remove_file(self.arquivo_da_copia());
+        self.copia.clear();
+        self.eu_cru = Value::Null;
+        self.so_local = false;
+        self.duvida = false;
+        self.rede(false);
         self.cifradas = None;
         self.sem_sinais = false;
         self.vi_aparelhos = None;
@@ -1818,6 +2105,7 @@ impl Servico {
         match resultado {
             Ok((amigos, pedidos, salas)) => {
                 self.estado.amigos = lista(&amigos["friends"], ler_amigo);
+                self.guardar_copia(&amigos["friends"]);
                 if let Some(c) = self.cifradas.as_mut() {
                     c.ver_aparelhos(&amigos);
                 }
@@ -2134,5 +2422,248 @@ mod testes_do_link {
         assert!(token_de_amigo("lucas").is_none());
         assert!(token_de_amigo("telap2p://amigo/curto").is_none());
         assert!(token_de_amigo("https://x.com/b/AbCdEfGhIjKlMnOpQrStUvWx").is_none());
+    }
+}
+
+#[cfg(test)]
+mod testes_da_fila {
+    use super::*;
+
+    /// Uma RazzeAPI de mentira, só com o que as mensagens usam. `modo` faz a internet falhar na hora que o teste quer
+    mod falsa {
+        use super::*;
+        use std::io::{Read, Write};
+        use std::sync::Mutex;
+
+        #[derive(Clone, Copy, PartialEq)]
+        pub enum Modo {
+            Normal,
+            /// Ninguém responde
+            Fora,
+            /// O envio chega, mas a resposta dele se perde
+            PerdeARespostaDoEnvio,
+        }
+
+        pub struct Dados {
+            pub modo: Modo,
+            pub amigo: Value,
+            pub mensagens: Vec<Value>,
+            pub sinais: Vec<Value>,
+        }
+
+        pub const ANA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        pub const BETO: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+        pub fn abrir(amigo: Value) -> (String, Arc<Mutex<Dados>>) {
+            let ouvinte = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = format!("http://{}", ouvinte.local_addr().unwrap());
+            let dados = Arc::new(Mutex::new(Dados { modo: Modo::Normal, amigo, mensagens: Vec::new(), sinais: Vec::new() }));
+            let d = dados.clone();
+            std::thread::spawn(move || {
+                for mut s in ouvinte.incoming().map_while(Result::ok) {
+                    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+                    let (mut lido, mut pedaco) = (Vec::new(), [0u8; 4096]);
+                    let (cabeca, corpo) = loop {
+                        let Ok(n) = s.read(&mut pedaco) else { break (String::new(), Value::Null) };
+                        lido.extend_from_slice(&pedaco[..n]);
+                        let texto = String::from_utf8_lossy(&lido).into_owned();
+                        let Some((cabeca, corpo)) = texto.split_once("\r\n\r\n") else {
+                            if n == 0 {
+                                break (String::new(), Value::Null);
+                            }
+                            continue;
+                        };
+                        let tamanho = cabeca.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|t| t.trim().parse::<usize>().ok())).unwrap_or(0);
+                        if corpo.len() >= tamanho || n == 0 {
+                            break (cabeca.to_owned(), serde_json::from_str(corpo).unwrap_or(Value::Null));
+                        }
+                    };
+                    let mut d = d.lock().unwrap();
+                    let mut partes = cabeca.split(' ');
+                    let (metodo, caminho) = (partes.next().unwrap_or(""), partes.next().unwrap_or(""));
+                    if d.modo == Modo::Fora {
+                        continue;
+                    }
+                    let resposta = match (metodo, caminho.split('?').next().unwrap_or("")) {
+                        ("GET", "/v1/me") => json!({ "user": { "id": ANA, "displayName": "Ana", "handle": "ana#0001" } }),
+                        ("GET", "/v1/friends") => json!({ "friends": [d.amigo] }),
+                        ("GET", "/v1/me/dm-devices") => json!({ "devices": [] }),
+                        ("GET", "/v1/messages") => {
+                            let apos: u64 = caminho.split_once("after=").map_or(0, |(_, n)| n.parse().unwrap());
+                            json!({ "messages": d.mensagens.iter().filter(|m| m["seq"].as_u64() > Some(apos)).collect::<Vec<_>>(), "more": false })
+                        }
+                        ("POST", "/v1/messages") => {
+                            let seq = d.mensagens.len() as u64 + 1;
+                            let m = json!({ "id": format!("{seq:032x}"), "seq": seq, "from": ANA, "to": corpo["to"], "text": corpo["text"], "createdAt": mensagens::agora_ms() });
+                            d.mensagens.push(m.clone());
+                            if d.modo == Modo::PerdeARespostaDoEnvio {
+                                d.modo = Modo::Normal;
+                                continue;
+                            }
+                            json!({ "message": m })
+                        }
+                        ("POST", "/v1/signals") => {
+                            d.sinais.push(corpo);
+                            json!({ "id": "1" })
+                        }
+                        ("GET", "/v1/signals") => json!({ "signals": [] }),
+                        _ => json!({ "ok": true }),
+                    }
+                    .to_string();
+                    let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resposta}", resposta.len());
+                }
+            });
+            (base, dados)
+        }
+    }
+
+    struct PcDaAna {
+        conta: Conta,
+        eventos: Receiver<EventoConta>,
+    }
+
+    impl PcDaAna {
+        fn nova(base: &str, pasta: &Path) -> PcDaAna {
+            let (envia, eventos) = channel();
+            PcDaAna { conta: Conta::iniciar(base, pasta, move |e| drop(envia.send(e))).unwrap(), eventos }
+        }
+
+        fn ate<T>(&self, o_que: &str, mut achar: impl FnMut(EventoConta) -> Option<T>) -> T {
+            let limite = Instant::now() + Duration::from_secs(12);
+            loop {
+                let e = self.eventos.recv_timeout(limite.saturating_duration_since(Instant::now())).unwrap_or_else(|_| panic!("não chegou: {o_que}"));
+                if let Some(v) = achar(e) {
+                    return v;
+                }
+            }
+        }
+
+        /// A mensagem que espera saiu, e no lugar dela ficou a do servidor
+        fn ate_ir(&self, texto: &str) {
+            let id = self.ate("a que espera", |e| if let EventoConta::Mensagem { mensagem: m, .. } = e { (m.texto == texto && m.envio == Envio::Pendente).then_some(m.id) } else { None });
+            self.ate("sair da espera", |e| matches!(e, EventoConta::Tirou { id: i, .. } if i == id).then_some(()));
+        }
+    }
+
+    #[test]
+    fn a_mensagem_espera_a_internet_e_chega_uma_vez_so() {
+        use falsa::{BETO, Modo};
+        let beto = mensagens::Par::novo();
+        let chave = mensagens::publica_em_base64(&beto.publica);
+        let (base, api) = falsa::abrir(json!({ "id": BETO, "displayName": "Beto", "handle": "beto#0002", "dmKey": chave }));
+        let pasta = std::env::temp_dir().join(format!("nebula-fila-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        assert!(Cofre::new(&pasta).guardar(&base, "token-de-teste"));
+        // O que o Beto abriria, na ordem do servidor
+        let chegaram = || -> Vec<String> {
+            api.lock().unwrap().mensagens.iter().map(|m| match mensagens::abrir(&beto, BETO, falsa::ANA, BETO, m["text"].as_str().unwrap(), Tipo::Mensagem) { Aberta::Texto { texto, .. } => texto, _ => "não abriu".to_owned() }).collect()
+        };
+        let modo = |m: Modo| api.lock().unwrap().modo = m;
+
+        let ana = PcDaAna::nova(&base, &pasta);
+        ana.ate("a conta", |e| matches!(e, EventoConta::Mudou(e) if e.usuario.is_some() && e.amigos.len() == 1).then_some(()));
+        ana.conta.mandar(BETO, "oi");
+        ana.ate_ir("oi");
+
+        // Sem internet: fica na conversa esperando, e vai quando ela volta
+        modo(Modo::Fora);
+        ana.conta.mandar(BETO, "sem internet");
+        let id = ana.ate("a que espera", |e| if let EventoConta::Mensagem { mensagem: m, .. } = e { (m.envio == Envio::Pendente).then_some(m.id) } else { None });
+        ana.ate("o aviso de sem rede", |e| matches!(e, EventoConta::SemRede(true)).then_some(()));
+        assert_eq!(chegaram(), ["oi"]);
+        modo(Modo::Normal);
+        ana.ate("sair da espera", |e| matches!(e, EventoConta::Tirou { id: i, .. } if i == id).then_some(()));
+
+        // O servidor recebeu, mas a resposta se perdeu: não vai de novo
+        modo(Modo::PerdeARespostaDoEnvio);
+        ana.conta.mandar(BETO, "resposta perdida");
+        ana.ate_ir("resposta perdida");
+        assert_eq!(chegaram(), ["oi", "sem internet", "resposta perdida"]);
+
+        // Fechar o app com uma esperando, e abrir ainda sem internet: as conversas aparecem, e ela vai depois
+        modo(Modo::Fora);
+        ana.conta.mandar(BETO, "antes de fechar");
+        ana.ate("a que espera", |e| matches!(e, EventoConta::Mensagem { mensagem: m, .. } if m.envio == Envio::Pendente).then_some(()));
+        drop(ana);
+        std::thread::sleep(Duration::from_millis(500));
+        let ana = PcDaAna::nova(&base, &pasta);
+        let conversas = ana.ate("as conversas sem internet", |e| if let EventoConta::Conversas(c) = e { Some(c) } else { None });
+        assert_eq!(conversas[0].1.iter().map(|m| m.texto.as_str()).collect::<Vec<_>>(), ["oi", "sem internet", "resposta perdida", "antes de fechar"]);
+        let estado = ana.ate("a conta sem internet", |e| if let EventoConta::Mudou(e) = e { e.usuario.is_some().then_some(e) } else { None });
+        assert_eq!((estado.usuario.unwrap().nome.as_str(), estado.amigos[0].nome.as_str(), estado.amigos[0].online), ("Ana", "Beto", false));
+        modo(Modo::Normal);
+        ana.ate("sair da espera", |e| matches!(e, EventoConta::Tirou { .. }).then_some(()));
+        assert_eq!(chegaram().last().unwrap(), "antes de fechar");
+        assert_eq!(chegaram().len(), 4);
+
+        // O amigo sem a chave: não adianta esperar, e a mensagem diz por quê. Com ela, "tentar de novo" manda
+        api.lock().unwrap().amigo["dmKey"] = Value::Null;
+        ana.conta.mandar(BETO, "sem chave");
+        let (id, motivo) = ana.ate("a que falhou", |e| if let EventoConta::Envio { id, envio: Envio::Falhou(m), .. } = e { Some((id, m)) } else { None });
+        assert!(motivo.contains("precisa atualizar"), "{motivo}");
+        api.lock().unwrap().amigo["dmKey"] = json!(chave);
+        ana.conta.mudar_envio(BETO, &id, Envio::Pendente);
+        ana.ate("sair da espera", |e| matches!(e, EventoConta::Tirou { id: i, .. } if i == id).then_some(()));
+        assert_eq!(chegaram().len(), 5);
+
+        // Apagar tira deste PC, e a leitura não traz de volta
+        let id = format!("{:032x}", 1);
+        ana.conta.apagar_mensagem(BETO, &id);
+        ana.ate("apagar", |e| matches!(e, EventoConta::Tirou { id: i, .. } if i == id).then_some(()));
+        drop(ana);
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!Historico::abrir(&pasta.join("mensagens").join(falsa::ANA)).conversa(BETO).iter().any(|m| m.id == id));
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn o_sinal_vai_para_cada_aparelho_conhecido_do_amigo() {
+        use falsa::BETO;
+        let pares = [mensagens::Par::novo(), mensagens::Par::novo(), mensagens::Par::novo()];
+        let chave = |i: usize| mensagens::publica_em_base64(&pares[i].publica);
+        let aparelho = |i: usize| json!({ "id": format!("{i:016x}"), "publicKey": chave(i), "nome": "PC", "plataforma": "windows" });
+        let (base, api) = falsa::abrir(json!({ "id": BETO, "displayName": "Beto", "dmKey": chave(1), "dmKeys": [aparelho(0), aparelho(1)] }));
+        let pasta = std::env::temp_dir().join(format!("nebula-sinais-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        assert!(Cofre::new(&pasta).guardar(&base, "token-de-teste"));
+        let ana = PcDaAna::nova(&base, &pasta);
+        ana.ate("a conta", |e| matches!(e, EventoConta::Mudou(e) if e.amigos.len() == 1).then_some(()));
+        let sinais = |quantos: usize| {
+            let limite = Instant::now() + Duration::from_secs(5);
+            loop {
+                let lista = std::mem::take(&mut api.lock().unwrap().sinais);
+                if lista.len() >= quantos {
+                    return lista;
+                }
+                api.lock().unwrap().sinais = lista;
+                assert!(Instant::now() < limite, "os sinais não saíram");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        let abre = |s: &Value, i: usize| matches!(mensagens::abrir(&pares[i], BETO, falsa::ANA, BETO, s["text"].as_str().unwrap(), Tipo::Sinal), Aberta::Texto { texto, .. } if texto == "oferta");
+        // Para todos: cada um com o seu, que só ele abre
+        ana.conta.sinal(BETO, "oferta", "");
+        let lista = sinais(2);
+        assert_eq!(lista.len(), 2);
+        for (i, s) in lista.iter().enumerate() {
+            assert_eq!(s["toDevice"], json!(format!("{i:016x}")));
+            assert!(abre(s, i) && !abre(s, 1 - i));
+        }
+        // A resposta vai só para quem ofereceu
+        ana.conta.sinal(BETO, "oferta", &format!("{:016x}", 1));
+        let lista = sinais(1);
+        assert!(lista.len() == 1 && abre(&lista[0], 1));
+        // Um aparelho que ainda não mandou mensagem não recebe; a chave principal de quem usa um app sem aparelhos também só se já
+        // for conhecida
+        api.lock().unwrap().amigo["dmKeys"] = json!([aparelho(0), aparelho(2)]);
+        ana.conta.atualizar();
+        ana.ate("a lista nova", |e| matches!(e, EventoConta::Mudou(e) if e.amigos.first().is_some_and(|a| a.aparelhos.contains(&chave(2)))).then_some(()));
+        ana.conta.sinal(BETO, "oferta", "");
+        let lista = sinais(2);
+        assert_eq!(lista.len(), 2);
+        assert!(abre(&lista[0], 0) && abre(&lista[1], 1) && lista[1]["toDevice"].is_null(), "a principal, conhecida, vai sem aparelho");
+        drop(ana);
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = std::fs::remove_dir_all(pasta);
     }
 }

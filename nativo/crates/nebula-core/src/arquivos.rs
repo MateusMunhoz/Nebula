@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,11 @@ const MAX_PEDACO: usize = 256 * 1024;
 /// Quantos pedaços podem esperar a conexão, como o `waitRoomBuffer` do app atual
 const MAX_NA_FILA: usize = 20;
 const PROGRESSO_A_CADA: Duration = Duration::from_millis(200);
+/// Sem nenhum pedaço por esse tempo, o download parou: a conexão de quem manda caiu no meio. Mais que a volta para a sala (30 s)
+const SEM_PEDACO: Duration = Duration::from_secs(45);
+/// Os motivos em que não adianta pedir de novo
+pub const QUEM_MANDOU_SAIU: &str = "quem mandou saiu da sala";
+pub const INDISPONIVEL: &str = "não está mais disponível";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EventoArquivo {
@@ -44,6 +50,12 @@ struct Baixando {
     pedacos: u64,
     bytes: u64,
     avisou: Instant,
+    /// Quando veio o último pedaço
+    ultimo: Instant,
+    /// Qual pedido é este: o vigia de um pedido antigo não derruba o novo do mesmo arquivo
+    vez: u64,
+    /// Pedido outra vez depois de falhar: pedaços do envio antigo ainda podem estar no caminho
+    de_novo: bool,
 }
 
 struct Interno {
@@ -52,8 +64,11 @@ struct Interno {
     avisar: Box<dyn Fn(EventoArquivo) + Send + Sync>,
     meus: Mutex<HashMap<String, PathBuf>>,
     baixando: Mutex<HashMap<String, Baixando>>,
-    /// Quem está recebendo o quê agora
-    enviando: Mutex<HashSet<(String, String)>>,
+    /// Quem está recebendo o quê agora, e qual envio é: pedido de novo, o envio antigo para
+    enviando: Mutex<HashMap<(String, String), u64>>,
+    /// Os que já falharam ou foram cancelados aqui
+    falharam: Mutex<HashSet<String>>,
+    vez: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -84,7 +99,7 @@ fn ficha() -> String {
 impl Arquivos {
     /// `pasta`: onde ficam os arquivos recebidos até alguém salvar
     pub fn new(pasta: PathBuf, saida: impl Saida + 'static, avisar: impl Fn(EventoArquivo) + Send + Sync + 'static) -> Arquivos {
-        Arquivos { interno: Arc::new(Interno { pasta, saida: Box::new(saida), avisar: Box::new(avisar), meus: Mutex::default(), baixando: Mutex::default(), enviando: Mutex::default() }) }
+        Arquivos { interno: Arc::new(Interno { pasta, saida: Box::new(saida), avisar: Box::new(avisar), meus: Mutex::default(), baixando: Mutex::default(), enviando: Mutex::default(), falharam: Mutex::default(), vez: AtomicU64::new(0) }) }
     }
 
     /// Prepara um arquivo para o chat. Ele fica disponível enquanto a sala durar
@@ -113,36 +128,69 @@ impl Arquivos {
         let Ok(destino) = File::create(&caminho) else {
             return (i.avisar)(EventoArquivo::Falhou { id: arquivo.id.clone(), motivo: "não foi possível gravar neste PC".to_owned() });
         };
-        let baixando = Baixando { de: de.to_owned(), tamanho: arquivo.tamanho, caminho, escrita: BufWriter::new(destino), pedacos: 0, bytes: 0, avisou: Instant::now() };
+        let vez = i.vez.fetch_add(1, Ordering::Relaxed);
+        let de_novo = i.falharam.lock().unwrap().contains(&arquivo.id);
+        let baixando = Baixando { de: de.to_owned(), tamanho: arquivo.tamanho, caminho, escrita: BufWriter::new(destino), pedacos: 0, bytes: 0, avisou: Instant::now(), ultimo: Instant::now(), vez, de_novo };
         i.baixando.lock().unwrap().insert(arquivo.id.clone(), baixando);
         i.saida.sinal(de, json!({ "side": "file", "want": arquivo.id }));
+        self.vigiar(arquivo.id.clone(), vez);
+    }
+
+    /// Derruba o download que parou de receber pedaços, em vez de ficar preso numa porcentagem
+    fn vigiar(&self, id: String, vez: u64) {
+        let fraco = Arc::downgrade(&self.interno);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(5));
+                let Some(interno) = fraco.upgrade() else { return };
+                if (Arquivos { interno }).vencer(&id, vez, SEM_PEDACO) {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// `true` quando este pedido acabou: terminou, foi trocado por outro ou passou `limite` sem nenhum pedaço (e aí falha)
+    fn vencer(&self, id: &str, vez: u64, limite: Duration) -> bool {
+        let parado = match self.interno.baixando.lock().unwrap().get(id).filter(|b| b.vez == vez) {
+            Some(b) => b.ultimo.elapsed() >= limite,
+            None => return true,
+        };
+        if parado {
+            self.falhou(id, "a conexão parou, tente de novo");
+        }
+        parado
     }
 
     pub fn cancelar(&self, id: &str) {
+        self.largar(id, true);
+    }
+
+    /// Esquece o download. `avisar`: quem manda para de mandar, em vez de continuar até o fim à toa
+    fn largar(&self, id: &str, avisar: bool) {
         let i = &self.interno;
-        if let Some(b) = i.baixando.lock().unwrap().remove(id) {
+        let Some(b) = i.baixando.lock().unwrap().remove(id) else { return };
+        i.falharam.lock().unwrap().insert(id.to_owned());
+        if avisar {
             i.saida.sinal(&b.de, json!({ "side": "file", "cancel": id }));
-            drop(b.escrita);
-            let _ = std::fs::remove_file(b.caminho);
         }
+        drop(b.escrita);
+        let _ = std::fs::remove_file(b.caminho);
     }
 
     fn falhou(&self, id: &str, motivo: &str) {
         let i = &self.interno;
-        if let Some(b) = i.baixando.lock().unwrap().remove(id) {
-            drop(b.escrita);
-            let _ = std::fs::remove_file(b.caminho);
-        }
+        self.largar(id, motivo != QUEM_MANDOU_SAIU && motivo != INDISPONIVEL);
         (i.avisar)(EventoArquivo::Falhou { id: id.to_owned(), motivo: motivo.to_owned() });
     }
 
     /// Quem saiu da sala leva os arquivos dele
     pub fn saiu(&self, id_da_pessoa: &str) {
         let i = &self.interno;
-        i.enviando.lock().unwrap().retain(|(para, _)| para != id_da_pessoa);
+        i.enviando.lock().unwrap().retain(|(para, _), _| para != id_da_pessoa);
         let dele: Vec<String> = i.baixando.lock().unwrap().iter().filter(|(_, b)| b.de == id_da_pessoa).map(|(id, _)| id.clone()).collect();
         for id in dele {
-            self.falhou(&id, "quem mandou saiu da sala");
+            self.falhou(&id, QUEM_MANDOU_SAIU);
         }
     }
 
@@ -152,6 +200,7 @@ impl Arquivos {
         i.meus.lock().unwrap().clear();
         i.enviando.lock().unwrap().clear();
         i.baixando.lock().unwrap().clear();
+        i.falharam.lock().unwrap().clear();
         let _ = std::fs::remove_dir_all(&i.pasta);
     }
 
@@ -171,21 +220,28 @@ impl Arquivos {
         let Some(caminho) = i.meus.lock().unwrap().get(id).cloned() else {
             return i.saida.sinal(para, json!({ "side": "file", "fileId": id, "unavailable": true }));
         };
+        // Pedido outra vez (o download falhou lá): o envio antigo para, e este começa do primeiro pedaço
         let chave = (para.to_owned(), id.to_owned());
-        if !i.enviando.lock().unwrap().insert(chave.clone()) {
-            return;
-        }
+        let vez = i.vez.fetch_add(1, Ordering::Relaxed);
+        i.enviando.lock().unwrap().insert(chave.clone(), vez);
         std::thread::spawn(move || {
+            let continua = || i.enviando.lock().unwrap().get(&chave) == Some(&vez);
+            let acabou = || {
+                let mut enviando = i.enviando.lock().unwrap();
+                if enviando.get(&chave) == Some(&vez) {
+                    enviando.remove(&chave);
+                }
+            };
             let aberto = File::open(&caminho).and_then(|f| f.metadata().map(|m| (f, m.len())));
             let Ok((mut origem, tamanho)) = aberto else {
                 i.saida.sinal(&chave.0, json!({ "side": "file", "fileId": chave.1, "unavailable": true }));
-                i.enviando.lock().unwrap().remove(&chave);
+                acabou();
                 return;
             };
             let total = tamanho.div_ceil(PEDACO as u64).max(1);
             let mut pedaco = vec![0u8; PEDACO];
             for parte in 0..total {
-                if !i.enviando.lock().unwrap().contains(&chave) {
+                if !continua() {
                     return;
                 }
                 let mut lido = 0;
@@ -196,11 +252,11 @@ impl Arquivos {
                     }
                 }
                 i.saida.sinal(&chave.0, json!({ "side": "file", "fileId": chave.1, "part": parte, "total": total, "data": STANDARD.encode(&pedaco[..lido]) }));
-                while i.saida.na_fila() > MAX_NA_FILA && i.enviando.lock().unwrap().contains(&chave) {
+                while i.saida.na_fila() > MAX_NA_FILA && continua() {
                     std::thread::sleep(Duration::from_millis(10));
                 }
             }
-            i.enviando.lock().unwrap().remove(&chave);
+            acabou();
         });
     }
 
@@ -210,7 +266,11 @@ impl Arquivos {
         let Some(b) = baixando.get_mut(id).filter(|b| b.de == de) else { return };
         if dados["unavailable"] == true {
             drop(baixando);
-            return self.falhou(id, "não está mais disponível");
+            return self.falhou(id, INDISPONIVEL);
+        }
+        // Resto do envio antigo, que ainda estava no caminho quando pedi de novo
+        if b.de_novo && b.pedacos == 0 && dados["part"].as_u64().is_some_and(|p| p > 0) {
+            return;
         }
         let (Some(parte), Some(total), Some(texto)) = (dados["part"].as_u64(), dados["total"].as_u64(), dados["data"].as_str()) else {
             drop(baixando);
@@ -225,6 +285,7 @@ impl Arquivos {
             drop(baixando);
             return self.falhou(id, "não foi possível gravar neste PC");
         }
+        b.ultimo = Instant::now();
         b.pedacos += 1;
         b.bytes += conteudo.len() as u64;
         if b.pedacos < total {
@@ -324,6 +385,38 @@ mod testes {
         a.baixar("1", &oferta(4));
         a.receber("1", &json!({ "fileId": "abcdefgh1234", "part": 0, "total": 2, "data": STANDARD.encode("abcdefgh") }));
         assert!(matches!(eventos.recv().unwrap(), EventoArquivo::Falhou { .. }), "mais bytes do que anunciou");
+        a.limpar();
+    }
+
+    #[test]
+    fn o_que_falhou_pode_ser_pedido_de_novo() {
+        let (a, sinais, eventos) = montar("de-novo");
+        a.baixar("1", &oferta(4));
+        assert_eq!(sinais.recv().unwrap().1["want"], "abcdefgh1234");
+        a.receber("1", &json!({ "fileId": "abcdefgh1234", "part": 1, "total": 2, "data": STANDARD.encode("ab") }));
+        assert!(matches!(eventos.recv().unwrap(), EventoArquivo::Falhou { .. }));
+        assert_eq!(sinais.recv().unwrap().1["cancel"], "abcdefgh1234", "quem manda para de mandar");
+        // De novo: o resto do envio antigo não derruba o novo
+        a.baixar("1", &oferta(4));
+        a.receber("1", &json!({ "fileId": "abcdefgh1234", "part": 1, "total": 2, "data": STANDARD.encode("cd") }));
+        assert!(eventos.try_recv().is_err());
+        for (parte, texto) in [(0, "ab"), (1, "cd")] {
+            a.receber("1", &json!({ "fileId": "abcdefgh1234", "part": parte, "total": 2, "data": STANDARD.encode(texto) }));
+        }
+        let EventoArquivo::Pronto { caminho, .. } = eventos.recv().unwrap() else { panic!("não terminou") };
+        assert_eq!(std::fs::read(caminho).unwrap(), b"abcd");
+        a.limpar();
+    }
+
+    #[test]
+    fn download_parado_falha_em_vez_de_ficar_preso() {
+        let (a, _s, eventos) = montar("parado");
+        a.baixar("1", &oferta(4));
+        let vez = a.interno.baixando.lock().unwrap()["abcdefgh1234"].vez;
+        assert!(!a.vencer("abcdefgh1234", vez, Duration::from_secs(60)), "ainda no prazo");
+        assert!(a.vencer("abcdefgh1234", vez + 1, Duration::ZERO) && eventos.try_recv().is_err(), "o vigia de outro pedido não mexe neste");
+        assert!(a.vencer("abcdefgh1234", vez, Duration::ZERO));
+        assert!(matches!(eventos.recv().unwrap(), EventoArquivo::Falhou { motivo, .. } if motivo.contains("tente de novo")));
         a.limpar();
     }
 

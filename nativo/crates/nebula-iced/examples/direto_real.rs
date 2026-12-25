@@ -30,7 +30,7 @@ struct Beto {
 }
 
 enum DoBeto {
-    Sinais(Vec<(String, String)>),
+    Sinais(Vec<(String, String, String)>),
     Midia(EventoMidia),
 }
 
@@ -92,7 +92,7 @@ fn main() {
                 let eu = estado.lock().unwrap().usuario.as_ref().map(|u| u.id.clone()).unwrap_or_default();
                 match e {
                     DoBeto::Sinais(sinais) => {
-                        for (de, texto) in sinais {
+                        for (de, texto, _) in sinais {
                             let m: Value = serde_json::from_str(&texto).unwrap();
                             let (sdp, s) = (m["sdp"].as_str().unwrap_or(""), m["s"].as_str().unwrap_or(""));
                             match m["t"].as_str() {
@@ -103,7 +103,7 @@ fn main() {
                             }
                         }
                     }
-                    DoBeto::Midia(EventoMidia::DiretoSinal { para, texto }) => beto.sinal(&para, &texto),
+                    DoBeto::Midia(EventoMidia::DiretoSinal { para, texto }) => beto.sinal(&para, &texto, ""),
                     DoBeto::Midia(EventoMidia::DiretoAberto { .. }) => visto.lock().unwrap().aberto = true,
                     DoBeto::Midia(EventoMidia::DiretoCaiu { .. }) => visto.lock().unwrap().aberto = false,
                     DoBeto::Midia(EventoMidia::DiretoMensagem { amigo, texto }) => {
@@ -229,7 +229,7 @@ fn main() {
                 _ => vec![],
             },
             // A Ana manda as notas (o seletor de arquivos fica de fora: os escolhidos entram direto)
-            13 => avancar(14, vec![Mensagem::AnexosDaConversa(id_beto.clone(), vec![caminho_notas.clone()])]),
+            13 => avancar(14, vec![Mensagem::AnexosDaConversa(id_beto.clone(), vec![caminho_notas.clone()]), Mensagem::EnviarConversa]),
             14 if visto.lock().unwrap().baixados.iter().any(|(nome, _)| nome == "notas.txt") => {
                 let bytes = visto.lock().unwrap().baixados.iter().find(|(nome, _)| nome == "notas.txt").unwrap().1.clone();
                 assert_eq!(bytes, notas, "as notas chegaram iguais no Beto");

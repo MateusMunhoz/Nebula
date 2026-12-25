@@ -14,6 +14,8 @@ const LADO_MAXIMO: u32 = 16_384;
 const MEMORIA: u64 = 512 * 1024 * 1024;
 /// Uma imagem parada maior que isso é reduzida
 const LADO_NA_TELA: u32 = 1600;
+/// A que ficou só com a miniatura: o dobro do tamanho em que ela aparece na lista
+const LADO_NA_LISTA: u32 = 520;
 /// Os quadros de uma animação maiores que isso são reduzidos
 const LADO_DA_ANIMACAO: u32 = 800;
 /// A soma dos quadros tem um teto: passou, fica só o primeiro, parado
@@ -29,11 +31,33 @@ pub struct Figura {
     pub quadros: Vec<image::Handle>,
     /// Quando cada quadro termina, contado do começo da animação (vazio na imagem parada)
     fins: Vec<Duration>,
+    /// Ficou só a miniatura, para não ocupar a memória. Para ver grande, abre o arquivo de novo
+    pub encolhida: bool,
 }
 
 impl Figura {
     pub fn parada(imagem: image::Handle) -> Figura {
-        Figura { quadros: vec![imagem], fins: Vec::new() }
+        Figura { quadros: vec![imagem], fins: Vec::new(), encolhida: false }
+    }
+
+    /// Quanto os quadros ocupam na memória
+    pub fn bytes(&self) -> usize {
+        self.quadros.iter().map(|q| if let image::Handle::Rgba { pixels, .. } = q { pixels.len() } else { 0 }).sum()
+    }
+
+    /// Só o primeiro quadro, do tamanho em que ele aparece na lista
+    pub fn encolher(&mut self) {
+        if self.encolhida {
+            return;
+        }
+        self.parar();
+        self.encolhida = true;
+        if let image::Handle::Rgba { width, height, pixels, .. } = &self.quadros[0]
+            && (*width > LADO_NA_LISTA || *height > LADO_NA_LISTA)
+            && let Some(inteira) = image_crate::RgbaImage::from_raw(*width, *height, pixels.to_vec())
+        {
+            self.quadros[0] = para_a_tela(DynamicImage::ImageRgba8(inteira).thumbnail(LADO_NA_LISTA, LADO_NA_LISTA));
+        }
     }
 
     pub fn animada(&self) -> bool {
@@ -150,7 +174,7 @@ fn animacao_de<R: std::io::BufRead + std::io::Seek + 'static>(arquivo: R, format
         }
         _ => return None,
     };
-    let mut figura = Figura { quadros: Vec::new(), fins: Vec::new() };
+    let mut figura = Figura { quadros: Vec::new(), fins: Vec::new(), encolhida: false };
     let (mut fim, mut memoria) = (Duration::ZERO, 0usize);
     for quadro in quadros {
         let quadro = quadro.ok()?;

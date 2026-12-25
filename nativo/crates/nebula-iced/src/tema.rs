@@ -3,10 +3,11 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use iced::widget::{Space, button, canvas, column, container, pick_list, row, scrollable, slider, stack, svg, text, text_input, tooltip};
+use iced::widget::{Space, button, canvas, column, container, pick_list, row, scrollable, slider, stack, text, text_input, tooltip};
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding, Point, Rectangle, Renderer, Shadow, Theme, font, mouse};
 
 use crate::app::Mensagem;
+use crate::nitido::{Desenho as SvgNitido, image, svg};
 use crate::astro::{Astro, Paradas, astro, fraca};
 use crate::arasaka::Listras as ListrasDeMonitor;
 use crate::eva::{CHAKRA_FORTE, Chanfro, MINCHO, ROXO, TERMINAL, marcas};
@@ -19,11 +20,15 @@ pub fn definir_escala(escala: f32) {
     ESCALA.store(escala.to_bits(), Ordering::Relaxed);
 }
 
+pub fn escala() -> f32 {
+    f32::from_bits(ESCALA.load(Ordering::Relaxed))
+}
+
 /// O lado que dá um número inteiro de pixels na tela. O iced gera o SVG com `ceil(lado × escala)` pixels e desenha sem suavizar:
 /// com 22,5 pixels, a imagem de 23 perde uma fileira, e o traço reto que estava nela quase some. Em posição fracionada ainda pode
 /// perder uma: por isso o traço padrão tem 2, como no app atual, e sobra outra fileira
 pub fn lado_exato(lado: f32) -> f32 {
-    let escala = f32::from_bits(ESCALA.load(Ordering::Relaxed));
+    let escala = escala();
     ((lado * escala).round() - 0.01) / escala
 }
 
@@ -45,6 +50,10 @@ pub struct Paleta {
     pub texto: Color,
     pub texto_2: Color,
     pub muted: Color,
+    /// O texto do que fica direto sobre o fundo do app, sem painel atrás (os três de cima são para os painéis)
+    pub texto_no_fundo: Color,
+    pub texto_2_no_fundo: Color,
+    pub muted_no_fundo: Color,
     pub accent: Color,
     /// O texto em cima do destaque: preto ou branco, o que tiver mais contraste
     pub tinta: Color,
@@ -75,6 +84,9 @@ pub const ESTELAR: Paleta = Paleta {
     texto: cor(0xD7DCE3),
     texto_2: cor(0xB8BDC3),
     muted: cor(0x989DA3),
+    texto_no_fundo: cor(0xD7DCE3),
+    texto_2_no_fundo: cor(0xB8BDC3),
+    muted_no_fundo: cor(0x989DA3),
     accent: cor(0x7FA3C7),
     tinta: Color::WHITE,
     ok: cor(0x39FF9F),
@@ -111,7 +123,8 @@ macro_rules! cores_da_paleta {
 
 cores_da_paleta! {
     BG => bg, PANEL => panel, PE => pe, CAMPO => campo, PANEL_2 => panel_2, PANEL_3 => panel_3, LINE => line, LINE_STRONG => line_strong,
-    TEXTO => texto, TEXTO_2 => texto_2, MUTED => muted, ACCENT => accent, TINTA => tinta, OK => ok, DANGER => danger, AMBAR => ambar,
+    TEXTO => texto, TEXTO_2 => texto_2, MUTED => muted,
+    TEXTO_NO_FUNDO => texto_no_fundo, TEXTO_2_NO_FUNDO => texto_2_no_fundo, MUTED_NO_FUNDO => muted_no_fundo, ACCENT => accent, TINTA => tinta, OK => ok, DANGER => danger, AMBAR => ambar,
     AVISO => aviso, COROA => coroa, SOL => sol, VIVO => vivo, TINTA_VIVO => tinta_vivo, FORTE => forte,
 }
 
@@ -164,15 +177,40 @@ pub fn tinta_de(hex: u32) -> u32 {
     if apca(0x000000, hex).abs() > apca(0xFFFFFF, hex).abs() { 0x000000 } else { 0xFFFFFF }
 }
 
+/// O texto em cima de uma cor da paleta: preto ou branco, o que tiver mais contraste
+pub fn tinta_sobre(c: Color) -> Color {
+    let canal = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    cor(tinta_de((canal(c.r) << 16) | (canal(c.g) << 8) | canal(c.b)))
+}
+
+/// O que clareia com o mouse em cima, num botão sem fundo que fica direto sobre o fundo do app. Com o fundo e o painel opostos (um
+/// claro e o outro escuro), o tom do painel esconderia a letra: vai um pouco da cor dela
+pub fn em_cima_no_fundo(do_painel: Color) -> Color {
+    if TEXTO_NO_FUNDO() == TEXTO() { do_painel } else { Color { a: 0.14, ..TEXTO_NO_FUNDO() } }
+}
+
+/// Quanto o fundo pode puxar os tons de um painel claro, por canal (0 a 255)
+const PUXAO_DO_FUNDO: f32 = 24.0;
+
 fn e_claro(hex: u32) -> bool {
     tinta_de(hex) == 0x000000
 }
 
+/// O painel puxado para a cor do fundo, sem passar de `PUXAO_DO_FUNDO`: perto do painel, é o próprio fundo; longe, só um toque dele
+fn puxado(painel: u32, fundo: u32) -> u32 {
+    let (p, f) = (rgb(painel), rgb(fundo));
+    let longe = (0..3).map(|i| (p[i] - f[i]).abs()).fold(0.0, f32::max);
+    misturar(painel, fundo, (PUXAO_DO_FUNDO / longe.max(1.0)).min(1.0))
+}
+
 /// As cores derivadas, quase com as mesmas contas de `palette` (renderer/preferencias-modelo.js)
 pub fn paleta_de(c: &CoresDoTema) -> Paleta {
-    let texto = c.texto.unwrap_or_else(|| tinta_de(c.fundo));
+    // Cada texto automático sai da cor que fica atrás dele, como `--text` e `--surface-text`
+    let sobre_fundo = c.texto.unwrap_or_else(|| tinta_de(c.fundo));
     let sobre_painel = c.texto.unwrap_or_else(|| tinta_de(c.painel));
-    let claro = e_claro(c.fundo) && e_claro(c.painel);
+    // Só o painel decide a conta dos tons: mudar o fundo não pode trocar a cor dos campos e dos cartões
+    let claro = e_claro(c.painel);
+    let tom = puxado(c.painel, c.fundo);
     // Sem um aviso próprio, laranja: o verde é só de quem fala, e o microfone desligado não pode parecer alguém falando
     let aviso = c.aviso.unwrap_or(if e_claro(c.painel) { 0xB4560B } else { 0xF0A04B });
     let linha = c.linha.unwrap_or_else(|| misturar(c.painel, sobre_painel, 0.18));
@@ -180,15 +218,18 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
         bg: cor(c.fundo),
         panel: cor(c.painel),
         pe: cor(misturar(c.painel, sobre_painel, 0.035)),
-        // Nos temas claros, os tons saem do fundo, para não virarem um cinza sem cor
-        campo: cor(if claro { misturar(c.fundo, 0x000000, 0.04) } else { misturar(c.painel, 0x000000, 0.15) }),
-        panel_2: cor(if claro { misturar(c.painel, c.fundo, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
-        panel_3: cor(if claro { misturar(c.fundo, 0x000000, 0.07) } else { misturar(c.painel, sobre_painel, 0.13) }),
+        // Nos temas claros, os tons puxam para o fundo, para não virarem um cinza sem cor
+        campo: cor(if claro { misturar(tom, 0x000000, 0.04) } else { misturar(c.painel, 0x000000, 0.15) }),
+        panel_2: cor(if claro { misturar(c.painel, tom, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
+        panel_3: cor(if claro { misturar(tom, 0x000000, 0.07) } else { misturar(c.painel, sobre_painel, 0.13) }),
         line: cor(linha),
         line_strong: cor(if c.linha.is_some() { misturar(linha, sobre_painel, 0.15) } else { misturar(c.painel, sobre_painel, 0.3) }),
-        texto: cor(texto),
-        texto_2: cor(misturar(texto, c.fundo, 0.15)),
-        muted: cor(misturar(texto, c.fundo, 0.3)),
+        texto: cor(sobre_painel),
+        texto_2: cor(misturar(sobre_painel, c.painel, 0.15)),
+        muted: cor(misturar(sobre_painel, c.painel, 0.3)),
+        texto_no_fundo: cor(sobre_fundo),
+        texto_2_no_fundo: cor(misturar(sobre_fundo, c.fundo, 0.15)),
+        muted_no_fundo: cor(misturar(sobre_fundo, c.fundo, 0.3)),
         accent: cor(c.destaque),
         tinta: cor(tinta_de(c.destaque)),
         ok: cor(c.quem_fala.unwrap_or(c.fala)),
@@ -199,7 +240,7 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
         sol: ESTELAR.sol,
         vivo: cor(c.ao_vivo.unwrap_or(c.destaque)),
         tinta_vivo: cor(tinta_de(c.ao_vivo.unwrap_or(c.destaque))),
-        forte: cor(if claro { misturar(c.painel, c.fundo, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
+        forte: cor(if claro { misturar(c.painel, tom, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
     }
 }
 
@@ -326,10 +367,14 @@ pub fn com_aparencia(p: Paleta, a: &Aparencia) -> (Paleta, Option<FundoDeVidro>)
     (q, fundo)
 }
 
-/// Usa as cores com o material e as bordas. No modo gamer o material fica opaco (as bordas continuam), como `glassMode`
+/// A paleta como ela aparece: com o material e as bordas. No modo gamer o material fica opaco (as bordas continuam), como `glassMode`
+pub fn como_aparece(paleta: Paleta, a: &Aparencia, gamer: bool) -> (Paleta, Option<FundoDeVidro>) {
+    com_aparencia(paleta, &if gamer { Aparencia { material: Material::Opaco, ..*a } } else { *a })
+}
+
+/// Usa as cores com o material e as bordas
 pub fn usar_cores(paleta: Paleta, a: &Aparencia, gamer: bool) {
-    let a = if gamer { Aparencia { material: Material::Opaco, ..*a } } else { *a };
-    let (p, fundo) = com_aparencia(paleta, &a);
+    let (p, fundo) = como_aparece(paleta, a, gamer);
     usar_paleta(p);
     *VIDRO.write().unwrap_or_else(std::sync::PoisonError::into_inner) = fundo;
 }
@@ -371,10 +416,37 @@ pub const PERSONALIZADO: &str = "personalizado";
 /// A paleta das preferências: um tema pronto ou, em [`PERSONALIZADO`], as cores escolhidas (iguais às do padrão, o Estelar)
 pub fn paleta_das_cores(id: &str, proprias: Option<&CoresDoTema>) -> Paleta {
     match proprias.filter(|_| id == PERSONALIZADO) {
-        Some(c) if *c != TEMAS_DE_CORES[0].cores => paleta_de(c),
-        Some(_) => ESTELAR,
+        Some(c) => perto_do_estelar(c),
         None => paleta_do_tema(id),
     }
+}
+
+/// As cores escolhidas partindo do padrão: o que elas não mudaram continua com os tons afinados do Estelar. Sem isso, mudar só o
+/// fundo do padrão mexia também no laranja dos avisos e em outros tons
+fn perto_do_estelar(c: &CoresDoTema) -> Paleta {
+    let padrao = &TEMAS_DE_CORES[0].cores;
+    let (mut p, conta) = (paleta_de(c), paleta_de(padrao));
+    macro_rules! afinar {
+        ($($campo:ident),*) => { $(if p.$campo == conta.$campo { p.$campo = ESTELAR.$campo; })* };
+    }
+    afinar!(bg, panel, line, texto, accent, ok, ambar, aviso, vivo);
+    // Estes saem de mais de uma cor: só valem com todas elas iguais às do padrão
+    if (c.painel, c.texto) == (padrao.painel, padrao.texto) {
+        afinar!(pe, campo, panel_2, panel_3, texto_2, muted, forte);
+    }
+    if (c.painel, c.texto, c.linha) == (padrao.painel, padrao.texto, padrao.linha) {
+        afinar!(line_strong);
+    }
+    if (c.fundo, c.texto) == (padrao.fundo, padrao.texto) {
+        afinar!(texto_no_fundo, texto_2_no_fundo, muted_no_fundo);
+    }
+    if c.destaque == padrao.destaque {
+        afinar!(tinta);
+    }
+    if c.ao_vivo.unwrap_or(c.destaque) == padrao.destaque {
+        afinar!(tinta_vivo);
+    }
+    p
 }
 
 /// As cores de agora, para começar a mexer numa: as escolhidas ou as do tema pronto
@@ -383,6 +455,11 @@ pub fn cores_de_agora(id: &str, proprias: Option<&CoresDoTema>) -> CoresDoTema {
         Some(c) => *c,
         None => *cores_pelo_id(id).unwrap_or(&TEMAS_DE_CORES[0].cores),
     }
+}
+
+/// O texto escolhido some no fundo ou nos painéis. O automático nunca some: sai da cor que está atrás dele
+pub fn texto_dificil(c: &CoresDoTema) -> bool {
+    c.texto.is_some_and(|t| [c.fundo, c.painel].iter().any(|atras| apca(t, *atras).abs() < 45.0))
 }
 
 /// Um código de cor, como `hex` do app atual: 3 ou 6 dígitos hexadecimais, com ou sem "#"
@@ -819,6 +896,77 @@ mod testes_da_paleta {
         assert_eq!(cores_de_json(&cores_em_json(&minhas)), Some(minhas));
     }
 
+    /// O contraste entre duas cores, como no WCAG (1 a 21)
+    fn contraste(a: Color, b: Color) -> f32 {
+        let luz = |c: Color| [(c.r, 0.2126), (c.g, 0.7152), (c.b, 0.0722)].map(|(v, peso)| peso * if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }).iter().sum::<f32>();
+        let (x, y) = (luz(a), luz(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn mudar_so_o_fundo_nao_mexe_nos_paineis() {
+        for t in &TEMAS_DE_CORES {
+            let antes = paleta_das_cores(PERSONALIZADO, Some(&t.cores));
+            for fundo in [0x5E9FFF, 0x000000, 0xFFFFFF, 0xA3A3A3, 0xA4A4A4, 0x808080] {
+                let c = CoresDoTema { fundo, ..t.cores };
+                let p = paleta_das_cores(PERSONALIZADO, Some(&c));
+                let onde = format!("{} com fundo {}", t.id, em_hex(fundo));
+                // O que é dos painéis, do destaque e dos avisos fica igual
+                assert_eq!((p.texto, p.texto_2, p.muted, p.panel, p.pe), (antes.texto, antes.texto_2, antes.muted, antes.panel, antes.pe), "{onde}");
+                assert_eq!((p.line, p.line_strong, p.accent, p.tinta, p.ok, p.aviso, p.vivo, p.tinta_vivo), (antes.line, antes.line_strong, antes.accent, antes.tinta, antes.ok, antes.aviso, antes.vivo, antes.tinta_vivo), "{onde}");
+                // E dá para ler nos painéis e, com o texto automático, no fundo
+                for (nome, tras) in [("panel", p.panel), ("campo", p.campo), ("panel_2", p.panel_2), ("panel_3", p.panel_3), ("forte", p.forte)] {
+                    assert!(contraste(p.texto, tras) >= 4.5, "{onde}: texto em {nome}");
+                }
+                if c.texto.is_none() {
+                    // A conta do app (APCA) prefere o branco em azuis e cinzas médios, onde o WCAG daria menos de 4,5
+                    assert!(apca(tinta_de(fundo), fundo).abs() >= 50.0 && p.texto_no_fundo == cor(tinta_de(fundo)), "{onde}: texto no fundo");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn avisa_do_texto_que_some() {
+        for t in &TEMAS_DE_CORES {
+            assert!(!texto_dificil(&t.cores), "{}", t.id);
+        }
+        let claro = TEMAS_DE_CORES[6].cores;
+        assert!(texto_dificil(&CoresDoTema { texto: Some(0xE0E0E0), ..claro }));
+        // Some só no fundo, ou só nos painéis
+        assert!(texto_dificil(&CoresDoTema { texto: Some(0x000000), fundo: 0x101010, ..claro }));
+        assert!(texto_dificil(&CoresDoTema { texto: Some(0xFFFFFF), fundo: 0x000000, ..claro }));
+        assert!(!texto_dificil(&CoresDoTema { texto: None, fundo: 0x000000, ..claro }));
+    }
+
+    #[test]
+    fn os_tons_do_claro_nao_saltam_com_o_fundo() {
+        let claro = TEMAS_DE_CORES[6].cores;
+        assert_eq!(TEMAS_DE_CORES[6].id, "claro");
+        let tons = |fundo: u32| {
+            let p = paleta_de(&CoresDoTema { fundo, ..claro });
+            [p.campo, p.panel_2, p.panel_3, p.forte].map(|c| c.into_rgba8())
+        };
+        // O texto do fundo vira entre estes dois cinzas, e entre estes dois azuis; os tons dos painéis quase não mudam
+        for (a, b) in [(0xA3A3A3, 0xA4A4A4), (0x65A3FE, 0x67A4FE)] {
+            for (x, y) in tons(a).iter().zip(tons(b)) {
+                assert!((0..3).all(|i| x[i].abs_diff(y[i]) <= 2), "{x:?} e {y:?}");
+            }
+        }
+        // Nem com o fundo preto: os campos continuam claros
+        assert!(tons(0x000000).iter().flatten().all(|v| *v > 0xC0), "{:?}", tons(0x000000));
+    }
+
+    #[test]
+    fn mudar_so_o_painel_troca_a_letra_dele_e_nao_a_do_fundo() {
+        for (id, painel) in [(6, 0x13161B), (1, 0xFFFFFF), (4, 0xFFFFFF)] {
+            let antes = paleta_de(&TEMAS_DE_CORES[id].cores);
+            let p = paleta_de(&CoresDoTema { painel, ..TEMAS_DE_CORES[id].cores });
+            assert!(contraste(p.texto, p.panel) >= 4.5 && contraste(p.texto, p.campo) >= 4.5);
+            assert_eq!((p.texto_no_fundo, p.muted_no_fundo, p.bg), (antes.texto_no_fundo, antes.muted_no_fundo, antes.bg));
+        }
+    }
+
     #[test]
     fn o_vidro_deixa_os_paineis_transparentes_como_o_app_atual() {
         let perto = |a: f32, b: f32| (a - b).abs() < 0.001;
@@ -850,16 +998,16 @@ mod testes_da_paleta {
             _ => Vec::new(),
         };
         // O canto fica fora da faixa e das manchas: é o fundo
-        assert_eq!(pixels(ceu(ESTELAR.bg, ESTELAR.texto, None))[..4], [11, 13, 16, 255]);
+        assert_eq!(pixels(ceu(ESTELAR.bg, ESTELAR.texto_no_fundo, None))[..4], [11, 13, 16, 255]);
         let claro = paleta_do_tema("claro");
-        assert_eq!(pixels(ceu(claro.bg, claro.texto, None))[..4], [0xEE, 0xF2, 0xF8, 255]);
+        assert_eq!(pixels(ceu(claro.bg, claro.texto_no_fundo, None))[..4], [0xEE, 0xF2, 0xF8, 255]);
         // Com vidro, o canto de cima pega a mancha do destaque (azulado no Grafite e aço)
         let (vidro_, fundo) = com_aparencia(ESTELAR, &Aparencia { material: Material::Transparente, ..Aparencia::default() });
-        let canto = pixels(ceu(vidro_.bg, vidro_.texto, fundo));
+        let canto = pixels(ceu(vidro_.bg, vidro_.texto_no_fundo, fundo));
         assert!(canto[2] > 40 && canto[2] > canto[0] && canto[3] == 255, "{:?}", &canto[..4]);
         // Com texto claro, as estrelas como são; com texto escuro, na cor dele
-        assert!(matches!(estrelas(ESTELAR.texto), Handle::Bytes(..)));
-        let escuras = pixels(estrelas(claro.texto));
+        assert!(matches!(estrelas(ESTELAR.texto_no_fundo), Handle::Bytes(..)));
+        let escuras = pixels(estrelas(claro.texto_no_fundo));
         assert!(!escuras.is_empty() && escuras.chunks(4).filter(|p| p[3] > 0).all(|p| p[..3] == [0, 0, 0]));
     }
 }
@@ -978,7 +1126,6 @@ pub mod icones {
     pub const MARCA: &str = "M20 6 9 17l-5-5";
     pub const MUSICA: &str = "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
     pub const MAIS: &str = "M12 5v14M5 12h14";
-    pub const MENOS: &str = "M5 12h14";
     pub const LINK: &str = "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7";
     pub const INICIO: &str = "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10";
     pub const SOBREPOSTO: &str = "M3 4h18v14H3zM6 12h7M6 15h5";
@@ -991,6 +1138,8 @@ pub mod icones {
     pub const LISTA: &str = "M4 6h16M4 12h16M4 18h16";
     pub const MAPA: &str = "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM5 7.6c1.5.2 2.3 1.2 2.1 2.4-.2 1.3.9 1.9 1.9 2.4 1 .6.8 2-.3 2.4-1 .4-1.4 1.4-1 2.5M14.2 3.4c-.7 1.2-.2 2.4 1 2.9 1.3.5 2 1.4 1.4 2.6M20.8 13.4c-1.3-.5-2.7.1-3.1 1.3-.4 1.3-1.5 1.8-2.6 1.5";
     pub const RECOLHER: &str = "M3 4h18v16H3zM15 4v16M7 9l3 3-3 3";
+    /// O contrário: a seta aponta para dentro, por onde o painel volta
+    pub const MOSTRAR_PAINEL: &str = "M3 4h18v16H3zM15 4v16M10 9l-3 3 3 3";
     pub const ANEXO: &str = "M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48";
     pub const TELEFONE: &str = "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z";
     pub const CADEADO: &str = "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4";
@@ -1045,9 +1194,11 @@ pub fn espacado(t: &str) -> String {
     t.chars().map(String::from).collect::<Vec<_>>().join("\u{200A}")
 }
 
-fn hex(c: Color) -> String {
-    let [r, g, b, _] = c.into_rgba8();
-    format!("#{r:02X}{g:02X}{b:02X}")
+/// O SVG só dá a forma, e a cor vem por cima: colorido no próprio SVG, o iced aplica a transparência da borda duas vezes, e o
+/// traço sai escuro na beirada, com cara de serrilhado
+fn pintado<'a>(codigo: String, c: Color, lado: f32) -> SvgNitido<'a> {
+    let lado = lado_exato(lado);
+    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado).height(lado).style(move |_, _| svg::Style { color: Some(Color { a: 1.0, ..c }) })
 }
 
 pub fn icone<'a>(desenho: &str, c: Color, lado: f32) -> Element<'a, Mensagem> {
@@ -1061,14 +1212,14 @@ pub fn traco<'a>(desenho: &str, c: Color, lado: f32, grossura: f32) -> Element<'
 
 /// O ícone aparecendo ou sumindo: `a` de 0 a 1
 pub fn traco_a<'a>(desenho: &str, c: Color, lado: f32, grossura: f32, a: f32) -> Element<'a, Mensagem> {
-    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='{}' stroke-width='{grossura}' stroke-linecap='round' stroke-linejoin='round'><path d='{desenho}'/></svg>", hex(c));
-    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).opacity(a).into()
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='#000' stroke-width='{grossura}' stroke-linecap='round' stroke-linejoin='round'><path d='{desenho}'/></svg>");
+    pintado(codigo, c, lado).opacity(a).into()
 }
 
 /// O ícone preenchido, sem traço (o play da prévia do YouTube)
 pub fn cheio<'a>(desenho: &str, c: Color, lado: f32) -> Element<'a, Mensagem> {
-    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='{}' d='{desenho}'/></svg>", hex(c));
-    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).into()
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{desenho}'/></svg>");
+    pintado(codigo, c, lado).into()
 }
 
 pub fn estrela<'a>(c: Color, lado: f32) -> Element<'a, Mensagem> {
@@ -1077,8 +1228,149 @@ pub fn estrela<'a>(c: Color, lado: f32) -> Element<'a, Mensagem> {
 
 /// A estrela aparecendo ou sumindo: `a` de 0 a 1
 pub fn estrela_a<'a>(c: Color, lado: f32, a: f32) -> Element<'a, Mensagem> {
-    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'><path fill='{}' d='{ESTRELA}'/></svg>", hex(c));
-    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).opacity(a).into()
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'><path d='{ESTRELA}'/></svg>");
+    pintado(codigo, c, lado).opacity(a).into()
+}
+
+/// O texto em linhas que cabem na largura, quebrado nos espaços (a palavra maior que a linha quebra no meio). Para quem precisa saber
+/// quantas linhas deu antes de desenhar
+pub fn em_linhas(texto: &str, tamanho: f32, fonte: Font, largura: f32) -> Vec<String> {
+    let cabe = |t: &str| largura_do_texto(t, tamanho, fonte) <= largura;
+    let mut linhas = Vec::new();
+    let mut atual = String::new();
+    for palavra in texto.split_whitespace() {
+        let junto = if atual.is_empty() { palavra.to_owned() } else { format!("{atual} {palavra}") };
+        if cabe(&junto) {
+            atual = junto;
+            continue;
+        }
+        if !atual.is_empty() {
+            linhas.push(std::mem::take(&mut atual));
+        }
+        if cabe(palavra) {
+            atual = palavra.to_owned();
+            continue;
+        }
+        for letra in palavra.chars() {
+            atual.push(letra);
+            if atual.chars().count() > 1 && !cabe(&atual) {
+                atual.pop();
+                linhas.push(std::mem::replace(&mut atual, letra.to_string()));
+            }
+        }
+    }
+    if !atual.is_empty() {
+        linhas.push(atual);
+    }
+    linhas
+}
+
+/// A linha com reticências no fim, sem passar da largura
+pub fn com_reticencias(linha: &str, tamanho: f32, fonte: Font, largura: f32) -> String {
+    let mut t = linha.to_owned();
+    loop {
+        let com = format!("{}…", t.trim_end_matches([' ', ',', '.', ';', ':']));
+        if t.is_empty() || largura_do_texto(&com, tamanho, fonte) <= largura {
+            return com;
+        }
+        t.pop();
+    }
+}
+
+/// Um balão de conversa com a pontinha embaixo, à esquerda, num traço só. A pontinha fica a `base` do topo, mesmo se o balão crescer
+pub struct BalaoDeFala {
+    pub fundo: Color,
+    pub linha: Color,
+    pub base: f32,
+}
+
+/// O escuro atrás do cartão da pessoa, com a linha dela acesa
+pub struct FundoEscuro {
+    pub cor: Color,
+    pub aceso: Option<Rectangle>,
+}
+
+impl canvas::Program<Mensagem> for FundoEscuro {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        let forma = canvas::Path::new(|c| {
+            c.rectangle(Point::ORIGIN, bounds.size());
+            if let Some(r) = self.aceso {
+                c.rounded_rectangle(Point::new(r.x - bounds.x, r.y - bounds.y), r.size(), canto(6.0).into());
+            }
+        });
+        quadro.fill(&forma, canvas::Fill { style: self.cor.into(), rule: canvas::fill::Rule::EvenOdd });
+        vec![quadro.into_geometry()]
+    }
+}
+
+/// O balão à esquerda de quem fala: o canto de cima, à direita, estica num bico até a pessoa. O texto desce a partir dali
+pub struct BalaoComBico {
+    pub fundo: Color,
+}
+
+/// Quanto o bico sai do balão
+pub const BICO_DO_BALAO: f32 = 16.0;
+
+impl canvas::Program<Mensagem> for BalaoComBico {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        let (d, b) = (bounds.width - BICO_DO_BALAO, bounds.height);
+        let r = canto(14.0).min(b / 2.0).min(d / 2.0);
+        let p = Point::new;
+        let forma = canvas::Path::new(|c| {
+            c.move_to(p(r, 0.0));
+            c.line_to(p(d + 12.0, 0.0));
+            c.quadratic_curve_to(p(d + 16.0, 0.0), p(d + 13.5, 3.0));
+            c.line_to(p(d, 17.0));
+            c.line_to(p(d, b - r));
+            c.quadratic_curve_to(p(d, b), p(d - r, b));
+            c.line_to(p(r, b));
+            c.quadratic_curve_to(p(0.0, b), p(0.0, b - r));
+            c.line_to(p(0.0, r));
+            c.quadratic_curve_to(p(0.0, 0.0), p(r, 0.0));
+            c.close();
+        });
+        quadro.fill(&forma, self.fundo);
+        vec![quadro.into_geometry()]
+    }
+}
+
+/// Quanto a pontinha sai do balão
+pub const PONTA_DO_BALAO: f32 = 9.0;
+
+impl canvas::Program<Mensagem> for BalaoDeFala {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        // Meio pixel para dentro: o traço de 1 fica inteiro na área
+        let (e, d, t, b) = (PONTA_DO_BALAO + 0.5, bounds.width - 0.5, 0.5, bounds.height - 0.5);
+        let r = canto(10.0);
+        let p = Point::new;
+        let forma = canvas::Path::new(|c| {
+            c.move_to(p(e + r, t));
+            c.line_to(p(d - r, t));
+            c.quadratic_curve_to(p(d, t), p(d, t + r));
+            c.line_to(p(d, b - r));
+            c.quadratic_curve_to(p(d, b), p(d - r, b));
+            c.line_to(p(e + r, b));
+            c.quadratic_curve_to(p(e, b), p(e, b - r));
+            c.line_to(p(e, self.base - 10.5));
+            c.line_to(p(1.0, self.base - 5.0));
+            c.line_to(p(e, self.base - 17.0));
+            c.line_to(p(e, t + r));
+            c.quadratic_curve_to(p(e, t), p(e + r, t));
+            c.close();
+        });
+        quadro.fill(&forma, self.fundo);
+        quadro.stroke(&forma, canvas::Stroke::default().with_color(self.linha).with_width(1.0));
+        vec![quadro.into_geometry()]
+    }
 }
 
 /// A largura de um texto numa linha só, medida pelo mesmo motor que desenha (com a fonte do tema)
@@ -1342,7 +1634,8 @@ pub fn degrade_de_fundo(angulo: f32, paradas: Paradas, claro: f32) -> Background
 
 pub fn botao_icone<'a>(desenho: &str, c: Color, lado: f32, tamanho: f32, ligado: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
     let conteudo = container(icone(desenho, c, tamanho)).width(lado).height(lado).center(lado);
-    botao(conteudo, ligado.then_some(PANEL_2()), PANEL_2(), Color::TRANSPARENT, 6.0, Some(aperta)).into()
+    let em_cima = if c == TEXTO_NO_FUNDO() || c == MUTED_NO_FUNDO() { em_cima_no_fundo(PANEL_2()) } else { PANEL_2() };
+    botao(conteudo, ligado.then_some(PANEL_2()), em_cima, Color::TRANSPARENT, 6.0, Some(aperta)).into()
 }
 
 /// Só o símbolo, com o nome ao parar o mouse em cima. No palco a dica vai para baixo: em cima dos botões fica o player, que cobre tudo
@@ -1377,6 +1670,8 @@ pub enum Tipo {
     Contorno,
     /// Só as letras: cancelar, voltar, agora não
     Discreto,
+    /// O `Discreto` direto sobre o fundo do app, sem painel atrás
+    DiscretoNoFundo,
     /// Laranja, de cuidado: age nos outros
     Alerta,
 }
@@ -1392,11 +1687,13 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
         _ => 38.0,
     };
     let cor_texto = if !ativo {
-        MUTED()
+        if tipo == Tipo::DiscretoNoFundo { MUTED_NO_FUNDO() } else { MUTED() }
     } else if tipo == Tipo::Primario {
         tinta_do_principal()
     } else if tipo == Tipo::Discreto {
         TEXTO_2()
+    } else if tipo == Tipo::DiscretoNoFundo {
+        TEXTO_2_NO_FUNDO()
     } else if tipo == Tipo::Alerta {
         AVISO()
     } else {
@@ -1456,6 +1753,7 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
         Tipo::Primario if estelar => (Some(PANEL_3()), PANEL_3(), Color::TRANSPARENT),
         Tipo::Normal if estelar => (None, if ativo { PANEL_3() } else { Color::TRANSPARENT }, if ativo { LINE_STRONG() } else { LINE() }),
         Tipo::Discreto => (None, if ativo { PANEL_3() } else { Color::TRANSPARENT }, Color::TRANSPARENT),
+        Tipo::DiscretoNoFundo => (None, if ativo { em_cima_no_fundo(PANEL_3()) } else { Color::TRANSPARENT }, Color::TRANSPARENT),
         Tipo::Primario => (Some(if ativo { ACCENT() } else { PANEL_3() }), ACCENT(), ACCENT()),
         Tipo::Normal => (Some(PANEL_2()), PANEL_3(), LINE()),
         Tipo::Pilula => (Some(Color { a: 0.1, ..TEXTO() }), Color { a: 0.16, ..TEXTO() }, Color::TRANSPARENT),
@@ -1554,6 +1852,13 @@ fn controle_na_escala<'a>((faixa, posicao, padrao, passo): (std::ops::RangeInclu
         .into()
 }
 
+/// O − ou o + em barrinhas cheias. Em SVG, os dois são só a linha do meio, que some quando o ícone cai em meio pixel
+fn sinal<'a>(mais: bool, vale: bool) -> Element<'a, Mensagem> {
+    let c = if vale { TEXTO() } else { Color { a: 0.45, ..MUTED() } };
+    let barra = move |largura: f32, altura: f32| container(container(Space::new()).width(largura).height(altura).style(fundo(c))).width(12).height(12).center(12);
+    stack![barra(12.0, 2.0)].push(mais.then(|| barra(2.0, 12.0))).width(12).height(12).into()
+}
+
 /// O volume de uma pessoa: a linha fina com a marca do `padrao` no lugar dele, e ao lado o − e o +. Em %, sempre de 1 em 1: arrastando,
 /// na roda ou nos botões. Ctrl+clique na linha ou um clique no número (`volta`) vão para o padrão
 pub fn volume_da_pessoa<'a>(id: &'static str, ganho: f32, maximo: f32, padrao: f32, nivel: f32, muda: impl Fn(f32) -> Mensagem + Clone + 'a, volta: Mensagem) -> Element<'a, Mensagem> {
@@ -1585,11 +1890,12 @@ pub fn volume_da_pessoa<'a>(id: &'static str, ganho: f32, maximo: f32, padrao: f
         let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = d;
         na_roda(y.signum())
     });
-    // Os três dividem uma caixa só: o fundo do mouse em cima vai até a borda dela, com o canto dela nas pontas
+    // Os três dividem uma caixa só: o fundo do mouse em cima vai até a borda dela, com o canto dela nas pontas. O − e o + são mais
+    // claros que o número, para se ver que são botões
     let r = canto(8.0);
-    let pedaco = |dentro: Element<'a, Mensagem>, largura: f32, raio: iced::border::Radius, aperta: Option<Mensagem>| {
+    let pedaco = |dentro: Element<'a, Mensagem>, largura: f32, raio: iced::border::Radius, tom: f32, aperta: Option<Mensagem>| {
         button(container(dentro).width(largura).height(ALTURA).center_x(largura).center_y(ALTURA)).padding(0).on_press_maybe(aperta).style(move |_, status| button::Style {
-            background: Some(Background::Color(Color { a: if matches!(status, button::Status::Hovered | button::Status::Pressed) { 0.14 } else { 0.07 }, ..TEXTO() })),
+            background: Some(Background::Color(Color { a: if matches!(status, button::Status::Hovered | button::Status::Pressed) { tom + 0.1 } else { tom }, ..TEXTO() })),
             text_color: TEXTO(),
             border: Border { radius: raio, ..Border::default() },
             ..button::Style::default()
@@ -1597,9 +1903,9 @@ pub fn volume_da_pessoa<'a>(id: &'static str, ganho: f32, maximo: f32, padrao: f
     };
     let numero = rotulo(format!("{posicao}%"), 12.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None).into();
     let caixinha = row![
-        dica(pedaco(icone(icones::MENOS, MUTED(), 13.0), 26.0, iced::border::left(r), (posicao > 0.0).then(|| fica(-1.0))), "Menos 1%".to_owned()),
-        dica(pedaco(numero, 42.0, 0.0.into(), Some(volta)), format!("Voltar a {}%", em_porcento(padrao))),
-        dica(pedaco(icone(icones::MAIS, MUTED(), 13.0), 26.0, iced::border::right(r), (posicao < limite).then(|| fica(1.0))), "Mais 1%".to_owned()),
+        dica(pedaco(sinal(false, posicao > 0.0), 30.0, iced::border::left(r), 0.16, (posicao > 0.0).then(|| fica(-1.0))), "Menos 1%".to_owned()),
+        dica(pedaco(numero, 42.0, 0.0.into(), 0.06, Some(volta)), format!("Voltar a {}%", em_porcento(padrao))),
+        dica(pedaco(sinal(true, posicao < limite), 30.0, iced::border::right(r), 0.16, (posicao < limite).then(|| fica(1.0))), "Mais 1%".to_owned()),
     ];
     row![container(linha).width(Length::Fill).id(id), caixinha].spacing(12).align_y(Alignment::Center).into()
 }
@@ -1769,7 +2075,7 @@ pub fn avatar<'a>(c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> E
 /// A bolinha da pessoa: a foto, se houver, ou a estrela na cor dela
 pub fn avatar_com<'a>(foto: Option<iced::widget::image::Handle>, c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> Element<'a, Mensagem> {
     let dentro: Element<'a, Mensagem> = match foto {
-        Some(f) => iced::widget::image(f).width(lado).height(lado).content_fit(iced::ContentFit::Cover).border_radius(lado / 2.0).into(),
+        Some(f) => image(f).width(lado).height(lado).content_fit(iced::ContentFit::Cover).border_radius(lado / 2.0).into(),
         None => container(estrela(c, lado * 0.56)).width(lado).height(lado).center(lado).style(redonda(CAMPO(), LINE(), lado / 2.0)).into(),
     };
     let volta = if fala { OK() } else if anel { ACCENT() } else { Color::TRANSPARENT };
@@ -3117,7 +3423,7 @@ impl canvas::Program<Mensagem> for Abertura {
         quadro.fill_text(canvas::Text {
             content: "N E B U L A".into(),
             position: Point::new(centro.x, centro.y + lado / 2.0 + 28.0),
-            color: Color { a: 0.55 * alfa, ..TEXTO() },
+            color: Color { a: 0.55 * alfa, ..TEXTO_NO_FUNDO() },
             size: 13.0.into(),
             font: peso(CORPO, SEMI),
             align_x: iced::widget::text::Alignment::Center,

@@ -5,7 +5,7 @@
 //! Formato: `e2e1:` e, em base64url, [versão 1][pública de quem manda 32][pública de quem recebe 32][sal 16][iv 12][cifrado][tag 16].
 //! O cabeçalho vai como dado autenticado. Quem mandou também abre a própria mensagem, pelo mesmo segredo.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::{Aead, KeyInit, Payload};
@@ -30,7 +30,7 @@ pub const MAX_TEXTO: usize = 2000;
 const MAX_CIFRADA: usize = 9000;
 /// Cifrada para vários aparelhos (docs/spec/mensagens-varios-aparelhos.md): o mesmo formato do app de PC e do Android
 const PREFIXO_V2: &str = "e2e2:";
-const MAX_CIFRADA_V2: usize = 12000;
+pub(crate) const MAX_CIFRADA_V2: usize = 12000;
 /// [versão 2][pública de quem manda 32][sal 16][iv do corpo 12][n 1]
 const CABECALHO_V2: usize = 1 + 32 + 16 + 12 + 1;
 /// [impressão 8][iv 12][chave embrulhada 32 + tag 16]
@@ -329,6 +329,8 @@ pub struct Chaveiro {
     vistos: HashSet<String>,
     /// As públicas dos aparelhos da minha conta que eu já conheço. Nada: a primeira lista entra sem avisar
     meus: Option<Vec<String>>,
+    /// A chave que estava guardada não abriu, e esta é nova. A antiga ficou ao lado, com outro nome
+    pub perdeu: bool,
 }
 
 fn id_de_aparelho(texto: &str) -> bool {
@@ -336,9 +338,15 @@ fn id_de_aparelho(texto: &str) -> bool {
 }
 
 impl Chaveiro {
-    pub fn abrir(pasta: &Path) -> Chaveiro {
+    /// `None`: a chave existe, mas o arquivo está preso agora. Uma nova no lugar dela perderia as mensagens antigas
+    pub fn abrir(pasta: &Path) -> Option<Chaveiro> {
         let arquivo = pasta.join("chave.json");
-        let lido = std::fs::read_to_string(&arquivo).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        let lido = match cofre::ler(&arquivo) {
+            cofre::Lido::Preso => return None,
+            cofre::Lido::Nenhum => None,
+            cofre::Lido::Texto(t) => Some(serde_json::from_str::<Value>(&t).unwrap_or(Value::Null)),
+        };
+        let perdeu = lido.is_some();
         if let Some(v) = lido {
             let privada = v["privada"].as_str().and_then(cofre::abrir_texto).and_then(|t| STANDARD.decode(t).ok()).and_then(|b| <[u8; 32]>::try_from(b).ok());
             if let Some(privada) = privada {
@@ -348,17 +356,25 @@ impl Chaveiro {
                 let textos = |v: &Value| v.as_array().map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>());
                 let vistos = textos(&v["aparelhosVistos"]).unwrap_or_default().into_iter().collect();
                 let meus = textos(&v["meusAparelhos"]).map(|l| l.into_iter().filter(|c| ler_publica(c).is_some()).collect());
-                let chaveiro = Chaveiro { arquivo, par: Par::de_bytes(privada), amigos, aparelho: guardado.clone().unwrap_or_else(|| hexa(&aleatorio::<8>())), aparelhos, vistos, meus };
+                let chaveiro = Chaveiro { arquivo, par: Par::de_bytes(privada), amigos, aparelho: guardado.clone().unwrap_or_else(|| hexa(&aleatorio::<8>())), aparelhos, vistos, meus, perdeu: false };
                 if guardado.is_none() {
                     chaveiro.salvar(); // de antes dos aparelhos: ganha o id agora, com a mesma chave
                 }
-                return chaveiro;
+                return Some(chaveiro);
             }
         }
-        // Primeira vez, ou o arquivo não abre mais neste usuário do Windows: chave nova
-        let chaveiro = Chaveiro { arquivo, par: Par::novo(), amigos: HashMap::new(), aparelho: hexa(&aleatorio::<8>()), aparelhos: HashMap::new(), vistos: HashSet::new(), meus: None };
+        // Primeira vez, ou o arquivo não abre mais neste usuário do Windows: chave nova, sem apagar o que estava lá
+        if perdeu && !cofre::guardar_o_estragado(&arquivo) {
+            return None;
+        }
+        let chaveiro = Chaveiro { arquivo, par: Par::novo(), amigos: HashMap::new(), aparelho: hexa(&aleatorio::<8>()), aparelhos: HashMap::new(), vistos: HashSet::new(), meus: None, perdeu };
         chaveiro.salvar();
-        chaveiro
+        Some(chaveiro)
+    }
+
+    /// Já vi essa chave ser do amigo: é a fixada ou a de um aparelho dele
+    pub fn conhece(&self, amigo: &str, chave: &str) -> bool {
+        self.fixada(amigo) == Some(chave) || self.aparelhos.get(amigo).is_some_and(|l| l.iter().any(|c| c == chave))
     }
 
     fn salvar(&self) {
@@ -506,6 +522,26 @@ impl ArquivoDireto {
     }
 }
 
+/// Em que pé está uma mensagem que eu mandei
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Envio {
+    #[default]
+    Foi,
+    /// Esperando a vez ou a internet voltar: vai sozinha
+    Pendente,
+    /// Não vai sozinha, e por quê
+    Falhou(String),
+}
+
+/// Onde entra uma mensagem de `quando` numa conversa em ordem de data: depois das que têm a mesma hora
+pub fn lugar_na_conversa(tamanho: usize, quando: i64, quando_de: impl Fn(usize) -> i64) -> usize {
+    let mut i = tamanho;
+    while i > 0 && quando_de(i - 1) > quando {
+        i -= 1;
+    }
+    i
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MensagemDireta {
     pub id: String,
@@ -526,6 +562,7 @@ pub struct MensagemDireta {
     /// Foi pela conexão direta, sem passar pelo servidor
     pub direto: bool,
     pub arquivo: Option<ArquivoDireto>,
+    pub envio: Envio,
 }
 
 impl MensagemDireta {
@@ -540,6 +577,14 @@ impl MensagemDireta {
         }
         if let Some(a) = &self.arquivo {
             v["arquivo"] = a.em_json();
+        }
+        match &self.envio {
+            Envio::Foi => {}
+            Envio::Pendente => v["envio"] = json!("pendente"),
+            Envio::Falhou(motivo) => {
+                v["envio"] = json!("falhou");
+                v["motivo"] = json!(motivo);
+            }
         }
         v
     }
@@ -558,6 +603,11 @@ impl MensagemDireta {
             aparelho_nome: v["aparelhoNome"].as_str().unwrap_or("").chars().take(60).collect(),
             direto: v["direto"].as_bool().unwrap_or(false),
             arquivo: v.get("arquivo").and_then(ArquivoDireto::de_json),
+            envio: match v["envio"].as_str() {
+                Some("pendente") => Envio::Pendente,
+                Some("falhou") => Envio::Falhou(v["motivo"].as_str().unwrap_or("").chars().take(300).collect()),
+                _ => Envio::Foi,
+            },
         })
     }
 }
@@ -572,6 +622,14 @@ pub struct Historico {
     pub ja_leu: bool,
     /// Por quantos dias o histórico fica neste PC: 0 é para sempre, 30 apaga o que tiver mais de 30 dias, como `retentionDays`
     pub prazo_dias: u32,
+    /// As conversas que mudaram e não deu para gravar (disco cheio, arquivo preso): tenta de novo até dar
+    por_salvar: BTreeSet<String>,
+    /// As que existem no disco, mas estavam presas ao abrir: não podem ser trocadas pelo que está na memória
+    presas: HashSet<String>,
+    /// Até onde li ainda não foi gravado, porque falta gravar alguma conversa
+    leitura_atrasada: bool,
+    /// Quantas conversas não abriram. Os arquivos delas ficaram ao lado, com outro nome
+    pub estragadas: usize,
 }
 
 /// Agora, em milissegundos desde 1970
@@ -581,18 +639,35 @@ pub fn agora_ms() -> i64 {
 
 impl Historico {
     pub fn abrir(pasta: &Path) -> Historico {
-        let mut conversas = HashMap::new();
+        let (mut conversas, mut presas, mut estragadas) = (HashMap::new(), HashSet::new(), 0);
         for entrada in std::fs::read_dir(pasta).into_iter().flatten().flatten() {
             let nome = entrada.file_name().to_string_lossy().into_owned();
             let Some(amigo) = nome.strip_suffix(".conversa") else { continue };
-            let lido = std::fs::read_to_string(entrada.path()).ok().and_then(|t| cofre::abrir_texto(t.trim())).and_then(|t| serde_json::from_str::<Value>(&t).ok());
-            if let Some(v) = lido {
-                let lista: VecDeque<MensagemDireta> = v.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(MensagemDireta::de_json).collect();
-                conversas.insert(amigo.to_owned(), lista);
+            match cofre::ler(&entrada.path()) {
+                cofre::Lido::Nenhum => {}
+                cofre::Lido::Preso => drop(presas.insert(amigo.to_owned())),
+                cofre::Lido::Texto(t) => match Self::abrir_conversa(&t) {
+                    Some(lista) => drop(conversas.insert(amigo.to_owned(), lista)),
+                    // Não abre mais: sai do caminho, senão a próxima mensagem gravaria por cima dela
+                    None => {
+                        estragadas += 1;
+                        if !cofre::guardar_o_estragado(&entrada.path()) {
+                            presas.insert(amigo.to_owned());
+                        }
+                    }
+                },
             }
         }
         let leitura: Option<u64> = std::fs::read_to_string(pasta.join("leitura.txt")).ok().and_then(|t| t.trim().parse().ok());
-        Historico { pasta: pasta.to_owned(), conversas, apos: leitura.unwrap_or(0), ja_leu: leitura.is_some(), prazo_dias: 0 }
+        Historico { pasta: pasta.to_owned(), conversas, apos: leitura.unwrap_or(0), ja_leu: leitura.is_some(), prazo_dias: 0, por_salvar: BTreeSet::new(), presas, leitura_atrasada: false, estragadas }
+    }
+
+    fn abrir_conversa(fechada: &str) -> Option<VecDeque<MensagemDireta>> {
+        let v: Value = serde_json::from_str(&cofre::abrir_texto(fechada.trim())?).ok()?;
+        let mut lista: VecDeque<MensagemDireta> = v.as_array()?.iter().filter_map(MensagemDireta::de_json).collect();
+        // As versões antigas guardavam na ordem em que chegavam
+        lista.make_contiguous().sort_by_key(|m| m.quando);
+        Some(lista)
     }
 
     /// Desde quando a mensagem ainda fica, com prazo
@@ -631,6 +706,40 @@ impl Historico {
         let antes = conversa.len();
         conversa.retain(|m| m.id != id);
         antes != conversa.len()
+    }
+
+    /// Muda em que pé está o envio de uma mensagem. `true` se mudou
+    pub fn marcar(&mut self, amigo: &str, id: &str, envio: &Envio) -> bool {
+        let Some(m) = self.conversas.get_mut(amigo).and_then(|c| c.iter_mut().rev().find(|m| m.id == id)).filter(|m| m.envio != *envio) else { return false };
+        m.envio = envio.clone();
+        true
+    }
+
+    pub fn achar(&self, amigo: &str, id: &str) -> Option<&MensagemDireta> {
+        self.conversas.get(amigo)?.iter().rev().find(|m| m.id == id)
+    }
+
+    /// Os textos que esperam para sair, na ordem em que foram escritos: (amigo, id, texto)
+    pub fn pendentes(&self) -> Vec<(String, String, String)> {
+        let mut fila: Vec<(&String, &MensagemDireta)> = self.conversas.iter().flat_map(|(a, c)| c.iter().filter(|m| m.envio == Envio::Pendente && m.arquivo.is_none()).map(move |m| (a, m))).collect();
+        fila.sort_by_key(|(_, m)| m.quando);
+        fila.into_iter().map(|(a, m)| (a.clone(), m.id.clone(), m.texto.clone())).collect()
+    }
+
+    /// Uma mensagem minha que veio do servidor é a que eu achava que não tinha saído (a resposta do envio se perdeu): a que esperava
+    /// sai da conversa, e não vai de novo. Devolve a id dela
+    pub fn ja_tinha_ido(&mut self, amigo: &str, chegou: &MensagemDireta) -> Option<String> {
+        const FOLGA_DO_RELOGIO: i64 = 10 * 60 * 1000;
+        let id = self.conversas.get(amigo)?.iter().find(|m| m.envio == Envio::Pendente && m.arquivo.is_none() && m.id != chegou.id && m.texto == chegou.texto && chegou.quando >= m.quando - FOLGA_DO_RELOGIO)?.id.clone();
+        self.tirar(amigo, &id);
+        Some(id)
+    }
+
+    /// Apaga a imagem guardada de uma mensagem que saiu da conversa
+    pub fn apagar_imagem(&self, id: &str) {
+        if id_direto(id) {
+            let _ = std::fs::remove_file(self.pasta.join("anexos").join(id));
+        }
     }
 
     /// Guarda uma imagem que chegou (ou que eu mandei) pela conexão direta, protegida como as conversas, como `saveImage`
@@ -680,7 +789,9 @@ impl Historico {
         if conversa.iter().any(|m| m.id == mensagem.id) {
             return false;
         }
-        conversa.push_back(mensagem);
+        // Em ordem de data: a minha entra na hora, e a que o amigo mandou antes dela só chega na próxima busca
+        let i = lugar_na_conversa(conversa.len(), mensagem.quando, |i| conversa[i].quando);
+        conversa.insert(i, mensagem);
         if conversa.len() > GUARDADAS {
             conversa.pop_front();
         }
@@ -717,16 +828,55 @@ impl Historico {
         if seq > self.apos || !self.ja_leu {
             self.apos = self.apos.max(seq);
             self.ja_leu = true;
-            cofre::gravar_inteiro(&self.pasta.join("leitura.txt"), &self.apos.to_string());
+            self.gravar_a_leitura();
         }
     }
 
-    pub fn salvar(&self, amigo: &str) {
-        let Some(conversa) = self.conversas.get(amigo) else { return };
-        let dados: Vec<Value> = conversa.iter().map(MensagemDireta::em_json).collect();
-        if let Some(fechado) = cofre::fechar_texto(&Value::Array(dados).to_string()) {
-            cofre::gravar_inteiro(&self.pasta.join(format!("{amigo}.conversa")), &fechado);
+    /// Só com todas as conversas gravadas: senão, reabrindo o app, o que não foi para o disco não seria buscado de novo
+    fn gravar_a_leitura(&mut self) {
+        self.leitura_atrasada = !self.por_salvar.is_empty() || !cofre::gravar_inteiro(&self.pasta.join("leitura.txt"), &self.apos.to_string());
+    }
+
+    /// Grava a conversa. `false` se não deu: ela fica na fila de `gravar_o_que_falta`
+    pub fn salvar(&mut self, amigo: &str) -> bool {
+        let gravou = self.gravar(amigo);
+        if gravou {
+            self.por_salvar.remove(amigo);
+        } else {
+            self.por_salvar.insert(amigo.to_owned());
         }
+        gravou
+    }
+
+    fn gravar(&mut self, amigo: &str) -> bool {
+        let arquivo = self.pasta.join(format!("{amigo}.conversa"));
+        // Estava presa ao abrir: junta o que está no disco antes de gravar por cima
+        if self.presas.contains(amigo) {
+            match cofre::ler(&arquivo) {
+                cofre::Lido::Preso => return false,
+                cofre::Lido::Nenhum => {}
+                cofre::Lido::Texto(t) => match Self::abrir_conversa(&t) {
+                    Some(lista) => drop(self.juntar(amigo, lista.into())),
+                    None if cofre::guardar_o_estragado(&arquivo) => {}
+                    None => return false,
+                },
+            }
+            self.presas.remove(amigo);
+        }
+        let Some(conversa) = self.conversas.get(amigo) else { return true };
+        let dados: Vec<Value> = conversa.iter().map(MensagemDireta::em_json).collect();
+        cofre::fechar_texto(&Value::Array(dados).to_string()).is_some_and(|fechado| cofre::gravar_inteiro(&arquivo, &fechado))
+    }
+
+    /// Tenta de novo o que não deu para gravar. `false` se ainda falta alguma
+    pub fn gravar_o_que_falta(&mut self) -> bool {
+        for amigo in self.por_salvar.clone() {
+            self.salvar(&amigo);
+        }
+        if self.leitura_atrasada && self.por_salvar.is_empty() {
+            self.gravar_a_leitura();
+        }
+        self.por_salvar.is_empty()
     }
 }
 
@@ -895,7 +1045,7 @@ mod testes {
     fn chaveiro_guarda_o_aparelho_e_avisa_aparelho_novo_do_amigo() {
         let pasta = std::env::temp_dir().join(format!("nebula-aparelhos-{}", hexa(&aleatorio::<6>())));
         std::fs::create_dir_all(&pasta).unwrap();
-        let mut c = Chaveiro::abrir(&pasta);
+        let mut c = Chaveiro::abrir(&pasta).unwrap();
         let id = c.aparelho().to_owned();
         assert!(id_de_aparelho(&id));
         let (k1, k2) = (publica_em_base64(&Par::novo().publica), publica_em_base64(&Par::novo().publica));
@@ -905,7 +1055,7 @@ mod testes {
         // A chave antiga já fixada conta como conhecida
         c.fixar(ANA, &k1);
         assert!(!c.conhecer(ANA, &k1));
-        let de_novo = Chaveiro::abrir(&pasta);
+        let de_novo = Chaveiro::abrir(&pasta).unwrap();
         assert_eq!(de_novo.aparelho(), id);
         assert_eq!(de_novo.par.publica, c.par.publica);
         let _ = std::fs::remove_dir_all(&pasta);
@@ -939,7 +1089,7 @@ mod testes {
         let _ = std::fs::remove_dir_all(&pasta);
         std::fs::create_dir_all(&pasta).unwrap();
         let k = |n: u8| publica_em_base64(&[n; 32]);
-        let mut c = Chaveiro::abrir(&pasta);
+        let mut c = Chaveiro::abrir(&pasta).unwrap();
         c.ver_aparelhos(BETO, &[k(1), k(2)]);
         assert!(!c.conhecer(BETO, &k(1)) && !c.conhecer(BETO, &k(2)), "a primeira lista é silenciosa");
         c.ver_aparelhos(BETO, &[k(1), k(2), k(3)]);
@@ -948,7 +1098,7 @@ mod testes {
         let este = c.publica_em_base64();
         assert!(c.meus_novos(&[k(5)]).is_empty());
         assert_eq!(c.meus_novos(&[k(5), k(6), este.clone()]), [k(6)]);
-        let mut c = Chaveiro::abrir(&pasta);
+        let mut c = Chaveiro::abrir(&pasta).unwrap();
         assert_eq!(c.meus_novos(&[k(5), k(6), este.clone()]), [k(6)], "segue avisando até a pessoa responder, mesmo reabrindo");
         c.reconhecer(&k(6));
         assert!(c.meus_novos(&[k(5), k(6), este]).is_empty());
@@ -1030,14 +1180,14 @@ mod testes {
         let pasta = std::env::temp_dir().join(format!("nebula-chaveiro-{}", std::process::id()));
         std::fs::create_dir_all(&pasta).unwrap();
         let publica = {
-            let mut c = Chaveiro::abrir(&pasta);
+            let mut c = Chaveiro::abrir(&pasta).unwrap();
             let chave = STANDARD.encode([7u8; 32]);
             assert!(!c.fixar(BETO, &chave), "a primeira vez não é mudança");
             assert!(!c.fixar(BETO, &chave));
             c.par.publica
         };
-        assert!(!std::fs::read_to_string(pasta.join("chave.json")).unwrap().contains(&STANDARD.encode(Chaveiro::abrir(&pasta).par.segredo.to_bytes())), "a privada não fica legível");
-        let mut c = Chaveiro::abrir(&pasta);
+        assert!(!std::fs::read_to_string(pasta.join("chave.json")).unwrap().contains(&STANDARD.encode(Chaveiro::abrir(&pasta).unwrap().par.segredo.to_bytes())), "a privada não fica legível");
+        let mut c = Chaveiro::abrir(&pasta).unwrap();
         assert_eq!(c.par.publica, publica, "a chave continua a mesma");
         assert!(c.fixar(BETO, &STANDARD.encode([8u8; 32])), "chave nova do amigo avisa");
         let _ = std::fs::remove_dir_all(pasta);
@@ -1060,6 +1210,100 @@ mod testes {
         let lido = Historico::abrir(&pasta);
         assert_eq!(lido.conversa(BETO), [m]);
         assert_eq!(lido.apos, 5);
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    fn pasta_nova(nome: &str) -> PathBuf {
+        let pasta = std::env::temp_dir().join(format!("nebula-{nome}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        std::fs::create_dir_all(&pasta).unwrap();
+        pasta
+    }
+
+    #[test]
+    fn a_conversa_fica_em_ordem_de_data() {
+        let pasta = pasta_nova("ordem");
+        let mut h = Historico::abrir(&pasta);
+        let m = |id: &str, quando: i64| MensagemDireta { id: id.into(), de: BETO.into(), texto: id.into(), quando, ..Default::default() };
+        // A minha entrou na hora; a que o amigo mandou antes só chegou na busca
+        for x in [m("a", 10), m("minha", 30), m("dele", 20), m("junto", 30)] {
+            assert!(h.guardar(BETO, x));
+        }
+        assert_eq!(h.conversa(BETO).iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["a", "dele", "minha", "junto"]);
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn a_que_espera_volta_do_disco_e_nao_vai_duas_vezes() {
+        let pasta = pasta_nova("pendente");
+        let mut h = Historico::abrir(&pasta);
+        let m = |id: &str, quando: i64, envio: Envio| MensagemDireta { id: id.into(), de: ANA.into(), texto: "oi".into(), quando, envio, ..Default::default() };
+        h.guardar(BETO, m("2", 2_000_000, Envio::Pendente));
+        h.guardar(BETO, m("1", 1_000_000, Envio::Pendente));
+        h.guardar(BETO, m("3", 3_000_000, Envio::Falhou("sem chave".into())));
+        assert!(h.salvar(BETO));
+        let mut h = Historico::abrir(&pasta);
+        assert_eq!(h.pendentes().iter().map(|(_, id, _)| id.as_str()).collect::<Vec<_>>(), ["1", "2"], "na ordem em que foram escritas; a que falhou não vai sozinha");
+        assert_eq!(h.achar(BETO, "3").unwrap().envio, Envio::Falhou("sem chave".into()));
+        // O servidor mostra que uma chegou, sem a resposta ter voltado: só ela sai da espera
+        let chegou = m("do-servidor", 1_000_500, Envio::Foi);
+        assert!(h.guardar(BETO, chegou.clone()));
+        assert_eq!(h.ja_tinha_ido(BETO, &chegou).as_deref(), Some("1"));
+        assert_eq!(h.pendentes().len(), 1);
+        // Outro texto, ou uma bem mais antiga, não é ela
+        assert!(h.ja_tinha_ido(BETO, &MensagemDireta { texto: "tchau".into(), ..chegou.clone() }).is_none());
+        assert!(h.ja_tinha_ido(BETO, &MensagemDireta { quando: 1, ..chegou }).is_none());
+        assert!(h.marcar(BETO, "3", &Envio::Pendente) && !h.marcar(BETO, "3", &Envio::Pendente) && h.pendentes().len() == 2);
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn conversa_e_chave_que_nao_abrem_ficam_guardadas() {
+        let pasta = pasta_nova("estragado");
+        let chave = Chaveiro::abrir(&pasta).unwrap();
+        assert!(!chave.perdeu);
+        std::fs::write(pasta.join("chave.json"), "{cortado").unwrap();
+        std::fs::write(pasta.join(format!("{BETO}.conversa")), "isto não abre").unwrap();
+        let nova = Chaveiro::abrir(&pasta).unwrap();
+        assert!(nova.perdeu && nova.par.publica != chave.par.publica);
+        assert_eq!(std::fs::read_to_string(pasta.join("chave.json.ruim")).unwrap(), "{cortado");
+        assert!(!Chaveiro::abrir(&pasta).unwrap().perdeu, "da próxima vez, a nova abre");
+
+        let mut h = Historico::abrir(&pasta);
+        assert_eq!(h.estragadas, 1);
+        h.guardar(BETO, MensagemDireta { id: "1".into(), de: BETO.into(), texto: "oi".into(), quando: 1, ..Default::default() });
+        assert!(h.salvar(BETO));
+        assert_eq!(std::fs::read_to_string(pasta.join(format!("{BETO}.conversa.ruim"))).unwrap(), "isto não abre");
+        assert_eq!(Historico::abrir(&pasta).conversa(BETO).len(), 1);
+        let _ = std::fs::remove_dir_all(pasta);
+    }
+
+    #[test]
+    fn arquivo_preso_nao_e_trocado() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let pasta = pasta_nova("preso");
+        let m = |id: &str, quando: i64| MensagemDireta { id: id.into(), de: BETO.into(), texto: id.into(), quando, ..Default::default() };
+        let chave = Chaveiro::abrir(&pasta).unwrap().par.publica;
+        let mut h = Historico::abrir(&pasta);
+        h.guardar(BETO, m("antiga", 1));
+        assert!(h.salvar(BETO));
+        // Outro programa com os arquivos abertos sem dividir (um antivírus, um backup)
+        let prender = |nome: &str| std::fs::OpenOptions::new().read(true).share_mode(0).open(pasta.join(nome)).unwrap();
+        let presos = [prender("chave.json"), prender(&format!("{BETO}.conversa"))];
+        assert!(Chaveiro::abrir(&pasta).is_none(), "sem chave nova no lugar da que existe");
+        let mut h = Historico::abrir(&pasta);
+        h.guardar(BETO, m("nova", 2));
+        h.li_ate(7);
+        assert!(!h.salvar(BETO) && !h.gravar_o_que_falta());
+        h.li_ate(9);
+        assert!(Historico::abrir(&pasta).apos < 9, "até onde li só vai para o disco com as conversas gravadas");
+        drop(presos);
+        // Soltou: junta as duas
+        assert!(h.gravar_o_que_falta());
+        let lido = Historico::abrir(&pasta);
+        assert_eq!(lido.conversa(BETO).iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["antiga", "nova"]);
+        assert_eq!(lido.apos, 9);
+        assert_eq!(Chaveiro::abrir(&pasta).unwrap().par.publica, chave);
         let _ = std::fs::remove_dir_all(pasta);
     }
 
