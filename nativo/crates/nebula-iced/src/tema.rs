@@ -1155,7 +1155,7 @@ impl canvas::Program<Mensagem> for BalaoComBico {
     fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
         let mut quadro = canvas::Frame::new(renderer, bounds.size());
         let (d, b) = (bounds.width - BICO_DO_BALAO, bounds.height);
-        let r = canto(14.0).min(b / 2.0);
+        let r = canto(14.0).min(b / 2.0).min(d / 2.0);
         let p = Point::new;
         let forma = canvas::Path::new(|c| {
             c.move_to(p(r, 0.0));

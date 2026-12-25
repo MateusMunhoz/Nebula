@@ -3047,20 +3047,23 @@ fn a_frase_do_perfil_no_balao_do_cartao() {
     assert!(balao.height > balao.width && balao.width <= 142.0 && balao.x + balao.width < cartao, "{balao:?}");
     // Clicar nele não fecha o cartão
     assert!(clicar_em(&app, balao.center_x(), balao.center_y()).is_empty());
-    // Ao abrir, espera um pouco; aí o balão começa na primeira linha, desce até a última e para
+    // Ao abrir, espera um pouco; aí o balão se desenha inteiro, e só depois as linhas chegam
     app.reduzir_movimento = false;
     aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::AbrirVolume("2".into())]);
     let inicio = app.frase_entrou.unwrap();
     app.agora = inicio + std::time::Duration::from_millis(300);
     assert!(!ve_id(&app, "cartao-frase") && app.frase_mexendo());
     let mut antes = 0.0;
-    for ms in [351, 500, 650, 1550] {
+    for ms in [351, 500, 560, 1550] {
         app.agora = inicio + std::time::Duration::from_millis(ms);
         let h = onde(&app, "cartao-frase").height;
         assert!(h > antes && app.frase_mexendo(), "{ms}: {h}");
+        assert_eq!(ve(&app, "Send me!'\""), ms == 1550, "{ms}");
         antes = h;
     }
     assert_eq!(antes, balao.height);
+    app.agora = inicio + std::time::Duration::from_millis(651);
+    assert!(onde(&app, "cartao-frase").height == balao.height && !ve(&app, "Send me!'\""), "o balão pronto, ainda sem a última linha");
     app.agora = inicio + std::time::Duration::from_millis(1950);
     assert!(!app.frase_mexendo());
     // A frase que chega depois da espera aparece logo; a que chega durante ela não recomeça a conta

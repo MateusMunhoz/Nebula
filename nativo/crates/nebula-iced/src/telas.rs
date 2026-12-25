@@ -12,7 +12,7 @@ use nebula_core::chat::{self, Trecho};
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
 use crate::apoio::{AREAS, AREAS_DO_BUG, CampoFeedback, FREQUENCIAS, IMPACTOS, PIX_CHAVE, PIX_NOME, TipoFeedback, USA, USOS, VALORES, pix_texto, valor_do_pix};
 use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha, quando};
-use crate::app::{FIM_DA_BARRA, LISTA_DE_AMIGOS, Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CAMPO_DA_SENHA_NOVA, AMIGOS_SOBEM, FOCO_DURA, FRASE_ESPERA, LINHA_CHEGA, LINHA_ESPERA, CARTAO_DA_PESSOA, CONTROLES_DA_TELA, QUADRADO_DEPOIS, QUADRADO_ENTRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{FIM_DA_BARRA, LISTA_DE_AMIGOS, Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CAMPO_DA_SENHA_NOVA, AMIGOS_SOBEM, FOCO_DURA, BALAO_ABRE, FRASE_ESPERA, LINHA_CHEGA, LINHA_ESPERA, CARTAO_DA_PESSOA, CONTROLES_DA_TELA, QUADRADO_DEPOIS, QUADRADO_ENTRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::app::{MsgAtualizacao, OrigemDaAtualizacao};
 use crate::nitido::{image, svg};
 use crate::tema::icones::*;
@@ -4804,18 +4804,22 @@ impl App {
         if self.tempo_da_frase() < FRASE_ESPERA {
             return Some(Space::new().into());
         }
-        // Ao aparecer, o balão desce enquanto cada linha chega deslizando do lado da foto
+        // Primeiro o balão se desenha: sai do bico para o lado e desce. Só com ele pronto as linhas chegam, uma a uma, do lado da foto
         let agora = self.tempo_da_frase();
         let quanto = |atraso: f32, dura: f32| {
             let falta = 1.0 - ((agora - atraso) / dura).clamp(0.0, 1.0);
             1.0 - falta * falta
         };
-        let desce = quanto(FRASE_ESPERA, LINHA_ESPERA * (linhas.len() as f32 + 2.0));
+        let abre = quanto(FRASE_ESPERA, BALAO_ABRE * 0.5);
+        let desce = quanto(FRASE_ESPERA + BALAO_ABRE * 0.35, BALAO_ABRE * 0.65);
         let menor = LINHA_AO_LADO + 2.0 * alto - 4.0;
         let altura_ = (menor + (altura - menor) * desce).round();
         let mut textos = column![];
         for (n, linha) in linhas.into_iter().enumerate() {
-            let chega = quanto(FRASE_ESPERA + LINHA_ESPERA * (n as f32 + 1.0), LINHA_CHEGA);
+            let chega = quanto(FRASE_ESPERA + BALAO_ABRE + LINHA_ESPERA * n as f32, LINHA_CHEGA);
+            if chega <= 0.0 {
+                break;
+            }
             let cor = Color { a: TEXTO().a * chega, ..TEXTO() };
             let linha = container(rotulo(linha, LETRA_AO_LADO, cor).wrapping(text::Wrapping::None)).height(LINHA_AO_LADO).center_y(LINHA_AO_LADO);
             textos = textos.push(linha.padding(Padding { left: 8.0 * (1.0 - chega), ..Padding::ZERO }));
@@ -4824,9 +4828,11 @@ impl App {
         let (p3, t) = (PANEL_3(), TEXTO());
         let tom = |a: f32, b: f32| a + (b - a) * 0.025;
         let fundo_ = Color { a: quanto(FRASE_ESPERA, 0.12), ..Color::from_rgb(tom(p3.r, t.r), tom(p3.g, t.g), tom(p3.b, t.b)) };
-        let desenho = canvas(BalaoComBico { fundo: fundo_ }).width(largura + BICO_DO_BALAO).height(altura_);
+        let largura_ = (largura * abre).round().clamp(20.0, largura);
+        let desenho = pin(canvas(BalaoComBico { fundo: fundo_ }).width(largura_ + BICO_DO_BALAO).height(altura_)).x(largura - largura_);
+        let area = Space::new().width(largura + BICO_DO_BALAO).height(altura_);
         let dentro = container(textos).padding(Padding::from([alto, lado])).width(largura).height(altura_).clip(true).id(BALAO_DA_FRASE);
-        Some(container(opaque(stack![desenho, dentro])).padding(Padding { top: y, left: x, right: 0.0, bottom: 0.0 }).width(Length::Fill).height(Length::Fill).into())
+        Some(container(opaque(stack![area, desenho, dentro])).padding(Padding { top: y, left: x, right: 0.0, bottom: 0.0 }).width(Length::Fill).height(Length::Fill).into())
     }
 
     /// A frase do perfil num balão que sai da foto, por cima da capa. A frase longa mostra duas linhas e abre inteira com o mouse em cima.
