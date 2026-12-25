@@ -561,12 +561,16 @@ Não se aplicam aqui: a mão da Líder no painel recolhido (o painel da voz não
 - **Ícone** da janela e do .exe (`build.rs`, winresource), o mesmo de `assets/icone`.
 - **Paleta:** as cores do tema viraram funções (`ACCENT()`) que leem a paleta escolhida. Entram os 8 temas de cores do app atual, com as
   mesmas contas de `palette`: a mistura e o contraste APCA para o texto em cima do destaque. O padrão continua idêntico ao de antes.
-- **Cores personalizadas,** como os campos de `colors` em Aparência › Cores: as 9 cores do app atual (Principal, Secundária,
-  Detalhes 1 e 2, e as automáticas Texto, Ao vivo, Quem fala, Avisos e Bordas), cada uma com a amostra e o código (3 ou 6 dígitos, com
-  ou sem "#"), que muda na hora. O código inválido avisa e espera; a automática mostra em cinza a cor calculada, e apagar o código volta
-  a ela. Mexer numa cor parte das cores de agora e vira o tema `personalizado` (`coresProprias` nas preferências); um tema pronto ou
-  Restaurar cores padrão sai dele. Um tema especial guarda as cores escolhidas para o Padrão devolver. O Ao vivo ganhou a cor dele
-  (`--live-fill`) nos selos e no botão de parar de transmitir. O backup no celular leva e traz essas cores como o app atual.
+- **Cores personalizadas** em Aparência › Cores, com uma miniatura do app em canvas (`telas/previa_das_cores.rs`), a faixa das partes e
+  a cor escolhida embaixo. São 8 partes (`edicao_de_cores.rs`): Fundo, Painéis, Destaque, Quem fala e as automáticas Texto, Ao vivo,
+  Avisos e Bordas. "Quem fala" junta `detail2` e `speaking` do app atual (com as duas salvas, vale a `speaking`). O código (3 ou 6
+  dígitos, com ou sem "#") muda na hora; o inválido avisa e espera; a automática mostra em cinza a cor calculada, e apagar o código
+  volta a ela. Mexer numa cor parte das cores de agora e vira o tema `personalizado` (`coresProprias` nas preferências, com o tema de
+  onde partiu em `baseDasCores`, para voltar uma cor só). Um tema especial guarda as cores escolhidas para o Padrão devolver. O Ao vivo
+  tem a cor dele (`--live-fill`) nos selos e no botão de parar de transmitir. O backup no celular leva e traz essas cores como o app atual.
+- **Texto do fundo e dos painéis:** cada um sai da cor que fica atrás dele, como `--text` e `--surface-text`. `TEXTO()`, `TEXTO_2()` e
+  `MUTED()` são para os painéis; o que fica direto sobre o fundo do app usa `TEXTO_NO_FUNDO()`, `TEXTO_2_NO_FUNDO()` e
+  `MUTED_NO_FUNDO()`.
 - **O céu do fundo nas cores do tema:** o `body::before` é desenhado sobre o fundo do tema, com a faixa da Via Láctea na cor do texto,
   e as estrelas (`body::after`) ficam na cor do texto quando ele é escuro. No Claro, o céu fica claro. Refeito ao trocar as cores.
 - **Modo gamer,** como `renderer/modo-gamer.js`, em Mais › Modo gamer (`modoGamer`, salvo neste PC): nenhuma animação (o relógio
