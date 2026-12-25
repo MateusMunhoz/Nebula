@@ -1,4 +1,4 @@
-//! O que Aparência › Cores guarda enquanto a pessoa mexe: as partes que dá para mudar e qual está escolhida.
+//! O que Aparência › Cores guarda enquanto a pessoa mexe: as partes que dá para mudar, qual está escolhida e o que o mouse aponta.
 
 use crate::tema::{CoresDoTema, em_hex, hex_da_cor, ler_hex, paleta_das_cores};
 
@@ -80,11 +80,20 @@ pub fn codigo(c: &CoresDoTema, id: &str) -> String {
 pub struct Edicao {
     /// A parte escolhida na faixa
     pub parte: &'static str,
+    /// A parte da faixa debaixo do mouse, que a miniatura contorna
+    pub parte_sob: Option<&'static str>,
 }
 
 impl Default for Edicao {
     fn default() -> Self {
-        Edicao { parte: "main" }
+        Edicao { parte: "main", parte_sob: None }
+    }
+}
+
+impl Edicao {
+    /// Nada debaixo do mouse (as Configurações fecharam ou mudaram de aba)
+    pub fn soltar_mouse(&mut self) {
+        self.parte_sob = None;
     }
 }
 

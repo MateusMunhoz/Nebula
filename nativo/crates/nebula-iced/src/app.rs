@@ -542,6 +542,8 @@ pub enum Mensagem {
     CorPropria(&'static str, String),
     /// Aparência › Cores: escolheu uma parte na faixa ou na miniatura
     EscolherParteDaCor(&'static str),
+    /// O mouse entrou (ou saiu) de uma parte da faixa: a miniatura contorna o que ela pinta
+    SobreAParteDaCor(&'static str, bool),
     /// Aparência › Cores: a amostra abre ou fecha o seletor visual dessa cor (com a cor que ela mostra agora)
     AlternarSeletorDeCor(&'static str, u32),
     /// Arrastou no seletor: muda na hora, sem gravar
@@ -1635,7 +1637,7 @@ pub struct App {
     avisou_da_bandeja: bool,
     /// Os códigos de cor como estão nos campos de Aparência › Cores (o inválido fica só aqui, com o aviso)
     pub cores_digitadas: HashMap<&'static str, String>,
-    /// A parte escolhida em Aparência › Cores
+    /// A parte escolhida e o que o mouse aponta em Aparência › Cores
     pub edicao_de_cores: crate::edicao_de_cores::Edicao,
     /// O seletor visual aberto em Aparência › Cores
     pub seletor_de_cor: Option<crate::seletor_de_cor::Seletor>,
@@ -3344,6 +3346,7 @@ impl App {
         if self.trocando_atalho.take().is_some() {
             ESCOLHENDO_ATALHO.store(false, std::sync::atomic::Ordering::Relaxed);
         }
+        self.edicao_de_cores.soltar_mouse();
         // Fechar no meio do arrasto: o céu ainda está na cor de antes
         if self.seletor_de_cor.take().is_some() {
             self.refazer_ceu();
@@ -6183,6 +6186,7 @@ impl App {
                 // O painel da conta fica por cima das Configurações: sai da frente
                 self.conta_aberta = false;
                 self.menu_da_foto = false;
+                self.edicao_de_cores.soltar_mouse();
                 self.configuracoes = Some(aba);
                 self.testes_abertos = aba == Aba::Testes;
                 // Privacidade: a prévia da atividade e os jogos da Steam
@@ -6241,6 +6245,15 @@ impl App {
                         let cor = crate::edicao_de_cores::mostrada(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref(), &self.cores_de_agora(), campo);
                         self.seletor_de_cor = Some(crate::seletor_de_cor::Seletor::novo(campo, cor));
                     }
+                }
+            }
+            // A saída de um chega depois da entrada no do lado: só tira o que ainda é o dela
+            Mensagem::SobreAParteDaCor(campo, entrou) => {
+                let sob = &mut self.edicao_de_cores.parte_sob;
+                if entrou {
+                    *sob = Some(campo);
+                } else if *sob == Some(campo) {
+                    *sob = None;
                 }
             }
             // Como `chooseSkin`: o tema traz as cores dele (dá para trocar depois na aba Cores sem perder o desenho), e voltar ao

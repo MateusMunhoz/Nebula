@@ -4143,7 +4143,7 @@ impl App {
         .align_y(Alignment::Center);
 
         let (paleta, vidro) = como_aparece(paleta_das_cores(&self.prefs.tema_de_cores, proprias), &self.prefs.aparencia, self.prefs.modo_gamer);
-        let previa = canvas(previa_das_cores::Previa { paleta, vidro, parte: e.parte }).width(Length::Fill).height(previa_das_cores::ALTURA);
+        let previa = canvas(previa_das_cores::Previa { paleta, vidro, parte: e.parte_sob.unwrap_or(e.parte) }).width(Length::Fill).height(previa_das_cores::ALTURA);
 
         // A faixa: cada parte na cor dela, a escolhida mais larga
         let ultima = PARTES.len() - 1;
@@ -4178,7 +4178,8 @@ impl App {
                     ..iced::widget::button::Style::default()
                 }
             });
-            container(b).width(Length::FillPortion(if desta { 17 } else { 10 })).into()
+            let area = mouse_area(b).on_enter(Mensagem::SobreAParteDaCor(parte.id, true)).on_exit(Mensagem::SobreAParteDaCor(parte.id, false));
+            container(area).width(Length::FillPortion(if desta { 17 } else { 10 })).into()
         });
 
         // A cor da parte escolhida: a amostra abre a paleta, e o código (3 ou 6 dígitos) muda na hora. Na automática, o campo mostra
