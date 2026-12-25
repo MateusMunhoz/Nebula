@@ -740,6 +740,8 @@ impl Som {
         self.fechar();
         *self.fonte.lock().unwrap() = fonte.clone();
         self.garantir_saida()?;
+        // O que tocou antes de o microfone abrir (uma tela, por exemplo) não é eco dele
+        self.mistura.lock().unwrap().reversa.clear();
         let ajustes = self.ajustes.lock().unwrap().clone();
         let parar = Arc::new(AtomicBool::new(false));
 

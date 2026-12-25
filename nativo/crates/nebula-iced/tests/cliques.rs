@@ -2213,7 +2213,7 @@ fn a_grade_mostra_a_tela_de_quem_transmite_no_lugar_da_foto() {
     let agora = std::time::Instant::now();
     let _ = app.miniaturas.pedidos(&["2".to_owned()], agora);
     let rgba: Vec<u8> = (0..640 * 360).flat_map(|i| [(i % 640 / 3) as u8, 90, 160, 255]).collect();
-    let minha = nebula_iced::miniaturas::fazer(&nebula_media::Quadro { largura: 640, altura: 360, rgba }).unwrap();
+    let minha = nebula_iced::miniaturas::fazer(&nebula_media::Quadro { largura: 640, altura: 360, rgba: rgba.into() }).unwrap();
     assert!(app.miniaturas.receber("2", &minha.hash, &minha.base64, agora));
     assert!(app.miniaturas.imagem("2").is_some());
     // Já assistindo, com as telas minimizadas: Assistindo, e o clique traz a tela de volta

@@ -2969,7 +2969,13 @@ impl App {
     fn aplicar_pausas(&self) {
         for v in &self.videos {
             let flutuante = self.flutuantes.iter().any(|(de, _)| *de == v.id);
-            self.midia.video_de(&v.id, flutuante || !self.video_escondido && !self.telas_minimizadas && (!self.so_esta || self.destaque.as_ref() == Some(&v.id)));
+            let ligado = flutuante || !self.video_escondido && !self.telas_minimizadas && (!self.so_esta || self.destaque.as_ref() == Some(&v.id));
+            // Me ver não tem ninguém do outro lado para pausar: quem para é a cópia da minha captura
+            if v.id == self.eu_na_sala() {
+                self.midia.me_ver(ligado.then_some(v.id.as_str()));
+            } else {
+                self.midia.video_de(&v.id, ligado);
+            }
         }
         self.aplicar_som_das_telas();
     }
@@ -4203,7 +4209,8 @@ impl App {
             let em_foco = self.camera_a_vista(&video.id) && self.cameras_em_foco.contains(&video.id);
             let lugar = lugares.iter().find(|l| l.id == video.id).map(|l| if em_foco && l.grande { canto_de(l) } else { l.clone() });
             let lugar = lugar.as_ref();
-            if let Some(l) = lugar {
+            // Minimizada, a janela fica com tamanho zero, e uma área zero quer dizer "sem reduzir": vale a de antes
+            if let Some(l) = lugar.filter(|l| l.largura * e >= 1.0 && l.altura * e >= 1.0) {
                 self.midia.area_do_video(&video.id, (l.largura * e) as u32, (l.altura * e) as u32);
             }
             let agora = lugar.filter(|_| video.tem_quadro && !cobre).map(|l| (((l.x + dx) * e) as i32, (l.y * e) as i32, (l.largura * e) as i32, (l.altura * e) as i32));

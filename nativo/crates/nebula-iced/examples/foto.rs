@@ -122,7 +122,7 @@ fn miniatura_de_exemplo() -> serde_json::Value {
             if sol { [250, 210, 120, 255] } else if y > 250.0 { [40, 90 + (x as u32 % 40) as u8, 60, 255] } else { [30, 60 + (y / 4.0) as u8, 140 + (y / 3.0) as u8, 255] }
         })
         .collect();
-    let m = nebula_iced::miniaturas::fazer(&nebula_media::Quadro { largura: l, altura: a, rgba }).expect("miniatura");
+    let m = nebula_iced::miniaturas::fazer(&nebula_media::Quadro { largura: l, altura: a, rgba: rgba.into() }).expect("miniatura");
     serde_json::json!({ "side": "mini", "hash": m.hash, "data": m.base64 })
 }
 

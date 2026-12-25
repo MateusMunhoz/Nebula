@@ -57,7 +57,8 @@ pub(crate) const MAX_PENDENTES: usize = 64;
 pub struct Quadro {
     pub largura: u32,
     pub altura: u32,
-    pub rgba: Vec<u8>,
+    /// Compartilhado: quando quem recebeu solta o quadro, a mesma memória serve para o próximo
+    pub rgba: Arc<Vec<u8>>,
 }
 
 #[derive(Clone, Debug)]
@@ -251,6 +252,15 @@ impl Ajustes {
 pub const ID_DA_MINHA_CAMERA: &str = "#voce";
 
 /// O id dos quadros da câmera no canto de alguém
+/// A memória de um quadro com `bytes` bytes: a do quadro anterior, se ninguém mais a segura, ou uma nova. Pedir uma nova ao Windows
+/// a cada quadro (8 MB em 1080p) custa mais que a própria conversão. O que está nela é do quadro anterior: escreva tudo
+pub(crate) fn memoria_do_quadro(memoria: &mut Arc<Vec<u8>>, bytes: usize) -> &mut [u8] {
+    if Arc::get_mut(memoria).is_none_or(|m| m.len() != bytes) {
+        *memoria = Arc::new(vec![0; bytes]);
+    }
+    Arc::get_mut(memoria).expect("a memória nova é só desta thread")
+}
+
 pub fn id_da_camera(de: &str) -> String {
     format!("{de}#cam")
 }
@@ -807,6 +817,7 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
             let mut quadros = NativeVideoStream::new(faixa);
             let camera = id_da_camera(&de);
             let mut gravador: Option<codificador::Gravador> = None;
+            let mut memoria: Arc<Vec<u8>> = Arc::default();
             while let Some(quadro) = quadros.next().await {
                 let (largura, altura) = (quadro.buffer.width(), quadro.buffer.height());
                 if largura == 0 || altura == 0 || largura > MAX_LADO || altura > MAX_LADO {
@@ -815,23 +826,24 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
                 // A cada quadro: o camId pode chegar depois da faixa
                 let e_camera = !stream.is_empty() && ajustes.cameras.lock().unwrap().get(&de).is_some_and(|c| *c == stream);
                 let para = if e_camera { &camera } else { &de };
-                // O clipe da tela (não da câmera no canto), codificado de novo, numa thread só dele
-                if !e_camera {
-                    gravador.get_or_insert_with(|| codificador::Gravador::novo(de.clone(), ajustes.clone())).quadro(quadro.buffer.as_ref());
-                }
+                let chegou = clipe::agora_us();
                 let area = ajustes.areas.lock().unwrap().get(para).copied().unwrap_or((0, 0));
                 let (l, a) = tamanho_para(largura, altura, area);
-                let mut rgba = vec![0u8; l as usize * a as usize * 4];
+                let rgba = memoria_do_quadro(&mut memoria, l as usize * a as usize * 4);
                 // Nomes do libyuv: ABGR fica na memória como R, G, B, A, e ARGB como B, G, R, A
                 let formato = if ajustes.bgra.load(Ordering::Relaxed) { VideoFormatType::ARGB } else { VideoFormatType::ABGR };
                 if (l, a) == (largura, altura) {
-                    quadro.buffer.as_ref().to_argb(formato, &mut rgba, l * 4, l as i32, a as i32);
+                    quadro.buffer.as_ref().to_argb(formato, rgba, l * 4, l as i32, a as i32);
                 } else {
                     let reduzido = quadro.buffer.as_ref().to_i420().scale(l as i32, a as i32);
                     let reduzido: &dyn VideoBuffer = &reduzido;
-                    reduzido.to_argb(formato, &mut rgba, l * 4, l as i32, a as i32);
+                    reduzido.to_argb(formato, rgba, l * 4, l as i32, a as i32);
                 }
-                av(EventoMidia::Quadro { de: para.clone(), quadro: Quadro { largura: l, altura: a, rgba } });
+                av(EventoMidia::Quadro { de: para.clone(), quadro: Quadro { largura: l, altura: a, rgba: memoria.clone() } });
+                // O clipe da tela (não da câmera no canto), codificado de novo, numa thread só dele. Depois da tela, que não espera
+                if !e_camera {
+                    gravador.get_or_insert_with(|| codificador::Gravador::novo(de.clone(), ajustes.clone())).quadro(quadro.buffer, chegou);
+                }
             }
         });
         lista.lock().unwrap().push(tarefa.abort_handle());
@@ -993,6 +1005,19 @@ async fn tratar_sinal(link: &mut Link, de: &str, dados: &Value, avisar: &Avisar)
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn a_memoria_do_quadro_e_reaproveitada_so_quando_ninguem_a_segura() {
+        let mut memoria = Arc::default();
+        memoria_do_quadro(&mut memoria, 16).fill(7);
+        let primeira = memoria.as_ptr();
+        memoria_do_quadro(&mut memoria, 16);
+        assert_eq!(memoria.as_ptr(), primeira, "solta: a mesma memória");
+        let guardada = memoria.clone();
+        memoria_do_quadro(&mut memoria, 16).fill(9);
+        assert!(guardada.iter().all(|b| *b == 7), "quem guardou o quadro não vê o seguinte por cima");
+        assert_eq!(memoria_do_quadro(&mut memoria, 32).len(), 32);
+    }
 
     #[test]
     fn reduz_o_quadro_para_a_area_sem_aumentar() {

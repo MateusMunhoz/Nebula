@@ -202,7 +202,7 @@ fn mandar_para_mim(bgra: &[u8], passo: u32, largura: u32, altura: u32, espelho: 
             saida[o..o + 4].copy_from_slice(&if bgra_saida { [b, g, r, 255] } else { [r, g, b, 255] });
         }
     }
-    (espelho.avisar)(EventoMidia::Quadro { de: crate::ID_DA_MINHA_CAMERA.to_owned(), quadro: Quadro { largura: l, altura: a, rgba: saida } });
+    (espelho.avisar)(EventoMidia::Quadro { de: crate::ID_DA_MINHA_CAMERA.to_owned(), quadro: Quadro { largura: l, altura: a, rgba: saida.into() } });
 }
 
 /// Um quadro da câmera no canto: em I420, até 1280x720
@@ -231,7 +231,7 @@ fn mandar_imagem(mut imagem: I420Buffer, qualidade: Qualidade, origem: Option<&N
             let buffer: &dyn VideoBuffer = &reduzido;
             let mut rgba = vec![0u8; l as usize * a as usize * 4];
             buffer.to_argb(VideoFormatType::ABGR, &mut rgba, l * 4, l as i32, a as i32);
-            *espelho.ajustes.miniatura.lock().unwrap() = Some((Quadro { largura: l, altura: a, rgba }, Instant::now()));
+            *espelho.ajustes.miniatura.lock().unwrap() = Some((Quadro { largura: l, altura: a, rgba: rgba.into() }, Instant::now()));
         }
     }
     // A cópia para mim, do tamanho da área no palco, em BGRA como o Windows pinta
@@ -251,7 +251,7 @@ fn mandar_imagem(mut imagem: I420Buffer, qualidade: Qualidade, origem: Option<&N
                 let buffer: &dyn VideoBuffer = &reduzido;
                 buffer.to_argb(formato, &mut bgra, l * 4, l as i32, a as i32);
             }
-            (espelho.avisar)(EventoMidia::Quadro { de: id, quadro: Quadro { largura: l, altura: a, rgba: bgra } });
+            (espelho.avisar)(EventoMidia::Quadro { de: id, quadro: Quadro { largura: l, altura: a, rgba: bgra.into() } });
         }
     }
     // No modo "uma vez só" o vídeo sai do NVENC: esta captura é só para Me ver e a miniatura
@@ -369,14 +369,22 @@ fn capturar(fonte: FonteTela, qualidade: Qualidade, cursor: bool, origem: Native
         Err(CaptureError::Temporary) => {}
     });
     let passo = Duration::from_secs(1) / qualidade.fps;
+    let mut proximo = Instant::now();
     while !parar.load(Ordering::Relaxed) {
-        let comeco = Instant::now();
         capturador.capture_frame();
         if caiu.load(Ordering::Relaxed) {
             return acabou("A captura parou: a tela ou a janela não está mais disponível.");
         }
-        std::thread::sleep(passo.saturating_sub(comeco.elapsed()));
+        proximo = hora_do_proximo(proximo, passo, Instant::now());
+        std::thread::sleep(proximo.saturating_duration_since(Instant::now()));
     }
+}
+
+/// A hora do quadro seguinte, contada da hora marcada deste, e não de quando ele terminou: o Windows sempre acorda um pouco
+/// depois, e esse atraso se somaria a cada quadro. Atrasado mais de um quadro, recomeça de agora, sem mandar vários de uma vez
+fn hora_do_proximo(marcada: Instant, passo: Duration, agora: Instant) -> Instant {
+    let proxima = marcada + passo;
+    if agora.saturating_duration_since(proxima) > passo { agora } else { proxima }
 }
 
 /// Coloca o H.264 primeiro, como `preferH264` (renderer/rtc.js). Sem ele, fica o padrão do WebRTC
@@ -854,6 +862,20 @@ fn aplicar_qualidade(pc: &PeerConnection, qualidade: Qualidade) {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn o_ritmo_da_captura_nao_soma_os_atrasos() {
+        let (t, passo) = (Instant::now(), Duration::from_millis(16));
+        let mut marcada = t;
+        // Cada quadro termina 3 ms depois da hora: em 60 quadros, a hora marcada segue exata
+        for _ in 0..60 {
+            marcada = hora_do_proximo(marcada, passo, marcada + Duration::from_millis(3));
+        }
+        assert_eq!(marcada, t + passo * 60);
+        // Um engasgo de meio segundo: recomeça dali, sem correr atrás dos quadros perdidos
+        let depois = marcada + Duration::from_millis(500);
+        assert_eq!(hora_do_proximo(marcada, passo, depois), depois);
+    }
 
     fn codec(mime: &str, fmtp: &str) -> RtpCodecCapability {
         RtpCodecCapability { mime_type: mime.to_owned(), clock_rate: Some(90000), channels: None, sdp_fmtp_line: Some(fmtp.to_owned()) }

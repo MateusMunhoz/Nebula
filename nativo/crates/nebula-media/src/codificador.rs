@@ -8,6 +8,9 @@ use std::mem::ManuallyDrop;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use libwebrtc::native::yuv_helper::i420_to_nv12;
+use libwebrtc::video_frame::{BoxVideoBuffer, I420Buffer, VideoBuffer};
+
 use windows::Win32::Media::MediaFoundation::{
     CLSID_MSH264EncoderMFT, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize, eAVEncH264VProfile_Base, ICodecAPI, IMFMediaType, IMFSample, IMFTransform, MF_E_TRANSFORM_NEED_MORE_INPUT, MF_E_TRANSFORM_STREAM_CHANGE, AACMFTEncoder, MFAudioFormat_AAC, MFAudioFormat_PCM, MFMediaType_Audio,
     MF_MT_AAC_PAYLOAD_TYPE, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
@@ -283,19 +286,29 @@ impl CodificadorH264 {
         if i420.len() != esperado {
             return Err(format!("quadro com {} bytes, esperava {esperado}", i420.len()));
         }
-        let nv12;
-        let entrada = if self.placa.is_some() {
-            nv12 = i420_para_nv12(i420, self.largura as usize, self.altura as usize);
-            &nv12[..]
-        } else {
-            i420
-        };
-        // Segurança: o buffer é travado, recebe exatamente `esperado` bytes e é destravado
+        let (y, cor) = i420.split_at((self.largura * self.altura) as usize);
+        let (u, v) = cor.split_at(cor.len() / 2);
+        self.codificar_planos(&Planos { y: (y, self.largura), u: (u, self.largura / 2), v: (v, self.largura / 2) }, ts)
+    }
+
+    /// O mesmo, direto do quadro do libwebrtc: os pontos são copiados uma vez só, para dentro do buffer do codificador
+    pub fn codificar_quadro(&mut self, quadro: &I420Buffer, ts: i64) -> Result<Vec<QuadroDoClipe>, String> {
+        if (quadro.width(), quadro.height()) != (self.largura, self.altura) {
+            return Err(format!("quadro de {}x{}, esperava {}x{}", quadro.width(), quadro.height(), self.largura, self.altura));
+        }
+        let (sy, su, sv) = quadro.strides();
+        let (y, u, v) = quadro.data();
+        self.codificar_planos(&Planos { y: (y, sy), u: (u, su), v: (v, sv) }, ts)
+    }
+
+    fn codificar_planos(&mut self, planos: &Planos, ts: i64) -> Result<Vec<QuadroDoClipe>, String> {
+        let esperado = (self.largura * self.altura * 3 / 2) as usize;
+        // Segurança: o buffer é travado, tem pelo menos `esperado` bytes, que são todos escritos, e é destravado
         unsafe {
             let buffer = MFCreateMemoryBuffer(esperado as u32).map_err(erro)?;
             let mut ponteiro = std::ptr::null_mut();
             buffer.Lock(&mut ponteiro, None, None).map_err(erro)?;
-            std::ptr::copy_nonoverlapping(entrada.as_ptr(), ponteiro, esperado);
+            planos.escrever(std::slice::from_raw_parts_mut(ponteiro, esperado), self.largura, self.altura, self.placa.is_some());
             buffer.Unlock().map_err(erro)?;
             buffer.SetCurrentLength(esperado as u32).map_err(erro)?;
             let amostra = MFCreateSample().map_err(erro)?;
@@ -386,23 +399,33 @@ impl CodificadorH264 {
     }
 }
 
-/// I420 (Y, U, V) para NV12 (Y, e U e V intercalados), o que as placas de vídeo pedem
-fn i420_para_nv12(i420: &[u8], largura: usize, altura: usize) -> Vec<u8> {
-    let y = largura * altura;
-    let quarto = y / 4;
-    let mut saida = Vec::with_capacity(y + 2 * quarto);
-    saida.extend_from_slice(&i420[..y]);
-    let (u, v) = (&i420[y..y + quarto], &i420[y + quarto..y + 2 * quarto]);
-    for (a, b) in u.iter().zip(v) {
-        saida.push(*a);
-        saida.push(*b);
-    }
-    saida
+/// Um quadro I420: cada plano com o passo dele (quantos bytes de uma linha até a próxima)
+struct Planos<'a> {
+    y: (&'a [u8], u32),
+    u: (&'a [u8], u32),
+    v: (&'a [u8], u32),
 }
 
-/// Um quadro reduzido, esperando a thread do codificador
+impl Planos<'_> {
+    /// Escreve sem sobras em `destino`: em NV12 (Y, e U e V intercalados), o que as placas de vídeo pedem, ou em I420
+    fn escrever(&self, destino: &mut [u8], largura: u32, altura: u32, nv12: bool) {
+        let (dy, cor) = destino.split_at_mut((largura * altura) as usize);
+        if nv12 {
+            i420_to_nv12(self.y.0, self.y.1, self.u.0, self.u.1, self.v.0, self.v.1, dy, largura, cor, largura, largura as i32, altura as i32);
+            return;
+        }
+        let (du, dv) = cor.split_at_mut(((largura / 2) * (altura / 2)) as usize);
+        for ((plano, passo), saida, l) in [(self.y, dy, largura), (self.u, du, largura / 2), (self.v, dv, largura / 2)] {
+            for (de, para) in plano.chunks(passo as usize).zip(saida.chunks_exact_mut(l as usize)) {
+                para.copy_from_slice(&de[..l as usize]);
+            }
+        }
+    }
+}
+
+/// Um quadro como chegou, esperando a thread do codificador, e o tamanho em que ele entra no clipe
 struct QuadroCru {
-    i420: Vec<u8>,
+    quadro: BoxVideoBuffer,
     largura: u32,
     altura: u32,
     ts: i64,
@@ -463,7 +486,16 @@ impl Gravador {
                     }
                 }
                 let Some(c) = codificador.as_mut() else { break };
-                let prontos = match c.codificar(&q.i420, q.ts) {
+                let copia;
+                let i420 = match q.quadro.as_ref().as_i420() {
+                    Some(i420) if (i420.width(), i420.height()) == (q.largura, q.altura) => i420,
+                    _ => {
+                        let mut inteiro = q.quadro.as_ref().to_i420();
+                        copia = if (inteiro.width(), inteiro.height()) == (q.largura, q.altura) { inteiro } else { inteiro.scale(q.largura as i32, q.altura as i32) };
+                        &copia
+                    }
+                };
+                let prontos = match c.codificar_quadro(i420, q.ts) {
                     Ok(p) => p,
                     Err(e) if c.nome_da_placa().is_some() => {
                         eprintln!("[clipe] a placa de vídeo parou ({e}); vai pelo processador");
@@ -495,8 +527,9 @@ impl Gravador {
         Gravador { envia, ultimo: None, alvo: None, no_processador }
     }
 
-    /// Cada quadro decodificado: para a placa, no tamanho que chega e até 60 por segundo; para o processador, até 720p e 30
-    pub(crate) fn quadro(&mut self, buffer: &dyn libwebrtc::video_frame::VideoBuffer) {
+    /// Cada quadro decodificado, que chegou em `ts` (µs): para a placa, no tamanho que chega e até 60 por segundo; para o
+    /// processador, até 720p e 30. Aqui nada é copiado: quem reduz e copia é a thread do clipe
+    pub(crate) fn quadro(&mut self, buffer: BoxVideoBuffer, ts: i64) {
         let processador = self.no_processador.load(Ordering::Relaxed);
         let fps = if processador { MAIOR.2 } else { MAIOR_NA_PLACA.2 };
         if self.ultimo.is_some_and(|u| u.elapsed() < std::time::Duration::from_millis(1000 / u64::from(fps) - 2)) {
@@ -507,20 +540,7 @@ impl Gravador {
         let antes = self.alvo.filter(|(_, p)| *p == processador).map(|(t, _)| t);
         let (l, a) = tamanho_fixo(antes, cabe);
         self.alvo = Some(((l, a), processador));
-        let mut i420 = buffer.to_i420();
-        let i420 = if (buffer.width(), buffer.height()) == (l, a) { i420 } else { i420.scale(l as i32, a as i32) };
-        let (sy, su, sv) = i420.strides();
-        let (y, u, v) = i420.data();
-        let mut bytes = Vec::with_capacity((l * a * 3 / 2) as usize);
-        for linha in 0..a as usize {
-            bytes.extend_from_slice(&y[linha * sy as usize..][..l as usize]);
-        }
-        for (plano, passo) in [(u, su), (v, sv)] {
-            for linha in 0..(a / 2) as usize {
-                bytes.extend_from_slice(&plano[linha * passo as usize..][..(l / 2) as usize]);
-            }
-        }
-        let _ = self.envia.try_send(QuadroCru { i420: bytes, largura: l, altura: a, ts: crate::clipe::agora_us() });
+        let _ = self.envia.try_send(QuadroCru { quadro: buffer, largura: l, altura: a, ts });
     }
 }
 
@@ -973,7 +993,16 @@ mod testes {
     fn i420_vira_nv12() {
         // 4x2: Y de 8, U e V de 2 cada
         let i420 = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 20, 21];
-        assert_eq!(i420_para_nv12(&i420, 4, 2), [1, 2, 3, 4, 5, 6, 7, 8, 10, 20, 11, 21]);
+        let planos = Planos { y: (&i420[..8], 4), u: (&i420[8..10], 2), v: (&i420[10..], 2) };
+        let mut saida = [0; 12];
+        planos.escrever(&mut saida, 4, 2, true);
+        assert_eq!(saida, [1, 2, 3, 4, 5, 6, 7, 8, 10, 20, 11, 21]);
+        // Com sobra no fim de cada linha, ela não entra
+        let com_sobra = Planos { y: (&[1, 2, 3, 4, 99, 5, 6, 7, 8, 99], 5), u: (&[10, 11, 99], 3), v: (&[20, 21, 99], 3) };
+        com_sobra.escrever(&mut saida, 4, 2, true);
+        assert_eq!(saida, [1, 2, 3, 4, 5, 6, 7, 8, 10, 20, 11, 21]);
+        com_sobra.escrever(&mut saida, 4, 2, false);
+        assert_eq!(saida, i420);
         assert_eq!(tamanho_na_placa(1920, 1080), (1920, 1080));
         assert_eq!(tamanho_na_placa(3840, 2160), (2560, 1440));
         assert_eq!(taxa_do_clipe(1280, 720, 30), 2_211_840);

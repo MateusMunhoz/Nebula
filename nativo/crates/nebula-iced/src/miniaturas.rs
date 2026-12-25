@@ -165,7 +165,7 @@ mod testes {
         for (i, p) in rgba.chunks_mut(4).enumerate() {
             p.copy_from_slice(&[(i % 251) as u8, 120, 200, 255]);
         }
-        Quadro { largura: l, altura: a, rgba }
+        Quadro { largura: l, altura: a, rgba: rgba.into() }
     }
 
     #[test]
