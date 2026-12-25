@@ -167,7 +167,11 @@ mod gpu {
     struct Gpu {
         base: Option<(wgpu::Device, wgpu::Queue, wgpu::TextureFormat)>,
         escala: Option<f32>,
-        fora: Option<iced::Renderer>,
+        /// O que os renderizadores das laterais dividem: os sombreadores e as letras
+        motor: Option<iced_wgpu::Engine>,
+        /// Um para cada lateral (`antes_das_telas`). No fim de cada desenho, o iced esquece os ícones que não apareceram nele: com um só
+        /// para as duas, uma lateral apagava os da outra, e todos eram refeitos e mandados de novo à placa a cada quadro
+        fora: HashMap<bool, iced::Renderer>,
         falhou: bool,
         /// Quadros desenhados sem o aparelho aparecer, para avisar uma vez se ele nunca aparecer
         sem_aparelho: u32,
@@ -237,9 +241,9 @@ mod gpu {
             let escala = g.escala?;
             // Qualquer reclamação do wgpu daqui em diante fica presa aqui, em vez de fechar o app: aí as paredes voltam às faixas
             let vigia = Vigia::nova(&device);
-            if g.fora.is_none() {
-                g.fora = criar_renderizador(&device, &queue, formato);
-                if g.fora.is_none() {
+            if g.motor.is_none() {
+                g.motor = criar_motor(&device, &queue, formato);
+                if g.motor.is_none() {
                     desistir(&mut g, "não deu para criar o renderizador das laterais (nenhum adaptador)");
                     return None;
                 }
@@ -250,7 +254,8 @@ mod gpu {
                 *imagem = Some(criar_imagem(&device, formato, tamanho));
             }
             let imagem = imagem.as_ref()?;
-            let fora = g.fora.as_mut()?;
+            let Gpu { motor: Some(motor), fora, .. } = &mut *g else { return None };
+            let fora = fora.entry(antes_das_telas).or_insert_with(|| iced::Renderer::Primary(iced_wgpu::Renderer::new(motor.clone(), crate::tema::CORPO, iced::Pixels(16.0))));
             fora.reset(Rectangle::with_size(conteudo.size()));
             fora.with_translation(Vector::new(-conteudo.x, -conteudo.y), desenho);
             if let iced::Renderer::Primary(w) = fora {
@@ -301,15 +306,14 @@ mod gpu {
         }
     }
 
-    fn criar_renderizador(device: &wgpu::Device, queue: &wgpu::Queue, formato: wgpu::TextureFormat) -> Option<iced::Renderer> {
+    fn criar_motor(device: &wgpu::Device, queue: &wgpu::Queue, formato: wgpu::TextureFormat) -> Option<iced_wgpu::Engine> {
         // O iced pede o adaptador só para saber o tipo de placa (DirectX 12, Vulkan...): um do mesmo tipo serve. Sem as camadas de
         // depuração, que o wgpu liga sozinho nas versões de teste: ligá-las com o aparelho da janela já criado faz o DirectX 12
         // derrubar o aparelho
         let descricao = wgpu::InstanceDescriptor { backends: wgpu::Backends::from_env().unwrap_or_default(), flags: wgpu::InstanceFlags::empty(), ..wgpu::InstanceDescriptor::default() };
         let instancia = wgpu::Instance::new(&descricao);
         let adaptador = iced::futures::executor::block_on(instancia.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-        let motor = iced_wgpu::Engine::new(&adaptador, device.clone(), queue.clone(), formato, None, iced_wgpu::graphics::Shell::headless());
-        Some(iced::Renderer::Primary(iced_wgpu::Renderer::new(motor, crate::tema::CORPO, iced::Pixels(16.0))))
+        Some(iced_wgpu::Engine::new(&adaptador, device.clone(), queue.clone(), formato, None, iced_wgpu::graphics::Shell::headless()))
     }
 
     fn criar_imagem(device: &wgpu::Device, formato: wgpu::TextureFormat, (largura, altura): (u32, u32)) -> Imagem {
