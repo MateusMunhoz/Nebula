@@ -5166,6 +5166,10 @@ fn o_mais_abre_com_o_mouse_em_cima_e_o_clique_fixa() {
         assert!(app.mais_aberto && !app.mais_fixo && !app.fecha_com_clique_fora());
         // O desenho de cada modo
         assert_eq!((ve(&app, "Música e playlists"), ve(&app, "Mais opções")), (!gamer, gamer));
+        // O vídeo não some: abre um furo exatamente onde o menu está
+        assert!(!app.cobre_palco());
+        let desenhado = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new("mais")).map(|t| t.bounds()).unwrap();
+        assert_eq!(Some(desenhado), app.area_do_mais());
         // O vão entre o botão e o menu já é do menu
         let m = mouse_em(&app, botao.x, 32.0 + 12.0 + 38.0 + 4.0);
         assert!(m.iter().any(|m| matches!(m, Mensagem::MouseNoMenuMais(true))), "{m:?}");
