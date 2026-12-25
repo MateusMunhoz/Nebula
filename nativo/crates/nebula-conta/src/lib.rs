@@ -1282,9 +1282,13 @@ impl Servico {
                 }
                 (self.avisar)(EventoConta::Mudou(self.estado.clone()));
             }
+            // Chega a cada mudança na sala, até uma linha do chat: só vai à API (quatro pedidos) o que os amigos veem mudar. O resto
+            // segue no batimento
             Pedido::MinhaSala(sala) => {
-                self.sala = sala;
-                self.atualizar();
+                if self.sala != sala {
+                    self.sala = sala;
+                    self.atualizar();
+                }
             }
             Pedido::Atualizar => {
                 self.atualizar();
@@ -2449,6 +2453,8 @@ mod testes_da_fila {
             pub amigo: Value,
             pub mensagens: Vec<Value>,
             pub sinais: Vec<Value>,
+            /// Os pedidos que chegaram, um a um: "POST /v1/presence/heartbeat"
+            pub pedidos: Vec<String>,
         }
 
         pub const ANA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -2457,7 +2463,7 @@ mod testes_da_fila {
         pub fn abrir(amigo: Value) -> (String, Arc<Mutex<Dados>>) {
             let ouvinte = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let base = format!("http://{}", ouvinte.local_addr().unwrap());
-            let dados = Arc::new(Mutex::new(Dados { modo: Modo::Normal, amigo, mensagens: Vec::new(), sinais: Vec::new() }));
+            let dados = Arc::new(Mutex::new(Dados { modo: Modo::Normal, amigo, mensagens: Vec::new(), sinais: Vec::new(), pedidos: Vec::new() }));
             let d = dados.clone();
             std::thread::spawn(move || {
                 for mut s in ouvinte.incoming().map_while(Result::ok) {
@@ -2484,6 +2490,7 @@ mod testes_da_fila {
                     if d.modo == Modo::Fora {
                         continue;
                     }
+                    d.pedidos.push(format!("{metodo} {caminho}"));
                     let resposta = match (metodo, caminho.split('?').next().unwrap_or("")) {
                         ("GET", "/v1/me") => json!({ "user": { "id": ANA, "displayName": "Ana", "handle": "ana#0001" } }),
                         ("GET", "/v1/friends") => json!({ "friends": [d.amigo] }),
@@ -2543,6 +2550,40 @@ mod testes_da_fila {
             let id = self.ate("a que espera", |e| if let EventoConta::Mensagem { mensagem: m, .. } = e { (m.texto == texto && m.envio == Envio::Pendente).then_some(m.id) } else { None });
             self.ate("sair da espera", |e| matches!(e, EventoConta::Tirou { id: i, .. } if i == id).then_some(()));
         }
+    }
+
+    #[test]
+    fn a_sala_so_vai_a_api_quando_muda_o_que_os_amigos_veem() {
+        let (base, api) = falsa::abrir(json!({ "id": falsa::BETO, "displayName": "Beto", "handle": "beto#0002" }));
+        let pasta = std::env::temp_dir().join(format!("nebula-anuncio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        assert!(Cofre::new(&pasta).guardar(&base, "token-de-teste"));
+        let ana = PcDaAna::nova(&base, &pasta);
+        ana.ate("os amigos", |e| if let EventoConta::Mudou(c) = e { (!c.amigos.is_empty()).then_some(()) } else { None });
+        let batimentos = || api.lock().unwrap().pedidos.iter().filter(|p| p.ends_with("/presence/heartbeat")).count();
+        let ate = |quantos: usize| {
+            let limite = Instant::now() + Duration::from_secs(8);
+            while batimentos() < quantos {
+                assert!(Instant::now() < limite, "{} batimentos, esperava {quantos}", batimentos());
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let antes = batimentos();
+        let sala = MinhaSala { servidor: "ws://x".into(), codigo: "ABC234".into(), passe: None, host: "Ana".into(), pessoas: 2, na_voz: false };
+        // Cem linhas de chat: a sala é a mesma
+        for _ in 0..100 {
+            ana.conta.minha_sala(Some(sala.clone()));
+        }
+        // Entrar na voz e sair da sala mudam o que os amigos veem
+        ana.conta.minha_sala(Some(MinhaSala { na_voz: true, ..sala }));
+        ana.conta.minha_sala(None);
+        ate(antes + 3);
+        std::thread::sleep(Duration::from_millis(500));
+        println!("{} batimentos para 102 avisos", batimentos() - antes);
+        // Um a mais pode ser o batimento normal, de 20 em 20 segundos
+        assert!((3..=4).contains(&(batimentos() - antes)), "{}", batimentos() - antes);
+        drop(ana);
+        let _ = std::fs::remove_dir_all(&pasta);
     }
 
     #[test]
