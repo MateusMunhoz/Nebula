@@ -381,10 +381,11 @@ impl App {
     }
 
     /// A rádio de um canal sem música. Quem está nela espera a próxima, e precisa do botão de sair; para quem está fora, ela só
-    /// aparece no meu canal, por uns minutos depois da última música. Depois disso, entra-se pela janela Música
+    /// aparece no meu canal, por uns minutos depois da última música. Depois disso, entra-se pela janela Música.
+    /// Clicar em qualquer lugar da linha, fora do botão, abre essa janela
     pub(super) fn linha_da_radio(&self, canal: &str) -> Option<Element<'_, Mensagem>> {
         let aparece = self.radio.as_deref() == Some(canal) || canal == self.canal_para_por() && self.sala_tem_musica() && self.radio_quente(canal);
-        aparece.then(|| self.radio_sem_musica(canal))
+        aparece.then(|| mouse_area(self.radio_sem_musica(canal)).interaction(mouse::Interaction::Pointer).on_press(m(MsgPlaylist::Abrir)).into())
     }
 
     /// O eclipse apagado, só com o fio de luz em volta

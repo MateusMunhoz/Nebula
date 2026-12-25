@@ -5045,6 +5045,11 @@ fn a_radio_continua_sem_musica_ate_a_pessoa_sair() {
     // Quem está dentro continua vendo: é ali que se sai
     aplicar(&mut app, vec![Mensagem::EntrarNaRadio(String::new())]);
     assert!(ve(&app, "Esperando a próxima música") && ve(&app, "Sair da rádio"));
+    // A linha abre a janela Música; o botão dela só sai
+    for nome in ["Rádio ligada", "Esperando a próxima música"] {
+        assert!(matches!(&clicar(&app, nome)[..], [Mensagem::Playlist(nebula_iced::app::MsgPlaylist::Abrir)]), "{nome}");
+    }
+    assert!(matches!(&clicar(&app, "Sair da rádio")[..], [Mensagem::PararDeOuvir]));
     aplicar(&mut app, vec![Mensagem::PararDeOuvir, mudou(&tocando)]);
     assert!(ve(&app, "Primeira"));
     aplicar(&mut app, vec![mudou(&calada)]);
