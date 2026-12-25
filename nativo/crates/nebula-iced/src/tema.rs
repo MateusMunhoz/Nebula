@@ -177,6 +177,12 @@ pub fn tinta_de(hex: u32) -> u32 {
     if apca(0x000000, hex).abs() > apca(0xFFFFFF, hex).abs() { 0x000000 } else { 0xFFFFFF }
 }
 
+/// O texto em cima de uma cor da paleta: preto ou branco, o que tiver mais contraste
+pub fn tinta_sobre(c: Color) -> Color {
+    let canal = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    cor(tinta_de((canal(c.r) << 16) | (canal(c.g) << 8) | canal(c.b)))
+}
+
 /// O que clareia com o mouse em cima, num botão sem fundo que fica direto sobre o fundo do app. Com o fundo e o painel opostos (um
 /// claro e o outro escuro), o tom do painel esconderia a letra: vai um pouco da cor dela
 pub fn em_cima_no_fundo(do_painel: Color) -> Color {

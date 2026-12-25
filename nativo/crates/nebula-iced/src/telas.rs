@@ -2123,7 +2123,7 @@ impl App {
             let pilula = row![
                 icone(MIC_OFF, AVISO(), 18.0),
                 rotulo("Você está falando no mudo", 13.5, AVISO()).font(peso(CORPO, SEMI)),
-                botao(container(rotulo("Ligar microfone", 13.0, BG()).font(peso(CORPO, SEMI))).padding(Padding::from([0, 12])).height(30).center_y(30), Some(AVISO()), AVISO(), AVISO(), 15.0, Some(Mensagem::Mudo)),
+                botao(container(rotulo("Ligar microfone", 13.0, tinta_sobre(AVISO())).font(peso(CORPO, SEMI))).padding(Padding::from([0, 12])).height(30).center_y(30), Some(AVISO()), AVISO(), AVISO(), 15.0, Some(Mensagem::Mudo)),
                 botao_com_dica(J_FECHAR, MUTED(), 28.0, 14.0, "Esconder até desligar o microfone de novo", false, Mensagem::IgnorarMudo),
             ]
             .spacing(10)
@@ -4999,9 +4999,9 @@ impl App {
         let (desenho, cor, chao, aperta) = if !e_da_lista {
             (AMIGO_MAIS, Color::WHITE, escuro, Some(Mensagem::AdicionarDaSala))
         } else if self.amigo_confirmado(&p.id) {
-            (AMIGO_CERTO, BG(), OK(), None)
+            (AMIGO_CERTO, tinta_sobre(OK()), OK(), None)
         } else {
-            (AMIGO_DUVIDA, BG(), AVISO(), None)
+            (AMIGO_DUVIDA, tinta_sobre(AVISO()), AVISO(), None)
         };
         let b = botao(container(icone(desenho, cor, 15.0)).width(28).height(28).center(28), Some(Color { a: chao.a.max(0.72), ..chao }), Color { a: 0.9, ..chao }, Color::TRANSPARENT, 14.0, aperta);
         Some(container(dica(b, texto)).id(SELO_DE_AMIGO).into())
@@ -5666,7 +5666,7 @@ impl App {
         let trocar = dica_abaixo(botao(trocar, Some(Color { a: 0.72, ..Color::BLACK }), Color { a: 0.9, ..Color::BLACK }, Color::TRANSPARENT, 14.0, Some(Mensagem::EscolherFundo)), "Trocar o fundo do perfil");
         // O recorte em volta da foto e do lápis, na cor do painel
         let recorte = Color { a: 1.0, ..FORTE() };
-        let lapis = container(icone(LAPIS, BG(), 12.0)).width(26).height(26).center(26).style(move |_| container::Style { background: Some(Background::Color(ACCENT())), border: Border { color: recorte, width: 2.0, radius: 13.0.into() }, ..container::Style::default() });
+        let lapis = container(icone(LAPIS, tinta_sobre(ACCENT()), 12.0)).width(26).height(26).center(26).style(move |_| container::Style { background: Some(Background::Color(ACCENT())), border: Border { color: recorte, width: 2.0, radius: 13.0.into() }, ..container::Style::default() });
         let foto = container(avatar_com(self.minha_foto_animada(), ACCENT(), 68.0, false, false, false)).width(76).height(76).center(76).style(redonda(recorte, Color::TRANSPARENT, 38.0));
         let foto = botao(stack![foto, pin(lapis).x(50.0).y(50.0)].width(76).height(76), None, Color::TRANSPARENT, Color::TRANSPARENT, 38.0, Some(Mensagem::AlternarMenuDaFoto));
         let identificador = row![text(u.identificador.clone()).size(12).color(MUTED()).font(MONO).wrapping(text::Wrapping::None), icone(COPIA, MUTED(), 14.0)].spacing(7).align_y(Alignment::Center);
