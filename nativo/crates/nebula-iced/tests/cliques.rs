@@ -5365,3 +5365,88 @@ fn o_texto_do_chat_se_marca_na_lateral_inclinada() {
     let m: Vec<Mensagem> = tela.into_messages().collect();
     assert!(m.iter().any(|m| matches!(m, Mensagem::CopiarTrecho(t) if t == texto)), "{m:?}");
 }
+
+/// Põe o cursor em todo campo de texto grande da árvore e diz quantos estão com ele, como o app guarda de um quadro para o outro
+fn campos_com_foco(arvore: &mut iced::advanced::widget::Tree, por: bool) -> usize {
+    use iced::advanced::widget::{operation::Focusable, tree::Tag};
+    type Campo = iced::widget::text_editor::State<iced::advanced::text::highlighter::PlainText>;
+    let mut n = 0;
+    if arvore.tag == Tag::of::<Campo>() {
+        let campo = arvore.state.downcast_mut::<Campo>();
+        if por {
+            campo.focus();
+        }
+        n += usize::from(campo.is_focused());
+    }
+    n + arvore.children.iter_mut().map(|a| campos_com_foco(a, por)).sum::<usize>()
+}
+
+#[test]
+fn o_campo_do_chat_nao_perde_o_cursor_quando_aparece_algo_em_cima() {
+    use iced::advanced::widget::Tree;
+    for tema in ["", "eva", "arasaka"] {
+        let mut app = no_layout_normal();
+        nebula_iced::tema::usar_desenho(nebula_iced::tema::desenho_do_tema(tema));
+        aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+        if !app.chat_aberto() {
+            aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+        }
+        let mut arvore = Tree::new(&app.view());
+        assert_eq!(campos_com_foco(&mut arvore, true), 1);
+        // A lista de nomes, sem ela, os comandos, o contador de letras e um anexo
+        for (escrito, sugere) in [("oi @", true), ("oi @Ma", true), ("oi", false), ("/mu", false), (&"a".repeat(1950) as &str, false)] {
+            app.chat_texto = iced::widget::text_editor::Content::with_text(escrito);
+            assert_eq!(!app.sugestoes_de_mencao().is_empty(), sugere, "{escrito}");
+            arvore.diff(&app.view());
+            assert_eq!(campos_com_foco(&mut arvore, false), 1, "{tema}: perdeu o cursor em {escrito:.10}");
+        }
+        app.anexos.push("print.png".into());
+        arvore.diff(&app.view());
+        assert_eq!(campos_com_foco(&mut arvore, false), 1, "{tema}: com anexo");
+        nebula_iced::tema::usar_desenho(nebula_iced::tema::Desenho::Estelar);
+    }
+    // A conversa privada também
+    let (mut app, _, beto, _) = com_dois_amigos();
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto)]);
+    let mut arvore = Tree::new(&app.view());
+    assert_eq!(campos_com_foco(&mut arvore, true), 1);
+    aplicar(&mut app, vec![Mensagem::CampoConversa("a".repeat(1950))]);
+    app.conta_sem_rede = !app.conta_sem_rede;
+    arvore.diff(&app.view());
+    assert_eq!(campos_com_foco(&mut arvore, false), 1);
+}
+
+#[test]
+fn clicar_na_pessoa_no_chat_abre_o_perfil() {
+    let mut app = no_layout_normal();
+    app.reduzir_movimento = true;
+    let mut sala = sala_cheia();
+    let linha = |id: &str, texto: &str, de: &str| nebula_core::LinhaChat { id: id.into(), de: de.into(), nome: "Mateus".into(), texto: texto.into(), quando: nebula_iced::app::agora_ms(), arquivo: None, sistema: false };
+    sala.chat = vec![linha("m1", "de quem saiu", "99"), linha("m2", "bora jogar", "2"), linha("m3", "@Mateus vem", &sala.eu.clone())];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala))]);
+    if !app.chat_aberto() {
+        aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    }
+    if app.aba_voz {
+        aplicar(&mut app, vec![Mensagem::Aba("voz")]);
+    }
+    let lugar = |app: &App, texto: &str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).unwrap().bounds();
+    let abre = |m: &[Mensagem]| m.iter().any(|m| matches!(m, Mensagem::AbrirVolume(id) if id == "2")) && m.iter().any(|m| matches!(m, Mensagem::Apertou(_)));
+    let b = lugar(&app, "bora jogar");
+    // A foto, à esquerda, e o nome, em cima do texto
+    let foto = clicar_em(&app, b.x - 26.0, b.y - 2.0);
+    assert!(abre(&foto), "{foto:?}");
+    let nome = clicar_em(&app, b.x + 8.0, b.y - 9.0);
+    assert!(abre(&nome), "{nome:?}");
+    // O nome citado na mensagem
+    let c = lugar(&app, "@Mateus vem");
+    let citado = clicar_em(&app, c.x + 12.0, c.y + 9.0);
+    assert!(abre(&citado), "{citado:?}");
+    // No texto, não; nem em quem já saiu da sala
+    assert!(!abre(&clicar_em(&app, b.x + 20.0, b.y + 9.0)));
+    let saiu = lugar(&app, "de quem saiu");
+    assert!(!clicar_em(&app, saiu.x - 26.0, saiu.y - 2.0).iter().any(|m| matches!(m, Mensagem::AbrirVolume(_))));
+    aplicar(&mut app, foto);
+    assert_eq!(app.volume_de.as_deref(), Some("2"));
+    assert_eq!(app.pessoa_do_volume().map(|p| p.nome.as_str()), Some("Mateus"));
+}

@@ -353,6 +353,8 @@ Para ver uma transmissão enquanto joga.
   - **Copiar no chat da sala (app nativo):** arraste o mouse para marcar um trecho (dois cliques marcam a palavra, três a
     mensagem) e use **Ctrl+C** ou o **botão direito › Copiar o trecho**. Com o mouse em cima da mensagem, o botão **Copiar**
     no canto leva ela inteira. Marca-se uma mensagem por vez.
+  - **Abrir o perfil pelo chat da sala (app nativo):** clique na foto ou no nome de quem escreveu, ou num nome citado com `@`.
+    Quem já saiu da sala não abre.
   - **Se a conexão com a sala cair (app nativo):** o que você mandar aparece como "Vai quando a conexão com a sala voltar",
     vai sozinho quando ela volta, e a conversa de antes continua na tela.
 - **Vídeos do YouTube:** um link de vídeo (`youtube.com/watch`, `youtu.be`, `shorts`) ganha, embaixo da mensagem, a capa, o título e o canal. Clicar na capa abre no YouTube; **Tocar na voz** põe o vídeo como música do seu canal, como o `/musica` (fora da voz, na Voz geral). Com o chat sozinho no painel vira um cartão com a capa grande; lado a lado com a voz (ou com pouco espaço), uma linha com a capa pequena. Vídeo privado, removido ou sem internet: fica só o link. Para desligar: **Configurações › Privacidade › Chat da sala**.

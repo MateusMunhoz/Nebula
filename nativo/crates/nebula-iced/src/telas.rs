@@ -1358,15 +1358,16 @@ impl App {
         if !self.rolagem_da_conversa.no_fim() {
             camadas = camadas.push(pilula_do_fim(if self.conversa_com_novas { "Ir para as mensagens novas" } else { "Ir para o fim" }, Mensagem::IrParaOFimDaConversa));
         }
-        let mut coluna = column![cabeca, container(camadas).height(Length::Fill).width(Length::Fill)].spacing(10).padding(12);
+        let coluna = column![cabeca, container(camadas).height(Length::Fill).width(Length::Fill)].spacing(10).padding(12);
+        let mut avisos: Vec<Element<'_, Mensagem>> = Vec::new();
         if !self.erro_da_conversa.is_empty() {
-            coluna = coluna.push(rotulo(self.erro_da_conversa.as_str(), 12.0, DANGER()));
+            avisos.push(rotulo(self.erro_da_conversa.as_str(), 12.0, DANGER()).into());
         }
         if self.conta_sem_rede {
-            coluna = coluna.push(rotulo("Sem conexão com o servidor Razze: o que você escrever vai quando ela voltar.", 11.5, AVISO()));
+            avisos.push(rotulo("Sem conexão com o servidor Razze: o que você escrever vai quando ela voltar.", 11.5, AVISO()).into());
         }
         if self.preparando_direto.contains(id) {
-            coluna = coluna.push(rotulo("Preparando os arquivos…", 11.5, MUTED()));
+            avisos.push(rotulo("Preparando os arquivos…", 11.5, MUTED()).into());
         }
         // O aviso embaixo só quando muda algo para quem usa: arquivos que não vão agora
         let aviso_do_modo = match modo {
@@ -1376,15 +1377,15 @@ impl App {
             ModoDireto::Servidor => Some("Arquivos só vão com vocês dois online."),
         };
         if let Some(aviso) = aviso_do_modo.filter(|_| self.logado()) {
-            coluna = coluna.push(row![icone(ANEXO, MUTED(), 12.0), rotulo(aviso, 11.5, MUTED())].spacing(6).align_y(Alignment::Center));
+            avisos.push(row![icone(ANEXO, MUTED(), 12.0), rotulo(aviso, 11.5, MUTED())].spacing(6).align_y(Alignment::Center).into());
         }
         if !anexos.is_empty() {
-            coluna = coluna.push(self.fichas_dos_anexos(anexos, Mensagem::TirarAnexoDaConversa));
+            avisos.push(self.fichas_dos_anexos(anexos, Mensagem::TirarAnexoDaConversa).into());
         }
         if let Some((n, max)) = self.perto_do_limite(true) {
-            coluna = coluna.push(contador_de_letras(n, max));
+            avisos.push(contador_de_letras(n, max).into());
         }
-        let dentro = container(coluna.push(campo_)).height(altura);
+        let dentro = container(coluna.push(com_avisos(avisos, 10.0, campo_))).height(altura);
         if no_painel { dentro.width(Length::Fill).into() } else { dentro.width(380).clip(true).style(elevado_com_aba(self.x_dos_amigos().0 == self.x_da_conversa(), self.largura_das_conversas() > 370.0)).into() }
     }
 
@@ -2820,13 +2821,26 @@ impl App {
         container(linha).padding(Padding { top: if terminal { 4.0 } else if l.agrupada { 0.0 } else { 10.0 }, ..Padding::ZERO }).into()
     }
 
+    /// O endereço de dentro do app que abre o cartão de quem está na sala (ver `abrir_do_texto`)
+    fn perfil_de(&self, id: &str) -> Option<String> {
+        self.pessoas.iter().any(|p| p.id == id).then(|| format!("{PERFIL}{id}"))
+    }
+
+    fn perfil_da_mencao(&self, mencao: &str) -> Option<String> {
+        let nome = mencao.trim_start_matches('@').to_lowercase();
+        self.pessoas.iter().find(|p| p.nome.to_lowercase() == nome).map(|p| format!("{PERFIL}{}", p.id))
+    }
+
     fn linha_com_foto<'a>(&'a self, l: &'a Linha) -> Element<'a, Mensagem> {
-        let foto: Element<'a, Mensagem> = if l.agrupada { Space::new().width(CALHA_DA_FOTO).into() } else { avatar_com(self.foto_de(&l.de), l.cor, CALHA_DA_FOTO - 6.0, false, false, false) };
+        // Clicar na foto ou no nome abre o cartão da pessoa, ao lado do clique. Quem já saiu da sala não tem cartão
+        let na_sala = self.pessoas.iter().any(|p| p.id == l.de);
+        let abre_o_cartao = |o_que: Element<'a, Mensagem>| if na_sala { crate::onde::ao_apertar(mouse_area(o_que).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirVolume(l.de.clone())), Mensagem::Apertou) } else { o_que };
+        let foto: Element<'a, Mensagem> = if l.agrupada { Space::new().width(CALHA_DA_FOTO).into() } else { abre_o_cartao(avatar_com(self.foto_de(&l.de), l.cor, CALHA_DA_FOTO - 6.0, false, false, false)) };
         let mut conteudo = column![].spacing(5).width(Length::Fill);
         let mut escrito = column![].width(Length::Fill);
         if !l.agrupada {
             let nome = rotulo(l.nome.as_str(), 13.5, l.cor).font(peso(CORPO, SEMI));
-            escrito = escrito.push(row![nome, container(rotulo(l.hora.as_str(), 11.0, MUTED())).padding(Padding { bottom: 1.0, ..Padding::ZERO })].spacing(8).align_y(Alignment::End));
+            escrito = escrito.push(row![abre_o_cartao(nome.into()), container(rotulo(l.hora.as_str(), 11.0, MUTED())).padding(Padding { bottom: 1.0, ..Padding::ZERO })].spacing(8).align_y(Alignment::End));
         }
         if !l.trechos.is_empty() {
             let pedacos = l
@@ -2837,7 +2851,7 @@ impl App {
                     Trecho::Link(t) => span(t.as_str()).color(ACCENT()).link(t.clone()),
                     Trecho::Mencao(t, chama) => {
                         let c = if *chama { AMBAR() } else { ACCENT() };
-                        span(t.as_str()).color(c).font(peso(CORPO, SEMI)).background(Color { a: 0.14, ..c }).border(Border { radius: canto(4.0).into(), ..Border::default() }).padding(Padding::from([0, 2]))
+                        span(t.as_str()).color(c).font(peso(CORPO, SEMI)).background(Color { a: 0.14, ..c }).border(Border { radius: canto(4.0).into(), ..Border::default() }).padding(Padding::from([0, 2])).link_maybe(self.perfil_da_mencao(t))
                     }
                 })
                 .collect();
@@ -2871,10 +2885,10 @@ impl App {
         let (letra, texto_, tamanho, largura_da_hora) = if eva_ { (TERMINAL, cor(AMBAR_DO_TERMINAL), 13.0, 50.0) } else { (MONO, cor(TEXTO_DO_TERMINAL), 12.5, 56.0) };
         let mut pedacos: Vec<text::Span<'a, String, iced::Font>> = Vec::new();
         if !l.agrupada && eva_ {
-            pedacos.push(span(l.nome.to_uppercase()).color(l.cor));
+            pedacos.push(span(l.nome.to_uppercase()).color(l.cor).link_maybe(self.perfil_de(&l.de)));
             pedacos.push(span(" > ").color(ACCENT()));
         } else if !l.agrupada {
-            pedacos.push(span(l.nome.as_str()).color(if l.de == self.eu_na_sala() { ACCENT() } else { OK() }));
+            pedacos.push(span(l.nome.as_str()).color(if l.de == self.eu_na_sala() { ACCENT() } else { OK() }).link_maybe(self.perfil_de(&l.de)));
             pedacos.push(span(" › ").color(ACCENT()));
         }
         for trecho in &l.trechos {
@@ -2882,10 +2896,10 @@ impl App {
                 Trecho::Texto(t) => span(t.as_str()).color(texto_),
                 Trecho::Link(t) => span(t.as_str()).color(OK()).underline(true).link(t.clone()),
                 // A Share Tech Mono não tem negrito: no terminal, a menção vai só na cor
-                Trecho::Mencao(t, chama) if eva_ => span(t.as_str()).color(if *chama { AMBAR() } else { ACCENT() }),
+                Trecho::Mencao(t, chama) if eva_ => span(t.as_str()).color(if *chama { AMBAR() } else { ACCENT() }).link_maybe(self.perfil_da_mencao(t)),
                 // A que chama você, em vermelho cheio com a letra preta
-                Trecho::Mencao(t, true) => span(format!("<{t}>")).color(Color::BLACK).background(ACCENT()),
-                Trecho::Mencao(t, false) => span(format!("<{t}>")).color(ACCENT()),
+                Trecho::Mencao(t, true) => span(format!("<{t}>")).color(Color::BLACK).background(ACCENT()).link_maybe(self.perfil_da_mencao(t)),
+                Trecho::Mencao(t, false) => span(format!("<{t}>")).color(ACCENT()).link_maybe(self.perfil_da_mencao(t)),
             });
         }
         let hora: Element<'a, Mensagem> = if l.agrupada {
@@ -3078,25 +3092,25 @@ impl App {
         let lista = container(camadas).height(Length::Fill).width(Length::Fill);
         let lista = if eva_ || ak_ { container(lista.style(caixa(Color::TRANSPARENT, LINE(), 6.0))).padding(Padding { top: 14.0, right: 14.0, bottom: 0.0, left: 14.0 }) } else { lista };
 
-        let mut coluna = column![].spacing(8);
+        let mut avisos: Vec<Element<'_, Mensagem>> = Vec::new();
         let sugestoes = self.sugestoes_de_mencao();
         // As setas escolhem, e Enter ou Tab põe a que está acesa
         let escolhida = sugestoes.get(self.mencao.min(sugestoes.len().saturating_sub(1))).cloned();
         if !sugestoes.is_empty() {
             let botoes = sugestoes.into_iter().map(|n| botao_texto(format!("@{n}"), if escolhida.as_ref() == Some(&n) { Tipo::Primario } else { Tipo::Normal }, 26.0, 12.0, None, Some(Mensagem::Mencionar(n))).width(Length::Shrink).into());
-            coluna = coluna.push(iced::widget::Row::from_iter(botoes).spacing(4).wrap());
+            avisos.push(iced::widget::Row::from_iter(botoes).spacing(4).wrap().into());
         }
         if let Some(caixa_do_comando) = self.caixa_do_comando() {
-            coluna = coluna.push(caixa_do_comando);
+            avisos.push(caixa_do_comando.into());
         }
         if !self.anexos.is_empty() {
-            coluna = coluna.push(self.fichas_dos_anexos(&self.anexos, Mensagem::TirarAnexo));
+            avisos.push(self.fichas_dos_anexos(&self.anexos, Mensagem::TirarAnexo).into());
         }
         if self.preparando_anexos > 0 {
-            coluna = coluna.push(rotulo("Preparando os arquivos…", 11.5, MUTED()));
+            avisos.push(rotulo("Preparando os arquivos…", 11.5, MUTED()).into());
         }
         if let Some((n, max)) = self.perto_do_limite(false) {
-            coluna = coluna.push(contador_de_letras(n, max));
+            avisos.push(contador_de_letras(n, max).into());
         }
         // Escrevendo o nome de um comando, Tab completa (o Enter também, em enviar_chat)
         let completa = self.comando_para_completar().is_some();
@@ -3174,21 +3188,21 @@ impl App {
         if ak_ {
             let prompt = text("›").size(13).color(ACCENT()).font(MONO);
             let envio = row![prompt, entrada, botao_icone(ANEXO, MUTED(), 26.0, 14.0, false, Mensagem::AnexarArquivo)].spacing(6).align_y(Alignment::Center);
-            coluna = coluna.push(container(envio).padding(Padding { top: 2.0, right: 8.0, bottom: 2.0, left: 12.0 }).style(caixa(cor(FUNDO_DO_TERMINAL), LINE(), 0.0)));
-            return column![lista, container(coluna).padding(em_volta)].into();
+            let envio = container(envio).padding(Padding { top: 2.0, right: 8.0, bottom: 2.0, left: 12.0 }).style(caixa(cor(FUNDO_DO_TERMINAL), LINE(), 0.0));
+            return column![lista, container(com_avisos(avisos, 8.0, envio)).padding(em_volta)].into();
         }
         if eva_ {
             let magi = text("MAGI>").size(13).color(ACCENT()).font(TERMINAL);
-            coluna = coluna.push(row![magi, botao_icone(ANEXO, TEXTO(), 40.0, 17.0, true, Mensagem::AnexarArquivo), entrada, botao_icone(ENVIAR, MUTED(), 40.0, 17.0, false, Mensagem::EnviarChat)].spacing(6).align_y(Alignment::Center));
-            return column![lista, container(coluna).padding(em_volta)].into();
+            let envio = row![magi, botao_icone(ANEXO, TEXTO(), 40.0, 17.0, true, Mensagem::AnexarArquivo), entrada, botao_icone(ENVIAR, MUTED(), 40.0, 17.0, false, Mensagem::EnviarChat)].spacing(6).align_y(Alignment::Center);
+            return column![lista, container(com_avisos(avisos, 8.0, envio)).padding(em_volta)].into();
         }
         // Um campo só, com o clipe e o Enviar dentro dele. O Enviar acende quando há o que mandar
         let tem_o_que_mandar = !self.chat_texto.text().trim().is_empty() || !self.anexos.is_empty();
         let enviar = botao(container(icone(ENVIAR, if tem_o_que_mandar { TINTA() } else { MUTED() }, 15.0)).center(32), tem_o_que_mandar.then(ACCENT), if tem_o_que_mandar { ACCENT() } else { PANEL_2() }, Color::TRANSPARENT, 7.0, Some(Mensagem::EnviarChat));
         let botoes = row![botao_com_dica(ANEXO, MUTED(), 32.0, 16.0, "Anexar arquivo", false, Mensagem::AnexarArquivo), Space::new().width(Length::Fill), enviar];
         let botoes = container(botoes).padding(5).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill);
-        coluna = coluna.push(stack![entrada, botoes].width(Length::Fill));
-        column![lista, container(coluna).padding(em_volta)].into()
+        let envio = stack![entrada, botoes].width(Length::Fill);
+        column![lista, container(com_avisos(avisos, 8.0, envio)).padding(em_volta)].into()
     }
 
     /// A imagem grande, com o Salvar por cima. O clique fora, o zoom e o arrasto são do `Visor`
@@ -6079,9 +6093,29 @@ fn contador_de_letras<'a>(n: usize, max: usize) -> Element<'a, Mensagem> {
     container(rotulo(format!("{n} de {max} letras"), 11.0, if n >= max { DANGER() } else { MUTED() })).width(Length::Fill).align_x(iced::alignment::Horizontal::Right).into()
 }
 
+/// Um link que não é da internet: o nome de alguém no texto. Ninguém consegue escrever um, porque os links das mensagens começam com http
+const PERFIL: &str = "\0perfil:";
+
+fn abrir_do_texto(link: String) -> Mensagem {
+    match link.strip_prefix(PERFIL) {
+        Some(id) => Mensagem::AbrirVolume(id.to_owned()),
+        None => Mensagem::AbrirLink(link),
+    }
+}
+
 /// O texto de uma mensagem da sala, que dá para marcar com o mouse e copiar
 fn texto_do_chat<'a>(pedacos: Vec<text::Span<'a, String, iced::Font>>, tamanho: f32, altura_da_linha: f32, letra: iced::Font) -> Element<'a, Mensagem> {
-    crate::selecionavel::selecionavel(pedacos, tamanho, altura_da_linha, letra, Color { a: 0.35, ..ACCENT() }, Mensagem::AbrirLink, Mensagem::CopiarTrecho, Mensagem::TrechoNoMenu).into()
+    let tem_perfil = pedacos.iter().any(|p| p.link.as_ref().is_some_and(|l| l.starts_with(PERFIL)));
+    let texto = crate::selecionavel::selecionavel(pedacos, tamanho, altura_da_linha, letra, Color { a: 0.35, ..ACCENT() }, abrir_do_texto, Mensagem::CopiarTrecho, Mensagem::TrechoNoMenu);
+    // O cartão da pessoa nasce onde foi o clique
+    if tem_perfil { crate::onde::ao_apertar(texto, Mensagem::Apertou) } else { texto.into() }
+}
+
+/// O campo de escrever com o que aparece em cima dele (nomes, comandos, anexos, avisos). O campo fica sempre no mesmo lugar da coluna,
+/// com ou sem avisos: mudando de lugar, o iced o recriava, e quem estava escrevendo perdia o cursor
+fn com_avisos<'a>(avisos: Vec<Element<'a, Mensagem>>, folga: f32, campo: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mensagem> {
+    let embaixo = if avisos.is_empty() { 0.0 } else { folga };
+    column![column(avisos).spacing(folga).padding(Padding { bottom: embaixo, ..Padding::ZERO }), campo.into()].into()
 }
 
 /// O botão por cima da lista rolada para cima, que desce até o fim, como `#chatJump`
