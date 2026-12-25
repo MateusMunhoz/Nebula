@@ -252,6 +252,8 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
   mas as fotos em PASTA mostram a tela.
 - **Comparar com o app atual:** `cargo build --release -p nebula-iced --example medir` e depois `node nativo/medir.cjs` mede memória e CPU
   nos dois apps. Abre janelas e leva uns 5 minutos por rodada.
+- **Comparar duas versões do app nativo:** guarde o `medir.exe` de cada uma e rode `node nativo/medir-nativo.cjs CENARIOS RODADAS ANTES.exe DEPOIS.exe`,
+  com `sala`, `gif`, `assistir`, `transmitir` ou `nvenc` (`-foco` mede em foco, `-min` minimizado). As duas se alternam, com a CPU de cada thread.
 - **Ver as telas:** `cargo run -p nebula-iced --example foto -- PASTA 5` abre a janela, passa pelas telas com dados de exemplo e salva
   o que o renderizador real desenhou, na escala do PC. O número é o tempo em cada tela, em tiques de 300 ms: com 1, a foto pode sair
   antes de a tela terminar de desenhar. A foto pega o último quadro guardado: se a tela mudou depois dele, textos podem faltar (o
