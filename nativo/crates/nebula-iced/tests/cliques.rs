@@ -2747,7 +2747,7 @@ fn o_chat_da_sala_na_queda_nos_avisos_e_no_download_que_falhou() {
     let mut sala = sala_cheia();
     sala.chat.clear();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::Aba("chat")]);
-    assert!(ve(&app, "Ninguém escreveu ainda. O que vocês mandarem aqui some quando a sala fechar."));
+    assert!(ve(&app, "Ninguém escreveu ainda") && ve(&app, "O que vocês mandarem aqui some quando a sala fechar."));
     // Escrito com a conexão caída, aparece esperando; ao voltar, some (a sala devolve a mensagem de verdade)
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Caiu)]);
     escrever_no_chat(&mut app, "na queda");
@@ -5207,4 +5207,161 @@ fn o_mais_abre_com_o_mouse_em_cima_e_o_clique_fixa() {
     let vez = app.mais_vez;
     aplicar(&mut app, vec![Mensagem::AbrirMais(vez)]);
     assert!(!app.mais_aberto && app.menu_aberto);
+}
+
+/// O mouse no texto de uma mensagem: `eventos` recebe os pontos do começo e do fim da primeira linha dela
+fn no_texto(app: &App, texto: &str, eventos: impl Fn(Point, Point) -> Vec<(Point, iced::Event)>) -> Vec<Mensagem> {
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    let b = tela.find(texto).unwrap_or_else(|e| panic!("não achou {texto}: {e:?}")).bounds();
+    for (ponto, evento) in eventos(Point::new(b.x + 1.0, b.y + 8.0), Point::new(b.x + b.width - 1.0, b.y + 8.0)) {
+        tela.point_at(ponto);
+        let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: ponto }), evento]);
+    }
+    tela.into_messages().collect()
+}
+
+#[test]
+fn o_texto_do_chat_da_sala_se_marca_e_se_copia() {
+    use iced::keyboard::{Event as Tecla, Key, Location, Modifiers, key};
+    use iced::mouse::{Button, Event as Mouse};
+    let mut app = no_layout_normal();
+    app.reduzir_movimento = true;
+    let mut sala = sala_cheia();
+    let agora = nebula_iced::app::agora_ms();
+    let linha = |id: &str, texto: &str, de: &str| nebula_core::LinhaChat { id: id.into(), de: de.into(), nome: "Mateus".into(), texto: texto.into(), quando: agora, arquivo: None, sistema: false };
+    let link = "https://exemplo.com/a";
+    sala.chat = vec![linha("m1", "bora jogar hoje", "2"), linha("m2", link, "2"), linha("m3", "eu mesmo escrevi", &sala.eu.clone())];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::Aba("voz"), Mensagem::Aba("chat")]);
+    if !app.chat_aberto() {
+        aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    }
+    let aperta = || iced::Event::Mouse(Mouse::ButtonPressed(Button::Left));
+    let solta = || iced::Event::Mouse(Mouse::ButtonReleased(Button::Left));
+    let direito = || iced::Event::Mouse(Mouse::ButtonPressed(Button::Right));
+    let ctrl_c = || iced::Event::Keyboard(Tecla::KeyPressed { key: Key::Character("c".into()), modified_key: Key::Character("c".into()), physical_key: key::Physical::Code(key::Code::KeyC), location: Location::Standard, modifiers: Modifiers::CTRL, text: None, repeat: false });
+    let copiou = |m: &[Mensagem]| m.iter().find_map(|m| if let Mensagem::CopiarTrecho(t) = m { Some(t.clone()) } else { None });
+
+    // Arrastar do começo ao fim marca a mensagem, a dos outros e a minha, e Ctrl+C copia
+    for texto in ["bora jogar hoje", "eu mesmo escrevi"] {
+        let m = no_texto(&app, texto, |a, b| vec![(a, aperta()), (b, solta()), (b, ctrl_c())]);
+        assert_eq!(copiou(&m).as_deref(), Some(texto), "{m:?}");
+        // De trás para frente também
+        let m = no_texto(&app, texto, |a, b| vec![(b, aperta()), (a, solta()), (a, ctrl_c())]);
+        assert_eq!(copiou(&m).as_deref(), Some(texto));
+    }
+    // Só o clique não marca nada; dois marcam a palavra; três, a mensagem. O clique fora desmarca
+    let cliques = |n: usize| no_texto(&app, "bora jogar hoje", |a, _| (0..n).flat_map(|_| [(a, aperta()), (a, solta())]).chain([(a, ctrl_c())]).collect());
+    assert_eq!(copiou(&cliques(1)), None);
+    assert_eq!(copiou(&cliques(2)).as_deref(), Some("bora"));
+    assert_eq!(copiou(&cliques(3)).as_deref(), Some("bora jogar hoje"));
+    let fora = Point::new(app.tamanho.width / 2.0, app.tamanho.height / 2.0);
+    assert_eq!(copiou(&no_texto(&app, "bora jogar hoje", |a, b| vec![(a, aperta()), (b, solta()), (fora, aperta()), (fora, solta()), (fora, ctrl_c())])), None);
+
+    // O link abre com um clique, e arrastar por cima dele marca em vez de abrir
+    let m = no_texto(&app, link, |a, _| vec![(a + iced::Vector::new(20.0, 0.0), aperta()), (a + iced::Vector::new(20.0, 0.0), solta())]);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::AbrirLink(l) if l == link)), "{m:?}");
+    let m = no_texto(&app, link, |a, b| vec![(a, aperta()), (b, solta()), (b, ctrl_c())]);
+    assert!(!m.iter().any(|m| matches!(m, Mensagem::AbrirLink(_))) && copiou(&m).as_deref() == Some(link), "{m:?}");
+
+    // O botão direito em cima do trecho marcado: o menu oferece o trecho e a mensagem
+    let m = no_texto(&app, "bora jogar hoje", |a, _| vec![(a, aperta()), (a, solta()), (a, aperta()), (a, solta()), (a, direito())]);
+    aplicar(&mut app, m.into_iter().filter(|m| matches!(m, Mensagem::AbrirMenuDaMensagem(..) | Mensagem::TrechoNoMenu(_))).collect());
+    assert!(ve(&app, "Copiar mensagem"));
+    let m = clicar(&app, "Copiar o trecho");
+    assert!(matches!(&m[..], [Mensagem::CopiarTrecho(t)] if t == "bora"), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.menu_da_mensagem.is_none() && app.aviso.as_deref() == Some("Texto copiado."));
+    // Sem nada marcado, só a mensagem
+    let m = no_texto(&app, "bora jogar hoje", |a, _| vec![(a, direito())]);
+    aplicar(&mut app, m);
+    assert!(ve(&app, "Copiar mensagem") && !ve(&app, "Copiar o trecho"));
+    aplicar(&mut app, vec![Mensagem::FecharMenuDaMensagem]);
+    aplicar(&mut app, vec![Mensagem::CopiarDoChat("m3".into())]);
+    assert_eq!(app.aviso.as_deref(), Some("Mensagem copiada."));
+}
+
+#[test]
+fn o_desenho_do_chat_da_sala() {
+    let mut app = no_layout_normal();
+    app.reduzir_movimento = true;
+    let mut sala = sala_cheia();
+    let agora = nebula_iced::app::agora_ms();
+    let linha = |id: &str, texto: &str, de: &str| nebula_core::LinhaChat { id: id.into(), de: de.into(), nome: "Mateus".into(), texto: texto.into(), quando: agora, arquivo: None, sistema: false };
+    let comprida = "uma mensagem bem comprida ".repeat(12);
+    sala.chat = vec![linha("m1", "a primeira", "2"), linha("m2", "a seguida", "2"), linha("m3", comprida.trim(), "2")];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::Aba("voz"), Mensagem::Aba("chat")]);
+    if !app.chat_aberto() {
+        aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    }
+    if app.aba_voz {
+        aplicar(&mut app, vec![Mensagem::Aba("voz")]);
+    }
+    assert!(app.aba_chat && !app.aba_voz, "só o chat, para caber sem rolar");
+    let area = |app: &App, texto: &str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).unwrap_or_else(|e| panic!("não achou {texto}: {e:?}")).bounds();
+    let campo = |app: &App| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::from(nebula_iced::app::CAMPO_DO_CHAT)).unwrap().bounds();
+    let (a, b, c, d) = (area(&app, "a primeira"), area(&app, "a seguida"), area(&app, comprida.trim()), campo(&app));
+    // As seguidas ficam alinhadas embaixo da primeira, juntas, e a comprida quebra dentro do painel
+    assert!(a.x == b.x && b.x == c.x && b.y - (a.y + a.height) < 8.0 && b.y > a.y, "{a:?} {b:?}");
+    assert!(c.height > a.height * 3.0 && c.x + c.width <= app.tamanho.width, "{c:?}");
+    // O campo fica embaixo das mensagens, dentro da janela, e tem a altura de uma linha com os botões dentro
+    assert!(c.y + c.height <= d.y && d.y + d.height <= app.tamanho.height && (38.0..=46.0).contains(&d.height), "{c:?} {d:?}");
+    // Os botões nas pontas do campo: o clipe à esquerda e o Enviar à direita; o meio põe o cursor
+    let no_campo = |app: &App, x: f32| { let d = campo(app); clicar_em(app, if x < 0.0 { d.x + d.width + x } else { d.x + x }, d.y + d.height - 20.0) };
+    assert!(no_campo(&app, 20.0).iter().any(|m| matches!(m, Mensagem::AnexarArquivo)));
+    assert!(no_campo(&app, -20.0).iter().any(|m| matches!(m, Mensagem::EnviarChat)));
+    let meio = no_campo(&app, 120.0);
+    assert!(meio.iter().any(|m| matches!(m, Mensagem::EditarChat(_))), "{meio:?}");
+    // Escrevendo várias linhas, o campo cresce para cima e os botões ficam no pé dele
+    app.chat_texto = iced::widget::text_editor::Content::with_text("um\ndois\ntrês\nquatro");
+    let alto = campo(&app);
+    assert!(alto.height > d.height + 30.0 && (alto.y + alto.height - d.y - d.height).abs() < 1.0, "{alto:?}");
+    assert!(no_campo(&app, -20.0).iter().any(|m| matches!(m, Mensagem::EnviarChat)));
+    // Com o mouse na mensagem, o Copiar aparece no canto dela
+    let m = clicar_em(&app, app_direita(&app, d) - 21.0, b.y + 10.0);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::CopiarDoChat(id) if id == "m2")), "{m:?}");
+    // Nos terminais, o chat continua o deles
+    for tema in ["eva", "arasaka"] {
+        nebula_iced::tema::usar_desenho(nebula_iced::tema::desenho_do_tema(tema));
+        let achou = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::from(nebula_iced::app::CAMPO_DO_CHAT)).unwrap().bounds();
+        assert!(achou.y + achou.height <= app.tamanho.height && achou.width > 150.0, "{tema}: {achou:?}");
+        nebula_iced::tema::usar_desenho(nebula_iced::tema::Desenho::Estelar);
+    }
+}
+
+/// A borda direita do painel do chat: o campo tem 14 de folga nela
+fn app_direita(_: &App, campo: iced::Rectangle) -> f32 {
+    campo.x + campo.width + 14.0
+}
+
+#[test]
+fn o_texto_do_chat_se_marca_na_lateral_inclinada() {
+    use iced::keyboard::{Event as Tecla, Key, Location, Modifiers, key};
+    use iced::mouse::{Button, Event as Mouse};
+    use nebula_iced::tres_d::{ESCALA_DE_DENTRO, Geometria, Painel};
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1400.0, 900.0);
+    app.prefs.modo_3d = true;
+    app.reduzir_movimento = true;
+    let mut sala = sala_cheia();
+    let texto = "bora jogar hoje";
+    sala.chat = vec![nebula_core::LinhaChat { id: "m1".into(), de: "2".into(), nome: "Mateus".into(), texto: texto.into(), quando: nebula_iced::app::agora_ms(), arquivo: None, sistema: false }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala))]);
+    // O chat é a lateral à esquerda das telas: 8 de folga do lado de fora
+    let (_, x, largura) = app.faixa_3d(Painel::Chat);
+    let area = iced::Rectangle { x: x + 8.0, y: 32.0 + 8.0, width: largura - 8.0, height: app.tamanho.height - 32.0 - 8.0 - 58.0 };
+    let g = Geometria { largura: area.width, altura: area.height, antes_das_telas: true, altura_de_dentro: ESCALA_DE_DENTRO };
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    let b = tela.find(texto).unwrap().bounds();
+    let na_tela = |p: Point| {
+        let (x, y) = g.na_tela(p.x - area.x, p.y - area.y);
+        Point::new(area.x + x, area.y + y)
+    };
+    let (a, b) = (na_tela(Point::new(b.x + 1.0, b.y + 9.0)), na_tela(Point::new(b.x + 200.0, b.y + 9.0)));
+    let ctrl_c = iced::Event::Keyboard(Tecla::KeyPressed { key: Key::Character("c".into()), modified_key: Key::Character("c".into()), physical_key: key::Physical::Code(key::Code::KeyC), location: Location::Standard, modifiers: Modifiers::CTRL, text: None, repeat: false });
+    for (ponto, evento) in [(a, iced::Event::Mouse(Mouse::ButtonPressed(Button::Left))), (b, iced::Event::Mouse(Mouse::ButtonReleased(Button::Left))), (b, ctrl_c)] {
+        tela.point_at(ponto);
+        let _ = tela.simulate([iced::Event::Mouse(Mouse::CursorMoved { position: ponto }), evento]);
+    }
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    assert!(m.iter().any(|m| matches!(m, Mensagem::CopiarTrecho(t) if t == texto)), "{m:?}");
 }

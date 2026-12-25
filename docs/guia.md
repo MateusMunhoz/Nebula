@@ -350,10 +350,13 @@ Para ver uma transmissão enquanto joga.
 - **Mensagens:** Enter envia e Shift+Enter quebra a linha. Links abrem no navegador.
   - **No app nativo:** até 2000 letras (perto do limite aparece quantas já foram). O **botão direito** numa mensagem copia o
     texto ou o link. Escrevendo `@`, as setas escolhem a pessoa e **Enter** ou **Tab** põe o nome; Esc fecha a lista.
+  - **Copiar no chat da sala (app nativo):** arraste o mouse para marcar um trecho (dois cliques marcam a palavra, três a
+    mensagem) e use **Ctrl+C** ou o **botão direito › Copiar o trecho**. Com o mouse em cima da mensagem, o botão **Copiar**
+    no canto leva ela inteira. Marca-se uma mensagem por vez.
   - **Se a conexão com a sala cair (app nativo):** o que você mandar aparece como "Vai quando a conexão com a sala voltar",
     vai sozinho quando ela volta, e a conversa de antes continua na tela.
 - **Vídeos do YouTube:** um link de vídeo (`youtube.com/watch`, `youtu.be`, `shorts`) ganha, embaixo da mensagem, a capa, o título e o canal. Clicar na capa abre no YouTube; **Tocar na voz** põe o vídeo como música do seu canal, como o `/musica` (fora da voz, na Voz geral). Com o chat sozinho no painel vira um cartão com a capa grande; lado a lado com a voz (ou com pouco espaço), uma linha com a capa pequena. Vídeo privado, removido ou sem internet: fica só o link. Para desligar: **Configurações › Privacidade › Chat da sala**.
-- **Organização:** cada linha fica no formato do console do jogo, "21:02 Nome : mensagem", com o nome na cor da pessoa. Mensagens seguidas da mesma pessoa ficam juntas, sem repetir o nome. As que chegam enquanto você não está olhando ganham a linha "N mensagens novas" e o botão "Ir para as mensagens novas".
+- **Organização:** cada linha fica no formato do console do jogo, "21:02 Nome : mensagem", com o nome na cor da pessoa. Mensagens seguidas da mesma pessoa ficam juntas, sem repetir o nome. No app nativo, cada pessoa aparece com a foto, e o nome e a hora ficam em cima do texto; a hora das mensagens seguidas aparece com o mouse em cima (os temas E.V.A e Arasaka continuam no formato de terminal). As que chegam enquanto você não está olhando ganham a linha "N mensagens novas" e o botão "Ir para as mensagens novas".
 - **Arquivos:** use o clipe, arraste para o chat ou cole com **Ctrl+V** (um print da tela ou um arquivo copiado), até 200 MB. O print colado ganha um nome com a hora, tipo `imagem-colada-21-07-45.png`.
   - **Baixar:** quem clica em **Baixar** recebe direto de quem mandou, vê a barra de progresso (dá para cancelar) e depois clica em **Salvar**.
   - **App nativo:** o arquivo solto em cima de uma conversa aberta vai para ela; no resto da janela, para a sala. O **Ctrl+V** vai

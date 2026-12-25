@@ -292,6 +292,10 @@ fn dia_legivel(dia: chrono::NaiveDate) -> String {
     }
 }
 
+/// A coluna da foto no chat da sala (com o anel em volta) e a folga à esquerda dela
+const CALHA_DA_FOTO: f32 = 36.0;
+const MARGEM_DO_CHAT: f32 = 12.0;
+const BALAO_DO_CHAT: &str = "M21 12a8 8 0 0 1-8 8H8l-5 2 1.6-4.4A8 8 0 0 1 3 12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z";
 /// A largura do balão do passo a passo
 const LARGURA_DO_BALAO: f32 = 340.0;
 /// O menu da setinha do Criar sala
@@ -1198,6 +1202,9 @@ impl App {
             botao(container(linha).padding(Padding::from([0, 10])).height(34).center_y(34).width(Length::Fill), None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(aperta)).into()
         };
         let mut itens = Vec::new();
+        if let Some(trecho) = &menu.trecho {
+            itens.push(item(COPIA, "Copiar o trecho", TEXTO(), Mensagem::CopiarTrecho(trecho.clone())));
+        }
         if !texto.trim().is_empty() {
             itens.push(item(COPIA, "Copiar mensagem", TEXTO(), Mensagem::CopiarMensagem));
         }
@@ -2787,74 +2794,120 @@ impl App {
         botao(dentro, None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(aperta)).into()
     }
 
-    /// Uma linha no formato do console do jogo: "21:02 Nome : mensagem", com o nome na cor da pessoa
-    /// No E.V.A, um terminal: "[21:02] NOME > mensagem", em âmbar. No Arasaka, outro: "[21:02] nome › mensagem", com o nome em
-    /// ciano (o seu, em vermelho) e as menções entre "<>"
+    /// Uma mensagem do chat da sala: a foto, o nome e a hora em cima do texto. As seguidas da mesma pessoa continuam embaixo, e a hora
+    /// delas aparece com o mouse em cima, no lugar da foto. O E.V.A e o Arasaka são terminais, e têm a linha deles
     fn linha_do_chat<'a>(&'a self, l: &'a Linha) -> Element<'a, Mensagem> {
         // Um aviso da sala, no meio e apagado, para não parecer que alguém escreveu
         if l.sistema {
-            let texto: String = l.trechos.iter().map(|t| match t { Trecho::Texto(t) | Trecho::Link(t) | Trecho::Mencao(t, _) => t.as_str() }).collect();
-            return container(rotulo(texto, 12.0, MUTED())).center_x(Length::Fill).padding(Padding::from([2, 12])).into();
+            let texto = crate::app::texto_dos_trechos(&l.trechos);
+            return container(rotulo(texto, 12.0, MUTED()).center()).center_x(Length::Fill).padding(Padding::from([6, 24])).into();
         }
-        let eva_ = desenho() == Desenho::Eva;
-        let ak_ = arasaka();
-        let (letra, texto_) = if eva_ {
-            (TERMINAL, cor(AMBAR_DO_TERMINAL))
-        } else if ak_ {
-            (MONO, cor(TEXTO_DO_TERMINAL))
+        let terminal = desenho() == Desenho::Eva || arasaka();
+        let linha = if terminal { self.linha_de_terminal(l) } else { self.linha_com_foto(l) };
+        let copiar: Element<'a, Mensagem> = if l.trechos.is_empty() {
+            Space::new().into()
         } else {
-            (CHAT, TEXTO())
+            container(botao_com_dica(COPIA, TEXTO_2(), 22.0, 13.0, "Copiar mensagem", false, Mensagem::CopiarDoChat(l.id.clone()))).style(caixa(PANEL_3(), LINE(), 6.0)).into()
         };
+        let hora: Element<'a, Mensagem> = if l.agrupada && !terminal {
+            container(rotulo(l.hora.as_str(), 10.0, MUTED())).center_x(CALHA_DA_FOTO).height(24).center_y(24).into()
+        } else {
+            Space::new().width(CALHA_DA_FOTO).into()
+        };
+        let por_cima = row![hora, Space::new().width(Length::Fill), copiar].padding(Padding { top: 1.0, right: 10.0, bottom: 0.0, left: MARGEM_DO_CHAT });
+        let linha: Element<'a, Mensagem> = hover(linha, container(por_cima).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.04, ..TEXTO() })));
+        // O respiro fica fora do realce: entre uma pessoa e outra, e não dentro da mensagem
+        container(linha).padding(Padding { top: if terminal { 4.0 } else if l.agrupada { 0.0 } else { 10.0 }, ..Padding::ZERO }).into()
+    }
+
+    fn linha_com_foto<'a>(&'a self, l: &'a Linha) -> Element<'a, Mensagem> {
+        let foto: Element<'a, Mensagem> = if l.agrupada { Space::new().width(CALHA_DA_FOTO).into() } else { avatar_com(self.foto_de(&l.de), l.cor, CALHA_DA_FOTO - 6.0, false, false, false) };
+        let mut conteudo = column![].spacing(5).width(Length::Fill);
+        let mut escrito = column![].width(Length::Fill);
+        if !l.agrupada {
+            let nome = rotulo(l.nome.as_str(), 13.5, l.cor).font(peso(CORPO, SEMI));
+            escrito = escrito.push(row![nome, container(rotulo(l.hora.as_str(), 11.0, MUTED())).padding(Padding { bottom: 1.0, ..Padding::ZERO })].spacing(8).align_y(Alignment::End));
+        }
+        if !l.trechos.is_empty() {
+            let pedacos = l
+                .trechos
+                .iter()
+                .map(|trecho| match trecho {
+                    Trecho::Texto(t) => span(t.as_str()).color(TEXTO()),
+                    Trecho::Link(t) => span(t.as_str()).color(ACCENT()).link(t.clone()),
+                    Trecho::Mencao(t, chama) => {
+                        let c = if *chama { AMBAR() } else { ACCENT() };
+                        span(t.as_str()).color(c).font(peso(CORPO, SEMI)).background(Color { a: 0.14, ..c }).border(Border { radius: canto(4.0).into(), ..Border::default() }).padding(Padding::from([0, 2]))
+                    }
+                })
+                .collect();
+            escrito = escrito.push(texto_do_chat(pedacos, 14.0, 1.4, CORPO));
+        }
+        conteudo = conteudo.push(escrito).push(self.anexos_da_linha(l));
+        let linha = container(row![foto, conteudo].spacing(8)).width(Length::Fill).padding(Padding { top: 2.0, right: 14.0, bottom: 2.0, left: MARGEM_DO_CHAT });
+        if !l.me_chamou {
+            return linha.into();
+        }
+        // A que chama você: o fundo âmbar até a borda do painel, com a barra à esquerda
+        let barra = container(Space::new().width(3).height(Length::Fill)).style(fundo(AMBAR()));
+        stack![linha.style(fundo(Color { a: 0.1, ..AMBAR() })), barra].width(Length::Fill).into()
+    }
+
+    /// O arquivo e a prévia do vídeo, embaixo do texto
+    fn anexos_da_linha<'a>(&'a self, l: &'a Linha) -> Option<Element<'a, Mensagem>> {
+        let previa = l.video.as_deref().filter(|_| self.prefs.previa_youtube).and_then(|v| self.previas.de(v));
+        if l.arquivo.is_none() && previa.is_none() {
+            return None;
+        }
+        let arquivo = l.arquivo.as_ref().map(|a| self.cartao_de_arquivo(a, &l.de));
+        // O link do YouTube ganha a capa, o título e o canal embaixo
+        Some(column![arquivo, previa.map(|p| self.cartao_da_previa(p, self.chat_baixo(), true))].spacing(4).padding(Padding { bottom: 2.0, ..Padding::ZERO }).into())
+    }
+
+    /// No E.V.A, um terminal: "[21:02] NOME > mensagem", em âmbar. No Arasaka, outro: "[21:02] nome › mensagem", com o nome em
+    /// ciano (o seu, em vermelho) e as menções entre "<>"
+    fn linha_de_terminal<'a>(&'a self, l: &'a Linha) -> Element<'a, Mensagem> {
+        let eva_ = desenho() == Desenho::Eva;
+        let (letra, texto_, tamanho, largura_da_hora) = if eva_ { (TERMINAL, cor(AMBAR_DO_TERMINAL), 13.0, 50.0) } else { (MONO, cor(TEXTO_DO_TERMINAL), 12.5, 56.0) };
         let mut pedacos: Vec<text::Span<'a, String, iced::Font>> = Vec::new();
         if !l.agrupada && eva_ {
-            pedacos.push(span(l.nome.to_uppercase()).color(l.cor).font(TERMINAL));
+            pedacos.push(span(l.nome.to_uppercase()).color(l.cor));
             pedacos.push(span(" > ").color(ACCENT()));
-        } else if !l.agrupada && ak_ {
-            pedacos.push(span(l.nome.as_str()).color(if l.de == self.eu_na_sala() { ACCENT() } else { OK() }).font(MONO));
-            pedacos.push(span(" › ").color(ACCENT()));
         } else if !l.agrupada {
-            pedacos.push(span(l.nome.as_str()).color(l.cor).font(peso(CHAT, BOLD)));
-            pedacos.push(span(" : ").color(MUTED()));
+            pedacos.push(span(l.nome.as_str()).color(if l.de == self.eu_na_sala() { ACCENT() } else { OK() }));
+            pedacos.push(span(" › ").color(ACCENT()));
         }
         for trecho in &l.trechos {
             pedacos.push(match trecho {
                 Trecho::Texto(t) => span(t.as_str()).color(texto_),
-                Trecho::Link(t) => span(t.as_str()).color(if eva_ || ak_ { OK() } else { ACCENT() }).underline(true).link(t.clone()),
-                // A que chama você, em vermelho cheio com a letra preta
-                Trecho::Mencao(t, true) if ak_ => span(format!("<{t}>")).color(Color::BLACK).background(ACCENT()),
-                Trecho::Mencao(t, false) if ak_ => span(format!("<{t}>")).color(ACCENT()),
+                Trecho::Link(t) => span(t.as_str()).color(OK()).underline(true).link(t.clone()),
                 // A Share Tech Mono não tem negrito: no terminal, a menção vai só na cor
-                Trecho::Mencao(t, chama) => span(t.as_str()).color(if *chama { AMBAR() } else { ACCENT() }).font(if eva_ { TERMINAL } else { peso(CHAT, BOLD) }),
+                Trecho::Mencao(t, chama) if eva_ => span(t.as_str()).color(if *chama { AMBAR() } else { ACCENT() }),
+                // A que chama você, em vermelho cheio com a letra preta
+                Trecho::Mencao(t, true) => span(format!("<{t}>")).color(Color::BLACK).background(ACCENT()),
+                Trecho::Mencao(t, false) => span(format!("<{t}>")).color(ACCENT()),
             });
         }
-        let largura_da_hora = if eva_ { 50.0 } else if ak_ { 56.0 } else { 36.0 };
         let hora: Element<'a, Mensagem> = if l.agrupada {
             Space::new().width(largura_da_hora).into()
-        } else if eva_ {
-            text(format!("[{}]", l.hora)).size(11).color(cor(ROXO_CLARO)).font(TERMINAL).width(largura_da_hora).into()
-        } else if ak_ {
-            text(format!("[{}]", l.hora)).size(12.5).color(MUTED()).font(MONO).width(largura_da_hora).into()
         } else {
-            text(l.hora.as_str()).size(11).color(MUTED()).font(MONO).width(largura_da_hora).into()
+            text(format!("[{}]", l.hora)).size(if eva_ { 11.0 } else { 12.5 }).color(if eva_ { cor(ROXO_CLARO) } else { MUTED() }).font(letra).width(largura_da_hora).into()
         };
         let mut conteudo = column![].spacing(4).width(Length::Fill);
         if !pedacos.is_empty() {
-            conteudo = conteudo.push(rich_text(pedacos).size(if ak_ { 12.5 } else { 13.0 }).font(letra).on_link_click(Mensagem::AbrirLink));
+            conteudo = conteudo.push(texto_do_chat(pedacos, tamanho, 1.3, letra));
         }
-        if let Some(arquivo) = &l.arquivo {
-            conteudo = conteudo.push(self.cartao_de_arquivo(arquivo, &l.de));
+        let linha = row![hora, conteudo.push(self.anexos_da_linha(l))].spacing(8);
+        let margem = Padding { top: 1.0, right: 12.0, bottom: 1.0, left: 8.0 };
+        if !l.me_chamou {
+            return container(linha).padding(margem).into();
         }
-        // O link do YouTube ganha a capa, o título e o canal embaixo
-        if let Some(previa) = l.video.as_deref().filter(|_| self.prefs.previa_youtube).and_then(|v| self.previas.de(v)) {
-            conteudo = conteudo.push(self.cartao_da_previa(previa, self.chat_baixo(), true));
-        }
-        let linha = row![hora, conteudo].spacing(8);
         // No Arasaka, a que chama você com a barra vermelha à esquerda
-        if l.me_chamou && ak_ {
+        if !eva_ {
             let barra = container(Space::new().width(2).height(Length::Fill)).style(fundo(ACCENT()));
-            return container(stack![container(linha).padding(Padding { top: 2.0, right: 4.0, bottom: 2.0, left: 9.0 }), barra]).style(fundo(Color { a: 0.08, ..ACCENT() })).into();
+            return stack![container(linha).padding(margem).style(fundo(Color { a: 0.08, ..ACCENT() })), barra].into();
         }
-        if l.me_chamou { container(linha).padding(Padding::from([2, 4])).style(caixa(Color { a: 0.1, ..AMBAR() }, Color::TRANSPARENT, 4.0)).into() } else { linha.into() }
+        container(linha).padding(margem).style(fundo(Color { a: 0.1, ..AMBAR() })).into()
     }
 
     /// O chat é baixo (com a voz junto, numa janela comum): a prévia vira uma linha, como a `@container chat` do app atual
@@ -2944,7 +2997,7 @@ impl App {
     fn cartao_de_arquivo<'a>(&'a self, a: &'a ArquivoChat, de: &'a str) -> Element<'a, Mensagem> {
         // Imagem aparece só como imagem: clicar abre grande, com o Salvar
         if let Some(imagem) = self.imagem_do_chat(&a.id) {
-            return mouse_area(container(image(imagem).width(Length::Shrink).height(Length::Shrink).content_fit(ContentFit::ScaleDown)).max_width(260).max_height(180)).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirImagem(a.id.clone())).into();
+            return mouse_area(container(image(imagem).width(Length::Shrink).height(Length::Shrink).content_fit(ContentFit::ScaleDown).border_radius(canto(8.0))).max_width(300).max_height(220)).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirImagem(a.id.clone())).into();
         }
         let meu = self.sala_eu() == de;
         let estado = self.estados.get(&a.id);
@@ -2959,11 +3012,12 @@ impl App {
             Some(EstadoArquivo::Falhou(motivo)) if meu || [nebula_core::arquivos::QUEM_MANDOU_SAIU, nebula_core::arquivos::INDISPONIVEL].contains(&motivo.as_str()) => (format!("{tamanho} · {motivo}"), None),
             Some(EstadoArquivo::Falhou(motivo)) => (format!("{tamanho} · {motivo}"), Some(botao_texto("Tentar de novo", Tipo::Normal, 30.0, 12.0, None, Some(Mensagem::BaixarArquivo(de.to_owned(), a.clone()))).width(110).into())),
         };
-        let mut linha = row![icone(ARQUIVO, MUTED(), 20.0), column![rotulo(a.nome.as_str(), 13.0, TEXTO()).wrapping(text::Wrapping::None), rotulo(detalhe, 11.0, MUTED())].spacing(2).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
+        let folha = container(icone(ARQUIVO, ACCENT(), 18.0)).center(36).style(caixa(Color { a: 0.12, ..ACCENT() }, Color::TRANSPARENT, 6.0));
+        let mut linha = row![folha, column![rotulo(a.nome.as_str(), 13.0, TEXTO()).wrapping(text::Wrapping::None), rotulo(detalhe, 11.0, MUTED())].spacing(2).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
         if let Some(botao) = botao {
             linha = linha.push(botao);
         }
-        container(linha).padding(Padding::from([6, 8])).max_width(320).clip(true).style(caixa(PANEL_2(), LINE(), 6.0)).into()
+        container(linha).padding(8).max_width(320).clip(true).style(caixa(PANEL_2(), LINE(), 8.0)).into()
     }
 
     fn sala_eu(&self) -> String {
@@ -2971,28 +3025,36 @@ impl App {
     }
 
     fn secao_chat(&self) -> Element<'_, Mensagem> {
-        let mut linhas = column![].spacing(6).width(Length::Fill);
-        if self.chat.is_empty() {
-            linhas = linhas.push(rotulo("Ninguém escreveu ainda. O que vocês mandarem aqui some quando a sala fechar.", 12.0, MUTED()));
-        }
+        let mut linhas = column![].width(Length::Fill);
         let hoje = Local::now().date_naive();
         for (i, l) in self.chat.iter().enumerate() {
             // O dia, quando ele muda. Uma sala só de hoje não precisa dizer que é hoje
             if let Some(dia) = l.dia.filter(|d| i > 0 || *d != hoje) {
-                linhas = linhas.push(container(rotulo(dia_legivel(dia), 11.0, MUTED())).center_x(Length::Fill).padding(Padding::from([6, 0])));
+                let traco = || container(linha_fina()).width(Length::Fill);
+                linhas = linhas.push(row![traco(), rotulo(dia_legivel(dia), 11.0, MUTED()).font(peso(CORPO, SEMI)), traco()].spacing(10).align_y(Alignment::Center).padding(Padding { top: 14.0, right: 14.0, bottom: 2.0, left: 14.0 }));
             }
             // A linha "N mensagens novas" antes da primeira do lote, como `.new-divider`
             if let Some((_, n)) = self.divisoria_novas.as_ref().filter(|(id, _)| *id == l.id) {
-                linhas = linhas.push(divisoria_de_novas(*n));
+                linhas = linhas.push(container(divisoria_de_novas(*n)).padding(Padding::from([0, 14])));
             }
             let linha = self.com_novidade(crate::app::Novidade::Mensagem(l.id.clone()), 6.0, self.linha_do_chat(l));
             linhas = linhas.push(crate::onde::ao_apertar_direito(linha, move |ponto| Mensagem::AbrirMenuDaMensagem(None, l.id.clone(), ponto)));
         }
         // O que mandei com a conexão caída, para não parecer que se perdeu
         for texto in &self.esperando_a_sala {
-            linhas = linhas.push(column![rotulo(texto.as_str(), 13.0, MUTED()).font(CHAT), rotulo("Vai quando a conexão com a sala voltar", 11.0, MUTED())].spacing(1).padding(Padding { left: 44.0, ..Padding::ZERO }));
+            let relogio = container(icone(RELOGIO, MUTED(), 14.0)).center_x(CALHA_DA_FOTO).padding(Padding { top: 3.0, ..Padding::ZERO });
+            let escrito = column![rotulo(texto.as_str(), 14.0, MUTED()), rotulo("Vai quando a conexão com a sala voltar", 11.0, MUTED())].spacing(1).width(Length::Fill);
+            linhas = linhas.push(row![relogio, escrito].spacing(8).padding(Padding { top: 8.0, right: 14.0, bottom: 0.0, left: MARGEM_DO_CHAT }));
         }
-        let rolavel = rolagem(linhas).anchor_bottom().id(crate::app::CHAT_DA_SALA).on_scroll(|v| Mensagem::RolouOChat(v.absolute_offset().y, v.content_bounds().height));
+        // Sem mensagens, o convite no meio, em vez de um texto solto no pé
+        let conteudo: Element<'_, Mensagem> = if self.chat.is_empty() && self.esperando_a_sala.is_empty() {
+            let convite = column![icone(BALAO_DO_CHAT, LINE_STRONG(), 26.0), rotulo("Ninguém escreveu ainda", 14.0, TEXTO_2()).font(peso(CORPO, SEMI)), rotulo("O que vocês mandarem aqui some quando a sala fechar.", 12.0, MUTED()).center()].spacing(6).align_x(Alignment::Center);
+            container(convite).center(Length::Fill).padding(20).into()
+        } else {
+            // A folga em cima e embaixo rola junto, para o realce de uma mensagem não encostar no campo
+            let linhas = container(linhas).padding(Padding { top: 4.0, right: 0.0, bottom: 10.0, left: 0.0 });
+            rolagem(linhas).anchor_bottom().id(crate::app::CHAT_DA_SALA).on_scroll(|v| Mensagem::RolouOChat(v.absolute_offset().y, v.content_bounds().height)).width(Length::Fill).height(Length::Fill).into()
+        };
         // No E.V.A, o terminal: o preto com as linhas laranja apagadas por baixo e o fio laranja em cima
         let eva_ = desenho() == Desenho::Eva;
         // No Arasaka, a tela preta com as linhas de monitor claras
@@ -3002,9 +3064,9 @@ impl App {
         } else if ak_ {
             stack![canvas(TelaDoTerminal).width(Length::Fill).height(Length::Fill)]
         } else {
-            stack![]
+            stack![].width(Length::Fill).height(Length::Fill)
         };
-        camadas = camadas.push(container(rolavel).height(Length::Fill).width(Length::Fill).padding(Padding::from([6, 8])));
+        camadas = camadas.push(conteudo);
         if eva_ {
             camadas = camadas.push(container(Space::new().width(Length::Fill).height(1)).style(fundo(ACCENT())));
         }
@@ -3012,9 +3074,11 @@ impl App {
         if self.chat_novas > 0 && !self.chat_no_fim {
             camadas = camadas.push(pilula_do_fim("Ir para as mensagens novas", Mensagem::IrParaNovas));
         }
-        let lista = container(camadas).height(Length::Fill).width(Length::Fill).style(caixa(Color::TRANSPARENT, LINE(), 6.0));
+        // Os terminais têm a tela deles, com a moldura. Nos outros, as mensagens vão até a borda do painel, sem uma caixa dentro da outra
+        let lista = container(camadas).height(Length::Fill).width(Length::Fill);
+        let lista = if eva_ || ak_ { container(lista.style(caixa(Color::TRANSPARENT, LINE(), 6.0))).padding(Padding { top: 14.0, right: 14.0, bottom: 0.0, left: 14.0 }) } else { lista };
 
-        let mut coluna = column![lista].spacing(8);
+        let mut coluna = column![].spacing(8);
         let sugestoes = self.sugestoes_de_mencao();
         // As setas escolhem, e Enter ou Tab põe a que está acesa
         let escolhida = sugestoes.get(self.mencao.min(sugestoes.len().saturating_sub(1))).cloned();
@@ -3046,15 +3110,22 @@ impl App {
                 "Mensagem para a sala"
             })
             .on_action(Mensagem::EditarChat)
-            .size(13)
+            .size(if eva_ || ak_ { 13.0 } else { 14.0 })
             .font(if eva_ {
                 TERMINAL
             } else if ak_ {
                 MONO
             } else {
-                CHAT
+                CORPO
             })
-            .padding(if ak_ { 8 } else { 10 })
+            // Fora dos terminais, os botões ficam dentro do campo, nas pontas
+            .padding(if ak_ {
+                Padding::new(8.0)
+            } else if eva_ {
+                Padding::new(10.0)
+            } else {
+                Padding { top: 11.0, right: 46.0, bottom: 11.0, left: 44.0 }
+            })
             .height(Length::Shrink)
             .max_height(120.0)
             .key_binding(move |tecla| {
@@ -3086,7 +3157,7 @@ impl App {
                 } else {
                     CAMPO()
                 }),
-                border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: if ak_ { 0.0 } else { 1.0 }, radius: canto(6.0).into() },
+                border: Border { color: if matches!(status, iced::widget::text_editor::Status::Focused { .. }) { ACCENT() } else { LINE() }, width: if ak_ { 0.0 } else { 1.0 }, radius: canto(if eva_ { 6.0 } else { 10.0 }).into() },
                 placeholder: if eva_ { Color { a: 0.45, ..cor(AMBAR_DO_TERMINAL) } } else { MUTED() },
                 value: if eva_ {
                     cor(AMBAR_DO_TERMINAL)
@@ -3097,19 +3168,27 @@ impl App {
                 },
                 selection: Color { a: 0.35, ..ACCENT() },
             });
-        // No E.V.A, o pedido ao MAGI
-        let magi: Element<'_, Mensagem> = if eva_ { text("MAGI>").size(13).color(ACCENT()).font(TERMINAL).into() } else { Space::new().width(0).into() };
+        let em_volta = Padding { top: 8.0, left: 14.0, right: 14.0, bottom: 6.0 };
         // No Arasaka, a última linha do console: "›" e o texto, sem caixa e sem o botão de enviar (o Enter manda), e o clipe pequeno
         // no fim
         if ak_ {
             let prompt = text("›").size(13).color(ACCENT()).font(MONO);
             let envio = row![prompt, entrada, botao_icone(ANEXO, MUTED(), 26.0, 14.0, false, Mensagem::AnexarArquivo)].spacing(6).align_y(Alignment::Center);
             coluna = coluna.push(container(envio).padding(Padding { top: 2.0, right: 8.0, bottom: 2.0, left: 12.0 }).style(caixa(cor(FUNDO_DO_TERMINAL), LINE(), 0.0)));
-            return container(coluna).padding(Padding { top: 14.0, left: 14.0, right: 14.0, bottom: 6.0 }).into();
+            return column![lista, container(coluna).padding(em_volta)].into();
         }
-        let envio = row![magi, botao_icone(ANEXO, TEXTO(), 40.0, 17.0, true, Mensagem::AnexarArquivo), entrada, botao_icone(ENVIAR, MUTED(), 40.0, 17.0, false, Mensagem::EnviarChat)].spacing(6).align_y(if eva_ { Alignment::Center } else { Alignment::End });
-        coluna = coluna.push(envio);
-        container(coluna).padding(Padding { top: 14.0, left: 14.0, right: 14.0, bottom: 6.0 }).into()
+        if eva_ {
+            let magi = text("MAGI>").size(13).color(ACCENT()).font(TERMINAL);
+            coluna = coluna.push(row![magi, botao_icone(ANEXO, TEXTO(), 40.0, 17.0, true, Mensagem::AnexarArquivo), entrada, botao_icone(ENVIAR, MUTED(), 40.0, 17.0, false, Mensagem::EnviarChat)].spacing(6).align_y(Alignment::Center));
+            return column![lista, container(coluna).padding(em_volta)].into();
+        }
+        // Um campo só, com o clipe e o Enviar dentro dele. O Enviar acende quando há o que mandar
+        let tem_o_que_mandar = !self.chat_texto.text().trim().is_empty() || !self.anexos.is_empty();
+        let enviar = botao(container(icone(ENVIAR, if tem_o_que_mandar { TINTA() } else { MUTED() }, 15.0)).center(32), tem_o_que_mandar.then(ACCENT), if tem_o_que_mandar { ACCENT() } else { PANEL_2() }, Color::TRANSPARENT, 7.0, Some(Mensagem::EnviarChat));
+        let botoes = row![botao_com_dica(ANEXO, MUTED(), 32.0, 16.0, "Anexar arquivo", false, Mensagem::AnexarArquivo), Space::new().width(Length::Fill), enviar];
+        let botoes = container(botoes).padding(5).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill);
+        coluna = coluna.push(stack![entrada, botoes].width(Length::Fill));
+        column![lista, container(coluna).padding(em_volta)].into()
     }
 
     /// A imagem grande, com o Salvar por cima. O clique fora, o zoom e o arrasto são do `Visor`
@@ -5998,6 +6077,11 @@ fn texto_com_links<'a>(texto: &str) -> Element<'a, Mensagem> {
 /// Perto do limite de letras, quantas já foram
 fn contador_de_letras<'a>(n: usize, max: usize) -> Element<'a, Mensagem> {
     container(rotulo(format!("{n} de {max} letras"), 11.0, if n >= max { DANGER() } else { MUTED() })).width(Length::Fill).align_x(iced::alignment::Horizontal::Right).into()
+}
+
+/// O texto de uma mensagem da sala, que dá para marcar com o mouse e copiar
+fn texto_do_chat<'a>(pedacos: Vec<text::Span<'a, String, iced::Font>>, tamanho: f32, altura_da_linha: f32, letra: iced::Font) -> Element<'a, Mensagem> {
+    crate::selecionavel::selecionavel(pedacos, tamanho, altura_da_linha, letra, Color { a: 0.35, ..ACCENT() }, Mensagem::AbrirLink, Mensagem::CopiarTrecho, Mensagem::TrechoNoMenu).into()
 }
 
 /// O botão por cima da lista rolada para cima, que desce até o fim, como `#chatJump`

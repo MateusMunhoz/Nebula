@@ -62,6 +62,8 @@ pub struct MenuDaMensagem {
     pub ponto: Point,
     /// Já clicou em Apagar uma vez
     pub apagando: bool,
+    /// O que estava marcado com o mouse nela
+    pub trecho: Option<String>,
 }
 
 /// Edita sem passar de `max` letras: do que é colado entra o que cabe. `true` se algo ficou de fora
@@ -454,8 +456,14 @@ impl App {
             }
         };
         let link = trechos.iter().find_map(|t| if let Trecho::Link(l) = t { Some(l.clone()) } else { None });
-        let texto = trechos.iter().map(|t| match t { Trecho::Texto(t) | Trecho::Link(t) | Trecho::Mencao(t, _) => t.as_str() }).collect();
-        Some((texto, link))
+        Some((texto_dos_trechos(&trechos), link))
+    }
+
+    pub(super) fn copiar_do_chat(&mut self, id: &str) -> Task<Mensagem> {
+        match self.chat.iter().find(|l| l.id == id).map(|l| texto_dos_trechos(&l.trechos)) {
+            Some(texto) => Task::batch([iced::clipboard::write(texto), self.avisar("Mensagem copiada.")]),
+            None => Task::none(),
+        }
     }
 
     pub(super) fn copiar_do_menu(&mut self, so_o_link: bool) -> Task<Mensagem> {
@@ -530,6 +538,11 @@ fn ver_anexos(caminhos: Vec<PathBuf>) -> Task<Mensagem> {
 
 fn rolar(lista: &'static str, para: Option<f32>) -> Task<Mensagem> {
     para.map_or(Task::none(), |y| operation::scroll_to(lista, operation::AbsoluteOffset { x: 0.0, y }))
+}
+
+/// O texto da mensagem, como foi escrito
+pub fn texto_dos_trechos(trechos: &[Trecho]) -> String {
+    trechos.iter().map(|t| match t { Trecho::Texto(t) | Trecho::Link(t) | Trecho::Mencao(t, _) => t.as_str() }).collect()
 }
 
 #[cfg(test)]

@@ -31,7 +31,7 @@ pub use canais::{Canais, MsgCanais};
 mod novidades;
 mod celular;
 mod conversas;
-pub use conversas::{MENSAGENS_NA_TELA, MenuDaMensagem};
+pub use conversas::{MENSAGENS_NA_TELA, MenuDaMensagem, texto_dos_trechos};
 use conversas::Rolagem;
 mod comando;
 pub use comando::{ComandoDeVoz, MsgComando};
@@ -629,6 +629,12 @@ pub enum Mensagem {
     AbrirMenuDaMensagem(Option<String>, String, Point),
     FecharMenuDaMensagem,
     CopiarMensagem,
+    /// O botão Copiar que aparece com o mouse em cima da mensagem da sala
+    CopiarDoChat(String),
+    /// Um trecho marcado com o mouse: Ctrl+C, ou "Copiar o trecho" no menu
+    CopiarTrecho(String),
+    /// O botão direito foi em cima de um trecho marcado: o menu que abriu o oferece
+    TrechoNoMenu(String),
     CopiarLink,
     ApagarMensagem,
     SilenciarConversa(String),
@@ -5835,7 +5841,7 @@ impl App {
             Mensagem::ColarNoCampo => return self.colar(true),
             Mensagem::ColarEm(da_conversa) => return self.colar_em(da_conversa),
             Mensagem::AbrirMenuDaMensagem(amigo, id, ponto) => {
-                self.menu_da_mensagem = Some(MenuDaMensagem { amigo, id, ponto, apagando: false });
+                self.menu_da_mensagem = Some(MenuDaMensagem { amigo, id, ponto, apagando: false, trecho: None });
                 self.atualizar_janelas();
             }
             Mensagem::FecharMenuDaMensagem => {
@@ -5843,6 +5849,16 @@ impl App {
                 self.atualizar_janelas();
             }
             Mensagem::CopiarMensagem => return self.copiar_do_menu(false),
+            Mensagem::CopiarDoChat(id) => return self.copiar_do_chat(&id),
+            Mensagem::CopiarTrecho(texto) => {
+                self.menu_da_mensagem = None;
+                return Task::batch([iced::clipboard::write(texto), self.avisar("Texto copiado.")]);
+            }
+            Mensagem::TrechoNoMenu(texto) => {
+                if let Some(menu) = &mut self.menu_da_mensagem {
+                    menu.trecho = Some(texto);
+                }
+            }
             Mensagem::CopiarLink => return self.copiar_do_menu(true),
             Mensagem::ApagarMensagem => self.apagar_do_menu(),
             Mensagem::ApagarNaoEnviada(amigo, id) => self.com_a_conta(|c| c.apagar_mensagem(&amigo, &id)),
