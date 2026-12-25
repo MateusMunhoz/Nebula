@@ -124,7 +124,7 @@ pub fn dispor(semente: &str, canais: &[&str], raio: f32) -> Vec<(f32, f32)> {
     pontos
 }
 
-fn com(c: Color, a: f32) -> Color {
+pub(crate) fn com(c: Color, a: f32) -> Color {
     Color { a: c.a * a, ..c }
 }
 
@@ -139,13 +139,13 @@ fn no_chao(meio: Point, r: f32) -> canvas::Path {
     elipse(meio, r, r * 0.5, 0.0, 0.0, TAU)
 }
 
-fn traco<'a>(c: Color, largura: f32) -> canvas::Stroke<'a> {
+pub(crate) fn traco<'a>(c: Color, largura: f32) -> canvas::Stroke<'a> {
     canvas::Stroke::default().with_color(c).with_width(largura)
 }
 
 /// A fumaça de um canal, como `skySmokeTexture`: duas manchas com a borda desfeita por um ruído, na cor dele. Feita uma vez por cor e
 /// formato. Com `semente` zero, só o clarão redondo (o dos sóis e o do meio da galáxia)
-fn fumaca(c: Color, semente: u32) -> image::Handle {
+pub(crate) fn fumaca(c: Color, semente: u32) -> image::Handle {
     thread_local!(static PRONTAS: RefCell<HashMap<([u8; 4], u32), image::Handle>> = RefCell::new(HashMap::new()));
     let chave = (c.into_rgba8(), if semente == 0 { 0 } else { 1 + semente % 97 });
     PRONTAS.with_borrow_mut(|prontas| {

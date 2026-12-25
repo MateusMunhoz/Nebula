@@ -3276,8 +3276,8 @@ impl App {
             linha = linha.push(rotulo(nebula_core::protocolo::tempo_da_call(ms), 11.0, MUTED()).font(MONO));
         }
         linha = linha.push(Space::new().width(Length::Fill));
-        // A música nova entra no canal de quem põe
-        if canal == self.canal_para_por() {
+        // A música nova entra no canal de quem põe. Com uma tocando, quem abre a janela é o título dela, no cartão
+        if canal == self.canal_para_por() && !self.musicas.iter().any(|m| m.canal == canal) {
             let musica = botao(container(row![icone(MUSICA, MUTED(), 13.0), rotulo("Música", 11.5, MUTED())].spacing(5).align_y(Alignment::Center)).width(82).height(26).center_x(82).center_y(26), None, PANEL_2(), LINE_STRONG(), 13.0, Some(Mensagem::Playlist(crate::app::MsgPlaylist::Abrir)));
             linha = linha.push(self.com_novidade(crate::app::Novidade::PlaylistsNaSala, 13.0, dica(musica, "Tocar, pôr na fila e suas playlists".to_owned())));
         }
@@ -3429,7 +3429,7 @@ impl App {
             }
             // A música do canal como um cartão, como os de transmissão
             if let Some(m) = self.musicas.iter().find(|m| m.canal == canal) {
-                bloco = bloco.push(self.cartao_da_musica(m, &canal));
+                bloco = bloco.push(self.cartao_da_musica(m, &canal, false));
             } else if let Some(radio) = self.linha_da_radio(&canal) {
                 bloco = bloco.push(radio);
             }

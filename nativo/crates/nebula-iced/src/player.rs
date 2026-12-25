@@ -249,6 +249,14 @@ impl Player {
         unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow(self.hwnd() as usize as _, i32::from(sim)) };
     }
 
+    /// O processo do WebView2 que toca a música (o som sai de um filho dele), para medir só ela
+    pub fn processo(&self) -> u32 {
+        let mut pid = 0;
+        // Segurança: o ponteiro é daqui e vive durante a chamada. Sem resposta, fica 0
+        let _ = unsafe { self.webview.webview().BrowserProcessId(&mut pid) };
+        pid
+    }
+
     /// A janela que segura o player, para os testes conferirem onde ele está
     pub fn hwnd(&self) -> u64 {
         self.webview.hwnd().0 as usize as u64
