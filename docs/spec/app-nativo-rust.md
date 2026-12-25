@@ -181,7 +181,8 @@ O iced não tem espaçamento entre letras (imitado com espaços finos) nem gradi
 Mudar o tamanho pelas bordas e andar pelos campos com Tab ainda não foram usados à mão.
 
 O iced gera os ícones em SVG sem suavizar: com um tamanho fracionado na tela, como 22,5 pixels em 125%, o traço reto quase some.
-Por isso `lado_exato` arredonda os ícones para pixels inteiros. O vídeo é uma janela filha, e a cor lida na tela, com a janela
+Por isso `lado_exato` arredonda os ícones para pixels inteiros. E `image` e `svg` vêm de `crate::nitido`, não do iced:
+os pequenos caem em pontos inteiros da tela, e a imagem que fica bem menor que a original é reduzida antes (na placa de vídeo, vira chuvisco). O vídeo é uma janela filha, e a cor lida na tela, com a janela
 na frente, confirmou que ele aparece por cima da superfície da GPU do iced. O player usa o mesmo tipo de janela, mas essa leitura
 não foi feita nele.
 

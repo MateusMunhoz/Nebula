@@ -1,6 +1,6 @@
 //! O que aparece na janela: Início, entrada, sala e os painéis, com as medidas do app atual.
 
-use iced::widget::{Space, canvas, column, container, float, hover, image, mouse_area, opaque, pin, qr_code, rich_text, row, scrollable, span, stack, svg, text, text_editor, tooltip};
+use iced::widget::{Space, canvas, column, container, float, hover, mouse_area, opaque, pin, qr_code, rich_text, row, scrollable, span, stack, text, text_editor, tooltip};
 use chrono::{Local, TimeZone};
 use std::time::Duration;
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Rectangle, mouse, window};
@@ -14,6 +14,7 @@ use crate::apoio::{AREAS, AREAS_DO_BUG, CampoFeedback, FREQUENCIAS, IMPACTOS, PI
 use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha, quando};
 use crate::app::{FIM_DA_BARRA, LISTA_DE_AMIGOS, Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CAMPO_DA_SENHA_NOVA, AMIGOS_SOBEM, FOCO_DURA, CARTAO_DA_PESSOA, CONTROLES_DA_TELA, QUADRADO_DEPOIS, QUADRADO_ENTRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::app::{MsgAtualizacao, OrigemDaAtualizacao};
+use crate::nitido::{image, svg};
 use crate::tema::icones::*;
 use crate::tema::*;
 use crate::astro::{astro, fraca};

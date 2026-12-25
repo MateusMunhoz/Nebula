@@ -3,7 +3,8 @@
 //! fica com os outros temas, em `crate::tema`, `crate::telas` e `crate::telas::temas`.
 
 use crate::app::Mensagem;
-use iced::widget::{canvas, svg, text};
+use iced::widget::{canvas, text};
+use crate::nitido::svg;
 use iced::{Color, Font, Point, Rectangle, Size, mouse};
 
 /// O vermelho do tema, fixo (a prévia da aba Tema vale com qualquer cor escolhida)
@@ -27,7 +28,7 @@ fn desenho_do_emblema() -> svg::Handle {
 }
 
 /// O emblema de `lado` px na cor `c`
-pub fn emblema<'a>(lado: f32, c: Color) -> svg::Svg<'a> {
+pub fn emblema<'a>(lado: f32, c: Color) -> crate::nitido::Desenho<'a> {
     svg(desenho_do_emblema()).width(lado).height(lado).style(move |_, _| svg::Style { color: Some(c) })
 }
 

@@ -3,10 +3,11 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use iced::widget::{Space, button, canvas, column, container, pick_list, row, scrollable, slider, stack, svg, text, text_input, tooltip};
+use iced::widget::{Space, button, canvas, column, container, pick_list, row, scrollable, slider, stack, text, text_input, tooltip};
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding, Point, Rectangle, Renderer, Shadow, Theme, font, mouse};
 
 use crate::app::Mensagem;
+use crate::nitido::{Desenho as SvgNitido, image, svg};
 use crate::astro::{Astro, Paradas, astro, fraca};
 use crate::arasaka::Listras as ListrasDeMonitor;
 use crate::eva::{CHAKRA_FORTE, Chanfro, MINCHO, ROXO, TERMINAL, marcas};
@@ -19,11 +20,15 @@ pub fn definir_escala(escala: f32) {
     ESCALA.store(escala.to_bits(), Ordering::Relaxed);
 }
 
+pub fn escala() -> f32 {
+    f32::from_bits(ESCALA.load(Ordering::Relaxed))
+}
+
 /// O lado que dá um número inteiro de pixels na tela. O iced gera o SVG com `ceil(lado × escala)` pixels e desenha sem suavizar:
 /// com 22,5 pixels, a imagem de 23 perde uma fileira, e o traço reto que estava nela quase some. Em posição fracionada ainda pode
 /// perder uma: por isso o traço padrão tem 2, como no app atual, e sobra outra fileira
 pub fn lado_exato(lado: f32) -> f32 {
-    let escala = f32::from_bits(ESCALA.load(Ordering::Relaxed));
+    let escala = escala();
     ((lado * escala).round() - 0.01) / escala
 }
 
@@ -1046,7 +1051,7 @@ pub fn espacado(t: &str) -> String {
 
 /// O SVG só dá a forma, e a cor vem por cima: colorido no próprio SVG, o iced aplica a transparência da borda duas vezes, e o
 /// traço sai escuro na beirada, com cara de serrilhado
-fn pintado<'a>(codigo: String, c: Color, lado: f32) -> svg::Svg<'a> {
+fn pintado<'a>(codigo: String, c: Color, lado: f32) -> SvgNitido<'a> {
     let lado = lado_exato(lado);
     svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado).height(lado).style(move |_, _| svg::Style { color: Some(Color { a: 1.0, ..c }) })
 }
@@ -1863,7 +1868,7 @@ pub fn avatar<'a>(c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> E
 /// A bolinha da pessoa: a foto, se houver, ou a estrela na cor dela
 pub fn avatar_com<'a>(foto: Option<iced::widget::image::Handle>, c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> Element<'a, Mensagem> {
     let dentro: Element<'a, Mensagem> = match foto {
-        Some(f) => iced::widget::image(f).width(lado).height(lado).content_fit(iced::ContentFit::Cover).border_radius(lado / 2.0).into(),
+        Some(f) => image(f).width(lado).height(lado).content_fit(iced::ContentFit::Cover).border_radius(lado / 2.0).into(),
         None => container(estrela(c, lado * 0.56)).width(lado).height(lado).center(lado).style(redonda(CAMPO(), LINE(), lado / 2.0)).into(),
     };
     let volta = if fala { OK() } else if anel { ACCENT() } else { Color::TRANSPARENT };

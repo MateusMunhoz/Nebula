@@ -216,7 +216,8 @@ impl canvas::Program<Mensagem> for Editor<'_> {
         let (w, h) = self.recorte.lados();
         let (lado, x, y) = caixa(w, h, self.recorte.quadro);
         let escala = r / lado;
-        frame.draw_image(Rectangle::new(Point::new(-x * escala, -y * escala), Size::new(w * escala, h * escala)), &self.recorte.handle);
+        let tamanho = Size::new(w * escala, h * escala);
+        frame.draw_image(Rectangle::new(Point::new(-x * escala, -y * escala), tamanho), &crate::nitido::para_desenhar(&self.recorte.handle, Size::new(w, h), tamanho));
         let forma = |b: &mut canvas::path::Builder| match self.recorte.para {
             Para::Foto => b.circle(Point::new(r / 2.0, r / 2.0), r / 2.0 - 1.0),
             Para::Fundo => b.rectangle(Point::new(0.75, r / 2.0 - r / 6.0), Size::new(r - 1.5, r / 3.0)),

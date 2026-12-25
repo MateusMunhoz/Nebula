@@ -124,7 +124,9 @@ impl canvas::Program<Mensagem> for Visor {
 
     fn draw(&self, vista: &Vista, renderer: &Renderer, _: &Theme, area: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, area.size());
-        frame.draw_image(vista.lugar(crate::figura::lados(&self.imagem), area.size()), &self.imagem);
+        let lados = crate::figura::lados(&self.imagem);
+        let lugar = vista.lugar(lados, area.size());
+        frame.draw_image(lugar, &crate::nitido::para_desenhar(&self.imagem, lados, lugar.size()));
         vec![frame.into_geometry()]
     }
 
