@@ -62,12 +62,12 @@ pub const MUSICA_NO_PALCO: &str = "musica";
 const MAX_FRASE: usize = 128;
 /// O mosaico dos recentes: quanto o foco e a legenda levam para trocar de quadrado, e cada quadrado para entrar, um depois do outro
 pub const FOCO_DURA: Duration = Duration::from_millis(240);
-/// O balão da frase aparecendo, em segundos: a espera depois do cartão, de uma linha para a outra, e o que cada linha leva para chegar
-pub const FRASE_ESPERA: f32 = 0.08;
+/// O balão da frase aparecendo, em segundos: a espera depois de abrir o cartão, de uma linha para a outra, e o que cada linha leva para chegar
+pub const FRASE_ESPERA: f32 = 1.0;
 pub const LINHA_ESPERA: f32 = 0.055;
 pub const LINHA_CHEGA: f32 = 0.2;
-/// O bastante para a frase mais longa
-const FRASE_ENTRA: Duration = Duration::from_millis(1500);
+/// A espera e o bastante para a frase mais longa
+const FRASE_ENTRA: Duration = Duration::from_millis(2500);
 /// Quanto sobra das outras capas enquanto o mouse está em uma
 const FORA_DO_FOCO: f32 = 0.38;
 pub const QUADRADO_ENTRA: Duration = Duration::from_millis(240);
@@ -1395,7 +1395,7 @@ pub struct App {
     pub frase_aberta: bool,
     pub frase_antes: f32,
     pub frase_desde: Option<Instant>,
-    /// Quando a frase apareceu no cartão: ao abrir, ou quando ela chega
+    /// De quando conta a espera da frase: a abertura do cartão
     pub frase_entrou: Option<Instant>,
     /// Quando os quadrados começaram a entrar: ao abrir o cartão, ou quando os recentes da pessoa chegam
     pub mosaico_desde: Option<Instant>,
@@ -7941,7 +7941,16 @@ impl App {
         self.frase_entrou = Some(self.agora);
     }
 
-    /// Há quantos segundos a frase apareceu no cartão. Sem animação, já chegou inteira
+    /// A frase chegou com o cartão já aberto. Dentro da espera, aparece na hora de sempre; depois dela, sem esperar de novo
+    pub(crate) fn frase_chegou(&mut self) {
+        self.agora = self.agora.max(Instant::now());
+        let espera = Duration::from_secs_f32(FRASE_ESPERA);
+        if self.frase_entrou.is_none_or(|d| self.agora.saturating_duration_since(d) > espera) {
+            self.frase_entrou = self.agora.checked_sub(espera);
+        }
+    }
+
+    /// Há quantos segundos o cartão abriu, para a frase. Sem animação, ela já está inteira
     pub fn tempo_da_frase(&self) -> f32 {
         match self.frase_entrou.filter(|_| self.pode_animar()) {
             Some(d) => self.agora.saturating_duration_since(d).as_secs_f32(),

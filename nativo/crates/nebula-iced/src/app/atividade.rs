@@ -725,10 +725,10 @@ impl App {
         if frase.is_empty() {
             self.atividade.frases.remove(&de);
         } else {
-            // Chegou com o cartão dela já aberto: o balão aparece agora
+            // Chegou com o cartão dela já aberto
             let primeira = self.atividade.frases.insert(de.clone(), frase).is_none();
             if primeira && self.volume_de.as_ref() == Some(&de) {
-                self.entrar_a_frase();
+                self.frase_chegou();
             }
         }
     }

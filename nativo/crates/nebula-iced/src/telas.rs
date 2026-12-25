@@ -4800,6 +4800,10 @@ impl App {
             return None;
         }
         let y = (y0 + ALTO_AO_LADO).min(self.tamanho.height - altura - M).max(M).round();
+        // Ainda na espera: guarda o lugar deste lado, sem nada para ver nem para clicar
+        if self.tempo_da_frase() < FRASE_ESPERA {
+            return Some(Space::new().into());
+        }
         // Ao aparecer, o balão desce enquanto cada linha chega deslizando do lado da foto
         let agora = self.tempo_da_frase();
         let quanto = |atraso: f32, dura: f32| {
@@ -4829,7 +4833,7 @@ impl App {
     /// Vai por cima do cartão todo, porque aberto o balão passa do nome
     fn balao_da_frase(&self, id: &str) -> Option<Element<'_, Mensagem>> {
         let linhas = em_linhas(self.frase_de(id), LETRA_DA_FRASE, CORPO, LARGURA_DA_FRASE);
-        if linhas.is_empty() {
+        if linhas.is_empty() || self.tempo_da_frase() < FRASE_ESPERA {
             return None;
         }
         let largura = linhas.iter().map(|l| largura_do_texto(l, LETRA_DA_FRASE, CORPO)).fold(0.0, f32::max).ceil();

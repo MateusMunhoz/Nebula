@@ -3047,20 +3047,33 @@ fn a_frase_do_perfil_no_balao_do_cartao() {
     assert!(balao.height > balao.width && balao.width <= 142.0 && balao.x + balao.width < cartao, "{balao:?}");
     // Clicar nele não fecha o cartão
     assert!(clicar_em(&app, balao.center_x(), balao.center_y()).is_empty());
-    // Ao abrir, o balão começa na primeira linha, desce até a última e para
+    // Ao abrir, espera um segundo; aí o balão começa na primeira linha, desce até a última e para
     app.reduzir_movimento = false;
     aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::AbrirVolume("2".into())]);
     let inicio = app.frase_entrou.unwrap();
+    app.agora = inicio + std::time::Duration::from_millis(900);
+    assert!(!ve_id(&app, "cartao-frase") && app.frase_mexendo());
     let mut antes = 0.0;
-    for ms in [0, 150, 300, 1200] {
+    for ms in [1001, 1150, 1300, 2200] {
         app.agora = inicio + std::time::Duration::from_millis(ms);
         let h = onde(&app, "cartao-frase").height;
         assert!(h > antes && app.frase_mexendo(), "{ms}: {h}");
         antes = h;
     }
     assert_eq!(antes, balao.height);
-    app.agora = inicio + std::time::Duration::from_millis(1600);
+    app.agora = inicio + std::time::Duration::from_millis(2600);
     assert!(!app.frase_mexendo());
+    // A frase que chega depois da espera aparece logo; a que chega durante ela não recomeça a conta
+    let some_e_volta = |app: &mut App, aberto_ha: u64| {
+        aplicar(app, vec![Mensagem::SinalDeFrase("2".into(), frase(""))]);
+        app.frase_entrou = std::time::Instant::now().checked_sub(std::time::Duration::from_millis(aberto_ha));
+        app.agora = std::time::Instant::now();
+        let antes = app.frase_entrou;
+        aplicar(app, vec![Mensagem::SinalDeFrase("2".into(), frase("oi"))]);
+        (app.frase_entrou == antes, app.tempo_da_frase() >= 0.999)
+    };
+    assert_eq!(some_e_volta(&mut app, 200), (true, false));
+    assert_eq!(some_e_volta(&mut app, 5000), (false, true));
     app.reduzir_movimento = true;
     // No alto da janela, o balão não sai dela
     app.cartao_em = Some(iced::Point::new(1000.0, 0.0));
