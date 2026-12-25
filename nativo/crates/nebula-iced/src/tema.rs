@@ -867,16 +867,16 @@ mod testes_da_paleta {
             _ => Vec::new(),
         };
         // O canto fica fora da faixa e das manchas: é o fundo
-        assert_eq!(pixels(ceu(ESTELAR.bg, ESTELAR.texto, None))[..4], [11, 13, 16, 255]);
+        assert_eq!(pixels(ceu(ESTELAR.bg, ESTELAR.texto_no_fundo, None))[..4], [11, 13, 16, 255]);
         let claro = paleta_do_tema("claro");
-        assert_eq!(pixels(ceu(claro.bg, claro.texto, None))[..4], [0xEE, 0xF2, 0xF8, 255]);
+        assert_eq!(pixels(ceu(claro.bg, claro.texto_no_fundo, None))[..4], [0xEE, 0xF2, 0xF8, 255]);
         // Com vidro, o canto de cima pega a mancha do destaque (azulado no Grafite e aço)
         let (vidro_, fundo) = com_aparencia(ESTELAR, &Aparencia { material: Material::Transparente, ..Aparencia::default() });
-        let canto = pixels(ceu(vidro_.bg, vidro_.texto, fundo));
+        let canto = pixels(ceu(vidro_.bg, vidro_.texto_no_fundo, fundo));
         assert!(canto[2] > 40 && canto[2] > canto[0] && canto[3] == 255, "{:?}", &canto[..4]);
         // Com texto claro, as estrelas como são; com texto escuro, na cor dele
-        assert!(matches!(estrelas(ESTELAR.texto), Handle::Bytes(..)));
-        let escuras = pixels(estrelas(claro.texto));
+        assert!(matches!(estrelas(ESTELAR.texto_no_fundo), Handle::Bytes(..)));
+        let escuras = pixels(estrelas(claro.texto_no_fundo));
         assert!(!escuras.is_empty() && escuras.chunks(4).filter(|p| p[3] > 0).all(|p| p[..3] == [0, 0, 0]));
     }
 }

@@ -2336,9 +2336,9 @@ impl App {
             campo_nome: String::new(),
             amigo_novo: String::new(),
             qr: None,
-            ceu: crate::tema::ceu(crate::tema::BG(), crate::tema::TEXTO(), crate::tema::vidro()),
-            estrelas: crate::tema::estrelas(crate::tema::TEXTO()),
-            cor_do_ceu: (crate::tema::BG(), crate::tema::TEXTO(), crate::tema::vidro()),
+            ceu: crate::tema::ceu(crate::tema::BG(), crate::tema::TEXTO_NO_FUNDO(), crate::tema::vidro()),
+            estrelas: crate::tema::estrelas(crate::tema::TEXTO_NO_FUNDO()),
+            cor_do_ceu: (crate::tema::BG(), crate::tema::TEXTO_NO_FUNDO(), crate::tema::vidro()),
             id: None,
             hwnd: 0,
             sala: None,
@@ -3372,7 +3372,7 @@ impl App {
 
     /// O fundo e as estrelas nas cores de agora (depois de trocar a paleta)
     pub(crate) fn refazer_ceu(&mut self) {
-        let (fundo, texto, vidro) = (crate::tema::BG(), crate::tema::TEXTO(), crate::tema::vidro());
+        let (fundo, texto, vidro) = (crate::tema::BG(), crate::tema::TEXTO_NO_FUNDO(), crate::tema::vidro());
         if self.cor_do_ceu != (fundo, texto, vidro) {
             self.cor_do_ceu = (fundo, texto, vidro);
             self.ceu = crate::tema::ceu(fundo, texto, vidro);
