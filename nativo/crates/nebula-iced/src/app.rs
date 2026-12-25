@@ -6231,6 +6231,10 @@ impl App {
                 self.salvar_voz();
             }
             Mensagem::EscolherTemaDeCores(id) => {
+                // "Minhas cores" sem nenhuma guardada
+                if id == crate::tema::PERSONALIZADO && self.prefs.cores_proprias.is_none() {
+                    return Task::none();
+                }
                 // Como `applyTheme`: o tema pronto traz o material e as bordas dele
                 if let Some(a) = crate::tema::aparencia_do_tema(&id) {
                     self.prefs.aparencia = a;

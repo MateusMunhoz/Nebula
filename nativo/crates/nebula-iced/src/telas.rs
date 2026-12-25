@@ -4110,10 +4110,11 @@ impl App {
         rolagem(linhas).height(Length::Fill).into()
     }
 
-    /// Os temas prontos
+    /// Os temas prontos e, com alguma cor escolhida, "Minhas cores"
     fn temas_de_cores(&self) -> Element<'_, Mensagem> {
-        use crate::tema::{TEMAS_DE_CORES, cor};
-        let todos = TEMAS_DE_CORES.iter().map(|t| (t.id, t.nome, &t.cores));
+        use crate::tema::{PERSONALIZADO, TEMAS_DE_CORES, cor};
+        let minhas = self.prefs.cores_proprias.as_ref().map(|c| (PERSONALIZADO, "Minhas cores", c));
+        let todos = minhas.into_iter().chain(TEMAS_DE_CORES.iter().map(|t| (t.id, t.nome, &t.cores)));
         let pilulas = todos.map(|(id, nome, c)| {
             let escolhido = self.prefs.tema_de_cores == id;
             // As quatro cores do tema, uma por cima da outra
