@@ -1141,6 +1141,32 @@ pub struct BalaoDeFala {
     pub base: f32,
 }
 
+/// A pontinha do balão que fica à esquerda do que fala: aponta para a direita e tapa a borda do balão onde encosta
+pub struct PontaParaADireita {
+    pub fundo: Color,
+    pub linha: Color,
+}
+
+/// O tamanho dela
+pub const PONTA_AO_LADO: iced::Size = iced::Size::new(18.0, 18.0);
+
+impl canvas::Program<Mensagem> for PontaParaADireita {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        let (alto, bico, baixo) = (Point::new(0.0, 1.0), Point::new(bounds.width - 1.0, bounds.height / 2.0), Point::new(0.0, bounds.height - 1.0));
+        let lados = canvas::Path::new(|c| {
+            c.move_to(alto);
+            c.line_to(bico);
+            c.line_to(baixo);
+        });
+        quadro.fill(&lados, self.fundo);
+        quadro.stroke(&lados, canvas::Stroke::default().with_color(self.linha).with_width(1.0));
+        vec![quadro.into_geometry()]
+    }
+}
+
 /// Quanto a pontinha sai do balão
 pub const PONTA_DO_BALAO: f32 = 9.0;
 

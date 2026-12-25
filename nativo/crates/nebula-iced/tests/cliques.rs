@@ -3036,11 +3036,23 @@ fn a_frase_do_perfil_no_balao_do_cartao() {
     aplicar(&mut app, vec![Mensagem::SinalDeFrase("9".into(), frase("de fora")), Mensagem::SinalDeFrase("2".into(), frase("  só mais\numa   música\u{7} "))]);
     assert_eq!(app.atividade.frases.len(), 1);
     assert_eq!(app.frase_de("2"), "só mais uma música");
-    assert!(ve_id(&app, "cartao-frase") && ve(&app, "só mais uma música"));
+    assert!(ve_id(&app, "cartao-frase") && ve(&app, "música"));
     aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase(&"a".repeat(500)))]);
     assert_eq!(app.frase_de("2").chars().count(), 128);
 
-    // A frase longa mostra duas linhas; com o mouse em cima, inteira; ao sair, volta
+    // À esquerda do cartão, a frase longa aparece inteira, num balão mais alto que largo que não encosta no nome
+    aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase("\"Then I heard the voice of the Lord saying, 'Whom shall I send? And who will go for us?' And I said, 'Here am I. Send me!'\""))]);
+    let onde = |app: &App, id: &'static str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new(id)).unwrap().bounds();
+    let (balao, cartao) = (onde(&app, "cartao-frase"), (app.tamanho.width - 340.0) / 2.0);
+    assert!(balao.height > balao.width && balao.width <= 142.0 && balao.x + balao.width < cartao, "{balao:?}");
+    // Clicar nele não fecha o cartão
+    assert!(clicar_em(&app, balao.center_x(), balao.center_y()).is_empty());
+    // No alto da janela, o balão não sai dela
+    app.cartao_em = Some(iced::Point::new(1000.0, 0.0));
+    assert!(onde(&app, "cartao-frase").y >= 8.0);
+
+    // Sem espaço à esquerda, vai na capa: duas linhas; com o mouse em cima, inteira; ao sair, volta
+    app.cartao_em = Some(iced::Point::new(100.0, 200.0));
     aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase("se eu não responder é porque tô fazendo beat, codando ou dormindo. na dúvida me chama na voz que eu apareço em cinco minutos"))]);
     let altura = |app: &App| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new("cartao-frase")).unwrap().bounds().height;
     let fechada = altura(&app);

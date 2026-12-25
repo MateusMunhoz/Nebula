@@ -397,8 +397,8 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
   alto-falante é a **Voz**. Na Voz, o volume só muda o que você ouve: de 0 a 200%, de 1 em 1% (arraste,
   use a roda do mouse ou clique no **−** e no **+**), e clicar no número volta a 100%. O canal fica embaixo do nome: quem pode mover pessoas clica nele para trocar.
   No **seu** cartão não há essas abas, só a Atividade: você não se ouve, então não há volume para ajustar.
-  A **frase do perfil** aparece num balão que sai da foto, por cima da capa. A frase longa mostra duas linhas e abre inteira
-  com o mouse em cima. Quem não escreveu uma (no painel da conta) fica sem o balão.
+  A **frase do perfil** aparece inteira num balão que sai da foto, à esquerda do cartão. Sem espaço desse lado, ela vai por cima
+  da capa, em duas linhas, e abre inteira com o mouse em cima. Quem não escreveu uma (no painel da conta) fica sem o balão.
 - **Silenciar para a sala:** para quem saiu do PC e deixou o microfone ligado (como o "silenciar no servidor" do Discord,
   mas sem cargos). No cartão de volume e na página da pessoa (lista e coluna do perfil) de quem está na voz, ao lado do
   **Silenciar para mim**, ficam em laranja **Silenciar para a sala** (ninguém mais ouve o microfone dela) e
