@@ -1044,9 +1044,11 @@ pub fn espacado(t: &str) -> String {
     t.chars().map(String::from).collect::<Vec<_>>().join("\u{200A}")
 }
 
-fn hex(c: Color) -> String {
-    let [r, g, b, _] = c.into_rgba8();
-    format!("#{r:02X}{g:02X}{b:02X}")
+/// O SVG só dá a forma, e a cor vem por cima: colorido no próprio SVG, o iced aplica a transparência da borda duas vezes, e o
+/// traço sai escuro na beirada, com cara de serrilhado
+fn pintado<'a>(codigo: String, c: Color, lado: f32) -> svg::Svg<'a> {
+    let lado = lado_exato(lado);
+    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado).height(lado).style(move |_, _| svg::Style { color: Some(Color { a: 1.0, ..c }) })
 }
 
 pub fn icone<'a>(desenho: &str, c: Color, lado: f32) -> Element<'a, Mensagem> {
@@ -1060,14 +1062,14 @@ pub fn traco<'a>(desenho: &str, c: Color, lado: f32, grossura: f32) -> Element<'
 
 /// O ícone aparecendo ou sumindo: `a` de 0 a 1
 pub fn traco_a<'a>(desenho: &str, c: Color, lado: f32, grossura: f32, a: f32) -> Element<'a, Mensagem> {
-    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='{}' stroke-width='{grossura}' stroke-linecap='round' stroke-linejoin='round'><path d='{desenho}'/></svg>", hex(c));
-    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).opacity(a).into()
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='#000' stroke-width='{grossura}' stroke-linecap='round' stroke-linejoin='round'><path d='{desenho}'/></svg>");
+    pintado(codigo, c, lado).opacity(a).into()
 }
 
 /// O ícone preenchido, sem traço (o play da prévia do YouTube)
 pub fn cheio<'a>(desenho: &str, c: Color, lado: f32) -> Element<'a, Mensagem> {
-    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='{}' d='{desenho}'/></svg>", hex(c));
-    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).into()
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{desenho}'/></svg>");
+    pintado(codigo, c, lado).into()
 }
 
 pub fn estrela<'a>(c: Color, lado: f32) -> Element<'a, Mensagem> {
@@ -1076,8 +1078,8 @@ pub fn estrela<'a>(c: Color, lado: f32) -> Element<'a, Mensagem> {
 
 /// A estrela aparecendo ou sumindo: `a` de 0 a 1
 pub fn estrela_a<'a>(c: Color, lado: f32, a: f32) -> Element<'a, Mensagem> {
-    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'><path fill='{}' d='{ESTRELA}'/></svg>", hex(c));
-    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).opacity(a).into()
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'><path d='{ESTRELA}'/></svg>");
+    pintado(codigo, c, lado).opacity(a).into()
 }
 
 /// O texto em linhas que cabem na largura, quebrado nos espaços (a palavra maior que a linha quebra no meio). Para quem precisa saber
