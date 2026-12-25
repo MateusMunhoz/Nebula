@@ -412,10 +412,37 @@ pub const PERSONALIZADO: &str = "personalizado";
 /// A paleta das preferências: um tema pronto ou, em [`PERSONALIZADO`], as cores escolhidas (iguais às do padrão, o Estelar)
 pub fn paleta_das_cores(id: &str, proprias: Option<&CoresDoTema>) -> Paleta {
     match proprias.filter(|_| id == PERSONALIZADO) {
-        Some(c) if *c != TEMAS_DE_CORES[0].cores => paleta_de(c),
-        Some(_) => ESTELAR,
+        Some(c) => perto_do_estelar(c),
         None => paleta_do_tema(id),
     }
+}
+
+/// As cores escolhidas partindo do padrão: o que elas não mudaram continua com os tons afinados do Estelar. Sem isso, mudar só o
+/// fundo do padrão mexia também no laranja dos avisos e em outros tons
+fn perto_do_estelar(c: &CoresDoTema) -> Paleta {
+    let padrao = &TEMAS_DE_CORES[0].cores;
+    let (mut p, conta) = (paleta_de(c), paleta_de(padrao));
+    macro_rules! afinar {
+        ($($campo:ident),*) => { $(if p.$campo == conta.$campo { p.$campo = ESTELAR.$campo; })* };
+    }
+    afinar!(bg, panel, line, texto, accent, ok, ambar, aviso, vivo);
+    // Estes saem de mais de uma cor: só valem com todas elas iguais às do padrão
+    if (c.painel, c.texto) == (padrao.painel, padrao.texto) {
+        afinar!(pe, campo, panel_2, panel_3, texto_2, muted, forte);
+    }
+    if (c.painel, c.texto, c.linha) == (padrao.painel, padrao.texto, padrao.linha) {
+        afinar!(line_strong);
+    }
+    if (c.fundo, c.texto) == (padrao.fundo, padrao.texto) {
+        afinar!(texto_no_fundo, texto_2_no_fundo, muted_no_fundo);
+    }
+    if c.destaque == padrao.destaque {
+        afinar!(tinta);
+    }
+    if c.ao_vivo.unwrap_or(c.destaque) == padrao.destaque {
+        afinar!(tinta_vivo);
+    }
+    p
 }
 
 /// As cores de agora, para começar a mexer numa: as escolhidas ou as do tema pronto
@@ -865,6 +892,29 @@ mod testes_da_paleta {
         let luz = |c: Color| [(c.r, 0.2126), (c.g, 0.7152), (c.b, 0.0722)].map(|(v, peso)| peso * if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }).iter().sum::<f32>();
         let (x, y) = (luz(a), luz(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn mudar_so_o_fundo_nao_mexe_nos_paineis() {
+        for t in &TEMAS_DE_CORES {
+            let antes = paleta_das_cores(PERSONALIZADO, Some(&t.cores));
+            for fundo in [0x5E9FFF, 0x000000, 0xFFFFFF, 0xA3A3A3, 0xA4A4A4, 0x808080] {
+                let c = CoresDoTema { fundo, ..t.cores };
+                let p = paleta_das_cores(PERSONALIZADO, Some(&c));
+                let onde = format!("{} com fundo {}", t.id, em_hex(fundo));
+                // O que é dos painéis, do destaque e dos avisos fica igual
+                assert_eq!((p.texto, p.texto_2, p.muted, p.panel, p.pe), (antes.texto, antes.texto_2, antes.muted, antes.panel, antes.pe), "{onde}");
+                assert_eq!((p.line, p.line_strong, p.accent, p.tinta, p.ok, p.aviso, p.vivo, p.tinta_vivo), (antes.line, antes.line_strong, antes.accent, antes.tinta, antes.ok, antes.aviso, antes.vivo, antes.tinta_vivo), "{onde}");
+                // E dá para ler nos painéis e, com o texto automático, no fundo
+                for (nome, tras) in [("panel", p.panel), ("campo", p.campo), ("panel_2", p.panel_2), ("panel_3", p.panel_3), ("forte", p.forte)] {
+                    assert!(contraste(p.texto, tras) >= 4.5, "{onde}: texto em {nome}");
+                }
+                if c.texto.is_none() {
+                    // A conta do app (APCA) prefere o branco em azuis e cinzas médios, onde o WCAG daria menos de 4,5
+                    assert!(apca(tinta_de(fundo), fundo).abs() >= 50.0 && p.texto_no_fundo == cor(tinta_de(fundo)), "{onde}: texto no fundo");
+                }
+            }
+        }
     }
 
     #[test]
