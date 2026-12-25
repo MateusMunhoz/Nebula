@@ -755,6 +755,7 @@ pub fn aplicar(lido: &Lido, p: &mut Preferencias) {
         if let Some(t) = a["tema"].as_str() {
             if t == PERSONALIZADO {
                 p.cores_proprias = cores_de_json(&a["cores"]);
+                p.base_das_cores = None;
             }
             p.tema_de_cores = t.to_owned();
         }

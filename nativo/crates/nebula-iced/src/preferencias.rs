@@ -62,6 +62,8 @@ pub struct Preferencias {
     pub tema_de_cores_antes: Option<String>,
     /// As cores escolhidas uma a uma (Aparência › Cores), valendo com `tema_de_cores` em `personalizado`
     pub cores_proprias: Option<crate::tema::CoresDoTema>,
+    /// O tema de onde as cores escolhidas partiram: é para a cor dele que volta uma cor só
+    pub base_das_cores: Option<String>,
     /// A pintura do Renascença da última vez, como `obraRenascenca`: a próxima abertura mostra a seguinte
     pub obra_renascenca: String,
     /// O blueprint do Top Gun da última vez, como `fotoTopGun`
@@ -165,7 +167,7 @@ pub struct Preferencias {
 
 impl Default for Preferencias {
     fn default() -> Self {
-        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), tema: String::new(), tema_de_cores_antes: None, cores_proprias: None, obra_renascenca: String::new(), foto_topgun: String::new(), sons_antes: None, fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, teto_do_volume: 1.0, igualar_vozes: true, igualar_telas: true, musica_no_surdo: false, modo_3d: true, mapa_no_centro: true, mapa_parado: false, ceu_na_lista: false, ordem_dos_paineis: crate::tres_d::ORDEM_PADRAO, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, mensagens_no_backup: false, fechar_na_bandeja: false, lembrar_janela: true, janela: None, modo_gamer: false, prioridade: "above".to_owned(), comando_voz: crate::comando_voz::Preferencia::default(), pedidos_livres: crate::pedidos_livres::Preferencia::default(), aparencia: crate::tema::Aparencia::default(), barras: HashMap::new(), conversas_silenciadas: HashSet::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
+        Preferencias { voz: AjustesDeVoz::default(), volumes: HashMap::new(), silenciados: HashSet::new(), tema_de_cores: "grafiteaco".to_owned(), tema: String::new(), tema_de_cores_antes: None, cores_proprias: None, base_das_cores: None, obra_renascenca: String::new(), foto_topgun: String::new(), sons_antes: None, fonte_do_nome: String::new(), nome: String::new(), sons: AjustesDeSom::default(), volumes_de_tela: HashMap::new(), volume_da_musica: 60, atenuacao: 0, atenuar_quando_eu_falo: false, teto_do_volume: 1.0, igualar_vozes: true, igualar_telas: true, musica_no_surdo: false, modo_3d: true, mapa_no_centro: true, mapa_parado: false, ceu_na_lista: false, ordem_dos_paineis: crate::tres_d::ORDEM_PADRAO, atalhos: HashMap::new(), volume_da_lider: 100, ruidos: HashMap::new(), mapa_fixo: false, som_do_pc: true, apps_ignorados: vec!["Discord.exe".to_owned()], outros_canais_podem: true, camera: String::new(), canto_da_voce: "br".to_owned(), uma_vez: true, segundos_do_clipe: 30, voz_no_clipe: false, fracao_da_voz: None, previa_youtube: true, mensagens_30_dias: false, mensagens_no_backup: false, fechar_na_bandeja: false, lembrar_janela: true, janela: None, modo_gamer: false, prioridade: "above".to_owned(), comando_voz: crate::comando_voz::Preferencia::default(), pedidos_livres: crate::pedidos_livres::Preferencia::default(), aparencia: crate::tema::Aparencia::default(), barras: HashMap::new(), conversas_silenciadas: HashSet::new(), atividade_jogo: true, atividade_musica: true, atividade_tarefa: false, atividade_steam: HashMap::new(), atividade_historico: true, atividade_hist: crate::atividade::Historico::default(), steam_avisados: Vec::new(), steam_vistos: Vec::new() }
     }
 }
 
@@ -213,6 +215,7 @@ impl Preferencias {
         let volumes_de_tela = v["volumesDeTela"].as_object().map(|o| o.iter().take(MAX_PESSOAS).filter_map(|(k, x)| x.as_f64().filter(|d| (0.0..=1.0).contains(d)).map(|d| (k.clone(), d as f32))).collect()).unwrap_or_default();
         let volume_da_musica = v["volumeDaMusica"].as_u64().filter(|d| *d <= 100).map_or(60, |d| d as u8);
         let cores_proprias = crate::tema::cores_de_json(&v["coresProprias"]);
+        let base_das_cores = v["baseDasCores"].as_str().filter(|id| crate::tema::cores_pelo_id(id).is_some()).map(str::to_owned);
         let personalizado = |id: &str| id == crate::tema::PERSONALIZADO && cores_proprias.is_some();
         let tema_de_cores = v["temaDeCores"].as_str().filter(|id| crate::tema::cores_pelo_id(id).is_some() || personalizado(id)).unwrap_or("grafiteaco").to_owned();
         let tema = v["tema"].as_str().filter(|id| crate::tema::tema_especial(id).is_some()).unwrap_or("").to_owned();
@@ -295,7 +298,7 @@ impl Preferencias {
         let atividade_historico = v["atividadeHistorico"].as_bool().unwrap_or(true);
         let atividade_hist = if atividade_historico { crate::atividade::Historico::de(&v["atividadeHist"], crate::atividade::agora_ms()) } else { crate::atividade::Historico::default() };
         let canto_da_voce = v["cantoDaVoce"].as_str().filter(|c| ["tl", "tr", "bl", "br"].contains(c)).unwrap_or("br").to_owned();
-        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, tema, tema_de_cores_antes, cores_proprias, obra_renascenca, foto_topgun, sons_antes, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, teto_do_volume, igualar_vozes, igualar_telas, musica_no_surdo: v["musicaNoSurdo"].as_bool().unwrap_or(false), modo_3d, mapa_no_centro, mapa_parado, ceu_na_lista, ordem_dos_paineis, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, fechar_na_bandeja, lembrar_janela: v["lembrarJanela"].as_bool().unwrap_or(true), janela: crate::janela::Lugar::de_json(&v["janela"]), modo_gamer, prioridade, comando_voz, pedidos_livres: crate::pedidos_livres::Preferencia::ler(v), aparencia, barras, conversas_silenciadas, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
+        Preferencias { voz, volumes, silenciados, volumes_de_tela, volume_da_musica, tema_de_cores, tema, tema_de_cores_antes, cores_proprias, base_das_cores, obra_renascenca, foto_topgun, sons_antes, fonte_do_nome, sons, nome, atenuacao, atenuar_quando_eu_falo, teto_do_volume, igualar_vozes, igualar_telas, musica_no_surdo: v["musicaNoSurdo"].as_bool().unwrap_or(false), modo_3d, mapa_no_centro, mapa_parado, ceu_na_lista, ordem_dos_paineis, atalhos, volume_da_lider, ruidos, mapa_fixo, som_do_pc, apps_ignorados, outros_canais_podem, camera, canto_da_voce, uma_vez, segundos_do_clipe, voz_no_clipe, fracao_da_voz, previa_youtube, mensagens_30_dias, mensagens_no_backup, fechar_na_bandeja, lembrar_janela: v["lembrarJanela"].as_bool().unwrap_or(true), janela: crate::janela::Lugar::de_json(&v["janela"]), modo_gamer, prioridade, comando_voz, pedidos_livres: crate::pedidos_livres::Preferencia::ler(v), aparencia, barras, conversas_silenciadas, atividade_jogo: v["atividadeJogo"].as_bool().unwrap_or(true), atividade_musica: v["atividadeMusica"].as_bool().unwrap_or(true), atividade_tarefa: v["atividadeTarefa"].as_bool().unwrap_or(false), atividade_steam, atividade_historico, atividade_hist, steam_avisados: ids_da_steam(&v["steamAvisados"]), steam_vistos: ids_da_steam(&v["steamVistos"]) }
     }
 
     /// As preferências no formato do arquivo
@@ -366,6 +369,7 @@ impl Preferencias {
         texto["priority"] = json!(self.prioridade);
         texto["tema"] = json!(self.tema);
         texto["temaDeCoresAntes"] = json!(self.tema_de_cores_antes);
+        texto["baseDasCores"] = json!(self.base_das_cores);
         texto["coresProprias"] = self.cores_proprias.as_ref().map_or(Value::Null, crate::tema::cores_em_json);
         texto["obraRenascenca"] = json!(self.obra_renascenca);
         texto["fotoTopGun"] = json!(self.foto_topgun);
@@ -574,9 +578,11 @@ mod testes_dos_atalhos {
         antes.aparencia = crate::tema::Aparencia { material: crate::tema::Material::Liquido, nivel: 33, bordas: crate::tema::Bordas::Transparente };
         antes.cores_proprias = Some(crate::tema::CoresDoTema { ao_vivo: Some(0xFF0000), ..crate::tema::TEMAS_DE_CORES[4].cores });
         antes.tema_de_cores = crate::tema::PERSONALIZADO.into();
+        antes.base_das_cores = Some("neon".into());
         antes.salvar(&pasta);
         let depois = Preferencias::ler(&pasta);
         assert_eq!((depois.tema_de_cores.as_str(), depois.cores_proprias), (crate::tema::PERSONALIZADO, antes.cores_proprias));
+        assert_eq!(depois.base_das_cores.as_deref(), Some("neon"));
         assert_eq!(depois.aparencia, antes.aparencia);
         assert_eq!((depois.fracao_da_voz, depois.voz_no_clipe, depois.fechar_na_bandeja, depois.modo_gamer), (Some(0.4), true, true, true));
         assert_eq!((depois.janela, depois.lembrar_janela), (antes.janela, false));

@@ -3406,6 +3406,9 @@ impl App {
             ("line", v) => c.linha = v,
             _ => return false,
         }
+        if self.prefs.tema_de_cores != crate::tema::PERSONALIZADO {
+            self.prefs.base_das_cores = Some(self.prefs.tema_de_cores.clone());
+        }
         self.prefs.cores_proprias = Some(c);
         crate::tema::PERSONALIZADO.clone_into(&mut self.prefs.tema_de_cores);
         crate::tema::usar_cores(crate::tema::paleta_das_cores(&self.prefs.tema_de_cores, self.prefs.cores_proprias.as_ref()), &self.prefs.aparencia, self.prefs.modo_gamer);
