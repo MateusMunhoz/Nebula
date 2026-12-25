@@ -1117,6 +1117,11 @@ pub mod icones {
     pub const JOGO: &str = "M7 7h10a5 5 0 0 1 0 10H7A5 5 0 0 1 7 7zM7 11v3M5.5 12.5h3M16 12h.01M18 14h.01";
     pub const SPOTIFY: &str = "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20zM7 9.5c3.3-1 7-.7 10 1M7.6 12.6c2.7-.8 5.6-.5 8 .9M8.2 15.5c2.1-.6 4.3-.4 6 .7";
     pub const CODIGO: &str = "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16";
+    /// Os status do perfil: casual, competitivo, buscando dupla e de madrugada
+    pub const XICARA: &str = "M3 9h14v6a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3v3M12 3v3";
+    pub const TROFEU: &str = "M7 4h10v6a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 15v5M8 20h8";
+    pub const DUPLA: &str = "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 3.2a4 4 0 0 1 0 7.6M18.5 14.4A6 6 0 0 1 22 20v1";
+    pub const LUA: &str = "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z";
     pub const RELOGIO: &str = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2";
     /// O feedback, como no app atual: o bug, a ideia, a nota, o print e a caixinha marcada
     pub const INSETO: &str = "M8 8V6a4 4 0 0 1 8 0v2M6 10h12v4a6 6 0 0 1-12 0zM12 12v8M3 13h3M18 13h3M4 7l3 3M20 7l-3 3M4 20l3-3M20 20l-3-3";
@@ -1175,6 +1180,8 @@ pub mod icones {
     pub const ALTO_FALANTE: &str = "M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13";
     pub const SEM_SOM: &str = "M11 5 6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6";
     pub const ATUALIZAR: &str = "M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5";
+    /// As aspas de abrir da frase do perfil (preenchidas)
+    pub const ASPAS: &str = "M11 6C6.500 7.300 3 10.600 3 14.600a3.700 3.700 0 1 0 4-3.700C7.300 9.300 8.800 8 11.400 7.200zM20.600 6C16.100 7.300 12.600 10.600 12.600 14.600a3.700 3.700 0 1 0 4-3.700C16.900 9.300 18.400 8 21 7.200z";
     pub const TROCAR: &str = "M4 8h15l-3-3M20 16H5l3 3";
     pub const PARAR: &str = "M6 6h12v12H6z";
     pub const OLHO: &str = "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
@@ -1218,8 +1225,13 @@ pub fn traco_a<'a>(desenho: &str, c: Color, lado: f32, grossura: f32, a: f32) ->
 
 /// O ícone preenchido, sem traço (o play da prévia do YouTube)
 pub fn cheio<'a>(desenho: &str, c: Color, lado: f32) -> Element<'a, Mensagem> {
+    cheio_a(desenho, c, lado, 1.0)
+}
+
+/// O ícone preenchido aparecendo ou sumindo: `a` de 0 a 1
+pub fn cheio_a<'a>(desenho: &str, c: Color, lado: f32, a: f32) -> Element<'a, Mensagem> {
     let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{desenho}'/></svg>");
-    pintado(codigo, c, lado).into()
+    pintado(codigo, c, lado).opacity(a).into()
 }
 
 pub fn estrela<'a>(c: Color, lado: f32) -> Element<'a, Mensagem> {
@@ -1277,13 +1289,6 @@ pub fn com_reticencias(linha: &str, tamanho: f32, fonte: Font, largura: f32) -> 
     }
 }
 
-/// Um balão de conversa com a pontinha embaixo, à esquerda, num traço só. A pontinha fica a `base` do topo, mesmo se o balão crescer
-pub struct BalaoDeFala {
-    pub fundo: Color,
-    pub linha: Color,
-    pub base: f32,
-}
-
 /// O escuro atrás do cartão da pessoa, com a linha dela acesa
 pub struct FundoEscuro {
     pub cor: Color,
@@ -1302,73 +1307,6 @@ impl canvas::Program<Mensagem> for FundoEscuro {
             }
         });
         quadro.fill(&forma, canvas::Fill { style: self.cor.into(), rule: canvas::fill::Rule::EvenOdd });
-        vec![quadro.into_geometry()]
-    }
-}
-
-/// O balão à esquerda de quem fala: o canto de cima, à direita, estica num bico até a pessoa. O texto desce a partir dali
-pub struct BalaoComBico {
-    pub fundo: Color,
-}
-
-/// Quanto o bico sai do balão
-pub const BICO_DO_BALAO: f32 = 16.0;
-
-impl canvas::Program<Mensagem> for BalaoComBico {
-    type State = ();
-
-    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
-        let mut quadro = canvas::Frame::new(renderer, bounds.size());
-        let (d, b) = (bounds.width - BICO_DO_BALAO, bounds.height);
-        let r = canto(14.0).min(b / 2.0).min(d / 2.0);
-        let p = Point::new;
-        let forma = canvas::Path::new(|c| {
-            c.move_to(p(r, 0.0));
-            c.line_to(p(d + 12.0, 0.0));
-            c.quadratic_curve_to(p(d + 16.0, 0.0), p(d + 13.5, 3.0));
-            c.line_to(p(d, 17.0));
-            c.line_to(p(d, b - r));
-            c.quadratic_curve_to(p(d, b), p(d - r, b));
-            c.line_to(p(r, b));
-            c.quadratic_curve_to(p(0.0, b), p(0.0, b - r));
-            c.line_to(p(0.0, r));
-            c.quadratic_curve_to(p(0.0, 0.0), p(r, 0.0));
-            c.close();
-        });
-        quadro.fill(&forma, self.fundo);
-        vec![quadro.into_geometry()]
-    }
-}
-
-/// Quanto a pontinha sai do balão
-pub const PONTA_DO_BALAO: f32 = 9.0;
-
-impl canvas::Program<Mensagem> for BalaoDeFala {
-    type State = ();
-
-    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
-        let mut quadro = canvas::Frame::new(renderer, bounds.size());
-        // Meio pixel para dentro: o traço de 1 fica inteiro na área
-        let (e, d, t, b) = (PONTA_DO_BALAO + 0.5, bounds.width - 0.5, 0.5, bounds.height - 0.5);
-        let r = canto(10.0);
-        let p = Point::new;
-        let forma = canvas::Path::new(|c| {
-            c.move_to(p(e + r, t));
-            c.line_to(p(d - r, t));
-            c.quadratic_curve_to(p(d, t), p(d, t + r));
-            c.line_to(p(d, b - r));
-            c.quadratic_curve_to(p(d, b), p(d - r, b));
-            c.line_to(p(e + r, b));
-            c.quadratic_curve_to(p(e, b), p(e, b - r));
-            c.line_to(p(e, self.base - 10.5));
-            c.line_to(p(1.0, self.base - 5.0));
-            c.line_to(p(e, self.base - 17.0));
-            c.line_to(p(e, t + r));
-            c.quadratic_curve_to(p(e, t), p(e + r, t));
-            c.close();
-        });
-        quadro.fill(&forma, self.fundo);
-        quadro.stroke(&forma, canvas::Stroke::default().with_color(self.linha).with_width(1.0));
         vec![quadro.into_geometry()]
     }
 }
@@ -1479,6 +1417,14 @@ pub fn elevado_com_capa() -> impl Fn(&Theme) -> container::Style {
         let base = elevado()(tema);
         container::Style { border: Border { radius: iced::border::bottom(canto(10.0)), ..base.border }, ..base }
     }
+}
+
+/// O raio do cartão da pessoa. A capa leva o mesmo em cima
+pub const RAIO_DO_CARTAO: f32 = 16.0;
+
+/// O `elevado` do cartão da pessoa: redondo em volta e sem contorno, que apareceria como uma beirada na capa
+pub fn elevado_do_cartao() -> impl Fn(&Theme) -> container::Style {
+    |tema| container::Style { border: Border { radius: canto(RAIO_DO_CARTAO).into(), ..Border::default() }, ..elevado()(tema) }
 }
 
 pub fn linha_fina<'a>() -> Element<'a, Mensagem> {
@@ -2068,6 +2014,15 @@ pub fn barrinhas<'a>(segundos: f32, animar: bool) -> Element<'a, Mensagem> {
         container(Space::new()).width(3).height(altura).style(caixa(OK(), OK(), 1.5))
     };
     container(row![barra(0.0), barra(2.1), barra(4.2)].spacing(2).align_y(Alignment::End)).height(12).align_bottom(12).into()
+}
+
+/// A música tocando no cartão da pessoa: cinco traços finos na cor de destaque, que crescem do meio para cima e para baixo
+pub fn ondas<'a>(segundos: f32, animar: bool) -> Element<'a, Mensagem> {
+    let traco = |(n, cheia): (usize, f32)| -> Element<'a, Mensagem> {
+        let quanto = if animar { 0.55 + 0.45 * (segundos * 7.0 + n as f32 * 1.7).sin() } else { 1.0 };
+        container(Space::new()).width(1.5).height((cheia * quanto).max(3.0)).style(caixa(ACCENT(), Color::TRANSPARENT, 0.75)).into()
+    };
+    container(row([5.0, 14.0, 9.0, 12.0, 6.0].into_iter().enumerate().map(traco)).spacing(2).align_y(Alignment::Center)).height(14).center_y(14).into()
 }
 
 pub fn avatar<'a>(c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> Element<'a, Mensagem> {

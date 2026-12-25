@@ -47,6 +47,7 @@ pub mod preferencias;
 pub mod renascenca;
 pub mod topgun;
 pub mod tres_d;
+pub mod status;
 pub mod superficie;
 pub mod tema;
 pub mod testes;

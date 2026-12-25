@@ -404,13 +404,15 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
 
   No pé, **Mandar mensagem** (para amigos) e o botão que abre o perfil inteiro. Só muda o que você ouve ("Só para
   você"). O volume só muda com esse cartão aberto: a roda do mouse no botão ou no nome não mexe nele. O app lembra o volume de cada pessoa para a próxima sala: pela conta dela (vale mesmo se ela trocar o nome na sala ou o nick da conta); sem conta, pelo nome da sala.
-- **Cartão da pessoa (app nativo):** ao lado do nome, dois ícones trocam o que aparece: o relógio é a **Atividade** e o
-  alto-falante é a **Voz**. Na Voz, o volume só muda o que você ouve: de 0 a 200%, de 1 em 1% (arraste,
-  use a roda do mouse ou clique no **−** e no **+**), e clicar no número volta a 100%. O canal fica embaixo do nome: quem pode mover pessoas clica nele para trocar.
+- **Cartão da pessoa (app nativo):** a foto fica no meio, com o canal à esquerda dela e, à direita, o botão redondo de
+  adicionar como amigo. Embaixo do nome, as abas **Atividade** e **Voz** trocam o que aparece. Na Voz, o volume só muda o que você ouve: de 0 a 200%, de 1 em 1% (arraste,
+  use a roda do mouse ou clique no **−** e no **+**), e clicar no número volta a 100%. Quem pode mover pessoas clica no canal para trocar.
   No **seu** cartão não há essas abas, só a Atividade: você não se ouve, então não há volume para ajustar.
   Clicando numa pessoa da lista, o cartão cresce da foto dela e fica à esquerda, com a linha dela acesa e o resto da tela escuro.
-  A **frase do perfil** aparece inteira num balão que sai da foto, à esquerda do cartão. Sem espaço desse lado, ela vai por cima
+  A **frase do perfil** aparece inteira num balão à esquerda do cartão, na fonte do nome da pessoa. Sem espaço desse lado, ela vai por cima
   da capa, em duas linhas, e abre inteira com o mouse em cima. Quem não escreveu uma (no painel da conta) fica sem o balão.
+  Embaixo do nome aparecem os **status** da pessoa, até três: **PC**, **Console**, **Casual**, **Competitivo**, **Busco duo** e
+  **Madrugada**. Quem não escolheu nenhum, ou usa uma versão que ainda não tem os status, fica sem essa linha.
 - **Silenciar para a sala:** para quem saiu do PC e deixou o microfone ligado (como o "silenciar no servidor" do Discord,
   mas sem cargos). No cartão de volume e na página da pessoa (lista e coluna do perfil) de quem está na voz, ao lado do
   **Silenciar para mim**, ficam em laranja **Silenciar para a sala** (ninguém mais ouve o microfone dela) e
@@ -574,7 +576,8 @@ No app nativo, **Novidades** e **Apoiar** são dois botões no topo do Início, 
   nome**, uma vez a cada 7 dias; o número fica se estiver livre), o e-mail (**Confirmar**, **Trocar e-mail**: o código vai para o
   novo e o antigo recebe um aviso), a senha (**Trocar senha** ou, em conta do Google, **Entrar também com senha**, que pode usar
   outro e-mail), o Google (**Vincular**, **Trocar Google**, **Desvincular**) e a **verificação em dois fatores**.
-- **Painel da conta (app nativo):** embaixo da frase ficam três ícones: trocar o nome, mais opções do perfil e sair da conta. Pare
+- **Painel da conta (app nativo):** embaixo da frase, em **Status**, escolha até três dos seis; clicar num marcado tira. Quem está na
+  sala com você vê os seus ao abrir o seu cartão. A escolha fica neste PC. No fim do painel ficam três ícones: trocar o nome, mais opções do perfil e sair da conta. Pare
   o mouse em cima para ver o nome de cada um.
 - **Trocar de conta:** no rodapé da aba **Conta** do Perfil. Sai desta conta e abre a tela **Sua conta** (a mesma da primeira
   entrada, sem os outros passos) para entrar com outra ou **Criar conta** nova; **Agora não** continua sem conta.
