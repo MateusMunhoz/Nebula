@@ -162,7 +162,7 @@ pub(super) fn secao_do_palco<'a>(texto: String) -> Element<'a, Mensagem> {
     let rotulo_ = move |c: Color| text(letras.clone()).size(11).color(c).font(peso(TITULO, BOLD));
     match astro() {
         Some(a) => com_contorno(rotulo_, cor(a.letreiro)),
-        None => rotulo_(MUTED()).into(),
+        None => rotulo_(MUTED_NO_FUNDO()).into(),
     }
 }
 
@@ -489,7 +489,7 @@ impl App {
             return Some(
                 row![
                     emblema_arasaka(30.0, ACCENT()),
-                    text("Nebula").size(20).color(TEXTO()).font(peso(TITULO, BOLD)),
+                    text("Nebula").size(20).color(TEXTO_NO_FUNDO()).font(peso(TITULO, BOLD)),
                     text(espacado("// 荒坂 ARASAKA CORP.")).size(11).color(ACCENT()).font(peso(CORPO, SEMI)),
                 ]
                 .spacing(8)
@@ -502,7 +502,7 @@ impl App {
             return Some(
                 row![
                     svg(cabeca()).width(34).height(34),
-                    text("Nebula").size(20).color(TEXTO()).font(CHAKRA_FORTE),
+                    text("Nebula").size(20).color(TEXTO_NO_FUNDO()).font(CHAKRA_FORTE),
                     text(espacado("// 汎用人型決戦兵器")).size(12).color(ACCENT()).font(MINCHO),
                 ]
                 .spacing(8)
@@ -528,7 +528,7 @@ impl App {
             return Some(
                 row![
                     svg(crate::tema::logo()).width(46).height(46),
-                    container(com_contorno(|c| text("ebula").size(20).color(c).font(CINZEL_FORTE), TEXTO())).padding(Padding { top: 14.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                    container(com_contorno(|c| text("ebula").size(20).color(c).font(CINZEL_FORTE), TEXTO_NO_FUNDO())).padding(Padding { top: 14.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                     container(com_contorno(|c| text(espacado("· Renascença")).size(14).color(c).font(CINZEL), cor(OURO_CLARO))).padding(Padding { top: 20.0, left: 10.0, right: 0.0, bottom: 0.0 }),
                 ]
                 .align_y(Alignment::Center)
@@ -541,7 +541,7 @@ impl App {
             return Some(
                 row![
                     svg(a.simbolo(true)).width(32).height(32),
-                    com_contorno(move |c_| text("Nebula").size(20).color(c_).font(letra_do_nome), TEXTO()),
+                    com_contorno(move |c_| text("Nebula").size(20).color(c_).font(letra_do_nome), TEXTO_NO_FUNDO()),
                     com_contorno(move |c_| text(nome.clone()).size(tamanho).color(c_).font(letra), cor(c)),
                 ]
                 .spacing(6)
@@ -550,7 +550,7 @@ impl App {
             );
         }
         (desenho() == Desenho::Cloud).then(|| {
-            row![svg(crate::tema::logo()).width(46).height(46), container(text("ebula").size(20).color(TEXTO()).font(peso(TITULO, BOLD))).padding(Padding { top: 16.0, left: 0.0, right: 0.0, bottom: 0.0 })]
+            row![svg(crate::tema::logo()).width(46).height(46), container(text("ebula").size(20).color(TEXTO_NO_FUNDO()).font(peso(TITULO, BOLD))).padding(Padding { top: 16.0, left: 0.0, right: 0.0, bottom: 0.0 })]
                 .align_y(Alignment::Center)
                 .into()
         })
@@ -618,7 +618,7 @@ impl App {
         let letras = espacado(linha);
         let linha = move |c: Color| text(letras.clone()).size(11).color(c).font(MONO).wrapping(text::Wrapping::None);
         // Nos temas de astro, com o contorno escuro: a linha passa em cima do astro do fundo
-        let linha: Element<'a, Mensagem> = if astro().is_some() { com_contorno(linha, MUTED()) } else { linha(MUTED()).into() };
+        let linha: Element<'a, Mensagem> = if astro().is_some() { com_contorno(linha, MUTED_NO_FUNDO()) } else { linha(MUTED_NO_FUNDO()).into() };
         let embaixo = container(linha).width(Length::Fill).height(Length::Fill).align_bottom(Length::Fill).clip(true).padding(Padding { top: 0.0, left: 22.0, right: 22.0, bottom: 16.0 });
         stack![arte, miolo, embaixo].width(Length::Fill).height(Length::Fill).into()
     }

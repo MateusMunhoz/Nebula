@@ -48,7 +48,7 @@ use crate::testes::Situacao;
 
 /// A cor do título do Início: no Top Gun, o fósforo
 fn cor_do_titulo() -> Color {
-    if desenho() == Desenho::TopGun { cor(VERDE) } else { TEXTO() }
+    if desenho() == Desenho::TopGun { cor(VERDE) } else { TEXTO_NO_FUNDO() }
 }
 
 mod admin;
@@ -777,7 +777,7 @@ impl App {
                 Space::new().width(14),
                 container(emblema(16.0, ACCENT())).padding(Padding { top: 8.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(8),
-                container(row![text(espacado("NEBULA")).size(12).color(ACCENT()).font(peso(CORPO, SEMI)), text(espacado(" // ARASAKA")).size(12).color(MUTED()).font(peso(CORPO, SEMI))]).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                container(row![text(espacado("NEBULA")).size(12).color(ACCENT()).font(peso(CORPO, SEMI)), text(espacado(" // ARASAKA")).size(12).color(MUTED_NO_FUNDO()).font(peso(CORPO, SEMI))]).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(Length::Fill),
                 container(text(espacado("荒坂  ·  REDE SEGURA  ·  接続中")).size(11).color(Color { a: 0.8, ..OK() }).font(MONO).wrapping(text::Wrapping::None)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(22),
@@ -817,7 +817,7 @@ impl App {
                 Space::new().width(16),
                 container(svg(cabeca()).width(18).height(18)).padding(Padding { top: 7.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(8),
-                container(row![text(espacado("NEBULA")).size(12).color(TEXTO()).font(TERMINAL), text(espacado("  //  EVANGELION 初号機")).size(12).color(ACCENT()).font(TERMINAL)].wrap()).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                container(row![text(espacado("NEBULA")).size(12).color(TEXTO_NO_FUNDO()).font(TERMINAL), text(espacado("  //  EVANGELION 初号機")).size(12).color(ACCENT()).font(TERMINAL)].wrap()).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(Length::Fill),
                 if self.tamanho.width > 1000.0 {
                     Element::from(container(text(espacado("ENTRY PLUG 挿入  ·  LCL 注水  ·  シンクロ率 41.3%")).size(11).color(Color { a: 0.85, ..OK() }).font(TERMINAL).wrapping(text::Wrapping::None)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }))
@@ -835,21 +835,21 @@ impl App {
             _ => row![
                 Space::new().width(14),
                 logo,
-                container(text("ebula").size(14).color(MUTED()).font(SORA)).padding(Padding { top: 11.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                container(text("ebula").size(14).color(MUTED_NO_FUNDO()).font(SORA)).padding(Padding { top: 11.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(11),
-                container(text("// CARTA ESTELAR".chars().map(String::from).collect::<Vec<_>>().join(" ")).size(11).color(Color { a: 0.7, ..MUTED() }).font(MONO)).padding(Padding { top: 12.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                container(text("// CARTA ESTELAR".chars().map(String::from).collect::<Vec<_>>().join(" ")).size(11).color(Color { a: 0.7, ..MUTED_NO_FUNDO() }).font(MONO)).padding(Padding { top: 12.0, left: 0.0, right: 0.0, bottom: 0.0 }),
             ],
         }
         .height(32);
-        let janela = |desenho: &'static str, aperta: Mensagem, em_cima: Color| botao(container(icone(desenho, TEXTO(), 15.0)).width(46).height(32).center_x(46).center_y(32), None, em_cima, Color::TRANSPARENT, 0.0, Some(aperta));
+        let janela = |desenho: &'static str, aperta: Mensagem, em_cima: Color| botao(container(icone(desenho, TEXTO_NO_FUNDO(), 15.0)).width(46).height(32).center_x(46).center_y(32), None, em_cima, Color::TRANSPARENT, 0.0, Some(aperta));
         let mut linha = row![mouse_area(container(marca).width(Length::Fill)).on_press(Mensagem::Arrastar).on_double_click(Mensagem::Maximizar)];
         // No modo 3D, Convidar e Mais sobem para cá: o palco fica todo para as telas
         if self.modo_3d_ativo() {
             linha = linha.push(container(self.botoes_do_topo(true)).padding(Padding { top: 3.0, left: 0.0, right: 8.0, bottom: 0.0 }));
         }
         container(linha.push(row![
-            janela(J_MINIMIZAR, Mensagem::Minimizar, Color { a: 0.1, ..Color::WHITE }),
-            janela(J_MAXIMIZAR, Mensagem::Maximizar, Color { a: 0.1, ..Color::WHITE }),
+            janela(J_MINIMIZAR, Mensagem::Minimizar, Color { a: 0.1, ..TEXTO_NO_FUNDO() }),
+            janela(J_MAXIMIZAR, Mensagem::Maximizar, Color { a: 0.1, ..TEXTO_NO_FUNDO() }),
             janela(J_FECHAR, Mensagem::FecharJanela, cor(0xC42B1C)),
         ]))
         .style(fundo(BG()))
@@ -1337,18 +1337,18 @@ impl App {
         let mut ola = column![].spacing(8).align_x(Alignment::Center);
         if nome.is_empty() || self.editando_nome {
             ola = ola.push(titulo_do_inicio("Sua tela, direto no PC dos amigos.").size(34).color(cor_do_titulo()));
-            ola = ola.push(rotulo("Você entra como", 14.0, MUTED()));
+            ola = ola.push(rotulo("Você entra como", 14.0, MUTED_NO_FUNDO()));
             ola = ola.push(container(campo("Seu nome", &self.nome, CORPO, false, Mensagem::Nome, (!nome.is_empty()).then_some(Mensagem::EditarNome)).size(16).padding(11)).width(280));
         } else {
-            ola = ola.push(row![titulo_do_inicio(&format!("{saudacao}, {nome}")).size(36).color(cor_do_titulo()), botao_com_dica(LAPIS, MUTED(), 32.0, 15.0, "Mudar o nome", false, Mensagem::EditarNome)].spacing(8).align_y(Alignment::Center));
-            ola = ola.push(rotulo("Abra uma sala com um clique ou entre direto onde seus amigos já estão.", 16.0, MUTED()));
+            ola = ola.push(row![titulo_do_inicio(&format!("{saudacao}, {nome}")).size(36).color(cor_do_titulo()), botao_com_dica(LAPIS, MUTED_NO_FUNDO(), 32.0, 15.0, "Mudar o nome", false, Mensagem::EditarNome)].spacing(8).align_y(Alignment::Center));
+            ola = ola.push(rotulo("Abra uma sala com um clique ou entre direto onde seus amigos já estão.", 16.0, MUTED_NO_FUNDO()));
         }
         coluna = coluna.push(ola);
 
         // Os dois botões grandes. O principal deixa lugar para a setinha, na ponta direita
         const LARGURA_DA_SETINHA: f32 = 48.0;
         let grande = |desenho: &'static str, texto: String, primario: bool, aperta: Mensagem| {
-            let letra = if primario { tinta_do_principal() } else { TEXTO() };
+            let letra = if primario { tinta_do_principal() } else if principal_com_anel() { TEXTO_NO_FUNDO() } else { TEXTO() };
             // No Top Gun, o principal com as letras do MFD; no E.V.A, espaçado, na letra forte do painel e na quina cortada; no Arasaka,
             // espaçado, nas listras de monitor
             let mfd = primario && crate::tema::desenho() == Desenho::TopGun;
@@ -1367,7 +1367,7 @@ impl App {
             } else if primario {
                 botao_principal(dentro(letra), 28.0, self.luz_correndo(), Some(aperta))
             } else {
-                botao(dentro(letra), (!principal_com_anel()).then(PANEL_2), PANEL_3(), LINE_STRONG(), 28.0, Some(aperta))
+                botao(dentro(letra), (!principal_com_anel()).then(PANEL_2), if principal_com_anel() { em_cima_no_fundo(PANEL_3()) } else { PANEL_3() }, LINE_STRONG(), 28.0, Some(aperta))
             }
         };
         // A setinha por cima da ponta do Criar sala: outro botão, com o fundo do mouse em cima até a borda
@@ -1385,16 +1385,16 @@ impl App {
         let criar = stack![grande(MAIS, if criando { "Criando a sala…".to_owned() } else { "Criar sala".to_owned() }, true, Mensagem::Criar), ponta];
         let botoes = row![criar, container(grande(PORTA, "Entrar com código".to_owned(), false, Mensagem::IrEntrar)).id(alvos::ENTRAR_COM_CODIGO)].spacing(14);
         let pe_dos_botoes = row![
-            rotulo("Abre na hora. Os amigos entram só com o código.", 13.0, MUTED()),
-            crate::onde::ao_apertar(link("Como entrar numa sala?", 13.0, if self.lista_do_passo_a_passo.is_some() { TEXTO() } else { MUTED() }, Mensagem::AbrirListaDoPassoAPasso), Mensagem::Apertou),
+            rotulo("Abre na hora. Os amigos entram só com o código.", 13.0, MUTED_NO_FUNDO()),
+            crate::onde::ao_apertar(link("Como entrar numa sala?", 13.0, if self.lista_do_passo_a_passo.is_some() { TEXTO_NO_FUNDO() } else { MUTED_NO_FUNDO() }, Mensagem::AbrirListaDoPassoAPasso), Mensagem::Apertou),
         ]
         .spacing(18);
         coluna = coluna.push(column![botoes, pe_dos_botoes].spacing(14).align_x(Alignment::Center));
 
         // Salas dos amigos, em cartões
-        let mut salas = column![text("Salas dos seus amigos").size(20).color(TEXTO()).font(peso(TITULO, BOLD))].spacing(14).width(Length::Fill);
+        let mut salas = column![text("Salas dos seus amigos").size(20).color(TEXTO_NO_FUNDO()).font(peso(TITULO, BOLD))].spacing(14).width(Length::Fill);
         if self.conta.salas.is_empty() && !self.mostra_sala_de_exemplo() {
-            salas = salas.push(rotulo(if self.logado() { "Nenhum amigo com sala aberta agora. Crie uma e chame os amigos." } else { "Entre na sua conta para ver as salas dos seus amigos aqui." }, 14.0, MUTED()));
+            salas = salas.push(rotulo(if self.logado() { "Nenhum amigo com sala aberta agora. Crie uma e chame os amigos." } else { "Entre na sua conta para ver as salas dos seus amigos aqui." }, 14.0, MUTED_NO_FUNDO()));
         }
         let do_passo = self.passo_atual().is_some_and(|p| p.alvo == Some(alvos::SALA_DO_AMIGO)).then(|| self.sala_real_do_passo()).flatten();
         let cartao_de_sala = |host: String, pessoas: u32, exemplo: bool, entrar: Mensagem, aceso: bool| -> Element<'_, Mensagem> {
@@ -1423,7 +1423,7 @@ impl App {
         let aqui = |s: &nebula_conta::SalaDeAmigo| self.sala.as_ref().is_some_and(|m| m.codigo == s.codigo) && self.servidor == s.servidor;
         let minhas: Vec<Element<'_, Mensagem>> = self.conta.minhas.iter().enumerate().filter(|(_, s)| !aqui(s)).take(6).map(|(i, s)| cartao_de_sala(s.host.clone(), s.pessoas, false, Mensagem::EntrarNaMinhaSala(i), false)).collect();
         if !minhas.is_empty() {
-            let suas = column![text("Suas salas em outro aparelho").size(20).color(TEXTO()).font(peso(TITULO, BOLD)), iced::widget::Row::from_iter(minhas).spacing(14).wrap()].spacing(14).width(Length::Fill);
+            let suas = column![text("Suas salas em outro aparelho").size(20).color(TEXTO_NO_FUNDO()).font(peso(TITULO, BOLD)), iced::widget::Row::from_iter(minhas).spacing(14).wrap()].spacing(14).width(Length::Fill);
             coluna = coluna.push(suas);
         }
         coluna = coluna.push(salas);
@@ -1431,10 +1431,10 @@ impl App {
         if self.logado() {
             // Amigos online: a foto, o nome e o que estão fazendo. Clicar abre as ações (entrar na sala, mensagem, ligar, chamar)
             let online: Vec<&nebula_conta::Amigo> = self.conta.amigos.iter().filter(|a| a.online).collect();
-            let cabeca = row![text(format!("Amigos online · {}", online.len())).size(17).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Adicionar amigo", Tipo::Discreto, 32.0, 12.5, Some(AMIGO_MAIS), Some(Mensagem::AdicionandoAmigo(true)))].align_y(Alignment::Center);
+            let cabeca = row![text(format!("Amigos online · {}", online.len())).size(17).color(TEXTO_NO_FUNDO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Adicionar amigo", Tipo::DiscretoNoFundo, 32.0, 12.5, Some(AMIGO_MAIS), Some(Mensagem::AdicionandoAmigo(true)))].align_y(Alignment::Center);
             let mut amigos = if self.conta.amigos.is_empty() { column![self.cartao_sem_amigos()] } else { column![cabeca] }.spacing(12).width(Length::Fill);
             if online.is_empty() && !self.conta.amigos.is_empty() {
-                amigos = amigos.push(rotulo("Ninguém online agora.", 14.0, MUTED()));
+                amigos = amigos.push(rotulo("Ninguém online agora.", 14.0, MUTED_NO_FUNDO()));
             }
             let rostos = online.iter().take(8).map(|a| {
                 // Embaixo do nome: na sala, o jogo, "Ouvindo música" ou Online, como `primeira-entrada.js`
@@ -1469,9 +1469,9 @@ impl App {
         }
 
         let rodape = row![
-            rotulo(format!("Nebula {} · nativo", env!("CARGO_PKG_VERSION")), 13.0, MUTED()),
+            rotulo(format!("Nebula {} · nativo", env!("CARGO_PKG_VERSION")), 13.0, MUTED_NO_FUNDO()),
             Space::new().width(Length::Fill),
-            link(if self.atualizacao.procurando { "Procurando…" } else { "Procurar atualização" }, 13.0, MUTED(), Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Inicio))),
+            link(if self.atualizacao.procurando { "Procurando…" } else { "Procurar atualização" }, 13.0, MUTED_NO_FUNDO(), Mensagem::Atualizacao(MsgAtualizacao::Procurar(OrigemDaAtualizacao::Inicio))),
         ]
         .spacing(16);
         // No Renascença, o conteúdo num cartão de nogueira escura com as folhas de ouro nos cantos (`.home-card`); no Top Gun, num MFD
@@ -1612,7 +1612,7 @@ impl App {
             campos = campos.push(rotulo(aviso.as_str(), 13.0, DANGER()));
         }
         campos = campos.push(container(botao_texto(if self.tela == Tela::Conectando { "Conectando…" } else { "Entrar" }, Tipo::Primario, 40.0, 14.0, None, ativo.then_some(Mensagem::Entrar)).width(Length::Fill)).id(alvos::ENTRAR));
-        let cabeca = row![text("Entrar numa sala").size(24).color(TEXTO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Voltar", Tipo::Discreto, 36.0, 14.0, None, Some(Mensagem::Voltar)).width(90)].align_y(Alignment::Center);
+        let cabeca = row![text("Entrar numa sala").size(24).color(TEXTO_NO_FUNDO()).font(peso(TITULO, SEMI)).width(Length::Fill), botao_texto("Voltar", Tipo::DiscretoNoFundo, 36.0, 14.0, None, Some(Mensagem::Voltar)).width(90)].align_y(Alignment::Center);
         let cartao = container(campos).padding(19).style(caixa(PANEL(), LINE(), 12.0));
         container(column![cabeca, cartao].spacing(14).width(466)).width(Length::Fill).height(Length::Fill).center(Length::Fill).into()
     }
@@ -1905,6 +1905,8 @@ impl App {
             Space::new().into()
         } else {
             let dentro = container(self.conteudo_3d(p)).width(Length::Fill).height(Length::Fill).clip(true);
+            // Com o fundo e o painel opostos (um claro e o outro escuro), as letras do painel sumiriam no fundo: aí ele volta
+            let dentro = if TEXTO_NO_FUNDO() == TEXTO() { dentro } else { dentro.style(caixa(PANEL(), LINE(), 14.0)) };
             // Tudo acompanha a inclinação e a profundidade. No modo gamer, reto: pesa menos
             if self.prefs.modo_gamer { dentro.into() } else { crate::perspectiva::em_perspectiva(dentro, antes_das_telas) }
         };
@@ -1971,7 +1973,7 @@ impl App {
             let pilula = row![
                 icone(MIC_OFF, AVISO(), 18.0),
                 rotulo("Você está falando no mudo", 13.5, AVISO()).font(peso(CORPO, SEMI)),
-                botao(container(rotulo("Ligar microfone", 13.0, BG()).font(peso(CORPO, SEMI))).padding(Padding::from([0, 12])).height(30).center_y(30), Some(AVISO()), AVISO(), AVISO(), 15.0, Some(Mensagem::Mudo)),
+                botao(container(rotulo("Ligar microfone", 13.0, tinta_sobre(AVISO())).font(peso(CORPO, SEMI))).padding(Padding::from([0, 12])).height(30).center_y(30), Some(AVISO()), AVISO(), AVISO(), 15.0, Some(Mensagem::Mudo)),
                 botao_com_dica(J_FECHAR, MUTED(), 28.0, 14.0, "Esconder até desligar o microfone de novo", false, Mensagem::IgnorarMudo),
             ]
             .spacing(10)
@@ -2422,27 +2424,27 @@ impl App {
             // Live: não há fim nem ponto para combinar
             row![selo_ao_vivo()].height(20).align_y(Alignment::Center).into()
         } else if self.musica_dur >= 1.0 {
-            row![deslizante(0.0..=self.musica_dur, posicao.min(self.musica_dur), Mensagem::ArrastarMusica, Mensagem::SoltarMusica), text(self.musica_tempo.clone()).size(12).color(MUTED()).font(MONO)].spacing(10).align_y(Alignment::Center).height(20).into()
+            row![deslizante(0.0..=self.musica_dur, posicao.min(self.musica_dur), Mensagem::ArrastarMusica, Mensagem::SoltarMusica), text(self.musica_tempo.clone()).size(12).color(MUTED_NO_FUNDO()).font(MONO)].spacing(10).align_y(Alignment::Center).height(20).into()
         } else {
             Space::new().height(20).into()
         };
         let volume = container(controle_de_volume(f32::from(self.prefs.volume_da_musica) / 100.0, 1.0, 0.6, None, |g| Mensagem::VolumeDaMusica((g * 100.0).round()))).width(90);
         let controles = row![
-            botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO(), 36.0, 17.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
-            botao_com_dica(PROXIMA, TEXTO(), 36.0, 17.0, "Próxima", true, Mensagem::Proxima),
-            com_selo(botao_com_dica(LISTA, TEXTO(), 36.0, 17.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 22.0),
+            botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO_NO_FUNDO(), 36.0, 17.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
+            botao_com_dica(PROXIMA, TEXTO_NO_FUNDO(), 36.0, 17.0, "Próxima", true, Mensagem::Proxima),
+            com_selo(botao_com_dica(LISTA, TEXTO_NO_FUNDO(), 36.0, 17.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 22.0),
             Space::new().width(Length::Fill),
             if largura >= 560.0 { self.musica_no_surdo(36.0, 17.0, true) } else { Space::new().into() },
-            icone(ALTO_FALANTE, MUTED(), 16.0),
+            icone(ALTO_FALANTE, MUTED_NO_FUNDO(), 16.0),
             volume,
             if na_flutuante {
                 botao_com_dica(SOBREPOSTO, ACCENT(), 36.0, 17.0, "Trazer de volta da janela flutuante", true, Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))
             } else {
-                botao_com_dica(SOBREPOSTO, TEXTO(), 36.0, 17.0, "Abrir em janela flutuante (fica por cima do jogo)", true, Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))
+                botao_com_dica(SOBREPOSTO, TEXTO_NO_FUNDO(), 36.0, 17.0, "Abrir em janela flutuante (fica por cima do jogo)", true, Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))
             },
-            botao_com_dica(MINIMIZAR, TEXTO(), 36.0, 17.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
+            botao_com_dica(MINIMIZAR, TEXTO_NO_FUNDO(), 36.0, 17.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
             botao_com_dica(PARAR, DANGER(), 36.0, 17.0, "Parar a música para todos", true, Mensagem::PararMusica),
-            botao_com_dica(J_FECHAR, TEXTO(), 36.0, 16.0, "Sair da rádio", true, Mensagem::PararDeOuvir),
+            botao_com_dica(J_FECHAR, TEXTO_NO_FUNDO(), 36.0, 16.0, "Sair da rádio", true, Mensagem::PararDeOuvir),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -2537,8 +2539,8 @@ impl App {
         let camadas = camadas.push(pin(reserva).x(lugar.x).y(lugar.y - y0));
         if !lugar.grande {
             let titulo = self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone());
-            let nome = botao(rotulo(titulo, 12.0, TEXTO()).wrapping(text::Wrapping::None), None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(Mensagem::Destacar(MUSICA_NO_PALCO.into()))).width(Length::Fill);
-            let faixa = row![icone(MUSICA, ACCENT(), 13.0), nome, botao_icone(MINIMIZAR, MUTED(), 26.0, 13.0, false, Mensagem::MinimizarMusica)].spacing(4).align_y(Alignment::Center).height(32);
+            let nome = botao(rotulo(titulo, 12.0, TEXTO_NO_FUNDO()).wrapping(text::Wrapping::None), None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(Mensagem::Destacar(MUSICA_NO_PALCO.into()))).width(Length::Fill);
+            let faixa = row![icone(MUSICA, ACCENT(), 13.0), nome, botao_icone(MINIMIZAR, MUTED_NO_FUNDO(), 26.0, 13.0, false, Mensagem::MinimizarMusica)].spacing(4).align_y(Alignment::Center).height(32);
             return camadas.push(pin(container(faixa).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 + lugar.altura + 2.0));
         }
         let tocando = self.musica.as_ref().is_some_and(|m| m.tocando);
@@ -2548,27 +2550,27 @@ impl App {
         let tempo: Element<'a, Mensagem> = if self.musica_ao_vivo {
             row![selo_ao_vivo(), Space::new().width(Length::Fill)].into()
         } else if self.musica_dur >= 1.0 {
-            row![deslizante(0.0..=self.musica_dur, posicao.min(self.musica_dur), Mensagem::ArrastarMusica, Mensagem::SoltarMusica), text(self.musica_tempo.clone()).size(12).color(MUTED()).font(MONO)].spacing(8).align_y(Alignment::Center).into()
+            row![deslizante(0.0..=self.musica_dur, posicao.min(self.musica_dur), Mensagem::ArrastarMusica, Mensagem::SoltarMusica), text(self.musica_tempo.clone()).size(12).color(MUTED_NO_FUNDO()).font(MONO)].spacing(8).align_y(Alignment::Center).into()
         } else {
             Space::new().width(Length::Fill).into()
         };
         let volume = container(controle_de_volume(f32::from(self.prefs.volume_da_musica) / 100.0, 1.0, 0.6, None, |g| Mensagem::VolumeDaMusica((g * 100.0).round()))).width(80);
         let controles = row![
-            botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO(), 32.0, 16.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
-            botao_com_dica(PROXIMA, TEXTO(), 32.0, 16.0, "Próxima", true, Mensagem::Proxima),
-            com_selo(botao_com_dica(LISTA, TEXTO(), 32.0, 16.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 20.0),
+            botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO_NO_FUNDO(), 32.0, 16.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
+            botao_com_dica(PROXIMA, TEXTO_NO_FUNDO(), 32.0, 16.0, "Próxima", true, Mensagem::Proxima),
+            com_selo(botao_com_dica(LISTA, TEXTO_NO_FUNDO(), 32.0, 16.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 20.0),
             container(tempo).width(Length::Fill),
             if lugar.largura >= 560.0 { self.musica_no_surdo(32.0, 16.0, true) } else { Space::new().into() },
-            icone(ALTO_FALANTE, MUTED(), 15.0),
+            icone(ALTO_FALANTE, MUTED_NO_FUNDO(), 15.0),
             volume,
             if na_flutuante {
                 botao_com_dica(SOBREPOSTO, ACCENT(), 32.0, 16.0, "Trazer de volta da janela flutuante", true, Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))
             } else {
-                botao_com_dica(SOBREPOSTO, TEXTO(), 32.0, 16.0, "Abrir em janela flutuante (fica por cima do jogo)", true, Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))
+                botao_com_dica(SOBREPOSTO, TEXTO_NO_FUNDO(), 32.0, 16.0, "Abrir em janela flutuante (fica por cima do jogo)", true, Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))
             },
-            botao_com_dica(MINIMIZAR, TEXTO(), 32.0, 16.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
+            botao_com_dica(MINIMIZAR, TEXTO_NO_FUNDO(), 32.0, 16.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
             botao_com_dica(PARAR, DANGER(), 32.0, 16.0, "Parar a música para todos", true, Mensagem::PararMusica),
-            botao_com_dica(J_FECHAR, TEXTO(), 32.0, 15.0, "Sair da rádio", true, Mensagem::PararDeOuvir),
+            botao_com_dica(J_FECHAR, TEXTO_NO_FUNDO(), 32.0, 15.0, "Sair da rádio", true, Mensagem::PararDeOuvir),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -2597,7 +2599,7 @@ impl App {
             if lugar.grande {
                 camadas = camadas.push(pin(self.barra_do_video(v, lugar.largura)).x(lugar.x).y(lugar.y - y0 + lugar.altura - 1.0));
             } else {
-                let faixa = row![rotulo(v.nome.as_str(), 12.0, TEXTO()).wrapping(text::Wrapping::None).width(Length::Fill), botao_icone(J_FECHAR, MUTED(), 26.0, 13.0, false, Mensagem::PararDeAssistir(v.id.clone()))].align_y(Alignment::Center).height(32);
+                let faixa = row![rotulo(v.nome.as_str(), 12.0, TEXTO_NO_FUNDO()).wrapping(text::Wrapping::None).width(Length::Fill), botao_icone(J_FECHAR, MUTED_NO_FUNDO(), 26.0, 13.0, false, Mensagem::PararDeAssistir(v.id.clone()))].align_y(Alignment::Center).height(32);
                 camadas = camadas.push(pin(container(faixa).width(lugar.largura)).x(lugar.x).y(lugar.y - y0 + lugar.altura + 2.0));
             }
         }
@@ -4713,9 +4715,9 @@ impl App {
         let (desenho, cor, chao, aperta) = if !e_da_lista {
             (AMIGO_MAIS, Color::WHITE, escuro, Some(Mensagem::AdicionarDaSala))
         } else if self.amigo_confirmado(&p.id) {
-            (AMIGO_CERTO, BG(), OK(), None)
+            (AMIGO_CERTO, tinta_sobre(OK()), OK(), None)
         } else {
-            (AMIGO_DUVIDA, BG(), AVISO(), None)
+            (AMIGO_DUVIDA, tinta_sobre(AVISO()), AVISO(), None)
         };
         let b = botao(container(icone(desenho, cor, 15.0)).width(28).height(28).center(28), Some(Color { a: chao.a.max(0.72), ..chao }), Color { a: 0.9, ..chao }, Color::TRANSPARENT, 14.0, aperta);
         Some(container(dica(b, texto)).id(SELO_DE_AMIGO).into())
@@ -5271,7 +5273,7 @@ impl App {
         let trocar = dica_abaixo(botao(trocar, Some(Color { a: 0.72, ..Color::BLACK }), Color { a: 0.9, ..Color::BLACK }, Color::TRANSPARENT, 14.0, Some(Mensagem::EscolherFundo)), "Trocar o fundo do perfil");
         // O recorte em volta da foto e do lápis, na cor do painel
         let recorte = Color { a: 1.0, ..FORTE() };
-        let lapis = container(icone(LAPIS, BG(), 12.0)).width(26).height(26).center(26).style(move |_| container::Style { background: Some(Background::Color(ACCENT())), border: Border { color: recorte, width: 2.0, radius: 13.0.into() }, ..container::Style::default() });
+        let lapis = container(icone(LAPIS, tinta_sobre(ACCENT()), 12.0)).width(26).height(26).center(26).style(move |_| container::Style { background: Some(Background::Color(ACCENT())), border: Border { color: recorte, width: 2.0, radius: 13.0.into() }, ..container::Style::default() });
         let foto = container(avatar_com(self.minha_foto_animada(), ACCENT(), 68.0, false, false, false)).width(76).height(76).center(76).style(redonda(recorte, Color::TRANSPARENT, 38.0));
         let foto = botao(stack![foto, pin(lapis).x(50.0).y(50.0)].width(76).height(76), None, Color::TRANSPARENT, Color::TRANSPARENT, 38.0, Some(Mensagem::AlternarMenuDaFoto));
         let identificador = row![text(u.identificador.clone()).size(12).color(MUTED()).font(MONO).wrapping(text::Wrapping::None), icone(COPIA, MUTED(), 14.0)].spacing(7).align_y(Alignment::Center);

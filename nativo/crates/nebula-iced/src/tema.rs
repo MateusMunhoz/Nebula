@@ -45,6 +45,10 @@ pub struct Paleta {
     pub texto: Color,
     pub texto_2: Color,
     pub muted: Color,
+    /// O texto do que fica direto sobre o fundo do app, sem painel atrás (os três de cima são para os painéis)
+    pub texto_no_fundo: Color,
+    pub texto_2_no_fundo: Color,
+    pub muted_no_fundo: Color,
     pub accent: Color,
     /// O texto em cima do destaque: preto ou branco, o que tiver mais contraste
     pub tinta: Color,
@@ -75,6 +79,9 @@ pub const ESTELAR: Paleta = Paleta {
     texto: cor(0xD7DCE3),
     texto_2: cor(0xB8BDC3),
     muted: cor(0x989DA3),
+    texto_no_fundo: cor(0xD7DCE3),
+    texto_2_no_fundo: cor(0xB8BDC3),
+    muted_no_fundo: cor(0x989DA3),
     accent: cor(0x7FA3C7),
     tinta: Color::WHITE,
     ok: cor(0x39FF9F),
@@ -111,7 +118,8 @@ macro_rules! cores_da_paleta {
 
 cores_da_paleta! {
     BG => bg, PANEL => panel, PE => pe, CAMPO => campo, PANEL_2 => panel_2, PANEL_3 => panel_3, LINE => line, LINE_STRONG => line_strong,
-    TEXTO => texto, TEXTO_2 => texto_2, MUTED => muted, ACCENT => accent, TINTA => tinta, OK => ok, DANGER => danger, AMBAR => ambar,
+    TEXTO => texto, TEXTO_2 => texto_2, MUTED => muted,
+    TEXTO_NO_FUNDO => texto_no_fundo, TEXTO_2_NO_FUNDO => texto_2_no_fundo, MUTED_NO_FUNDO => muted_no_fundo, ACCENT => accent, TINTA => tinta, OK => ok, DANGER => danger, AMBAR => ambar,
     AVISO => aviso, COROA => coroa, SOL => sol, VIVO => vivo, TINTA_VIVO => tinta_vivo, FORTE => forte,
 }
 
@@ -164,15 +172,40 @@ pub fn tinta_de(hex: u32) -> u32 {
     if apca(0x000000, hex).abs() > apca(0xFFFFFF, hex).abs() { 0x000000 } else { 0xFFFFFF }
 }
 
+/// O texto em cima de uma cor da paleta: preto ou branco, o que tiver mais contraste
+pub fn tinta_sobre(c: Color) -> Color {
+    let canal = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    cor(tinta_de((canal(c.r) << 16) | (canal(c.g) << 8) | canal(c.b)))
+}
+
+/// O que clareia com o mouse em cima, num botão sem fundo que fica direto sobre o fundo do app. Com o fundo e o painel opostos (um
+/// claro e o outro escuro), o tom do painel esconderia a letra: vai um pouco da cor dela
+pub fn em_cima_no_fundo(do_painel: Color) -> Color {
+    if TEXTO_NO_FUNDO() == TEXTO() { do_painel } else { Color { a: 0.14, ..TEXTO_NO_FUNDO() } }
+}
+
+/// Quanto o fundo pode puxar os tons de um painel claro, por canal (0 a 255)
+const PUXAO_DO_FUNDO: f32 = 24.0;
+
 fn e_claro(hex: u32) -> bool {
     tinta_de(hex) == 0x000000
 }
 
+/// O painel puxado para a cor do fundo, sem passar de `PUXAO_DO_FUNDO`: perto do painel, é o próprio fundo; longe, só um toque dele
+fn puxado(painel: u32, fundo: u32) -> u32 {
+    let (p, f) = (rgb(painel), rgb(fundo));
+    let longe = (0..3).map(|i| (p[i] - f[i]).abs()).fold(0.0, f32::max);
+    misturar(painel, fundo, (PUXAO_DO_FUNDO / longe.max(1.0)).min(1.0))
+}
+
 /// As cores derivadas, quase com as mesmas contas de `palette` (renderer/preferencias-modelo.js)
 pub fn paleta_de(c: &CoresDoTema) -> Paleta {
-    let texto = c.texto.unwrap_or_else(|| tinta_de(c.fundo));
+    // Cada texto automático sai da cor que fica atrás dele, como `--text` e `--surface-text`
+    let sobre_fundo = c.texto.unwrap_or_else(|| tinta_de(c.fundo));
     let sobre_painel = c.texto.unwrap_or_else(|| tinta_de(c.painel));
-    let claro = e_claro(c.fundo) && e_claro(c.painel);
+    // Só o painel decide a conta dos tons: mudar o fundo não pode trocar a cor dos campos e dos cartões
+    let claro = e_claro(c.painel);
+    let tom = puxado(c.painel, c.fundo);
     // Sem um aviso próprio, laranja: o verde é só de quem fala, e o microfone desligado não pode parecer alguém falando
     let aviso = c.aviso.unwrap_or(if e_claro(c.painel) { 0xB4560B } else { 0xF0A04B });
     let linha = c.linha.unwrap_or_else(|| misturar(c.painel, sobre_painel, 0.18));
@@ -180,15 +213,18 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
         bg: cor(c.fundo),
         panel: cor(c.painel),
         pe: cor(misturar(c.painel, sobre_painel, 0.035)),
-        // Nos temas claros, os tons saem do fundo, para não virarem um cinza sem cor
-        campo: cor(if claro { misturar(c.fundo, 0x000000, 0.04) } else { misturar(c.painel, 0x000000, 0.15) }),
-        panel_2: cor(if claro { misturar(c.painel, c.fundo, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
-        panel_3: cor(if claro { misturar(c.fundo, 0x000000, 0.07) } else { misturar(c.painel, sobre_painel, 0.13) }),
+        // Nos temas claros, os tons puxam para o fundo, para não virarem um cinza sem cor
+        campo: cor(if claro { misturar(tom, 0x000000, 0.04) } else { misturar(c.painel, 0x000000, 0.15) }),
+        panel_2: cor(if claro { misturar(c.painel, tom, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
+        panel_3: cor(if claro { misturar(tom, 0x000000, 0.07) } else { misturar(c.painel, sobre_painel, 0.13) }),
         line: cor(linha),
         line_strong: cor(if c.linha.is_some() { misturar(linha, sobre_painel, 0.15) } else { misturar(c.painel, sobre_painel, 0.3) }),
-        texto: cor(texto),
-        texto_2: cor(misturar(texto, c.fundo, 0.15)),
-        muted: cor(misturar(texto, c.fundo, 0.3)),
+        texto: cor(sobre_painel),
+        texto_2: cor(misturar(sobre_painel, c.painel, 0.15)),
+        muted: cor(misturar(sobre_painel, c.painel, 0.3)),
+        texto_no_fundo: cor(sobre_fundo),
+        texto_2_no_fundo: cor(misturar(sobre_fundo, c.fundo, 0.15)),
+        muted_no_fundo: cor(misturar(sobre_fundo, c.fundo, 0.3)),
         accent: cor(c.destaque),
         tinta: cor(tinta_de(c.destaque)),
         ok: cor(c.quem_fala.unwrap_or(c.fala)),
@@ -199,7 +235,7 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
         sol: ESTELAR.sol,
         vivo: cor(c.ao_vivo.unwrap_or(c.destaque)),
         tinta_vivo: cor(tinta_de(c.ao_vivo.unwrap_or(c.destaque))),
-        forte: cor(if claro { misturar(c.painel, c.fundo, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
+        forte: cor(if claro { misturar(c.painel, tom, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
     }
 }
 
@@ -371,10 +407,37 @@ pub const PERSONALIZADO: &str = "personalizado";
 /// A paleta das preferências: um tema pronto ou, em [`PERSONALIZADO`], as cores escolhidas (iguais às do padrão, o Estelar)
 pub fn paleta_das_cores(id: &str, proprias: Option<&CoresDoTema>) -> Paleta {
     match proprias.filter(|_| id == PERSONALIZADO) {
-        Some(c) if *c != TEMAS_DE_CORES[0].cores => paleta_de(c),
-        Some(_) => ESTELAR,
+        Some(c) => perto_do_estelar(c),
         None => paleta_do_tema(id),
     }
+}
+
+/// As cores escolhidas partindo do padrão: o que elas não mudaram continua com os tons afinados do Estelar. Sem isso, mudar só o
+/// fundo do padrão mexia também no laranja dos avisos e em outros tons
+fn perto_do_estelar(c: &CoresDoTema) -> Paleta {
+    let padrao = &TEMAS_DE_CORES[0].cores;
+    let (mut p, conta) = (paleta_de(c), paleta_de(padrao));
+    macro_rules! afinar {
+        ($($campo:ident),*) => { $(if p.$campo == conta.$campo { p.$campo = ESTELAR.$campo; })* };
+    }
+    afinar!(bg, panel, line, texto, accent, ok, ambar, aviso, vivo);
+    // Estes saem de mais de uma cor: só valem com todas elas iguais às do padrão
+    if (c.painel, c.texto) == (padrao.painel, padrao.texto) {
+        afinar!(pe, campo, panel_2, panel_3, texto_2, muted, forte);
+    }
+    if (c.painel, c.texto, c.linha) == (padrao.painel, padrao.texto, padrao.linha) {
+        afinar!(line_strong);
+    }
+    if (c.fundo, c.texto) == (padrao.fundo, padrao.texto) {
+        afinar!(texto_no_fundo, texto_2_no_fundo, muted_no_fundo);
+    }
+    if c.destaque == padrao.destaque {
+        afinar!(tinta);
+    }
+    if c.ao_vivo.unwrap_or(c.destaque) == padrao.destaque {
+        afinar!(tinta_vivo);
+    }
+    p
 }
 
 /// As cores de agora, para começar a mexer numa: as escolhidas ou as do tema pronto
@@ -819,6 +882,64 @@ mod testes_da_paleta {
         assert_eq!(cores_de_json(&cores_em_json(&minhas)), Some(minhas));
     }
 
+    /// O contraste entre duas cores, como no WCAG (1 a 21)
+    fn contraste(a: Color, b: Color) -> f32 {
+        let luz = |c: Color| [(c.r, 0.2126), (c.g, 0.7152), (c.b, 0.0722)].map(|(v, peso)| peso * if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }).iter().sum::<f32>();
+        let (x, y) = (luz(a), luz(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn mudar_so_o_fundo_nao_mexe_nos_paineis() {
+        for t in &TEMAS_DE_CORES {
+            let antes = paleta_das_cores(PERSONALIZADO, Some(&t.cores));
+            for fundo in [0x5E9FFF, 0x000000, 0xFFFFFF, 0xA3A3A3, 0xA4A4A4, 0x808080] {
+                let c = CoresDoTema { fundo, ..t.cores };
+                let p = paleta_das_cores(PERSONALIZADO, Some(&c));
+                let onde = format!("{} com fundo {}", t.id, em_hex(fundo));
+                // O que é dos painéis, do destaque e dos avisos fica igual
+                assert_eq!((p.texto, p.texto_2, p.muted, p.panel, p.pe), (antes.texto, antes.texto_2, antes.muted, antes.panel, antes.pe), "{onde}");
+                assert_eq!((p.line, p.line_strong, p.accent, p.tinta, p.ok, p.aviso, p.vivo, p.tinta_vivo), (antes.line, antes.line_strong, antes.accent, antes.tinta, antes.ok, antes.aviso, antes.vivo, antes.tinta_vivo), "{onde}");
+                // E dá para ler nos painéis e, com o texto automático, no fundo
+                for (nome, tras) in [("panel", p.panel), ("campo", p.campo), ("panel_2", p.panel_2), ("panel_3", p.panel_3), ("forte", p.forte)] {
+                    assert!(contraste(p.texto, tras) >= 4.5, "{onde}: texto em {nome}");
+                }
+                if c.texto.is_none() {
+                    // A conta do app (APCA) prefere o branco em azuis e cinzas médios, onde o WCAG daria menos de 4,5
+                    assert!(apca(tinta_de(fundo), fundo).abs() >= 50.0 && p.texto_no_fundo == cor(tinta_de(fundo)), "{onde}: texto no fundo");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn os_tons_do_claro_nao_saltam_com_o_fundo() {
+        let claro = TEMAS_DE_CORES[6].cores;
+        assert_eq!(TEMAS_DE_CORES[6].id, "claro");
+        let tons = |fundo: u32| {
+            let p = paleta_de(&CoresDoTema { fundo, ..claro });
+            [p.campo, p.panel_2, p.panel_3, p.forte].map(|c| c.into_rgba8())
+        };
+        // O texto do fundo vira entre estes dois cinzas, e entre estes dois azuis; os tons dos painéis quase não mudam
+        for (a, b) in [(0xA3A3A3, 0xA4A4A4), (0x65A3FE, 0x67A4FE)] {
+            for (x, y) in tons(a).iter().zip(tons(b)) {
+                assert!((0..3).all(|i| x[i].abs_diff(y[i]) <= 2), "{x:?} e {y:?}");
+            }
+        }
+        // Nem com o fundo preto: os campos continuam claros
+        assert!(tons(0x000000).iter().flatten().all(|v| *v > 0xC0), "{:?}", tons(0x000000));
+    }
+
+    #[test]
+    fn mudar_so_o_painel_troca_a_letra_dele_e_nao_a_do_fundo() {
+        for (id, painel) in [(6, 0x13161B), (1, 0xFFFFFF), (4, 0xFFFFFF)] {
+            let antes = paleta_de(&TEMAS_DE_CORES[id].cores);
+            let p = paleta_de(&CoresDoTema { painel, ..TEMAS_DE_CORES[id].cores });
+            assert!(contraste(p.texto, p.panel) >= 4.5 && contraste(p.texto, p.campo) >= 4.5);
+            assert_eq!((p.texto_no_fundo, p.muted_no_fundo, p.bg), (antes.texto_no_fundo, antes.muted_no_fundo, antes.bg));
+        }
+    }
+
     #[test]
     fn o_vidro_deixa_os_paineis_transparentes_como_o_app_atual() {
         let perto = |a: f32, b: f32| (a - b).abs() < 0.001;
@@ -850,16 +971,16 @@ mod testes_da_paleta {
             _ => Vec::new(),
         };
         // O canto fica fora da faixa e das manchas: é o fundo
-        assert_eq!(pixels(ceu(ESTELAR.bg, ESTELAR.texto, None))[..4], [11, 13, 16, 255]);
+        assert_eq!(pixels(ceu(ESTELAR.bg, ESTELAR.texto_no_fundo, None))[..4], [11, 13, 16, 255]);
         let claro = paleta_do_tema("claro");
-        assert_eq!(pixels(ceu(claro.bg, claro.texto, None))[..4], [0xEE, 0xF2, 0xF8, 255]);
+        assert_eq!(pixels(ceu(claro.bg, claro.texto_no_fundo, None))[..4], [0xEE, 0xF2, 0xF8, 255]);
         // Com vidro, o canto de cima pega a mancha do destaque (azulado no Grafite e aço)
         let (vidro_, fundo) = com_aparencia(ESTELAR, &Aparencia { material: Material::Transparente, ..Aparencia::default() });
-        let canto = pixels(ceu(vidro_.bg, vidro_.texto, fundo));
+        let canto = pixels(ceu(vidro_.bg, vidro_.texto_no_fundo, fundo));
         assert!(canto[2] > 40 && canto[2] > canto[0] && canto[3] == 255, "{:?}", &canto[..4]);
         // Com texto claro, as estrelas como são; com texto escuro, na cor dele
-        assert!(matches!(estrelas(ESTELAR.texto), Handle::Bytes(..)));
-        let escuras = pixels(estrelas(claro.texto));
+        assert!(matches!(estrelas(ESTELAR.texto_no_fundo), Handle::Bytes(..)));
+        let escuras = pixels(estrelas(claro.texto_no_fundo));
         assert!(!escuras.is_empty() && escuras.chunks(4).filter(|p| p[3] > 0).all(|p| p[..3] == [0, 0, 0]));
     }
 }
@@ -1342,7 +1463,8 @@ pub fn degrade_de_fundo(angulo: f32, paradas: Paradas, claro: f32) -> Background
 
 pub fn botao_icone<'a>(desenho: &str, c: Color, lado: f32, tamanho: f32, ligado: bool, aperta: Mensagem) -> Element<'a, Mensagem> {
     let conteudo = container(icone(desenho, c, tamanho)).width(lado).height(lado).center(lado);
-    botao(conteudo, ligado.then_some(PANEL_2()), PANEL_2(), Color::TRANSPARENT, 6.0, Some(aperta)).into()
+    let em_cima = if c == TEXTO_NO_FUNDO() || c == MUTED_NO_FUNDO() { em_cima_no_fundo(PANEL_2()) } else { PANEL_2() };
+    botao(conteudo, ligado.then_some(PANEL_2()), em_cima, Color::TRANSPARENT, 6.0, Some(aperta)).into()
 }
 
 /// Só o símbolo, com o nome ao parar o mouse em cima. No palco a dica vai para baixo: em cima dos botões fica o player, que cobre tudo
@@ -1377,6 +1499,8 @@ pub enum Tipo {
     Contorno,
     /// Só as letras: cancelar, voltar, agora não
     Discreto,
+    /// O `Discreto` direto sobre o fundo do app, sem painel atrás
+    DiscretoNoFundo,
     /// Laranja, de cuidado: age nos outros
     Alerta,
 }
@@ -1392,11 +1516,13 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
         _ => 38.0,
     };
     let cor_texto = if !ativo {
-        MUTED()
+        if tipo == Tipo::DiscretoNoFundo { MUTED_NO_FUNDO() } else { MUTED() }
     } else if tipo == Tipo::Primario {
         tinta_do_principal()
     } else if tipo == Tipo::Discreto {
         TEXTO_2()
+    } else if tipo == Tipo::DiscretoNoFundo {
+        TEXTO_2_NO_FUNDO()
     } else if tipo == Tipo::Alerta {
         AVISO()
     } else {
@@ -1456,6 +1582,7 @@ pub fn botao_texto<'a>(texto: impl text::IntoFragment<'a>, tipo: Tipo, altura: f
         Tipo::Primario if estelar => (Some(PANEL_3()), PANEL_3(), Color::TRANSPARENT),
         Tipo::Normal if estelar => (None, if ativo { PANEL_3() } else { Color::TRANSPARENT }, if ativo { LINE_STRONG() } else { LINE() }),
         Tipo::Discreto => (None, if ativo { PANEL_3() } else { Color::TRANSPARENT }, Color::TRANSPARENT),
+        Tipo::DiscretoNoFundo => (None, if ativo { em_cima_no_fundo(PANEL_3()) } else { Color::TRANSPARENT }, Color::TRANSPARENT),
         Tipo::Primario => (Some(if ativo { ACCENT() } else { PANEL_3() }), ACCENT(), ACCENT()),
         Tipo::Normal => (Some(PANEL_2()), PANEL_3(), LINE()),
         Tipo::Pilula => (Some(Color { a: 0.1, ..TEXTO() }), Color { a: 0.16, ..TEXTO() }, Color::TRANSPARENT),
@@ -3117,7 +3244,7 @@ impl canvas::Program<Mensagem> for Abertura {
         quadro.fill_text(canvas::Text {
             content: "N E B U L A".into(),
             position: Point::new(centro.x, centro.y + lado / 2.0 + 28.0),
-            color: Color { a: 0.55 * alfa, ..TEXTO() },
+            color: Color { a: 0.55 * alfa, ..TEXTO_NO_FUNDO() },
             size: 13.0.into(),
             font: peso(CORPO, SEMI),
             align_x: iced::widget::text::Alignment::Center,
