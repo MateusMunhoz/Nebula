@@ -1003,7 +1003,8 @@ esperam a escolha, os escolhidos mudam na hora.
 abre um menu com os rostos de quem está em cada canal (até 4, e o resto em "+2"); com o mouse numa linha, o rosto da pessoa sai do canal dela e entra na fila,
 e volta quando o mouse sai. Clicar leva pelo identificador do canal. Clicar fora ou Esc fecha só o menu.
 
-**O cartão da pessoa** mostra o que ela ouve (com a capa; clicar abre a busca no Spotify, pelo navegador), joga ou faz, com "há 40 min".
+**O cartão da pessoa** abre só no clique, à esquerda da linha dela (`ao_lado_da_pessoa`, `src/onde.rs`), ou ao lado do ponto do clique
+quando não vem de uma lista. Mostra o que ela ouve (com a capa; clicar abre a busca no Spotify, pelo navegador), joga ou faz, com "há 40 min".
 Embaixo vem **Atividade**: um mosaico com os últimos jogos e músicas, do mais novo ao mais velho, o primeiro grande e com "hoje",
 "ontem" ou "há 2 semanas". São os 3 últimos de cada, guardados neste PC nas preferências, com a mesma conferência do app atual
 (`limparHist`). O jogo entra ao abrir e a hora é acertada ao fechar; a música entra quando começa a tocar. Vão só para quem abre o

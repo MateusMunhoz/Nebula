@@ -685,7 +685,8 @@ impl App {
         let h = Historico::da_sala(dados, agora_ms());
         self.atividade.guardar_imagens_do_historico(&h);
         // Os primeiros recentes dele com o cartão já aberto: os quadrados entram agora
-        if self.atividade.historicos.insert(de.clone(), h).is_none() && self.volume_de.as_ref() == Some(&de) {
+        // (com o cartão ainda crescendo, vão junto com ele)
+        if self.atividade.historicos.insert(de.clone(), h).is_none() && self.volume_de.as_ref() == Some(&de) && !self.cartao_crescendo() {
             self.entrar_o_mosaico();
         }
     }

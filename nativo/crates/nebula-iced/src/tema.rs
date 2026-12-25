@@ -1141,6 +1141,28 @@ pub struct BalaoDeFala {
     pub base: f32,
 }
 
+/// O escuro atrás do cartão da pessoa, com a linha dela acesa
+pub struct FundoEscuro {
+    pub cor: Color,
+    pub aceso: Option<Rectangle>,
+}
+
+impl canvas::Program<Mensagem> for FundoEscuro {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        let forma = canvas::Path::new(|c| {
+            c.rectangle(Point::ORIGIN, bounds.size());
+            if let Some(r) = self.aceso {
+                c.rounded_rectangle(Point::new(r.x - bounds.x, r.y - bounds.y), r.size(), canto(6.0).into());
+            }
+        });
+        quadro.fill(&forma, canvas::Fill { style: self.cor.into(), rule: canvas::fill::Rule::EvenOdd });
+        vec![quadro.into_geometry()]
+    }
+}
+
 /// O balão à esquerda de quem fala: o canto de cima, à direita, estica num bico até a pessoa. O texto desce a partir dali
 pub struct BalaoComBico {
     pub fundo: Color,

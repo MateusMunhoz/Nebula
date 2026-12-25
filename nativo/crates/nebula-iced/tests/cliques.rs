@@ -208,7 +208,7 @@ fn o_primeiro_clique_vale() {
     // O volume de uma pessoa: fica pelo nome, multiplica as vozes e não mexe em mais ninguém
     let m = clicar(&app, "Andrick");
     // Apertar também começa um arraste (soltar no mesmo canal não muda nada)
-    assert!(matches!(&m[..], [Mensagem::SegurouPessoa(..), Mensagem::Apertou(_), Mensagem::AbrirVolume(id)] if id == "3"), "{m:?}");
+    assert!(matches!(&m[..], [Mensagem::SegurouPessoa(..), Mensagem::ApertouPessoa(..), Mensagem::AbrirVolume(id)] if id == "3"), "{m:?}");
     aplicar(&mut app, m);
     assert!(app.cartao_em.is_some_and(|p| p.y > 400.0), "o cartão nasce no ponto do clique");
     // Abre na Atividade; o volume fica na aba Voz
@@ -2117,6 +2117,57 @@ fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
     assert!(!app.amigos_aberto);
 }
 
+/// O cartão só abre no clique (passar o mouse não abre), à esquerda da linha da pessoa, com o topo nela, e cresce da foto
+#[test]
+fn o_cartao_abre_ao_lado_da_pessoa_so_no_clique() {
+    let mut app = no_layout_normal();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    let nome = onde_esta_o_texto(&app, "Naitsi");
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    tela.point_at(nome.center());
+    let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved { position: nome.center() })]);
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    aplicar(&mut app, m);
+    assert!(app.volume_de.is_none(), "o mouse em cima não abre");
+    let m = clicar(&app, "Naitsi");
+    aplicar(&mut app, m);
+    let linha = app.cartao_de.unwrap();
+    assert!(linha.contains(nome.center()) && app.linha_acesa() == Some(linha));
+    assert!(app.cartao_crescendo());
+    let cartao = onde_esta(&app, "cartao-inteiro");
+    assert!(cartao.x + cartao.width <= linha.x && linha.x - cartao.x - cartao.width <= 13.0, "{cartao:?} {linha:?}");
+    assert!(cartao.y <= linha.y && cartao.y + cartao.height <= app.tamanho.height);
+    app.agora = app.cartao_desde.unwrap() + std::time::Duration::from_millis(330);
+    assert!(!app.cartao_crescendo());
+    // A janela mudou: a linha pode ter saído do lugar
+    app.tamanho.width -= 50.0;
+    assert_eq!(app.linha_acesa(), None);
+    app.tamanho.width += 50.0;
+    let m = clicar_em(&app, 20.0, app.tamanho.height - 60.0);
+    aplicar(&mut app, m);
+    assert!(app.volume_de.is_none(), "clicar fora fecha");
+}
+
+/// O retângulo da linha é o da janela, mesmo numa lista rolada
+#[test]
+fn a_linha_numa_lista_rolada_vem_no_lugar_da_janela() {
+    use iced::widget::{Space, column, scrollable};
+    let linha = nebula_iced::onde::ao_apertar_em(Space::new().width(100).height(40), iced::mouse::Button::Left, |p, r| (p, r));
+    let tela = nebula_iced::onde::guardar_o_mouse(scrollable(column![Space::new().height(200), linha, Space::new().height(400)]).height(300));
+    let mut tela = Simulator::with_size(Settings::default(), iced::Size::new(200.0, 300.0), tela);
+    tela.point_at(Point::new(50.0, 120.0));
+    let rolar = iced::mouse::Event::WheelScrolled { delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -100.0 } };
+    let aperta = iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left);
+    let _ = tela.simulate([iced::Event::Mouse(rolar)]);
+    let _ = tela.simulate([iced::Event::Mouse(aperta)]);
+    let m: Vec<(Point, iced::Rectangle)> = tela.into_messages().collect();
+    assert_eq!(m, [(Point::new(50.0, 120.0), iced::Rectangle::new(Point::new(0.0, 100.0), iced::Size::new(100.0, 40.0)))]);
+}
+
+fn onde_esta_o_texto(app: &App, texto: &str) -> iced::Rectangle {
+    Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).unwrap().visible_bounds().unwrap()
+}
+
 /// O botão direito no nome, na lista da voz (você e os outros) e em quem está fora dela, abre o cartão da pessoa no ponto do clique
 #[test]
 fn o_botao_direito_no_nome_abre_o_cartao() {
@@ -2130,7 +2181,7 @@ fn o_botao_direito_no_nome_abre_o_cartao() {
         let direito = iced::mouse::Button::Right;
         let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(direito)), iced::Event::Mouse(iced::mouse::Event::ButtonReleased(direito))]);
         let m: Vec<Mensagem> = tela.into_messages().collect();
-        assert!(matches!(&m[..], [Mensagem::AbrirCartaoEm(i, p)] if i == id && *p == ponto), "{nome}: {m:?}");
+        assert!(matches!(&m[..], [Mensagem::AbrirCartaoEm(i, p, Some(_))] if i == id && *p == ponto), "{nome}: {m:?}");
         aplicar(&mut app, m);
         assert_eq!((app.volume_de.as_deref(), app.cartao_em), (Some(id), Some(ponto)), "{nome}");
         aplicar(&mut app, vec![Mensagem::FecharVolume]);
@@ -2153,7 +2204,7 @@ fn a_grade_mostra_a_tela_de_quem_transmite_no_lugar_da_foto() {
     let botao_direito = iced::mouse::Button::Right;
     let _ = tela.simulate([iced::Event::Mouse(iced::mouse::Event::ButtonPressed(botao_direito)), iced::Event::Mouse(iced::mouse::Event::ButtonReleased(botao_direito))]);
     let m: Vec<Mensagem> = tela.into_messages().collect();
-    assert!(matches!(&m[..], [Mensagem::AbrirCartaoEm(id, p)] if id == "2" && *p == ponto), "{m:?}");
+    assert!(matches!(&m[..], [Mensagem::AbrirCartaoEm(id, p, None)] if id == "2" && *p == ponto), "{m:?}");
     aplicar(&mut app, m);
     assert_eq!((app.volume_de.as_deref(), app.cartao_em), (Some("2"), Some(ponto)));
     aplicar(&mut app, vec![Mensagem::FecharVolume]);

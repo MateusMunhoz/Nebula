@@ -12,7 +12,7 @@ use nebula_core::chat::{self, Trecho};
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
 use crate::apoio::{AREAS, AREAS_DO_BUG, CampoFeedback, FREQUENCIAS, IMPACTOS, PIX_CHAVE, PIX_NOME, TipoFeedback, USA, USOS, VALORES, pix_texto, valor_do_pix};
 use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha, quando};
-use crate::app::{FIM_DA_BARRA, LISTA_DE_AMIGOS, Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CAMPO_DA_SENHA_NOVA, AMIGOS_SOBEM, FOCO_DURA, BALAO_ABRE, FRASE_ESPERA, LINHA_CHEGA, LINHA_ESPERA, CARTAO_DA_PESSOA, CONTROLES_DA_TELA, QUADRADO_DEPOIS, QUADRADO_ENTRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{CARTAO_CRESCE, FIM_DA_BARRA, LISTA_DE_AMIGOS, Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CAMPO_DA_SENHA_NOVA, AMIGOS_SOBEM, FOCO_DURA, BALAO_ABRE, FRASE_ESPERA, LINHA_CHEGA, LINHA_ESPERA, CARTAO_DA_PESSOA, CONTROLES_DA_TELA, QUADRADO_DEPOIS, QUADRADO_ENTRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::app::{MsgAtualizacao, OrigemDaAtualizacao};
 use crate::nitido::{image, svg};
 use crate::tema::icones::*;
@@ -205,6 +205,8 @@ const LETRA_DA_FRASE: f32 = 12.5;
 const LINHA_DA_FRASE: f32 = 17.0;
 const LARGURA_DA_FRASE: f32 = 204.0;
 const LINHAS_DA_FRASE: usize = 2;
+/// O cartão da pessoa inteiro
+const CAIXA_DO_CARTAO: &str = "cartao-inteiro";
 /// O balão da frase à esquerda do cartão, estreito para ter a forma dele: a letra, a altura da linha, a largura do texto, a folga em
 /// volta, a distância até o cartão e onde ele começa (o bico fica no meio da foto)
 const LETRA_AO_LADO: f32 = 13.0;
@@ -353,6 +355,10 @@ fn link<'a>(t: &'a str, tamanho: f32, c: Color, aperta: Mensagem) -> Element<'a,
 
 impl App {
     pub fn view(&self) -> Element<'_, Mensagem> {
+        crate::onde::guardar_o_mouse(self.tela_toda())
+    }
+
+    fn tela_toda(&self) -> Element<'_, Mensagem> {
         // A imagem tem 2250 x 1375, o céu de 1800 x 1100 em 125%. Recortar o que cabe mantém as estrelas no tamanho
         let (l, a) = ((self.tamanho.width * 1.25).min(2250.0) as u32, ((self.tamanho.height - 32.0) * 1.25).min(1375.0) as u32);
         let ceu = image(self.ceu.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill);
@@ -1719,7 +1725,7 @@ impl App {
             } else {
                 crate::onde::ao_apertar(mouse_area(cartao).interaction(mouse::Interaction::Pointer).on_press(Mensagem::AbrirVolume(p.id.clone())), Mensagem::Apertou)
             };
-            let cartao = crate::onde::ao_apertar_direito(cartao, move |ponto| Mensagem::AbrirCartaoEm(id.clone(), ponto));
+            let cartao = crate::onde::ao_apertar_direito(cartao, move |ponto| Mensagem::AbrirCartaoEm(id.clone(), ponto, None));
             if ao_vivo && self.posso_assistir(&p.id) {
                 // Passar o mouse mostra Assistir (Voltar, para quem já assiste); clicar assiste ou traz a tela de volta
                 let assistir = container(
@@ -3017,7 +3023,7 @@ impl App {
     /// `data-profile` do app atual: para todos, você incluído
     fn pessoa_na_voz(&self, p: &Pessoa) -> Element<'_, Mensagem> {
         let id = p.id.clone();
-        let linha = crate::onde::ao_apertar_direito(self.linha_da_pessoa_na_voz(p), move |ponto| Mensagem::AbrirCartaoEm(id.clone(), ponto));
+        let linha = crate::onde::ao_apertar_em(self.linha_da_pessoa_na_voz(p), mouse::Button::Right, move |ponto, onde| Mensagem::AbrirCartaoEm(id.clone(), ponto, Some(onde)));
         self.com_novidade(crate::app::Novidade::Pessoa(p.id.clone()), 6.0, linha)
     }
 
@@ -3047,7 +3053,7 @@ impl App {
         linha = linha.push(self.sinais_de_mudo(p, AMBAR(), 14.0));
         if p.eu {
             // Você também dá para arrastar, para mudar de canal
-            let eu = crate::onde::ao_apertar(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), Mensagem::Apertou);
+            let eu = crate::onde::ao_apertar_em(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), mouse::Button::Left, Mensagem::ApertouPessoa);
             return crate::onde::ao_segurar(eu, Mensagem::SegurouPessoa(p.id.clone(), p.canal.clone()));
         }
         // O volume dos outros: com contorno quando mudou, e Mudo quando silenciou
@@ -3055,7 +3061,7 @@ impl App {
         let mudou = self.volume_mudou(&p.nome);
         linha = linha.push(container(icone(if silenciado { SEM_SOM } else { ALTO_FALANTE }, if mudou { ACCENT() } else { MUTED() }, 15.0)).width(28).height(22).center_x(28).center_y(22).style(caixa(Color::TRANSPARENT, if mudou { ACCENT() } else { Color::TRANSPARENT }, 11.0)));
         linha = linha.push(Space::new().width(4));
-        let pessoa = crate::onde::ao_apertar(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), Mensagem::Apertou);
+        let pessoa = crate::onde::ao_apertar_em(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), mouse::Button::Left, Mensagem::ApertouPessoa);
         if self.pode_arrastar(&p.id) {
             crate::onde::ao_segurar(pessoa, Mensagem::SegurouPessoa(p.id.clone(), p.canal.clone()))
         } else {
@@ -3276,8 +3282,8 @@ impl App {
             let linha = row![avatar_com(self.foto_de(&p.id), cor_da_pessoa(&p.id, p.eu), 22.0, false, false, p.host), container(nome).width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(if linhas > 2 { 54 } else { 40 });
             // O clique abre o cartão, como na voz (o botão direito também)
             let id = p.id.clone();
-            let linha = crate::onde::ao_apertar(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), Mensagem::Apertou);
-            lista = lista.push(crate::onde::ao_apertar_direito(linha, move |ponto| Mensagem::AbrirCartaoEm(id.clone(), ponto)));
+            let linha = crate::onde::ao_apertar_em(botao(linha, None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(Mensagem::AbrirVolume(p.id.clone()))).width(Length::Fill), mouse::Button::Left, Mensagem::ApertouPessoa);
+            lista = lista.push(crate::onde::ao_apertar_em(linha, mouse::Button::Right, move |ponto, onde| Mensagem::AbrirCartaoEm(id.clone(), ponto, Some(onde))));
         }
         column![container(self.secao_voz()).height(Length::Fill), linha_fina(), container(rolagem(lista)).max_height(160)].into()
     }
@@ -4965,17 +4971,22 @@ impl App {
                 }
             }
         }
-        let fundo_escuro = mouse_area(container(Space::new()).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.35, ..Color::BLACK }))).on_press(Mensagem::FecharVolume);
-        // Ao lado de onde clicou, como a miniatura do app atual; a altura é estimada pela maior das duas abas, para trocar de aba
+        // Tudo escurece, menos a linha da pessoa. O `opaque` não deixa a lista rolar por baixo
+        let escuro = Color { a: 0.35 * self.passo(self.cartao_desde, Duration::ZERO, CARTAO_CRESCE), ..Color::BLACK };
+        let fundo_escuro = opaque(mouse_area(canvas(FundoEscuro { cor: escuro, aceso: self.linha_acesa() }).width(Length::Fill).height(Length::Fill)).on_press(Mensagem::FecharVolume));
+        // À esquerda da linha da pessoa; fora das listas (planeta, palco), ao lado de onde clicou, como a miniatura do app atual; a altura é estimada pela maior das duas abas, para trocar de aba
         // não tirar o cartão da janela
         let da_atividade = altura_da_lista + if playlists > 0 { 46.0 } else { 0.0 };
         let da_voz = 30.0 + if com_silencio { 44.0 } else { 0.0 } + if self.silencio_de(&p.id).is_some() { 28.0 } else { 0.0 };
         let altura = ALTURA_DO_TOPO + 42.0 + da_atividade.max(da_voz);
-        let lugar = crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho);
+        let lugar = self.cartao_de.and_then(|l| crate::onde::ao_lado_da_pessoa(l, 340.0, altura, self.tamanho)).unwrap_or_else(|| crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho));
+        // Cresce da foto pequena da linha, ou do ponto do clique
+        let origem = self.cartao_de.map(|l| iced::Point::new(l.x + 20.0, l.center_y())).or(self.cartao_em).unwrap_or(lugar);
+        let cresceu = 0.08 + 0.92 * self.passo(self.cartao_desde, Duration::ZERO, CARTAO_CRESCE);
         let ao_lado = self.frase_ao_lado(&p.id, lugar);
         let na_capa = if ao_lado.is_none() { self.balao_da_frase(&p.id) } else { None };
-        let cartao = container(opaque(container(stack![column![self.topo_do_cartao(p), coluna]].push(na_capa)).width(340).style(elevado_com_capa()))).padding(Padding { top: lugar.y.round(), left: lugar.x.round(), right: 0.0, bottom: 0.0 });
-        stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].push(ao_lado).push(self.menu_de_canais(p, lugar)).into()
+        let cartao = container(opaque(container(stack![column![self.topo_do_cartao(p), coluna]].push(na_capa)).width(340).style(elevado_com_capa()).id(CAIXA_DO_CARTAO))).padding(Padding { top: lugar.y.round(), left: lugar.x.round(), right: 0.0, bottom: 0.0 });
+        stack![fundo_escuro, crate::onde::crescer(container(cartao).width(Length::Fill).height(Length::Fill), cresceu, origem)].push(ao_lado).push(self.menu_de_canais(p, lugar)).into()
     }
 
     /// Quantos jogos novos da Steam esperam escolha (a bolinha), e a dica dela
@@ -5252,7 +5263,7 @@ impl App {
                 6.0,
                 Some(Mensagem::AbrirVolume(p.id.clone())),
             );
-            let mut linha = row![crate::onde::ao_apertar(dica(pessoa, format!("{}: volume e perfil", p.nome)), Mensagem::Apertou)].spacing(6).align_y(Alignment::Center);
+            let mut linha = row![crate::onde::ao_apertar_em(dica(pessoa, format!("{}: volume e perfil", p.nome)), mouse::Button::Left, Mensagem::ApertouPessoa)].spacing(6).align_y(Alignment::Center);
             linha = linha.push(self.sinais_de_mudo(p, AMBAR(), 14.0));
             if p.transmitindo {
                 linha = linha.push(container(text("AO VIVO").size(9).color(TINTA_VIVO()).font(peso(CORPO, font_extra()))).padding(Padding::from([3, 6])).style(caixa(VIVO(), VIVO(), 5.0)));

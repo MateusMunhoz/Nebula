@@ -71,6 +71,8 @@ pub const LINHA_CHEGA: f32 = 0.2;
 const FRASE_ENTRA: Duration = Duration::from_millis(1850);
 /// Quanto sobra das outras capas enquanto o mouse está em uma
 const FORA_DO_FOCO: f32 = 0.38;
+/// O cartão da pessoa crescendo da foto dela
+pub const CARTAO_CRESCE: Duration = Duration::from_millis(320);
 pub const QUADRADO_ENTRA: Duration = Duration::from_millis(240);
 /// O painel de amigos subindo da aba
 pub const AMIGOS_SOBEM: Duration = Duration::from_millis(220);
@@ -840,9 +842,12 @@ pub enum Mensagem {
     /// A setinha de baixo do cartão: desce a lista
     DescerCartao,
     /// O cartão da pessoa no ponto do clique (o botão direito no cartão do palco)
-    AbrirCartaoEm(String, Point),
+    /// Com o retângulo da linha da pessoa, quando foi numa lista
+    AbrirCartaoEm(String, Point, Option<iced::Rectangle>),
     /// O botão esquerdo apertou numa pessoa: o cartão dela nasce ali
     Apertou(Point),
+    /// Como `Apertou`, na linha de uma pessoa: o cartão abre ao lado dela
+    ApertouPessoa(Point, iced::Rectangle),
     FecharVolume,
     VolumeDaPessoa(f32),
     SilenciarPessoa,
@@ -1609,6 +1614,13 @@ pub struct App {
     /// Onde foi o último aperto numa pessoa, e onde o cartão aberto nasceu
     pub apertou_em: Option<Point>,
     pub cartao_em: Option<Point>,
+    /// A linha da pessoa no último aperto, e a de quem está com o cartão aberto
+    pub apertou_na: Option<iced::Rectangle>,
+    pub cartao_de: Option<iced::Rectangle>,
+    /// Como a sala estava ao abrir: se mudar, a linha pode ter saído do lugar, e deixa de ficar acesa
+    arrumacao_ao_abrir: u64,
+    /// Quando o cartão começou a crescer da pessoa
+    pub cartao_desde: Option<Instant>,
     /// Convite de amigo por link: o token esperando a conta, e depois quem convidou (token, nome, identificador)
     pub amigo_pendente: Option<String>,
     pub convite_de_amigo: Option<(String, String, String)>,
@@ -2277,6 +2289,10 @@ impl App {
             soltar_atenuacao: None,
             apertou_em: None,
             cartao_em: None,
+            apertou_na: None,
+            cartao_de: None,
+            arrumacao_ao_abrir: 0,
+            cartao_desde: None,
             amigo_pendente,
             convite_de_amigo: None,
             seg_senha: String::new(),
@@ -6446,7 +6462,14 @@ impl App {
                     p.falando = fala;
                 }
             }
-            Mensagem::Apertou(p) => self.apertou_em = Some(p),
+            Mensagem::Apertou(p) => {
+                self.apertou_em = Some(p);
+                self.apertou_na = None;
+            }
+            Mensagem::ApertouPessoa(p, linha) => {
+                self.apertou_em = Some(p);
+                self.apertou_na = Some(linha);
+            }
             Mensagem::AbaDoCartao(voz) => {
                 self.cartao_na_voz = voz;
                 self.cartao_no_fim = false;
@@ -6478,9 +6501,17 @@ impl App {
                 self.legenda_desde = None;
                 self.foco_em = None;
                 self.foco_desde = None;
-                self.entrar_o_mosaico();
                 self.cartao_no_fim = false;
                 self.cartao_em = self.apertou_em.take();
+                self.cartao_de = self.apertou_na.take();
+                self.arrumacao_ao_abrir = self.arrumacao();
+                // Crescendo da pessoa, o cartão já vem com o mosaico dentro; aberto sem clique, os quadrados entram um a um
+                self.agora = self.agora.max(Instant::now());
+                self.cartao_desde = self.cartao_em.map(|_| self.agora);
+                self.mosaico_desde = None;
+                if self.cartao_desde.is_none() {
+                    self.entrar_o_mosaico();
+                }
                 self.pedir_historico(&id); // e pelos últimos jogos e músicas
                 self.pedir_frase(&id);
                 self.frase_aberta = false;
@@ -6495,8 +6526,9 @@ impl App {
                 }
                 self.volume_de = Some(id);
             }
-            Mensagem::AbrirCartaoEm(id, ponto) => {
+            Mensagem::AbrirCartaoEm(id, ponto, linha) => {
                 self.apertou_em = Some(ponto);
+                self.apertou_na = linha;
                 return self.tratar(Mensagem::AbrirVolume(id));
             }
             Mensagem::AbrirSol(canal) => {
@@ -7932,6 +7964,27 @@ impl App {
             || self.ver_mapa && self.sala.is_some() && (self.pessoas.iter().any(|p| p.na_voz && p.transmitindo) || !self.musicas.is_empty()))
     }
 
+    /// O cartão ainda crescendo da pessoa
+    pub fn cartao_crescendo(&self) -> bool {
+        self.pode_animar() && self.volume_de.is_some() && self.cartao_desde.is_some_and(|d| self.agora.saturating_duration_since(d) < CARTAO_CRESCE)
+    }
+
+    /// O que põe cada pessoa no lugar em que está na lista: a janela, a ordem e o canal
+    fn arrumacao(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        (self.tamanho.width.to_bits(), self.tamanho.height.to_bits()).hash(&mut h);
+        for p in &self.pessoas {
+            (&p.id, &p.canal, p.na_voz).hash(&mut h);
+        }
+        h.finish()
+    }
+
+    /// A linha de quem está com o cartão aberto, para ficar acesa. No 3D a lista é inclinada, e o retângulo não serve
+    pub fn linha_acesa(&self) -> Option<iced::Rectangle> {
+        self.cartao_de.filter(|_| !self.modo_3d_ativo() && self.arrumacao_ao_abrir == self.arrumacao())
+    }
+
     pub(crate) fn entrar_o_mosaico(&mut self) {
         self.agora = self.agora.max(Instant::now());
         self.mosaico_desde = Some(self.agora);
@@ -8410,7 +8463,7 @@ impl App {
             lista.push(iced::time::every(Duration::from_millis(16)).map(Mensagem::Quadro));
         }
         // A luz da abertura e a do que mudou andam a cada quadro do monitor: com um relógio à parte, um quadro repetia e outro pulava
-        if self.abertura().is_some() || self.novidades.tem_acesas() || self.mosaico_mexendo() || self.frase_mexendo() || self.amigos_subindo() || self.conversas_mexendo() || self.portas_mexendo() || self.canais_mexendo() {
+        if self.abertura().is_some() || self.novidades.tem_acesas() || self.mosaico_mexendo() || self.cartao_crescendo() || self.frase_mexendo() || self.amigos_subindo() || self.conversas_mexendo() || self.portas_mexendo() || self.canais_mexendo() {
             lista.push(window::frames().map(Mensagem::Quadro));
         }
         if self.religando_som {
