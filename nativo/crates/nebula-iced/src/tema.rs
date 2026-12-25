@@ -1548,6 +1548,8 @@ struct AnelDoBotao {
 #[derive(Default)]
 struct EstadoDoAnel {
     parado: canvas::Cache,
+    /// O anel fraco por baixo da luz, que não muda de um quadro para o outro
+    fraco: canvas::Cache,
     comecou: Option<std::time::Instant>,
     agora: Option<std::time::Instant>,
 }
@@ -1578,9 +1580,9 @@ impl canvas::Program<Mensagem> for AnelDoBotao {
         let t = estado.comecou.zip(estado.agora).map_or(0.0, |(de, ate)| ate.saturating_duration_since(de).as_secs_f32());
         let ciclo = (t / 3.0).fract();
         // Por baixo da luz, o anel fraco: o botão nunca perde a forma
-        borda(&mut quadro, 0.28, &cor_no_anel_parado);
+        let fraco = estado.fraco.draw(renderer, bounds.size(), |quadro| borda(quadro, 0.28, &cor_no_anel_parado));
         borda(&mut quadro, 1.0, &|q| cor_no_anel((q - ciclo).rem_euclid(1.0)));
-        vec![quadro.into_geometry()]
+        vec![fraco, quadro.into_geometry()]
     }
 }
 
