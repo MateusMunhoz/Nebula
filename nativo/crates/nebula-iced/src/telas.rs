@@ -813,7 +813,7 @@ impl App {
                 Space::new().width(14),
                 container(emblema(16.0, ACCENT())).padding(Padding { top: 8.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(8),
-                container(row![text(espacado("NEBULA")).size(12).color(ACCENT()).font(peso(CORPO, SEMI)), text(espacado(" // ARASAKA")).size(12).color(MUTED()).font(peso(CORPO, SEMI))]).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                container(row![text(espacado("NEBULA")).size(12).color(ACCENT()).font(peso(CORPO, SEMI)), text(espacado(" // ARASAKA")).size(12).color(MUTED_NO_FUNDO()).font(peso(CORPO, SEMI))]).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(Length::Fill),
                 container(text(espacado("荒坂  ·  REDE SEGURA  ·  接続中")).size(11).color(Color { a: 0.8, ..OK() }).font(MONO).wrapping(text::Wrapping::None)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(22),
@@ -853,7 +853,7 @@ impl App {
                 Space::new().width(16),
                 container(svg(cabeca()).width(18).height(18)).padding(Padding { top: 7.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(8),
-                container(row![text(espacado("NEBULA")).size(12).color(TEXTO()).font(TERMINAL), text(espacado("  //  EVANGELION 初号機")).size(12).color(ACCENT()).font(TERMINAL)].wrap()).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                container(row![text(espacado("NEBULA")).size(12).color(TEXTO_NO_FUNDO()).font(TERMINAL), text(espacado("  //  EVANGELION 初号機")).size(12).color(ACCENT()).font(TERMINAL)].wrap()).padding(Padding { top: 9.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(Length::Fill),
                 if self.tamanho.width > 1000.0 {
                     Element::from(container(text(espacado("ENTRY PLUG 挿入  ·  LCL 注水  ·  シンクロ率 41.3%")).size(11).color(Color { a: 0.85, ..OK() }).font(TERMINAL).wrapping(text::Wrapping::None)).padding(Padding { top: 10.0, left: 0.0, right: 0.0, bottom: 0.0 }))
@@ -871,21 +871,21 @@ impl App {
             _ => row![
                 Space::new().width(14),
                 logo,
-                container(text("ebula").size(14).color(MUTED()).font(SORA)).padding(Padding { top: 11.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                container(text("ebula").size(14).color(MUTED_NO_FUNDO()).font(SORA)).padding(Padding { top: 11.0, left: 0.0, right: 0.0, bottom: 0.0 }),
                 Space::new().width(11),
-                container(text("// CARTA ESTELAR".chars().map(String::from).collect::<Vec<_>>().join(" ")).size(11).color(Color { a: 0.7, ..MUTED() }).font(MONO)).padding(Padding { top: 12.0, left: 0.0, right: 0.0, bottom: 0.0 }),
+                container(text("// CARTA ESTELAR".chars().map(String::from).collect::<Vec<_>>().join(" ")).size(11).color(Color { a: 0.7, ..MUTED_NO_FUNDO() }).font(MONO)).padding(Padding { top: 12.0, left: 0.0, right: 0.0, bottom: 0.0 }),
             ],
         }
         .height(32);
-        let janela = |desenho: &'static str, aperta: Mensagem, em_cima: Color| botao(container(icone(desenho, TEXTO(), 15.0)).width(46).height(32).center_x(46).center_y(32), None, em_cima, Color::TRANSPARENT, 0.0, Some(aperta));
+        let janela = |desenho: &'static str, aperta: Mensagem, em_cima: Color| botao(container(icone(desenho, TEXTO_NO_FUNDO(), 15.0)).width(46).height(32).center_x(46).center_y(32), None, em_cima, Color::TRANSPARENT, 0.0, Some(aperta));
         let mut linha = row![mouse_area(container(marca).width(Length::Fill)).on_press(Mensagem::Arrastar).on_double_click(Mensagem::Maximizar)];
         // No modo 3D, Convidar e Mais sobem para cá: o palco fica todo para as telas
         if self.modo_3d_ativo() {
             linha = linha.push(container(self.botoes_do_topo(true)).padding(Padding { top: 3.0, left: 0.0, right: 8.0, bottom: 0.0 }));
         }
         container(linha.push(row![
-            janela(J_MINIMIZAR, Mensagem::Minimizar, Color { a: 0.1, ..Color::WHITE }),
-            janela(J_MAXIMIZAR, Mensagem::Maximizar, Color { a: 0.1, ..Color::WHITE }),
+            janela(J_MINIMIZAR, Mensagem::Minimizar, Color { a: 0.1, ..TEXTO_NO_FUNDO() }),
+            janela(J_MAXIMIZAR, Mensagem::Maximizar, Color { a: 0.1, ..TEXTO_NO_FUNDO() }),
             janela(J_FECHAR, Mensagem::FecharJanela, cor(0xC42B1C)),
         ]))
         .style(fundo(BG()))
