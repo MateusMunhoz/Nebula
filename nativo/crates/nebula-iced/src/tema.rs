@@ -189,8 +189,18 @@ pub fn em_cima_no_fundo(do_painel: Color) -> Color {
     if TEXTO_NO_FUNDO() == TEXTO() { do_painel } else { Color { a: 0.14, ..TEXTO_NO_FUNDO() } }
 }
 
+/// Quanto o fundo pode puxar os tons de um painel claro, por canal (0 a 255)
+const PUXAO_DO_FUNDO: f32 = 24.0;
+
 fn e_claro(hex: u32) -> bool {
     tinta_de(hex) == 0x000000
+}
+
+/// O painel puxado para a cor do fundo, sem passar de `PUXAO_DO_FUNDO`: perto do painel, é o próprio fundo; longe, só um toque dele
+fn puxado(painel: u32, fundo: u32) -> u32 {
+    let (p, f) = (rgb(painel), rgb(fundo));
+    let longe = (0..3).map(|i| (p[i] - f[i]).abs()).fold(0.0, f32::max);
+    misturar(painel, fundo, (PUXAO_DO_FUNDO / longe.max(1.0)).min(1.0))
 }
 
 /// As cores derivadas, quase com as mesmas contas de `palette` (renderer/preferencias-modelo.js)
@@ -198,7 +208,9 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
     // Cada texto automático sai da cor que fica atrás dele, como `--text` e `--surface-text`
     let sobre_fundo = c.texto.unwrap_or_else(|| tinta_de(c.fundo));
     let sobre_painel = c.texto.unwrap_or_else(|| tinta_de(c.painel));
-    let claro = e_claro(c.fundo) && e_claro(c.painel);
+    // Só o painel decide a conta dos tons: mudar o fundo não pode trocar a cor dos campos e dos cartões
+    let claro = e_claro(c.painel);
+    let tom = puxado(c.painel, c.fundo);
     // Sem um aviso próprio, laranja: o verde é só de quem fala, e o microfone desligado não pode parecer alguém falando
     let aviso = c.aviso.unwrap_or(if e_claro(c.painel) { 0xB4560B } else { 0xF0A04B });
     let linha = c.linha.unwrap_or_else(|| misturar(c.painel, sobre_painel, 0.18));
@@ -206,10 +218,10 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
         bg: cor(c.fundo),
         panel: cor(c.painel),
         pe: cor(misturar(c.painel, sobre_painel, 0.035)),
-        // Nos temas claros, os tons saem do fundo, para não virarem um cinza sem cor
-        campo: cor(if claro { misturar(c.fundo, 0x000000, 0.04) } else { misturar(c.painel, 0x000000, 0.15) }),
-        panel_2: cor(if claro { misturar(c.painel, c.fundo, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
-        panel_3: cor(if claro { misturar(c.fundo, 0x000000, 0.07) } else { misturar(c.painel, sobre_painel, 0.13) }),
+        // Nos temas claros, os tons puxam para o fundo, para não virarem um cinza sem cor
+        campo: cor(if claro { misturar(tom, 0x000000, 0.04) } else { misturar(c.painel, 0x000000, 0.15) }),
+        panel_2: cor(if claro { misturar(c.painel, tom, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
+        panel_3: cor(if claro { misturar(tom, 0x000000, 0.07) } else { misturar(c.painel, sobre_painel, 0.13) }),
         line: cor(linha),
         line_strong: cor(if c.linha.is_some() { misturar(linha, sobre_painel, 0.15) } else { misturar(c.painel, sobre_painel, 0.3) }),
         texto: cor(sobre_painel),
@@ -228,7 +240,7 @@ pub fn paleta_de(c: &CoresDoTema) -> Paleta {
         sol: ESTELAR.sol,
         vivo: cor(c.ao_vivo.unwrap_or(c.destaque)),
         tinta_vivo: cor(tinta_de(c.ao_vivo.unwrap_or(c.destaque))),
-        forte: cor(if claro { misturar(c.painel, c.fundo, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
+        forte: cor(if claro { misturar(c.painel, tom, 0.55) } else { misturar(c.painel, sobre_painel, 0.07) }),
     }
 }
 
@@ -853,6 +865,24 @@ mod testes_da_paleta {
         let luz = |c: Color| [(c.r, 0.2126), (c.g, 0.7152), (c.b, 0.0722)].map(|(v, peso)| peso * if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }).iter().sum::<f32>();
         let (x, y) = (luz(a), luz(b));
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn os_tons_do_claro_nao_saltam_com_o_fundo() {
+        let claro = TEMAS_DE_CORES[6].cores;
+        assert_eq!(TEMAS_DE_CORES[6].id, "claro");
+        let tons = |fundo: u32| {
+            let p = paleta_de(&CoresDoTema { fundo, ..claro });
+            [p.campo, p.panel_2, p.panel_3, p.forte].map(|c| c.into_rgba8())
+        };
+        // O texto do fundo vira entre estes dois cinzas, e entre estes dois azuis; os tons dos painéis quase não mudam
+        for (a, b) in [(0xA3A3A3, 0xA4A4A4), (0x65A3FE, 0x67A4FE)] {
+            for (x, y) in tons(a).iter().zip(tons(b)) {
+                assert!((0..3).all(|i| x[i].abs_diff(y[i]) <= 2), "{x:?} e {y:?}");
+            }
+        }
+        // Nem com o fundo preto: os campos continuam claros
+        assert!(tons(0x000000).iter().flatten().all(|v| *v > 0xC0), "{:?}", tons(0x000000));
     }
 
     #[test]
