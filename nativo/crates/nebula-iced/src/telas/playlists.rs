@@ -105,6 +105,7 @@ impl App {
         Eclipse {
             toque,
             cor: x.and_then(|x| self.playlists.cores.get(&x.video)).copied(),
+            capa: x.and_then(|x| self.playlists.capas.get(&x.video)).cloned().flatten(),
             dentro: self.radio.as_deref() == Some(canal),
             anima: self.pode_animar() || reage,
             ouvido: reage.then(|| self.ouvido.clone()),
@@ -388,14 +389,14 @@ impl App {
         botao_com_dica(FONE_OFF, if ligado { ACCENT() } else if abaixo { MUTED_NO_FUNDO() } else { MUTED() }, lado, tamanho, dica_, abaixo, Mensagem::AlternarMusicaNoSurdo)
     }
 
-    /// A música de um canal: o eclipse dela, o título e os controles de quem está ouvindo. Clicar no eclipse ou no título abre a
-    /// música (ou traz de volta a tela dela)
+    /// A música de um canal: o eclipse dela, o título e os controles de quem está ouvindo. Clicar no eclipse abre a música (ou
+    /// traz de volta a tela dela); no título, no meu canal, a janela Música, que é onde se troca de música enquanto uma toca
     pub(super) fn cartao_da_musica<'a>(&'a self, x: &'a Musica, canal: &str, na_janela: bool) -> Element<'a, Mensagem> {
         let ouvindo = self.ouvindo && self.canal_da_musica() == canal;
         let aperta = if ouvindo && self.musica_minimizada { Mensagem::MinimizarMusica } else { Mensagem::Ouvir(canal.to_owned()) };
-        let dica_ = if !ouvindo { "Entrar na rádio" } else if self.musica_minimizada { "Abrir a tela da música" } else { "Clique na borda para ir a outro ponto da música" };
-        let abre = |dentro: Element<'a, Mensagem>| mouse_area(dentro).interaction(mouse::Interaction::Pointer).on_press(aperta.clone());
-        let desenho = dica(abre(eclipse(self.eclipse_do_canal(Some(x), canal, false, na_janela), 96.0, 92.0)), dica_.to_owned());
+        let abre = |dentro: Element<'a, Mensagem>, aperta: Mensagem| mouse_area(dentro).interaction(mouse::Interaction::Pointer).on_press(aperta);
+        let abre_a_janela = !na_janela && canal == self.canal_para_por();
+        let desenho = abre(eclipse(self.eclipse_do_canal(Some(x), canal, false, na_janela), 96.0, 92.0), aperta.clone());
         let desenho = self.com_novidade(crate::app::Novidade::Musica(canal.to_owned()), 46.0, desenho);
 
         let mut estado = row![rotulo(if x.tocando { "Tocando" } else { "Pausada" }, 11.5, MUTED())].spacing(10);
@@ -416,7 +417,10 @@ impl App {
         } else {
             container(quieto("Entrar na rádio", 28.0, Some(Mensagem::Ouvir(canal.to_owned())))).into()
         };
-        let textos = column![abre(cortado(titulo_da_musica(x), 13.0, TEXTO(), peso(CORPO, SEMI))), estado, controles].spacing(3).width(Length::Fill);
+        let titulo = abre(cortado(titulo_da_musica(x), 13.0, TEXTO(), peso(CORPO, SEMI)), if abre_a_janela { m(MsgPlaylist::Abrir) } else { aperta });
+        // O aviso de playlist nova na sala fica no botão Música, que some com a música tocando
+        let titulo: Element<'a, Mensagem> = if abre_a_janela { self.com_novidade(crate::app::Novidade::PlaylistsNaSala, 4.0, titulo) } else { titulo.into() };
+        let textos = column![titulo, estado, controles].spacing(3).width(Length::Fill);
         row![desenho, textos].spacing(10).align_y(Alignment::Center).width(Length::Fill).into()
     }
 }

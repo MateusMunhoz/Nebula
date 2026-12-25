@@ -7,7 +7,8 @@ use crate::app::{Mensagem, relogio};
 use crate::mapa::{com, fumaca, traco};
 use crate::tema::*;
 use iced::widget::canvas::{self, gradient};
-use iced::widget::{image, stack};
+use crate::nitido::image;
+use iced::widget::{container, stack};
 use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse, window};
 use nebula_media::som_da_musica::{FAIXAS, Ouvido};
 use std::cell::Cell;
@@ -48,6 +49,8 @@ pub struct Eclipse {
     pub cor: Option<Color>,
     /// Estou nesta rádio: o disco sem música ganha a borda na cor de destaque
     pub dentro: bool,
+    /// A capa da música, que enche o disco
+    pub capa: Option<iced::widget::image::Handle>,
     /// O som da música, quando a coroa reage a ele
     pub ouvido: Option<Arc<Ouvido>>,
     /// Pode animar (o app em foco, sem reduzir movimento)
@@ -167,11 +170,10 @@ impl Eclipse {
             let bate = som_no_raio(&estado.niveis, a);
             let ouvindo = 0.16 + comprido * 0.2 + bate * (0.3 + 0.5 * comprido);
             let ponta = r + alcance * (parado + (ouvindo - parado) * estado.som * forca).clamp(0.0, 1.0);
-            // A base entra um pouco no disco, que cobre a emenda
             let meia = largo * passo as f32 * TAU / RAIOS as f32 * 0.42;
-            let (b1, b2, p) = (no_angulo(meio, a - meia, r * 0.97), no_angulo(meio, a + meia, r * 0.97), no_angulo(meio, a + 0.03, ponta));
+            let (b1, b2, p) = (no_angulo(meio, a - meia, r), no_angulo(meio, a + meia, r), no_angulo(meio, a + 0.03, ponta));
             let c = cores[(i / passo as u32 % 3) as usize];
-            let luz = gradient::Linear::new(no_angulo(meio, a, r * 0.97), p).add_stop(0.0, com(c, 0.35 + 0.5 * forca)).add_stop(1.0, com(c, 0.0));
+            let luz = gradient::Linear::new(no_angulo(meio, a, r), p).add_stop(0.0, com(c, 0.35 + 0.5 * forca)).add_stop(1.0, com(c, 0.0));
             let caminho = canvas::Path::new(|d| {
                 d.move_to(b1);
                 d.line_to(p);
@@ -181,8 +183,6 @@ impl Eclipse {
             quadro.fill(&caminho, luz);
         }
         let disco = canvas::Path::circle(meio, r);
-        // Opaco até no vidro: é ele que tapa a luz, e o texto vai em cima
-        quadro.fill(&disco, Color { a: 1.0, ..BG() });
         let borda = if self.toque.is_none() && self.dentro { ACCENT() } else { cores[0] };
         let grave = estado.niveis[0].max(estado.niveis[1]) * estado.som;
         quadro.stroke(&disco, traco(com(borda, (0.45 + 0.35 * forca + 0.2 * grave).min(1.0)), (r / 90.0).max(1.0) * (1.0 + 1.2 * grave)));
@@ -293,6 +293,11 @@ impl canvas::Program<Mensagem> for Eclipse {
         }
         let coroa = estado.coroa.draw(renderer, bounds.size(), |quadro| self.desenhar_coroa(quadro, estado, forca));
         let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        // A capa escurece só para o texto aparecer: sempre no grande, e com o mouse em cima no pequeno
+        let sombra = if self.grande { 0.6 } else { 0.55 * estado.aceso };
+        if self.capa.is_some() && sombra > 0.0 {
+            quadro.fill(&canvas::Path::circle(quadro.center(), Self::raio_do_disco(bounds.size())), com(BG(), sombra));
+        }
         let mira = cursor.position_in(bounds).filter(|p| !estado.segurando && self.na_borda(*p, bounds.size())).map(|p| volta_em(p.x - bounds.width / 2.0, p.y - bounds.height / 2.0));
         if let Some(parte) = self.parte() {
             self.desenhar_ponto(&mut quadro, parte, estado.aceso, mira);
@@ -304,7 +309,7 @@ impl canvas::Program<Mensagem> for Eclipse {
                 (None, Some(mira)) => f64::from(mira) * t.duracao,
                 (None, None) => t.agora(),
             });
-            let (meio, c) = (quadro.center(), if self.arrastando.is_some() || mira.is_some() { TEXTO() } else { MUTED() });
+            let (meio, c) = (quadro.center(), if self.capa.is_some() || self.arrastando.is_some() || mira.is_some() { TEXTO() } else { MUTED() });
             let escrita = |conteudo: String, y: f32, c: Color, tamanho: f32| canvas::Text { content: conteudo, position: Point::new(meio.x, y), color: c, size: tamanho.into(), font: CORPO, align_x: iced::widget::text::Alignment::Center, align_y: iced::alignment::Vertical::Center, ..canvas::Text::default() };
             if self.grande {
                 let tempo = if t.duracao > 0.0 { format!("{onde} de {}", relogio(t.duracao)) } else { onde };
@@ -327,14 +332,16 @@ impl canvas::Program<Mensagem> for Eclipse {
     }
 }
 
-/// O eclipse num quadro de `largura` por `altura`, com o clarão por baixo. O canvas desenha imagens por cima das formas, por isso o
-/// clarão é outra camada
+/// O eclipse num quadro de `largura` por `altura`, com o clarão e a capa por baixo. O canvas desenha imagens por cima das formas, por
+/// isso os dois são outras camadas. Sem capa, o disco é vazado
 pub fn eclipse<'a>(e: Eclipse, largura: f32, altura: f32) -> Element<'a, Mensagem> {
-    let (toque, cor) = (e.toque, e.cores()[0]);
+    let (toque, cor, capa) = (e.toque, e.cores()[0], e.capa.clone());
     let desenho = canvas::Canvas::new(e).width(largura).height(altura);
     let Some(t) = toque else { return desenho.into() };
     let clarao = image(fumaca(cor, 0)).width(largura).height(altura).content_fit(iced::ContentFit::Fill).opacity(if t.tocando { 0.55_f32 } else { 0.25 });
-    stack![clarao, desenho].width(Length::Fixed(largura)).height(Length::Fixed(altura)).into()
+    let lado = Eclipse::raio_do_disco(Size::new(largura, altura)) * 2.0;
+    let capa = capa.map(|c| container(image(c).width(lado).height(lado).content_fit(iced::ContentFit::Cover).border_radius(lado / 2.0).opacity(if t.tocando { 1.0_f32 } else { 0.6 })).center_x(largura).center_y(altura));
+    stack![clarao].push(capa).push(desenho).width(Length::Fixed(largura)).height(Length::Fixed(altura)).into()
 }
 
 /// A cor mais viva de uma capa, clareada para aparecer no escuro. Numa capa sem cor (preto e branco), nenhuma

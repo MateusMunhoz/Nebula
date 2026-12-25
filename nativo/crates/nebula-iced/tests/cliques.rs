@@ -4833,11 +4833,11 @@ fn montar_e_tocar_uma_playlist_na_janela_da_musica() {
     sala.musicas[0].fila.push(ItemDaFila { id: 1, video: "dQw4w9WgXcQ".into(), titulo: String::new(), por: "1".into() });
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
     assert!(app.playlists.alimentador.is_none(), "acabou a playlist");
-    // A música aparece como um cartão na direita, como uma transmissão; clicar nele ouve
+    // A música aparece como um cartão na direita, como uma transmissão; clicar no título abre a janela Música, e o botão dela sai
     assert!(ve(&app, "Tocando") && ve(&app, "1 na fila"));
     // No meio do cartão: o selo fica na ponta, onde a perspectiva do 3D desloca o desenho
     let m = clicar_em(&app, 1115.0, 313.0);
-    assert!(matches!(&m[..], [Mensagem::Ouvir(c)] if c.is_empty()), "{m:?}");
+    assert!(matches!(&m[..], [Mensagem::Playlist(MsgPlaylist::Abrir)]) && !ve(&app, "Música"), "{m:?}");
     // Apagar fica no menu e pede confirmação; mexer em outra coisa desiste
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Abrir), Mensagem::Playlist(MsgPlaylist::Opcoes)]);
     let m = clicar(&app, "Apagar");
@@ -4893,6 +4893,12 @@ fn no_painel_a_borda_do_eclipse_tambem_leva_a_musica_e_a_coroa_so_reage_em_foco(
     let na_borda = toques.iter().position(|m| m.iter().any(|m| matches!(m, Mensagem::ArrastarMusica(s) if (30.0..70.0).contains(s)))).unwrap_or_else(|| panic!("{toques:?}"));
     assert!(!toques[na_borda].iter().any(|m| matches!(m, Mensagem::Ouvir(_))), "na borda não abre a música: {:?}", toques[na_borda]);
     assert!(toques[na_borda..].iter().any(|m| m.iter().any(|m| matches!(m, Mensagem::Ouvir(_)))), "o miolo abre: {toques:?}");
+
+    // O título abre a janela Música, e o botão dela só volta quando a música acaba
+    assert!(matches!(&clicar(&app, "Uma boa")[..], [Mensagem::Playlist(MsgPlaylist::Abrir)]) && !ve(&app, "Música"));
+    let tocando = std::mem::take(&mut app.musicas);
+    assert!(ve(&app, "Música"));
+    app.musicas = tocando;
 
     // Quem não ouve a música não tem som para mostrar
     assert!(!app.coroa_reage("", false));
