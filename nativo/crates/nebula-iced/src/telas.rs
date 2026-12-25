@@ -4109,16 +4109,27 @@ impl App {
         rolagem(linhas).height(Length::Fill).into()
     }
 
-    /// Os temas de cores prontos, como Aparência › Cores do app atual
-    fn corpo_das_cores(&self) -> Element<'_, Mensagem> {
-        use crate::tema::{Bordas, Material, TEMAS_DE_CORES, cor};
-        let cartoes = TEMAS_DE_CORES.iter().map(|t| {
-            let escolhido = self.prefs.tema_de_cores == t.id;
-            let ponto = |hex: u32| container(Space::new()).width(18).height(18).style(caixa(cor(hex), Color { a: 0.3, ..Color::WHITE }, 9.0));
-            let amostra = row![ponto(t.cores.fundo), ponto(t.cores.painel), ponto(t.cores.destaque), ponto(t.cores.fala)].spacing(5);
-            let dentro = column![amostra, rotulo(t.nome, 13.0, TEXTO()).font(peso(CORPO, SEMI))].spacing(10).padding(12).width(190);
-            botao(dentro, Some(PANEL_2()), PANEL_3(), if escolhido { ACCENT() } else { LINE() }, 10.0, Some(Mensagem::EscolherTemaDeCores(t.id.to_owned()))).into()
+    /// Os temas prontos
+    fn temas_de_cores(&self) -> Element<'_, Mensagem> {
+        use crate::tema::{TEMAS_DE_CORES, cor};
+        let todos = TEMAS_DE_CORES.iter().map(|t| (t.id, t.nome, &t.cores));
+        let pilulas = todos.map(|(id, nome, c)| {
+            let escolhido = self.prefs.tema_de_cores == id;
+            // As quatro cores do tema, uma por cima da outra
+            let mut bolinhas = stack![Space::new().width(51).height(18)];
+            for (i, hex) in [c.fundo, c.painel, c.destaque, c.quem_fala.unwrap_or(c.fala)].into_iter().enumerate() {
+                bolinhas = bolinhas.push(pin(container(Space::new()).width(18).height(18).style(redonda(cor(hex), LINE_STRONG(), 9.0))).x(i as f32 * 11.0));
+            }
+            let dentro = container(row![bolinhas, rotulo(nome, 12.5, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None)].spacing(8).align_y(Alignment::Center)).padding(Padding { left: 8.0, right: 13.0, ..Padding::ZERO }).height(32).center_y(32);
+            let b = botao(dentro, Some(if escolhido { PANEL_3() } else { PANEL_2() }), PANEL_3(), if escolhido { ACCENT() } else { LINE() }, 16.0, Some(Mensagem::EscolherTemaDeCores(id.to_owned())));
+            b.into()
         });
+        iced::widget::Row::from_iter(pilulas).spacing(8).wrap().vertical_spacing(8.0).into()
+    }
+
+    /// Aparência › Cores: os temas prontos, as cores de cada parte, o material, a janela e o layout da sala
+    fn corpo_das_cores(&self) -> Element<'_, Mensagem> {
+        use crate::tema::{Bordas, Material, cor};
         // Como o `fecharNaBandeja` da Aparência do app atual
         let bandeja = row![
             column![
@@ -4263,7 +4274,7 @@ impl App {
             material,
             linha_fina(),
             rotulo("As cores mudam na hora e ficam salvas neste PC.", 13.0, TEXTO_2()),
-            iced::widget::Row::from_iter(cartoes).spacing(10).wrap(),
+            self.temas_de_cores(),
             text("Cores do layout").size(15).color(TEXTO()).font(peso(TITULO, SEMI)),
             rotulo("Clique no quadradinho para escolher na paleta, ou digite um código como #3366FF. Muda na hora.", 12.0, MUTED()),
             iced::widget::Row::from_iter(principais).spacing(16).wrap().vertical_spacing(10.0),
