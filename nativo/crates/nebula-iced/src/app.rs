@@ -63,11 +63,11 @@ const MAX_FRASE: usize = 128;
 /// O mosaico dos recentes: quanto o foco e a legenda levam para trocar de quadrado, e cada quadrado para entrar, um depois do outro
 pub const FOCO_DURA: Duration = Duration::from_millis(240);
 /// O balão da frase aparecendo, em segundos: a espera depois de abrir o cartão, de uma linha para a outra, e o que cada linha leva para chegar
-pub const FRASE_ESPERA: f32 = 1.0;
+pub const FRASE_ESPERA: f32 = 0.35;
 pub const LINHA_ESPERA: f32 = 0.055;
 pub const LINHA_CHEGA: f32 = 0.2;
 /// A espera e o bastante para a frase mais longa
-const FRASE_ENTRA: Duration = Duration::from_millis(2500);
+const FRASE_ENTRA: Duration = Duration::from_millis(1850);
 /// Quanto sobra das outras capas enquanto o mouse está em uma
 const FORA_DO_FOCO: f32 = 0.38;
 pub const QUADRADO_ENTRA: Duration = Duration::from_millis(240);
