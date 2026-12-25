@@ -339,7 +339,7 @@ impl App {
     pub(super) fn musica_no_surdo(&self, lado: f32, tamanho: f32, abaixo: bool) -> Element<'_, Mensagem> {
         let ligado = self.prefs.musica_no_surdo;
         let dica_ = if ligado { "Com o fone desligado, a música continua" } else { "Ouvir a música mesmo com o fone desligado" };
-        botao_com_dica(FONE_OFF, if ligado { ACCENT() } else { MUTED() }, lado, tamanho, dica_, abaixo, Mensagem::AlternarMusicaNoSurdo)
+        botao_com_dica(FONE_OFF, if ligado { ACCENT() } else if abaixo { MUTED_NO_FUNDO() } else { MUTED() }, lado, tamanho, dica_, abaixo, Mensagem::AlternarMusicaNoSurdo)
     }
 
     /// A música de um canal como um cartão do tamanho dos de transmissão: a capa do vídeo, o selo e o título. Clicar abre a

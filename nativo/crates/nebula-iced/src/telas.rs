@@ -2589,27 +2589,27 @@ impl App {
             // Live: não há fim nem ponto para combinar
             row![selo_ao_vivo()].height(20).align_y(Alignment::Center).into()
         } else if self.musica_dur >= 1.0 {
-            row![deslizante(0.0..=self.musica_dur, posicao.min(self.musica_dur), Mensagem::ArrastarMusica, Mensagem::SoltarMusica), text(self.musica_tempo.clone()).size(12).color(MUTED()).font(MONO)].spacing(10).align_y(Alignment::Center).height(20).into()
+            row![deslizante(0.0..=self.musica_dur, posicao.min(self.musica_dur), Mensagem::ArrastarMusica, Mensagem::SoltarMusica), text(self.musica_tempo.clone()).size(12).color(MUTED_NO_FUNDO()).font(MONO)].spacing(10).align_y(Alignment::Center).height(20).into()
         } else {
             Space::new().height(20).into()
         };
         let volume = container(controle_de_volume(f32::from(self.prefs.volume_da_musica) / 100.0, 1.0, 0.6, None, |g| Mensagem::VolumeDaMusica((g * 100.0).round()))).width(90);
         let controles = row![
-            botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO(), 36.0, 17.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
-            botao_com_dica(PROXIMA, TEXTO(), 36.0, 17.0, "Próxima", true, Mensagem::Proxima),
-            com_selo(botao_com_dica(LISTA, TEXTO(), 36.0, 17.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 22.0),
+            botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO_NO_FUNDO(), 36.0, 17.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
+            botao_com_dica(PROXIMA, TEXTO_NO_FUNDO(), 36.0, 17.0, "Próxima", true, Mensagem::Proxima),
+            com_selo(botao_com_dica(LISTA, TEXTO_NO_FUNDO(), 36.0, 17.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 22.0),
             Space::new().width(Length::Fill),
             if largura >= 560.0 { self.musica_no_surdo(36.0, 17.0, true) } else { Space::new().into() },
-            icone(ALTO_FALANTE, MUTED(), 16.0),
+            icone(ALTO_FALANTE, MUTED_NO_FUNDO(), 16.0),
             volume,
             if na_flutuante {
                 botao_com_dica(SOBREPOSTO, ACCENT(), 36.0, 17.0, "Trazer de volta da janela flutuante", true, Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))
             } else {
-                botao_com_dica(SOBREPOSTO, TEXTO(), 36.0, 17.0, "Abrir em janela flutuante (fica por cima do jogo)", true, Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))
+                botao_com_dica(SOBREPOSTO, TEXTO_NO_FUNDO(), 36.0, 17.0, "Abrir em janela flutuante (fica por cima do jogo)", true, Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))
             },
-            botao_com_dica(MINIMIZAR, TEXTO(), 36.0, 17.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
+            botao_com_dica(MINIMIZAR, TEXTO_NO_FUNDO(), 36.0, 17.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
             botao_com_dica(PARAR, DANGER(), 36.0, 17.0, "Parar a música para todos", true, Mensagem::PararMusica),
-            botao_com_dica(J_FECHAR, TEXTO(), 36.0, 16.0, "Sair da rádio", true, Mensagem::PararDeOuvir),
+            botao_com_dica(J_FECHAR, TEXTO_NO_FUNDO(), 36.0, 16.0, "Sair da rádio", true, Mensagem::PararDeOuvir),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -2704,8 +2704,8 @@ impl App {
         let camadas = camadas.push(pin(reserva).x(lugar.x).y(lugar.y - y0));
         if !lugar.grande {
             let titulo = self.musica.as_ref().filter(|m| !m.titulo.is_empty()).map_or("Música do YouTube".to_owned(), |m| m.titulo.clone());
-            let nome = botao(rotulo(titulo, 12.0, TEXTO()).wrapping(text::Wrapping::None), None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(Mensagem::Destacar(MUSICA_NO_PALCO.into()))).width(Length::Fill);
-            let faixa = row![icone(MUSICA, ACCENT(), 13.0), nome, botao_icone(MINIMIZAR, MUTED(), 26.0, 13.0, false, Mensagem::MinimizarMusica)].spacing(4).align_y(Alignment::Center).height(32);
+            let nome = botao(rotulo(titulo, 12.0, TEXTO_NO_FUNDO()).wrapping(text::Wrapping::None), None, Color::TRANSPARENT, Color::TRANSPARENT, 0.0, Some(Mensagem::Destacar(MUSICA_NO_PALCO.into()))).width(Length::Fill);
+            let faixa = row![icone(MUSICA, ACCENT(), 13.0), nome, botao_icone(MINIMIZAR, MUTED_NO_FUNDO(), 26.0, 13.0, false, Mensagem::MinimizarMusica)].spacing(4).align_y(Alignment::Center).height(32);
             return camadas.push(pin(container(faixa).width(lugar.largura).clip(true)).x(lugar.x).y(lugar.y - y0 + lugar.altura + 2.0));
         }
         let tocando = self.musica.as_ref().is_some_and(|m| m.tocando);
@@ -2715,27 +2715,27 @@ impl App {
         let tempo: Element<'a, Mensagem> = if self.musica_ao_vivo {
             row![selo_ao_vivo(), Space::new().width(Length::Fill)].into()
         } else if self.musica_dur >= 1.0 {
-            row![deslizante(0.0..=self.musica_dur, posicao.min(self.musica_dur), Mensagem::ArrastarMusica, Mensagem::SoltarMusica), text(self.musica_tempo.clone()).size(12).color(MUTED()).font(MONO)].spacing(8).align_y(Alignment::Center).into()
+            row![deslizante(0.0..=self.musica_dur, posicao.min(self.musica_dur), Mensagem::ArrastarMusica, Mensagem::SoltarMusica), text(self.musica_tempo.clone()).size(12).color(MUTED_NO_FUNDO()).font(MONO)].spacing(8).align_y(Alignment::Center).into()
         } else {
             Space::new().width(Length::Fill).into()
         };
         let volume = container(controle_de_volume(f32::from(self.prefs.volume_da_musica) / 100.0, 1.0, 0.6, None, |g| Mensagem::VolumeDaMusica((g * 100.0).round()))).width(80);
         let controles = row![
-            botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO(), 32.0, 16.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
-            botao_com_dica(PROXIMA, TEXTO(), 32.0, 16.0, "Próxima", true, Mensagem::Proxima),
-            com_selo(botao_com_dica(LISTA, TEXTO(), 32.0, 16.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 20.0),
+            botao_com_dica(if tocando { PAUSAR } else { TOCAR }, TEXTO_NO_FUNDO(), 32.0, 16.0, if tocando { "Pausar para todos" } else { "Continuar para todos" }, true, Mensagem::TocarOuPausar),
+            botao_com_dica(PROXIMA, TEXTO_NO_FUNDO(), 32.0, 16.0, "Próxima", true, Mensagem::Proxima),
+            com_selo(botao_com_dica(LISTA, TEXTO_NO_FUNDO(), 32.0, 16.0, "Fila", true, Mensagem::AlternarFila), na_fila as u32, 20.0),
             container(tempo).width(Length::Fill),
             if lugar.largura >= 560.0 { self.musica_no_surdo(32.0, 16.0, true) } else { Space::new().into() },
-            icone(ALTO_FALANTE, MUTED(), 15.0),
+            icone(ALTO_FALANTE, MUTED_NO_FUNDO(), 15.0),
             volume,
             if na_flutuante {
                 botao_com_dica(SOBREPOSTO, ACCENT(), 32.0, 16.0, "Trazer de volta da janela flutuante", true, Mensagem::FecharFlutuante(MUSICA_NA_FLUTUANTE.into()))
             } else {
-                botao_com_dica(SOBREPOSTO, TEXTO(), 32.0, 16.0, "Abrir em janela flutuante (fica por cima do jogo)", true, Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))
+                botao_com_dica(SOBREPOSTO, TEXTO_NO_FUNDO(), 32.0, 16.0, "Abrir em janela flutuante (fica por cima do jogo)", true, Mensagem::AbrirFlutuante(MUSICA_NA_FLUTUANTE.into()))
             },
-            botao_com_dica(MINIMIZAR, TEXTO(), 32.0, 16.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
+            botao_com_dica(MINIMIZAR, TEXTO_NO_FUNDO(), 32.0, 16.0, "Minimizar, sem parar a música", true, Mensagem::MinimizarMusica),
             botao_com_dica(PARAR, DANGER(), 32.0, 16.0, "Parar a música para todos", true, Mensagem::PararMusica),
-            botao_com_dica(J_FECHAR, TEXTO(), 32.0, 15.0, "Sair da rádio", true, Mensagem::PararDeOuvir),
+            botao_com_dica(J_FECHAR, TEXTO_NO_FUNDO(), 32.0, 15.0, "Sair da rádio", true, Mensagem::PararDeOuvir),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
@@ -2764,7 +2764,7 @@ impl App {
             if lugar.grande {
                 camadas = camadas.push(pin(self.barra_do_video(v, lugar.largura)).x(lugar.x).y(lugar.y - y0 + lugar.altura - 1.0));
             } else {
-                let faixa = row![rotulo(v.nome.as_str(), 12.0, TEXTO()).wrapping(text::Wrapping::None).width(Length::Fill), botao_icone(J_FECHAR, MUTED(), 26.0, 13.0, false, Mensagem::PararDeAssistir(v.id.clone()))].align_y(Alignment::Center).height(32);
+                let faixa = row![rotulo(v.nome.as_str(), 12.0, TEXTO_NO_FUNDO()).wrapping(text::Wrapping::None).width(Length::Fill), botao_icone(J_FECHAR, MUTED_NO_FUNDO(), 26.0, 13.0, false, Mensagem::PararDeAssistir(v.id.clone()))].align_y(Alignment::Center).height(32);
                 camadas = camadas.push(pin(container(faixa).width(lugar.largura)).x(lugar.x).y(lugar.y - y0 + lugar.altura + 2.0));
             }
         }
