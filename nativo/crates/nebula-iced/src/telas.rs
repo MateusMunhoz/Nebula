@@ -4132,7 +4132,7 @@ impl App {
     /// A miniatura, a faixa com as partes e, embaixo, a cor da parte escolhida
     fn suas_cores(&self) -> Element<'_, Mensagem> {
         use crate::edicao_de_cores::{PARTES, automatica, codigo, mostrada, valor};
-        use crate::tema::{aparencia_do_tema, como_aparece, cor, em_hex, ler_hex, paleta_das_cores};
+        use crate::tema::{aparencia_do_tema, como_aparece, cor, em_hex, ler_hex, paleta_das_cores, texto_dificil};
         let e = &self.edicao_de_cores;
         let proprias = self.prefs.cores_proprias.as_ref();
         let agora = self.cores_de_agora();
@@ -4223,7 +4223,13 @@ impl App {
             };
             cor_ = cor_.push(column![area(Parte::Quadro, 130.0), area(Parte::Matiz, 18.0)].spacing(8));
         }
-        let tudo = column![cabeca, previa, iced::widget::Row::from_iter(faixa), container(cor_).padding(Padding::from([10, 12])).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 14.0))].spacing(10);
+        let mut tudo = column![cabeca, previa, iced::widget::Row::from_iter(faixa), container(cor_).padding(Padding::from([10, 12])).width(Length::Fill).style(caixa(PANEL_2(), LINE(), 14.0))].spacing(10);
+        if texto_dificil(&agora) {
+            // Em preto ou branco, e não na cor do texto escolhido, que é a que não dá para ler
+            let tinta = tinta_sobre(Color { a: 1.0, ..PANEL() });
+            let corrigir = botao(container(rotulo("Corrigir", 12.5, tinta_sobre(AVISO())).font(peso(CORPO, SEMI))).padding(Padding::from([0, 14])).height(28).center_y(28), Some(AVISO()), AVISO(), Color::TRANSPARENT, 14.0, Some(Mensagem::CorrigirTexto));
+            tudo = tudo.push(row![rotulo("O texto está difícil de ler com estas cores.", 12.5, tinta).width(Length::Fill), corrigir].spacing(10).align_y(Alignment::Center));
+        }
         tudo.into()
     }
 

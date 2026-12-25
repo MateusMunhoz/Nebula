@@ -551,6 +551,8 @@ pub enum Mensagem {
     DesfazerCores,
     /// As cores do padrão, sem mexer no material nem nas bordas
     RestaurarCores,
+    /// O texto escolhido não dá para ler: volta ao automático
+    CorrigirTexto,
     /// Aparência › Cores: a amostra abre ou fecha o seletor visual dessa cor (com a cor que ela mostra agora)
     AlternarSeletorDeCor(&'static str, u32),
     /// Arrastou no seletor: muda na hora, sem gravar
@@ -6283,6 +6285,12 @@ impl App {
                 let base = self.cores_da_base();
                 self.edicao_de_cores.terminar();
                 self.por_cor(campo, crate::edicao_de_cores::valor(&base, campo));
+                self.edicao_de_cores.terminar();
+                return self.trocar_cores();
+            }
+            Mensagem::CorrigirTexto => {
+                self.edicao_de_cores.terminar();
+                self.por_cor("text", None);
                 self.edicao_de_cores.terminar();
                 return self.trocar_cores();
             }
