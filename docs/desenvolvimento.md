@@ -207,6 +207,8 @@ entra em `PACK_FILES` nem em `build.files`, e o app atual não muda por causa de
   abre a janela, monta um avatar, usa como foto e confere que ele volta igual.
 - **Música:** `cargo run -p nebula-iced --example musica_real` abre a janela e testa, sem som, entrar, pôr música, ouvir, pausar e retomar.
   Precisa de internet e do WebView2. `--example fila_real -- PASTA` passa pela fila contra a sala de verdade, sem o player.
+- **Menu Mais por cima do vídeo:** `cargo run -p nebula-iced --example mais_real -- PASTA_DAS_FOTOS` abre a janela e confere, sem som, que a tela
+  assistida e o YouTube continuam à vista em volta do menu.
 - **Voz:** `cargo test -p nebula-media --test voz_real` conversa com o `voice.js` usando um tom, sem abrir dispositivos. `-- --ignored` usa o microfone
   de verdade, e `cargo run -p nebula-media --example som_real` abre o microfone e o alto-falante por 3 s e mostra o volume. Nenhum deles grava.
 - **Assistir:** `cargo run -p nebula-iced --example assistir_real -- PASTA` faz duas pessoas transmitirem e confere pela cor na tela se cada vídeo está

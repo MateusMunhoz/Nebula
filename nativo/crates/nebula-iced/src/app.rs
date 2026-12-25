@@ -30,6 +30,9 @@ mod canais;
 pub use canais::{Canais, MsgCanais};
 mod novidades;
 mod celular;
+mod conversas;
+pub use conversas::{MENSAGENS_NA_TELA, MenuDaMensagem, texto_dos_trechos};
+use conversas::Rolagem;
 mod comando;
 pub use comando::{ComandoDeVoz, MsgComando};
 pub use atualizacao::{Atualizacao, MsgAtualizacao, Origem as OrigemDaAtualizacao};
@@ -48,7 +51,7 @@ use direto::Diretas;
 use crate::player::{Player, Situacao, id_do_link};
 use crate::preferencias::{BarraSalva, Preferencias, id_de_conta, pasta_do_app};
 use crate::prova::{Provas, Recebida};
-use crate::superficie::Superficie;
+use crate::superficie::{Furo, Superficie};
 use crate::tema::{CORPO, cor_da_pessoa};
 
 /// Segundos de diferença para o ponto da sala antes de corrigir, como em renderer/musica.js
@@ -85,6 +88,10 @@ pub const CONTROLES_DA_TELA: f32 = 46.0;
 pub const PILULA_DAS_TELAS: f32 = 50.0;
 /// O campo de escrever da conversa aberta, para o foco ir para ele ao abrir
 pub const CAMPO_DA_CONVERSA: &str = "campo-da-conversa";
+/// O campo de escrever para a sala
+pub const CAMPO_DO_CHAT: &str = "campo-do-chat";
+/// A lista de mensagens da conversa aberta
+pub const LISTA_DA_CONVERSA: &str = "lista-da-conversa";
 /// A senha do Criar sala com senha: o diálogo abre com o cursor nela
 pub const CAMPO_DA_SENHA_NOVA: &str = "campo-da-senha-nova";
 /// Os campos da janela Música: o de cima (link ou nome) e o do nome da playlist
@@ -302,6 +309,10 @@ pub struct Linha {
     pub de: String,
     pub trechos: Vec<Trecho>,
     pub cor: Color,
+    /// O dia dela, na primeira de cada dia
+    pub dia: Option<chrono::NaiveDate>,
+    /// Um aviso da própria sala, e não de uma pessoa
+    pub sistema: bool,
     /// Mensagem seguida da mesma pessoa, sem repetir nome e hora
     pub agrupada: bool,
     /// Chama você
@@ -597,7 +608,38 @@ pub enum Mensagem {
     TirarAnexo(usize),
     /// As miniaturas das imagens que vão com a próxima mensagem
     AnexosVistos(Vec<(std::path::PathBuf, image::Handle)>),
+    /// Ctrl+V fora de um campo; com um campo que já tratou a tecla; e o campo que era: o da conversa ou o da sala
     Colar,
+    ColarNoCampo,
+    ColarEm(bool),
+    /// Um arquivo de fora por cima da janela, e solto nela
+    ArquivoPorCima(bool),
+    Soltou(std::path::PathBuf),
+    /// Anda pelas sugestões do @
+    MoverMencao(i32),
+    /// As listas rolaram ou cresceram: quanto falta para o fim e a altura de tudo
+    RolouOChat(f32, f32),
+    RolouAConversa(f32, f32),
+    IrParaOFimDaConversa,
+    CarregarAntigas,
+    TirarAnexoDaConversa(usize),
+    /// Mandar de novo uma mensagem que não foi (amigo, id)
+    Reenviar(String, String),
+    /// Tira deste PC, sem perguntar: a que nem chegou a ir (amigo, id)
+    ApagarNaoEnviada(String, String),
+    /// O menu do botão direito numa mensagem: abre (a conversa, ou nada na sala; a id; onde), e o que se escolhe nele
+    AbrirMenuDaMensagem(Option<String>, String, Point),
+    FecharMenuDaMensagem,
+    CopiarMensagem,
+    /// O botão Copiar que aparece com o mouse em cima da mensagem da sala
+    CopiarDoChat(String),
+    /// Um trecho marcado com o mouse: Ctrl+C, ou "Copiar o trecho" no menu
+    CopiarTrecho(String),
+    /// O botão direito foi em cima de um trecho marcado: o menu que abriu o oferece
+    TrechoNoMenu(String),
+    CopiarLink,
+    ApagarMensagem,
+    SilenciarConversa(String),
     BaixarArquivo(String, ArquivoChat),
     CancelarArquivo(String),
     SalvarArquivo(String, String),
@@ -1329,6 +1371,19 @@ pub struct App {
     pub chat_no_fim: bool,
     /// Mandei uma mensagem: o chat desce até ela
     descer_o_chat: bool,
+    rolagem_do_chat: Rolagem,
+    /// A conexão com a sala caiu e está voltando
+    pub sala_caiu: bool,
+    /// O que mandei enquanto isso: vai quando ela voltar
+    pub esperando_a_sala: Vec<String>,
+    /// Quantos envios com arquivo estão sendo preparados
+    pub preparando_anexos: usize,
+    /// Qual das sugestões do @ o Enter põe, e se o Esc fechou a lista
+    pub mencao: usize,
+    mencao_fechada: bool,
+    /// Um arquivo de fora está por cima da janela
+    pub arrastando_arquivo: bool,
+    pub menu_da_mensagem: Option<MenuDaMensagem>,
     pub chat_texto: text_editor::Content,
     /// O que vai junto com a próxima mensagem
     pub anexos: Vec<std::path::PathBuf>,
@@ -1568,6 +1623,8 @@ pub struct App {
     /// As subsalas de quando pedi uma nova: a que aparecer é a minha, e eu entro nela
     esperando_subsala: Option<(Vec<String>, Instant)>,
     lugares_mostrados: HashMap<String, (i32, i32, i32, i32)>,
+    /// O furo aberto em cada janela de vídeo (e no player), com o lugar dela quando ele foi feito
+    furos: HashMap<String, ((i32, i32, i32, i32), Furo)>,
     ouvinte: Ouvinte,
     conta_servico: Option<Conta>,
     /// O ícone perto do relógio. Os testes não põem
@@ -1692,6 +1749,20 @@ pub struct App {
     pub conversa: Option<String>,
     /// O que estou escrevendo na conversa aberta
     pub conversa_texto: text_editor::Content,
+    /// O que ficou escrito para cada amigo, e os arquivos que vão com a próxima mensagem dele
+    rascunhos: HashMap<String, String>,
+    pub anexos_da_conversa: HashMap<String, Vec<std::path::PathBuf>>,
+    /// Os amigos com arquivos sendo preparados para ir
+    pub preparando_direto: HashSet<String>,
+    /// Na conversa aberta: a mensagem embaixo da linha "N mensagens novas", com o número dela
+    pub novas_da_conversa: Option<(String, u32)>,
+    /// Chegou mensagem embaixo do que está na tela
+    pub conversa_com_novas: bool,
+    pub rolagem_da_conversa: Rolagem,
+    /// Quantas mensagens antigas a mais a janela mostra
+    pub antigas_na_tela: usize,
+    /// A RazzeAPI não responde: o que escrevo espera
+    pub conta_sem_rede: bool,
     /// As conversas travadas: aberta, clicar fora não minimiza
     pub travadas: HashSet<String>,
     /// A conversa da barra sendo arrastada, e onde ela cairia (a conversa embaixo do mouse e se é a metade da direita)
@@ -1840,7 +1911,16 @@ fn marcar_da_internet(arquivo: &std::path::Path) {
 
 /// Um print copiado vira arquivo, com um nome com a hora, como no app atual
 fn imagem_colada(pasta: std::path::PathBuf) -> Vec<std::path::PathBuf> {
-    let Some(imagem) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_image().ok()) else { return Vec::new() };
+    let Ok(mut c) = arboard::Clipboard::new() else { return Vec::new() };
+    // Arquivos copiados no Explorador vão como são
+    if let Ok(caminhos) = c.get().file_list() {
+        return caminhos.into_iter().filter(|p| p.is_file()).collect();
+    }
+    // Uma célula do Excel ou um pedaço do Word vem também como imagem: o texto, que o campo já colou, é o que se quis copiar
+    if c.get_text().is_ok_and(|t| !t.trim().is_empty()) {
+        return Vec::new();
+    }
+    let Ok(imagem) = c.get_image() else { return Vec::new() };
     let _ = std::fs::create_dir_all(&pasta);
     let caminho = pasta.join(format!("imagem-colada-{}.png", Local::now().format("%H-%M-%S")));
     let ok = image_crate::save_buffer(&caminho, &imagem.bytes, imagem.width as u32, imagem.height as u32, image_crate::ExtendedColorType::Rgba8).is_ok();
@@ -2097,6 +2177,14 @@ impl App {
             divisoria_novas: None,
             chat_no_fim: true,
             descer_o_chat: false,
+            rolagem_do_chat: Rolagem::default(),
+            sala_caiu: false,
+            esperando_a_sala: Vec::new(),
+            preparando_anexos: 0,
+            mencao: 0,
+            mencao_fechada: false,
+            arrastando_arquivo: false,
+            menu_da_mensagem: None,
             chat_texto: text_editor::Content::new(),
             anexos: Vec::new(),
             vistas_dos_anexos: HashMap::new(),
@@ -2259,6 +2347,7 @@ impl App {
             aviso_n: 0,
             voz_desde: None,
             lugares_mostrados: HashMap::new(),
+            furos: HashMap::new(),
             ouvinte: Ouvinte::default(),
             conta_servico: conta_servico.flatten(),
             bandeja,
@@ -2344,6 +2433,14 @@ impl App {
             chips: Vec::new(),
             conversa: None,
             conversa_texto: text_editor::Content::new(),
+            rascunhos: HashMap::new(),
+            anexos_da_conversa: HashMap::new(),
+            preparando_direto: HashSet::new(),
+            novas_da_conversa: None,
+            conversa_com_novas: false,
+            rolagem_da_conversa: Rolagem::default(),
+            antigas_na_tela: 0,
+            conta_sem_rede: false,
             travadas: HashSet::new(),
             arrasto_chip: None,
             sobre_chip: None,
@@ -2378,11 +2475,12 @@ impl App {
         (app, window::oldest().and_then(|id| Task::done(Mensagem::Aberta(id))))
     }
 
-    /// Com um painel aberto, o vídeo e o player são outras janelas e cobririam ele, então saem da frente
+    /// Com um painel aberto, o vídeo e o player são outras janelas e cobririam ele, então saem da frente. O Mais não conta: é
+    /// pequeno, e eles só abrem um furo no lugar dele (`furar_os_videos`)
     pub fn cobre_palco(&self) -> bool {
         // No modo 3D com zoom no chat ou nas pessoas, as telas não aparecem
         let zoom_fora_das_telas = self.modo_3d_ativo() && matches!(self.zoom_3d, Some(crate::tres_d::Painel::Chat | crate::tres_d::Painel::Pessoas));
-        self.tem_painel() || self.no_inicio || self.chamada.is_some() || zoom_fora_das_telas
+        self.tem_painel_fora_o_mais() || self.no_inicio || self.chamada.is_some() || zoom_fora_das_telas
     }
 
     /// Algo aberto por cima da tela, que um clique fora fecha
@@ -2396,7 +2494,7 @@ impl App {
     }
 
     fn tem_painel_fora_o_mais(&self) -> bool {
-        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.avatar.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.menu_de_criar.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
+        self.conta_aberta || self.amigos_aberto || self.menu_aberto || self.menu_da_mensagem.is_some() || self.menu_da_tela.is_some() || self.menu_de_cameras.is_some() || self.escolhendo_tela || self.ajustes_de_voz || self.volume_de.is_some() || self.sol_aberto.is_some() || self.imagem_aberta.is_some() || self.fila_aberta || self.conversa.as_ref().is_some_and(|c| !self.travadas.contains(c)) || self.mais_conversas || self.ligando_para.is_some() || self.trocar_de_sala.is_some() || self.testes_abertos || self.youtube.is_some() || self.avatar.is_some() || self.configuracoes.is_some() || self.novidades_abertas || self.volume_aberto || self.menu_da_conta || self.menu_do_amigo.is_some() || self.menu_de_criar.is_some() || self.lista_do_passo_a_passo.is_some() || self.apoio_aberto || self.feedback_aberto || self.playlists.aberta || self.playlists.guardando.is_some()
     }
 
     /// A espera antes de fechar o Mais, para o mouse poder ir do botão ao menu
@@ -3022,12 +3120,15 @@ impl App {
         let mut som_do_chat = None;
         for (i, l) in sala.chat.iter().enumerate() {
             let anterior = i.checked_sub(1).and_then(|a| sala.chat.get(a));
-            let agrupada = anterior.is_some_and(|a| a.de == l.de && l.quando - a.quando < AGRUPAR_MS);
+            let quando = Local.timestamp_millis_opt(l.quando).single();
+            let dia = quando.map(|q| q.date_naive());
+            let dia = dia.filter(|_| anterior.is_none_or(|a| Local.timestamp_millis_opt(a.quando).single().map(|q| q.date_naive()) != dia));
+            let agrupada = dia.is_none() && anterior.is_some_and(|a| a.de == l.de && a.sistema == l.sistema && l.quando - a.quando < AGRUPAR_MS);
             let minha = l.de == sala.eu;
-            let chamou = !minha && me_chamou(&l.texto, &eu);
-            let inedita = self.vistas.insert(l.id.clone());
-            let nova = inedita && !primeira_vez;
             let pedacos = trechos(&l.texto, &nomes, &eu);
+            let chamou = !minha && !l.sistema && me_chamou(&pedacos);
+            let inedita = self.vistas.insert(l.id.clone());
+            let nova = inedita && !primeira_vez && !l.sistema;
             // O primeiro link de vídeo ganha a prévia, buscada uma vez (o histórico também)
             let video = pedacos.iter().find_map(|t| if let Trecho::Link(e) = t { id_do_link(e) } else { None });
             if let Some(v) = video.as_ref().filter(|_| inedita && self.prefs.previa_youtube)
@@ -3052,6 +3153,7 @@ impl App {
                 // Fora de vista (chat fechado, mapa na frente, app sem foco ou rolado para cima): conta como nova, e a primeira
                 // de um lote leva a linha "N mensagens novas"; com o chat fechado, também um aviso, como o app atual
                 if !self.chat_a_vista() || !self.chat_no_fim {
+                    self.rolagem_do_chat.chegou = !self.chat_no_fim;
                     if self.chat_novas == 0 {
                         self.divisoria_novas = Some((l.id.clone(), 0));
                     }
@@ -3072,7 +3174,9 @@ impl App {
             }
             linhas.push(Linha {
                 id: l.id.clone(),
-                hora: Local.timestamp_millis_opt(l.quando).single().map(|t| t.format("%H:%M").to_string()).unwrap_or_default(),
+                hora: quando.map(|t| t.format("%H:%M").to_string()).unwrap_or_default(),
+                dia,
+                sistema: l.sistema,
                 nome: l.nome.clone(),
                 de: l.de.clone(),
                 trechos: pedacos,
@@ -3083,6 +3187,7 @@ impl App {
                 video,
             });
         }
+        self.soltar_as_que_sairam(&linhas);
         self.chat = linhas;
         if let Some(evento) = som_do_chat {
             self.tocar(evento);
@@ -3460,11 +3565,13 @@ impl App {
     pub fn sugestoes_de_mencao(&self) -> Vec<String> {
         let texto = self.chat_texto.text();
         let Some((_, parte)) = texto.trim_end_matches('\n').rsplit_once('@').filter(|(antes, _)| antes.is_empty() || antes.ends_with(char::is_whitespace)) else { return Vec::new() };
-        if parte.len() > 24 || parte.contains('\n') {
+        if self.mencao_fechada || parte.len() > 24 || parte.contains('\n') {
             return Vec::new();
         }
         let busca = parte.to_lowercase();
-        self.pessoas.iter().filter(|p| !p.eu).map(|p| p.nome.clone()).chain(["todos".to_owned()]).filter(|n| n.to_lowercase().starts_with(&busca)).take(6).collect()
+        let nomes: Vec<String> = self.pessoas.iter().filter(|p| !p.eu).map(|p| p.nome.clone()).chain(["todos".to_owned()]).filter(|n| n.to_lowercase().starts_with(&busca)).take(6).collect();
+        // Já escreveu o nome inteiro: não falta completar, e o Enter manda
+        if matches!(&nomes[..], [n] if n.to_lowercase() == busca) { Vec::new() } else { nomes }
     }
 
     /// Fora de uma sala, o que vem da área de transferência ou é arrastado não tem para onde ir
@@ -3496,11 +3603,12 @@ impl App {
         }
         self.chat_texto = text_editor::Content::new();
         let anexos = std::mem::take(&mut self.anexos);
-        self.vistas_dos_anexos.clear();
+        self.limpar_vistas();
         if anexos.is_empty() {
-            self.partes.enviar(Comando::Chat(texto));
+            self.mandar_para_a_sala(texto);
             return Task::none();
         }
+        self.preparando_anexos += 1;
         // Os arquivos saem sem os metadados, preparados fora da tela (um vídeo grande leva um tempo), cada um numa pasta só dele
         let pastas: Vec<_> = (0..anexos.len() as u64).map(|i| self.enviados.join(format!("{}-{}", std::process::id(), self.envios + i))).collect();
         self.envios += anexos.len() as u64;
@@ -3509,6 +3617,7 @@ impl App {
 
     /// Os anexos prontos: cada um vai como arquivo no chat, e o texto vai junto do primeiro (ou sozinho, se nenhum foi)
     fn mandar_anexos(&mut self, texto: String, prontos: Vec<Result<std::path::PathBuf, String>>) -> Task<Mensagem> {
+        self.preparando_anexos = self.preparando_anexos.saturating_sub(1);
         if !self.em_sala() {
             return Task::none();
         }
@@ -3518,6 +3627,9 @@ impl App {
             match pronto.and_then(|caminho| self.arquivos.oferecer(&caminho).map(|arquivo| (caminho, arquivo))) {
                 Ok((caminho, arquivo)) => {
                     let texto = legenda.take().unwrap_or_default();
+                    if self.sala_caiu {
+                        self.esperando_a_sala.push(format!("{texto} [{}]", arquivo.nome).trim().to_owned());
+                    }
                     self.partes.enviar(Comando::ChatComArquivo(protocolo::chat_com_arquivo(&texto, &arquivo)));
                     self.estados.insert(arquivo.id.clone(), EstadoArquivo::Pronto(caminho.clone()));
                     if e_imagem(&arquivo) {
@@ -3528,7 +3640,7 @@ impl App {
             }
         }
         if let Some(texto) = legenda.filter(|t| !t.is_empty()) {
-            self.partes.enviar(Comando::Chat(texto));
+            self.mandar_para_a_sala(texto);
         }
         Task::batch(tarefas)
     }
@@ -3945,8 +4057,58 @@ impl App {
         self.hwnd
     }
 
-    /// Acerta a janela do vídeo. Ela só aparece com o primeiro quadro: até lá, a tela mostra "Conectando…"
+    /// Acerta as janelas de vídeo e o player, e abre neles o furo do menu Mais
     fn atualizar_janelas(&mut self) {
+        self.posicionar_janelas();
+        self.furar_os_videos();
+    }
+
+    /// O Mais aberto aparece por cima do vídeo e do player por um furo na janela deles, e eles continuam à vista em volta
+    fn furar_os_videos(&mut self) {
+        let furo = self.furo_do_mais();
+        if furo.is_none() && self.furos.is_empty() {
+            return;
+        }
+        let e = f64::from(self.escala);
+        let mut janelas = self.lugares_mostrados.clone();
+        if let Some((x, y, l, a)) = self.ouvinte.lugar.filter(|l| *l != FORA_DA_TELA) {
+            let px = |v: i64| (v as f64 * e).round() as i32;
+            janelas.insert(MUSICA_NO_PALCO.to_owned(), (px(x), px(y), px(l), px(a)));
+        }
+        let mut novos = HashMap::new();
+        if let Some((x, y, l, a, raio)) = furo {
+            for (id, lugar) in janelas {
+                let dentro = x < lugar.0 + lugar.2 && lugar.0 < x + l && y < lugar.1 + lugar.3 && lugar.1 < y + a;
+                // A que está numa janela flutuante não fica embaixo do menu
+                if dentro && !self.em_flutuante(&id) {
+                    novos.insert(id, (lugar, (x - lugar.0, y - lugar.1, l, a, raio)));
+                }
+            }
+        }
+        let musica_pequena = self.lugares().iter().any(|l| l.id == MUSICA_NO_PALCO && !l.grande);
+        let superficies = self.partes.superficies.lock().unwrap();
+        for id in self.furos.keys().chain(novos.keys()).collect::<HashSet<_>>() {
+            let novo = novos.get(id);
+            if self.furos.get(id) == novo {
+                continue;
+            }
+            let furo = novo.map(|(_, f)| *f);
+            if id != MUSICA_NO_PALCO {
+                if let Some(s) = superficies.get(id) {
+                    s.furar(furo);
+                }
+            } else if let Some(player) = &self.ouvinte.player {
+                crate::superficie::furar(player.hwnd(), furo);
+                // Com o Mais aberto, o clique fora dele tem de chegar ao app, que fecha o menu
+                player.aceitar_o_mouse(furo.is_none() && !musica_pequena);
+            }
+        }
+        drop(superficies);
+        self.furos = novos;
+    }
+
+    /// Acerta a janela do vídeo. Ela só aparece com o primeiro quadro: até lá, a tela mostra "Conectando…"
+    fn posicionar_janelas(&mut self) {
         self.acertar_a_musica_flutuante();
         self.posicionar_player();
         let e = self.escala;
@@ -4259,6 +4421,15 @@ impl App {
                     self.nao_lidas.clear();
                     self.chips.clear();
                     self.conversa = None;
+                    self.conversa_texto = text_editor::Content::new();
+                    self.rascunhos.clear();
+                    self.anexos_da_conversa.clear();
+                    self.preparando_direto.clear();
+                    self.limpar_vistas();
+                    self.menu_da_mensagem = None;
+                    self.novas_da_conversa = None;
+                    self.conversa_com_novas = false;
+                    self.erro_da_conversa.clear();
                     self.travadas.clear();
                     self.barra_de.clear();
                     self.arrasto_chip = None;
@@ -4276,10 +4447,12 @@ impl App {
                     self.anunciar_conta();
                 }
                 self.pedir_provas();
+                let direto = self.tentar_direto_de_novo();
                 if entrou_na_conta {
                     self.esquecer_envio_da_atividade();
-                    return self.ler_atividade(false);
+                    return Task::batch([direto, self.ler_atividade(false)]);
                 }
+                return direto;
             }
             EventoConta::Provador(p) => {
                 self.provas.usar(p);
@@ -4294,12 +4467,18 @@ impl App {
             }
             EventoConta::Conversas(lista) => {
                 self.conversas = lista.into_iter().collect();
-                self.pedir_imagens_diretas();
+                return self.pedir_imagens_diretas();
             }
             EventoConta::Mensagem { amigo, mensagem } => {
                 self.receber_mensagem(amigo, mensagem);
-                self.pedir_imagens_diretas();
+                return self.pedir_imagens_diretas();
             }
+            EventoConta::Envio { amigo, id, envio } => {
+                if let Some(m) = self.conversas.get_mut(&amigo).and_then(|l| l.iter_mut().rev().find(|m| m.id == id)) {
+                    m.envio = envio;
+                }
+            }
+            EventoConta::SemRede(sem) => self.conta_sem_rede = sem,
             EventoConta::Sinais(sinais) => return self.sinais_diretos(sinais),
             EventoConta::SemSinais => self.diretas.sem_sinais = true,
             EventoConta::SinalNaoFoi { amigo, .. } => {
@@ -4313,15 +4492,7 @@ impl App {
                 }
             }
             EventoConta::Imagem { id, imagem } => return self.imagem_do_disco(id, imagem),
-            EventoConta::NaoEnviou { amigo, texto, motivo } => {
-                if self.conversa.as_deref() != Some(amigo.as_str()) {
-                    return self.avisar(motivo);
-                }
-                self.erro_da_conversa = motivo;
-                if self.texto_da_conversa().is_empty() {
-                    self.conversa_texto = text_editor::Content::with_text(&texto);
-                }
-            }
+            EventoConta::NaoEnviou { amigo, texto, motivo } => return self.nao_enviou(amigo, texto, motivo),
             EventoConta::LinkDeAmigo { mensagem, codigo, ate } => {
                 let dias = ((ate - agora_ms()) / 86_400_000).max(1);
                 let aviso = self.avisar(format!("Link copiado. Código {codigo} · vale {dias} dias, para 1 pessoa."));
@@ -4535,37 +4706,6 @@ impl App {
         }));
     }
 
-    fn receber_mensagem(&mut self, amigo: String, mensagem: MensagemDireta) {
-        let minha = self.conta.usuario.as_ref().is_some_and(|u| u.id == mensagem.de);
-        if !minha {
-            let nova = self.conversa.as_deref() != Some(amigo.as_str());
-            if nova {
-                self.novidades.marcar(Novidade::Conversa(amigo.clone()), self.em_foco);
-                *self.nao_lidas.entry(amigo.clone()).or_default() += 1;
-                if !self.chips.contains(&amigo) {
-                    self.chips.push(amigo.clone());
-                }
-            }
-            let chamada_de_agora = Local::now().timestamp_millis() - mensagem.quando < CHAMADA_TOCA_MS && !mensagem.sem_criptografia && mensagens::ler_convite(&mensagem.texto).is_some_and(|c| c.chave.is_some());
-            // A chamada toca o som de menção, como `avisarChamada`; a mensagem com a conversa fechada, o do chat
-            if chamada_de_agora {
-                self.tocar(EventoDeSom::Mencao);
-            } else if nova {
-                self.tocar(EventoDeSom::Chat);
-            }
-            // Chamada de agora toca. A que ficou esperando o app abrir só aparece na conversa
-            let recente = Local::now().timestamp_millis() - mensagem.quando < CHAMADA_TOCA_MS;
-            // Sem criptografia, quem escreveu pode ser o servidor: nunca vira chamada
-            let confiavel = recente && !mensagem.sem_criptografia;
-            if let Some(convite) = mensagens::ler_convite(&mensagem.texto).filter(|c| c.chave.is_some() && confiavel) {
-                self.notificar(&format!("{} está te ligando", self.nome_do_amigo(&amigo)), "Abra o Nebula para atender.");
-                self.chamada = Some((amigo.clone(), convite));
-            }
-        }
-        self.conversas.entry(amigo).or_default().push(mensagem);
-        self.salvar_barra();
-    }
-
     /// O texto do campo da conversa, sem a quebra de linha que o editor põe no fim
     /// A frase do perfil como o servidor guarda (`cleanBio`): uma linha só, sem espaços seguidos
     pub fn frase_escrita(&self) -> String {
@@ -4596,6 +4736,11 @@ impl App {
         self.travadas = barra.conversas.iter().filter(|(_, _, travada)| *travada).map(|(id, _, _)| id.clone()).collect();
         self.conversa = barra.conversas.iter().find(|(_, aberta, _)| *aberta).map(|(id, _, _)| id.clone());
         self.nao_lidas = barra.nao_lidas;
+        self.carregar_rascunho();
+        // A que estava aberta volta aberta: o que chegou nela está à vista
+        if let Some(amigo) = self.conversa.clone() {
+            self.comecar_a_ler(&amigo);
+        }
     }
 
     /// A largura da barra de conversas: embaixo do palco na sala, a janela toda fora dela
@@ -4790,7 +4935,7 @@ impl App {
     }
 
     pub fn update(&mut self, mensagem: Mensagem) -> Task<Mensagem> {
-        let antes = self.cobre_palco();
+        let antes = (self.cobre_palco(), self.area_do_mais());
         // Escolher um item do menu Mais fecha o menu
         if (self.mais_aberto || self.menu_da_conta) && matches!(mensagem, Mensagem::IrParaInicio | Mensagem::AlternarConta | Mensagem::AbrirConfiguracoes(_) | Mensagem::AbrirNovidades | Mensagem::Sair | Mensagem::ContaSair) {
             self.mais_aberto = false;
@@ -4827,7 +4972,7 @@ impl App {
         if let Some(b) = &self.bandeja {
             b.em_call(self.na_voz);
         }
-        if antes != self.cobre_palco() {
+        if antes != (self.cobre_palco(), self.area_do_mais()) {
             self.atualizar_janelas();
             self.acompanhar_a_musica();
         }
@@ -5005,6 +5150,7 @@ impl App {
                     // O que mudou enquanto isso acende agora
                     self.agora = Instant::now();
                     self.novidades.voltou_o_foco(self.agora);
+                    self.viu_a_conversa();
                 }
             }
             Mensagem::ApagarNovidade(n) => self.novidades.apagar(&n),
@@ -5182,8 +5328,13 @@ impl App {
                     }
                     return self.avisar("A senha da sala mudou.");
                 }
-                Evento::Caiu => return self.avisar("A conexão com a sala caiu. Tentando voltar…"),
+                Evento::Caiu => {
+                    self.sala_caiu = true;
+                    return self.avisar("A conexão com a sala caiu. Tentando voltar…");
+                }
                 Evento::Voltou(sala) => {
+                    self.sala_caiu = false;
+                    self.esperando_a_sala.clear();
                     self.conta_anunciada = None;
                     self.provas.limpar();
                     if !self.prefs.fonte_do_nome.is_empty() {
@@ -5203,7 +5354,12 @@ impl App {
                     self.estados.clear();
                     self.imagens.clear();
                     self.anexos.clear();
-                    self.vistas_dos_anexos.clear();
+                    self.limpar_vistas();
+                    self.preparando_anexos = 0;
+                    self.sala_caiu = false;
+                    self.esperando_a_sala.clear();
+                    self.rolagem_do_chat = Rolagem::default();
+                    self.menu_da_mensagem = None;
                     self.vistas.clear();
                     self.imagem_aberta = None;
                     self.transmitindo = false;
@@ -5378,6 +5534,10 @@ impl App {
                     self.abrir_menu_de_canais(false);
                     return Task::none();
                 }
+                if self.menu_da_mensagem.take().is_some() {
+                    self.atualizar_janelas();
+                    return Task::none();
+                }
                 // e a imagem aberta, que fica por cima do resto
                 if self.imagem_aberta.take().is_some() {
                     self.atualizar_janelas();
@@ -5404,6 +5564,10 @@ impl App {
                     self.salvar_barra();
                     return Task::none();
                 }
+                // e, na vez seguinte, a lista de amigos e a do "+N"
+                if std::mem::take(&mut self.amigos_aberto) || std::mem::take(&mut self.mais_conversas) {
+                    return Task::none();
+                }
                 // e as Configurações, como o X
                 if self.configuracoes.is_some() {
                     self.fechar_configuracoes();
@@ -5417,6 +5581,11 @@ impl App {
                 if self.menu_da_tela.take().is_some() || self.menu_de_cameras.take().is_some() {
                     self.atualizar_janelas();
                     return Task::none();
+                }
+                // e as sugestões do @, sem tirar o cursor do campo
+                if self.chat_aberto() && !self.sugestoes_de_mencao().is_empty() {
+                    self.mencao_fechada = true;
+                    return iced::widget::operation::focus(CAMPO_DO_CHAT);
                 }
                 if self.tela_cheia {
                     return Task::done(Mensagem::AlternarTelaCheia);
@@ -5558,6 +5727,10 @@ impl App {
                 if self.playlists.guardando.take().is_some() {
                     return Task::none();
                 }
+                // O menu da mensagem está por cima da conversa: ela continua
+                if self.menu_da_mensagem.take().is_some() {
+                    return Task::none();
+                }
                 self.menu_do_amigo = None;
                 self.menu_de_criar = None;
                 self.lista_do_passo_a_passo = None;
@@ -5597,7 +5770,7 @@ impl App {
             }
             Mensagem::AlternarSenha => self.senha_visivel = !self.senha_visivel,
             Mensagem::EditarChat(acao) => {
-                self.chat_texto.perform(acao);
+                let aviso = self.editar_chat(acao);
                 // "/musica link": a prévia do vídeo vai na caixa do comando (é o vídeo que vai tocar, então pede mesmo sem a
                 // prévia do chat ligada)
                 let texto = self.chat_texto.text();
@@ -5606,11 +5779,20 @@ impl App {
                 {
                     self.buscar_previas.push(video);
                 }
+                return aviso;
             }
             Mensagem::EnviarChat => return self.enviar_chat(),
             Mensagem::PreviaChegou(id, previa) => self.previas.chegou(&id, previa),
             Mensagem::ChatNoFim(sim) => self.chat_no_fim = sim,
+            Mensagem::RolouOChat(do_fim, altura) => return self.rolou_o_chat(do_fim, altura),
+            Mensagem::RolouAConversa(do_fim, altura) => return self.rolou_a_conversa(do_fim, altura),
+            Mensagem::IrParaOFimDaConversa => return self.ir_para_o_fim_da_conversa(),
+            Mensagem::CarregarAntigas => {
+                self.antigas_na_tela += MENSAGENS_NA_TELA;
+                return self.pedir_imagens_diretas();
+            }
             Mensagem::IrParaNovas => {
+                self.rolagem_do_chat.chegou = false;
                 self.chat_no_fim = true;
                 self.chat_novas = 0;
                 return iced::widget::operation::snap_to(CHAT_DA_SALA, iced::widget::operation::RelativeOffset::START);
@@ -5636,41 +5818,72 @@ impl App {
                 let antes = texto.trim_end_matches('\n').rsplit_once('@').map_or("", |(a, _)| a);
                 self.chat_texto = text_editor::Content::with_text(&format!("{antes}@{nome} "));
                 self.chat_texto.perform(text_editor::Action::Move(text_editor::Motion::DocumentEnd));
+                self.mencao = 0;
+                return iced::widget::operation::focus(CAMPO_DO_CHAT);
+            }
+            Mensagem::MoverMencao(passo) => {
+                let n = self.sugestoes_de_mencao().len().max(1) as i32;
+                self.mencao = (self.mencao as i32 + passo).rem_euclid(n) as usize;
             }
             Mensagem::AbrirLink(endereco) => abrir_no_navegador(&endereco),
             Mensagem::AnexarArquivo => return em_thread(|| rfd::FileDialog::new().pick_files().unwrap_or_default(), Mensagem::AnexosEscolhidos),
-            Mensagem::AnexosEscolhidos(caminhos) => {
-                // Com o feedback aberto, o arquivo arrastado é o print, e nunca vai para o chat
-                if self.print_pelo_feedback() {
-                    if let Some(c) = caminhos.into_iter().next().filter(|_| self.aceita_print()) {
-                        return self.carregar_print(c);
-                    }
-                } else if self.em_sala() {
-                    self.anexos.extend(caminhos.iter().cloned());
-                    // Abertas fora da tela, uma por vez; até lá (e no que não é imagem) aparece o nome
-                    return em_thread(move || caminhos.into_iter().filter_map(|c| crate::figura::miniatura(&c, 320).map(|m| (c, m))).collect(), Mensagem::AnexosVistos);
-                }
-            }
+            Mensagem::AnexosEscolhidos(caminhos) => return self.anexos_escolhidos(caminhos),
+            Mensagem::ArquivoPorCima(sim) => self.arrastando_arquivo = sim,
+            Mensagem::Soltou(caminho) => return self.soltou(caminho),
             Mensagem::AnexosPreparados(texto, prontos) => return self.mandar_anexos(texto, prontos),
             Mensagem::TirarAnexo(i) => {
                 if i < self.anexos.len() {
-                    let tirado = self.anexos.remove(i);
-                    if !self.anexos.contains(&tirado) {
-                        self.vistas_dos_anexos.remove(&tirado);
+                    self.anexos.remove(i);
+                    self.limpar_vistas();
+                }
+            }
+            Mensagem::TirarAnexoDaConversa(i) => {
+                if let Some(amigo) = self.conversa.clone()
+                    && let Some(anexos) = self.anexos_da_conversa.get_mut(&amigo).filter(|a| i < a.len())
+                {
+                    anexos.remove(i);
+                    if anexos.is_empty() {
+                        self.anexos_da_conversa.remove(&amigo);
                     }
+                    self.limpar_vistas();
                 }
             }
             // O que já foi mandado ou tirado enquanto a imagem abria não volta
-            Mensagem::AnexosVistos(vistas) => self.vistas_dos_anexos.extend(vistas.into_iter().filter(|(c, _)| self.anexos.contains(c))),
-            Mensagem::Colar => {
-                if self.print_pelo_feedback() {
-                    if self.aceita_print() {
-                        return self.colar_print();
-                    }
-                } else if self.em_sala() {
-                    let pasta = if self.lembrar { pasta_do_app() } else { std::env::temp_dir() }.join("colados");
-                    return em_thread(move || imagem_colada(pasta), Mensagem::AnexosEscolhidos);
+            Mensagem::AnexosVistos(vistas) => {
+                self.vistas_dos_anexos.extend(vistas);
+                self.limpar_vistas();
+            }
+            Mensagem::Colar => return self.colar(false),
+            Mensagem::ColarNoCampo => return self.colar(true),
+            Mensagem::ColarEm(da_conversa) => return self.colar_em(da_conversa),
+            Mensagem::AbrirMenuDaMensagem(amigo, id, ponto) => {
+                self.menu_da_mensagem = Some(MenuDaMensagem { amigo, id, ponto, apagando: false, trecho: None });
+                self.atualizar_janelas();
+            }
+            Mensagem::FecharMenuDaMensagem => {
+                self.menu_da_mensagem = None;
+                self.atualizar_janelas();
+            }
+            Mensagem::CopiarMensagem => return self.copiar_do_menu(false),
+            Mensagem::CopiarDoChat(id) => return self.copiar_do_chat(&id),
+            Mensagem::CopiarTrecho(texto) => {
+                self.menu_da_mensagem = None;
+                return Task::batch([iced::clipboard::write(texto), self.avisar("Texto copiado.")]);
+            }
+            Mensagem::TrechoNoMenu(texto) => {
+                if let Some(menu) = &mut self.menu_da_mensagem {
+                    menu.trecho = Some(texto);
                 }
+            }
+            Mensagem::CopiarLink => return self.copiar_do_menu(true),
+            Mensagem::ApagarMensagem => self.apagar_do_menu(),
+            Mensagem::ApagarNaoEnviada(amigo, id) => self.com_a_conta(|c| c.apagar_mensagem(&amigo, &id)),
+            Mensagem::Reenviar(amigo, id) => return self.reenviar(&amigo, &id),
+            Mensagem::SilenciarConversa(id) => {
+                if !self.prefs.conversas_silenciadas.remove(&id) {
+                    self.prefs.conversas_silenciadas.insert(id);
+                }
+                self.salvar_voz();
             }
             Mensagem::BaixarArquivo(de, arquivo) => {
                 self.estados.insert(arquivo.id.clone(), EstadoArquivo::Baixando(0));
@@ -5715,18 +5928,19 @@ impl App {
             },
             Mensagem::ImagemPronta(id, imagem) => {
                 self.imagens.insert(id, imagem);
+                self.conferir_imagens();
             }
             Mensagem::Direto(evento) => return self.evento_direto(evento),
             Mensagem::DiretoDesistir(amigo, sessao) => self.direto_desistir(&amigo, &sessao),
-            Mensagem::DiretoSemAck(amigo, id) => self.direto_sem_ack(&amigo, &id),
+            Mensagem::DiretoSemAck(amigo, id) => return self.direto_sem_ack(&amigo, &id),
             Mensagem::AnexarNaConversa => return self.anexar_na_conversa(),
-            Mensagem::AnexosDaConversa(amigo, caminhos) => return self.preparar_anexos_diretos(amigo, caminhos),
+            Mensagem::AnexosDaConversa(amigo, caminhos) => return self.anexar_a_conversa(amigo, caminhos),
             Mensagem::AnexosDaConversaProntos(amigo, prontos) => return self.mandar_anexos_diretos(amigo, prontos),
             Mensagem::BaixarDireto(amigo, arquivo) => return self.baixar_direto(&amigo, &arquivo),
             Mensagem::CancelarDireto(id) => self.cancelar_direto(&id),
             Mensagem::ImagemDireta(id, guardar, figura) => self.imagem_direta(id, guardar, figura),
             Mensagem::ImagemGuardada(id, caminho, figura) => self.imagem_guardada(id, caminho, figura),
-            Mensagem::AbrirImagem(id) => self.imagem_aberta = Some(id),
+            Mensagem::AbrirImagem(id) => return self.abrir_imagem(id),
             Mensagem::FecharImagem => self.imagem_aberta = None,
             Mensagem::Convidar => {
                 let texto = if self.codigo.is_empty() { self.endereco.clone() } else { self.codigo.clone() };
@@ -6190,8 +6404,7 @@ impl App {
                     return self.fechar_mais_depois();
                 }
                 if !self.mais_aberto && !self.tem_painel() {
-                    // Com um vídeo no palco, abrir tira o vídeo da frente: espera mais, para não piscar quando o mouse só passa
-                    return esperar(if self.lugares_mostrados.is_empty() { 80 } else { 250 }, Mensagem::AbrirMais(self.mais_vez));
+                    return esperar(80, Mensagem::AbrirMais(self.mais_vez));
                 }
             }
             Mensagem::MouseNoMenuMais(dentro) => {
@@ -6916,7 +7129,7 @@ impl App {
                 if let crate::chat_jogo::EventoChatJogo::Enviar(texto) = evento {
                     let texto: String = texto.trim().chars().take(crate::chat_jogo::MAX_TEXTO).collect();
                     if !texto.is_empty() && self.sala.is_some() {
-                        self.partes.enviar(Comando::Chat(texto));
+                        self.mandar_para_a_sala(texto);
                     }
                 }
                 self.parar_de_escrever_no_jogo();
@@ -7596,11 +7809,8 @@ impl App {
             Mensagem::AbrirConversa(id) => {
                 self.menu_do_amigo = None;
                 self.mais_conversas = false;
-                if self.conversa.as_deref() != Some(id.as_str()) {
-                    self.conversa_texto = text_editor::Content::new();
-                }
+                let outra = self.conversa.as_deref() != Some(id.as_str());
                 self.erro_da_conversa.clear();
-                self.nao_lidas.remove(&id);
                 if !self.chips.contains(&id) {
                     self.chips.push(id.clone());
                 }
@@ -7614,9 +7824,18 @@ impl App {
                     self.agora = self.agora.max(Instant::now());
                     self.conversa_desde = Some(self.agora);
                 }
-                self.conversa = Some(id);
+                self.conversa = Some(id.clone());
+                let mut tarefas = vec![iced::widget::operation::focus(CAMPO_DA_CONVERSA), conectar];
+                if outra {
+                    self.carregar_rascunho();
+                    self.comecar_a_ler(&id);
+                    tarefas.push(iced::widget::operation::snap_to(LISTA_DA_CONVERSA, iced::widget::operation::RelativeOffset::START));
+                    tarefas.push(self.pedir_imagens_diretas());
+                } else {
+                    self.nao_lidas.remove(&id);
+                }
                 self.salvar_barra();
-                return Task::batch([iced::widget::operation::focus(CAMPO_DA_CONVERSA), conectar]);
+                return Task::batch(tarefas);
             }
             Mensagem::FecharConversa(id) => {
                 self.fechar_direto(&id);
@@ -7641,27 +7860,12 @@ impl App {
                 }
                 self.salvar_barra();
             }
-            Mensagem::EditarConversa(acao) => {
-                // Até 2000 letras, como o maxLength do campo
-                let colando = matches!(&acao, text_editor::Action::Edit(text_editor::Edit::Paste(_) | text_editor::Edit::Insert(_)));
-                if !(colando && self.texto_da_conversa().chars().count() >= mensagens::MAX_TEXTO) {
-                    self.conversa_texto.perform(acao);
-                }
+            Mensagem::EditarConversa(acao) => self.editar_conversa(acao),
+            Mensagem::CampoConversa(t) => {
+                self.conversa_texto = text_editor::Content::with_text(&t.chars().take(mensagens::MAX_TEXTO).collect::<String>());
+                self.guardar_rascunho();
             }
-            Mensagem::CampoConversa(t) => self.conversa_texto = text_editor::Content::with_text(&t.chars().take(mensagens::MAX_TEXTO).collect::<String>()),
-            Mensagem::EnviarConversa => {
-                let texto: String = self.texto_da_conversa().trim().chars().take(mensagens::MAX_TEXTO).collect();
-                self.conversa_texto = text_editor::Content::new();
-                if let Some(amigo) = self.conversa.clone().filter(|_| !texto.is_empty()) {
-                    self.erro_da_conversa.clear();
-                    // Com a conexão direta aberta, vai direto; sem, pelo servidor, e tenta abrir para as próximas
-                    if let Some(confirmar) = self.enviar_direto(&amigo, &texto) {
-                        return confirmar;
-                    }
-                    self.com_a_conta(|c| c.enviar(&amigo, &texto));
-                    return self.garantir_direto(&amigo);
-                }
-            }
+            Mensagem::EnviarConversa => return self.enviar_conversa(),
             Mensagem::PegarChip(id) => {
                 // O mouse começa em cima dela: um clique sem mexer o mouse abre a conversa. Antes, sem um movimento, o app não sabia
                 // onde o mouse estava e o clique não fazia nada
@@ -8537,10 +8741,12 @@ fn escolhendo_atalho() -> bool {
 }
 
 /// Tab e Shift+Tab andam pelos campos, e Esc sai da tela cheia
-fn tecla(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
+fn tecla(evento: iced::Event, status: iced::event::Status, _: window::Id) -> Option<Mensagem> {
     use iced::keyboard::{Event, Key, key::Named};
+    let tratada = status == iced::event::Status::Captured;
     match evento {
-        iced::Event::Keyboard(Event::KeyPressed { key: Key::Named(Named::Tab), modifiers, .. }) => Some(Mensagem::Tab(modifiers.shift())),
+        // O Tab que completou um comando ou um nome no chat não anda para o campo seguinte
+        iced::Event::Keyboard(Event::KeyPressed { key: Key::Named(Named::Tab), modifiers, .. }) => (!tratada).then_some(Mensagem::Tab(modifiers.shift())),
         iced::Event::Keyboard(Event::KeyPressed { physical_key, modifiers, .. }) if escolhendo_atalho() => Some(Mensagem::TeclaDoAtalho(physical_key, modifiers)),
         iced::Event::Keyboard(Event::KeyPressed { key: Key::Named(Named::Escape), .. }) => Some(Mensagem::SairDaTelaCheia),
         // Alt + setas: a miniatura Você muda de canto
@@ -8553,8 +8759,10 @@ fn tecla(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<M
             })
         }
         // Print ou arquivo copiado: o texto o campo já cola sozinho
-        iced::Event::Keyboard(Event::KeyPressed { key: Key::Character(letra), modifiers, .. }) if modifiers.command() && letra.as_str().eq_ignore_ascii_case("v") => Some(Mensagem::Colar),
-        iced::Event::Window(window::Event::FileDropped(caminho)) => Some(Mensagem::AnexosEscolhidos(vec![caminho])),
+        iced::Event::Keyboard(Event::KeyPressed { key: Key::Character(letra), modifiers, .. }) if modifiers.command() && letra.as_str().eq_ignore_ascii_case("v") => Some(if tratada { Mensagem::ColarNoCampo } else { Mensagem::Colar }),
+        iced::Event::Window(window::Event::FileDropped(caminho)) => Some(Mensagem::Soltou(caminho)),
+        iced::Event::Window(window::Event::FileHovered(_)) => Some(Mensagem::ArquivoPorCima(true)),
+        iced::Event::Window(window::Event::FilesHoveredLeft) => Some(Mensagem::ArquivoPorCima(false)),
         iced::Event::Window(window::Event::Moved(_)) if crate::janela::mexeu() => Some(Mensagem::JanelaMexeu),
         iced::Event::Window(window::Event::Focused) => Some(Mensagem::Foco(true)),
         iced::Event::Window(window::Event::Unfocused) => Some(Mensagem::Foco(false)),

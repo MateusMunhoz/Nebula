@@ -274,8 +274,8 @@ impl App {
                     let mut conversas: Vec<ConversaDoBackup> = self
                         .conversas
                         .iter()
-                        .filter(|(_, lista)| !lista.is_empty())
-                        .map(|(amigo, lista)| ConversaDoBackup { amigo: amigo.clone(), nome: self.conta.amigos.iter().find(|a| &a.id == amigo).map(|a| a.nome.clone()).unwrap_or_default(), mensagens: lista.clone() })
+                        .filter(|(_, lista)| lista.iter().any(|m| m.envio == nebula_conta::mensagens::Envio::Foi))
+                        .map(|(amigo, lista)| ConversaDoBackup { amigo: amigo.clone(), nome: self.conta.amigos.iter().find(|a| &a.id == amigo).map(|a| a.nome.clone()).unwrap_or_default(), mensagens: lista.iter().filter(|m| m.envio == nebula_conta::mensagens::Envio::Foi).cloned().collect() })
                         .collect();
                     conversas.sort_by(|a, b| a.amigo.cmp(&b.amigo));
                     let (texto, fora, _) = cel::mensagens_do_backup(&conta, &conversas, cel::MENSAGENS_MAX);

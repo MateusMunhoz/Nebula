@@ -139,7 +139,7 @@ fn sala_do_chat(novas: usize) -> nebula_core::Sala {
     let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
     let textos = ["achei a música de hoje https://youtu.be/dQw4w9WgXcQ", "alguém viu o placar?"];
     for (i, texto) in textos.iter().take(novas).enumerate() {
-        s.chat.push(nebula_core::LinhaChat { id: format!("nova-{i}"), de: "2".into(), nome: "Mateus".into(), texto: (*texto).into(), quando: agora + i as i64 * 200_000, arquivo: None });
+        s.chat.push(nebula_core::LinhaChat { id: format!("nova-{i}"), de: "2".into(), nome: "Mateus".into(), texto: (*texto).into(), quando: agora + i as i64 * 200_000, arquivo: None, sistema: false });
     }
     s
 }
@@ -170,7 +170,7 @@ fn sala_com_gif() -> nebula_core::Sala {
     let mut s = sala_do_chat(2);
     let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
     let arquivo = nebula_core::ArquivoChat { id: "gif-exemplo".into(), nome: "comemoracao.gif".into(), tamanho: 40_000, mime: "image/gif".into() };
-    s.chat.push(nebula_core::LinhaChat { id: "nova-gif".into(), de: "3".into(), nome: "Andrick".into(), texto: String::new(), quando: agora + 600_000, arquivo: Some(arquivo) });
+    s.chat.push(nebula_core::LinhaChat { id: "nova-gif".into(), de: "3".into(), nome: "Andrick".into(), texto: String::new(), quando: agora + 600_000, arquivo: Some(arquivo), sistema: false });
     s
 }
 
@@ -237,7 +237,7 @@ fn amigo(i: usize) -> String {
 fn conta_com_amigos(n: usize) -> EstadoDaConta {
     let mut conta = conta_de_exemplo();
     conta.amigos = (0..n)
-        .map(|i| nebula_conta::Amigo { id: amigo(i), nome: match i { 0 => "Beto".into(), 1 => "Naitsi".into(), 2 => "Mateus".into(), 3 => "Andrick".into(), _ => format!("Amigo {i}") }, identificador: format!("amigo#{i:04}"), online: i < 2, sala: String::new(), chave: None, atividade: None })
+        .map(|i| nebula_conta::Amigo { id: amigo(i), nome: match i { 0 => "Beto".into(), 1 => "Naitsi".into(), 2 => "Mateus".into(), 3 => "Andrick".into(), _ => format!("Amigo {i}") }, identificador: format!("amigo#{i:04}"), online: i < 2, sala: String::new(), chave: None, aparelhos: Vec::new(), atividade: None })
         .collect();
     conta
 }

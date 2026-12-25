@@ -39,10 +39,44 @@ pub fn abrir_texto(fechado: &str) -> Option<String> {
     String::from_utf8(pelo_windows(&bytes, false)?).ok()
 }
 
-/// Troca o arquivo de uma vez: um arquivo pela metade nunca fica no lugar do bom
+/// Troca o arquivo de uma vez: um arquivo pela metade nunca fica no lugar do bom, nem se a energia cair (por isso o `sync_all`)
 pub fn gravar_inteiro(arquivo: &Path, conteudo: &str) -> bool {
+    use std::io::Write;
     let provisorio = arquivo.with_extension("tmp");
-    arquivo.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok()) && std::fs::write(&provisorio, conteudo).is_ok() && std::fs::rename(&provisorio, arquivo).is_ok()
+    let gravar = || {
+        let mut f = std::fs::File::create(&provisorio)?;
+        f.write_all(conteudo.as_bytes())?;
+        f.sync_all()
+    };
+    arquivo.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok()) && gravar().is_ok() && std::fs::rename(&provisorio, arquivo).is_ok()
+}
+
+/// O que veio de um arquivo protegido
+pub enum Lido {
+    /// Não existe: é a primeira vez
+    Nenhum,
+    Texto(String),
+    /// Existe, mas não deu para ler agora (preso por outro programa, por exemplo): não pode ser trocado por um novo
+    Preso,
+}
+
+pub fn ler(arquivo: &Path) -> Lido {
+    for vez in 0..3 {
+        match std::fs::read(arquivo) {
+            Ok(bytes) => return Lido::Texto(String::from_utf8_lossy(&bytes).into_owned()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Lido::Nenhum,
+            Err(_) if vez < 2 => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(_) => {}
+        }
+    }
+    Lido::Preso
+}
+
+/// Um arquivo que não abre mais sai do caminho com outro nome, em vez de ser apagado: dá para tentar recuperar depois
+pub fn guardar_o_estragado(arquivo: &Path) -> bool {
+    let nome = arquivo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let destino = (1..100).map(|n| arquivo.with_file_name(if n == 1 { format!("{nome}.ruim") } else { format!("{nome}.ruim-{n}") })).find(|d| !d.exists());
+    destino.is_some_and(|d| std::fs::rename(arquivo, d).is_ok())
 }
 
 pub struct Cofre {

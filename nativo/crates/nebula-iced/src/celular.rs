@@ -383,6 +383,7 @@ fn mensagem_de_json(v: &Value) -> Option<MensagemDireta> {
         aparelho_nome: String::new(),
         direto: marca("direto"),
         arquivo: v.get("file").and_then(ArquivoDireto::de_json),
+        envio: Default::default(),
     })
 }
 
