@@ -1,6 +1,6 @@
 //! O que aparece na janela: Início, entrada, sala e os painéis, com as medidas do app atual.
 
-use iced::widget::{Space, canvas, column, container, float, hover, image, mouse_area, opaque, pin, qr_code, rich_text, row, scrollable, span, stack, svg, text, text_editor, tooltip};
+use iced::widget::{Space, canvas, column, container, float, hover, mouse_area, opaque, pin, qr_code, rich_text, row, scrollable, span, stack, text, text_editor, tooltip};
 use chrono::{Local, TimeZone};
 use std::time::Duration;
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Rectangle, mouse, window};
@@ -12,8 +12,9 @@ use nebula_core::chat::{self, Trecho};
 use crate::passo_a_passo::{Botao, Fim, Roteiro, alvos, lugar_do_balao};
 use crate::apoio::{AREAS, AREAS_DO_BUG, CampoFeedback, FREQUENCIAS, IMPACTOS, PIX_CHAVE, PIX_NOME, TipoFeedback, USA, USOS, VALORES, pix_texto, valor_do_pix};
 use crate::atividade::{Lembranca, Tipo as TipoDeAtividade, busca_no_spotify, ha, quando};
-use crate::app::{FIM_DA_BARRA, LISTA_DE_AMIGOS, Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CAMPO_DO_CHAT, LISTA_DA_CONVERSA, MENSAGENS_NA_TELA, CAMPO_DA_SENHA_NOVA, AMIGOS_SOBEM, FOCO_DURA, CARTAO_DA_PESSOA, CONTROLES_DA_TELA, QUADRADO_DEPOIS, QUADRADO_ENTRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
+use crate::app::{FIM_DA_BARRA, LISTA_DE_AMIGOS, Aba, App, CaixaDeAtividade, EstadoArquivo, Etapa, Linha, Lugar, ModoDireto, CAMPO_DA_CONVERSA, CAMPO_DO_CHAT, LISTA_DA_CONVERSA, MENSAGENS_NA_TELA, CAMPO_DA_SENHA_NOVA, AMIGOS_SOBEM, FOCO_DURA, BALAO_ABRE, FRASE_ESPERA, LINHA_CHEGA, LINHA_ESPERA, CARTAO_DA_PESSOA, CONTROLES_DA_TELA, QUADRADO_DEPOIS, QUADRADO_ENTRA, MAIS_NA_BARRA, PILULA_DAS_TELAS, MUSICA_NA_FLUTUANTE, MUSICA_NO_PALCO, Mensagem, ModoDoYoutube, Pessoa, Procura, Tela, Video, AcaoDeSeguranca, Protecao};
 use crate::app::{MsgAtualizacao, OrigemDaAtualizacao};
+use crate::nitido::{image, svg};
 use crate::tema::icones::*;
 use crate::tema::*;
 use crate::astro::{astro, fraca};
@@ -197,9 +198,23 @@ const CAPA_DO_CARTAO: f32 = 84.0;
 const ALTURA_DO_TOPO: f32 = CAPA_DO_CARTAO + 46.0;
 /// Onde começa o nome, com o canal embaixo
 const NOME_NO_CARTAO: f32 = CAPA_DO_CARTAO + 2.0;
+/// O balão da frase, na capa: a letra, a altura da linha, a largura do texto e as linhas à vista sem o mouse
+const LETRA_DA_FRASE: f32 = 12.5;
+const LINHA_DA_FRASE: f32 = 17.0;
+const LARGURA_DA_FRASE: f32 = 204.0;
+const LINHAS_DA_FRASE: usize = 2;
+/// O balão da frase à esquerda do cartão, estreito para ter a forma dele: a letra, a altura da linha, a largura do texto, a folga em
+/// volta, a distância até o cartão e onde ele começa (o bico fica no meio da foto)
+const LETRA_AO_LADO: f32 = 13.0;
+const LINHA_AO_LADO: f32 = 18.0;
+const LARGURA_AO_LADO: f32 = 114.0;
+const FOLGA_AO_LADO: [f32; 2] = [12.0, 14.0];
+const VAO_AO_LADO: f32 = 3.0;
+const ALTO_AO_LADO: f32 = CAPA_DO_CARTAO - 4.0;
 /// As abas do cartão são só ícones: os testes acham cada uma por aqui
 const ABA_ATIVIDADE: &str = "cartao-atividade";
 const ABA_VOZ: &str = "cartao-voz";
+const BALAO_DA_FRASE: &str = "cartao-frase";
 const LINHA_DO_VOLUME: &str = "cartao-volume";
 const PILULA_DO_CANAL: &str = "cartao-canal";
 const SELO_DE_AMIGO: &str = "cartao-amigo";
@@ -2074,7 +2089,8 @@ impl App {
         }
         // No modo 3D não há o painel de lado: o chat e as pessoas têm os deles
         if !self.modo_3d_ativo() {
-            linha = linha.push(b(RECOLHER, if self.painel_aberto { "Ocultar painel" } else { "Mostrar painel" }, Mensagem::AlternarPainel, false));
+            let (desenho, nome) = if self.painel_aberto { (RECOLHER, "Ocultar painel") } else { (MOSTRAR_PAINEL, "Mostrar painel") };
+            linha = linha.push(b(desenho, nome, Mensagem::AlternarPainel, false));
         }
         let mais = com_selo(b(MAIS_OPCOES, "Mais", Mensagem::AlternarMais, self.mais_aberto), self.jogos_novos_da_steam(), if na_barra { 14.0 } else { 24.0 });
         linha = linha.push(mouse_area(mais).on_enter(Mensagem::MouseNoBotaoMais(true)).on_exit(Mensagem::MouseNoBotaoMais(false)));
@@ -4894,17 +4910,119 @@ impl App {
             let b = botao(dentro, ligada.then_some(Color { a: 0.16, ..ACCENT() }), if ligada { Color { a: 0.22, ..ACCENT() } } else { PANEL_3() }, Color::TRANSPARENT, 6.0, Some(Mensagem::AbaDoCartao(voz)));
             container(dica(b, nome.to_owned())).id(id)
         };
-        let abas = row![aba(RELOGIO, "Atividade", ABA_ATIVIDADE, false), aba(ALTO_FALANTE, "Voz", ABA_VOZ, true)].spacing(2);
+        // No meu cartão não há o que ajustar na Voz (não me ouço): fica só a Atividade, sem abas
+        let abas = (!p.eu).then(|| pin(row![aba(RELOGIO, "Atividade", ABA_ATIVIDADE, false), aba(ALTO_FALANTE, "Voz", ABA_VOZ, true)].spacing(2)).x(340.0 - 15.0 - 66.0).y(CAPA_DO_CARTAO + 9.0));
         stack![
             column![capa, Space::new().height(ALTURA_DO_TOPO - CAPA_DO_CARTAO)],
             container(row![].push(self.selo_de_amigo(p)).push(fechar).spacing(6)).width(Length::Fill).padding(10).align_x(iced::alignment::Horizontal::Right),
             pin(foto).x(15.0).y(CAPA_DO_CARTAO - 28.0),
             pin(container(nomes).width(154).clip(true)).x(97.0).y(NOME_NO_CARTAO),
-            pin(abas).x(340.0 - 15.0 - 66.0).y(CAPA_DO_CARTAO + 9.0),
         ]
+        .push(abas)
         .width(Length::Fill)
         .height(ALTURA_DO_TOPO)
         .into()
+    }
+
+    /// A frase do perfil num balão à esquerda do cartão (em `lugar`), sempre inteira, com o bico na foto. None: sem frase, ou sem
+    /// espaço desse lado (aí ela vai na capa)
+    fn frase_ao_lado(&self, id: &str, lugar: iced::Point) -> Option<Element<'_, Mensagem>> {
+        const M: f32 = 8.0;
+        let quebra = |l: f32| em_linhas(self.frase_de(id), LETRA_AO_LADO, CORPO, l);
+        let mut linhas = quebra(LARGURA_AO_LADO);
+        if linhas.is_empty() {
+            return None;
+        }
+        // Uma palavra sozinha no fim: estreita um pouco, se couber nas mesmas linhas
+        let sozinha = |l: &[String]| l.len() > 1 && l.last().is_some_and(|u| !u.contains(' '));
+        if sozinha(&linhas)
+            && let Some(melhor) = (1..=6).map(|n| quebra(LARGURA_AO_LADO - 4.0 * n as f32)).find(|l| l.len() == linhas.len() && !sozinha(l))
+        {
+            linhas = melhor;
+        }
+        let [alto, lado] = FOLGA_AO_LADO;
+        let largura = linhas.iter().map(|l| largura_do_texto(l, LETRA_AO_LADO, CORPO)).fold(0.0, f32::max).ceil() + 2.0 * lado;
+        let altura = linhas.len() as f32 * LINHA_AO_LADO + 2.0 * alto;
+        let (x0, y0) = (lugar.x.round(), lugar.y.round());
+        let x = x0 - VAO_AO_LADO - largura;
+        if x < M {
+            return None;
+        }
+        let y = (y0 + ALTO_AO_LADO).min(self.tamanho.height - altura - M).max(M).round();
+        // Ainda na espera: guarda o lugar deste lado, sem nada para ver nem para clicar
+        if self.tempo_da_frase() < FRASE_ESPERA {
+            return Some(Space::new().into());
+        }
+        // Primeiro o balão se desenha: sai do bico para o lado e desce. Só com ele pronto as linhas chegam, uma a uma, do lado da foto
+        let agora = self.tempo_da_frase();
+        let quanto = |atraso: f32, dura: f32| {
+            let falta = 1.0 - ((agora - atraso) / dura).clamp(0.0, 1.0);
+            1.0 - falta * falta
+        };
+        let abre = quanto(FRASE_ESPERA, BALAO_ABRE * 0.5);
+        let desce = quanto(FRASE_ESPERA + BALAO_ABRE * 0.35, BALAO_ABRE * 0.65);
+        let menor = LINHA_AO_LADO + 2.0 * alto - 4.0;
+        let altura_ = (menor + (altura - menor) * desce).round();
+        let mut textos = column![];
+        for (n, linha) in linhas.into_iter().enumerate() {
+            let chega = quanto(FRASE_ESPERA + BALAO_ABRE + LINHA_ESPERA * n as f32, LINHA_CHEGA);
+            if chega <= 0.0 {
+                break;
+            }
+            let cor = Color { a: TEXTO().a * chega, ..TEXTO() };
+            let linha = container(rotulo(linha, LETRA_AO_LADO, cor).wrapping(text::Wrapping::None)).height(LINHA_AO_LADO).center_y(LINHA_AO_LADO);
+            textos = textos.push(linha.padding(Padding { left: 8.0 * (1.0 - chega), ..Padding::ZERO }));
+        }
+        // Um tom acima do cartão, sem transparência
+        let (p3, t) = (PANEL_3(), TEXTO());
+        let tom = |a: f32, b: f32| a + (b - a) * 0.025;
+        let fundo_ = Color { a: quanto(FRASE_ESPERA, 0.12), ..Color::from_rgb(tom(p3.r, t.r), tom(p3.g, t.g), tom(p3.b, t.b)) };
+        let largura_ = (largura * abre).round().clamp(20.0, largura);
+        let desenho = pin(canvas(BalaoComBico { fundo: fundo_ }).width(largura_ + BICO_DO_BALAO).height(altura_)).x(largura - largura_);
+        let area = Space::new().width(largura + BICO_DO_BALAO).height(altura_);
+        let dentro = container(textos).padding(Padding::from([alto, lado])).width(largura).height(altura_).clip(true).id(BALAO_DA_FRASE);
+        Some(container(opaque(stack![area, desenho, dentro])).padding(Padding { top: y, left: x, right: 0.0, bottom: 0.0 }).width(Length::Fill).height(Length::Fill).into())
+    }
+
+    /// A frase do perfil num balão que sai da foto, por cima da capa. A frase longa mostra duas linhas e abre inteira com o mouse em cima.
+    /// Vai por cima do cartão todo, porque aberto o balão passa do nome
+    fn balao_da_frase(&self, id: &str) -> Option<Element<'_, Mensagem>> {
+        let linhas = em_linhas(self.frase_de(id), LETRA_DA_FRASE, CORPO, LARGURA_DA_FRASE);
+        if linhas.is_empty() || self.tempo_da_frase() < FRASE_ESPERA {
+            return None;
+        }
+        let largura = linhas.iter().map(|l| largura_do_texto(l, LETRA_DA_FRASE, CORPO)).fold(0.0, f32::max).ceil();
+        let altura_de = |n: usize| n as f32 * LINHA_DA_FRASE + 10.0;
+        let fechado = altura_de(linhas.len().min(LINHAS_DA_FRASE));
+        let abertura = self.abertura_da_frase();
+        let altura = (fechado + (altura_de(linhas.len()) - fechado) * abertura).round();
+        let corta = linhas.len() > LINHAS_DA_FRASE;
+        let mut textos = column![];
+        for (n, linha) in linhas.into_iter().enumerate() {
+            // Fechado, a última linha à vista termina em reticências, e o resto nem é desenhado
+            let ultima = corta && abertura <= 0.0 && n + 1 == LINHAS_DA_FRASE;
+            let linha = if ultima { com_reticencias(&linha, LETRA_DA_FRASE, CORPO, LARGURA_DA_FRASE) } else { linha };
+            textos = textos.push(container(rotulo(linha, LETRA_DA_FRASE, TEXTO()).wrapping(text::Wrapping::None)).height(LINHA_DA_FRASE).center_y(LINHA_DA_FRASE));
+            if ultima {
+                break;
+            }
+        }
+        // O tom da caixa puxado para o do texto, sem transparência: tem de ler em cima de qualquer capa
+        let tom = |quanto: f32| {
+            let (a, b) = (PANEL_3(), TEXTO());
+            Color::from_rgb(a.r + (b.r - a.r) * quanto, a.g + (b.g - a.g) * quanto, a.b + (b.b - a.b) * quanto)
+        };
+        let total = PONTA_DO_BALAO + largura + 24.0;
+        let desenho = canvas(BalaoDeFala { fundo: tom(0.09), linha: tom(0.36), base: fechado }).width(total).height(altura);
+        // As reticências podem passar um pouco da linha mais larga: o texto usa a folga da direita
+        let dentro = container(textos).padding(Padding { top: 5.0, right: 0.0, bottom: 0.0, left: PONTA_DO_BALAO + 12.0 }).width(total).height(altura).clip(true);
+        let mut balao = mouse_area(stack![desenho, dentro]);
+        if corta {
+            balao = balao.on_enter(Mensagem::SobreFrase(true)).on_exit(Mensagem::SobreFrase(false));
+        }
+        // O pé fica logo acima do nome, e o alto, abaixo do X
+        let y = CAPA_DO_CARTAO - 1.0 - fechado - if fechado < altura_de(LINHAS_DA_FRASE) { 4.0 } else { 0.0 };
+        Some(pin(container(balao).id(BALAO_DA_FRASE)).x(97.0 - PONTA_DO_BALAO).y(y).into())
     }
 
     /// O cartão de uma pessoa: a Atividade na frente, e o que se ajusta nela (volume, canal, silêncio) na aba Voz
@@ -5003,8 +5121,10 @@ impl App {
         let da_voz = 30.0 + if com_silencio { 44.0 } else { 0.0 } + if self.silencio_de(&p.id).is_some() { 28.0 } else { 0.0 };
         let altura = ALTURA_DO_TOPO + 42.0 + da_atividade.max(da_voz);
         let lugar = crate::onde::lugar_do_cartao(self.cartao_em, 340.0, altura, self.tamanho);
-        let cartao = container(opaque(container(column![self.topo_do_cartao(p), coluna]).width(340).style(elevado_com_capa()))).padding(Padding { top: lugar.y.round(), left: lugar.x.round(), right: 0.0, bottom: 0.0 });
-        stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].push(self.menu_de_canais(p, lugar)).into()
+        let ao_lado = self.frase_ao_lado(&p.id, lugar);
+        let na_capa = if ao_lado.is_none() { self.balao_da_frase(&p.id) } else { None };
+        let cartao = container(opaque(container(stack![column![self.topo_do_cartao(p), coluna]].push(na_capa)).width(340).style(elevado_com_capa()))).padding(Padding { top: lugar.y.round(), left: lugar.x.round(), right: 0.0, bottom: 0.0 });
+        stack![fundo_escuro, container(cartao).width(Length::Fill).height(Length::Fill)].push(ao_lado).push(self.menu_de_canais(p, lugar)).into()
     }
 
     /// Quantos jogos novos da Steam esperam escolha (a bolinha), e a dica dela

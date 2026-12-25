@@ -65,6 +65,13 @@ pub const MUSICA_NO_PALCO: &str = "musica";
 const MAX_FRASE: usize = 128;
 /// O mosaico dos recentes: quanto o foco e a legenda levam para trocar de quadrado, e cada quadrado para entrar, um depois do outro
 pub const FOCO_DURA: Duration = Duration::from_millis(240);
+/// O balão da frase aparecendo, em segundos: a espera depois de abrir o cartão, o balão se desenhando, de uma linha para a outra, e o que cada linha leva para chegar
+pub const FRASE_ESPERA: f32 = 0.35;
+pub const BALAO_ABRE: f32 = 0.3;
+pub const LINHA_ESPERA: f32 = 0.055;
+pub const LINHA_CHEGA: f32 = 0.2;
+/// A espera e o bastante para a frase mais longa
+const FRASE_ENTRA: Duration = Duration::from_millis(1850);
 /// Quanto sobra das outras capas enquanto o mouse está em uma
 const FORA_DO_FOCO: f32 = 0.38;
 pub const QUADRADO_ENTRA: Duration = Duration::from_millis(240);
@@ -836,6 +843,8 @@ pub enum Mensagem {
     SteamVistos(Vec<String>),
     /// O histórico (os últimos jogos e músicas) de outra pessoa, ou o pedido do meu, pela sala
     SinalDeHistorico(String, serde_json::Value),
+    /// A frase do perfil: alguém pergunta pela minha, ou responde com a dele
+    SinalDeFrase(String, serde_json::Value),
     /// O segundo botão do aviso ("Agora não")
     OutraAcaoDoAviso,
     /// A cada 8 s, com os cartões das telas à vista: pede a miniatura a quem transmite
@@ -862,6 +871,8 @@ pub enum Mensagem {
     SobreRecente(usize),
     /// O mouse saiu do mosaico: todas as capas voltam ao normal, e a legenda fica
     SaiuDosRecentes,
+    /// O mouse entrou no balão da frase, ou saiu dele
+    SobreFrase(bool),
     /// A setinha de baixo do cartão: desce a lista
     DescerCartao,
     /// O cartão da pessoa no ponto do clique (o botão direito no cartão do palco)
@@ -1430,6 +1441,12 @@ pub struct App {
     pub foco_em: Option<usize>,
     pub foco_de: [f32; 5],
     pub foco_desde: Option<Instant>,
+    /// O mouse está no balão da frase, quanto ele estava aberto quando isso mudou, e quando mudou
+    pub frase_aberta: bool,
+    pub frase_antes: f32,
+    pub frase_desde: Option<Instant>,
+    /// De quando conta a espera da frase: a abertura do cartão
+    pub frase_entrou: Option<Instant>,
     /// Quando os quadrados começaram a entrar: ao abrir o cartão, ou quando os recentes da pessoa chegam
     pub mosaico_desde: Option<Instant>,
     /// Quando o painel de amigos começou a subir da aba
@@ -2244,6 +2261,10 @@ impl App {
             foco_em: None,
             foco_de: [1.0; 5],
             foco_desde: None,
+            frase_aberta: false,
+            frase_antes: 0.0,
+            frase_desde: None,
+            frase_entrou: None,
             mosaico_desde: None,
             amigos_desde: None,
             escolhendo_tela: false,
@@ -2996,6 +3017,7 @@ impl App {
             Evento::Sinal { de, dados } if dados["side"] == "atv" => drop(s.send(Mensagem::SinalDeAtividade(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "prova" => drop(s.send(Mensagem::SinalDeProva(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "atvh" => drop(s.send(Mensagem::SinalDeHistorico(de, dados))),
+            Evento::Sinal { de, dados } if dados["side"] == "bio" => drop(s.send(Mensagem::SinalDeFrase(de, dados))),
             Evento::Sinal { de, dados } if dados["side"] == "pl" => drop(s.send(Mensagem::Playlist(MsgPlaylist::Sinal(de, dados)))),
             Evento::Sinal { de, dados } => m.receber_sinal(de, dados),
             outro => {
@@ -6583,6 +6605,14 @@ impl App {
                 }
             }
             Mensagem::SaiuDosRecentes => self.focar_no_mosaico(None),
+            Mensagem::SobreFrase(em_cima) => {
+                self.agora = self.agora.max(Instant::now());
+                if em_cima != self.frase_aberta {
+                    self.frase_antes = self.abertura_da_frase();
+                    self.frase_desde = Some(self.agora);
+                    self.frase_aberta = em_cima;
+                }
+            }
             Mensagem::CartaoNoFim(fim) => self.cartao_no_fim = fim,
             Mensagem::DescerCartao => return iced::widget::operation::scroll_by(CARTAO_DA_PESSOA, iced::widget::operation::AbsoluteOffset { x: 0.0, y: 140.0 }),
             Mensagem::AbrirVolume(id) => {
@@ -6596,6 +6626,10 @@ impl App {
                 self.cartao_no_fim = false;
                 self.cartao_em = self.apertou_em.take();
                 self.pedir_historico(&id); // e pelos últimos jogos e músicas
+                self.pedir_frase(&id);
+                self.frase_aberta = false;
+                self.frase_desde = None;
+                self.entrar_a_frase();
                 self.guardar_imagens_do_meu_historico();
                 // E o fundo do perfil dela, que pode ter mudado
                 if id != self.eu_na_sala()
@@ -6870,6 +6904,7 @@ impl App {
                 self.steam_vistos(ids);
             }
             Mensagem::SinalDeHistorico(de, dados) => self.sinal_de_historico(de, &dados),
+            Mensagem::SinalDeFrase(de, dados) => self.sinal_de_frase(de, &dados),
             // Como os campos de `colors`: a cor válida vale na hora; a automática vazia volta ao automático; a inválida espera
             Mensagem::CorPropria(campo, texto) => {
                 if let (Some(s), Some(c)) = (self.seletor_de_cor.as_mut().filter(|s| s.campo == campo), crate::tema::ler_hex(&texto)) {
@@ -8037,6 +8072,28 @@ impl App {
         self.mosaico_desde = Some(self.agora);
     }
 
+    pub(crate) fn entrar_a_frase(&mut self) {
+        self.agora = self.agora.max(Instant::now());
+        self.frase_entrou = Some(self.agora);
+    }
+
+    /// A frase chegou com o cartão já aberto. Dentro da espera, aparece na hora de sempre; depois dela, sem esperar de novo
+    pub(crate) fn frase_chegou(&mut self) {
+        self.agora = self.agora.max(Instant::now());
+        let espera = Duration::from_secs_f32(FRASE_ESPERA);
+        if self.frase_entrou.is_none_or(|d| self.agora.saturating_duration_since(d) > espera) {
+            self.frase_entrou = self.agora.checked_sub(espera);
+        }
+    }
+
+    /// Há quantos segundos o cartão abriu, para a frase. Sem animação, ela já está inteira
+    pub fn tempo_da_frase(&self) -> f32 {
+        match self.frase_entrou.filter(|_| self.pode_animar()) {
+            Some(d) => self.agora.saturating_duration_since(d).as_secs_f32(),
+            None => f32::INFINITY,
+        }
+    }
+
     /// O painel de amigos sobe do botão, que vira a aba dele
     fn abrir_amigos(&mut self) {
         if !std::mem::replace(&mut self.amigos_aberto, true) {
@@ -8129,6 +8186,21 @@ impl App {
     pub fn mosaico_mexendo(&self) -> bool {
         let falta = |desde: Option<Instant>, dura: Duration| desde.is_some_and(|d| self.agora.saturating_duration_since(d) < dura);
         self.pode_animar() && self.volume_de.is_some() && !self.cartao_na_voz && (falta(self.foco_desde, FOCO_DURA) || falta(self.legenda_desde, FOCO_DURA) || falta(self.mosaico_desde, QUADRADO_ENTRA * 2))
+    }
+
+    /// De 0 (duas linhas) a 1 (inteira): quanto o balão da frase está aberto. Vai e volta do ponto em que está
+    pub fn abertura_da_frase(&self) -> f32 {
+        let ate = if self.frase_aberta { 1.0 } else { 0.0 };
+        if self.frase_desde.is_none() {
+            return ate;
+        }
+        let t = self.passo(self.frase_desde, Duration::ZERO, FOCO_DURA);
+        self.frase_antes * (1.0 - t) + ate * t
+    }
+
+    pub fn frase_mexendo(&self) -> bool {
+        let falta = |desde: Option<Instant>, dura: Duration| desde.is_some_and(|d| self.agora.saturating_duration_since(d) < dura);
+        self.pode_animar() && self.volume_de.as_ref().is_some_and(|id| !self.frase_de(id).is_empty()) && (falta(self.frase_desde, FOCO_DURA) || falta(self.frase_entrou, FRASE_ENTRA))
     }
 
     /// O cartão aberto na Atividade mostra uma música tocando
@@ -8473,7 +8545,7 @@ impl App {
             lista.push(iced::time::every(Duration::from_millis(16)).map(Mensagem::Quadro));
         }
         // A luz da abertura e a do que mudou andam a cada quadro do monitor: com um relógio à parte, um quadro repetia e outro pulava
-        if self.abertura().is_some() || self.novidades.tem_acesas() || self.mosaico_mexendo() || self.amigos_subindo() || self.conversas_mexendo() || self.portas_mexendo() || self.canais_mexendo() {
+        if self.abertura().is_some() || self.novidades.tem_acesas() || self.mosaico_mexendo() || self.frase_mexendo() || self.amigos_subindo() || self.conversas_mexendo() || self.portas_mexendo() || self.canais_mexendo() {
             lista.push(window::frames().map(Mensagem::Quadro));
         }
         if self.religando_som {

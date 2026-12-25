@@ -3,10 +3,11 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use iced::widget::{Space, button, canvas, column, container, pick_list, row, scrollable, slider, stack, svg, text, text_input, tooltip};
+use iced::widget::{Space, button, canvas, column, container, pick_list, row, scrollable, slider, stack, text, text_input, tooltip};
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding, Point, Rectangle, Renderer, Shadow, Theme, font, mouse};
 
 use crate::app::Mensagem;
+use crate::nitido::{Desenho as SvgNitido, image, svg};
 use crate::astro::{Astro, Paradas, astro, fraca};
 use crate::arasaka::Listras as ListrasDeMonitor;
 use crate::eva::{CHAKRA_FORTE, Chanfro, MINCHO, ROXO, TERMINAL, marcas};
@@ -19,11 +20,15 @@ pub fn definir_escala(escala: f32) {
     ESCALA.store(escala.to_bits(), Ordering::Relaxed);
 }
 
+pub fn escala() -> f32 {
+    f32::from_bits(ESCALA.load(Ordering::Relaxed))
+}
+
 /// O lado que dá um número inteiro de pixels na tela. O iced gera o SVG com `ceil(lado × escala)` pixels e desenha sem suavizar:
 /// com 22,5 pixels, a imagem de 23 perde uma fileira, e o traço reto que estava nela quase some. Em posição fracionada ainda pode
 /// perder uma: por isso o traço padrão tem 2, como no app atual, e sobra outra fileira
 pub fn lado_exato(lado: f32) -> f32 {
-    let escala = f32::from_bits(ESCALA.load(Ordering::Relaxed));
+    let escala = escala();
     ((lado * escala).round() - 0.01) / escala
 }
 
@@ -978,7 +983,6 @@ pub mod icones {
     pub const MARCA: &str = "M20 6 9 17l-5-5";
     pub const MUSICA: &str = "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
     pub const MAIS: &str = "M12 5v14M5 12h14";
-    pub const MENOS: &str = "M5 12h14";
     pub const LINK: &str = "M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7";
     pub const INICIO: &str = "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10";
     pub const SOBREPOSTO: &str = "M3 4h18v14H3zM6 12h7M6 15h5";
@@ -991,6 +995,8 @@ pub mod icones {
     pub const LISTA: &str = "M4 6h16M4 12h16M4 18h16";
     pub const MAPA: &str = "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM5 7.6c1.5.2 2.3 1.2 2.1 2.4-.2 1.3.9 1.9 1.9 2.4 1 .6.8 2-.3 2.4-1 .4-1.4 1.4-1 2.5M14.2 3.4c-.7 1.2-.2 2.4 1 2.9 1.3.5 2 1.4 1.4 2.6M20.8 13.4c-1.3-.5-2.7.1-3.1 1.3-.4 1.3-1.5 1.8-2.6 1.5";
     pub const RECOLHER: &str = "M3 4h18v16H3zM15 4v16M7 9l3 3-3 3";
+    /// O contrário: a seta aponta para dentro, por onde o painel volta
+    pub const MOSTRAR_PAINEL: &str = "M3 4h18v16H3zM15 4v16M10 9l-3 3 3 3";
     pub const ANEXO: &str = "M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48";
     pub const TELEFONE: &str = "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z";
     pub const CADEADO: &str = "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4";
@@ -1045,9 +1051,11 @@ pub fn espacado(t: &str) -> String {
     t.chars().map(String::from).collect::<Vec<_>>().join("\u{200A}")
 }
 
-fn hex(c: Color) -> String {
-    let [r, g, b, _] = c.into_rgba8();
-    format!("#{r:02X}{g:02X}{b:02X}")
+/// O SVG só dá a forma, e a cor vem por cima: colorido no próprio SVG, o iced aplica a transparência da borda duas vezes, e o
+/// traço sai escuro na beirada, com cara de serrilhado
+fn pintado<'a>(codigo: String, c: Color, lado: f32) -> SvgNitido<'a> {
+    let lado = lado_exato(lado);
+    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado).height(lado).style(move |_, _| svg::Style { color: Some(Color { a: 1.0, ..c }) })
 }
 
 pub fn icone<'a>(desenho: &str, c: Color, lado: f32) -> Element<'a, Mensagem> {
@@ -1061,14 +1069,14 @@ pub fn traco<'a>(desenho: &str, c: Color, lado: f32, grossura: f32) -> Element<'
 
 /// O ícone aparecendo ou sumindo: `a` de 0 a 1
 pub fn traco_a<'a>(desenho: &str, c: Color, lado: f32, grossura: f32, a: f32) -> Element<'a, Mensagem> {
-    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='{}' stroke-width='{grossura}' stroke-linecap='round' stroke-linejoin='round'><path d='{desenho}'/></svg>", hex(c));
-    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).opacity(a).into()
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='#000' stroke-width='{grossura}' stroke-linecap='round' stroke-linejoin='round'><path d='{desenho}'/></svg>");
+    pintado(codigo, c, lado).opacity(a).into()
 }
 
 /// O ícone preenchido, sem traço (o play da prévia do YouTube)
 pub fn cheio<'a>(desenho: &str, c: Color, lado: f32) -> Element<'a, Mensagem> {
-    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='{}' d='{desenho}'/></svg>", hex(c));
-    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).into()
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='{desenho}'/></svg>");
+    pintado(codigo, c, lado).into()
 }
 
 pub fn estrela<'a>(c: Color, lado: f32) -> Element<'a, Mensagem> {
@@ -1077,8 +1085,127 @@ pub fn estrela<'a>(c: Color, lado: f32) -> Element<'a, Mensagem> {
 
 /// A estrela aparecendo ou sumindo: `a` de 0 a 1
 pub fn estrela_a<'a>(c: Color, lado: f32, a: f32) -> Element<'a, Mensagem> {
-    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'><path fill='{}' d='{ESTRELA}'/></svg>", hex(c));
-    svg(svg::Handle::from_memory(codigo.into_bytes())).width(lado_exato(lado)).height(lado_exato(lado)).opacity(a).into()
+    let codigo = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'><path d='{ESTRELA}'/></svg>");
+    pintado(codigo, c, lado).opacity(a).into()
+}
+
+/// O texto em linhas que cabem na largura, quebrado nos espaços (a palavra maior que a linha quebra no meio). Para quem precisa saber
+/// quantas linhas deu antes de desenhar
+pub fn em_linhas(texto: &str, tamanho: f32, fonte: Font, largura: f32) -> Vec<String> {
+    let cabe = |t: &str| largura_do_texto(t, tamanho, fonte) <= largura;
+    let mut linhas = Vec::new();
+    let mut atual = String::new();
+    for palavra in texto.split_whitespace() {
+        let junto = if atual.is_empty() { palavra.to_owned() } else { format!("{atual} {palavra}") };
+        if cabe(&junto) {
+            atual = junto;
+            continue;
+        }
+        if !atual.is_empty() {
+            linhas.push(std::mem::take(&mut atual));
+        }
+        if cabe(palavra) {
+            atual = palavra.to_owned();
+            continue;
+        }
+        for letra in palavra.chars() {
+            atual.push(letra);
+            if atual.chars().count() > 1 && !cabe(&atual) {
+                atual.pop();
+                linhas.push(std::mem::replace(&mut atual, letra.to_string()));
+            }
+        }
+    }
+    if !atual.is_empty() {
+        linhas.push(atual);
+    }
+    linhas
+}
+
+/// A linha com reticências no fim, sem passar da largura
+pub fn com_reticencias(linha: &str, tamanho: f32, fonte: Font, largura: f32) -> String {
+    let mut t = linha.to_owned();
+    loop {
+        let com = format!("{}…", t.trim_end_matches([' ', ',', '.', ';', ':']));
+        if t.is_empty() || largura_do_texto(&com, tamanho, fonte) <= largura {
+            return com;
+        }
+        t.pop();
+    }
+}
+
+/// Um balão de conversa com a pontinha embaixo, à esquerda, num traço só. A pontinha fica a `base` do topo, mesmo se o balão crescer
+pub struct BalaoDeFala {
+    pub fundo: Color,
+    pub linha: Color,
+    pub base: f32,
+}
+
+/// O balão à esquerda de quem fala: o canto de cima, à direita, estica num bico até a pessoa. O texto desce a partir dali
+pub struct BalaoComBico {
+    pub fundo: Color,
+}
+
+/// Quanto o bico sai do balão
+pub const BICO_DO_BALAO: f32 = 16.0;
+
+impl canvas::Program<Mensagem> for BalaoComBico {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        let (d, b) = (bounds.width - BICO_DO_BALAO, bounds.height);
+        let r = canto(14.0).min(b / 2.0).min(d / 2.0);
+        let p = Point::new;
+        let forma = canvas::Path::new(|c| {
+            c.move_to(p(r, 0.0));
+            c.line_to(p(d + 12.0, 0.0));
+            c.quadratic_curve_to(p(d + 16.0, 0.0), p(d + 13.5, 3.0));
+            c.line_to(p(d, 17.0));
+            c.line_to(p(d, b - r));
+            c.quadratic_curve_to(p(d, b), p(d - r, b));
+            c.line_to(p(r, b));
+            c.quadratic_curve_to(p(0.0, b), p(0.0, b - r));
+            c.line_to(p(0.0, r));
+            c.quadratic_curve_to(p(0.0, 0.0), p(r, 0.0));
+            c.close();
+        });
+        quadro.fill(&forma, self.fundo);
+        vec![quadro.into_geometry()]
+    }
+}
+
+/// Quanto a pontinha sai do balão
+pub const PONTA_DO_BALAO: f32 = 9.0;
+
+impl canvas::Program<Mensagem> for BalaoDeFala {
+    type State = ();
+
+    fn draw(&self, _: &(), renderer: &Renderer, _: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut quadro = canvas::Frame::new(renderer, bounds.size());
+        // Meio pixel para dentro: o traço de 1 fica inteiro na área
+        let (e, d, t, b) = (PONTA_DO_BALAO + 0.5, bounds.width - 0.5, 0.5, bounds.height - 0.5);
+        let r = canto(10.0);
+        let p = Point::new;
+        let forma = canvas::Path::new(|c| {
+            c.move_to(p(e + r, t));
+            c.line_to(p(d - r, t));
+            c.quadratic_curve_to(p(d, t), p(d, t + r));
+            c.line_to(p(d, b - r));
+            c.quadratic_curve_to(p(d, b), p(d - r, b));
+            c.line_to(p(e + r, b));
+            c.quadratic_curve_to(p(e, b), p(e, b - r));
+            c.line_to(p(e, self.base - 10.5));
+            c.line_to(p(1.0, self.base - 5.0));
+            c.line_to(p(e, self.base - 17.0));
+            c.line_to(p(e, t + r));
+            c.quadratic_curve_to(p(e, t), p(e + r, t));
+            c.close();
+        });
+        quadro.fill(&forma, self.fundo);
+        quadro.stroke(&forma, canvas::Stroke::default().with_color(self.linha).with_width(1.0));
+        vec![quadro.into_geometry()]
+    }
 }
 
 /// A largura de um texto numa linha só, medida pelo mesmo motor que desenha (com a fonte do tema)
@@ -1554,6 +1681,13 @@ fn controle_na_escala<'a>((faixa, posicao, padrao, passo): (std::ops::RangeInclu
         .into()
 }
 
+/// O − ou o + em barrinhas cheias. Em SVG, os dois são só a linha do meio, que some quando o ícone cai em meio pixel
+fn sinal<'a>(mais: bool, vale: bool) -> Element<'a, Mensagem> {
+    let c = if vale { TEXTO() } else { Color { a: 0.45, ..MUTED() } };
+    let barra = move |largura: f32, altura: f32| container(container(Space::new()).width(largura).height(altura).style(fundo(c))).width(12).height(12).center(12);
+    stack![barra(12.0, 2.0)].push(mais.then(|| barra(2.0, 12.0))).width(12).height(12).into()
+}
+
 /// O volume de uma pessoa: a linha fina com a marca do `padrao` no lugar dele, e ao lado o − e o +. Em %, sempre de 1 em 1: arrastando,
 /// na roda ou nos botões. Ctrl+clique na linha ou um clique no número (`volta`) vão para o padrão
 pub fn volume_da_pessoa<'a>(id: &'static str, ganho: f32, maximo: f32, padrao: f32, nivel: f32, muda: impl Fn(f32) -> Mensagem + Clone + 'a, volta: Mensagem) -> Element<'a, Mensagem> {
@@ -1585,11 +1719,12 @@ pub fn volume_da_pessoa<'a>(id: &'static str, ganho: f32, maximo: f32, padrao: f
         let (mouse::ScrollDelta::Lines { y, .. } | mouse::ScrollDelta::Pixels { y, .. }) = d;
         na_roda(y.signum())
     });
-    // Os três dividem uma caixa só: o fundo do mouse em cima vai até a borda dela, com o canto dela nas pontas
+    // Os três dividem uma caixa só: o fundo do mouse em cima vai até a borda dela, com o canto dela nas pontas. O − e o + são mais
+    // claros que o número, para se ver que são botões
     let r = canto(8.0);
-    let pedaco = |dentro: Element<'a, Mensagem>, largura: f32, raio: iced::border::Radius, aperta: Option<Mensagem>| {
+    let pedaco = |dentro: Element<'a, Mensagem>, largura: f32, raio: iced::border::Radius, tom: f32, aperta: Option<Mensagem>| {
         button(container(dentro).width(largura).height(ALTURA).center_x(largura).center_y(ALTURA)).padding(0).on_press_maybe(aperta).style(move |_, status| button::Style {
-            background: Some(Background::Color(Color { a: if matches!(status, button::Status::Hovered | button::Status::Pressed) { 0.14 } else { 0.07 }, ..TEXTO() })),
+            background: Some(Background::Color(Color { a: if matches!(status, button::Status::Hovered | button::Status::Pressed) { tom + 0.1 } else { tom }, ..TEXTO() })),
             text_color: TEXTO(),
             border: Border { radius: raio, ..Border::default() },
             ..button::Style::default()
@@ -1597,9 +1732,9 @@ pub fn volume_da_pessoa<'a>(id: &'static str, ganho: f32, maximo: f32, padrao: f
     };
     let numero = rotulo(format!("{posicao}%"), 12.0, TEXTO()).font(peso(CORPO, SEMI)).wrapping(text::Wrapping::None).into();
     let caixinha = row![
-        dica(pedaco(icone(icones::MENOS, MUTED(), 13.0), 26.0, iced::border::left(r), (posicao > 0.0).then(|| fica(-1.0))), "Menos 1%".to_owned()),
-        dica(pedaco(numero, 42.0, 0.0.into(), Some(volta)), format!("Voltar a {}%", em_porcento(padrao))),
-        dica(pedaco(icone(icones::MAIS, MUTED(), 13.0), 26.0, iced::border::right(r), (posicao < limite).then(|| fica(1.0))), "Mais 1%".to_owned()),
+        dica(pedaco(sinal(false, posicao > 0.0), 30.0, iced::border::left(r), 0.16, (posicao > 0.0).then(|| fica(-1.0))), "Menos 1%".to_owned()),
+        dica(pedaco(numero, 42.0, 0.0.into(), 0.06, Some(volta)), format!("Voltar a {}%", em_porcento(padrao))),
+        dica(pedaco(sinal(true, posicao < limite), 30.0, iced::border::right(r), 0.16, (posicao < limite).then(|| fica(1.0))), "Mais 1%".to_owned()),
     ];
     row![container(linha).width(Length::Fill).id(id), caixinha].spacing(12).align_y(Alignment::Center).into()
 }
@@ -1769,7 +1904,7 @@ pub fn avatar<'a>(c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> E
 /// A bolinha da pessoa: a foto, se houver, ou a estrela na cor dela
 pub fn avatar_com<'a>(foto: Option<iced::widget::image::Handle>, c: Color, lado: f32, fala: bool, anel: bool, coroa: bool) -> Element<'a, Mensagem> {
     let dentro: Element<'a, Mensagem> = match foto {
-        Some(f) => iced::widget::image(f).width(lado).height(lado).content_fit(iced::ContentFit::Cover).border_radius(lado / 2.0).into(),
+        Some(f) => image(f).width(lado).height(lado).content_fit(iced::ContentFit::Cover).border_radius(lado / 2.0).into(),
         None => container(estrela(c, lado * 0.56)).width(lado).height(lado).center(lado).style(redonda(CAMPO(), LINE(), lado / 2.0)).into(),
     };
     let volta = if fala { OK() } else if anel { ACCENT() } else { Color::TRANSPARENT };

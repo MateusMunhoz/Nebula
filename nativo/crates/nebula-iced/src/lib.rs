@@ -29,6 +29,7 @@ pub mod recorte;
 pub mod seletor_de_cor;
 pub mod janela;
 pub mod mapa;
+pub mod nitido;
 pub mod miniaturas;
 pub mod onde;
 pub mod passo_a_passo;

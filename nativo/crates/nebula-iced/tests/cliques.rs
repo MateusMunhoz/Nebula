@@ -3283,6 +3283,93 @@ fn o_foco_do_mosaico_escurece_os_outros_e_volta() {
 }
 
 #[test]
+fn a_frase_do_perfil_no_balao_do_cartao() {
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.reduzir_movimento = true; // o balão abre e fecha na hora
+    let frase = |t: &str| serde_json::json!({ "side": "bio", "text": t });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::SinalDeFrase("2".into(), frase("intruso"))]);
+    assert!(app.atividade.frases.is_empty(), "não perguntei");
+
+    // Sem frase, sem balão. Só vale a resposta de quem perguntei, limpa e no limite do servidor
+    aplicar(&mut app, vec![Mensagem::AbrirVolume("2".into())]);
+    assert!(!ve_id(&app, "cartao-frase"));
+    aplicar(&mut app, vec![Mensagem::SinalDeFrase("9".into(), frase("de fora")), Mensagem::SinalDeFrase("2".into(), frase("  só mais\numa   música\u{7} "))]);
+    assert_eq!(app.atividade.frases.len(), 1);
+    assert_eq!(app.frase_de("2"), "só mais uma música");
+    assert!(ve_id(&app, "cartao-frase") && ve(&app, "música"));
+    aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase(&"a".repeat(500)))]);
+    assert_eq!(app.frase_de("2").chars().count(), 128);
+
+    // À esquerda do cartão, a frase longa aparece inteira, num balão mais alto que largo que não encosta no nome
+    aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase("\"Then I heard the voice of the Lord saying, 'Whom shall I send? And who will go for us?' And I said, 'Here am I. Send me!'\""))]);
+    let onde = |app: &App, id: &'static str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new(id)).unwrap().bounds();
+    let (balao, cartao) = (onde(&app, "cartao-frase"), (app.tamanho.width - 340.0) / 2.0);
+    assert!(balao.height > balao.width && balao.width <= 142.0 && balao.x + balao.width < cartao, "{balao:?}");
+    // Clicar nele não fecha o cartão
+    assert!(clicar_em(&app, balao.center_x(), balao.center_y()).is_empty());
+    // Ao abrir, espera um pouco; aí o balão se desenha inteiro, e só depois as linhas chegam
+    app.reduzir_movimento = false;
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::AbrirVolume("2".into())]);
+    let inicio = app.frase_entrou.unwrap();
+    app.agora = inicio + std::time::Duration::from_millis(300);
+    assert!(!ve_id(&app, "cartao-frase") && app.frase_mexendo());
+    let mut antes = 0.0;
+    for ms in [351, 500, 560, 1550] {
+        app.agora = inicio + std::time::Duration::from_millis(ms);
+        let h = onde(&app, "cartao-frase").height;
+        assert!(h > antes && app.frase_mexendo(), "{ms}: {h}");
+        assert_eq!(ve(&app, "Send me!'\""), ms == 1550, "{ms}");
+        antes = h;
+    }
+    assert_eq!(antes, balao.height);
+    app.agora = inicio + std::time::Duration::from_millis(651);
+    assert!(onde(&app, "cartao-frase").height == balao.height && !ve(&app, "Send me!'\""), "o balão pronto, ainda sem a última linha");
+    app.agora = inicio + std::time::Duration::from_millis(1950);
+    assert!(!app.frase_mexendo());
+    // A frase que chega depois da espera aparece logo; a que chega durante ela não recomeça a conta
+    let some_e_volta = |app: &mut App, aberto_ha: u64| {
+        aplicar(app, vec![Mensagem::SinalDeFrase("2".into(), frase(""))]);
+        app.frase_entrou = std::time::Instant::now().checked_sub(std::time::Duration::from_millis(aberto_ha));
+        app.agora = std::time::Instant::now();
+        let antes = app.frase_entrou;
+        aplicar(app, vec![Mensagem::SinalDeFrase("2".into(), frase("oi"))]);
+        (app.frase_entrou == antes, app.tempo_da_frase() >= 0.349)
+    };
+    assert_eq!(some_e_volta(&mut app, 0), (true, false));
+    assert_eq!(some_e_volta(&mut app, 5000), (false, true));
+    app.reduzir_movimento = true;
+    // No alto da janela, o balão não sai dela
+    app.cartao_em = Some(iced::Point::new(1000.0, 0.0));
+    assert!(onde(&app, "cartao-frase").y >= 8.0);
+
+    // Sem espaço à esquerda, vai na capa: duas linhas; com o mouse em cima, inteira; ao sair, volta
+    app.cartao_em = Some(iced::Point::new(100.0, 200.0));
+    aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase("se eu não responder é porque tô fazendo beat, codando ou dormindo. na dúvida me chama na voz que eu apareço em cinco minutos"))]);
+    let altura = |app: &App| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new("cartao-frase")).unwrap().bounds().height;
+    let fechada = altura(&app);
+    assert_eq!(fechada, 44.0);
+    aplicar(&mut app, vec![Mensagem::SobreFrase(true)]);
+    assert!(altura(&app) > fechada);
+    aplicar(&mut app, vec![Mensagem::SobreFrase(false)]);
+    assert_eq!(altura(&app), fechada);
+
+    // Com animação, a saída parte de onde o balão está
+    app.reduzir_movimento = false;
+    aplicar(&mut app, vec![Mensagem::SobreFrase(true)]);
+    assert!(app.abertura_da_frase() < 1.0);
+    app.reduzir_movimento = true;
+
+    // Tirou a frase: o balão some. No meu cartão, a da minha conta. Saiu da sala, esquece as dos outros
+    aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase(""))]);
+    assert!(!ve_id(&app, "cartao-frase"));
+    app.conta.usuario = Some(Usuario { id: "a".repeat(32), nome: "Ana".into(), frase: "a minha".into(), ..Usuario::default() });
+    aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase("a dele")), Mensagem::FecharVolume, Mensagem::AbrirVolume("1".into())]);
+    assert!(ve(&app, "a minha") && !ve(&app, "a dele"));
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::Sala(Evento::Terminou(String::new()))]);
+    assert!(app.atividade.frases.is_empty());
+}
+
+#[test]
 fn o_historico_no_cartao_e_os_jogos_novos_da_steam() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     let agora = nebula_iced::atividade::agora_ms();
@@ -3300,7 +3387,8 @@ fn o_historico_no_cartao_e_os_jogos_novos_da_steam() {
 
     // O meu cartão: a música de agora (pausada) e, no mosaico, só o que não está aparecendo agora
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), Mensagem::AbrirVolume("1".into())]);
-    assert!(!ve(&app, "Pausada") && ve(&app, "Faixa") && ve_id(&app, ABA_ATIVIDADE) && ve(&app, "Hades"));
+    assert!(!ve(&app, "Pausada") && ve(&app, "Faixa") && ve(&app, "Hades"));
+    assert!(!ve_id(&app, ABA_ATIVIDADE) && !ve_id(&app, ABA_VOZ), "no meu cartão, só a Atividade: não me ouço, então não há volume");
     let m = clicar(&app, "Faixa");
     assert!(matches!(&m[..], [Mensagem::AbrirLink(url)] if url == "https://open.spotify.com/search/Faixa%20Banda"), "a música abre no Spotify: {m:?}");
 
