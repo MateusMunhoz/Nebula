@@ -646,6 +646,8 @@ pub enum Mensagem {
     CopiarMensagem,
     /// O botão Copiar que aparece com o mouse em cima da mensagem da sala
     CopiarDoChat(String),
+    /// O mesmo botão numa conversa: (amigo, mensagem)
+    CopiarDaConversa(String, String),
     /// Um trecho marcado com o mouse: Ctrl+C, ou "Copiar o trecho" no menu
     CopiarTrecho(String),
     /// O botão direito foi em cima de um trecho marcado: o menu que abriu o oferece
@@ -5933,6 +5935,7 @@ impl App {
             }
             Mensagem::CopiarMensagem => return self.copiar_do_menu(false),
             Mensagem::CopiarDoChat(id) => return self.copiar_do_chat(&id),
+            Mensagem::CopiarDaConversa(amigo, id) => return self.copiar_da_conversa(&amigo, &id),
             Mensagem::CopiarTrecho(texto) => {
                 self.menu_da_mensagem = None;
                 return Task::batch([iced::clipboard::write(texto), self.avisar("Texto copiado.")]);

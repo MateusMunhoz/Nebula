@@ -350,9 +350,9 @@ Para ver uma transmissão enquanto joga.
 - **Mensagens:** Enter envia e Shift+Enter quebra a linha. Links abrem no navegador.
   - **No app nativo:** até 2000 letras (perto do limite aparece quantas já foram). O **botão direito** numa mensagem copia o
     texto ou o link. Escrevendo `@`, as setas escolhem a pessoa e **Enter** ou **Tab** põe o nome; Esc fecha a lista.
-  - **Copiar no chat da sala (app nativo):** arraste o mouse para marcar um trecho (dois cliques marcam a palavra, três a
+  - **Copiar no chat (app nativo):** arraste o mouse para marcar um trecho (dois cliques marcam a palavra, três a
     mensagem) e use **Ctrl+C** ou o **botão direito › Copiar o trecho**. Com o mouse em cima da mensagem, o botão **Copiar**
-    no canto leva ela inteira. Marca-se uma mensagem por vez.
+    no canto leva ela inteira. Marca-se uma mensagem por vez. Nas conversas com os amigos é igual.
   - **Abrir o perfil pelo chat da sala (app nativo):** clique na foto ou no nome de quem escreveu, ou num nome citado com `@`.
     Quem já saiu da sala não abre.
   - **Se a conexão com a sala cair (app nativo):** o que você mandar aparece como "Vai quando a conexão com a sala voltar",
