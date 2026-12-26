@@ -2118,6 +2118,21 @@ fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
     assert!(!app.amigos_aberto);
 }
 
+/// O Convidar fica no meio da altura da linha do amigo, entre o nome e a mensagem, sem nenhum dos dois passar por baixo
+#[test]
+fn o_convidar_do_amigo_fica_no_meio_da_linha() {
+    use nebula_iced::passo_a_passo::alvos;
+    let (mut app, _, beto, _) = com_dois_amigos();
+    aplicar(&mut app, vec![conversa_chegou(&beto, "1", &beto, "oi", 1000), Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    if !app.amigos_aberto {
+        aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+    }
+    let (nome, embaixo, b) = (onde_esta_o_texto(&app, "Beto"), onde_esta_o_texto(&app, "oi"), onde_esta(&app, alvos::CONVIDAR_AMIGO));
+    assert!((b.center_y() - (nome.center_y() + embaixo.center_y()) / 2.0).abs() <= 1.0, "{b:?} {nome:?} {embaixo:?}");
+    assert!(embaixo.x + embaixo.width <= b.x && nome.x + nome.width <= b.x, "{b:?} {nome:?} {embaixo:?}");
+    assert!(matches!(&clicar_em(&app, b.center_x(), b.center_y())[..], [Mensagem::ConvidarAmigo(id)] if *id == beto));
+}
+
 /// O cartão só abre no clique (passar o mouse não abre), à esquerda da linha da pessoa, com o topo nela, e cresce da foto
 #[test]
 fn o_cartao_abre_ao_lado_da_pessoa_so_no_clique() {
@@ -3174,12 +3189,14 @@ fn o_entrar_do_amigo_abre_com_o_mouse_e_volta_quando_ele_sai() {
     let ontem = (chrono::Local::now() - chrono::Duration::days(1)).timestamp_millis();
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem: MensagemDireta { id: "1".into(), seq: 1, de: beto.clone(), texto: "bora".into(), quando: ontem, trancada: false, ..Default::default() } }), Mensagem::AlternarAmigos]);
     assert!(ve(&app, &chrono::DateTime::from_timestamp_millis(ontem).unwrap().with_timezone(&chrono::Local).format("ontem %H:%M").to_string()), "a hora diz o dia");
-    // A porta fica na altura da hora
+    // A porta fica no meio da linha, entre a hora e a mensagem
     let hora = chrono::DateTime::from_timestamp_millis(ontem).unwrap().with_timezone(&chrono::Local).format("ontem %H:%M").to_string();
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     let hora = tela.find(hora.as_str()).expect("a hora").bounds();
+    let embaixo = tela.find("bora").expect("a mensagem").bounds();
     drop(tela);
-    assert!((hora.center_y() - onde_esta(&app, "amigos-entrar").center_y()).abs() < 1.0, "{hora:?}");
+    let porta = onde_esta(&app, "amigos-entrar");
+    assert!(((hora.center_y() + embaixo.center_y()) / 2.0 - porta.center_y()).abs() <= 1.0 && hora.x + hora.width <= porta.x, "{hora:?} {embaixo:?} {porta:?}");
     // Fechado, a porta já entra na sala
     assert!(clicar_id(&app, "amigos-entrar").iter().any(|m| matches!(m, Mensagem::EntrarNaSalaDoAmigo(0))));
     // Sem animação, abre e volta na hora

@@ -6169,23 +6169,20 @@ impl App {
             let sala = self.sala_do_amigo(&a.id);
             let porta = self.porta_aberta(&a.id);
             let convida = a.online && self.posso_convidar();
+            // A porta e o Convidar ficam por cima da linha, no meio da altura dela: aqui vai só o lugar deles, ao lado das duas linhas de texto
+            let acoes = if sala.is_some() { PORTA_FECHADA + PORTA_ABRE * porta } else { 0.0 } + if convida { PORTA_FECHADA } else { 0.0 } + if sala.is_some() && convida { 4.0 } else { 0.0 };
             // O que sobra para a mensagem: ela termina em reticências, em vez de cortada no meio de uma letra
-            let ocupado = 24.0 + 12.0 + 40.0 + if n > 0 { 34.0 } else { 0.0 };
+            let ocupado = 24.0 + 12.0 + 40.0 + if n > 0 { 34.0 } else { 0.0 } + if acoes > 0.0 { acoes + 6.0 } else { 0.0 };
             let abaixo = encurtar(&abaixo, (largura - ocupado).max(20.0), 12.0, CORPO);
             let mut de_cima = row![container(rotulo(a.nome.clone(), 14.0, TEXTO()).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
             if let Some(m) = ult {
                 de_cima = de_cima.push(rotulo(hora_da_conversa(m.quando, grupo_da_conversa(Some(m.quando), hoje), hoje), 11.0, MUTED()).wrapping(text::Wrapping::None));
             }
-            // A porta e o Convidar ficam por cima da linha, na altura do nome e da hora: aqui vai só o lugar deles
-            let acoes = if sala.is_some() { PORTA_FECHADA + PORTA_ABRE * porta } else { 0.0 } + if convida { PORTA_FECHADA } else { 0.0 } + if sala.is_some() && convida { 4.0 } else { 0.0 };
-            if acoes > 0.0 {
-                de_cima = de_cima.push(Space::new().width(acoes - 2.0));
-            }
             let mut de_baixo = row![container(rotulo(abaixo, 12.0, if n > 0 { TEXTO() } else { MUTED() }).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
             if n > 0 {
                 de_baixo = de_baixo.push(numero_de_novas(n));
             }
-            let dados = row![foto(&a.id, a.online), column![de_cima.height(20), de_baixo.height(18)].width(Length::Fill)].spacing(10).align_y(Alignment::Center).height(48).padding(Padding::from([0, 6]));
+            let dados = row![foto(&a.id, a.online), column![de_cima.height(20), de_baixo.height(18)].width(Length::Fill)].push((acoes > 0.0).then(|| Space::new().width(acoes - 4.0))).spacing(10).align_y(Alignment::Center).height(48).padding(Padding::from([0, 6]));
             let aberta = self.conversa.as_deref() == Some(a.id.as_str());
             // Com a porta, quem clareia é a linha inteira, junto com ela
             let conversa = botao(container(dados).clip(true), (aberta && sala.is_none()).then_some(PANEL_2()), if sala.is_some() { Color::TRANSPARENT } else { PANEL_2() }, Color::TRANSPARENT, 8.0, Some(Mensagem::AbrirConversa(a.id.clone()))).width(Length::Fill);
@@ -6198,8 +6195,7 @@ impl App {
                 let convidar = acao_pequena(ENVIAR, TEXTO(), "Convidar para a sala", Mensagem::ConvidarAmigo(a.id.clone()));
                 botoes = botoes.push(if std::mem::replace(&mut convidar_aceso, true) { container(convidar) } else { container(convidar).id(alvos::CONVIDAR_AMIGO) });
             }
-            // A linha tem 48: 5 de folga em cima e 20 do nome, então o meio dele fica em 15
-            let botoes = container(botoes).width(Length::Fill).align_x(Alignment::End).padding(Padding { top: 15.0 - PORTA_FECHADA / 2.0, right: 4.0, ..Padding::ZERO });
+            let botoes = container(botoes).width(Length::Fill).height(48).align_x(Alignment::End).align_y(Alignment::Center).padding(Padding { right: 4.0, ..Padding::ZERO });
             let linha = stack![conversa.width(Length::Fill), botoes];
             lista = if sala.is_some() {
                 let claro = if aberta { 1.0 } else { porta };
