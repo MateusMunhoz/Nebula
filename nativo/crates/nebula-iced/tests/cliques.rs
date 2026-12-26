@@ -5484,7 +5484,7 @@ fn o_texto_do_chat_se_marca_na_lateral_inclinada() {
 }
 
 #[test]
-fn marcar_o_texto_do_chat_nao_troca_de_painel() {
+fn arrastar_a_partir_do_chat_nao_troca_de_painel() {
     use nebula_iced::tres_d::Painel;
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     app.tamanho = iced::Size::new(1400.0, 900.0);
@@ -5505,6 +5505,14 @@ fn marcar_o_texto_do_chat_nao_troca_de_painel() {
         for (de, ate) in [(2.0, 220.0), (220.0, 2.0), (-4.0, 220.0)] {
             let m = arrastar(&app, Point::new(b.x + de, b.y + 9.0), Point::new(b.x + ate, b.y + 9.0));
             assert!(!m.iter().any(|m| matches!(m, Mensagem::ArrastouParaOLado(_))), "{no_3d} {de}: {m:?}");
+        }
+        // De qualquer altura do chat (cabeçalho, vazio, campo), soltando fora dele
+        let direita = app.tamanho.width - 60.0;
+        for y in [60.0, 100.0, 300.0, 600.0, 870.0] {
+            for (de, ate) in [(direita, 300.0), (direita - 200.0, 300.0)] {
+                let m = arrastar(&app, Point::new(de, y), Point::new(ate, y));
+                assert!(!m.iter().any(|m| matches!(m, Mensagem::ArrastouParaOLado(_))), "{no_3d} {de} {y}: {m:?}");
+            }
         }
     }
 }

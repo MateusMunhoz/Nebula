@@ -2033,7 +2033,9 @@ impl App {
         use crate::tres_d::Painel;
         if let Some(p @ (Painel::Chat | Painel::Pessoas)) = self.zoom_3d {
             let corpo = container(self.conteudo_3d(p)).width(Length::Fill).height(Length::Fill).padding(12).clip(true).style(caixa(PANEL(), LINE(), 14.0));
-            return column![corpo].padding(Padding { top: 14.0, left: 16.0, right: 16.0, bottom: 14.0 }).width(Length::Fill).height(Length::Fill).into();
+            let corpo = column![corpo].padding(Padding { top: 14.0, left: 16.0, right: 16.0, bottom: 14.0 }).width(Length::Fill).height(Length::Fill);
+            // Arrastar a partir do chat não troca de painel (ver `painel`)
+            return segurar_o_clique(corpo, p == Painel::Chat);
         }
         let faixas = crate::tres_d::faixas(self.prefs.ordem_dos_paineis, self.tamanho.width, self.lado_3d() * self.abertura_3d());
         let mut linha = row![].height(Length::Fill);
@@ -3062,8 +3064,7 @@ impl App {
             if let Some((_, n)) = self.divisoria_novas.as_ref().filter(|(id, _)| *id == l.id) {
                 linhas = linhas.push(container(divisoria_de_novas(*n)).padding(Padding::from([0, 14])));
             }
-            // O clique na linha para nela: marcar o texto começando um pouco ao lado dele não pode arrastar o painel
-            let linha = mouse_area(self.com_novidade(crate::app::Novidade::Mensagem(l.id.clone()), 6.0, self.linha_do_chat(l))).on_press(Mensagem::Nada);
+            let linha = self.com_novidade(crate::app::Novidade::Mensagem(l.id.clone()), 6.0, self.linha_do_chat(l));
             linhas = linhas.push(crate::onde::ao_apertar_direito(linha, move |ponto| Mensagem::AbrirMenuDaMensagem(None, l.id.clone(), ponto)));
         }
         // O que mandei com a conexão caída, para não parecer que se perdeu
@@ -3610,7 +3611,8 @@ impl App {
             (false, true) => corpo = corpo.push(container(self.secao_chat()).height(Length::Fill)),
             _ => corpo = corpo.push(container(self.secao_pessoas_e_voz()).height(Length::Fill)),
         }
-        moldura(container(corpo).width(crate::app::LARGURA_DO_PAINEL).height(Length::Fill).style(fundo(PANEL())))
+        // Com o chat à vista, o clique no painel para nele: apertar ali, arrastar para fora e soltar trocava de painel, e o chat fechava
+        segurar_o_clique(moldura(container(corpo).width(crate::app::LARGURA_DO_PAINEL).height(Length::Fill).style(fundo(PANEL()))), self.aba_chat)
     }
 
     fn cartao_de_fonte<'a>(&'a self, f: &'a crate::app::Fonte) -> Element<'a, Mensagem> {
@@ -6205,6 +6207,12 @@ fn texto_do_chat<'a>(pedacos: Vec<text::Span<'a, String, iced::Font>>, tamanho: 
 fn com_avisos<'a>(avisos: Vec<Element<'a, Mensagem>>, folga: f32, campo: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mensagem> {
     let embaixo = if avisos.is_empty() { 0.0 } else { folga };
     column![column(avisos).spacing(folga).padding(Padding { bottom: embaixo, ..Padding::ZERO }), campo.into()].into()
+}
+
+/// Com `sim`, o clique no fundo de `conteudo` não passa para o que está em volta. Os botões e campos de dentro continuam iguais
+fn segurar_o_clique<'a>(conteudo: impl Into<Element<'a, Mensagem>>, sim: bool) -> Element<'a, Mensagem> {
+    let area = mouse_area(conteudo);
+    if sim { area.on_press(Mensagem::Nada).into() } else { area.into() }
 }
 
 /// A mensagem respondida, numa linha só: a seta, de quem é e o começo dela
