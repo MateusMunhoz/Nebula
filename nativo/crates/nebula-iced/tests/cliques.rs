@@ -5738,6 +5738,116 @@ fn o_texto_do_chat_se_marca_na_lateral_inclinada() {
     assert!(m.iter().any(|m| matches!(m, Mensagem::CopiarTrecho(t) if t == texto)), "{m:?}");
 }
 
+#[test]
+fn arrastar_a_partir_do_chat_nao_troca_de_painel() {
+    use nebula_iced::tres_d::Painel;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1400.0, 900.0);
+    app.prefs.modo_3d = true;
+    app.reduzir_movimento = true;
+    let mut sala = sala_cheia();
+    let texto = "uma mensagem comprida o bastante para marcar";
+    sala.chat = vec![nebula_core::LinhaChat { id: "m1".into(), de: "2".into(), nome: "Mateus".into(), texto: texto.into(), quando: nebula_iced::app::agora_ms(), arquivo: None, sistema: false }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::Zoom3D(Painel::Chat)]);
+    for no_3d in [true, false] {
+        if !no_3d {
+            app.prefs.modo_3d = false;
+            (app.painel_aberto, app.aba_chat, app.aba_voz) = (true, true, false);
+        }
+        assert!(app.chat_aberto());
+        let b = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).unwrap().bounds();
+        // Do texto, e também de um pouco antes da primeira letra, para os dois lados
+        for (de, ate) in [(2.0, 220.0), (220.0, 2.0), (-4.0, 220.0)] {
+            let m = arrastar(&app, Point::new(b.x + de, b.y + 9.0), Point::new(b.x + ate, b.y + 9.0));
+            assert!(!m.iter().any(|m| matches!(m, Mensagem::ArrastouParaOLado(_))), "{no_3d} {de}: {m:?}");
+        }
+        // De qualquer altura do chat (cabeçalho, vazio, campo), soltando fora dele
+        let direita = app.tamanho.width - 60.0;
+        for y in [60.0, 100.0, 300.0, 600.0, 870.0] {
+            for (de, ate) in [(direita, 300.0), (direita - 200.0, 300.0)] {
+                let m = arrastar(&app, Point::new(de, y), Point::new(ate, y));
+                assert!(!m.iter().any(|m| matches!(m, Mensagem::ArrastouParaOLado(_))), "{no_3d} {de} {y}: {m:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn responder_uma_mensagem_da_sala() {
+    let mut app = no_layout_normal();
+    app.reduzir_movimento = true;
+    let mut sala = sala_cheia();
+    let eu = sala.eu.clone();
+    let meu_nome = sala.membros.iter().find(|m| m.id == eu).unwrap().nome.clone();
+    let linha = |id: &str, texto: &str, de: &str| nebula_core::LinhaChat { id: id.into(), de: de.into(), nome: "Mateus".into(), texto: texto.into(), quando: nebula_iced::app::agora_ms(), arquivo: None, sistema: false };
+    sala.chat = vec![linha("m1", "bora jogar", "2"), linha("m2", "que horas", "2")];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    if !app.chat_aberto() {
+        aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    }
+    if app.aba_voz {
+        aplicar(&mut app, vec![Mensagem::Aba("voz")]);
+    }
+    let lugar = |app: &App, texto: &str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).unwrap().bounds();
+    // O botão no canto da mensagem, ao lado do Copiar
+    let campo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::from(nebula_iced::app::CAMPO_DO_CHAT)).unwrap().bounds();
+    let m = clicar_em(&app, app_direita(&app, campo) - 43.0, lugar(&app, "que horas").y + 10.0);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::ResponderNoChat(id) if id == "m2")), "{m:?}");
+    // E o menu do botão direito
+    aplicar(&mut app, vec![Mensagem::AbrirMenuDaMensagem(None, "m1".into(), Point::new(500.0, 300.0))]);
+    let m = clicar(&app, "Responder");
+    assert!(matches!(&m[..], [Mensagem::ResponderNoChat(id)] if id == "m1"), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.menu_da_mensagem.is_none());
+    let c = app.respondendo.clone().unwrap();
+    assert_eq!((c.nome.as_str(), c.trecho.as_str()), ("Mateus", "bora jogar"));
+    // Esc e o X desistem, e o que foi escrito fica
+    app.chat_texto = iced::widget::text_editor::Content::with_text("vamos");
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.respondendo.is_none() && app.chat_texto.text().trim() == "vamos");
+    aplicar(&mut app, vec![Mensagem::ResponderNoChat("m1".into()), Mensagem::CancelarResposta]);
+    assert!(app.respondendo.is_none() && app.chat_texto.text().trim() == "vamos");
+    // Comprida demais para ir com a citação: avisa e não perde nada
+    aplicar(&mut app, vec![Mensagem::ResponderNoChat("m1".into())]);
+    app.chat_texto = iced::widget::text_editor::Content::with_text(&"a".repeat(1995));
+    aplicar(&mut app, vec![Mensagem::EnviarChat]);
+    assert!(app.respondendo.is_some() && app.chat_texto.text().trim().len() == 1995 && app.aviso.is_some());
+    // Enviar leva a citação e limpa a escolha (com a conexão caída, o que ia aparece esperando)
+    app.chat_texto = iced::widget::text_editor::Content::with_text("vamos");
+    app.sala_caiu = true;
+    aplicar(&mut app, vec![Mensagem::EnviarChat]);
+    assert!(app.respondendo.is_none());
+    assert_eq!(app.esperando_a_sala, ["↪ Mateus: bora jogar\nvamos"]);
+    // Quem recebe vê a citação separada do texto, com o nome de quem respondeu; responder a mim me chama
+    sala.chat.push(linha("m3", &format!("↪ {meu_nome}: cheguei\nboa"), "2"));
+    sala.chat.push(linha("m4", "↪ Fulano: @todos oi\nfoi", "2"));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala))]);
+    let [.., a, b] = &app.chat[..] else { panic!() };
+    assert!(a.me_chamou && !a.agrupada && nebula_iced::app::texto_dos_trechos(&a.trechos) == "boa");
+    assert!(!b.me_chamou, "o @ citado não chama de novo");
+    assert!(ve(&app, "cheguei") && ve(&app, "boa"));
+}
+
+#[test]
+fn a_mencao_nao_diferencia_maiusculas() {
+    let mut app = no_layout_normal();
+    let mut sala = sala_cheia();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    for escrito in ["oi @ma", "oi @MA", "oi @mateus", "oi @MATEUS"] {
+        app.chat_texto = iced::widget::text_editor::Content::with_text(escrito);
+        assert_eq!(app.sugestoes_de_mencao(), ["Mateus"], "{escrito}");
+        aplicar(&mut app, vec![Mensagem::Mencionar("Mateus".into())]);
+        assert_eq!(app.chat_texto.text().trim_end(), "oi @Mateus");
+    }
+    app.chat_texto = iced::widget::text_editor::Content::with_text("oi @Mateus");
+    assert!(app.sugestoes_de_mencao().is_empty(), "já está completo: o Enter manda");
+    // Quem mandou em minúsculas mesmo assim: a menção vale para quem recebe
+    let meu_nome = sala.membros.iter().find(|m| m.id == sala.eu).unwrap().nome.to_lowercase();
+    sala.chat.push(nebula_core::LinhaChat { id: "minuscula".into(), de: "2".into(), nome: "Mateus".into(), texto: format!("oi @{meu_nome}"), quando: nebula_iced::app::agora_ms(), arquivo: None, sistema: false });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala))]);
+    assert!(app.chat.last().unwrap().me_chamou);
+}
+
 /// Põe o cursor em todo campo de texto grande da árvore e diz quantos estão com ele, como o app guarda de um quadro para o outro
 fn campos_com_foco(arvore: &mut iced::advanced::widget::Tree, por: bool) -> usize {
     use iced::advanced::widget::{operation::Focusable, tree::Tag};

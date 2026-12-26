@@ -350,6 +350,11 @@ Para ver uma transmissão enquanto joga.
 - **Mensagens:** Enter envia e Shift+Enter quebra a linha. Links abrem no navegador.
   - **No app nativo:** até 2000 letras (perto do limite aparece quantas já foram). O **botão direito** numa mensagem copia o
     texto ou o link. Escrevendo `@`, as setas escolhem a pessoa e **Enter** ou **Tab** põe o nome; Esc fecha a lista.
+    Maiúsculas e minúsculas não fazem diferença.
+  - **Responder no chat da sala (app nativo):** passe o mouse na mensagem e clique em **Responder** (ou **botão direito ›
+    Responder**). A mensagem escolhida aparece em cima do campo; o X ou o Esc desistem, sem apagar o que você escreveu. A
+    resposta mostra de quem é e o começo da mensagem de antes, e quem você respondeu é avisado como numa menção. Quem usa uma
+    versão antiga vê a citação como texto ("↪ Ana: bora jogar").
   - **Copiar no chat da sala (app nativo):** arraste o mouse para marcar um trecho (dois cliques marcam a palavra, três a
     mensagem) e use **Ctrl+C** ou o **botão direito › Copiar o trecho**. Com o mouse em cima da mensagem, o botão **Copiar**
     no canto leva ela inteira. Marca-se uma mensagem por vez.
@@ -855,7 +860,7 @@ Abra **Configurações** pela engrenagem no pé da barrinha da direita. Fecha co
 
 No app nativo, a janela abre do tamanho e no lugar em que você a deixou, até maximizada. Se o monitor não estiver mais lá, ela aparece no que sobrou. Para abrir sempre no tamanho padrão, desligue **Configurações › Aparência › Lembrar o tamanho e o lugar da janela**.
 
-No app nativo, a sala abre no **Modo 3D**: o chat, as telas e as pessoas lado a lado; o ícone no alto do chat ou das pessoas mostra só aquele painel, e de novo volta aos três. Para voltar ao layout normal, use **Mais › Modo 3D** na sala ou a chave em **Configurações › Aparência › Cores › Layout da sala**; a escolha fica salva. A **ordem dos painéis** fica junto dessa chave e só pode ser mudada com o Modo 3D ligado; no layout normal, arrastar o fundo da sala para o lado (ou Shift+roda) troca de painel na ordem que ficou salva. Com a janela mais estreita que 1100 px, vale o layout normal. Em janela pequena, o convite e os enfeites do tema encolhem para caber; em monitor grande, o Início e o mapa dos canais crescem. Em todos os temas, os avisos (como o microfone desligado) têm uma cor diferente da de quem está falando.
+No app nativo, a sala abre no **Modo 3D**: o chat, as telas e as pessoas lado a lado; o ícone no alto do chat ou das pessoas mostra só aquele painel, e de novo volta aos três. Para voltar ao layout normal, use **Mais › Modo 3D** na sala ou a chave em **Configurações › Aparência › Cores › Layout da sala**; a escolha fica salva. A **ordem dos painéis** fica junto dessa chave e só pode ser mudada com o Modo 3D ligado; no layout normal, arrastar o fundo da sala para o lado (ou Shift+roda) troca de painel na ordem que ficou salva (arrastar a partir do chat não troca). Com a janela mais estreita que 1100 px, vale o layout normal. Em janela pequena, o convite e os enfeites do tema encolhem para caber; em monitor grande, o Início e o mapa dos canais crescem. Em todos os temas, os avisos (como o microfone desligado) têm uma cor diferente da de quem está falando.
 
 Prefere tudo do outro lado? **Configurações › Aparência › Espelhar a interface** troca os lados: a barrinha, o chat e a voz vão para a esquerda. O resto continua igual, e a escolha fica salva (trocar de tema não desfaz).
 

@@ -1241,6 +1241,9 @@ impl App {
             botao(container(linha).padding(Padding::from([0, 10])).height(34).center_y(34).width(Length::Fill), None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(aperta)).into()
         };
         let mut itens = Vec::new();
+        if menu.amigo.is_none() && self.chat.iter().any(|l| l.id == menu.id && !l.sistema) {
+            itens.push(item(RESPONDER, "Responder", TEXTO(), Mensagem::ResponderNoChat(menu.id.clone())));
+        }
         if let Some(trecho) = &menu.trecho {
             itens.push(item(COPIA, "Copiar o trecho", TEXTO(), Mensagem::CopiarTrecho(trecho.clone())));
         }
@@ -2057,7 +2060,9 @@ impl App {
         use crate::tres_d::Painel;
         if let Some(p @ (Painel::Chat | Painel::Pessoas)) = self.zoom_3d {
             let corpo = container(self.conteudo_3d(p)).width(Length::Fill).height(Length::Fill).padding(12).clip(true).style(caixa(PANEL(), LINE(), 14.0));
-            return column![corpo].padding(Padding { top: 14.0, left: 16.0, right: 16.0, bottom: 14.0 }).width(Length::Fill).height(Length::Fill).into();
+            let corpo = column![corpo].padding(Padding { top: 14.0, left: 16.0, right: 16.0, bottom: 14.0 }).width(Length::Fill).height(Length::Fill);
+            // Arrastar a partir do chat não troca de painel (ver `painel`)
+            return segurar_o_clique(corpo, p == Painel::Chat);
         }
         let faixas = crate::tres_d::faixas(self.prefs.ordem_dos_paineis, self.tamanho.width, self.lado_3d() * self.abertura_3d());
         let mut linha = row![].height(Length::Fill);
@@ -2857,17 +2862,15 @@ impl App {
         }
         let terminal = desenho() == Desenho::Eva || arasaka();
         let linha = if terminal { self.linha_de_terminal(l) } else { self.linha_com_foto(l) };
-        let copiar: Element<'a, Mensagem> = if l.trechos.is_empty() {
-            Space::new().into()
-        } else {
-            container(botao_com_dica(COPIA, TEXTO_2(), 22.0, 13.0, "Copiar mensagem", false, Mensagem::CopiarDoChat(l.id.clone()))).style(caixa(PANEL_3(), LINE(), 6.0)).into()
-        };
+        let copiar = (!l.trechos.is_empty()).then(|| botao_com_dica(COPIA, TEXTO_2(), 22.0, 13.0, "Copiar mensagem", false, Mensagem::CopiarDoChat(l.id.clone())));
+        let responder = botao_com_dica(RESPONDER, TEXTO_2(), 22.0, 13.0, "Responder", false, Mensagem::ResponderNoChat(l.id.clone()));
+        let acoes = container(row![responder, copiar]).style(caixa(PANEL_3(), LINE(), 6.0));
         let hora: Element<'a, Mensagem> = if l.agrupada && !terminal {
             container(rotulo(l.hora.as_str(), 10.0, MUTED())).center_x(CALHA_DA_FOTO).height(24).center_y(24).into()
         } else {
             Space::new().width(CALHA_DA_FOTO).into()
         };
-        let por_cima = row![hora, Space::new().width(Length::Fill), copiar].padding(Padding { top: 1.0, right: 10.0, bottom: 0.0, left: MARGEM_DO_CHAT });
+        let por_cima = row![hora, Space::new().width(Length::Fill), acoes].padding(Padding { top: 1.0, right: 10.0, bottom: 0.0, left: MARGEM_DO_CHAT });
         let linha: Element<'a, Mensagem> = hover(linha, container(por_cima).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.04, ..TEXTO() })));
         // O respiro fica fora do realce: entre uma pessoa e outra, e não dentro da mensagem
         container(linha).padding(Padding { top: if terminal { 4.0 } else if l.agrupada { 0.0 } else { 10.0 }, ..Padding::ZERO }).into()
@@ -2894,6 +2897,7 @@ impl App {
             let nome = rotulo(l.nome.as_str(), 13.5, l.cor).font(peso(CORPO, SEMI));
             escrito = escrito.push(row![abre_o_cartao(nome.into()), container(rotulo(l.hora.as_str(), 11.0, MUTED())).padding(Padding { bottom: 1.0, ..Padding::ZERO })].spacing(8).align_y(Alignment::End));
         }
+        escrito = escrito.push(l.citacao.as_ref().map(|c| citacao(c, CORPO)));
         if !l.trechos.is_empty() {
             let pedacos = l
                 .trechos
@@ -2959,7 +2963,7 @@ impl App {
         } else {
             text(format!("[{}]", l.hora)).size(if eva_ { 11.0 } else { 12.5 }).color(if eva_ { cor(ROXO_CLARO) } else { MUTED() }).font(letra).width(largura_da_hora).into()
         };
-        let mut conteudo = column![].spacing(4).width(Length::Fill);
+        let mut conteudo = column![l.citacao.as_ref().map(|c| citacao(c, letra))].spacing(4).width(Length::Fill);
         if !pedacos.is_empty() {
             conteudo = conteudo.push(texto_do_chat(pedacos, tamanho, 1.3, letra));
         }
@@ -3163,6 +3167,11 @@ impl App {
         }
         if let Some((n, max)) = self.perto_do_limite(false) {
             avisos.push(contador_de_letras(n, max).into());
+        }
+        // A mensagem que está sendo respondida, com o X para desistir
+        if let Some(c) = &self.respondendo {
+            let fechar = botao_com_dica(J_FECHAR, MUTED(), 22.0, 12.0, "Cancelar a resposta", false, Mensagem::CancelarResposta);
+            avisos.push(container(row![container(citacao(c, CORPO)).width(Length::Fill), fechar].spacing(6).align_y(Alignment::Center)).padding(Padding::from([3, 8])).style(caixa(PANEL_2(), LINE(), 6.0)).into());
         }
         // Escrevendo o nome de um comando, Tab completa (o Enter também, em enviar_chat)
         let completa = self.comando_para_completar().is_some();
@@ -3645,7 +3654,8 @@ impl App {
             (false, true) => corpo = corpo.push(container(self.secao_chat()).height(Length::Fill)),
             _ => corpo = corpo.push(container(self.secao_pessoas_e_voz()).height(Length::Fill)),
         }
-        moldura(container(corpo).width(crate::app::LARGURA_DO_PAINEL).height(Length::Fill).style(fundo(PANEL())))
+        // Com o chat à vista, o clique no painel para nele: apertar ali, arrastar para fora e soltar trocava de painel, e o chat fechava
+        segurar_o_clique(moldura(container(corpo).width(crate::app::LARGURA_DO_PAINEL).height(Length::Fill).style(fundo(PANEL()))), self.aba_chat)
     }
 
     fn cartao_de_fonte<'a>(&'a self, f: &'a crate::app::Fonte) -> Element<'a, Mensagem> {
@@ -6281,6 +6291,19 @@ fn texto_do_chat<'a>(pedacos: Vec<text::Span<'a, String, iced::Font>>, tamanho: 
 fn com_avisos<'a>(avisos: Vec<Element<'a, Mensagem>>, folga: f32, campo: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mensagem> {
     let embaixo = if avisos.is_empty() { 0.0 } else { folga };
     column![column(avisos).spacing(folga).padding(Padding { bottom: embaixo, ..Padding::ZERO }), campo.into()].into()
+}
+
+/// Com `sim`, o clique no fundo de `conteudo` não passa para o que está em volta. Os botões e campos de dentro continuam iguais
+fn segurar_o_clique<'a>(conteudo: impl Into<Element<'a, Mensagem>>, sim: bool) -> Element<'a, Mensagem> {
+    let area = mouse_area(conteudo);
+    if sim { area.on_press(Mensagem::Nada).into() } else { area.into() }
+}
+
+/// A mensagem respondida, numa linha só: a seta, de quem é e o começo dela
+fn citacao(c: &chat::Citacao, letra: iced::Font) -> Element<'_, Mensagem> {
+    let nome = rotulo(c.nome.as_str(), 12.0, TEXTO_2()).font(peso(letra, SEMI)).wrapping(text::Wrapping::None);
+    let trecho = container(rotulo(c.trecho.as_str(), 12.0, MUTED()).font(letra).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true);
+    row![icone(RESPONDER, MUTED(), 12.0), nome, trecho].spacing(5).align_y(Alignment::Center).width(Length::Fill).into()
 }
 
 /// O botão por cima da lista rolada para cima, que desce até o fim, como `#chatJump`

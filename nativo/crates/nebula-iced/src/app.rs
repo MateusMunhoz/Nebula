@@ -16,7 +16,7 @@ use nebula_conta::{API_PADRAO, Conta, EstadoDaConta, EventoConta, MinhaSala, Con
 use crate::youtube::{Escolhedor, EventoYoutube, VideoChecado, checar_video, video_da_url};
 use crate::testes::{self as bateria, Contexto, EventoTeste, Execucao, Resposta, Situacao as EstadoDoTeste, TESTES, Teste};
 use nebula_core::arquivos::{Arquivos, EventoArquivo, Saida};
-use nebula_core::chat::{Trecho, me_chamou, trechos};
+use nebula_core::chat::{Citacao, Trecho, me_chamou, separar_citacao, trechos};
 use nebula_core::{ArquivoChat, AvisoLider, Comando, Conexao, Config, Evento, Musica, Sala, Subsala, conectar, protocolo};
 use nebula_media::avisos::EventoDeSom;
 use nebula_media::{EventoMidia, FonteTela, FonteVoz, Midia, PessoaVoz, QUALIDADES, Ruido, dispositivos_de_voz, fontes_de_tela, miniatura_da_fonte, nome_da_tecla, tecla_apertada_agora};
@@ -309,6 +309,8 @@ pub struct Linha {
     pub hora: String,
     pub nome: String,
     pub de: String,
+    /// A mensagem que esta responde
+    pub citacao: Option<Citacao>,
     pub trechos: Vec<Trecho>,
     pub cor: Color,
     /// O dia dela, na primeira de cada dia
@@ -648,6 +650,9 @@ pub enum Mensagem {
     CopiarMensagem,
     /// O botão Copiar que aparece com o mouse em cima da mensagem da sala
     CopiarDoChat(String),
+    /// Responder a essa mensagem da sala, e desistir
+    ResponderNoChat(String),
+    CancelarResposta,
     /// Um trecho marcado com o mouse: Ctrl+C, ou "Copiar o trecho" no menu
     CopiarTrecho(String),
     /// O botão direito foi em cima de um trecho marcado: o menu que abriu o oferece
@@ -1409,6 +1414,8 @@ pub struct App {
     pub arrastando_arquivo: bool,
     pub menu_da_mensagem: Option<MenuDaMensagem>,
     pub chat_texto: text_editor::Content,
+    /// A mensagem da sala que o próximo envio responde
+    pub respondendo: Option<Citacao>,
     /// O que vai junto com a próxima mensagem
     pub anexos: Vec<std::path::PathBuf>,
     /// A miniatura de cada anexo que é imagem
@@ -2225,6 +2232,7 @@ impl App {
             arrastando_arquivo: false,
             menu_da_mensagem: None,
             chat_texto: text_editor::Content::new(),
+            respondendo: None,
             anexos: Vec::new(),
             vistas_dos_anexos: HashMap::new(),
             estados: HashMap::new(),
@@ -3178,10 +3186,14 @@ impl App {
             let quando = Local.timestamp_millis_opt(l.quando).single();
             let dia = quando.map(|q| q.date_naive());
             let dia = dia.filter(|_| anterior.is_none_or(|a| Local.timestamp_millis_opt(a.quando).single().map(|q| q.date_naive()) != dia));
-            let agrupada = dia.is_none() && anterior.is_some_and(|a| a.de == l.de && a.sistema == l.sistema && l.quando - a.quando < AGRUPAR_MS);
+            let (citacao, texto) = separar_citacao(&l.texto);
+            // A resposta mostra sempre de quem é, mesmo logo depois de outra da mesma pessoa
+            let agrupada = citacao.is_none() && dia.is_none() && anterior.is_some_and(|a| a.de == l.de && a.sistema == l.sistema && l.quando - a.quando < AGRUPAR_MS);
             let minha = l.de == sala.eu;
-            let pedacos = trechos(&l.texto, &nomes, &eu);
-            let chamou = !minha && !l.sistema && me_chamou(&pedacos);
+            let pedacos = trechos(texto, &nomes, &eu);
+            // Responder a você também chama, como o @
+            let respondeu = citacao.as_ref().is_some_and(|c| c.e_de(&eu));
+            let chamou = !minha && !l.sistema && (respondeu || me_chamou(&pedacos));
             let inedita = self.vistas.insert(l.id.clone());
             let nova = inedita && !primeira_vez && !l.sistema;
             // O primeiro link de vídeo ganha a prévia, buscada uma vez (o histórico também)
@@ -3202,8 +3214,10 @@ impl App {
                 self.novidades.marcar(Novidade::Mensagem(l.id.clone()), self.em_foco);
                 som_do_chat = Some(if chamou { EventoDeSom::Mencao } else { som_do_chat.unwrap_or(EventoDeSom::Chat) });
                 if chamou {
-                    self.aviso_pendente = Some(format!("{} mencionou você: {}", l.nome, l.texto.chars().take(80).collect::<String>()));
-                    self.notificar(&format!("{} mencionou você", l.nome), &l.texto.chars().take(140).collect::<String>());
+                    let fez = if respondeu { "respondeu você" } else { "mencionou você" };
+                    let o_que = if texto.is_empty() { l.arquivo.as_ref().map_or("", |a| a.nome.as_str()) } else { texto };
+                    self.aviso_pendente = Some(format!("{} {fez}: {}", l.nome, o_que.chars().take(80).collect::<String>()));
+                    self.notificar(&format!("{} {fez}", l.nome), &o_que.chars().take(140).collect::<String>());
                 }
                 // Fora de vista (chat fechado, mapa na frente, app sem foco ou rolado para cima): conta como nova, e a primeira
                 // de um lote leva a linha "N mensagens novas"; com o chat fechado, também um aviso, como o app atual
@@ -3217,7 +3231,7 @@ impl App {
                         *n = self.chat_novas;
                     }
                     if !self.chat_aberto() && !chamou {
-                        let o_que = if l.texto.is_empty() { l.arquivo.as_ref().map(|a| format!("mandou {}", a.nome)).unwrap_or_default() } else { l.texto.chars().take(80).collect() };
+                        let o_que = if texto.is_empty() { l.arquivo.as_ref().map(|a| format!("mandou {}", a.nome)).unwrap_or_default() } else { texto.chars().take(80).collect() };
                         self.aviso_pendente = Some(format!("{}: {o_que}", l.nome));
                     }
                 }
@@ -3234,6 +3248,7 @@ impl App {
                 sistema: l.sistema,
                 nome: l.nome.clone(),
                 de: l.de.clone(),
+                citacao,
                 trechos: pedacos,
                 cor: cor_da_pessoa(&l.de, minha),
                 agrupada,
@@ -3674,8 +3689,9 @@ impl App {
         }
         let busca = parte.to_lowercase();
         let nomes: Vec<String> = self.pessoas.iter().filter(|p| !p.eu).map(|p| p.nome.clone()).chain(["todos".to_owned()]).filter(|n| n.to_lowercase().starts_with(&busca)).take(6).collect();
-        // Já escreveu o nome inteiro: não falta completar, e o Enter manda
-        if matches!(&nomes[..], [n] if n.to_lowercase() == busca) { Vec::new() } else { nomes }
+        // Já escreveu o nome inteiro, igual: não falta completar, e o Enter manda. Com outra caixa ("@ana"), a sugestão continua: sumindo,
+        // parecia que o nome não tinha sido achado
+        if matches!(&nomes[..], [n] if n == parte) { Vec::new() } else { nomes }
     }
 
     /// Fora de uma sala, o que vem da área de transferência ou é arrastado não tem para onde ir
@@ -3705,7 +3721,11 @@ impl App {
         if texto.is_empty() && self.anexos.is_empty() {
             return Task::none();
         }
+        if self.chat_passou_do_limite() {
+            return self.avisar("O texto ficou comprido demais para ir com a resposta. Encurte um pouco.");
+        }
         self.chat_texto = text_editor::Content::new();
+        let texto = self.respondendo.take().map_or(texto.clone(), |c| c.com_resposta(&texto));
         let anexos = std::mem::take(&mut self.anexos);
         self.limpar_vistas();
         if anexos.is_empty() {
@@ -3743,7 +3763,7 @@ impl App {
                 Err(e) => tarefas.push(self.avisar(e)),
             }
         }
-        if let Some(texto) = legenda.filter(|t| !t.is_empty()) {
+        if let Some(texto) = legenda.filter(|t| !separar_citacao(t).1.trim().is_empty()) {
             self.mandar_para_a_sala(texto);
         }
         Task::batch(tarefas)
@@ -5477,6 +5497,7 @@ impl App {
                     self.preparando_anexos = 0;
                     self.sala_caiu = false;
                     self.esperando_a_sala.clear();
+                    self.respondendo = None;
                     self.rolagem_do_chat = Rolagem::default();
                     self.menu_da_mensagem = None;
                     self.vistas.clear();
@@ -5705,6 +5726,10 @@ impl App {
                 // e as sugestões do @, sem tirar o cursor do campo
                 if self.chat_aberto() && !self.sugestoes_de_mencao().is_empty() {
                     self.mencao_fechada = true;
+                    return iced::widget::operation::focus(CAMPO_DO_CHAT);
+                }
+                // e a resposta escolhida: o que já foi escrito fica
+                if self.chat_aberto() && self.respondendo.take().is_some() {
                     return iced::widget::operation::focus(CAMPO_DO_CHAT);
                 }
                 if self.tela_cheia {
@@ -5986,6 +6011,11 @@ impl App {
             }
             Mensagem::CopiarMensagem => return self.copiar_do_menu(false),
             Mensagem::CopiarDoChat(id) => return self.copiar_do_chat(&id),
+            Mensagem::ResponderNoChat(id) => return self.responder_no_chat(&id),
+            Mensagem::CancelarResposta => {
+                self.respondendo = None;
+                return iced::widget::operation::focus(CAMPO_DO_CHAT);
+            }
             Mensagem::CopiarTrecho(texto) => {
                 self.menu_da_mensagem = None;
                 return Task::batch([iced::clipboard::write(texto), self.avisar("Texto copiado.")]);
