@@ -2131,6 +2131,15 @@ fn o_convidar_do_amigo_fica_no_meio_da_linha() {
     assert!((b.center_y() - (nome.center_y() + embaixo.center_y()) / 2.0).abs() <= 1.0, "{b:?} {nome:?} {embaixo:?}");
     assert!(embaixo.x + embaixo.width <= b.x && nome.x + nome.width <= b.x, "{b:?} {nome:?} {embaixo:?}");
     assert!(matches!(&clicar_em(&app, b.center_x(), b.center_y())[..], [Mensagem::ConvidarAmigo(id)] if *id == beto));
+    // A hora fica logo depois do nome, e aparece inteira também com um nome comprido, que encurta
+    let hora = chrono::DateTime::from_timestamp_millis(app.conversas[&beto][0].quando).unwrap().with_timezone(&chrono::Local).format("hoje %H:%M").to_string();
+    let h = onde_esta_o_texto(&app, &hora);
+    assert!((h.x - nome.x - nome.width - 8.0).abs() <= 1.0, "{nome:?} {h:?}");
+    let mut conta = app.conta.clone();
+    conta.amigos[0].nome = "Um nome bem comprido que não cabe na linha do amigo".into();
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta))]);
+    let comprido = onde_esta_o_texto(&app, &hora);
+    assert!(comprido.x > h.x && (comprido.width - h.width).abs() < 0.5 && comprido.x + comprido.width <= b.x, "{comprido:?} {b:?} antes {h:?} {nome:?}");
 }
 
 /// O cartão só abre no clique (passar o mouse não abre), à esquerda da linha da pessoa, com o topo nela, e cresce da foto
