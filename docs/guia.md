@@ -350,6 +350,11 @@ Para ver uma transmissão enquanto joga.
 - **Mensagens:** Enter envia e Shift+Enter quebra a linha. Links abrem no navegador.
   - **No app nativo:** até 2000 letras (perto do limite aparece quantas já foram). O **botão direito** numa mensagem copia o
     texto ou o link. Escrevendo `@`, as setas escolhem a pessoa e **Enter** ou **Tab** põe o nome; Esc fecha a lista.
+    Maiúsculas e minúsculas não fazem diferença.
+  - **Responder no chat da sala (app nativo):** passe o mouse na mensagem e clique em **Responder** (ou **botão direito ›
+    Responder**). A mensagem escolhida aparece em cima do campo; o X ou o Esc desistem, sem apagar o que você escreveu. A
+    resposta mostra de quem é e o começo da mensagem de antes, e quem você respondeu é avisado como numa menção. Quem usa uma
+    versão antiga vê a citação como texto ("↪ Ana: bora jogar").
   - **Copiar no chat da sala (app nativo):** arraste o mouse para marcar um trecho (dois cliques marcam a palavra, três a
     mensagem) e use **Ctrl+C** ou o **botão direito › Copiar o trecho**. Com o mouse em cima da mensagem, o botão **Copiar**
     no canto leva ela inteira. Marca-se uma mensagem por vez.

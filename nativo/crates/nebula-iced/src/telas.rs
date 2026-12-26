@@ -1209,6 +1209,9 @@ impl App {
             botao(container(linha).padding(Padding::from([0, 10])).height(34).center_y(34).width(Length::Fill), None, PANEL_2(), Color::TRANSPARENT, 6.0, Some(aperta)).into()
         };
         let mut itens = Vec::new();
+        if menu.amigo.is_none() && self.chat.iter().any(|l| l.id == menu.id && !l.sistema) {
+            itens.push(item(RESPONDER, "Responder", TEXTO(), Mensagem::ResponderNoChat(menu.id.clone())));
+        }
         if let Some(trecho) = &menu.trecho {
             itens.push(item(COPIA, "Copiar o trecho", TEXTO(), Mensagem::CopiarTrecho(trecho.clone())));
         }
@@ -2814,17 +2817,15 @@ impl App {
         }
         let terminal = desenho() == Desenho::Eva || arasaka();
         let linha = if terminal { self.linha_de_terminal(l) } else { self.linha_com_foto(l) };
-        let copiar: Element<'a, Mensagem> = if l.trechos.is_empty() {
-            Space::new().into()
-        } else {
-            container(botao_com_dica(COPIA, TEXTO_2(), 22.0, 13.0, "Copiar mensagem", false, Mensagem::CopiarDoChat(l.id.clone()))).style(caixa(PANEL_3(), LINE(), 6.0)).into()
-        };
+        let copiar = (!l.trechos.is_empty()).then(|| botao_com_dica(COPIA, TEXTO_2(), 22.0, 13.0, "Copiar mensagem", false, Mensagem::CopiarDoChat(l.id.clone())));
+        let responder = botao_com_dica(RESPONDER, TEXTO_2(), 22.0, 13.0, "Responder", false, Mensagem::ResponderNoChat(l.id.clone()));
+        let acoes = container(row![responder, copiar]).style(caixa(PANEL_3(), LINE(), 6.0));
         let hora: Element<'a, Mensagem> = if l.agrupada && !terminal {
             container(rotulo(l.hora.as_str(), 10.0, MUTED())).center_x(CALHA_DA_FOTO).height(24).center_y(24).into()
         } else {
             Space::new().width(CALHA_DA_FOTO).into()
         };
-        let por_cima = row![hora, Space::new().width(Length::Fill), copiar].padding(Padding { top: 1.0, right: 10.0, bottom: 0.0, left: MARGEM_DO_CHAT });
+        let por_cima = row![hora, Space::new().width(Length::Fill), acoes].padding(Padding { top: 1.0, right: 10.0, bottom: 0.0, left: MARGEM_DO_CHAT });
         let linha: Element<'a, Mensagem> = hover(linha, container(por_cima).width(Length::Fill).height(Length::Fill).style(fundo(Color { a: 0.04, ..TEXTO() })));
         // O respiro fica fora do realce: entre uma pessoa e outra, e não dentro da mensagem
         container(linha).padding(Padding { top: if terminal { 4.0 } else if l.agrupada { 0.0 } else { 10.0 }, ..Padding::ZERO }).into()
@@ -2851,6 +2852,7 @@ impl App {
             let nome = rotulo(l.nome.as_str(), 13.5, l.cor).font(peso(CORPO, SEMI));
             escrito = escrito.push(row![abre_o_cartao(nome.into()), container(rotulo(l.hora.as_str(), 11.0, MUTED())).padding(Padding { bottom: 1.0, ..Padding::ZERO })].spacing(8).align_y(Alignment::End));
         }
+        escrito = escrito.push(l.citacao.as_ref().map(|c| citacao(c, CORPO)));
         if !l.trechos.is_empty() {
             let pedacos = l
                 .trechos
@@ -2916,7 +2918,7 @@ impl App {
         } else {
             text(format!("[{}]", l.hora)).size(if eva_ { 11.0 } else { 12.5 }).color(if eva_ { cor(ROXO_CLARO) } else { MUTED() }).font(letra).width(largura_da_hora).into()
         };
-        let mut conteudo = column![].spacing(4).width(Length::Fill);
+        let mut conteudo = column![l.citacao.as_ref().map(|c| citacao(c, letra))].spacing(4).width(Length::Fill);
         if !pedacos.is_empty() {
             conteudo = conteudo.push(texto_do_chat(pedacos, tamanho, 1.3, letra));
         }
@@ -3060,7 +3062,8 @@ impl App {
             if let Some((_, n)) = self.divisoria_novas.as_ref().filter(|(id, _)| *id == l.id) {
                 linhas = linhas.push(container(divisoria_de_novas(*n)).padding(Padding::from([0, 14])));
             }
-            let linha = self.com_novidade(crate::app::Novidade::Mensagem(l.id.clone()), 6.0, self.linha_do_chat(l));
+            // O clique na linha para nela: marcar o texto começando um pouco ao lado dele não pode arrastar o painel
+            let linha = mouse_area(self.com_novidade(crate::app::Novidade::Mensagem(l.id.clone()), 6.0, self.linha_do_chat(l))).on_press(Mensagem::Nada);
             linhas = linhas.push(crate::onde::ao_apertar_direito(linha, move |ponto| Mensagem::AbrirMenuDaMensagem(None, l.id.clone(), ponto)));
         }
         // O que mandei com a conexão caída, para não parecer que se perdeu
@@ -3120,6 +3123,11 @@ impl App {
         }
         if let Some((n, max)) = self.perto_do_limite(false) {
             avisos.push(contador_de_letras(n, max).into());
+        }
+        // A mensagem que está sendo respondida, com o X para desistir
+        if let Some(c) = &self.respondendo {
+            let fechar = botao_com_dica(J_FECHAR, MUTED(), 22.0, 12.0, "Cancelar a resposta", false, Mensagem::CancelarResposta);
+            avisos.push(container(row![container(citacao(c, CORPO)).width(Length::Fill), fechar].spacing(6).align_y(Alignment::Center)).padding(Padding::from([3, 8])).style(caixa(PANEL_2(), LINE(), 6.0)).into());
         }
         // Escrevendo o nome de um comando, Tab completa (o Enter também, em enviar_chat)
         let completa = self.comando_para_completar().is_some();
@@ -6197,6 +6205,13 @@ fn texto_do_chat<'a>(pedacos: Vec<text::Span<'a, String, iced::Font>>, tamanho: 
 fn com_avisos<'a>(avisos: Vec<Element<'a, Mensagem>>, folga: f32, campo: impl Into<Element<'a, Mensagem>>) -> Element<'a, Mensagem> {
     let embaixo = if avisos.is_empty() { 0.0 } else { folga };
     column![column(avisos).spacing(folga).padding(Padding { bottom: embaixo, ..Padding::ZERO }), campo.into()].into()
+}
+
+/// A mensagem respondida, numa linha só: a seta, de quem é e o começo dela
+fn citacao(c: &chat::Citacao, letra: iced::Font) -> Element<'_, Mensagem> {
+    let nome = rotulo(c.nome.as_str(), 12.0, TEXTO_2()).font(peso(letra, SEMI)).wrapping(text::Wrapping::None);
+    let trecho = container(rotulo(c.trecho.as_str(), 12.0, MUTED()).font(letra).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true);
+    row![icone(RESPONDER, MUTED(), 12.0), nome, trecho].spacing(5).align_y(Alignment::Center).width(Length::Fill).into()
 }
 
 /// O botão por cima da lista rolada para cima, que desce até o fim, como `#chatJump`
