@@ -6071,11 +6071,16 @@ impl App {
             // A porta e o Convidar ficam por cima da linha, no meio da altura dela: aqui vai só o lugar deles, ao lado das duas linhas de texto
             let acoes = if sala.is_some() { PORTA_FECHADA + PORTA_ABRE * porta } else { 0.0 } + if convida { PORTA_FECHADA } else { 0.0 } + if sala.is_some() && convida { 4.0 } else { 0.0 };
             // O que sobra para a mensagem: ela termina em reticências, em vez de cortada no meio de uma letra
-            let ocupado = 24.0 + 12.0 + 40.0 + if n > 0 { 34.0 } else { 0.0 } + if acoes > 0.0 { acoes + 6.0 } else { 0.0 };
-            let abaixo = encurtar(&abaixo, (largura - ocupado).max(20.0), 12.0, CORPO);
-            let mut de_cima = row![container(rotulo(a.nome.clone(), 14.0, TEXTO()).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
-            if let Some(m) = ult {
-                de_cima = de_cima.push(rotulo(hora_da_conversa(m.quando, grupo_da_conversa(Some(m.quando), hoje), hoje), 11.0, MUTED()).wrapping(text::Wrapping::None));
+            let livre = largura - (24.0 + 12.0 + 46.0) - if acoes > 0.0 { acoes + 6.0 } else { 0.0 };
+            let abaixo = encurtar(&abaixo, (livre - if n > 0 { 34.0 } else { 0.0 }).max(20.0), 12.0, CORPO);
+            // A hora vem logo depois do nome, como dentro da conversa. Num nome comprido, quem encurta é ele, e ela aparece inteira
+            let hora = ult.map(|m| hora_da_conversa(m.quando, grupo_da_conversa(Some(m.quando), hoje), hoje));
+            let da_hora = hora.as_ref().map_or(0.0, |h| largura_do_texto(h, 11.0, CORPO).ceil() + 8.0);
+            let nome = encurtar(&a.nome, (livre - da_hora).max(20.0), 14.0, CORPO);
+            let mut de_cima = row![rotulo(nome, 14.0, TEXTO()).wrapping(text::Wrapping::None)].spacing(8).align_y(Alignment::Center);
+            if let Some(hora) = hora {
+                // Um pouco mais baixa que o meio, para as duas letras, de tamanhos diferentes, ficarem na mesma linha de base
+                de_cima = de_cima.push(container(rotulo(hora, 11.0, MUTED()).wrapping(text::Wrapping::None)).padding(Padding { top: 2.0, ..Padding::ZERO }));
             }
             let mut de_baixo = row![container(rotulo(abaixo, 12.0, if n > 0 { TEXTO() } else { MUTED() }).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true)].spacing(8).align_y(Alignment::Center);
             if n > 0 {
