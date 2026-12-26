@@ -5097,10 +5097,10 @@ fn o_centro_da_sala_mostra_o_mapa_ou_os_cartoes() {
     app.tamanho = iced::Size::new(1400.0, 900.0);
     let mut sala = sala_cheia();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::EstadoDeVoz(true, false, false)]);
-    assert!(!app.centro_livre(), "alguém transmite: o centro é das telas");
+    assert!(app.cabe_o_mapa_no_centro() && !app.mapa_no_centro_agora(), "alguém transmite: o centro abre nas telas, e o mapa está a um clique");
     sala.membros[1].transmitindo = false;
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
-    assert!(app.centro_livre() && app.prefs.mapa_no_centro);
+    assert!(app.mapa_no_centro_agora());
     // Varre o centro: dá para entrar na subsala, e clicar numa pessoa abre o cartão dela
     let varrer = |app: &App| {
         let (x0, largo) = (app.x_do_palco(), app.largura_do_palco());
@@ -5124,7 +5124,59 @@ fn o_centro_da_sala_mostra_o_mapa_ou_os_cartoes() {
     // No modo gamer, sem mapa (direto no ajuste: a mensagem troca as cores, que os testes em paralelo dividem)
     aplicar(&mut app, vec![Mensagem::MapaNoCentro(true)]);
     app.prefs.modo_gamer = true;
-    assert!(!app.centro_livre());
+    assert!(!app.cabe_o_mapa_no_centro() && !app.mapa_no_centro_agora());
+}
+
+#[test]
+fn o_mapa_no_centro_aparece_mesmo_com_transmissao() {
+    let mut app = no_layout_normal();
+    app.tamanho = iced::Size::new(1400.0, 900.0);
+    let mut sala = sala_cheia();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::EstadoDeVoz(true, false, false)]);
+    // Os dois ícones no alto à esquerda do palco (telas.rs): o mapa e as telas
+    let (mapa, telas) = ((app.x_do_palco() + 32.0, 60.0), (app.x_do_palco() + 62.0, 60.0));
+    let m = clicar_em(&app, mapa.0, mapa.1);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::CentroNoMapa(true))), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.mapa_no_centro_agora() && !app.cartoes_de_tela_a_vista());
+    // As telas de volta. A escolha guardada, de quando ninguém transmite, não muda
+    let m = clicar_em(&app, telas.0, telas.1);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::CentroNoMapa(false))), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.mapa_no_centro_agora() && app.cartoes_de_tela_a_vista() && app.prefs.mapa_no_centro);
+    // Assistindo: o vídeo minimiza, e a pílula traz de volta
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    assert!(app.lugares()[0].y > mapa.1 + 16.0, "o vídeo, que é outra janela, não cobre os ícones");
+    let m = clicar_em(&app, mapa.0, mapa.1);
+    aplicar(&mut app, m);
+    assert!(app.telas_minimizadas && app.videos.len() == 1 && app.mapa_no_centro_agora());
+    let m = clicar_em(&app, telas.0, telas.1);
+    aplicar(&mut app, m);
+    assert!(!app.telas_minimizadas && !app.mapa_no_centro_agora(), "o vídeo volta para o palco");
+    // O que a pessoa minimizou continua minimizado na volta
+    aplicar(&mut app, vec![Mensagem::MinimizarTelas, Mensagem::CentroNoMapa(true), Mensagem::CentroNoMapa(false)]);
+    assert!(app.telas_minimizadas);
+    // No modo 3D, os ícones ficam na barra do título
+    app.prefs.modo_3d = true;
+    app.videos.clear();
+    app.telas_minimizadas = false;
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    for i in 0..100 {
+        tela.point_at(Point::new(app.tamanho.width - 10.0 * i as f32, 16.0));
+        let _ = tela.simulate(iced_test::simulator::click());
+    }
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    assert!([true, false].iter().all(|sim| m.iter().any(|m| matches!(m, Mensagem::CentroNoMapa(s) if s == sim))), "{m:?}");
+    app.prefs.modo_3d = false;
+    // As transmissões acabam: a próxima abre o centro nas telas de novo
+    app.videos.clear();
+    sala.membros[1].transmitindo = false;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.mapa_no_centro_agora() && !app.mapa_ao_vivo);
+    sala.membros[1].transmitindo = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala))]);
+    assert!(!app.mapa_no_centro_agora());
 }
 
 #[test]
