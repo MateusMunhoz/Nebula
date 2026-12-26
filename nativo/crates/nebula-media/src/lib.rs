@@ -267,11 +267,21 @@ pub fn id_da_camera(de: &str) -> String {
 
 /// O maior tamanho que cabe em `area` com a proporção do quadro, sem aumentar, em números pares (o I420 pede)
 pub(crate) fn tamanho_para(largura: u32, altura: u32, area: (u32, u32)) -> (u32, u32) {
-    if area.0 == 0 || area.1 == 0 || (largura <= area.0 && altura <= area.1) {
+    if largura <= area.0 && altura <= area.1 {
+        return (largura, altura);
+    }
+    tamanho_na_tela(largura, altura, area)
+}
+
+/// Como `tamanho_para`, mas aumenta também: quem transmite baixa a resolução quando a internet ou o PC aperta e volta depois, e a
+/// imagem de quem assiste não pode encolher e crescer junto
+fn tamanho_na_tela(largura: u32, altura: u32, area: (u32, u32)) -> (u32, u32) {
+    if area.0 == 0 || area.1 == 0 {
         return (largura, altura);
     }
     let escala = (f64::from(area.0) / f64::from(largura)).min(f64::from(area.1) / f64::from(altura));
-    let par = |n: f64| ((n as u32) & !1).max(2);
+    // A folga cobre a sobra da conta: sem ela, 1255,9999 viraria 1254 numa resolução e 1256 na outra
+    let par = |n: f64| (((n + 0.001) as u32) & !1).max(2);
     (par(f64::from(largura) * escala), par(f64::from(altura) * escala))
 }
 
@@ -828,16 +838,16 @@ fn abrir(fabrica: &PeerConnectionFactory, id: &str, ice: Vec<IceServidor>, avisa
                 let para = if e_camera { &camera } else { &de };
                 let chegou = clipe::agora_us();
                 let area = ajustes.areas.lock().unwrap().get(para).copied().unwrap_or((0, 0));
-                let (l, a) = tamanho_para(largura, altura, area);
+                let (l, a) = tamanho_na_tela(largura, altura, area);
                 let rgba = memoria_do_quadro(&mut memoria, l as usize * a as usize * 4);
                 // Nomes do libyuv: ABGR fica na memória como R, G, B, A, e ARGB como B, G, R, A
                 let formato = if ajustes.bgra.load(Ordering::Relaxed) { VideoFormatType::ARGB } else { VideoFormatType::ABGR };
                 if (l, a) == (largura, altura) {
                     quadro.buffer.as_ref().to_argb(formato, rgba, l * 4, l as i32, a as i32);
                 } else {
-                    let reduzido = quadro.buffer.as_ref().to_i420().scale(l as i32, a as i32);
-                    let reduzido: &dyn VideoBuffer = &reduzido;
-                    reduzido.to_argb(formato, rgba, l * 4, l as i32, a as i32);
+                    let no_tamanho = quadro.buffer.as_ref().to_i420().scale(l as i32, a as i32);
+                    let no_tamanho: &dyn VideoBuffer = &no_tamanho;
+                    no_tamanho.to_argb(formato, rgba, l * 4, l as i32, a as i32);
                 }
                 av(EventoMidia::Quadro { de: para.clone(), quadro: Quadro { largura: l, altura: a, rgba: memoria.clone() } });
                 // O clipe da tela (não da câmera no canto), codificado de novo, numa thread só dele. Depois da tela, que não espera
@@ -1017,6 +1027,37 @@ mod testes {
         memoria_do_quadro(&mut memoria, 16).fill(9);
         assert!(guardada.iter().all(|b| *b == 7), "quem guardou o quadro não vê o seguinte por cima");
         assert_eq!(memoria_do_quadro(&mut memoria, 32).len(), 32);
+    }
+
+    #[test]
+    fn a_tela_assistida_nao_muda_de_tamanho_quando_a_resolucao_cai() {
+        // Vários tamanhos de janela, com as resoluções a que o WebRTC desce a partir de 1080p
+        for area in [(1256, 786), (1280, 720), (901, 777), (1919, 1079), (2560, 1440), (3840, 2160), (333, 1000)] {
+            let cheia = tamanho_na_tela(1920, 1080, area);
+            assert!(cheia.0 <= area.0 && cheia.1 <= area.1);
+            for (l, a) in [(1440, 810), (1280, 720), (960, 540), (640, 360), (480, 270)] {
+                assert_eq!(tamanho_na_tela(l, a, area), cheia, "{l}x{a} em {area:?}");
+            }
+        }
+        assert_eq!(tamanho_na_tela(960, 540, (1256, 786)), (1256, 706));
+        assert_eq!(tamanho_na_tela(960, 540, (0, 0)), (960, 540), "sem área conhecida, o tamanho real");
+    }
+
+    #[test]
+    fn aumentar_o_quadro_enche_a_imagem_e_suaviza() {
+        // Metade preta, metade branca: ampliada, as pontas seguem iguais e no meio há tons entre as duas
+        use libwebrtc::video_frame::I420Buffer;
+        let mut pequena = I420Buffer::new(16, 16);
+        let (y, u, v) = pequena.data_mut();
+        y.iter_mut().enumerate().for_each(|(i, p)| *p = if i % 16 < 8 { 0 } else { 200 });
+        u.fill(128);
+        v.fill(128);
+        let grande = pequena.scale(64, 64);
+        assert_eq!((grande.width(), grande.height()), (64, 64));
+        let (passo, _, _) = grande.strides();
+        let fileira = &grande.data().0[63 * passo as usize..][..64];
+        assert_eq!((fileira[0], fileira[63]), (0, 200));
+        assert!(fileira.iter().any(|p| (20..180).contains(p)), "{fileira:?}");
     }
 
     #[test]

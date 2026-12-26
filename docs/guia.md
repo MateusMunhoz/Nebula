@@ -152,6 +152,8 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
 - **Tela que você assiste:** no canto de cima, **Janela flutuante**, **Tela cheia** e o **X** (fecha a tela). Clicar
   com o botão direito na tela abre um menu com o volume só dessa transmissão (clicar no alto-falante silencia ou
   volta o som), **Silenciar a transmissão**, **Tela cheia**, **Janela flutuante** e **Sair da transmissão**.
+  No app nativo, se a qualidade cair por causa da internet ou do PC de quem transmite, a imagem perde nitidez, mas
+  continua do mesmo tamanho.
 - **Volume:** abre em cima do botão, sempre nesta ordem: **Volume das vozes** (todas de uma vez, até 200%), **Som da
   tela** (uma linha para cada pessoa que transmite), **Pessoas** (a voz de cada uma) e **Seu microfone**, com o
   medidor ao vivo na voz e **Testar e ajustar** (Configurações › Áudio). Em cada linha, clicar no alto-falante
