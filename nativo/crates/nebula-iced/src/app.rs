@@ -748,6 +748,8 @@ pub enum Mensagem {
     AlternarModo3D,
     /// O centro da sala: o mapa dos canais ou os cartões das pessoas
     MapaNoCentro(bool),
+    /// No palco: ver o mapa no centro, mesmo com alguém transmitindo, ou voltar para as telas e os cartões
+    CentroNoMapa(bool),
     AlternarMapaParado,
     AlternarCeuNaLista,
     /// O clique na base de um painel do modo 3D: zoom nele, ou de volta aos três
@@ -1419,6 +1421,10 @@ pub struct App {
     pub aba_chat: bool,
     pub aba_pessoas: bool,
     pub ver_mapa: bool,
+    /// Com alguém transmitindo, o centro é das telas até eu pedir o mapa. Vale até as transmissões acabarem
+    pub mapa_ao_vivo: bool,
+    /// O que o mapa minimizou ao ir para o centro (as telas, a música), para voltar junto com elas
+    pub minimizou_pelo_mapa: (bool, bool),
     pub painel_aberto: bool,
     pub menu_aberto: bool,
     pub senha_visivel: bool,
@@ -2272,6 +2278,8 @@ impl App {
             aba_chat: false,
             aba_pessoas: false,
             ver_mapa: false,
+            mapa_ao_vivo: false,
+            minimizou_pelo_mapa: (false, false),
             painel_aberto: true,
             menu_aberto: false,
             senha_visivel: false,
@@ -3143,6 +3151,8 @@ impl App {
                 canal: m.canal_voz.clone(),
             })
             .collect();
+        // A próxima transmissão volta a abrir o centro nas telas
+        self.mapa_ao_vivo &= self.pessoas.iter().any(|p| p.transmitindo);
         // Quem saiu leva os arquivos dele
         for antes in self.sala.iter().flat_map(|s| &s.membros) {
             if !sala.membros.iter().any(|m| m.id == antes.id) {
@@ -4859,9 +4869,17 @@ impl App {
         self.tamanho.width >= PAINEL_DE_AMIGOS + 20.0
     }
 
-    /// O centro da sala é de quem está nela: ninguém transmite, e há mais alguém. É onde o mapa ou os cartões aparecem
-    pub fn centro_livre(&self) -> bool {
-        !self.prefs.modo_gamer && !self.ver_mapa && self.pessoas.len() > 1 && !self.pessoas.iter().any(|p| p.transmitindo)
+    /// O mapa dos canais pode ir para o centro da sala: com mais alguém nela, mesmo que alguém transmita. No modo gamer, não
+    pub fn cabe_o_mapa_no_centro(&self) -> bool {
+        !self.prefs.modo_gamer && self.pessoas.len() > 1
+    }
+
+    /// O centro mostra o mapa agora. Com alguém transmitindo, só quando eu peço; sem ninguém, vale a escolha guardada
+    pub fn mapa_no_centro_agora(&self) -> bool {
+        let telas = !self.videos.is_empty() && !self.telas_minimizadas;
+        let musica = self.ouvindo && !self.musica_minimizada;
+        let escolhido = if self.pessoas.iter().any(|p| p.transmitindo) { self.mapa_ao_vivo } else { self.prefs.mapa_no_centro };
+        self.cabe_o_mapa_no_centro() && !self.ver_mapa && !telas && !musica && escolhido
     }
 
     /// Quantas conversas cabem na barra; as outras vão para o "+N", como `dmVisibleCount`
@@ -6469,6 +6487,36 @@ impl App {
             Mensagem::MapaNoCentro(sim) => {
                 self.prefs.mapa_no_centro = sim;
                 self.salvar_voz();
+            }
+            Mensagem::CentroNoMapa(sim) => {
+                if self.pessoas.iter().any(|p| p.transmitindo) {
+                    self.mapa_ao_vivo = sim;
+                } else {
+                    self.prefs.mapa_no_centro = sim;
+                    self.salvar_voz();
+                }
+                let telas = !self.videos.is_empty();
+                if sim {
+                    // O mapa que está no painel vem para o centro
+                    self.ver_mapa = false;
+                    // Os vídeos são outras janelas, que ficariam por cima do mapa: minimizam, e o ícone das telas traz de volta
+                    self.minimizou_pelo_mapa = (telas && !self.telas_minimizadas, self.ouvindo && !self.musica_minimizada);
+                }
+                // Na volta, só o que o mapa tirou: o que a pessoa minimizou continua minimizado
+                let (as_telas, a_musica) = if sim { self.minimizou_pelo_mapa } else { std::mem::take(&mut self.minimizou_pelo_mapa) };
+                let mut tarefas = Vec::new();
+                if as_telas && telas && self.telas_minimizadas != sim {
+                    tarefas.push(self.tratar(Mensagem::MinimizarTelas));
+                }
+                if a_musica && self.ouvindo && self.musica_minimizada != sim {
+                    let destaque = self.destaque.clone();
+                    tarefas.push(self.tratar(Mensagem::MinimizarMusica));
+                    if telas {
+                        self.destaque = destaque;
+                        self.atualizar_janelas();
+                    }
+                }
+                return Task::batch(tarefas);
             }
             Mensagem::AlternarMapaParado => {
                 self.prefs.mapa_parado = !self.prefs.mapa_parado;
@@ -8736,7 +8784,7 @@ impl App {
 
     /// Os cartões das telas ao vivo estão à vista: palco sem vídeo na frente (ou minimizado), com alguém transmitindo
     pub fn cartoes_de_tela_a_vista(&self) -> bool {
-        self.tela == Tela::Sala && self.em_foco && (self.videos.is_empty() || self.telas_minimizadas) && self.pessoas.iter().any(|p| p.transmitindo && !p.eu)
+        self.tela == Tela::Sala && self.em_foco && (self.videos.is_empty() || self.telas_minimizadas) && !self.mapa_no_centro_agora() && self.pessoas.iter().any(|p| p.transmitindo && !p.eu)
     }
 
     /// Os planetas girando, com alguém na voz; no Top Gun, a varredura do radar, sempre na sala

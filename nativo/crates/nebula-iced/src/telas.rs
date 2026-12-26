@@ -1986,7 +1986,7 @@ impl App {
             self.palco_da_musica()
         } else {
             let telas: Vec<&Pessoa> = self.pessoas.iter().filter(|p| p.transmitindo && !p.eu).collect();
-            if self.centro_livre() && self.prefs.mapa_no_centro {
+            if self.mapa_no_centro_agora() {
                 self.mapa_da_sala()
             } else if self.na_voz && self.pessoas.iter().any(|p| !p.eu && p.na_voz && p.canal == self.meu_canal) {
                 self.grade_de_pessoas()
@@ -2011,14 +2011,9 @@ impl App {
             }
         };
         let mut camadas = stack![container(miolo).width(Length::Fill).height(Length::Fill).padding(Padding { top: 0.0, left: 0.0, right: 0.0, bottom: 84.0 })].width(Length::Fill).height(Length::Fill);
-        if self.centro_livre() && (!self.ouvindo || self.musica_minimizada) {
-            let mapa = self.prefs.mapa_no_centro;
-            let escolha = row![
-                botao_com_dica(MAPA, if mapa { TEXTO() } else { MUTED() }, 28.0, 15.0, "Mapa dos canais", true, Mensagem::MapaNoCentro(true)),
-                botao_com_dica(ESTRELA_PERFIL, if mapa { MUTED() } else { TEXTO() }, 28.0, 15.0, "Cartões das pessoas", true, Mensagem::MapaNoCentro(false)),
-            ]
-            .spacing(2);
-            camadas = camadas.push(pin(container(escolha).padding(2).style(caixa(PANEL(), LINE(), 8.0))).x(16.0).y(12.0));
+        // Acima dos vídeos, que são outras janelas: dá para ir ao mapa com alguém transmitindo ou com a música no palco
+        if self.cabe_o_mapa_no_centro() && !self.modo_3d_ativo() {
+            camadas = camadas.push(pin(container(self.botoes_do_centro(28.0)).padding(2).style(caixa(PANEL(), LINE(), 8.0))).x(16.0).y(12.0));
         }
         // A miniatura Você: os botões ficam embaixo dela (o vídeo é uma janela à parte, nada aparece em cima dele)
         if self.minha_camera_no_canto {
@@ -2118,6 +2113,18 @@ impl App {
         container(botao_com_dica(if no_zoom { RESTAURAR } else { TELA_CHEIA }, MUTED(), 28.0, 14.0, if no_zoom { "Voltar aos 3 painéis" } else { "Ver só este painel" }, true, Mensagem::Zoom3D(p))).padding(Padding { right: 12.0, ..Padding::ZERO }).into()
     }
 
+    /// Os dois ícones que trocam o centro da sala: o mapa dos canais, e as telas ou os cartões das pessoas
+    fn botoes_do_centro(&self, lado: f32) -> Element<'_, Mensagem> {
+        let mapa = self.mapa_no_centro_agora();
+        let telas = self.ouvindo || !self.videos.is_empty() || self.pessoas.iter().any(|p| p.transmitindo);
+        row![
+            botao_com_dica(MAPA, if mapa { TEXTO() } else { MUTED() }, lado, lado * 0.54, "Mapa dos canais", true, Mensagem::CentroNoMapa(true)),
+            botao_com_dica(if telas { MONITOR } else { ESTRELA_PERFIL }, if mapa { MUTED() } else { TEXTO() }, lado, lado * 0.54, if telas { "Telas" } else { "Cartões das pessoas" }, true, Mensagem::CentroNoMapa(false)),
+        ]
+        .spacing(2)
+        .into()
+    }
+
     /// Convidar, Ocultar painel e Mais, no alto à direita do palco, como `#salaTopo`
     fn topo_da_sala(&self) -> Element<'_, Mensagem> {
         self.botoes_do_topo(false)
@@ -2136,6 +2143,10 @@ impl App {
             botao(container(linha).padding(Padding::from([0, if na_barra { 11 } else { 14 }])).height(alto).center_y(alto), Some(if ligado { PANEL_2() } else { PANEL() }), PANEL_2(), LINE(), alto / 2.0, Some(aperta)).into()
         };
         let mut linha = row![].spacing(8);
+        // No modo 3D os do mapa vêm junto: no palco, cobririam o primeiro cartão. Com o chat ou as pessoas na janela toda, não há centro
+        if na_barra && self.cabe_o_mapa_no_centro() && !matches!(self.zoom_3d, Some(crate::tres_d::Painel::Chat | crate::tres_d::Painel::Pessoas)) {
+            linha = linha.push(container(self.botoes_do_centro(24.0)).style(caixa(PANEL(), LINE(), 13.0)).padding(1));
+        }
         if !self.codigo.is_empty() || !self.endereco.is_empty() {
             linha = linha.push(container(b(LINK, "Convidar", Mensagem::Convidar, false)).id(alvos::CONVIDAR));
         }
@@ -4354,7 +4365,7 @@ impl App {
         .spacing(10);
         let layout_da_sala = column![
             container(modo_3d).padding(14).width(Length::Fill).style(caixa(Color::TRANSPARENT, LINE(), 10.0)),
-            opcao("Mapa dos canais no centro", "Com ninguém transmitindo, o centro da sala mostra os canais e quem está em cada um. Desligado, os cartões das pessoas.", self.prefs.mapa_no_centro, Mensagem::MapaNoCentro(!self.prefs.mapa_no_centro)),
+            opcao("Mapa dos canais no centro", "Com ninguém transmitindo, o centro da sala abre nos canais e em quem está em cada um. Desligado, abre nos cartões das pessoas. Na sala, os ícones no alto trocam a qualquer hora.", self.prefs.mapa_no_centro, Mensagem::MapaNoCentro(!self.prefs.mapa_no_centro)),
             opcao("Mapa parado", "O mapa do centro sem animação.", self.prefs.mapa_parado, Mensagem::AlternarMapaParado),
             opcao("Mapa pequeno em cima da lista", "Os canais num mapa pequeno, em cima da lista de Sua sala.", self.prefs.ceu_na_lista, Mensagem::AlternarCeuNaLista),
         ]
