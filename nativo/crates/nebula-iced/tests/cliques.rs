@@ -5571,6 +5571,14 @@ fn responder_uma_mensagem_da_sala() {
     assert!(a.me_chamou && !a.agrupada && nebula_iced::app::texto_dos_trechos(&a.trechos) == "boa");
     assert!(!b.me_chamou, "o @ citado não chama de novo");
     assert!(ve(&app, "cheguei") && ve(&app, "boa"));
+    // Está escrito que é uma resposta, e a quem, na cor dessa pessoa
+    assert!(ve(&app, "Resposta a") && ve(&app, "você") && ve(&app, "Fulano"));
+    assert!(a.respondeu_voce && !b.respondeu_voce && a.cor_do_citado != b.cor_do_citado);
+    // De cima para baixo, sem um por cima do outro: a quem, o que ela disse, a resposta
+    let (quem, disse, resposta) = (lugar(&app, "você"), lugar(&app, "cheguei"), lugar(&app, "boa"));
+    assert!(quem.y + quem.height <= disse.y && disse.y + disse.height < resposta.y && disse.x > resposta.x, "{quem:?} {disse:?} {resposta:?}");
+    aplicar(&mut app, vec![Mensagem::ResponderNoChat("m1".into())]);
+    assert!(ve(&app, "Respondendo a"));
 }
 
 #[test]
