@@ -2904,7 +2904,7 @@ impl App {
             let nome = rotulo(l.nome.as_str(), 13.5, l.cor).font(peso(CORPO, SEMI));
             escrito = escrito.push(row![abre_o_cartao(nome.into()), container(rotulo(l.hora.as_str(), 11.0, MUTED())).padding(Padding { bottom: 1.0, ..Padding::ZERO })].spacing(8).align_y(Alignment::End));
         }
-        escrito = escrito.push(l.citacao.as_ref().map(|c| citacao(c, CORPO)));
+        escrito = escrito.push(l.citacao.as_ref().map(|c| container(citacao(c, "Resposta a", l.respondeu_voce, l.cor_do_citado, CORPO, false)).padding(Padding { top: 4.0, bottom: 4.0, ..Padding::ZERO })));
         if !l.trechos.is_empty() {
             let pedacos = l
                 .trechos
@@ -2970,7 +2970,7 @@ impl App {
         } else {
             text(format!("[{}]", l.hora)).size(if eva_ { 11.0 } else { 12.5 }).color(if eva_ { cor(ROXO_CLARO) } else { MUTED() }).font(letra).width(largura_da_hora).into()
         };
-        let mut conteudo = column![l.citacao.as_ref().map(|c| citacao(c, letra))].spacing(4).width(Length::Fill);
+        let mut conteudo = column![l.citacao.as_ref().map(|c| citacao(c, "Resposta a", l.respondeu_voce, l.cor_do_citado, letra, false))].spacing(4).width(Length::Fill);
         if !pedacos.is_empty() {
             conteudo = conteudo.push(texto_do_chat(pedacos, tamanho, 1.3, letra));
         }
@@ -3178,7 +3178,15 @@ impl App {
         // A mensagem que está sendo respondida, com o X para desistir
         if let Some(c) = &self.respondendo {
             let fechar = botao_com_dica(J_FECHAR, MUTED(), 22.0, 12.0, "Cancelar a resposta", false, Mensagem::CancelarResposta);
-            avisos.push(container(row![container(citacao(c, CORPO)).width(Length::Fill), fechar].spacing(6).align_y(Alignment::Center)).padding(Padding::from([3, 8])).style(caixa(PANEL_2(), LINE(), 6.0)).into());
+            let letra = if eva_ {
+                TERMINAL
+            } else if ak_ {
+                MONO
+            } else {
+                CORPO
+            };
+            let (voce, cor) = self.quem_respondo.unwrap_or((false, TEXTO()));
+            avisos.push(row![container(citacao(c, "Respondendo a", voce, cor, letra, true)).width(Length::Fill), fechar].spacing(6).align_y(Alignment::Center).into());
         }
         // Escrevendo o nome de um comando, Tab completa (o Enter também, em enviar_chat)
         let completa = self.comando_para_completar().is_some();
@@ -6307,11 +6315,17 @@ fn segurar_o_clique<'a>(conteudo: impl Into<Element<'a, Mensagem>>, sim: bool) -
     if sim { area.on_press(Mensagem::Nada).into() } else { area.into() }
 }
 
-/// A mensagem respondida, numa linha só: a seta, de quem é e o começo dela
-fn citacao(c: &chat::Citacao, letra: iced::Font) -> Element<'_, Mensagem> {
-    let nome = rotulo(c.nome.as_str(), 12.0, TEXTO_2()).font(peso(letra, SEMI)).wrapping(text::Wrapping::None);
-    let trecho = container(rotulo(c.trecho.as_str(), 12.0, MUTED()).font(letra).wrapping(text::Wrapping::None)).width(Length::Fill).clip(true);
-    row![icone(RESPONDER, MUTED(), 12.0), nome, trecho].spacing(5).align_y(Alignment::Center).width(Length::Fill).into()
+/// A mensagem respondida, num bloco próprio para não se misturar com o texto: a barra na cor de quem escreveu, o que é ("Resposta a
+/// Ana") e, embaixo, o começo dela. `numa_linha`: ocupa a largura toda e corta o que não couber, em vez de quebrar
+fn citacao<'a>(c: &'a chat::Citacao, verbo: &'a str, voce: bool, cor: Color, letra: iced::Font, numa_linha: bool) -> Element<'a, Mensagem> {
+    let (quebra, largura) = if numa_linha { (text::Wrapping::None, Length::Fill) } else { (text::Wrapping::WordOrGlyph, Length::Shrink) };
+    let nome = rotulo(if voce { "você" } else { c.nome.as_str() }, 12.0, cor).font(peso(letra, SEMI)).wrapping(text::Wrapping::None);
+    let titulo = row![icone(RESPONDER, cor, 12.0), rotulo(verbo, 12.0, TEXTO_2()).font(letra).wrapping(text::Wrapping::None), nome].spacing(5).align_y(Alignment::Center);
+    let trecho = rotulo(c.trecho.as_str(), 13.0, TEXTO_2()).font(letra).wrapping(quebra);
+    let dentro = container(column![titulo, trecho].spacing(2)).padding(Padding { top: 5.0, right: 12.0, bottom: 6.0, left: 12.0 }).width(largura).clip(true);
+    let dentro = dentro.style(caixa(Color { a: 0.07, ..TEXTO() }, Color::TRANSPARENT, 5.0));
+    let barra = container(Space::new().width(3).height(Length::Fill)).style(move |_| container::Style { background: Some(cor.into()), border: Border { radius: iced::border::left(canto(5.0)), ..Border::default() }, ..container::Style::default() });
+    stack![dentro, barra].width(largura).into()
 }
 
 /// O botão por cima da lista rolada para cima, que desce até o fim, como `#chatJump`

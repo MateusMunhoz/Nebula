@@ -257,6 +257,7 @@ impl App {
         let texto = texto_dos_trechos(&l.trechos);
         let texto = if texto.trim().is_empty() { l.arquivo.as_ref().map_or("mensagem", |a| a.nome.as_str()) } else { texto.as_str() };
         self.respondendo = Some(Citacao::nova(&l.nome, texto));
+        self.quem_respondo = Some((l.de == self.eu_na_sala(), l.cor));
         iced::widget::operation::focus(CAMPO_DO_CHAT)
     }
 

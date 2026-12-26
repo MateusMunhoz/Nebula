@@ -52,7 +52,7 @@ use crate::player::{Player, Situacao, id_do_link};
 use crate::preferencias::{BarraSalva, Preferencias, id_de_conta, pasta_do_app};
 use crate::prova::{Provas, Recebida};
 use crate::superficie::{Furo, Superficie};
-use crate::tema::{CORPO, cor_da_pessoa};
+use crate::tema::{CORPO, TEXTO, cor_da_pessoa};
 
 /// Segundos de diferença para o ponto da sala antes de corrigir, como em renderer/musica.js
 /// O protótipo só tem a Voz geral
@@ -311,6 +311,9 @@ pub struct Linha {
     pub de: String,
     /// A mensagem que esta responde
     pub citacao: Option<Citacao>,
+    /// A cor de quem ela responde, e se é você
+    pub cor_do_citado: Color,
+    pub respondeu_voce: bool,
     pub trechos: Vec<Trecho>,
     pub cor: Color,
     /// O dia dela, na primeira de cada dia
@@ -1418,6 +1421,8 @@ pub struct App {
     pub chat_texto: text_editor::Content,
     /// A mensagem da sala que o próximo envio responde
     pub respondendo: Option<Citacao>,
+    /// Se a mensagem respondida é sua, e a cor de quem a escreveu
+    pub quem_respondo: Option<(bool, Color)>,
     /// O que vai junto com a próxima mensagem
     pub anexos: Vec<std::path::PathBuf>,
     /// A miniatura de cada anexo que é imagem
@@ -2235,6 +2240,7 @@ impl App {
             menu_da_mensagem: None,
             chat_texto: text_editor::Content::new(),
             respondendo: None,
+            quem_respondo: None,
             anexos: Vec::new(),
             vistas_dos_anexos: HashMap::new(),
             estados: HashMap::new(),
@@ -3243,6 +3249,14 @@ impl App {
                     self.arquivos.baixar(&l.de, a);
                 }
             }
+            // Quem já saiu da sala ainda tem as mensagens dele; sem nenhuma pista, a cor do texto
+            let cor_do_citado = citacao.as_ref().map_or(TEXTO(), |c| {
+                if respondeu {
+                    return cor_da_pessoa(&sala.eu, true);
+                }
+                let da_sala = sala.membros.iter().find(|m| c.e_de(&m.nome)).map(|m| &m.id);
+                da_sala.or_else(|| sala.chat.iter().rev().find(|o| !o.sistema && c.e_de(&o.nome)).map(|o| &o.de)).map_or(TEXTO(), |id| cor_da_pessoa(id, false))
+            });
             linhas.push(Linha {
                 id: l.id.clone(),
                 hora: quando.map(|t| t.format("%H:%M").to_string()).unwrap_or_default(),
@@ -3250,6 +3264,8 @@ impl App {
                 sistema: l.sistema,
                 nome: l.nome.clone(),
                 de: l.de.clone(),
+                cor_do_citado,
+                respondeu_voce: respondeu,
                 citacao,
                 trechos: pedacos,
                 cor: cor_da_pessoa(&l.de, minha),
