@@ -1354,6 +1354,13 @@ impl App {
             if let Some(situacao) = self.situacao_do_envio(id, m).filter(|_| minha) {
                 corpo = corpo.push(situacao);
             }
+            // Com o mouse em cima, o Copiar no canto, como no chat da sala. O lugar dele fica guardado, para não tapar o fim do texto
+            let corpo: Element<'_, Mensagem> = if m.da_para_copiar() {
+                let copiar = container(botao_com_dica(COPIA, TEXTO_2(), 18.0, 12.0, "Copiar mensagem", false, Mensagem::CopiarDaConversa(id.to_owned(), m.id.clone()))).style(caixa(PANEL_3(), LINE(), 5.0));
+                hover(corpo.padding(Padding { top: 1.0, right: 24.0, bottom: 1.0, left: 0.0 }), container(copiar).align_right(Length::Fill))
+            } else {
+                corpo.into()
+            };
             let de_quem = id.to_owned();
             linhas = linhas.push(crate::onde::ao_apertar_direito(corpo, move |ponto| Mensagem::AbrirMenuDaMensagem(Some(de_quem.clone()), m.id.clone(), ponto)));
         }
@@ -6251,7 +6258,7 @@ fn numero_de_novas<'a>(n: u32) -> Element<'a, Mensagem> {
     container(text(texto).size(11).color(TINTA()).font(peso(CORPO, BOLD))).padding(Padding::from([0, 5])).height(18).center_y(18).style(caixa(ACCENT(), ACCENT(), 9.0)).into()
 }
 
-/// Um texto que veio de alguém, com os links clicáveis
+/// Um texto que veio de alguém, com os links clicáveis, que dá para marcar com o mouse e copiar
 fn texto_com_links<'a>(texto: &str) -> Element<'a, Mensagem> {
     let pedacos: Vec<text::Span<'a, String, iced::Font>> = chat::trechos(texto, &[], "")
         .into_iter()
@@ -6260,7 +6267,7 @@ fn texto_com_links<'a>(texto: &str) -> Element<'a, Mensagem> {
             Trecho::Texto(t) | Trecho::Mencao(t, _) => span(t).color(TEXTO()),
         })
         .collect();
-    rich_text(pedacos).size(13).font(CHAT).on_link_click(Mensagem::AbrirLink).into()
+    texto_do_chat(pedacos, 13.0, 1.3, CHAT)
 }
 
 /// Perto do limite de letras, quantas já foram
@@ -6278,7 +6285,7 @@ fn abrir_do_texto(link: String) -> Mensagem {
     }
 }
 
-/// O texto de uma mensagem da sala, que dá para marcar com o mouse e copiar
+/// O texto de uma mensagem, da sala ou de uma conversa, que dá para marcar com o mouse e copiar
 fn texto_do_chat<'a>(pedacos: Vec<text::Span<'a, String, iced::Font>>, tamanho: f32, altura_da_linha: f32, letra: iced::Font) -> Element<'a, Mensagem> {
     let tem_perfil = pedacos.iter().any(|p| p.link.as_ref().is_some_and(|l| l.starts_with(PERFIL)));
     let texto = crate::selecionavel::selecionavel(pedacos, tamanho, altura_da_linha, letra, Color { a: 0.35, ..ACCENT() }, abrir_do_texto, Mensagem::CopiarTrecho, Mensagem::TrechoNoMenu);

@@ -653,6 +653,8 @@ pub enum Mensagem {
     /// Responder a essa mensagem da sala, e desistir
     ResponderNoChat(String),
     CancelarResposta,
+    /// O mesmo botão numa conversa: (amigo, mensagem)
+    CopiarDaConversa(String, String),
     /// Um trecho marcado com o mouse: Ctrl+C, ou "Copiar o trecho" no menu
     CopiarTrecho(String),
     /// O botão direito foi em cima de um trecho marcado: o menu que abriu o oferece
@@ -6016,6 +6018,7 @@ impl App {
                 self.respondendo = None;
                 return iced::widget::operation::focus(CAMPO_DO_CHAT);
             }
+            Mensagem::CopiarDaConversa(amigo, id) => return self.copiar_da_conversa(&amigo, &id),
             Mensagem::CopiarTrecho(texto) => {
                 self.menu_da_mensagem = None;
                 return Task::batch([iced::clipboard::write(texto), self.avisar("Texto copiado.")]);

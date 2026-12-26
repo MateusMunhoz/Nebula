@@ -489,6 +489,13 @@ impl App {
         }
     }
 
+    pub(super) fn copiar_da_conversa(&mut self, amigo: &str, id: &str) -> Task<Mensagem> {
+        match self.conversas.get(amigo).and_then(|c| c.iter().find(|m| m.id == id)).map(|m| m.texto.clone()) {
+            Some(texto) => Task::batch([iced::clipboard::write(texto), self.avisar("Mensagem copiada.")]),
+            None => Task::none(),
+        }
+    }
+
     pub(super) fn copiar_do_menu(&mut self, so_o_link: bool) -> Task<Mensagem> {
         let achado = self.texto_do_menu();
         self.menu_da_mensagem = None;

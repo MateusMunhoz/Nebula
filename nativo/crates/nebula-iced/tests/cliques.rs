@@ -5653,6 +5653,53 @@ fn o_texto_do_chat_da_sala_se_marca_e_se_copia() {
 }
 
 #[test]
+fn o_texto_da_conversa_se_marca_e_se_copia() {
+    use iced::keyboard::{Event as Tecla, Key, Location, Modifiers, key};
+    use iced::mouse::{Button, Event as Mouse};
+    let (mut app, eu, beto, _) = com_dois_amigos();
+    let (link, comprida) = ("https://exemplo.com/a", "uma mensagem bem comprida ".repeat(8));
+    let comprida = comprida.trim();
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone()), conversa_chegou(&beto, "1", &beto, "bora jogar hoje", 4000), conversa_chegou(&beto, "2", &eu, "eu mesmo escrevi", 3000), conversa_chegou(&beto, "3", &beto, link, 2000), conversa_chegou(&beto, "4", &beto, comprida, 1000)]);
+    let aperta = || iced::Event::Mouse(Mouse::ButtonPressed(Button::Left));
+    let solta = || iced::Event::Mouse(Mouse::ButtonReleased(Button::Left));
+    let ctrl_c = || iced::Event::Keyboard(Tecla::KeyPressed { key: Key::Character("c".into()), modified_key: Key::Character("c".into()), physical_key: key::Physical::Code(key::Code::KeyC), location: Location::Standard, modifiers: Modifiers::CTRL, text: None, repeat: false });
+    let copiou = |m: &[Mensagem]| m.iter().find_map(|m| if let Mensagem::CopiarTrecho(t) = m { Some(t.clone()) } else { None });
+
+    // Na janela solta e ao lado da lista de amigos
+    for no_painel in [false, true] {
+        if no_painel {
+            aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+            assert!(app.amigos_aberto);
+            if app.conversa.is_none() {
+                aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone())]);
+            }
+        }
+        for texto in ["bora jogar hoje", "eu mesmo escrevi", link] {
+            let m = no_texto(&app, texto, |a, b| vec![(a, aperta()), (b, solta()), (b, ctrl_c())]);
+            assert!(copiou(&m).as_deref() == Some(texto) && !m.iter().any(|m| matches!(m, Mensagem::AbrirLink(_))), "{m:?}");
+        }
+        // O link continua abrindo com um clique
+        let m = no_texto(&app, link, |a, _| vec![(a + iced::Vector::new(20.0, 0.0), aperta()), (a + iced::Vector::new(20.0, 0.0), solta())]);
+        assert!(m.iter().any(|m| matches!(m, Mensagem::AbrirLink(l) if l == link)), "{m:?}");
+        // O Copiar no canto, na mensagem de uma linha e na comprida, sem ficar por cima do texto
+        for (id, texto) in [("1", "bora jogar hoje"), ("4", comprida)] {
+            let b = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).unwrap().bounds();
+            let m = clicar_em(&app, b.x + b.width + 15.0, b.y + 8.0);
+            assert!(matches!(&m[..], [Mensagem::CopiarDaConversa(a, i)] if *a == beto && i == id), "{m:?}");
+        }
+    }
+    // O botão direito em cima do trecho marcado oferece o trecho
+    let m = no_texto(&app, "bora jogar hoje", |a, _| vec![(a, aperta()), (a, solta()), (a, aperta()), (a, solta()), (a, iced::Event::Mouse(Mouse::ButtonPressed(Button::Right)))]);
+    aplicar(&mut app, m.into_iter().filter(|m| matches!(m, Mensagem::AbrirMenuDaMensagem(..) | Mensagem::TrechoNoMenu(_))).collect());
+    assert!(matches!(&clicar(&app, "Copiar o trecho")[..], [Mensagem::CopiarTrecho(t)] if t == "bora"));
+    aplicar(&mut app, vec![Mensagem::FecharMenuDaMensagem, Mensagem::CopiarDaConversa(beto, "1".into())]);
+    assert_eq!(app.aviso.as_deref(), Some("Mensagem copiada."));
+    // Convite e mensagem trancada não têm texto para copiar
+    let m = |texto: &str, trancada| MensagemDireta { texto: texto.into(), trancada, ..Default::default() };
+    assert!(m("oi", false).da_para_copiar() && !m("", true).da_para_copiar() && !m("entra telap2p://sala?d=abc", false).da_para_copiar());
+}
+
+#[test]
 fn o_desenho_do_chat_da_sala() {
     let mut app = no_layout_normal();
     app.reduzir_movimento = true;

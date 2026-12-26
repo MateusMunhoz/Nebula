@@ -355,9 +355,9 @@ Para ver uma transmissão enquanto joga.
     Responder**). A mensagem escolhida aparece em cima do campo; o X ou o Esc desistem, sem apagar o que você escreveu. A
     resposta mostra de quem é e o começo da mensagem de antes, e quem você respondeu é avisado como numa menção. Quem usa uma
     versão antiga vê a citação como texto ("↪ Ana: bora jogar").
-  - **Copiar no chat da sala (app nativo):** arraste o mouse para marcar um trecho (dois cliques marcam a palavra, três a
+  - **Copiar no chat (app nativo):** arraste o mouse para marcar um trecho (dois cliques marcam a palavra, três a
     mensagem) e use **Ctrl+C** ou o **botão direito › Copiar o trecho**. Com o mouse em cima da mensagem, o botão **Copiar**
-    no canto leva ela inteira. Marca-se uma mensagem por vez.
+    no canto leva ela inteira. Marca-se uma mensagem por vez. Nas conversas com os amigos é igual.
   - **Abrir o perfil pelo chat da sala (app nativo):** clique na foto ou no nome de quem escreveu, ou num nome citado com `@`.
     Quem já saiu da sala não abre.
   - **Se a conexão com a sala cair (app nativo):** o que você mandar aparece como "Vai quando a conexão com a sala voltar",
