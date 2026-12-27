@@ -5085,6 +5085,7 @@ impl App {
                 self.hwnd = h;
                 self.aplicar_prioridade();
                 arredondar_os_cantos(h);
+                crate::janela::vigiar(h);
                 if crate::tema::icone_do_app() {
                     crate::bandeja::icone_na_janela(h, true);
                 }

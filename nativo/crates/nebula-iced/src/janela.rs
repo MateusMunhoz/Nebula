@@ -1,15 +1,18 @@
 //! O tamanho e o lugar da janela do app, lembrados de uma vez para a outra. Tudo em pixels da tela, para valer em monitores com
 //! escalas diferentes.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
-use windows_sys::Win32::Foundation::RECT;
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowPlacement, GetWindowRect, IsWindowVisible, SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPlacement, SetWindowPos,
-    WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+    GetClientRect, GetForegroundWindow, GetWindowPlacement, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, KillTimer, SIZE_MAXIMIZED, SIZE_RESTORED, SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED,
+    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetTimer, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_NCDESTROY,
+    WM_SIZE, WM_TIMER, WPF_RESTORETOMAXIMIZED,
 };
 
 /// Quanto esperar a janela parar de mudar antes de guardar
@@ -114,9 +117,171 @@ pub fn por(hwnd: u64, lugar: Lugar) {
     }
 }
 
+/// O número do vigia e do relógio dele nesta janela, longe dos que o winit e o wry usam
+const VIGIA: usize = 0x4E45_4255;
+/// Quando conferir depois de voltar para o app ou de a tela mudar: logo, e de novo com o Windows já assentado
+const CONFERIR_EM_MS: [u32; 2] = [150, 1500];
+
+/// O que o vigia sabe da janela do app
+#[derive(Clone, Copy)]
+struct Vigia {
+    /// O último tamanho que o iced recebeu, como o `WM_SIZE` traz
+    avisado: LPARAM,
+    /// Qual das conferidas de `CONFERIR_EM_MS` vem agora
+    passo: usize,
+    /// A resolução mudou e o app ainda não voltou para a frente: reenvia o tamanho mesmo que pareça certo
+    tela_mudou: bool,
+}
+
+thread_local! {
+    static ESTADO: Cell<Vigia> = const { Cell::new(Vigia { avisado: 0, passo: 0, tela_mudou: false }) };
+}
+
+/// Um jogo em tela cheia com outra resolução (4:3 esticado) muda o tamanho do monitor na ida e na volta. Se o iced fica com o
+/// tamanho do meio do caminho, o Windows estica o desenho até a borda e os cliques caem fora dos botões. O vigia confere o tamanho
+/// de verdade e avisa o iced de novo. Chamar na thread da janela
+pub fn vigiar(hwnd: u64) {
+    if hwnd == 0 {
+        return;
+    }
+    let janela = hwnd as usize as HWND;
+    ESTADO.set(Vigia { avisado: tamanho_real(janela).unwrap_or(0), passo: 0, tela_mudou: false });
+    // Segurança: a janela é a do app, desta thread, e a função vive enquanto o programa
+    unsafe { SetWindowSubclass(janela, Some(ao_vigiar), VIGIA, 0) };
+}
+
+/// O tamanho da área de dentro, no formato do `WM_SIZE`. Nenhum com ela minimizada
+fn tamanho_real(janela: HWND) -> Option<LPARAM> {
+    let mut r = vazio();
+    // Segurança: a janela existe e o retângulo é local
+    let certo = unsafe { IsIconic(janela) == 0 && GetClientRect(janela, &mut r) != 0 };
+    (certo && r.right > 0 && r.bottom > 0).then_some(((r.bottom as isize & 0xFFFF) << 16) | (r.right as isize & 0xFFFF))
+}
+
+fn conferir(janela: HWND) {
+    let tela_mudou = ESTADO.get().tela_mudou;
+    // Segurança: a janela é a do app, viva durante a mensagem
+    unsafe {
+        // Maximizada sem moldura, a área de dentro é a área livre do monitor, que pode ter mudado depois: o Windows refaz a conta
+        if tela_mudou && IsZoomed(janela) != 0 {
+            SetWindowPos(janela, std::ptr::null_mut(), 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        let Some(real) = tamanho_real(janela) else { return };
+        if tela_mudou || real != ESTADO.get().avisado {
+            ESTADO.set(Vigia { avisado: real, ..ESTADO.get() });
+            DefSubclassProc(janela, WM_SIZE, if IsZoomed(janela) != 0 { SIZE_MAXIMIZED } else { SIZE_RESTORED } as WPARAM, real);
+        }
+    }
+}
+
+unsafe extern "system" fn ao_vigiar(janela: HWND, mensagem: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+    let marcar = |tela_mudou: bool| {
+        ESTADO.set(Vigia { passo: 0, tela_mudou, ..ESTADO.get() });
+        // Segurança: o relógio é desta janela, e marcar de novo só recomeça a espera
+        unsafe { SetTimer(janela, VIGIA, CONFERIR_EM_MS[0], None) };
+    };
+    match mensagem {
+        WM_SIZE => ESTADO.set(Vigia { avisado: l, ..ESTADO.get() }),
+        WM_DISPLAYCHANGE => marcar(true),
+        WM_ACTIVATE if w & 0xFFFF != 0 => marcar(ESTADO.get().tela_mudou),
+        WM_TIMER if w == VIGIA => {
+            conferir(janela);
+            let estado = ESTADO.get();
+            // Segurança: a janela está viva durante a mensagem
+            unsafe {
+                if let Some(espera) = CONFERIR_EM_MS.get(estado.passo + 1) {
+                    ESTADO.set(Vigia { passo: estado.passo + 1, ..estado });
+                    SetTimer(janela, VIGIA, *espera, None);
+                } else {
+                    KillTimer(janela, VIGIA);
+                    // Com o jogo ainda na frente, ou minimizada, confere outra vez na volta
+                    let na_frente = GetForegroundWindow() == janela && IsIconic(janela) == 0;
+                    ESTADO.set(Vigia { tela_mudou: estado.tela_mudou && !na_frente, ..estado });
+                }
+            }
+            return 0;
+        }
+        // Segurança: a janela está acabando, e o vigia sai antes dela
+        WM_NCDESTROY => unsafe {
+            KillTimer(janela, VIGIA);
+            RemoveWindowSubclass(janela, Some(ao_vigiar), VIGIA);
+        },
+        _ => {}
+    }
+    // Segurança: repassa a mensagem como veio
+    unsafe { DefSubclassProc(janela, mensagem, w, l) }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    thread_local! {
+        static RECEBIDOS: std::cell::RefCell<Vec<LPARAM>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// No lugar do winit: anota cada tamanho que chega
+    unsafe extern "system" fn anotar(janela: HWND, mensagem: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if mensagem == WM_SIZE {
+            RECEBIDOS.with_borrow_mut(|r| r.push(l));
+            return 0;
+        }
+        // Segurança: repassa a mensagem como veio
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DefWindowProcW(janela, mensagem, w, l) }
+    }
+
+    fn rodar_mensagens(ms: u64) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW};
+        let fim = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+        while std::time::Instant::now() < fim {
+            // Segurança: a mensagem é local, e as janelas são desta thread
+            unsafe {
+                let mut m: MSG = std::mem::zeroed();
+                while PeekMessageW(&mut m, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    DispatchMessageW(&m);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_janela_se_corrige_depois_de_um_jogo_esticado() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, RegisterClassW, SendMessageW, WNDCLASSW, WS_POPUP};
+        let classe: Vec<u16> = "NebulaTesteVigia\0".encode_utf16().collect();
+        // Segurança: a janela nunca aparece, é desta thread, e a classe vive durante o teste
+        unsafe {
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(anotar), lpszClassName: classe.as_ptr(), ..std::mem::zeroed() });
+            let janela = CreateWindowExW(0, classe.as_ptr(), classe.as_ptr(), WS_POPUP, 0, 0, 1200, 800, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null());
+            assert!(!janela.is_null());
+            vigiar(janela as usize as u64);
+            let certo = tamanho_real(janela).unwrap();
+            assert_eq!(certo, (800 << 16) | 1200);
+            let recebidos = || RECEBIDOS.take();
+
+            // Voltar para o app com tudo certo não refaz nada
+            recebidos();
+            SendMessageW(janela, WM_ACTIVATE, 1, 0);
+            rodar_mensagens(400);
+            assert_eq!(recebidos(), [] as [LPARAM; 0]);
+
+            // O tamanho 4:3 que ficou para trás: na volta, o de verdade
+            let errado = (800 << 16) | 900;
+            SendMessageW(janela, WM_SIZE, SIZE_RESTORED as WPARAM, errado);
+            SendMessageW(janela, WM_ACTIVATE, 1, 0);
+            rodar_mensagens(400);
+            assert_eq!(recebidos(), [errado, certo]);
+
+            // A resolução mudou com o jogo na frente: reenvia agora, e outra vez quando o app volta
+            SendMessageW(janela, WM_DISPLAYCHANGE, 32, 0);
+            rodar_mensagens(1900);
+            assert_eq!(recebidos(), [certo, certo]);
+            SendMessageW(janela, WM_ACTIVATE, 1, 0);
+            rodar_mensagens(400);
+            assert_eq!(recebidos(), [certo]);
+            DestroyWindow(janela);
+        }
+    }
 
     const L: Lugar = Lugar { x: 100, y: 50, largura: 1400, altura: 900, maximizada: false };
 
