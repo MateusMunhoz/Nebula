@@ -11,7 +11,7 @@ use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, KillTimer, SIZE_MAXIMIZED, SIZE_RESTORED, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SPI_SETWORKAREA, SW_HIDE, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED,
-    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER, SetTimer, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_NCDESTROY,
+    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER, SetTimer, SetWindowPlacement, SetWindowPos, WINDOWPLACEMENT, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_NCCALCSIZE, WM_NCDESTROY,
     WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WPF_RESTORETOMAXIMIZED, WS_CAPTION,
 };
 
@@ -159,13 +159,18 @@ fn tamanho_real(janela: HWND) -> Option<LPARAM> {
     (certo && r.right > 0 && r.bottom > 0).then_some(((r.bottom as isize & 0xFFFF) << 16) | (r.right as isize & 0xFFFF))
 }
 
+/// O winit só tira o WS_CAPTION na tela cheia: "sem moldura" continua com ele
+fn em_tela_cheia(janela: HWND) -> bool {
+    // Segurança: só consulta o estilo da janela, que existe
+    unsafe { GetWindowLongPtrW(janela, GWL_STYLE) as u32 & WS_CAPTION != WS_CAPTION }
+}
+
 /// Onde a janela maximizada ou em tela cheia tem de estar no monitor de agora. Nenhum com ela solta
 fn lugar_que_cobre(janela: HWND, r: &RECT) -> Option<RECT> {
     let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, rcMonitor: vazio(), rcWork: vazio(), dwFlags: 0 };
     // Segurança: a janela existe e as estruturas são locais
     unsafe {
-        // O winit só tira o WS_CAPTION na tela cheia: "sem moldura" continua com ele
-        let tela_cheia = GetWindowLongPtrW(janela, GWL_STYLE) as u32 & WS_CAPTION != WS_CAPTION;
+        let tela_cheia = em_tela_cheia(janela);
         if !tela_cheia && IsZoomed(janela) == 0 || GetMonitorInfoW(MonitorFromRect(r, MONITOR_DEFAULTTONEAREST), &mut info) == 0 {
             return None;
         }
@@ -209,6 +214,9 @@ unsafe extern "system" fn ao_vigiar(janela: HWND, mensagem: u32, w: WPARAM, l: L
         unsafe { SetTimer(janela, VIGIA, CONFERIR_EM_MS[0], None) };
     };
     match mensagem {
+        // Em tela cheia, a área de dentro é a janela inteira. Quando ela estava maximizada antes, o winit ainda descontava a barra
+        // de tarefas, e sobrava uma faixa embaixo do vídeo
+        WM_NCCALCSIZE if w != 0 && em_tela_cheia(janela) => return 0,
         WM_SIZE => ESTADO.set(Vigia { avisado: l, ..ESTADO.get() }),
         WM_DISPLAYCHANGE => marcar(true),
         // A barra de tarefas se ajeita depois da resolução
@@ -339,6 +347,24 @@ mod testes {
             assert!(e <= livre.left && t <= livre.top && d >= livre.right && b >= livre.bottom, "a janela cobre o monitor de novo: {:?}", medir());
             GetClientRect(maximizada, &mut dentro);
             assert_eq!((dentro.right, dentro.bottom), (livre.right - livre.left, livre.bottom - livre.top));
+
+            // Dela para a tela cheia, como o winit faz (tira a moldura e continua maximizada): o monitor inteiro, e a volta igual
+            use windows_sys::Win32::UI::WindowsAndMessaging::SetWindowLongPtrW;
+            let estilo = GetWindowLongPtrW(maximizada, GWL_STYLE);
+            let monitor_todo = {
+                let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, rcMonitor: vazio(), rcWork: vazio(), dwFlags: 0 };
+                GetMonitorInfoW(MonitorFromRect(&livre, MONITOR_DEFAULTTONEAREST), &mut info);
+                info.rcMonitor
+            };
+            let (l, a) = (monitor_todo.right - monitor_todo.left, monitor_todo.bottom - monitor_todo.top);
+            SetWindowLongPtrW(maximizada, GWL_STYLE, estilo & !((WS_CAPTION | WS_THICKFRAME) as isize));
+            SetWindowPos(maximizada, std::ptr::null_mut(), monitor_todo.left, monitor_todo.top, l, a, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
+            GetClientRect(maximizada, &mut dentro);
+            assert!(IsZoomed(maximizada) != 0 && (dentro.right, dentro.bottom) == (l, a), "a tela cheia cobre a barra de tarefas: {}x{}", dentro.right, dentro.bottom);
+            SetWindowLongPtrW(maximizada, GWL_STYLE, estilo);
+            SetWindowPos(maximizada, std::ptr::null_mut(), e, t, d - e, b - t, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
+            GetClientRect(maximizada, &mut dentro);
+            assert_eq!((dentro.right, dentro.bottom), (livre.right - livre.left, livre.bottom - livre.top), "de volta à maximizada");
             DestroyWindow(maximizada);
         }
     }
