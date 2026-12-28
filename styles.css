@@ -481,10 +481,10 @@ body:not(.workspace-in-room) #workspaceNav .rail-overlay { display: none; }
   position: fixed; z-index: 30; width: 320px; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden;
   padding: 0; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
 }
-.pc-banner { position: relative; flex: none; height: 64px; background: color-mix(in srgb, var(--person, var(--accent)) 35%, var(--sunken)); }
+.pc-banner { position: relative; flex: none; height: 112px; background: color-mix(in srgb, var(--person, var(--accent)) 35%, var(--sunken)); }
 .person-card.has-bg .pc-banner { background: var(--fundo) center / cover no-repeat, var(--sunken); }
-.pc-banner > .avatar, .pc-banner > .pc-photo-btn { position: absolute; left: 16px; bottom: -30px; }
-.person-card .avatar.pc-photo { width: 64px; height: 64px; font-size: 26px; background-color: var(--person); box-shadow: 0 0 0 4px var(--panel-2); }
+.pc-banner > .avatar, .pc-banner > .pc-photo-btn { position: absolute; left: 16px; bottom: -40px; }
+.person-card .avatar.pc-photo { width: 84px; height: 84px; font-size: 32px; background-color: var(--person); box-shadow: 0 0 0 4px var(--panel-2); }
 .person-card .avatar.pc-photo.speaking { box-shadow: 0 0 0 3px var(--panel-2), 0 0 0 5px var(--ok); }
 .pc-photo-btn { flex: none; padding: 0; border: 0; border-radius: 50%; background: none; cursor: zoom-in; }
 .pc-photo-btn:hover .avatar { filter: brightness(1.1); }
@@ -522,21 +522,20 @@ body:not(.workspace-in-room) #workspaceNav .rail-overlay { display: none; }
   background: color-mix(in srgb, var(--panel) 70%, transparent); box-shadow: none; }
 .person-card .pc-friend.done { color: var(--ok); cursor: default; }
 .person-card .pc-friend.accent { border-color: var(--accent); color: var(--accent); }
-.pc-head { display: flex; align-items: flex-end; gap: 8px; padding: 38px 16px 0; }
-.pc-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.pc-who strong { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.pc-who { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 48px 16px 16px; }
+.pc-who strong { font-size: 20px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
 .pc-conta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc-where { flex: none; margin-bottom: 2px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; }
-.pc-where.off { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--muted); }
-.pc-vol { display: flex; flex-direction: column; gap: 8px; margin: 14px 16px 0; padding: 12px 0 14px; border-top: 1px solid var(--line); }
+.pc-where { font-size: 13px; color: var(--text-2); }
+.pc-vol { display: flex; flex-direction: column; gap: 8px; margin-bottom: 6px; padding: 8px 8px 12px; border-bottom: 1px solid var(--line); }
+.pc-vol-nome { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-slider { display: flex; align-items: center; gap: 10px; }
 .pc-round { flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 50%;
   background: var(--panel); box-shadow: var(--lift); color: var(--text); cursor: pointer; }
 .pc-round:hover { background: var(--panel-3); }
-.pc-round:focus-visible, .pc-reset:focus-visible, .pc-act-main:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pc-round:focus-visible, .pc-reset:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pc-round[aria-pressed=true] { color: var(--warn); border-color: var(--warn); }
 .pc-lead { flex: none; display: grid; place-items: center; width: 36px; color: var(--muted); }
-:is(.pc-round, .pc-lead, .pc-reset, .pc-act-main) svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:is(.pc-round, .pc-lead, .pc-reset) svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pc-reset svg { width: 13px; height: 13px; }
 /* O controle: a parte cheia na cor de destaque; na voz, uma marca no meio (100%, o padrão) */
 .pc-track { position: relative; flex: 1; min-width: 0; display: flex; }
@@ -548,33 +547,15 @@ body:not(.workspace-in-room) #workspaceNav .rail-overlay { display: none; }
 .pc-track input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%;
   background: var(--text); box-shadow: 0 0 0 4px var(--accent-soft); }
 .pc-track input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
-.person-card.is-muted .pc-track input[type="range"] { opacity: .45; }
+.pc-vol.is-muted .pc-track input[type="range"] { opacity: .45; }
 .pc-val { flex: none; width: 44px; text-align: right; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
 .pc-val.changed { color: var(--accent); }
 .pc-val.off { color: var(--muted); font-weight: 600; }
-.pc-vol-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; padding-left: 46px; }
-.pc-only { font-size: 12px; color: var(--muted); cursor: help; }
-.pc-reset { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px;
+.pc-reset { align-self: flex-end; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px;
   background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
 .pc-reset:hover { background: var(--panel-3); }
-.person-card .hint { flex: 1; margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
-.pc-actions { display: flex; gap: 8px; padding: 0 16px 16px; }
-.pc-actions .pc-round { width: 38px; height: 38px; margin-left: auto; }
-/* Silenciar para a sala no cartão: laranja (cuidado), nunca vermelho */
-.pc-actions.pc-sala { flex-wrap: wrap; padding-top: 0; }
-.pc-act-sala { flex: 1 1 auto; height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 0 8px; border-radius: 8px; font-size: 12px; white-space: nowrap;
-  color: var(--warn); background: var(--warn-soft); border: 1px solid transparent; cursor: pointer; }
-.pc-act-sala:hover:not(:disabled) { border-color: currentColor; }
-.pc-act-sala:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pc-act-sala:disabled { opacity: .5; cursor: not-allowed; }
-/* Sem isto o SVG cai no preenchimento preto padrão e o ícone vira uma mancha escura */
-.pc-act-sala svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pc-vol .hint { flex: 1; margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .sky-page-act.sala { color: var(--warn); }
-.pc-act-main { flex: 1; min-width: 0; height: 38px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--primary);
-  border-radius: 999px; background: var(--primary); color: var(--primary-ink); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3); }
-.pc-act-main:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
 .dock-share { display: inline-flex; align-items: center; gap: 8px; height: 40px; }
 
 /* Faixa da chamada no saguão (você saiu da tela da sala pelo Início, mas continua nela) */
@@ -4573,3 +4554,46 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .stream-card .diag.bom { border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
 .stream-card .diag.atencao, .stream-card .diag.ruim { border-color: var(--warn); color: var(--text); }
 .stream-card .diag-linha { margin: 0; font-size: 12px; }
+
+/* ---------- Status (renderer/status.js) ----------
+   Forma e cor juntas, para não depender só da cor: bolinha cheia (disponível), lua (ausente), bolinha com traço
+   (ocupado) e anel (aparecer offline). A mesma marca vale no canto das fotos dos amigos (.hub-avatar) */
+.st { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+.st[data-s="ausente"], .hub-avatar.on[data-s="ausente"]::after { background: radial-gradient(circle at 22% 22%, var(--panel) 42%, var(--text) 48%); }
+.st[data-s="ocupado"], .hub-avatar.on[data-s="ocupado"]::after { background: linear-gradient(var(--panel), var(--panel)) center / 60% 2px no-repeat, var(--warn); }
+.st[data-s="offline"] { background: radial-gradient(circle, var(--panel) 38%, var(--muted) 46%); }
+.menu-item > .st { width: 12px; height: 12px; margin: 0 3px; }
+.menu-item[role="menuitemradio"] > svg:last-child { width: 16px; height: 16px; color: var(--accent); }
+.member-face > .st, .home-face > .st, .profile-tab > .st { position: absolute; right: -2px; bottom: -2px; box-shadow: 0 0 0 2px var(--panel); }
+.member-face.is-host > .st { right: auto; left: -2px; }
+.home-face { position: relative; flex: none; display: inline-flex; }
+.profile-tab { position: relative; }
+.profile-tab > .st { right: 7px; bottom: 7px; }
+.profile-status { align-self: flex-start; }
+.profile-status .btn { display: inline-flex; align-items: center; gap: 8px; }
+.profile-status .home-pop { right: auto; left: 0; width: 280px; padding: 6px; gap: 2px; }
+.home-conta-menu { max-height: calc(100vh - 150px); overflow-y: auto; }
+
+/* ---------- Menu do botão direito (util.js › abrirMenuSolto) e a miniatura do perfil (voz.js › renderPersonCard) ---------- */
+.menu-solto { position: fixed; right: auto; z-index: 60; width: 272px; max-height: calc(100vh - 56px); overflow-y: auto; }
+.menu-item:disabled { opacity: .5; cursor: not-allowed; }
+.pc-fundo-btn { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.pc-fundo-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 12px; }
+.pc-photo-btn.sem-foto { cursor: default; }
+.pc-photo-btn > .st { position: absolute; right: 4px; bottom: 4px; width: 16px; height: 16px; box-shadow: 0 0 0 4px var(--panel-2); }
+.person-card .pc-mais { position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; padding: 0; border-radius: 50%; border-color: transparent;
+  background: color-mix(in srgb, var(--panel) 70%, transparent); box-shadow: none; }
+.person-card .pc-friend { right: 50px; }
+.selo-amigo { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--accent); }
+.selo-amigo svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pc-bio { margin: 0; padding: 0 16px 16px; font-size: 14px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.pc-atv { display: flex; align-items: center; gap: 12px; padding: 0 16px 12px; }
+.pc-atv-texto { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pc-atv-texto > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-atv-texto strong { font-size: 14px; }
+.pc-atv-texto small { font-size: 12px; color: var(--muted); }
+.pc-capa { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 6px; overflow: hidden; background: var(--panel-3); color: var(--muted); }
+.pc-capa img { width: 100%; height: 100%; object-fit: cover; }
+.pc-capa svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pc-antes { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 16px 16px; border-top: 1px solid var(--line); }
+.pc-antes-t { flex: 1 0 100%; font-size: 12px; color: var(--muted); }

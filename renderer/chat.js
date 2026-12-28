@@ -380,14 +380,21 @@ function openImageViewer(img) {
   $('ivClose').focus();
 }
 // A foto de perfil de alguém, inteira: abre na hora com a pequena e troca quando a inteira chegar
-function openPhotoViewer(id, name, anchor) {
-  const entry = { src: photoUrl(photoHashOf(id)), alt: `Foto de ${name}`, file: `foto-${name}.webp`, photo: true };
+function openFundoViewer(id, name, anchor) {
+  const src = profileBgOf(id);
+  if (src) abrirNoVisor({ src, alt: `Fundo do perfil de ${name}`, file: `fundo-${name}` }, anchor);
+}
+function abrirNoVisor(entry, anchor) {
   viewer.list = [entry];
   viewer.index = 0;
   viewer.returnTo = anchor;
   $('imageViewer').hidden = false;
   showViewerImage();
   $('ivClose').focus();
+}
+function openPhotoViewer(id, name, anchor) {
+  const entry = { src: photoUrl(photoHashOf(id)), alt: `Foto de ${name}`, file: `foto-${name}.webp`, photo: true };
+  abrirNoVisor(entry, anchor);
   fullPhotoOf(id).then((url) => {
     if (!url || viewer.list[0] !== entry || $('imageViewer').hidden) return;
     entry.src = url;
@@ -743,7 +750,7 @@ function appendMentions(p, text) {
 function notifyMention(m) {
   const body = (m.text || '').slice(0, 140);
   toast(`${m.name} mencionou você: ${body}`, 'mention');
-  if (document.hasFocus() && !document.hidden) return;
+  if (ocupadoAgora() || (document.hasFocus() && !document.hidden)) return; // ocupado: sem aviso do Windows (status.js)
   try {
     const n = new Notification(`${m.name} mencionou você`, { body, silent: true }); // o som é o do app
     n.onclick = () => {

@@ -356,8 +356,8 @@ function renderHomeAmigos() {
     nome.textContent = f.displayName;
     const sub = document.createElement('small');
     sub.className = 'home-amigo-sub' + (naSala ? ' na-sala' : '');
-    sub.textContent = fazendo || 'Online';
-    b.append(hubAvatar(f.displayName, true), nome, sub);
+    sub.textContent = fazendo || textoStatusDoAmigo(f);
+    b.append(hubAvatar(f.displayName, true, statusDoAmigo(f.id)), nome, sub);
     b.setAttribute('aria-label', `${f.displayName}, ${fazendo || 'online'}. Abrir as ações`);
     b.title = [f.displayName, typeof textoSalaDoAmigo === 'function' ? textoSalaDoAmigo(f) : '', f.activity?.game].filter(Boolean).join(' · ');
     b.onclick = () => abrirMenuAmigo(f, b);
@@ -445,6 +445,8 @@ function setupPrimeiraEntrada() {
 // A foto e o nome; o menu leva ao que antes ficava na barrinha da direita (os botões dela continuam e fazem o trabalho)
 function itensDaConta() {
   const itens = [
+    ...itensDoStatus(),
+    '-',
     { rotulo: 'Seu perfil', icone: 'user', acao: () => $('navProfile').click() },
     { rotulo: 'Configurações', icone: 'settings', acao: () => $('navSettings').click() },
     { rotulo: 'Modo gamer', icone: 'game', detalhe: 'Deixa o app mais leve durante o jogo', marcado: $('navGamer').getAttribute('aria-pressed') === 'true', acao: () => $('navGamer').click() },

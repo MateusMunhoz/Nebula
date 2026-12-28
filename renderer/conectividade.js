@@ -806,14 +806,6 @@ function setupConnectivitySettings() {
   for (const [input, button] of [['internetUrl', 'internetSaveServer'], ['razzeApiUrl', 'razzeSaveServer'], ['razzeNetworkName', 'razzeCreateNetwork'], ['razzeInviteToken', 'razzeJoinInvite'], ['razzeFriendNickname', 'razzeAddFriend']]) {
     $(input).addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $(button).click(); } });
   }
-  document.addEventListener('contextmenu', async (event) => {
-    const profile = event.target.closest('[data-person]');
-    const id = profile?.dataset.person;
-    if (!id || id === state.myId || !state.members.has(id)) return;
-    event.preventDefault();
-    if (!openFriendsDialog()) return; // sem conta: foi para o login no Perfil
-    await addFriendByNickname(nameOf(id));
-  });
   $('razzePassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ($('razzeLogin').hidden ? $('razzeRegister') : $('razzeLogin')).click(); } });
   const acceptInviteLink = async (token) => {
     if (!OUTRAS_REDES_NA_TELA) return toast('Esse link é de um tipo de rede que o app não usa mais. Peça para a pessoa criar a sala pela Internet.');

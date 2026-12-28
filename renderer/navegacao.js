@@ -251,7 +251,7 @@ function renderRoomConvidar() {
     nome.textContent = f.displayName;
     const estado = document.createElement('span');
     estado.className = 'room-convidar-estado';
-    estado.textContent = f.online ? 'Online' : 'Offline';
+    estado.textContent = textoStatusDoAmigo(f);
     const info = document.createElement('span');
     info.className = 'room-convidar-info';
     info.append(nome, estado);

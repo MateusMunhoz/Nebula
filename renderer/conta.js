@@ -397,6 +397,7 @@ function atvDe(id) {
 }
 function atvRedesenhar(id) {
   if (state.myId) renderMembers();
+  if (id && $('personCard').dataset.for === id) renderPersonCard();
   if (typeof skyFocusId !== 'undefined' && skyFocusId && (skyFocusId === id || (!id && skyFocusId === state.myId))) { skyFocusKey = ''; renderSkyProfile(); }
 }
 function atvMudou(nova) {

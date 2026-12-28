@@ -63,8 +63,84 @@ function toastComAcao(text, kind, acoes) {
 
 function save(key, val) { try { localStorage.setItem(key, val); } catch {} }
 function load(key, def = '') { try { return localStorage.getItem(key) ?? def; } catch { return def; } }
+// Um item de menu (o formato está em ligarMenu, logo abaixo). desligado e dica: item que não dá para usar agora, e por quê
+function itemDeMenu(it, fechar) {
+  if (it === '-') { const sep = document.createElement('span'); sep.className = 'menu-sep'; sep.setAttribute('aria-hidden', 'true'); return sep; }
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.setAttribute('role', it.escolhido !== undefined ? 'menuitemradio' : it.marcado === undefined ? 'menuitem' : 'menuitemcheckbox');
+  if (it.escolhido !== undefined) b.setAttribute('aria-checked', String(it.escolhido));
+  if (it.marcado !== undefined) b.setAttribute('aria-checked', String(!!it.marcado));
+  b.className = 'menu-item' + (it.perigo ? ' perigo' : '');
+  b.innerHTML = it.icone ? ICON[it.icone] || '' : '';
+  if (it.marca) b.append(it.marca());
+  const t = document.createElement('span');
+  t.className = 'menu-item-texto';
+  t.textContent = it.rotulo;
+  if (it.detalhe) { const d = document.createElement('small'); d.textContent = it.detalhe; t.append(d); }
+  b.append(t);
+  if (it.marcado !== undefined) { const m = document.createElement('span'); m.className = 'menu-item-marca'; m.textContent = it.marcado ? 'Ligado' : 'Desligado'; b.append(m); }
+  if (it.escolhido) b.insertAdjacentHTML('beforeend', ICON.check);
+  b.disabled = !!it.desligado;
+  if (it.dica) b.title = it.dica;
+  b.onclick = () => { const r = b.parentElement.getBoundingClientRect(); fechar(); it.acao(r); };
+  return b;
+}
+function setasDoMenu(menu, e) {
+  if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.target.matches('input')) return;
+  e.preventDefault();
+  const bs = [...menu.querySelectorAll('button:not(:disabled)')];
+  bs[(bs.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length]?.focus();
+}
+// Menu que nasce no ponto do botão direito, sem passar da janela. Um só por vez: abrir outro fecha o anterior.
+// onde: { x, y } ou um elemento (abre embaixo dele). topo: um bloco antes dos itens (o volume da pessoa)
+let menuSoltoVolta = null;
+function fecharMenuSolto(foco = false) {
+  const m = document.getElementById('menuSolto');
+  if (!m) return;
+  m.remove();
+  if (foco) menuSoltoVolta?.focus?.();
+}
+function abrirMenuSolto(onde, itens, { rotulo = 'Opções', topo = null, teclado = false } = {}) {
+  fecharMenuSolto();
+  menuSoltoVolta = onde instanceof Element ? onde : document.activeElement;
+  const m = document.createElement('div');
+  m.id = 'menuSolto';
+  m.className = 'home-pop menu-pop menu-solto';
+  m.setAttribute('role', topo ? 'dialog' : 'menu'); // com um controle de volume dentro, não é só um menu
+  m.setAttribute('aria-label', rotulo);
+  if (topo) m.append(topo);
+  m.append(...itens.map((it) => itemDeMenu(it, () => fecharMenuSolto())));
+  if (topo) for (const b of m.querySelectorAll('[role^=menuitem]')) b.removeAttribute('role');
+  m.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.body.append(m);
+  porNaJanela(m, onde);
+  if (teclado) m.querySelector('button, input')?.focus();
+}
+// Põe um elemento "fixed" no ponto (ou embaixo do elemento) sem passar da janela. O 0 dele conta a partir do body, que
+// desce pela barra de título: mede e desconta
+function porNaJanela(el, onde) {
+  el.style.left = '0px'; el.style.top = '0px';
+  const o = el.getBoundingClientRect(), r = onde instanceof Element ? onde.getBoundingClientRect() : null;
+  const x = r ? r.left : onde.x, y = r ? r.bottom + 4 : onde.y;
+  const left = x + o.width < innerWidth - 8 ? x : (r ? r.right : x) - o.width;
+  const top = y + o.height < innerHeight - 8 ? y : r && r.top - 4 - o.height > 40 ? r.top - 4 - o.height : innerHeight - 8 - o.height;
+  el.style.left = `${Math.max(8, left) - o.left}px`;
+  el.style.top = `${Math.max(40, top) - o.top}px`;
+}
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('#menuSolto')) fecharMenuSolto(); }, true);
+window.addEventListener('blur', () => fecharMenuSolto());
+window.addEventListener('resize', () => fecharMenuSolto());
+document.addEventListener('keydown', (e) => {
+  const m = document.getElementById('menuSolto');
+  if (!m) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return fecharMenuSolto(true); }
+  if (m.contains(e.target)) setasDoMenu(m, e);
+  else if (e.key === 'ArrowDown') { e.preventDefault(); m.querySelector('button:not(:disabled), input')?.focus(); }
+}, true);
 // Menu de botões (o da sua conta no Início e o "Mais" da sala, docs/spec/redesenho-simples.md). itens(): lista de
-// { rotulo, icone, acao, detalhe?, perigo?, marcado? } ou '-' (linha). Abre embaixo do botão; Esc, clique fora ou escolher fecha.
+// { rotulo, icone, acao, detalhe?, perigo?, marcado?, escolhido?, marca? } ou '-' (linha). marcado: liga e desliga;
+// escolhido: um entre vários; marca(): um elemento no lugar do ícone. Abre embaixo do botão; Esc, clique fora ou escolher fecha.
 function ligarMenu(botao, menu, itens) {
   const fechar = (foco) => {
     if (menu.hidden) return;
@@ -74,23 +150,7 @@ function ligarMenu(botao, menu, itens) {
   };
   const abrir = () => {
     menu.textContent = '';
-    for (const it of itens()) {
-      if (it === '-') { const sep = document.createElement('span'); sep.className = 'menu-sep'; sep.setAttribute('aria-hidden', 'true'); menu.append(sep); continue; }
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.setAttribute('role', it.marcado === undefined ? 'menuitem' : 'menuitemcheckbox');
-      if (it.marcado !== undefined) b.setAttribute('aria-checked', String(!!it.marcado));
-      b.className = 'menu-item' + (it.perigo ? ' perigo' : '');
-      b.innerHTML = it.icone ? ICON[it.icone] || '' : '';
-      const t = document.createElement('span');
-      t.className = 'menu-item-texto';
-      t.textContent = it.rotulo;
-      if (it.detalhe) { const d = document.createElement('small'); d.textContent = it.detalhe; t.append(d); }
-      b.append(t);
-      if (it.marcado !== undefined) { const m = document.createElement('span'); m.className = 'menu-item-marca'; m.textContent = it.marcado ? 'Ligado' : 'Desligado'; b.append(m); }
-      b.onclick = () => { fechar(false); it.acao(); };
-      menu.append(b);
-    }
+    for (const it of itens()) menu.append(itemDeMenu(it, () => fechar(false)));
     menu.hidden = false;
     botao.setAttribute('aria-expanded', 'true');
     menu.querySelector('button')?.focus();
@@ -98,11 +158,7 @@ function ligarMenu(botao, menu, itens) {
   botao.addEventListener('click', () => (menu.hidden ? abrir() : fechar(false)));
   menu.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.stopPropagation(); fechar(true); }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const bs = [...menu.querySelectorAll('button')];
-      bs[(bs.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length]?.focus();
-    }
+    setasDoMenu(menu, e);
   });
   document.addEventListener('click', (e) => { if (!menu.contains(e.target) && !botao.contains(e.target)) fechar(false); });
   return { abrir, fechar };
@@ -139,6 +195,7 @@ const ICON = {
   envelope: svg('M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3 7l9 6 9-6'), // carta: convite para a sala
   userPlus: svg('M15 20a6 6 0 0 0-12 0M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M16 11h6'),
   userMinus: svg('M15 20a6 6 0 0 0-12 0M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM16 11h6'),
+  mencao: svg('M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'),
   more: svg('M5 12h.01M12 12h.01M19 12h.01'), // "⋯": três pontos (traço redondo)
   userCheck: svg('M15 20a6 6 0 0 0-12 0M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM16 11l2 2 4-4'),
   leave: svg('M9 21H5V3h4M16 17l5-5-5-5M21 12H9'),

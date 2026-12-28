@@ -115,6 +115,12 @@ function memberRow(id, name, sharing) {
     crown.innerHTML = ICON.crown;
     face.append(dot, crown);
   }
+  // Ausente ou ocupado (status.js), no canto da foto; Disponível não marca nada
+  const st = statusDaPessoa(id);
+  if (st !== 'on') {
+    if (face === dot) { face = document.createElement('span'); face.className = 'member-face'; face.append(dot); }
+    face.append(bolinhaStatus(st));
+  }
   li.append(face, info);
   if (atv?.artista && atv.jogo) {
     const jogo = document.createElement('span');
@@ -146,8 +152,8 @@ function memberRow(id, name, sharing) {
     const label = `Volume de ${name}${v.muted ? ' (silenciada para você)' : changed ? ' (mudou)' : ''}`;
     vb.title = label;
     vb.setAttribute('aria-label', label);
-    vb.setAttribute('aria-expanded', String($('personCard').dataset.for === id && !$('personCard').hidden));
-    vb.onclick = (e) => openPersonCard(id, vb, e.detail === 0);
+    vb.setAttribute('aria-expanded', 'false');
+    vb.onclick = (e) => abrirMenuPessoa(id, vb, e.detail === 0);
     li.append(vb);
   }
 

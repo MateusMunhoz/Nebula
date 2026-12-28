@@ -40,18 +40,18 @@ run('Voz, volume e chat por cima do jogo', 150000, async () => {
   await B.eval(`$('peopleBtn').click()`);
   await B.eval(`${row}.querySelector('.vol-btn').click()`);
   await sleep(200);
-  check('Cartão abre com Voz (0 a 200%)', await B.eval(`!$('personCard').hidden && $('personCard').querySelector('input[type=range]').max === '200'`));
-  await B.eval(`(() => { const i = $('personCard').querySelector('input[type=range]'); i.value = '150'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); })()`);
+  check('Cartão abre com Voz (0 a 200%)', await B.eval(`!!$('menuSolto') && $('menuSolto').querySelector('input[type=range]').max === '200'`));
+  await B.eval(`(() => { const i = $('menuSolto').querySelector('input[type=range]'); i.value = '150'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); })()`);
   await sleep(200);
   check('Voz da Ana em 150%: ganho 1,5 e salvo pelo nome', await B.eval(`Math.abs(mixer.nodes.get('${anaId}').gain.gain.value - 1.5) < 0.01 && JSON.parse(localStorage.getItem('volumes')).Ana.voice === 150`));
   check('Botão não mostra o valor, só que mudou', await B.eval(`!${row}.querySelector('.vol-btn').textContent.includes('%') && ${row}.querySelector('.vol-btn').classList.contains('changed')`));
-  await B.eval(`[...$('personCard').querySelectorAll('button')].find((b) => /^Silenciar .* para mim$/.test(b.getAttribute('aria-label') || '')).click()`);
+  await B.eval(`[...$('menuSolto').querySelectorAll('button')].find((b) => /^Silenciar .* para mim$/.test(b.getAttribute('aria-label') || '')).click()`);
   await sleep(200);
   check('Silenciar para mim: ganho 0 e "mudo"', await B.eval(`mixer.nodes.get('${anaId}').gain.gain.value === 0 && /mudo/i.test(${row}.querySelector('.vol-btn').textContent)`));
-  await B.eval(`[...$('personCard').querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || '').startsWith('Voltar ao padrão')).click()`);
+  await B.eval(`[...$('menuSolto').querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || '').startsWith('Voltar ao padrão')).click()`);
   await sleep(200);
   check('Voltar ao padrão (voz em 100%)', await B.eval(`mixer.nodes.get('${anaId}').gain.gain.value === 1 && !localStorage.getItem('volumes').includes('Ana')`));
-  await B.eval(`closePersonCard(); setPeopleOpen(false)`);
+  await B.eval(`fecharMenuSolto(); setPeopleOpen(false)`);
 
   // Fone mutado: quem fala não aparece falando, já que você não está ouvindo
   await B.eval(`$('voiceDeafen').click()`);
@@ -72,7 +72,7 @@ run('Voz, volume e chat por cima do jogo', 150000, async () => {
   check('Roda no botão de volume da lista: a voz não muda', await B.eval(`volOf('${anaId}').voice === 100`));
   await B.eval(`${row}.querySelector('.vol-btn').click()`);
   await sleep(200);
-  const slider = `$('personCard').querySelector('input[type=range]')`;
+  const slider = `$('menuSolto').querySelector('input[type=range]')`;
   await B.eval(wheel(slider, -100));
   await B.eval(wheel(slider, -100));
   check('Roda para cima no controle do cartão: voz 110%', await B.eval(`volOf('${anaId}').voice === 110 && Math.abs(mixer.nodes.get('${anaId}').gain.gain.value - 1.1) < 0.01`));
@@ -80,7 +80,7 @@ run('Voz, volume e chat por cima do jogo', 150000, async () => {
   check('Touchpad: passos pequenos só contam somados', await B.eval(`volOf('${anaId}').voice === 110`));
   await B.eval(wheel(slider, 70));
   check('Somou um clique: 105%', await B.eval(`volOf('${anaId}').voice === 105`));
-  await B.eval(`(() => { setVol('${anaId}', { voice: 100 }); closePersonCard(); setPeopleOpen(false); })()`);
+  await B.eval(`(() => { setVol('${anaId}', { voice: 100 }); fecharMenuSolto(); setPeopleOpen(false); })()`);
 
   // Sons de mutar: o seu toca; o de quem mutou do outro lado, não
   await B.eval(`cueLog.length = 0`);

@@ -1426,7 +1426,7 @@ function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, cha
     if (amigos) {
       const selo = el('span', 'sky-page-amigos', 'Amigos');
       selo.title = fb.title;
-      nameRow.append(selo);
+      nameRow.append(seloAmigo(id) || selo);
       if (friend && typeof openDm === 'function') act('chat', 'Mandar mensagem', () => { closeSkyProfile(); void openDm(friend.id); }, { principal: true });
     } else {
       const label = fb.title.startsWith('Pedido') ? 'Pedido de amizade enviado' : fb.title.startsWith('Aceitar') ? 'Aceitar o pedido de amizade' : 'Adicionar como amigo';

@@ -133,6 +133,8 @@ function diretoSinal(s) {
   let m = null;
   try { m = JSON.parse(s.text); } catch { return; }
   if (!m || typeof m.t !== 'string') return;
+  if (m.t === 'prova') return responderProva(id, m); // amigo-prova.js
+  if (m.t === 'status') return receberStatusDoAmigo(id, m); // status.js
   const sdpOk = typeof m.sdp === 'string' && m.sdp.length <= DIRETO_SDP_MAX && typeof m.s === 'string' && DIRETO_ID.test(m.s);
   const p = direto.peers.get(id);
   if (m.t === 'pedir' && diretoOferece(id)) {
@@ -272,7 +274,7 @@ async function diretoMensagem(p, data) {
     await dmLoadConv(c);
     if (!dmAdd(c, { id: fid, from: p.id, text, createdAt, e2e: true, direto: true, ...(file ? { file } : {}) })) return;
     if (!dmIsOpen(p.id)) { c.unread++; dmPutInBar(p.id, false); }
-    void appSounds.play('chat');
+    void appSounds.play('dm');
     dmSaveConv(c);
     dmSaveBar();
     renderDm();

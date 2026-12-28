@@ -134,7 +134,7 @@ async function dmPoll() {
   }
   for (const c of changed) dmSaveConv(c);
   if (ligando) avisarChamada(ligando.cv, ligando.quem);
-  else if (incoming) void appSounds.play('chat');
+  else if (incoming) void appSounds.play('dm');
   if (changed.size || incoming) dmSaveBar();
   renderDm();
 }
@@ -422,7 +422,7 @@ function renderDmWindow(c, open) {
   el.chip.title = open ? '' : `Abrir a conversa com ${friendName(c.id)}`;
   el.chip.setAttribute('aria-expanded', String(open));
   el.dot.classList.toggle('on', online);
-  el.dot.title = online ? 'Online' : 'Offline';
+  el.dot.title = online ? STATUS[statusDoAmigo(c.id)].rotulo.replace('Disponível', 'Online') : 'Offline';
   el.chip.classList.toggle('offline', !online);
   el.chip.setAttribute('aria-label', `${friendName(c.id)}, ${online ? 'online' : 'offline'}${c.unread ? `, ${c.unread} não ${c.unread === 1 ? 'lida' : 'lidas'}` : ''}`);
   el.name.textContent = friendName(c.id);
@@ -500,7 +500,7 @@ function renderDmTrilho() {
     bt.title = nome;
     bt.setAttribute('aria-label', `${nome}${online ? ', online' : ''}${c.unread ? `, ${c.unread} não ${c.unread === 1 ? 'lida' : 'lidas'}` : ''}`);
     if (b.id === aberta.id) bt.setAttribute('aria-current', 'true');
-    bt.append(hubAvatar(nome, online));
+    bt.append(hubAvatar(nome, online, statusDoAmigo(c.id)));
     if (c.unread) { const n = document.createElement('span'); n.className = 'hub-badge'; n.textContent = c.unread > 99 ? '99+' : String(c.unread); bt.append(n); }
     // Na pessoa da conversa aberta, o clique não fecha: só volta ao campo de escrever
     bt.onclick = () => { if (b.id === aberta.id) c.el.input.focus(); else void openDm(b.id); };
@@ -734,7 +734,7 @@ function fillDmList(prefix = 'dmPanel') {
       if (last.locked) { meta.insertAdjacentHTML('beforeend', ICON.lock); meta.append('mensagem'); }
       else meta.append(dmPreview({ ...last, from: '' }));
     }
-    li.append(hubAvatar(name, friendOnline(id)), info);
+    li.append(hubAvatar(name, friendOnline(id), statusDoAmigo(id)), info);
     if (last || c?.unread) {
       const lado = document.createElement('span');
       lado.className = 'dm-conv-lado';
@@ -773,7 +773,7 @@ function fillDmOnline(needle) {
     b.setAttribute('aria-label', atv ? `${f.displayName}, ${atv.jogo ? 'jogando' : 'ouvindo'} ${atv.nome}` : `Conversar com ${f.displayName}`);
     const name = document.createElement('span');
     name.textContent = f.displayName;
-    b.append(hubAvatar(f.displayName, true), name);
+    b.append(hubAvatar(f.displayName, true, statusDoAmigo(f.id)), name);
     b.onclick = () => void openDm(f.id);
     if (atv) {
       b.onmouseenter = b.onfocus = () => dmOnlineCartao(b, atv);
@@ -919,7 +919,7 @@ function renderDmTela() {
   const av = $('dmTelaAv'), chave = c ? `${c.id}|${friendOnline(c.id)}` : '';
   if (av.dataset.chave !== chave) { // a foto só muda com a pessoa ou o online (isto roda a cada busca)
     av.dataset.chave = chave;
-    av.replaceChildren(...(c ? [hubAvatar(friendName(c.id), friendOnline(c.id))] : []));
+    av.replaceChildren(...(c ? [hubAvatar(friendName(c.id), friendOnline(c.id), statusDoAmigo(c.id))] : []));
   }
   fillDmList('dmTela');
   // A conversa aberta fica marcada na lista

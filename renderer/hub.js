@@ -44,7 +44,7 @@ function renderAmigos() {
   if (typeof renderDmPanel === 'function') renderDmPanel();
 }
 
-function hubAvatar(name, online) {
+function hubAvatar(name, online, status = 'on') {
   const dot = document.createElement('span');
   dot.className = 'avatar';
   dot.textContent = (String(name).trim()[0] || '?').toUpperCase();
@@ -53,6 +53,7 @@ function hubAvatar(name, online) {
   if (online === undefined) return dot;
   const wrap = document.createElement('span');
   wrap.className = 'hub-avatar' + (online ? ' on' : '');
+  if (online && status !== 'on') wrap.dataset.s = status;
   wrap.append(dot);
   return wrap;
 }
@@ -79,7 +80,7 @@ function hubButton(text, onclick, cls = 'btn small', title = '') {
 
 // ---------- Amigos ----------
 function setFriendsData(value) {
-  friendsData.friends = value.friends || [];
+  friendsData.friends = (value.friends || []).map((f) => ({ ...f, online: aplicarStatusDoAmigo(f.id, !!(f.conectado ?? f.online)), conectado: !!(f.conectado ?? f.online) })); // status.js
   friendsData.incoming = value.incoming || [];
   friendsData.outgoing = value.outgoing || [];
   if (typeof diretoSoAmigos === 'function') diretoSoAmigos(); // quem deixou de ser amigo perde a conexão direta das mensagens
@@ -109,10 +110,13 @@ function updateFriendsPresence(live) {
   for (const f of friendsData.friends) {
     if (!byId.has(f.id)) continue;
     const vivo = byId.get(f.id);
-    f.online = !!vivo.online;
+    f.conectado = !!vivo.online;
+    f.online = aplicarStatusDoAmigo(f.id, f.conectado);
     const sala = vivo.sala || null; // em que sala o amigo está (salas-amigos.js: textoSalaDoAmigo)
     if (JSON.stringify(sala) !== JSON.stringify(f.sala || null)) { f.sala = sala; salaMudou = true; }
   }
+  avisarStatusAosAmigos();
+  pedirProvas();
   renderAmigos();
   if (salaMudou && typeof renderHomeAmigos === 'function') renderHomeAmigos();
 }
@@ -230,7 +234,7 @@ function friendRow(f, isOnline) {
   // (a atividade da RazzeAPI), ou só Online/Offline
   const naSala = isOnline && typeof textoSalaDoAmigo === 'function' ? textoSalaDoAmigo(f) : '';
   const atv = isOnline && !naSala && f.activity ? (f.activity.game ? 'Jogando ' + f.activity.game : f.activity.artist ? 'Ouvindo ' + (f.activity.title || f.activity.artist) : '') : '';
-  const info = hubInfo(f.displayName, naSala || atv || (isOnline ? 'Online' : friendsData.error ? 'Indisponível' : 'Offline'));
+  const info = hubInfo(f.displayName, naSala || atv || (isOnline ? textoStatusDoAmigo(f) : friendsData.error ? 'Indisponível' : 'Offline'));
   if (naSala || atv) info.lastChild.title = naSala || atv; // cortado com "…" quando não cabe
   if (f.handle) info.firstChild.title = f.handle; // o identificador ao passar o mouse no nome
   info.lastChild.dataset.friendPresence = f.id; // o teste da Razze confere o texto por aqui
@@ -242,7 +246,7 @@ function friendRow(f, isOnline) {
   const extra = document.createElement('span');
   extra.className = 'hub-extra';
   extra.append(hubIconButton(ICON.phone, `Ligar para ${f.displayName} (cria uma sala só para vocês e entra na voz)`, () => void ligarPara(f.id), 'hub-talk hub-call', 'call:' + f.id));
-  li.append(hubAvatar(f.displayName, isOnline), info, extra);
+  li.append(hubAvatar(f.displayName, isOnline, statusDoAmigo(f.id)), info, extra);
   if (isOnline) {
     // A sala pela internet em que o amigo está e que ele deixa entrar: Entrar, sem código nem senha (salas-amigos.js)
     const salaDele = typeof salaDoAmigo === 'function' ? salaDoAmigo(f) : null;

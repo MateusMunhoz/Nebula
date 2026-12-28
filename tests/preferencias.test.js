@@ -76,7 +76,7 @@ test('Sons Suave: gerados na hora, sem arquivo, padrão da voz e do microfone', 
   const d=P.normalize(null).sounds;
   assert.deepEqual([d.voiceJoin,d.voiceLeave,d.mute,d.unmute],['bolhaSubindo','bolhaDescendo','suaveMutou','suaveDesmutou']);
   assert.deepEqual([d.enter,d.join,d.salaGente],['sinoBoasVindas','portaToque',false]); // quem só entra na sala não faz som
-  assert.equal(P.normalize({ sounds: { salaGente: true } }).sounds.salaGente, true);
+  assert.equal(P.normalize({ sounds: { versao: 2, salaGente: true } }).sounds.salaGente, true);
   const played=[]; const prefs=P.normalize(null);
   const player=new P.SoundPlayer({settings:()=>prefs,createAudio:()=>{throw new Error('não era para abrir arquivo');},synth:(notes,volume)=>{played.push({f:notes[0][0],volume});return {pause(){}};}});
   assert.equal(await player.play('mute'),true);
@@ -256,4 +256,22 @@ test('chat: prévia do YouTube ligada por padrão, só booleano, e mantida ao tr
   assert.equal(P.normalize({ chat: { previaYoutube: false } }).chat.previaYoutube, false);
   assert.equal(P.normalize({ chat: { previaYoutube: 'não' } }).chat.previaYoutube, true);
   assert.equal(P.applyTheme({ chat: { previaYoutube: false } }, 'neon').chat.previaYoutube, false);
+});
+test('Sons calmos: chat e entradas sem som por padrão, também para quem já tinha preferências; o que ligar depois fica', () => {
+  const d = P.normalize(null).sounds;
+  assert.deepEqual([d.chatMuted, d.salaGente, d.vozGente], [true, false, false]);
+  const antigo = P.normalize({ sounds: { chatMuted: false, salaGente: true, mention: 'wood', volume: 30 } }).sounds;
+  assert.deepEqual([antigo.chatMuted, antigo.salaGente, antigo.mention, antigo.volume], [true, false, 'wood', 30]);
+  const ligou = P.normalize({ sounds: { ...antigo, chatMuted: false, vozGente: true } }).sounds;
+  assert.deepEqual([ligou.chatMuted, ligou.vozGente], [false, true]);
+});
+test('Status: só os quatro conhecidos; ocupado cala o que vem dos outros, não a prévia nem o que você faz', async () => {
+  assert.deepEqual(['ocupado', 'offline', 'dnd', null].map(P.cleanStatus), ['ocupado', 'offline', 'on', 'on']);
+  let ocupado = true, time = 0; const prefs = P.normalize(null);
+  const player = new P.SoundPlayer({ settings: () => prefs, now: () => (time += 1000), createAudio: () => ({ pause() {}, async play() {} }), synth: () => ({ pause() {} }), calado: (e) => ocupado && P.dosOutros.includes(e) });
+  for (const e of ['mention', 'dm', 'viewerJoin']) assert.equal(await player.play(e), false, e);
+  assert.equal(await player.play('dm', true), true);
+  assert.equal(await player.play('mute'), true);
+  ocupado = false;
+  assert.equal(await player.play('dm'), true);
 });

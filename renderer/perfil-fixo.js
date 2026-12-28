@@ -2,7 +2,7 @@
 // ---------- Coluna do perfil ----------
 // Na sala, entre as telas e o painel, o perfil inteiro de uma pessoa fica sempre à vista (como no Discord). O desenho
 // é o do perfil da voz (renderSkyPage em ceu-voz.js, no modo fixo); no pé, a lista "Na voz" com quem está na sala
-// troca de pessoa. Clicar numa foto ou nome abre a miniatura (openPersonCard, voz.js); o botão "Ver o perfil completo"
+// troca de pessoa. Clicar numa foto ou nome abre a miniatura (openPersonCard, voz.js); "Abrir perfil", no botão direito,
 // dela (openSkyProfile) troca a coluna. A setinha recolhe; o botão da miniatura abre de novo. Com a janela estreita não há coluna: volta o perfil por cima do painel.
 // px de janela: abaixo disso, a coluna tiraria espaço demais das telas. A janela começa com 1200 (main.js) e o Windows
 // come uns pixels da borda: 1160 deixa a coluna no tamanho de abertura, com ~430 px de telas
@@ -105,6 +105,7 @@ function renderPerfilFixo(forcar = false) {
 }
 // A frase, o fundo, os recentes ou o modo gamer mudaram: redesenha se é de quem a coluna mostra (sem id: de todos)
 function perfilFixoMudou(id) {
+  if (!$('personCard').hidden && $('personCard').dataset.for === id) renderPersonCard(); // a miniatura aberta (voz.js)
   const corpo = $('perfilFixoCorpo');
   if (!corpo?.dataset.for) return;
   if (!id || id === 'me' ? true : corpo.dataset.for === id) renderPerfilFixo(true);

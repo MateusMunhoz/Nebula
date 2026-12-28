@@ -54,7 +54,7 @@ function receberPasseSala(m, features = null) {
     : typeof m.passe === 'string' && PASSE_RE.test(m.passe) ? m.passe : '';
   c.amigosMembros = m.amigosMembros === true;
 }
-const salaEntrarLigada = () => load('atividadeSalaEntrar', '1') === '1';
+const salaEntrarLigada = () => load('atividadeSalaEntrar', '1') === '1' && meuStatus !== 'offline'; // offline não anuncia (status.js)
 
 // Anuncia (ou atualiza) a sala pela internet em que estou: quem criou (com "Mostrar esta sala para meus amigos") e,
 // com o passe da sala, qualquer membro com "Mostrar aos amigos em que sala estou" ligado. "Deixar meus amigos
@@ -103,7 +103,7 @@ function renderAmigosMembros() {
 // Em qualquer modo, mesmo sem ser o host: os amigos veem "Na sala de [host] · Radmin · 4 pessoas". Vai só o modo, o
 // nome do host, quantas pessoas e se estou na voz, nada de endereço. Sala escondida (a das chamadas, ou a que o host
 // tirou da lista) não vai; Perfil › Atividade desliga. Chamado a cada renderMembers (membros.js): só manda se mudou.
-const salaAtualLigada = () => load('atividadeSala', '1') === '1';
+const salaAtualLigada = () => load('atividadeSala', '1') === '1' && meuStatus !== 'offline';
 let salaAtualEnviada = '';
 // paraComparar: a minha sala para o "Na sua sala", mesmo com o interruptor desligado
 // Escondida: no modo Internet, só a da chamada (o servidor da VPS marca toda sala como oculta, porque ela não entra na

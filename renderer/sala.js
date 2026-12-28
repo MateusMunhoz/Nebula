@@ -299,6 +299,8 @@ function enterRoom(welcome, owner, host, port, cloud = null) {
   state.members.clear();
   resetBiosDaSala();
   resetAtvDaSala();
+  resetStatusDaSala();
+  esquecerProvas();
   resetProfileBgs(); // os ids são da sala: o que sabia do fundo de cada um não vale na próxima (fundo-perfil.js)
   for (const m of welcome.members) state.members.set(m.id, { name: m.name, sharing: m.sharing, version: m.version, addrs: m.addrs || [], shareInfo: m.shareInfo || null, avatar: m.avatar || '', avatarFull: m.avatarFull || '', nameFont: AppPreferences.cleanNameFont(m.nameFont), razze: limparContaSala(m.razze), lider: m.lider === true, muteRoom: m.muteRoom === true });
   state.hostId = welcome.hostId || null;
@@ -333,6 +335,8 @@ function enterRoom(welcome, owner, host, port, cloud = null) {
   if (live) toast(live === 1 ? '1 pessoa está transmitindo. Clique em Assistir para ver.' : `${live} pessoas estão transmitindo. Escolha quem assistir.`);
   checkUpdates();
   void appSounds.play('enter'); // você entrou
+  mandarStatusNaSala();
+  pedirProvas();
   registrarPasseSala();
   publicarSalaInternet();
 }
@@ -561,6 +565,7 @@ async function rejoin(host, timeoutMs) {
   renderMembers();
   renderShareBox();
   updateStage();
+  mandarStatusNaSala();
   publicarSalaInternet(); // o host ou o passe da sala podem ter mudado enquanto a conexão estava fora
   toast(sameHost ? 'Conexão com a sala de volta.' : state.isOwner ? 'Você agora é o host da sala.' : `${nameOf(state.hostId)} agora é o host da sala.`);
   return true;
@@ -584,6 +589,8 @@ function onRoomMessage(m) {
       updateStage();
       if (!back && !m.resumed && appPreferences.sounds.salaGente) void appSounds.play('join'); // só entrou na sala: som só se a pessoa pediu
       if (!back) toast(`${m.name} entrou na sala`);
+      mandarStatusNaSala(m.id);
+      pedirProvas();
       checkUpdates();
       publicarSalaInternet();
       break;
@@ -594,9 +601,12 @@ function onRoomMessage(m) {
       const name = nameOf(m.id);
       state.order = state.order.filter((id) => id !== m.id);
       voice.remove(m.id);
+      statusDaSala.delete(m.id);
+      esquecerProvas(m.id);
       if (update.busy?.from === m.id) cancelDownload();
       chatMemberLeft(m.id);
       closeOut(m.id);
+      espectadorSaiu(m.id);
       stopWatching(m.id, false);
       state.members.delete(m.id);
       renderMembers();
@@ -625,6 +635,7 @@ function onRoomMessage(m) {
       const mem = state.members.get(m.id);
       if (!mem) break;
       mem.razze = limparContaSala(m.conta);
+      pedirProvas();
       mixer.apply(m.id); // o volume é guardado pela conta (voz.js › volKey): pode ter mudado
       applyScreenVolume(m.id);
       renderMembers();
@@ -694,7 +705,7 @@ function handleSignal(from, data) {
   if (data.side === 'viewer') {
     // Mensagem de alguém que assiste (ou quer assistir) a minha tela
     if (data.subscribe) return addWatcher(from, data.once === true, data.cam === true);
-    if (data.unsubscribe) return closeOut(from);
+    if (data.unsubscribe) { closeOut(from); espectadorSaiu(from); return; }
     const link = state.out.get(from);
     if (!link) return;
     if (data.restart) return scheduleIceRestart(from, link, 0); // quem assiste perdeu a conexão
@@ -726,6 +737,10 @@ function handleSignal(from, data) {
     onProfileBgSignal(from, data).catch(console.error);
   } else if (data.side === 'bio') {
     onBioSignal(from, data);
+  } else if (data.side === 'prova') {
+    receberProva(from, data); // amigo-prova.js
+  } else if (data.side === 'status') {
+    receberStatusDaSala(from, data); // status.js
   } else if (data.side === 'atv') {
     onAtvSignal(from, data); // o jogo e a música do perfil (conta.js)
   } else if (data.side === 'atvh') {

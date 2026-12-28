@@ -51,7 +51,11 @@ const AppPreferences = (() => {
   // mute/unmute: o seu microfone (o apertar para falar não conta); deafen/undeafen: o seu fone (Silenciar vozes);
   // shareStart/shareStop: a sua transmissão; mention: alguém escreveu @seu nome no chat; enter: você entrou numa sala;
   // liderPedido: alguém pediu para falar (para quem decide, no Modo Líder); liderPalavra: você recebeu a palavra
-  const events = ['enter', 'join', 'leave', 'chat', 'mention', 'voiceJoin', 'voiceLeave', 'mute', 'unmute', 'deafen', 'undeafen', 'shareStart', 'shareStop', 'liderPedido', 'liderPalavra'];
+  const events = ['enter', 'join', 'leave', 'chat', 'mention', 'dm', 'viewerJoin', 'viewerLeave', 'voiceJoin', 'voiceLeave', 'mute', 'unmute', 'deafen', 'undeafen', 'shareStart', 'shareStop', 'liderPedido', 'liderPalavra'];
+  // Status da pessoa (renderer/status.js). Ocupado cala o que chega dos outros; o que você mesmo faz continua com som
+  const statusIds = ['on', 'ausente', 'ocupado', 'offline'];
+  const cleanStatus = (id) => (statusIds.includes(id) ? id : 'on');
+  const dosOutros = ['join', 'leave', 'chat', 'mention', 'dm', 'viewerJoin', 'viewerLeave', 'liderPedido'];
   // Cores: as 4 primeiras sempre valem; as outras começam vazias ('' = automático, calculada das 4) e só
   // passam a valer quando a pessoa escolhe
   const optionalColors = ['text', 'live', 'speaking', 'warn', 'line'];
@@ -131,11 +135,12 @@ const AppPreferences = (() => {
   const defaults = { colors: { main: '#0B0D10', secondary: '#13161B', detail1: '#7FA3C7', detail2: '#39FF9F', text: '#D7DCE3', live: '', speaking: '', warn: '#D9A66C', line: '#232932' },
     appearance: { glass: 'opaque', level: glassLevel.clear, border: 'solid', ambient: true, voiceSky: false, mirror: false, paneWidth: 0 },
     font: { family: 'system', custom: '', chat: false }, nameFont: '',
-    // salaGente: tocar Alguém entrou/saiu para quem só entra na sala, sem a voz (desligado: só a voz faz som)
-    sounds: { enter: 'sinoBoasVindas', join: 'portaToque', leave: 'whoosh', chat: 'wood', voiceJoin: 'bolhaSubindo', voiceLeave: 'bolhaDescendo', salaGente: false,
+    // Calmo por padrão: só menção, mensagem privada e gente na sua transmissão tocam. salaGente: Alguém entrou/saiu da
+    // sala; vozGente: os outros entrando e saindo da voz; chatMuted: cada mensagem do chat da sala. versao: ver normalize()
+    sounds: { enter: 'sinoBoasVindas', join: 'portaToque', leave: 'whoosh', chat: 'wood', voiceJoin: 'bolhaSubindo', voiceLeave: 'bolhaDescendo', salaGente: false, vozGente: false, versao: 2,
       mute: 'suaveMutou', unmute: 'suaveDesmutou', deafen: 'suaveFoneDesligou', undeafen: 'suaveFoneLigou',
-      shareStart: 'suaveTransmitiu', shareStop: 'suaveParouTransmitir', mention: 'suaveMencao', liderPedido: 'suaveMao', liderPalavra: 'suavePalavra',
-      chatMuted: false, volume: 50, levels: { enter: 100, join: 100, leave: 100, chat: 100, mention: 100, voiceJoin: 100, voiceLeave: 100, mute: 100, unmute: 100, deafen: 100, undeafen: 100, shareStart: 100, shareStop: 100, liderPedido: 100, liderPalavra: 100 } },
+      shareStart: 'suaveTransmitiu', shareStop: 'suaveParouTransmitir', mention: 'suaveMencao', dm: 'wood', viewerJoin: 'bolhaSubindo', viewerLeave: 'bolhaDescendo', liderPedido: 'suaveMao', liderPalavra: 'suavePalavra',
+      chatMuted: true, volume: 50, levels: { enter: 100, join: 100, leave: 100, chat: 100, mention: 100, dm: 100, viewerJoin: 100, viewerLeave: 100, voiceJoin: 100, voiceLeave: 100, mute: 100, unmute: 100, deafen: 100, undeafen: 100, shareStart: 100, shareStop: 100, liderPedido: 100, liderPalavra: 100 } },
     // Mensagens privadas: histórico neste PC para sempre ou por 30 dias; levar o histórico no backup do celular
     mensagens: { retencao: 'sempre', backup: false },
     // Chat da sala: prévia (capa, título e canal) dos links do YouTube, buscada pelo processo principal
@@ -183,7 +188,7 @@ const AppPreferences = (() => {
     { id: 'topgun', label: 'Top Gun', note: 'A cabine do F-14: painéis de MFD em verde no preto, a voz num radar, asas de piloto, blueprints de caças em verde e as chamadas de rádio como sons (Fox one, Splash one, Radio check).',
       colors: { main: '#010402', secondary: '#04100A', detail1: '#39FF6A', detail2: '#7DF9FF', warn: '#FFB000', text: '#B9F5C4', line: '#14532A' }, appearance: { glass: 'opaque', border: 'solid' },
       sounds: { enter: 'radioCheck', join: 'radioFoxOne', voiceJoin: 'radioFoxOne', leave: 'radioSplash', voiceLeave: 'radioSplash', shareStart: 'radioCheck', shareStop: 'radioRtb',
-        mute: 'radioGoingCold', unmute: 'radioGoingHot', deafen: 'radioSilence', undeafen: 'radioLoudClear', mention: 'radioTallyHo', chat: 'radioSquelch',
+        mute: 'radioGoingCold', unmute: 'radioGoingHot', deafen: 'radioSilence', undeafen: 'radioLoudClear', mention: 'radioTallyHo', chat: 'radioSquelch', dm: 'radioSquelch', viewerJoin: 'radioFoxOne', viewerLeave: 'radioSplash',
         liderPedido: 'radioSquelch', liderPalavra: 'radioLoudClear' } },
     // Cloud: a noite preta com nuvens vermelhas. Vermelho no destaque (você/ao vivo), osso em quem fala e laranja
     // nos avisos (styles-cloud.css). Sem sons próprios: ficam os que a pessoa escolheu
@@ -256,8 +261,8 @@ const AppPreferences = (() => {
       const level = raw?.sounds?.levels?.[event];
       if (typeof level === 'number' && Number.isFinite(level)) result.sounds.levels[event] = Math.max(0, Math.min(100, Math.round(level)));
     }
-    if (typeof raw?.sounds?.chatMuted === 'boolean') result.sounds.chatMuted = raw.sounds.chatMuted;
-    if (typeof raw?.sounds?.salaGente === 'boolean') result.sounds.salaGente = raw.sounds.salaGente;
+    // Preferências de antes da versão 2 passam uma vez para o padrão calmo; o que a pessoa ligar depois fica
+    if (raw?.sounds?.versao === 2) for (const k of ['chatMuted', 'salaGente', 'vozGente']) if (typeof raw.sounds[k] === 'boolean') result.sounds[k] = raw.sounds[k];
     const volume = raw?.sounds?.volume;
     if (typeof volume === 'number' && Number.isFinite(volume)) result.sounds.volume = Math.max(0, Math.min(100, Math.round(volume)));
     return result;
@@ -373,8 +378,8 @@ const AppPreferences = (() => {
     return { pause() { for (const o of nodes) try { o.stop(); } catch {} }, currentTime: 0 };
   }
   class SoundPlayer {
-    constructor({ settings, createAudio = url => new Audio(url), synth = synthTone, now = () => Date.now(), random = Math.random }) {
-      Object.assign(this, { settings, createAudio, synth, now, random }); this.players = new Map(); this.last = new Map(); this.lastFile = new Map();
+    constructor({ settings, calado = () => false, createAudio = url => new Audio(url), synth = synthTone, now = () => Date.now(), random = Math.random }) {
+      Object.assign(this, { settings, calado, createAudio, synth, now, random }); this.players = new Map(); this.last = new Map(); this.lastFile = new Map();
     }
     // Som com várias falas (files): uma sorteada, sem repetir a última que tocou desse som
     fileOf(sound) {
@@ -390,7 +395,7 @@ const AppPreferences = (() => {
     }
     async play(event, preview = false) {
       const config = this.settings().sounds;
-      if (!events.includes(event) || (!preview && event === 'chat' && config.chatMuted)) return false;
+      if (!events.includes(event) || (!preview && ((event === 'chat' && config.chatMuted) || this.calado(event)))) return false;
       const sound = sounds.find(s => s.id === config[event]);
       const volume = config.volume / 100 * (config.levels?.[event] ?? 100) / 100;
       if (!sound || !volume) return false;
@@ -411,7 +416,7 @@ const AppPreferences = (() => {
     }
     stopAll() { for (const event of [...this.players.keys()]) this.stop(event); }
   }
-  return { key, sounds, events, defaults, optionalColors, glassModes, glassLevel, borderModes, fonts,
+  return { key, sounds, events, statusIds, cleanStatus, dosOutros, defaults, optionalColors, glassModes, glassLevel, borderModes, fonts,
     fontName, fontStacks, cleanNameFont, nameFontStack, borders, paneLimits, paneWidth, themes, skins, cleanSkin, applyTheme, currentTheme, hex, normalize, read, write, palette, glass, SoundPlayer };
 })();
 if (typeof module !== 'undefined') module.exports = AppPreferences;

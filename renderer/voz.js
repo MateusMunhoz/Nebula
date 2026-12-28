@@ -330,10 +330,9 @@ function acoesSilencioSala(id) {
 
 const inVoice = (id) => (id === state.myId ? !!voice.session : !!voice.members.get(id)?.session);
 
-// Entrar e sair da voz: o som toca para você mesmo e, de quem mais, só se você estiver na voz (quem só está
-// na sala, assistindo, não precisa ouvir cada entrada e saída da conversa)
+// Entrar e sair da voz: o som toca para você mesmo; dos outros, só com a opção ligada (Configurações › Sons) e você na voz
 const voice = new VoiceChat({ send, changed: () => { lider.sync(); liderPedirPendente(); conferirMeuSilencio(); renderVoice(); }, error: message => toast(message, 'error'), mixer,
-  activity: (event, id) => { if (id === voice.id || voice.session) void appSounds.play(event); } });
+  activity: (event, id) => { if (id === voice.id || (voice.session && appPreferences.sounds.vozGente)) void appSounds.play(event); } });
 // A voz da subsala Líder para a sala toda (voice.js › LiderAudio; o canal dela vem de setSubsalas, em subsalas.js)
 const lider = new LiderAudio({ voice, send, mixer, changed: () => scheduleVoiceLists() });
 // Volume das vozes da Líder (0 a 100%), separado do volume de cada pessoa; fica salvo neste PC
@@ -632,7 +631,7 @@ function renderVoiceStackPop() {
   pop.style.bottom = `${window.innerHeight - r.top + 8}px`;
 }
 
-// ---------- Cartão da pessoa: volume da voz, da transmissão e silenciar para mim ----------
+// ---------- Cartão da pessoa: a miniatura do perfil ----------
 // Foto ou nome de outra pessoa (data-profile="id") em qualquer lugar: clicar ou Enter abre o cartão dela
 function markProfile(el, id, name) {
   if (!id || id === state.myId) return el;
@@ -646,23 +645,10 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-profile]');
   if (!el || !state.members.has(el.dataset.profile)) return;
   e.stopPropagation();
-  // Como no Discord: qualquer foto ou nome abre o cartão ao lado (no ponto do clique, se o alvo é grande, como a tela
-  // de alguém no palco); o perfil em miniatura fica no botão dele
+  // Como no Discord: qualquer foto ou nome abre a miniatura ao lado (no ponto do clique, se o alvo é grande, como a tela
+  // de alguém no palco)
   openPersonCard(el.dataset.profile, el, e.detail === 0, e.detail === 0 ? null : { x: e.clientX, y: e.clientY });
 });
-// Botão direito numa pessoa da chamada (a linha da lista, o cartão do palco, a foto): o mesmo cartão, com o volume,
-// Silenciar e Ensurdecer para a sala e Mandar mensagem. A tela que você assiste tem o menu dela (assistir.js)
-document.addEventListener('contextmenu', (e) => {
-  if (e.target.closest?.('.tile, input, textarea')) return;
-  const el = e.target.closest?.('[data-profile], #voicePaneMembers li.member[data-person], #members li.member[data-person], .pg-cartao[data-person]');
-  const id = el?.dataset.profile || el?.dataset.person;
-  if (!id || id === state.myId || !state.members.has(id)) return;
-  e.preventDefault();
-  e.stopPropagation(); // o menu de adicionar amigo do resto do app (conectividade.js) não abre junto
-  const card = $('personCard');
-  if (!card.hidden && card.dataset.for === id) closePersonCard(); // reabre no lugar novo
-  openPersonCard(id, el, false, { x: e.clientX, y: e.clientY });
-}, true);
 document.addEventListener('keydown', (e) => {
   if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.matches?.('[data-profile]')) return;
   e.preventDefault();
@@ -675,6 +661,7 @@ function openPersonCard(id, anchor, byKeyboard = false, ponto = null) {
   // De qual lista abriu: o botão do perfil abre o perfil inteiro nela (ceu-voz.js › SKY_HOMES)
   card.dataset.from = anchor.closest?.('#peoplePop') ? 'pessoas' : anchor.closest?.('#voiceStackPop') ? 'pilula' : '';
   card.style.setProperty('--person', personColor(id));
+  pedirBio(id); pedirAtv(id); pedirAtvh(id); requestProfileBg(id); // chegam e redesenham sozinhos
   renderPersonCard();
   card.hidden = false;
   let r = anchor.getBoundingClientRect();
@@ -758,173 +745,84 @@ function friendButton(id, name) {
   };
   return b;
 }
+// A miniatura do perfil: só para ver a pessoa. Volume e ações ficam no botão direito (menu-pessoa.js), que o "⋯" também abre
 function renderPersonCard() {
   const card = $('personCard');
   const id = card.dataset.for;
-  if (!id || !state.members.has(id)) return closePersonCard();
-  const v = volOf(id);
+  if (!id) return;
+  if (!state.members.has(id)) return closePersonCard();
   const name = nameOf(id);
-  const watching = state.in.has(id);
-  const sharing = !!state.members.get(id)?.sharing;
   const focused = document.activeElement && card.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const botao = (cls, rotulo, onclick) => { const b = el('button', cls); b.type = 'button'; b.title = rotulo; b.setAttribute('aria-label', rotulo); b.onclick = () => onclick(b); return b; };
   card.replaceChildren();
-  card.classList.toggle('is-muted', v.muted);
-  // Em cima, como no perfil da lista (ceu-voz.js › renderSkyPage): a faixa com o fundo do perfil (ou a cor da pessoa),
-  // a foto encaixada nela e a amizade no canto
+  // O fundo do perfil (clicar abre inteiro) ou a cor da pessoa, e a foto encaixada nele (clicar abre a foto)
   const bg = profileBgOf(id);
   card.classList.toggle('has-bg', !!bg);
   if (bg) card.style.setProperty('--fundo', `url("${bg}")`); else card.style.removeProperty('--fundo');
   const banner = el('div', 'pc-banner');
-  banner.append(friendButton(id, name));
+  if (bg) banner.append(botao('pc-fundo-btn', `Ver o fundo do perfil de ${name}`, (b) => openFundoViewer(id, name, b)));
+  const mais = botao('btn small icon pc-mais', `Volume e opções de ${name}`, (b) => abrirMenuPessoa(id, b.getBoundingClientRect(), true));
+  mais.innerHTML = ICON.more;
+  banner.append(friendButton(id, name), mais);
   const av = avatar(name, id);
   av.dataset.person = id;
   av.classList.add('pc-photo');
   av.classList.toggle('speaking', speaking.has(id));
-  // Com foto: clicar nela abre a foto em tela cheia (a inteira, quando houver)
-  if (photoHashOf(id)) {
-    const photoBtn = el('button', 'pc-photo-btn');
-    photoBtn.type = 'button';
-    photoBtn.setAttribute('aria-label', `Ver a foto de ${name} em tela cheia`);
-    photoBtn.title = 'Ver em tela cheia';
-    photoBtn.append(av);
-    photoBtn.onclick = () => openPhotoViewer(id, name, photoBtn);
-    banner.append(photoBtn);
-  } else banner.append(av);
-  card.append(banner);
-  // O nome, a conta Razze embaixo ("conta Flyleaf") e, à direita, onde a pessoa está
-  const head = el('div', 'pc-head');
+  const face = photoHashOf(id) ? botao('pc-photo-btn', `Ver a foto de ${name}`, (b) => openPhotoViewer(id, name, b)) : el('span', 'pc-photo-btn sem-foto');
+  const st = statusDaPessoa(id);
+  face.append(av, bolinhaStatus(st, ''));
+  banner.append(face);
+  // O nome, a conta e o selo de amigo confirmado (amigo-prova.js)
   const who = el('div', 'pc-who');
   who.append(paintName(el('strong', '', name), id));
-  const conta = contaDe(id), amigo = amigoDe(id);
+  const conta = contaDe(id), amigo = amigoDe(id), selo = seloAmigo(id);
   if (conta) {
     const c = el('span', 'pc-conta', `conta ${amigo ? amigo.displayName : conta.nome}`);
-    c.title = amigo ? 'Nome da conta' : 'Nome da conta (informado pelo app da pessoa)';
+    c.title = selo ? 'Nome da conta' : 'Nome da conta (informado pelo app da pessoa)';
     who.append(c);
   }
-  // Silenciada para você é escolha sua, não da pessoa: fica cinza, não laranja
+  if (selo) who.append(selo);
   const sil = silencioDe(id);
-  const where = sil ? `${sil.surdo ? 'Ensurdecido' : 'Silenciado'} para a sala por ${sil.por || 'alguém'}` : v.muted ? 'Silenciada para você' : [inVoice(id) && 'Na voz', sharing && 'Transmitindo'].filter(Boolean).join(' · ') || 'Na sala';
-  head.append(who, el('span', 'pc-where' + (v.muted ? ' off' : ''), where));
-  card.append(head);
-  // O volume: silenciar, o controle (com a marca do padrão na voz) e o valor, numa linha só
-  const vol = el('div', 'pc-vol');
-  const mute = el('button', 'pc-round pc-mute');
-  mute.type = 'button';
-  setIcon(mute, v.muted ? 'muted' : 'volume', v.muted ? `Ouvir ${name} de novo` : `Silenciar ${name} para mim`);
-  mute.setAttribute('aria-pressed', String(v.muted));
-  mute.onclick = () => { setVol(id, { muted: !v.muted }); renderPersonCard(); card.querySelector('.pc-mute')?.focus(); };
-  let lead = mute; // o silenciar fica na primeira linha; a segunda leva o ícone da tela
-  const slider = (label, key, max, show) => {
-    if (!show) return;
-    const row = el('div', 'pc-slider');
-    if (!lead) {
-      lead = el('span', 'pc-lead');
-      lead.innerHTML = ICON.monitor;
-      lead.title = label;
-    }
-    const track = el('div', 'pc-track' + (key === 'voice' ? ' notch' : ''));
-    const input = document.createElement('input');
-    input.type = 'range';
-    input.min = '0'; input.max = String(max); input.step = '5';
-    input.value = String(v[key]);
-    input.setAttribute('aria-label', `${label} de ${name}`);
-    const def = key === 'voice' ? DEFAULT_VOICE : DEFAULT_SCREEN;
-    const out = el('output', 'pc-val');
-    let moved = false;
-    const paint = () => {
-      input.style.setProperty('--fill', `${(Number(input.value) / max) * 100}%`);
-      const off = v.muted && !moved;
-      out.textContent = off ? 'Mudo' : `${input.value}%`;
-      out.classList.toggle('off', off);
-      out.classList.toggle('changed', !off && Number(input.value) !== def);
-    };
-    // Enquanto arrasta, só muda o som; o cartão não é redesenhado (o controle não perde o foco)
-    input.oninput = () => {
-      moved = true;
-      paint();
-      volumes[volKey(id)] = { ...volOf(id), [key]: Number(input.value), muted: false };
-      mixer.apply(id);
-      applyScreenVolume(id);
-    };
-    // Soltou: grava e redesenha (o Voltar ao padrão aparece ou some; o foco volta ao controle)
-    input.onchange = () => { setVol(id, { [key]: Number(input.value), muted: false }); renderPersonCard(); };
-    // A roda do mouse em cima do controle anda de 5 em 5 (o controle do Chromium não reage à roda). Só aqui dentro:
-    // fora do cartão, a roda não muda o volume de ninguém
-    input.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const steps = wheelSteps(`${id}|${key}`, e);
-      if (!steps) return;
-      input.value = String(Math.max(0, Math.min(max, Number(input.value) + steps * WHEEL_STEP)));
-      input.oninput();
-      input.onchange();
-    }, { passive: false });
-    paint();
-    track.append(input);
-    row.append(lead, track, out);
-    lead = null;
-    vol.append(row);
+  who.append(el('span', 'pc-where', [STATUS[st].rotulo, inVoice(id) ? (subsalasOn() ? `em ${channelName(voice.members.get(id)?.channel || '')}` : 'na voz') : '',
+    state.members.get(id)?.sharing && 'transmitindo', sil && (sil.surdo ? 'ensurdecido para a sala' : 'silenciado para a sala')].filter(Boolean).join(' · ')));
+  card.append(banner, who);
+  if (bioDe(id)) card.append(el('p', 'pc-bio', bioDe(id)));
+  // O que está fazendo agora e o que fez por último (conta.js)
+  const atv = atvDe(id), hist = atvhDe(id);
+  const linha = (src, icone, titulo, sub) => {
+    const li = el('div', 'pc-atv');
+    li.append(capinha(src, icone));
+    const t = el('span', 'pc-atv-texto');
+    t.append(el('strong', '', titulo), el('small', '', sub));
+    li.append(t);
+    li.title = titulo;
+    return li;
   };
-  slider('Voz', 'voice', 200, inVoice(id));
-  slider('Som da transmissão', 'screen', 100, watching);
-  if (lead) {
-    const row = el('div', 'pc-slider');
-    row.append(lead, el('p', 'hint', 'O volume vale quando entrar na voz ou na tela.'));
-    vol.append(row);
-  }
-  const foot = el('div', 'pc-vol-foot');
-  const only = el('span', 'pc-only', 'Só para você');
-  only.title = `Volume e silenciar só mudam o que você ouve. ${name} e o resto da sala não percebem.`;
-  foot.append(only);
-  // Voltar ao padrão só aparece quando algo mudou
-  if (v.voice !== DEFAULT_VOICE || v.screen !== DEFAULT_SCREEN) {
-    const reset = el('button', 'pc-reset');
-    reset.type = 'button';
-    reset.innerHTML = ICON.reset;
-    reset.append(watching ? 'Voltar ao padrão' : `Voltar a ${DEFAULT_VOICE}%`);
-    const tip = `Voltar ao padrão: voz em ${DEFAULT_VOICE}% e a transmissão sem som`;
-    reset.title = tip;
-    reset.setAttribute('aria-label', tip);
-    reset.onclick = () => { setVol(id, { voice: DEFAULT_VOICE, screen: DEFAULT_SCREEN, muted: false }); renderPersonCard(); card.querySelector('.pc-mute')?.focus(); };
-    foot.append(reset);
-  }
-  vol.append(foot);
-  card.append(vol);
-  // No pé: Mandar mensagem (amigos) e o perfil inteiro, na lista de onde o cartão abriu (some com ele já aberto)
-  const actions = el('div', 'pc-actions');
-  if (amigo && typeof openDm === 'function') {
-    const dm = el('button', 'pc-act-main');
-    dm.type = 'button';
-    dm.innerHTML = ICON.chat;
-    dm.append('Mandar mensagem');
-    dm.onclick = () => { closePersonCard(); void openDm(amigo.id); };
-    actions.append(dm);
-  }
-  const from = card.dataset.from || null;
-  const naColuna = perfilFixoNaTela() && quemNoPerfilFixo() === id; // a coluna já mostra a pessoa
-  if (skyFocusId !== id && !naColuna && (perfilFixoCabe() || from || inVoice(id))) {
-    const open = el('button', 'pc-round');
-    open.type = 'button';
-    setIcon(open, 'user', `Ver o perfil completo de ${name}`);
-    open.onclick = () => { const r = $('personCard').getBoundingClientRect(); closePersonCard(); openSkyProfile(id, { getBoundingClientRect: () => r }, from); }; // nasce ao lado do cartão
-    actions.append(open);
-  }
-  // Silenciar para a sala (laranja: cuidado), numa linha própria abaixo
-  const salaActs = acoesSilencioSala(id);
-  if (salaActs.length) {
-    const row = el('div', 'pc-actions pc-sala');
-    for (const [icon, label, onclick, { disabled, title }] of salaActs) {
-      const b = el('button', 'pc-act-sala');
-      b.type = 'button';
-      b.innerHTML = ICON[icon];
-      b.append(label);
-      b.disabled = disabled;
-      if (title) b.title = title;
-      b.onclick = onclick;
-      row.append(b);
+  const capinha = (src, icone) => {
+    const c = el('span', 'pc-capa');
+    if (src) { const img = el('img'); img.src = src; img.alt = ''; c.append(img); } else c.innerHTML = ICON[icone];
+    return c;
+  };
+  if (atv?.artista) card.append(linha(atv.capa, 'music', atv.faixa || atv.artista, [atv.faixa && atv.artista, atv.pausada ? 'pausada' : 'ouvindo agora'].filter(Boolean).join(' · ')));
+  if (atv?.jogo) card.append(linha(atv.jogoImagem, 'game', atv.jogo, 'jogando' + (atv.jogoDesde ? ` ${atvHa(atv.jogoDesde)}` : ' agora')));
+  if (atv?.tarefa) card.append(linha('', 'monitor', atv.tarefa, 'agora'));
+  const antes = hist ? [...hist.jogos.filter((j) => j.nome !== atv?.jogo).map((j) => ({ src: j.imagem, icone: 'game', nome: j.nome, em: j.em })),
+    ...hist.musicas.filter((m) => m.faixa !== atv?.faixa).map((m) => ({ src: m.capa, icone: 'music', nome: `${m.faixa} — ${m.artista}`, em: m.em }))].sort((a, b) => b.em - a.em).slice(0, 5) : [];
+  if (antes.length) {
+    const s = el('div', 'pc-antes');
+    s.append(el('span', 'pc-antes-t', 'Antes disso'));
+    for (const x of antes) {
+      const c = capinha(x.src, x.icone);
+      c.title = `${x.nome} · ${atvQuando(x.em)}`;
+      c.setAttribute('role', 'img');
+      c.setAttribute('aria-label', c.title);
+      s.append(c);
     }
-    card.append(row);
+    card.append(s);
   }
-  if (actions.childElementCount) card.append(actions);
   if (focused) card.querySelector(`[aria-label="${CSS.escape(focused)}"]`)?.focus();
+  // A frase, o fundo e a atividade chegam depois de abrir: cresceu para fora da janela, sobe
+  const sobra = card.getBoundingClientRect().bottom - (innerHeight - 8);
+  if (!card.hidden && sobra > 0) card.style.top = `${parseFloat(card.style.top) - sobra}px`;
 }

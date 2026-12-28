@@ -2,7 +2,7 @@
 // Preferências deste PC. Só a fonte do nome (nameFont) vai para a sala, pelo perfil (navegacao.js).
 let appPreferences = AppPreferences.read(localStorage);
 let appSkin = AppPreferences.cleanSkin(load('tema', '')); // Configurações > Tema ('' = padrão)
-const appSounds = new AppPreferences.SoundPlayer({ settings: () => appPreferences });
+const appSounds = new AppPreferences.SoundPlayer({ settings: () => appPreferences, calado: (evento) => ocupadoAgora() && AppPreferences.dosOutros.includes(evento) }); // status.js
 let settingsReturnFocus = null;
 
 // Modo gamer (renderer/modo-gamer.js): marcado já aqui, antes do primeiro applyAppTheme, para a janela não abrir
@@ -169,6 +169,7 @@ function renderGeneralSettings() {
   renderAppearance();
   $('muteChatSound').checked = appPreferences.sounds.chatMuted;
   $('salaGenteSound').checked = appPreferences.sounds.salaGente;
+  $('vozGenteSound').checked = appPreferences.sounds.vozGente;
   $('notificationVolume').value = appPreferences.sounds.volume;
   $('notificationVolumeValue').textContent = `${appPreferences.sounds.volume}%`;
 }
@@ -579,6 +580,7 @@ function setupGeneralSettings() {
     };
   }
   $('salaGenteSound').onchange = () => { appPreferences.sounds.salaGente = $('salaGenteSound').checked; saveAppPreferences(); };
+  $('vozGenteSound').onchange = () => { appPreferences.sounds.vozGente = $('vozGenteSound').checked; saveAppPreferences(); };
   $('muteChatSound').onchange = () => {
     appPreferences.sounds.chatMuted = $('muteChatSound').checked;
     if (appPreferences.sounds.chatMuted) appSounds.stop('chat');

@@ -727,6 +727,7 @@ function stopSharing(reason) {
   stopOnceEncoder();
   stopOutStats();
   for (const id of [...state.out.keys()]) closeOut(id);
+  limparEspectadores();
   void setCam(false);
   stopTracks();
   state.shareInfo = null;
@@ -865,7 +866,30 @@ function addWatcher(id, wantsOnce, wantsCam) {
   }).catch(console.error);
 
   renderWatchers();
+  espectadorEntrou(id);
+}
+
+// Som e aviso de quem entra e sai da sua transmissão. Quem some e volta logo (trocou a qualidade, a rede piscou) não toca
+const espectadores = new Map(); // id -> timer da saída, ou null assistindo
+function espectadorEntrou(id) {
+  if (espectadores.has(id)) { clearTimeout(espectadores.get(id)); espectadores.set(id, null); return; }
+  espectadores.set(id, null);
+  void appSounds.play('viewerJoin');
   toast(`${nameOf(id)} está assistindo você`);
+}
+function espectadorSaiu(id) {
+  if (!espectadores.has(id) || espectadores.get(id)) return;
+  const nome = nameOf(id);
+  espectadores.set(id, setTimeout(() => {
+    espectadores.delete(id);
+    if (!state.sharing) return;
+    void appSounds.play('viewerLeave');
+    toast(`${nome} parou de assistir`);
+  }, 1500));
+}
+function limparEspectadores() {
+  for (const t of espectadores.values()) clearTimeout(t);
+  espectadores.clear();
 }
 
 // A conexão com quem assiste caiu (a rede piscou, a VPN reiniciou): procura um caminho novo sem fechar a
@@ -1027,6 +1051,7 @@ function syncShareOpen() {
     if (mayWatchMe(id)) continue;
     sendSignal(id, { side: 'sharer', unavailable: true, closed: true });
     closeOut(id);
+    espectadorSaiu(id);
   }
 }
 

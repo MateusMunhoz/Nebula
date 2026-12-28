@@ -6,7 +6,7 @@ voice.media = { getUserMedia: () => openMic() };
 voice.recuperarMic = recuperarMicrofone; // fone desconectado: continua na chamada (renderer/microfone.js)
 document.addEventListener('mousedown', (e) => {
   const card = $('personCard');
-  if (!card.hidden && !card.contains(e.target) && !e.target.closest('.vol-btn, .vs-row, [data-profile], #imageViewer')) closePersonCard();
+  if (!card.hidden && !card.contains(e.target) && !e.target.closest('.vs-row, [data-profile], #imageViewer, #menuSolto')) closePersonCard();
 });
 
 $('voiceJoin').onclick = () => {
@@ -81,6 +81,8 @@ $('profilePhotoFile').onchange = async () => {
 $('profilePhotoRemove').onclick = removeMyPhoto;
 for (const b of $('profilePhotoFit').querySelectorAll('[data-fit]')) b.onclick = () => setPhotoFit(b.dataset.fit);
 renderMyPhoto();
+ligarMenu($('profileStatus'), $('profileStatusMenu'), itensDoStatus);
+renderMeuStatus();
 setupProfileBg(); // fundo do perfil (renderer/fundo-perfil.js)
 setupGamerMode(); // o botão do controle na barrinha (renderer/modo-gamer.js); depois da prioridade salva
 $('micSelect').onchange = () => {
