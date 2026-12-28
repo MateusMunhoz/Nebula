@@ -371,12 +371,17 @@ impl App {
         let (l, a) = ((self.tamanho.width * 1.25).min(2250.0) as u32, ((self.tamanho.height - 32.0) * 1.25).min(1375.0) as u32);
         let ceu = image(self.ceu.clone()).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill);
         let estrelas = column![Space::new().height(32), image(self.estrelas.clone()).crop(Rectangle { x: 0, y: 0, width: l, height: a }).width(Length::Fill).height(Length::Fill).content_fit(ContentFit::Fill)];
-        // Em tela cheia só sobra o vídeo
+        // Em tela cheia só sobra o vídeo, e a barra dele quando o mouse anda
         if self.tela_cheia
             && let Some(lugar) = self.lugares().first()
             && let Some(v) = self.videos.iter().find(|v| v.id == lugar.id)
         {
-            return self.reserva_de_video(v, lugar);
+            let reserva = self.reserva_de_video(v, lugar);
+            // A barra aparece com o mouse, por um furo na janela do vídeo
+            return match self.barra_da_cheia() {
+                Some(r) => stack![reserva, pin(opaque(self.barra_do_video(v, r.width))).y(r.y)].into(),
+                None => reserva,
+            };
         }
         let corpo: Element<'_, Mensagem> = match self.tela {
             Tela::Sala if self.no_inicio => self.inicio(),
@@ -2527,6 +2532,10 @@ impl App {
     /// abrem para baixo, porque em cima o vídeo as cobriria. Sem espaço, o nome é cortado e a barrinha do volume some (a roda e o
     /// painel Volume continuam), para a tela cheia e o X não ficarem de fora
     fn barra_do_video<'a>(&self, v: &'a Video, largura: f32) -> Element<'a, Mensagem> {
+        // Na tela cheia não há espaço embaixo para as dicas, e em cima o vídeo as cobriria
+        let cheia = self.tela_cheia;
+        let com_dica = |b: Element<'a, Mensagem>, dica: &'a str| if cheia { b } else { dica_abaixo(b, dica) };
+        let botao = |desenho: &str, c: Color, lado: f32, tamanho: f32, dica: &'a str, aperta: Mensagem| com_dica(botao_icone(desenho, c, lado, tamanho, false, aperta), dica);
         let volume = self.volume_de_tela(&v.nome);
         let eu = v.id == self.eu_na_sala();
         let falando = self.pessoas.iter().any(|p| p.id == v.id && p.falando);
@@ -2548,37 +2557,38 @@ impl App {
             barra = barra.push(rotulo("a sua transmissão", 12.0, MUTED()));
         } else if com_som {
             let nome = v.nome.clone();
-            barra = barra.push(botao_com_dica(if volume > 0.0 { ALTO_FALANTE } else { SEM_SOM }, TEXTO(), 32.0, 16.0, if volume > 0.0 { "Silenciar a transmissão" } else { "Ligar o som da transmissão" }, true, Mensagem::AlternarSomDaTela(v.nome.clone())));
+            barra = barra.push(botao(if volume > 0.0 { ALTO_FALANTE } else { SEM_SOM }, TEXTO(), 32.0, 16.0, if volume > 0.0 { "Silenciar a transmissão" } else { "Ligar o som da transmissão" }, Mensagem::AlternarSomDaTela(v.nome.clone())));
             if cabe_o_volume {
                 barra = barra.push(container(controle_de_volume(volume, 1.0, 1.0, None, move |g| Mensagem::VolumeDaTela(nome.clone(), g * 100.0))).width(110));
             }
         } else {
             barra = barra.push(rotulo("sem som", 12.0, MUTED()));
         }
-        if self.videos.len() > 1 {
-            barra = barra.push(dica_abaixo(botao_icone(MONITOR, if self.so_esta { ACCENT() } else { TEXTO() }, 32.0, 16.0, self.so_esta, Mensagem::SoEsta), if self.so_esta { "Voltar a ver todas as telas" } else { "Só esta (as outras ficam em pausa)" }));
+        // Na tela cheia já aparece só uma
+        if self.videos.len() > 1 && !cheia {
+            barra = barra.push(com_dica(botao_icone(MONITOR, if self.so_esta { ACCENT() } else { TEXTO() }, 32.0, 16.0, self.so_esta, Mensagem::SoEsta), if self.so_esta { "Voltar a ver todas as telas" } else { "Só esta (as outras ficam em pausa)" }));
         }
         // A câmera no canto de quem transmite: esconder só para mim, ou trocar com a tela de lugar
         if self.cameras_no_canto.contains(&v.id) {
             let escondida = self.cameras_escondidas.contains(&v.id);
-            barra = barra.push(botao_com_dica(CAMERA, if escondida { MUTED() } else { TEXTO() }, 32.0, 16.0, if escondida { "Mostrar a câmera" } else { "Esconder a câmera (só para você)" }, true, Mensagem::EsconderCamera(v.id.clone())));
+            barra = barra.push(botao(CAMERA, if escondida { MUTED() } else { TEXTO() }, 32.0, 16.0, if escondida { "Mostrar a câmera" } else { "Esconder a câmera (só para você)" }, Mensagem::EsconderCamera(v.id.clone())));
             if !escondida {
                 let em_foco = self.cameras_em_foco.contains(&v.id);
-                barra = barra.push(dica_abaixo(botao_icone(TROCAR, if em_foco { ACCENT() } else { TEXTO() }, 32.0, 16.0, em_foco, Mensagem::TrocarCameraDeLugar(v.id.clone())), "Trocar a câmera e a tela de lugar"));
+                barra = barra.push(com_dica(botao_icone(TROCAR, if em_foco { ACCENT() } else { TEXTO() }, 32.0, 16.0, em_foco, Mensagem::TrocarCameraDeLugar(v.id.clone())), "Trocar a câmera e a tela de lugar"));
             }
         }
         // A tesoura: quem assisto grava sempre; a minha tela, só no "uma vez só"
         if v.id != self.eu_na_sala() || self.codificando_no_nvenc {
-            barra = barra.push(botao_com_dica(TESOURA, TEXTO(), 32.0, 16.0, "Salvar clipe dos últimos segundos", true, Mensagem::SalvarClipeDe(v.id.clone())));
+            barra = barra.push(botao(TESOURA, TEXTO(), 32.0, 16.0, "Salvar clipe dos últimos segundos", Mensagem::SalvarClipeDe(v.id.clone())));
         }
         if v.id != self.eu_na_sala() {
-            barra = barra.push(botao_com_dica(SOBREPOSTO, TEXTO(), 32.0, 16.0, "Janela flutuante, por cima do jogo", true, Mensagem::AbrirFlutuante(v.id.clone())));
+            barra = barra.push(botao(SOBREPOSTO, TEXTO(), 32.0, 16.0, "Janela flutuante, por cima do jogo", Mensagem::AbrirFlutuante(v.id.clone())));
         }
-        barra = barra.push(botao_com_dica(MINIMIZAR, TEXTO(), 32.0, 16.0, "Minimizar, sem parar de assistir", true, Mensagem::MinimizarTelas));
-        barra = barra.push(botao_com_dica(TELA_CHEIA, TEXTO(), 32.0, 16.0, "Tela cheia", true, Mensagem::AlternarTelaCheia));
-        barra = barra.push(botao_com_dica(J_FECHAR, TEXTO(), 32.0, 15.0, "Parar de assistir", true, Mensagem::PararDeAssistir(v.id.clone())));
+        barra = barra.push(botao(MINIMIZAR, TEXTO(), 32.0, 16.0, "Minimizar, sem parar de assistir", Mensagem::MinimizarTelas));
+        barra = barra.push(botao(TELA_CHEIA, TEXTO(), 32.0, 16.0, "Tela cheia", Mensagem::AlternarTelaCheia));
+        barra = barra.push(botao(J_FECHAR, TEXTO(), 32.0, 15.0, "Parar de assistir", Mensagem::PararDeAssistir(v.id.clone())));
         // Um a mais na altura: a linha de cima fica atrás do vídeo, e a barra e a tela viram uma peça só
-        container(barra).width(largura).height(CONTROLES_DA_TELA + 1.0).center_y(CONTROLES_DA_TELA + 1.0).padding(Padding::from([0, 8])).style(|t| container::Style { border: iced::Border { radius: iced::border::bottom(canto(10.0)), color: LINE(), width: 1.0 }, ..caixa(PANEL_2(), LINE(), 0.0)(t) }).into()
+        container(barra).width(largura).height(CONTROLES_DA_TELA + 1.0).center_y(CONTROLES_DA_TELA + 1.0).padding(Padding::from([0, 8])).style(move |t| container::Style { border: iced::Border { radius: iced::border::bottom(if cheia { 0.0 } else { canto(10.0) }), color: LINE(), width: 1.0 }, ..caixa(PANEL_2(), LINE(), 0.0)(t) }).into()
     }
 
     /// O player é outra janela: a barra e os controles ficam embaixo dele. Sem título: o próprio YouTube mostra o do vídeo

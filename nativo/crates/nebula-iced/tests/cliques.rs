@@ -1620,6 +1620,46 @@ fn os_controles_da_tela_ficam_embaixo_dela() {
 }
 
 #[test]
+fn na_tela_cheia_a_barra_aparece_com_o_mouse() {
+    let mut app = no_layout_normal();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    aplicar(&mut app, vec![Mensagem::AlternarTelaCheia]);
+    let (l, a) = (app.tamanho.width, app.tamanho.height);
+    assert!(app.barra_da_cheia().is_none(), "com o mouse parado, só o vídeo");
+    // O mouse andou em qualquer lugar: a barra aparece embaixo, com os botões de sempre
+    let meio = iced::Point::new(l / 2.0, a / 2.0);
+    aplicar(&mut app, vec![Mensagem::MouseNaCheia(Some(meio))]);
+    assert!(ve(&app, "Mateus"));
+    let m = clicar_em(&app, l - 24.0, a - 23.0);
+    assert!(matches!(&m[..], [Mensagem::PararDeAssistir(id)] if id == "2"), "{m:?}");
+    let m = clicar_em(&app, l - 104.0, a - 23.0);
+    assert!(matches!(m[..], [Mensagem::MinimizarTelas]), "{m:?}");
+    // Parado fora da barra, ela some; a posição repetida não a segura
+    let faz_tempo = std::time::Instant::now() - nebula_iced::app::BARRA_DA_CHEIA_DURA;
+    app.mouse_na_cheia = Some((meio, faz_tempo));
+    aplicar(&mut app, vec![Mensagem::MouseNaCheia(Some(meio)), Mensagem::ConferirBarraDaCheia]);
+    assert!(app.barra_da_cheia().is_none());
+    // Em cima dela, fica
+    app.mouse_na_cheia = Some((iced::Point::new(l / 2.0, a - 10.0), faz_tempo));
+    aplicar(&mut app, vec![Mensagem::ConferirBarraDaCheia]);
+    assert!(app.barra_da_cheia().is_some());
+    // O mouse saiu da janela: some
+    aplicar(&mut app, vec![Mensagem::MouseNaCheia(None)]);
+    assert!(app.barra_da_cheia().is_none());
+    // O botão da tela cheia volta para a tela normal
+    aplicar(&mut app, vec![Mensagem::MouseNaCheia(Some(meio))]);
+    let m = clicar_em(&app, l - 64.0, a - 23.0);
+    assert!(matches!(m[..], [Mensagem::AlternarTelaCheia]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.tela_cheia && app.barra_da_cheia().is_none());
+    // Minimizar também sai dela
+    aplicar(&mut app, vec![Mensagem::AlternarTelaCheia, Mensagem::MinimizarTelas]);
+    assert!(!app.tela_cheia && app.telas_minimizadas);
+}
+
+#[test]
 fn a_barra_da_chamada_fica_so_com_icones_quando_os_nomes_nao_cabem() {
     let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);

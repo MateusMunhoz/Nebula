@@ -84,6 +84,8 @@ pub const QUADRADO_DEPOIS: Duration = Duration::from_millis(50);
 pub const CARTAO_DA_PESSOA: &str = "cartao-da-pessoa";
 /// A barra dos controles embaixo da tela grande, seja uma transmissão (colada nela) ou a música (10 de folga e 36 de altura)
 pub const CONTROLES_DA_TELA: f32 = 46.0;
+/// Na tela cheia, a barra some depois deste tempo com o mouse parado fora dela
+pub const BARRA_DA_CHEIA_DURA: Duration = Duration::from_millis(2500);
 /// O espaço da pílula "Abrir as telas" acima do player, quando as telas estão minimizadas e a música está no palco
 pub const PILULA_DAS_TELAS: f32 = 50.0;
 /// O campo de escrever da conversa aberta, para o foco ir para ele ao abrir
@@ -471,6 +473,9 @@ pub enum Mensagem {
     Destacar(String),
     SoEsta,
     AlternarTelaCheia,
+    /// O mouse andou na tela cheia (None: saiu da janela)
+    MouseNaCheia(Option<iced::Point>),
+    ConferirBarraDaCheia,
     SairDaTelaCheia,
     VolumeDaTela(String, f32),
     /// A atenuação: quanto abaixa (0 a 100), e se abaixa também quando eu falo
@@ -1440,6 +1445,10 @@ pub struct App {
     /// Só o destaque aparece, e os outros ficam em pausa
     pub so_esta: bool,
     pub tela_cheia: bool,
+    /// Onde o mouse andou por último na tela cheia, e quando: a barra dela aparece com ele e some com ele parado
+    pub mouse_na_cheia: Option<(iced::Point, Instant)>,
+    /// Saiu da tela cheia por outro caminho (minimizar, fechar a tela): a janela ainda precisa voltar ao tamanho normal
+    voltar_a_janela: bool,
     /// A janela já está no lugar guardado: antes disso, o tamanho dela é o de fábrica e não se guarda
     janela_no_lugar: bool,
     pub prefs: Preferencias,
@@ -2278,6 +2287,8 @@ impl App {
             destaque: None,
             so_esta: false,
             tela_cheia: false,
+            mouse_na_cheia: None,
+            voltar_a_janela: false,
             janela_no_lugar: false,
             prefs,
             ajustes_de_voz: false,
@@ -4090,7 +4101,24 @@ impl App {
     }
 
     fn sair_da_tela_cheia(&mut self) {
-        self.tela_cheia = false;
+        self.voltar_a_janela |= std::mem::take(&mut self.tela_cheia);
+        self.mouse_na_cheia = None;
+    }
+
+    /// Onde fica a barra da tela cheia, enquanto está à vista
+    pub fn barra_da_cheia(&self) -> Option<iced::Rectangle> {
+        let lugar = self.lugares().into_iter().next()?;
+        let altura = CONTROLES_DA_TELA + 1.0;
+        (self.tela_cheia && self.mouse_na_cheia.is_some() && !self.em_flutuante(&lugar.id)).then(|| iced::Rectangle { x: 0.0, y: self.tamanho.height - altura, width: self.tamanho.width, height: altura })
+    }
+
+    /// O que o app mostra por cima do vídeo, em pixels da janela: a barra da tela cheia ou o menu Mais
+    fn furo_no_video(&self) -> Option<Furo> {
+        let e = self.escala;
+        if self.tela_cheia {
+            return self.barra_da_cheia().map(|r| (0, (r.y * e).round() as i32, (r.width * e).ceil() as i32, (r.height * e).ceil() as i32, 0));
+        }
+        self.furo_do_mais()
     }
 
     /// A música na janela flutuante ocupa a janela toda, dentro da moldura
@@ -4125,7 +4153,7 @@ impl App {
 
     /// O Mais aberto aparece por cima do vídeo e do player por um furo na janela deles, e eles continuam à vista em volta
     fn furar_os_videos(&mut self) {
-        let furo = self.furo_do_mais();
+        let furo = self.furo_no_video();
         if furo.is_none() && self.furos.is_empty() {
             return;
         }
@@ -4995,7 +5023,7 @@ impl App {
     }
 
     pub fn update(&mut self, mensagem: Mensagem) -> Task<Mensagem> {
-        let antes = (self.cobre_palco(), self.area_do_mais());
+        let antes = (self.cobre_palco(), self.area_do_mais(), self.barra_da_cheia());
         // Escolher um item do menu Mais fecha o menu
         if (self.mais_aberto || self.menu_da_conta) && matches!(mensagem, Mensagem::IrParaInicio | Mensagem::AlternarConta | Mensagem::AbrirConfiguracoes(_) | Mensagem::AbrirNovidades | Mensagem::Sair | Mensagem::ContaSair) {
             self.mais_aberto = false;
@@ -5026,13 +5054,18 @@ impl App {
                 tarefas.push(em_thread(move || crate::previa::buscar(&video), move |previa| Mensagem::PreviaChegou(id, previa)));
             }
         }
+        if std::mem::take(&mut self.voltar_a_janela)
+            && let Some(id) = self.id
+        {
+            tarefas.push(window::set_mode(id, window::Mode::Windowed));
+        }
         let tarefa = Task::batch(tarefas);
         self.bordas_das_flutuantes();
         self.atualizar_chat_jogo();
         if let Some(b) = &self.bandeja {
             b.em_call(self.na_voz);
         }
-        if antes != (self.cobre_palco(), self.area_do_mais()) {
+        if antes != (self.cobre_palco(), self.area_do_mais(), self.barra_da_cheia()) {
             self.atualizar_janelas();
             self.acompanhar_a_musica();
         }
@@ -5576,9 +5609,24 @@ impl App {
             }
             Mensagem::AlternarTelaCheia => {
                 self.tela_cheia = !self.tela_cheia;
+                self.mouse_na_cheia = None;
                 let modo = if self.tela_cheia { window::Mode::Fullscreen } else { window::Mode::Windowed };
                 self.atualizar_janelas();
                 return self.id.map_or(Task::none(), |id| window::set_mode(id, modo));
+            }
+            Mensagem::MouseNaCheia(onde) => {
+                // O Windows repete a posição quando a barra abre ou fecha: só vale se o mouse andou mesmo
+                self.mouse_na_cheia = match onde {
+                    Some(p) if self.tela_cheia && self.mouse_na_cheia.is_none_or(|(antes, _)| antes != p) => Some((p, Instant::now())),
+                    Some(_) => self.mouse_na_cheia,
+                    None => None,
+                };
+            }
+            Mensagem::ConferirBarraDaCheia => {
+                let na_barra = |p: iced::Point| self.barra_da_cheia().is_some_and(|r| r.contains(p));
+                if self.mouse_na_cheia.is_some_and(|(p, quando)| quando.elapsed() >= BARRA_DA_CHEIA_DURA && !na_barra(p)) {
+                    self.mouse_na_cheia = None;
+                }
             }
             Mensagem::SairDaTelaCheia => {
                 // Esc fecha o passo a passo antes de tudo, e deixa o app como está
@@ -6945,6 +6993,10 @@ impl App {
                 let existe = if musica { self.ouvindo && self.ouvinte.player.is_some() } else { self.videos.iter().any(|v| v.id == id) };
                 if self.flutuantes.iter().any(|(de, _)| *de == id) || !existe || self.flutuantes.len() >= crate::flutuante::MAX_VAGAS {
                     return Task::none();
+                }
+                // A tela cheia é do vídeo, que sai daqui para a janela flutuante
+                if !musica {
+                    self.sair_da_tela_cheia();
                 }
                 // A primeira vaga livre, com o lugar e a transparência que ela tinha da última vez
                 let vaga = (0..).find(|n| !self.flutuantes.iter().any(|(_, j)| j.vaga == *n)).unwrap_or(0);
@@ -8730,6 +8782,12 @@ impl App {
         if !self.videos.is_empty() || self.video_escondido {
             lista.push(iced::time::every(Duration::from_secs(1)).map(|_| Mensagem::OlharJanela));
         }
+        if self.tela_cheia {
+            lista.push(iced::event::listen_with(mouse_na_cheia));
+            if self.mouse_na_cheia.is_some() {
+                lista.push(iced::time::every(Duration::from_millis(250)).map(|_| Mensagem::ConferirBarraDaCheia));
+            }
+        }
         if self.escolhendo_tecla {
             lista.push(iced::time::every(Duration::from_millis(40)).map(|_| Mensagem::OlharTecla));
         }
@@ -8826,6 +8884,15 @@ fn mouse_na_barra(evento: iced::Event, _: iced::event::Status, _: window::Id) ->
     match evento {
         iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Mensagem::MouseNaBarra(position)),
         iced::Event::Mouse(iced::mouse::Event::CursorLeft) => Some(Mensagem::MouseNaBarra(iced::Point::new(-1.0, -1.0))),
+        _ => None,
+    }
+}
+
+/// O mouse na tela cheia, que mostra a barra dela
+fn mouse_na_cheia(evento: iced::Event, _: iced::event::Status, _: window::Id) -> Option<Mensagem> {
+    match evento {
+        iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Mensagem::MouseNaCheia(Some(position))),
+        iced::Event::Mouse(iced::mouse::Event::CursorLeft) => Some(Mensagem::MouseNaCheia(None)),
         _ => None,
     }
 }
