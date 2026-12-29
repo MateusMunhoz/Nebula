@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('api', {
   ptt: (vk) => ipcRenderer.invoke('ptt', Number(vk) || 0),
   noiseWasm: (simd) => ipcRenderer.invoke('noise-wasm', !!simd),
   chatCompose: (on, opening = false) => ipcRenderer.invoke('chat-compose', !!on, !!opening),
+  // Uma página das Configurações do Windows: 'microfone' ou 'som' (main/config-windows.js). Devolve true se abriu
+  abrirConfigWindows: (qual) => ipcRenderer.invoke('abrir-config-windows', String(qual || '')),
   openLink: (url) => ipcRenderer.invoke('open-link', url),
   youtubePrevia: (id) => ipcRenderer.invoke('youtube-previa', String(id || '')),
   // Escolher a música no YouTube dentro do app (main/youtube-escolher.js): a página do YouTube não fala com a página do

@@ -126,6 +126,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 |---------|-----------|
 | `contexto.js` | O que as janelas dividem (`janelas.main`, `janelas.chat`, modo de ajuste, modo de escrever) e o `sendMain` |
 | `nativos.js` | Prioridade, medidas das Estatísticas, NVENC direto (`videocap.exe`), som sem o próprio app (`audiocap.exe`) |
+| `config-windows.js` | Abre uma página das Configurações do Windows (`window.api.abrirConfigWindows('microfone' \| 'som')`): lista fixa, a página nunca manda endereço |
 | `janela-flutuante.js` | Vagas, fila, transparência e modo de ajuste das janelas flutuantes |
 | `chat-jogo.js` | A janela do chat por cima do jogo e o modo de escrever (Ctrl+Enter) |
 | `atalhos.js` | Atalhos globais e o apertar para falar (`teclas.exe`) |

@@ -26,6 +26,7 @@ const escolhedorYt = criarEscolhedor({
 let vozCmd = null; // comando de voz: Whisper baixado só por quem liga (criado quando o app fica pronto)
 const sessoes = require('./main/sessoes');
 const celular = require('./main/celular');
+const { abrirConfigWindows } = require('./main/config-windows');
 const { dedupeWindows, thumbSignature } = require('./main/fontes');
 const { createRazzeService } = require('./main/razze-service');
 const razze = createRazzeService();
@@ -676,6 +677,7 @@ if (hasSingleInstance) app.whenReady().then(() => {
   ipcMain.handle('open-link', (_e, url) => {
     if (typeof url === 'string' && /^https?:\/\/[^\s]+$/i.test(url)) shell.openExternal(url);
   });
+  ipcMain.handle('abrir-config-windows', (_e, qual) => abrirConfigWindows(qual, { abrir: (url) => shell.openExternal(url) }));
   ipcMain.handle('restart-app', restartApp);
 
   // A sala aberta aparece na lista de sessões de quem está na rede (menos se foi criada oculta)
