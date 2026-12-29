@@ -222,14 +222,77 @@ function diagnosticoDoEnvio() {
 function diagnosticoDaChegada(id) {
   const ruim = (rx) => !!rx && (rx.perdaAgora > DIAG_PERDA || (rx.pingMs ?? 0) > DIAG_PING || (rx.travadas30s ?? 0) >= DIAG_TRAVADAS);
   const rx = state.in.get(id)?.rx;
-  if (!rx || rx.once) return null;
+  if (!rx) return null;
   if (!ruim(rx)) return { nivel: 'bom', texto: `A tela de ${nameOf(id)} está chegando bem.` };
-  const outras = [...state.in].filter(([oid, l]) => oid !== id && l.rx && !l.rx.once);
-  if (outras.length && outras.every(([, l]) => ruim(l.rx))) {
+  const quem = RedeModelo.culpado([...state.in].filter(([oid, l]) => oid !== id && telaMedida(l)).map(([, l]) => ruim(l.rx)));
+  if (quem === 'eu') {
     return { nivel: 'ruim', texto: 'Todas as telas que você assiste estão chegando mal: o problema parece ser a sua internet (download ou Wi-Fi).' };
   }
-  if (outras.length) return { nivel: 'atencao', texto: `Só a tela de ${nameOf(id)} chega mal; as outras estão bem. O problema parece ser a internet de envio de ${nameOf(id)}.` };
+  if (quem === 'outro') return { nivel: 'atencao', texto: `Só a tela de ${nameOf(id)} chega mal; as outras estão bem. O problema parece ser a internet de envio de ${nameOf(id)}.` };
   return { nivel: 'atencao', texto: `A tela de ${nameOf(id)} está chegando instável. Pode ser a internet de envio de ${nameOf(id)} ou a sua: se ${nameOf(id)} abrir as Estatísticas e vir "chega mal para todos", é a internet dele.` };
+}
+
+// ---------- Internet ruim, sem abrir as Estatísticas ----------
+// Tela em pausa ou desconectada não tem medida nova: não conta, nem para comparar
+const telaMedida = (l) => !!l.rx && !l.self && l.videoOn !== false && l.pc.connectionState === 'connected';
+// Mais rígido que o diagnóstico: no WebRTC, a travada sozinha não conta, porque uma tela parada (alguém lendo) também conta como travada.
+// No "uma vez só", ela é quadro que deixou de vir pela rede (encode-once.js)
+const redeRuim = (rx) => (rx.once ? rx.travadas30s >= DIAG_TRAVADAS : rx.perdaAgora > DIAG_PERDA || (rx.pingMs ?? 0) > DIAG_PING);
+
+// A cada segundo, junto com as medidas (ensureStats, assistir.js)
+function avisarRedeRuim() {
+  const telas = [...state.in].filter(([, l]) => l.tile?.rede);
+  for (const [, l] of telas) {
+    if (telaMedida(l)) RedeModelo.medir(l.rede ||= {}, redeRuim(l.rx));
+    else l.rede = null;
+  }
+  for (const [id, l] of telas) {
+    const quem = l.rede?.ligado && !state.pips.has(id)
+      ? RedeModelo.culpado(telas.filter(([oid, x]) => oid !== id && x.rede).map(([, x]) => !!x.rede.ligado)) : '';
+    pintarRedeRuim(id, l.tile, quem);
+  }
+}
+function pintarRedeRuim(id, tile, quem) {
+  const texto = quem && RedeModelo.avisoDaChegada(quem, nameOf(id));
+  if (tile.redeTexto === texto) return;
+  tile.redeTexto = texto;
+  if (!texto) return tile.rede.replaceChildren();
+  // O leitor de tela diz uma vez só: nem de novo se a internet vai e volta, nem a mesma frase em cada tela
+  const outra = [...state.in.values()].some((l) => l.tile !== tile && l.tile?.redeTexto === texto);
+  tile.rede.setAttribute('aria-live', tile.redeAvisou || outra ? 'off' : 'polite');
+  tile.redeAvisou = true;
+  const faixa = document.createElement('div');
+  faixa.className = 'tile-rede-faixa';
+  faixa.innerHTML = ICON.warn;
+  const span = document.createElement('span');
+  span.textContent = texto;
+  faixa.append(span);
+  if (quem === 'eu' && !state.focus) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn small';
+    b.textContent = 'Ver só esta';
+    b.title = 'As outras telas ficam em pausa e a internet sobra para esta';
+    b.onclick = (e) => { e.stopPropagation(); setFocus(id); };
+    faixa.append(b);
+  }
+  tile.rede.replaceChildren(faixa);
+}
+
+// Quem transmite: um aviso só por transmissão, com o botão que resolve daqui. Com o app escondido (jogo), espera ele voltar.
+// ativos: as conexões medidas agora (startOutStats, transmitir.js, a cada 2 s)
+function avisarEnvioRuim(ativos) {
+  for (const l of ativos) {
+    const ruim = l.dc ? (l.behind || 0) > (l.behindAntes || 0) : l.limite === 'bandwidth' || linkRuim(l.chegada);
+    l.behindAntes = l.behind || 0;
+    RedeModelo.medir(l.envio ||= {}, ruim, 10); // 20 s: a conexão nova começa devagar, medindo a rede
+  }
+  if (perf.avisouEnvio || document.hidden) return;
+  const vendo = [...state.out].filter(([, l]) => ativos.includes(l)).map(([id, l]) => ({ nome: nameOf(id), ruim: !!l.envio.ligado }));
+  const texto = RedeModelo.avisoDoEnvio(perf.live.limite === 'cpu', vendo);
+  if (!texto) return;
+  perf.avisouEnvio = true;
+  toast(texto + '.', 'info', QUALIDADE_MENOR[state.quality] ? { label: 'Baixar a qualidade', run: () => void baixarQualidade() } : null);
 }
 
 function renderStreamStats() {

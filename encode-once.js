@@ -436,7 +436,7 @@ function setupOnceReceiver(link, dc) {
   const gen = new MediaStreamTrackGenerator({ kind: 'video' });
   const r = {
     dc, gen, writer: gen.writable.getWriter(), decoder: null, codec: '', hardware: null,
-    frame: null, waitKey: true, width: 0, height: 0, decoded: 0, bytes: 0,
+    frame: null, waitKey: true, width: 0, height: 0, decoded: 0, bytes: 0, seq: 0, saltos: 0,
   };
   link.once = r;
   setVideoTrack(link, gen);
@@ -517,6 +517,9 @@ function onPart(link, buf) {
   const f = r.frame;
   r.frame = null;
   r.bytes += f.size;
+  // O canal entrega tudo em ordem: número que pula é quadro que quem transmite deixou de mandar porque a internet entre os dois não deu conta
+  if (r.seq && f.seq > r.seq + 1) r.saltos++;
+  r.seq = f.seq;
   clipFeed(link, f.key, f.ts, joinParts(f), () => askKeyFrom(r)); // últimos segundos para o clipe (renderer/clipes.js)
   decodeFrame(link, f);
 }

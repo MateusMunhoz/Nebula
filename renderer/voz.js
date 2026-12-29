@@ -68,7 +68,7 @@ function volBubble(d, text, x, y) {
     b.setAttribute('role', 'status');
     Object.assign(b.style, {
       position: 'fixed', zIndex: '60', pointerEvents: 'none', padding: '5px 10px', borderRadius: '6px', whiteSpace: 'nowrap',
-      background: THEME.glass, border: `1px solid ${THEME.line}`, color: THEME.text, fontFamily: THEME.font, fontSize: '12.5px', fontWeight: '600',
+      background: THEME.glass, border: `1px solid ${THEME.line}`, color: THEME.text, fontFamily: THEME.font, fontSize: THEME.letra(12.5), fontWeight: '600',
     });
     d.body.append(b);
   }

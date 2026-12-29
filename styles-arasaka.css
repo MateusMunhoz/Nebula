@@ -11,7 +11,7 @@
   --bracket: linear-gradient(var(--accent), var(--accent)) 0 0 / 14px 2px no-repeat,
              linear-gradient(var(--accent), var(--accent)) 0 0 / 2px 14px no-repeat;
 }
-:root[data-skin="arasaka"] ::selection { background: var(--accent); color: #000; }
+:root[data-skin="arasaka"] ::selection { background: var(--accent); color: var(--accent-ink); }
 
 /* Cantos retos em tudo o que é caixa (a bolinha das pessoas continua redonda) */
 :root[data-skin="arasaka"] :is(.btn, .seu-sinal, .pane-tabs, .room-menu, .tile, .dialog, .workspace-pane, .panel, .home-card, .theme-card, .person-card,
@@ -22,9 +22,9 @@
 /* A caixinha do perfil (lista da voz) e o menu da música da barrinha: o colchete de mira, como os painéis */
 :root[data-skin="arasaka"] :is(.sky-focus.sky-pop, .rail-music-menu) { background: var(--bracket), var(--panel); border-color: var(--line-strong); }
 :root[data-skin="arasaka"] .sky-focus.sky-pop.has-bg { background: var(--bracket), linear-gradient(var(--scrim), var(--scrim)), var(--fundo) center / cover no-repeat, var(--panel); }
-:root[data-skin="arasaka"] .sky-focus-where { font-family: var(--font-console); color: var(--accent); }
-:root[data-skin="arasaka"] .sky-focus-name { text-transform: uppercase; letter-spacing: .2em; font-size: 13px; color: var(--accent); }
-:root[data-skin="arasaka"] .rail-music-head strong { text-transform: uppercase; letter-spacing: .14em; font-size: 12px; color: var(--accent); }
+:root[data-skin="arasaka"] .sky-focus-where { font-family: var(--font-console); color: var(--accent-text); }
+:root[data-skin="arasaka"] .sky-focus-name { text-transform: uppercase; letter-spacing: .2em; font-size: 13px; color: var(--accent-text); }
+:root[data-skin="arasaka"] .rail-music-head strong { text-transform: uppercase; letter-spacing: .14em; font-size: 12px; color: var(--accent-text); }
 
 /* Colchete vermelho no canto de cima dos painéis, como a mira da referência */
 :root[data-skin="arasaka"] :is(.seu-sinal, .pane-tabs, .room-menu, .workspace-pane, .panel, .home-card, .dialog) { background: var(--bracket), var(--panel); }
@@ -56,18 +56,18 @@
 
 /* Rótulos em caixa alta e espaçados; números em fonte fixa */
 :root[data-skin="arasaka"] :is(.pane-head h2, .chat-title, .stream-pane-head h2, .dialog h2, .settings-section h3, h3) {
-  text-transform: uppercase; letter-spacing: .28em; font-size: 12.5px; font-weight: 600; color: var(--accent);
+  text-transform: uppercase; letter-spacing: .28em; font-size: 12.5px; font-weight: 600; color: var(--accent-text);
 }
 :root[data-skin="arasaka"] .tile-chip { font-family: var(--font-console); font-weight: 400; letter-spacing: .08em; text-transform: uppercase; }
-:root[data-skin="arasaka"] .tile-chip:not(.live) { background: transparent; border: 1px solid var(--ok); color: var(--ok); }
-:root[data-skin="arasaka"] .tile-name-text, :root[data-skin="arasaka"] .msg-who { color: var(--ok); }
-:root[data-skin="arasaka"] .msg-who[data-name-of="me"] { color: var(--accent); }
+:root[data-skin="arasaka"] .tile-chip:not(.live) { background: transparent; border: 1px solid var(--ok); color: var(--ok-text); }
+:root[data-skin="arasaka"] .tile-name-text, :root[data-skin="arasaka"] .msg-who { color: var(--ok-text); }
+:root[data-skin="arasaka"] .msg-who[data-name-of="me"] { color: var(--accent-text); }
 :root[data-skin="arasaka"] .workspace-tab[aria-pressed=true], :root[data-skin="arasaka"] .workspace-tab[aria-expanded=true] {
-  border-color: var(--accent); color: var(--accent); background: rgba(255, 31, 79, .08);
+  border-color: var(--accent); color: var(--accent-text); background: rgba(255, 31, 79, .08);
 }
 
 /* Barra de título: o nome em vermelho, espaçado */
-:root[data-skin="arasaka"] .titlebar span { text-transform: uppercase; letter-spacing: .3em; font-size: 12px; color: var(--accent); }
+:root[data-skin="arasaka"] .titlebar span { text-transform: uppercase; letter-spacing: .3em; font-size: 12px; color: var(--accent-text); }
 
 /* Saguão: o nome em pé, com listras, e uma linha vermelha ao lado */
 :root[data-skin="arasaka"] .home-screen::before {
@@ -111,15 +111,15 @@
 :root[data-skin="arasaka"] .titlebar .brand-name::after { content: " // ARASAKA"; color: var(--muted); }
 :root[data-skin="arasaka"] .titlebar::after {
   content: "荒坂  ·  REDE SEGURA  ·  接続中"; position: absolute; right: 160px; font: 400 11px/1 var(--font-console);
-  letter-spacing: .25em; color: var(--ok); opacity: .8;
+  letter-spacing: .25em; color: var(--ok-text); opacity: .8;
 }
 :root[data-skin="arasaka"] .brand-mark::after {
-  content: "// 荒坂 ARASAKA CORP."; margin-left: 6px; font: 600 11px/1 var(--font-body); letter-spacing: .3em; color: var(--accent);
+  content: "// 荒坂 ARASAKA CORP."; margin-left: 6px; font: 600 11px/1 var(--font-body); letter-spacing: .3em; color: var(--accent-text);
 }
 :root[data-skin="arasaka"] .chat-title::after { content: "  会話"; color: var(--muted); letter-spacing: .1em; }
 :root[data-skin="arasaka"] #voicePaneTitle::after { content: "  音声"; color: var(--muted); letter-spacing: .1em; }
 :root[data-skin="arasaka"] .stream-pane-head h2::after { content: "  配信"; color: var(--muted); letter-spacing: .1em; }
-:root[data-skin="arasaka"] .toast::before { content: "荒坂 // "; color: var(--accent); font-weight: 700; }
+:root[data-skin="arasaka"] .toast::before { content: "荒坂 // "; color: var(--accent-text); font-weight: 700; }
 :root[data-skin="arasaka"] ::-webkit-scrollbar-thumb { background-color: rgba(255, 31, 79, .45) !important; border-radius: 0 !important; }
 
 /* Sem transmissão na tela: o emblema e "arasaka" na fonte do logo ao fundo, com listras, e a linha de sistema embaixo */
@@ -142,7 +142,7 @@
 
 /* Listas de amigos e conversas (envelope): cantos retos e os títulos no vermelho do tema */
 :root[data-skin="arasaka"] :is(.hub-room, .hub-badge) { border-radius: 0; }
-:root[data-skin="arasaka"] .hub-section { color: var(--accent); letter-spacing: .24em; }
+:root[data-skin="arasaka"] .hub-section { color: var(--accent-text); letter-spacing: .24em; }
 :root[data-skin="arasaka"] .hub-room .btn.small { letter-spacing: .08em; }
 
 /* Chat como terminal: fonte fixa, tela preta com linhas de monitor, "[hh:mm] nome > texto", cursor piscando no fim
@@ -165,20 +165,20 @@
 :root[data-skin="arasaka"] .msg-time::after { content: "]"; }
 :root[data-skin="arasaka"] .msg-who { font-weight: 600; text-shadow: 0 0 8px currentColor; }
 :root[data-skin="arasaka"] .msg-sep { font-size: 0; }
-:root[data-skin="arasaka"] .msg-sep::before { content: " › "; font-size: 12.5px; color: var(--accent); }
+:root[data-skin="arasaka"] .msg-sep::before { content: " › "; font-size: 12.5px; color: var(--accent-text); }
 :root[data-skin="arasaka"] .msg-line .avatar { border-radius: 0; width: 16px; height: 16px; vertical-align: -3px; }
-:root[data-skin="arasaka"] .msg-text a { color: var(--ok); text-decoration: underline; text-underline-offset: 2px; }
+:root[data-skin="arasaka"] .msg-text a { color: var(--ok-text); text-decoration: underline; text-underline-offset: 2px; }
 :root[data-skin="arasaka"] .msg.mentioned { margin-left: -12px; padding-left: 9px; border-left: 2px solid var(--accent); border-radius: 0; background: rgba(255, 31, 79, .08); }
-:root[data-skin="arasaka"] .mention { border-radius: 0; padding: 0 2px; background: transparent; color: var(--accent); }
+:root[data-skin="arasaka"] .mention { border-radius: 0; padding: 0 2px; background: transparent; color: var(--accent-text); }
 :root[data-skin="arasaka"] .mention::before { content: "<"; opacity: .6; }
 :root[data-skin="arasaka"] .mention::after { content: ">"; opacity: .6; }
-:root[data-skin="arasaka"] .mention.me { background: var(--accent); color: #000; }
+:root[data-skin="arasaka"] .mention.me { background: var(--accent); color: var(--accent-ink); }
 /* Mensagens novas: uma linha tracejada, como um separador de log */
 :root[data-skin="arasaka"] .new-divider { font-weight: 400; font-size: 12px; letter-spacing: .2em; text-transform: uppercase; }
 :root[data-skin="arasaka"] .new-divider::before, :root[data-skin="arasaka"] .new-divider::after { height: 0; border-top: 1px dashed var(--accent); background: none; }
 /* Conversa vazia: a mensagem de boas-vindas como saída do terminal */
 :root[data-skin="arasaka"] #chatEmpty { padding: 10px 12px; border: 1px solid var(--line); background: var(--ak-term-bg); color: var(--muted); font-size: 12px; }
-:root[data-skin="arasaka"] #chatEmpty::before { content: "> CANAL ABERTO. AGUARDANDO TRANSMISSÃO…\A"; white-space: pre-wrap; color: var(--accent); letter-spacing: .06em; }
+:root[data-skin="arasaka"] #chatEmpty::before { content: "> CANAL ABERTO. AGUARDANDO TRANSMISSÃO…\A"; white-space: pre-wrap; color: var(--accent-text); letter-spacing: .06em; }
 /* Escrever: sem barra. A linha de escrever é a última linha do console: "›" e o texto, na mesma tela preta da
    conversa (a lista perde a borda de baixo e a linha encosta nela). Enter manda; o botão de enviar some. Com o
    campo vazio e sem foco, um bloco pisca no lugar do cursor. O clipe fica pequeno, no fim da linha. */
@@ -192,7 +192,7 @@
 }
 :root[data-skin="arasaka"] .chat-staged:not([hidden]) + #chatForm { margin-top: 0; border-top: 1px solid var(--line); padding-top: 8px; }
 :root[data-skin="arasaka"] #chatForm::before {
-  content: "›"; flex: none; padding-right: 8px; font: 600 12.5px/1.55 var(--ak-mono); color: var(--accent); text-shadow: 0 0 8px currentColor;
+  content: "›"; flex: none; padding-right: 8px; font: 600 12.5px/1.55 var(--ak-mono); color: var(--accent-text); text-shadow: 0 0 8px currentColor;
 }
 :root[data-skin="arasaka"] #chatForm textarea {
   min-height: 20px; padding: 0; border: 0; border-radius: 0; font-size: 12.5px; line-height: 1.55; color: var(--ak-term-text);
@@ -206,7 +206,7 @@
 @media (prefers-reduced-motion: reduce) { :root[data-skin="arasaka"] #chatForm textarea:placeholder-shown:not(:focus) { animation: none; background-size: 8px 14px; } }
 :root[data-skin="arasaka"] #chatForm #chatSend { display: none; }
 :root[data-skin="arasaka"] #chatForm #chatAttach { order: 2; width: 20px; height: 20px; border: 0; background: transparent; color: var(--muted); opacity: .6; }
-:root[data-skin="arasaka"] #chatForm #chatAttach:hover, :root[data-skin="arasaka"] #chatForm #chatAttach:focus-visible { opacity: 1; color: var(--accent); background: transparent; }
+:root[data-skin="arasaka"] #chatForm #chatAttach:hover, :root[data-skin="arasaka"] #chatForm #chatAttach:focus-visible { opacity: 1; color: var(--accent-text); background: transparent; }
 :root[data-skin="arasaka"] #chatForm #chatAttach svg { width: 14px; height: 14px; }
 /* Mensagens diretas: a caixa de escrever continua como um prompt dentro de uma caixa ("›" na frente) */
 :root[data-skin="arasaka"] .dm-form { align-items: center; gap: 0; padding: 0 0 0 0; border: 1px solid var(--line); border-radius: 0; background: var(--ak-term-bg); }
@@ -215,7 +215,7 @@
 :root[data-skin="arasaka"] .dm-form .dm-attach { order: 0; }
 :root[data-skin="arasaka"] .dm-form textarea { order: 2; }
 :root[data-skin="arasaka"] .dm-form .dm-send { order: 3; }
-:root[data-skin="arasaka"] .dm-form::before { content: "›"; order: 1; flex: none; padding: 0 2px 0 4px; font: 600 15px/1 var(--ak-mono); color: var(--accent); text-shadow: 0 0 8px currentColor;
+:root[data-skin="arasaka"] .dm-form::before { content: "›"; order: 1; flex: none; padding: 0 2px 0 4px; font: 600 15px/1 var(--ak-mono); color: var(--accent-text); text-shadow: 0 0 8px currentColor;
   animation: ak-prompt 1.1s steps(1) infinite; }
 @keyframes ak-prompt { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { :root[data-skin="arasaka"] .dm-form::before { animation: none; } }
@@ -233,12 +233,12 @@
 /* Barra de conversas no tema: cantos retos, rótulo no vermelho e o colchete de mira nas janelas */
 :root[data-skin="arasaka"] .dm-window { border-radius: 0; background: var(--bracket), var(--panel); }
 :root[data-skin="arasaka"] :is(.dm-chip-btn, .dm-dot) { border-radius: 0; }
-:root[data-skin="arasaka"] .dm-bar-label { color: var(--accent); }
+:root[data-skin="arasaka"] .dm-bar-label { color: var(--accent-text); }
 :root[data-skin="arasaka"] .dm-chip { font-family: var(--ak-mono); font-size: 12px; letter-spacing: .04em; }
 :root[data-skin="arasaka"] :is(.dm-list, .dm-form textarea) { font-family: var(--ak-mono); }
 /* Mensagens diretas: o cursor piscando depois da última linha (no chat da sala, quem pisca é a linha de escrever) */
 :root[data-skin="arasaka"] .dm-list::after {
-  content: "›  █"; flex: none; margin-top: 4px; font-size: 12.5px; color: var(--accent); white-space: pre;
+  content: "›  █"; flex: none; margin-top: 4px; font-size: 12.5px; color: var(--accent-text); white-space: pre;
   animation: ak-cursor 1.1s steps(1) infinite;
 }
 @keyframes ak-cursor { 50% { opacity: 0; } }

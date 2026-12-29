@@ -92,6 +92,8 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | — | `playlists-modelo.js`, `playlists.js`, `musica-janela.js` | Playlists: as regras e a validação do que vem de outros PCs (com teste); guardar, mostrar para a sala e trazer do YouTube; a janela Música, a rádio do canal e ouvir só a música |
 | — | `status.js`, `menu-pessoa.js`, `amigo-prova.js` | O status e o que ele cala; o menu do botão direito na pessoa; a prova de que a pessoa da sala é mesmo a conta do amigo |
 | — | `mensagens-conversa.js` | Mensagens privadas: a fila sem internet, silenciar, apagar deste PC e o menu da conversa |
+| — | `preferencias-modelo.js` › `palette` | As cores do tema. Letra em cima de uma cor cheia usa a tinta dela (`--primary-ink`, `--accent-ink`, `--live-ink`, `--warn-ink`, `--ok-ink`); destaque **escrito** usa `--accent-text`, `--live-text`, `--warn-text`, `--ok-text`, nunca a cor pura. `tests/contraste.test.js` mede todos os temas (4,5 no texto, 3 no contorno dos campos) |
+| — | `configuracoes.js` › `prepararLetras` | Tamanho do texto: os .css continuam em px; com Grande ou Maior, as letras de menos de 24 px viram `px × --texto` ao abrir. Largura fixa que guarda texto usa `calc(… * var(--texto, 1))`; nas janelas montadas por código, `THEME.letra(px)` |
 | — | `cores-miniatura.js` | A miniatura clicável de Configurações › Cores, com Desfazer e o aviso de contraste |
 | 23b | `perfil-fixo.js` (depois do `ceu-voz.js`) | Perfil num cartão que flutua ao lado de onde abriu (`renderSkyPage` no modo `fixo`, com `dadosDoPerfil` do `ceu-voz.js`); abre por `openSkyProfile` e leva o foco para dentro, devolvendo ao fechar |
 | 24 | `clipe-mp4.js`, `clipes.js` | Clipe dos últimos segundos com som: buffer dos pedaços H.264 (do modo "uma vez só", ou recodificados no "uma por pessoa"), som em AAC/Opus, MP4 com o `mp4-muxer` de `vendor/`, duração, atalho, tesoura e aviso ([spec](spec/clipes.md)) |
@@ -161,6 +163,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 | `npm run test:clipe` | Clipe com H.264 e som de verdade (WebCodecs): monta o MP4 e abre num `<video>`; depois o modo "uma por pessoa" com uma faixa ao vivo dentro do app (uns 25 s) | Não |
 | `npm run test:e2e` | Tudo de ponta a ponta (uns 10 minutos) | Sim |
 | `npx electron tests/e2e/carga.cjs` | Se o app abre sem erro e os nomes globais existem (5 s) | Não |
+| `npx electron tests/e2e/avisos.cjs` | O aviso do Windows para mensagem privada (com a notificação trocada por uma de mentira) e os de internet ruim, assistindo e transmitindo (10 s) | Não |
 | `npx electron tests/e2e/chamada.cjs` | Ligar e atender com dois apps (modo Internet com o servidor de verdade em 127.0.0.1 e modo Radmin), a voz dos dois e mudar a senha (~30 s). Sem internet | Não |
 | `npx electron tests/e2e/comando-voz.cjs` | Comando de voz de ponta a ponta: liga, baixa o Whisper (internet na 1ª vez, ~70 MB, fica guardado na pasta temporária), grava de um microfone de mentira com a voz do Windows e confere o comando. Só Windows | Não |
 

@@ -1220,6 +1220,13 @@
         </section>
         <section id="settingsPanel-appearance" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-appearance" hidden>
           <h3 id="appearanceTitle">Aparência</h3>
+          <div class="settings-row"><span id="textoLabel" class="settings-label">Tamanho do texto</span>
+            <div class="seg" role="radiogroup" aria-labelledby="textoLabel">
+              <label><input type="radio" name="texto" value="normal"><span>Normal</span></label>
+              <label><input type="radio" name="texto" value="grande"><span>Grande</span></label>
+              <label><input type="radio" name="texto" value="maior"><span>Maior</span></label>
+            </div>
+          </div>
           <p class="hint" id="glassLabel">Material das janelas</p>
           <div class="seg glass-seg" role="radiogroup" aria-labelledby="glassLabel">
             <label><input type="radio" name="glass" value="opaque"><span class="glass-swatch" data-glass-swatch="opaque" aria-hidden="true"></span><span>Opaco</span></label>
@@ -1496,6 +1503,12 @@
             </div>
           </div>
           <p id="dmRetencaoHint" class="hint"></p>
+          <div class="extra-card">
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="dmAvisoTextoLabel">Mostrar o texto da mensagem no aviso</span><span class="hint" id="dmAvisoTextoHint">Desligado, o aviso do Windows diz só quem mandou. Enquanto você transmite a tela, o texto nunca aparece.</span></span>
+              <label class="switch"><input type="checkbox" id="dmAvisoTexto" role="switch" aria-labelledby="dmAvisoTextoLabel" aria-describedby="dmAvisoTextoHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+          </div>
         </section>
         <!-- Ajuda: os roteiros do passo a passo guiado (renderer/tour.js), os mesmos do "Como entrar numa sala?" do Início -->
         <section id="settingsPanel-help" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-help" hidden>
@@ -1888,6 +1901,7 @@
   <script src="renderer/resposta-modelo.js"></script>
   <script src="renderer/resposta.js"></script>
   <script src="renderer/chat.js"></script>
+  <script src="renderer/rede-modelo.js"></script>
   <script src="renderer/estatisticas.js"></script>
   <script src="renderer/novidades.js"></script>
   <script src="renderer/atualizacao.js"></script>

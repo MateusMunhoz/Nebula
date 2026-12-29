@@ -19,19 +19,26 @@ test('Cores escolhidas permanecem exatas e textos se adaptam a fundos opostos', 
   assert.equal(palette['--primary'], colors.detail1); assert.equal(palette['--ok'],colors.detail2);
   assert.equal(palette['--text'],'#000000'); assert.equal(palette['--surface-text'],'#FFFFFF');
 });
-test('Texto sobre tons médios: cinzas vizinhos não viram o tema, e cores vivas médias levam texto branco', () => {
+test('Tamanho do texto: três escolhas, o normal por padrão, e trocar de tema não muda', () => {
+  assert.equal(P.normalize(null).texto, 'normal');
+  for (const v of ['normal', 'grande', 'maior']) assert.equal(P.normalize({ texto: v }).texto, v);
+  for (const v of ['enorme', 3, null, 'constructor']) assert.equal(P.normalize({ texto: v }).texto, 'normal', String(v));
+  assert.equal(P.textSizes.normal, 1);
+  assert.ok(P.textSizes.grande > 1 && P.textSizes.maior > P.textSizes.grande);
+  for (const t of ['neon', 'eva']) assert.equal(P.applyTheme({ texto: 'maior' }, t).texto, 'maior', t);
+});
+test('Texto sobre uma cor: preto ou branco, o de maior contraste', () => {
   const base={main:'#22271E',secondary:'#2D3327',detail1:'#D6C45C',detail2:'#A6D089'};
   const on=(field,c)=>P.palette({...base,[field]:c});
-  // #757575 e #787878 ficavam um de cada lado do limiar antigo: o texto e o tema inteiro trocavam
-  for (const c of ['#757575','#787878','#8A8A8A']) {
+  for (const c of ['#333333','#757575']) {
     assert.equal(on('main',c)['--text'],'#FFFFFF',c); assert.equal(on('main',c)['color-scheme'],'dark',c);
     assert.equal(on('secondary',c)['--surface-text'],'#FFFFFF',c);
   }
   // Cinza claro de verdade continua com texto preto e tema claro
   assert.equal(on('main','#B0B0B0')['--text'],'#000000'); assert.equal(on('main','#B0B0B0')['color-scheme'],'light');
-  // Botão principal: azul, verde, vermelho e rosa médios com texto branco; amarelo e verde claro do padrão, preto
-  for (const c of ['#3B82F6','#16A34A','#EF4444','#F472B6']) assert.equal(on('detail1',c)['--primary-ink'],'#FFFFFF',c);
-  for (const c of ['#D6C45C','#A6D089','#FFB74D']) assert.equal(on('detail1',c)['--primary-ink'],'#000000',c);
+  // Botão principal: o branco em azul, verde e rosa médios ficava entre 2,6 e 3,8 (o mínimo é 4,5)
+  for (const c of ['#3455DB','#D1122B','#147D55']) assert.equal(on('detail1',c)['--primary-ink'],'#FFFFFF',c);
+  for (const c of ['#7FA3C7','#3B82F6','#16A34A','#F472B6','#D6C45C','#A6D089','#FFB74D']) assert.equal(on('detail1',c)['--primary-ink'],'#000000',c);
 });
 
 test('Sons fixos: os mesmos para todos, venha o que vier de preferência antiga, backup ou tema', () => {
@@ -226,10 +233,10 @@ test('Tema Hook: cores próprias', () => {
 });
 
 test('mensagens privadas: prazo do histórico e backup no celular, com padrão seguro e mantidos ao trocar de tema', () => {
-  assert.deepEqual(P.normalize(null).mensagens, { retencao: 'sempre', backup: false });
-  assert.deepEqual(P.normalize({ mensagens: { retencao: '30', backup: true } }).mensagens, { retencao: '30', backup: true });
-  assert.deepEqual(P.normalize({ mensagens: { retencao: '7', backup: 'sim' } }).mensagens, { retencao: 'sempre', backup: false });
-  assert.deepEqual(P.applyTheme({ mensagens: { retencao: '30', backup: true } }, 'neon').mensagens, { retencao: '30', backup: true });
+  assert.deepEqual(P.normalize(null).mensagens, { retencao: 'sempre', backup: false, avisoTexto: true });
+  assert.deepEqual(P.normalize({ mensagens: { retencao: '30', backup: true, avisoTexto: false } }).mensagens, { retencao: '30', backup: true, avisoTexto: false });
+  assert.deepEqual(P.normalize({ mensagens: { retencao: '7', backup: 'sim' } }).mensagens, { retencao: 'sempre', backup: false, avisoTexto: true });
+  assert.deepEqual(P.applyTheme({ mensagens: { retencao: '30', backup: true } }, 'neon').mensagens, { retencao: '30', backup: true, avisoTexto: true });
 });
 
 test('chat: prévia do YouTube ligada por padrão, só booleano, e mantida ao trocar de tema', () => {

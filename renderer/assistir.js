@@ -219,7 +219,12 @@ function createTile(id, name) {
     if (ambient.srcObject !== fonte) ambient.srcObject = fonte;
     ambient.hidden = !on;
   }, 500);
-  el.append(label, body, topo);
+  // Internet ruim: uma faixa curta embaixo da do nome (avisarRedeRuim, estatisticas.js). Fica sempre no quadro, vazia, para
+  // o leitor de tela perceber quando ela ganha texto
+  const rede = document.createElement('div');
+  rede.className = 'tile-rede';
+  rede.setAttribute('role', 'status');
+  el.append(label, body, topo, rede);
   // Roda do mouse em cima da tela: som dessa transmissão (a sua própria não tem som)
   el.addEventListener('wheel', (e) => {
     if (state.in.get(id)?.self) return;
@@ -238,7 +243,7 @@ function createTile(id, name) {
   $('tiles').append(el);
   setupTileDrag(id, el);
   el.dataset.person = id;
-  const tile = { el, video, cam, vol, overlay, pipNote, fs, focusBtn, pipBtn, syncMute, name, vendo, paused: false, mutedBefore: false, userMuted: false };
+  const tile = { el, video, cam, vol, overlay, rede, pipNote, fs, focusBtn, pipBtn, syncMute, name, vendo, paused: false, mutedBefore: false, userMuted: false };
   return tile;
 }
 
@@ -710,9 +715,11 @@ function ensureStats() {
         const secs = link.onceTs ? (now - link.onceTs) / 1000 : 0;
         const mbps = secs ? ((r.bytes - link.onceBytes) * 8) / secs / 1e6 : 0;
         const fps = secs ? (r.decoded - link.onceFrames) / secs : 0;
-        Object.assign(link, { onceTs: now, onceBytes: r.bytes, onceFrames: r.decoded });
+        link.rxTravadas = (link.rxTravadas || []).concat(r.saltos - (link.onceSaltos || 0)).slice(-30); // por segundo, últimos 30 s
+        Object.assign(link, { onceTs: now, onceBytes: r.bytes, onceFrames: r.decoded, onceSaltos: r.saltos });
         total += mbps;
-        link.rx = { codec: 'H.264', width: r.width, height: r.height, fps, mbps, lost: null, decoder: r.hardware === true ? 'placa de vídeo' : r.hardware === false ? 'processador' : null, once: true };
+        link.rx = { codec: 'H.264', width: r.width, height: r.height, fps, mbps, lost: null, decoder: r.hardware === true ? 'placa de vídeo' : r.hardware === false ? 'processador' : null, once: true,
+          travadas30s: link.rxTravadas.reduce((a, b) => a + b, 0) };
         continue;
       }
       let report;
@@ -740,6 +747,7 @@ function ensureStats() {
     }
     perf.live.downMbps = total;
     if (paint) $('downloadInfo').textContent = `Baixando ${total.toFixed(1)} Mbps no total`;
+    avisarRedeRuim();
   }, 1000);
 }
 
