@@ -527,5 +527,8 @@ function setupGeneralSettings() {
     field.oninput = () => change(field.value, field);
     field.onblur = () => { const value = AppPreferences.hex(field.value); if (value) field.value = value; };
   }
+  $('resetColors').onclick = () => { appPreferences.colors = { ...AppPreferences.defaults.colors }; renderGeneralSettings(); saveAppPreferences(); };
+  $('closeGeneralSettings').onclick = closeGeneralSettings;
+  renderGeneralSettings();
   window.addEventListener('beforeunload', () => appSounds.stopAll());
 }

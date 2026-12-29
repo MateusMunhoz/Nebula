@@ -136,6 +136,9 @@ app.whenReady().then(async()=>{
       await check('Escape fecha configurações',`$('generalSettingsDialog').hidden`);
       await run(`$('navSettings').click()`);
       await check('Configurações acessíveis na sala',`!$('generalSettingsDialog').hidden`);
+      await check('Restaurar cores padrão volta as cores',`(()=>{const antes={...appPreferences.colors};$('resetColors').click();const ok=JSON.stringify(appPreferences.colors)===JSON.stringify(AppPreferences.defaults.colors);appPreferences.colors=antes;renderGeneralSettings();saveAppPreferences();return ok})()`);
+      await run(`$('closeGeneralSettings').click();void 0;`);
+      await check('O X fecha as Configurações',`$('generalSettingsDialog').hidden`);
       await run(`closeGeneralSettings();void 0;`);
       // Abas do painel (docs/spec/sala-nova.md): Voz, Chat, Pessoas, lado a lado e recolhido (as telas sempre à vista)
       for (const [aba, juntos, recolhido, chat, voz] of [['voz',false,false,false,true],['chat',false,false,true,false],['pessoas',false,false,false,false],
