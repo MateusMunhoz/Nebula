@@ -52,14 +52,16 @@ pub enum MsgPlaylist {
     PorNaFila,
     /// Uma música só da playlist aberta
     PorUmaNaFila(usize),
-    /// O campo de cima: links ou o nome de uma música, para o canal
+    /// O clique na música da playlist aberta: toca ela já
+    TocarUma(usize),
+    /// O campo da janela: links ou o nome de uma música
     Procura(String),
+    /// O que está no campo vai para a rádio do canal
     Procurar,
     /// Os links do campo de cima, já com os títulos
     Prontas(Vec<Musica>),
-    /// O campo da playlist aberta: links ou o nome de uma música
-    Adicionar(String),
-    AdicionarPronto,
+    /// O que está no campo entra na playlist aberta
+    GuardarAqui,
     /// O player contou os vídeos da playlist do YouTube (`None`: não abre, ou demorou demais)
     Lida(u32, Option<Vec<String>>),
     /// Os vídeos e o nome dela: entra nas minhas
@@ -90,8 +92,11 @@ pub enum MsgPlaylist {
     /// Passou um tempo sem mexer: a sala recebe as marcadas
     Anunciar(u32),
     /// As capas dos vídeos (a miniatura do YouTube)
-    Capas(Vec<(String, Option<Vec<u8>>)>),
+    Capas(Vec<(String, Option<Capa>)>),
 }
+
+/// A imagem da capa e a cor mais viva dela
+pub type Capa = (Vec<u8>, Option<[u8; 3]>);
 
 /// A música que saiu da playlist, para o Desfazer
 #[derive(Clone, Debug)]
@@ -128,7 +133,6 @@ pub struct Playlists {
     /// **Tocar agora** vai trocar o que os outros ouvem: esperando o segundo clique
     pub trocando: bool,
     pub procura: String,
-    pub adicionar: String,
     /// O quadro do YouTube foi aberto pela janela: ela volta quando ele fecha
     pub escolhendo: bool,
     /// A música esperando a escolha da playlist onde salvar
@@ -148,6 +152,8 @@ pub struct Playlists {
     pedidas: HashSet<String>,
     /// A miniatura dos vídeos à vista. `None`: buscando, ou não veio
     pub capas: HashMap<String, Option<image::Handle>>,
+    /// A cor de cada capa, para a coroa do eclipse
+    pub cores: HashMap<String, iced::Color>,
     /// O último sinal mandado à sala, para só mandar de novo quando mudar
     enviado_na_sala: Option<Value>,
     anunciar_n: u32,
@@ -186,12 +192,15 @@ fn repartir<T: Send + 'static>(videos: Vec<String>, buscar: fn(&str) -> T, pront
 }
 
 /// A capa de um vídeo do YouTube (320x180). O id já foi conferido: só ele entra no endereço
-fn capa_do_video(video: &str) -> Option<Vec<u8>> {
+fn capa_do_video(video: &str) -> Option<Capa> {
     if !id_valido(video) {
         return None;
     }
     let agente = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(6))).build().new_agent();
-    agente.get(&format!("https://i.ytimg.com/vi/{video}/mqdefault.jpg")).call().ok()?.into_body().with_config().limit(512 * 1024).read_to_vec().ok()
+    agente.get(&format!("https://i.ytimg.com/vi/{video}/mqdefault.jpg")).call().ok()?.into_body().with_config().limit(512 * 1024).read_to_vec().ok().map(|bytes| {
+        let cor = crate::eclipse::cor_da_capa(&bytes);
+        (bytes, cor)
+    })
 }
 
 impl App {
@@ -276,11 +285,11 @@ impl App {
                 let Some(m) = self.playlist_aberta().and_then(|p| p.musicas.get(i)).cloned() else { return Task::none() };
                 return self.por_na_fila("", vec![m]);
             }
+            MsgPlaylist::TocarUma(i) => return self.tocar_uma(i),
             MsgPlaylist::Procura(texto) => self.playlists.procura = texto.chars().take(20_000).collect(),
             MsgPlaylist::Procurar => return self.procurar(),
             MsgPlaylist::Prontas(musicas) => return self.por_na_fila("", musicas),
-            MsgPlaylist::Adicionar(texto) => self.playlists.adicionar = texto.chars().take(20_000).collect(),
-            MsgPlaylist::AdicionarPronto => return self.adicionar_na_aberta(),
+            MsgPlaylist::GuardarAqui => return self.adicionar_na_aberta(),
             MsgPlaylist::Lida(n, videos) => return self.lista_lida(n, videos),
             MsgPlaylist::Importada(n, videos, nome) => return self.importada(n, videos, &nome),
             MsgPlaylist::Titulos(titulos) => {
@@ -374,8 +383,14 @@ impl App {
                 if self.playlists.capas.len() > MAX_CAPAS {
                     let a_vista: HashSet<String> = self.capas_a_vista().into_iter().collect();
                     self.playlists.capas.retain(|v, _| a_vista.contains(v));
+                    self.playlists.cores.retain(|v, _| a_vista.contains(v));
                 }
-                self.playlists.capas.extend(chegaram.into_iter().map(|(v, bytes)| (v, bytes.map(image::Handle::from_bytes))));
+                for (video, capa) in chegaram {
+                    if let Some([r, g, b]) = capa.as_ref().and_then(|c| c.1) {
+                        self.playlists.cores.insert(video.clone(), iced::Color::from_rgb8(r, g, b));
+                    }
+                    self.playlists.capas.insert(video, capa.map(|c| image::Handle::from_bytes(c.0)));
+                }
             }
         }
         Task::none()
@@ -410,6 +425,8 @@ impl App {
         p.arrasto = None;
         p.sobre = None;
         p.passando = None;
+        // Fechou no meio do arrasto pela borda do eclipse: a música fica onde está
+        self.arrastando = None;
     }
 
     /// A janela é pequena para a lista e a playlist lado a lado: aparece uma de cada vez
@@ -423,7 +440,6 @@ impl App {
         p.opcoes = false;
         p.desfazer = None;
         p.passando = None;
-        p.adicionar.clear();
         self.conferir_escolhida();
     }
 
@@ -510,7 +526,7 @@ impl App {
             }
             leitor
         };
-        if para.is_some() { self.playlists.adicionar.clear() } else { self.playlists.procura.clear() }
+        self.playlists.procura.clear();
         self.playlists.importando = Some(Importando { n, lista, para, leitor });
         Task::batch([self.avisar("Trazendo a playlist do YouTube…"), esperar(LER_LISTA_MS, Mensagem::Playlist(MsgPlaylist::Lida(n, None)))])
     }
@@ -595,9 +611,9 @@ impl App {
         em_thread(move || videos.into_iter().map(com_titulo).collect::<Vec<_>>(), |m| Mensagem::Playlist(MsgPlaylist::Prontas(m)))
     }
 
-    /// O campo da playlist: links entram nela; um nome abre o YouTube já com a busca
+    /// O que está no campo vai para a playlist aberta: links entram nela; um nome abre o YouTube já com a busca
     fn adicionar_na_aberta(&mut self) -> Task<Mensagem> {
-        let texto = self.playlists.adicionar.trim().to_owned();
+        let texto = self.playlists.procura.trim().to_owned();
         let Some(p) = self.minha_aberta() else { return Task::none() };
         let cabem = MAX_MUSICAS.saturating_sub(p.musicas.len());
         if cabem == 0 {
@@ -618,7 +634,7 @@ impl App {
         let sobrou = videos.len() > cabem;
         let novos: Vec<String> = videos.into_iter().take(cabem).collect();
         p.musicas.extend(novos.iter().map(|v| Musica { video: v.clone(), titulo: String::new() }));
-        self.playlists.adicionar.clear();
+        self.playlists.procura.clear();
         let mut tarefas = vec![self.guardar_e_anunciar()];
         // O título vem do YouTube; nos testes, fica sem
         if !self.sem_som {
@@ -642,7 +658,6 @@ impl App {
             return self.avisar("O YouTube não abriu aqui. Cole o link da música no campo.");
         }
         self.playlists.procura.clear();
-        self.playlists.adicionar.clear();
         self.playlists.aberta = false;
         self.playlists.escolhendo = true;
         Task::none()
@@ -822,6 +837,33 @@ impl App {
         self.playlists.alimentador = Some(Alimentador::depois_da_troca(canal, &p));
         let resto = if na_fila > 0 && p.musicas.len() > 1 { " O resto entra depois do que já estava na fila." } else { "" };
         self.avisar(format!("Tocando \"{}\".{resto}", p.nome))
+    }
+
+    /// Toca uma música da playlist aberta já, no lugar da que toca no canal. A fila fica como está, e a janela continua aberta
+    fn tocar_uma(&mut self, i: usize) -> Task<Mensagem> {
+        let Some(m) = self.playlist_aberta().and_then(|p| p.musicas.get(i)).cloned() else { return Task::none() };
+        if let Err(aviso) = self.pode_por_musica() {
+            return self.avisar(aviso);
+        }
+        let canal = self.canal_para_por();
+        let msg = match self.musica_do_meu_canal() {
+            // Já é ela: não volta ao começo. Pausada, continua
+            Some(atual) if atual.video == m.video => {
+                let pausada = !atual.tocando;
+                let ouco = self.ouvindo && self.canal_da_musica() == canal;
+                let ouvir = if ouco { Task::none() } else { self.update(Mensagem::Ouvir(canal)) };
+                return if pausada { Task::batch([ouvir, self.update(Mensagem::TocarOuPausar)]) } else { ouvir };
+            }
+            Some(_) => protocolo::musica_controle(&canal, "trocar", json!({ "videoId": m.video, "title": m.titulo })),
+            None => {
+                let mut msg = protocolo::musica_por(&m.video);
+                msg["title"] = json!(m.titulo);
+                msg
+            }
+        };
+        self.ouvir_ao_chegar = Some(canal);
+        self.partes.enviar(Comando::Musica(msg));
+        self.avisar(if m.titulo.is_empty() { "Tocando a música.".to_owned() } else { format!("Tocando: {}", m.titulo) })
     }
 
     /// Põe as músicas no fim da fila; sem música no canal, a primeira já toca. Se uma playlist ainda está enchendo a fila,

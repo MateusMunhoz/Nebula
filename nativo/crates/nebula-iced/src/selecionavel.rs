@@ -173,9 +173,8 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for Selecionavel<'_, M> {
                             mouse::click::Kind::Triple => estado.marcado = Some(estado.tudo()),
                         }
                     }
-                    if estado.link_apertado.is_some() {
-                        shell.capture_event();
-                    }
+                    // O clique é do texto: sem isso, marcar de lado também contava como o arrasto que troca de painel na sala
+                    shell.capture_event();
                 }
                 if antes != estado.marcado {
                     shell.request_redraw();

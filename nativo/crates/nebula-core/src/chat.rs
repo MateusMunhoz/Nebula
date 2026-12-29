@@ -101,6 +101,50 @@ pub fn trechos(texto: &str, nomes: &[String], eu: &str) -> Vec<Trecho> {
     }
 }
 
+/// A mensagem que uma resposta cita. Vai na primeira linha do próprio texto, "↪ Ana: bora jogar", sem campo novo no protocolo:
+/// passa por qualquer servidor de sala, e no app antigo aparece como texto, legível
+#[derive(Clone, Debug, PartialEq)]
+pub struct Citacao {
+    pub nome: String,
+    pub trecho: String,
+}
+
+const SETA_DA_RESPOSTA: &str = "↪ ";
+/// Quanto da mensagem de antes vai junto
+const TRECHO_CITADO: usize = 80;
+
+impl Citacao {
+    pub fn nova(nome: &str, texto: &str) -> Self {
+        let numa_linha = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+        let inteiro = numa_linha(texto);
+        let mut trecho: String = inteiro.chars().take(TRECHO_CITADO).collect();
+        if trecho.len() < inteiro.len() {
+            trecho.push('…');
+        }
+        // O primeiro ": " separa o nome do trecho
+        Self { nome: numa_linha(nome).replace(": ", " "), trecho }
+    }
+
+    /// O texto que vai para a sala: a citação e, embaixo, a resposta
+    pub fn com_resposta(&self, resposta: &str) -> String {
+        format!("{SETA_DA_RESPOSTA}{}: {}\n{resposta}", self.nome, self.trecho)
+    }
+
+    /// Responde a uma mensagem sua
+    pub fn e_de(&self, eu: &str) -> bool {
+        !self.nome.is_empty() && self.nome.to_lowercase() == Self::nova(eu, "").nome.to_lowercase()
+    }
+}
+
+/// Separa a citação da resposta. Vem de outro PC: o que não tiver o formato certo continua texto comum
+pub fn separar_citacao(texto: &str) -> (Option<Citacao>, &str) {
+    let (primeira, resto) = texto.split_once('\n').unwrap_or((texto, ""));
+    match primeira.strip_prefix(SETA_DA_RESPOSTA).and_then(|l| l.split_once(": ")) {
+        Some((nome, trecho)) if !nome.trim().is_empty() && !trecho.trim().is_empty() => (Some(Citacao::nova(nome, trecho)), resto),
+        _ => (None, texto),
+    }
+}
+
 /// A mensagem chama você. Os trechos têm de vir com o nome de todos da sala: só com o seu, "@Ana Clara" chamaria também a "Ana"
 pub fn me_chamou(trechos: &[Trecho]) -> bool {
     trechos.iter().any(|t| matches!(t, Trecho::Mencao(_, true)))
@@ -161,6 +205,23 @@ mod testes {
         assert!(chama("@TODOS", "Qualquer"));
         assert!(chama("cadê @ana?", "Ana"));
         assert!(!chama("cadê a Ana?", "Ana"));
+    }
+
+    #[test]
+    fn a_resposta_leva_a_citacao_e_volta_igual() {
+        let c = Citacao::nova("Ana: a  1ª", "bora\njogar: hoje");
+        assert_eq!((c.nome.as_str(), c.trecho.as_str()), ("Ana a 1ª", "bora jogar: hoje"));
+        assert!(c.e_de("ana: A 1ª") && !c.e_de("Ana"));
+        let texto = c.com_resposta("sim\n@Beto vem");
+        assert_eq!(separar_citacao(&texto), (Some(c), "sim\n@Beto vem"));
+        // Só com um arquivo, sem texto: o servidor tira a quebra do fim
+        assert_eq!(separar_citacao("↪ Ana: oi"), (Some(Citacao::nova("Ana", "oi")), ""));
+        // Uma citação comprida (também a que vem de fora) é cortada
+        let (longa, _) = separar_citacao(&format!("↪ Ana: {}\noi", "é".repeat(500))).to_owned();
+        assert_eq!(longa.unwrap().trecho.chars().count(), TRECHO_CITADO + 1);
+        for comum in ["oi", "> Ana: oi\nsim", "↪ sem nome\noi", "↪ : oi", "oi\n↪ Ana: oi"] {
+            assert_eq!(separar_citacao(comum), (None, comum));
+        }
     }
 
     #[test]
