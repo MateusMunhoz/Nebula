@@ -107,9 +107,7 @@ app.whenReady().then(async () => {
     await run(`(() => { openStats(); $('statsTabStream').click(); })()`);
     check('Estatísticas abrem nas configurações, nas duas abas', await run(`!$('generalSettingsDialog').hidden && settingsOpenOn('stats') && !$('settingsPanel-stats').hidden && !$('statsStream').hidden && document.querySelectorAll('#streamRows .stream-card').length === 1`));
     await run(`(() => { $('statsTabPerf').click(); openVoiceDialog(); })()`);
-    check('Voz abre no mesmo lugar, com a aba Sons ao lado', await run(`voiceSettingsOpen() && !$('settingsPanel-voice').hidden && $('settingsPanel-stats').hidden && !document.querySelector('.settings-tabs').hidden && !$('settingsTab-sounds').hidden && $('settingsTab-shortcuts').hidden`));
-    await run(`$('settingsTab-sounds').click()`);
-    check('Sons é aba de Voz e sons, e o medidor da voz para', await run(`!$('settingsPanel-sounds').hidden && !voiceSettingsOpen() && document.querySelector('.settings-nav [data-group=voz]').getAttribute('aria-current') === 'true'`));
+    check('Voz abre no mesmo lugar, sozinha no grupo', await run(`voiceSettingsOpen() && !$('settingsPanel-voice').hidden && $('settingsPanel-stats').hidden && document.querySelector('.settings-tabs').hidden && !$('settingsTab-sounds')`));
     await run(`document.querySelector('.settings-nav [data-group=avancado]').click(); $('settingsTab-shortcuts').click()`);
     check('Atalhos é aba de Avançado, com o aviso', await run(`!$('settingsPanel-shortcuts').hidden && $('settingsPanel-voice').hidden && settingsOpenOn('atalhos') && !$('settingsAvancadoAviso').hidden && document.querySelector('.settings-nav [data-group=avancado]').getAttribute('aria-current') === 'true'`));
     await run(`document.querySelector('.settings-nav [data-group=transmissao]').click()`);

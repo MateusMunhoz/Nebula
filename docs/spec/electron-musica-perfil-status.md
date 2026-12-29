@@ -6,7 +6,7 @@ da sala ou pelos sinais cifrados entre amigos (`dmSignalSend`), que os servidore
 
 | Assunto | Decisão |
 |---|---|
-| Sons | O chat geral, e quem entra ou sai da sala e da voz, ficam sem som por padrão; dá para ligar. Tocam: menção, mensagem privada (evento próprio, `dm`) e alguém entrar ou sair da **sua** transmissão (`viewerJoin`, `viewerLeave`; quem some e volta em 1,5 s não toca). Nenhum som novo: os eventos novos usam os toques que o Nebula já tinha. |
+| Sons | O chat geral, e quem entra ou sai da sala e da voz, ficam sem som por padrão; dá para ligar (depois os sons viraram fixos, sem aba, e a voz dos outros passou a tocar). Tocam: menção, mensagem privada (evento próprio, `dm`) e alguém entrar ou sair da **sua** transmissão (`viewerJoin`, `viewerLeave`; quem some e volta em 1,5 s não toca). Nenhum som novo: os eventos novos usam os toques que o Nebula já tinha. |
 | Status | Disponível, Ausente, Ocupado e Aparecer offline (`renderer/status.js`). **Ocupado** cala menção, privada, espectador e notificação do Windows; os números de não lidas continuam. Na sala vai por `{ side: 'status', s }`; aos amigos, pelo sinal cifrado `{ t: 'status', s }`. |
 | Aparecer offline | Os amigos com esta versão veem offline, e o app deixa de anunciar em que sala você está. Quem está na mesma sala continua te vendo. Amigo em versão antiga ainda vê online: só o servidor pode mudar isso. |
 | Amigo confirmado | O app sorteia um número e manda cifrado para a **conta** do amigo; só quem está nela consegue devolver pela sala (`{ side: 'prova', n }`). O pedido leva a sala e o número de cada um, para a resposta não servir em outra sala. |

@@ -330,7 +330,7 @@ function acoesSilencioSala(id) {
 
 const inVoice = (id) => (id === state.myId ? !!voice.session : !!voice.members.get(id)?.session);
 
-// Entrar e sair da voz: o som toca para você mesmo; dos outros, só com a opção ligada (Configurações › Sons) e você na voz
+// Entrar e sair da voz: o som toca para você mesmo; dos outros, só com você na voz
 const voice = new VoiceChat({ send, changed: () => { lider.sync(); liderPedirPendente(); conferirMeuSilencio(); conferirSoMusica(); renderVoice(); renderJanelaMusica(); }, error: message => toast(message, 'error'), mixer,
   activity: (event, id) => { if (id === voice.id || (voice.session && appPreferences.sounds.vozGente)) void appSounds.play(event); } });
 // A voz da subsala Líder para a sala toda (voice.js › LiderAudio; o canal dela vem de setSubsalas, em subsalas.js)

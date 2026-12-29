@@ -39,8 +39,8 @@ qualidade da transmissão.
   com as vantagens da conta e **Criar conta**.
 - **Rede só para administrador:** `redePodeVer` (`configuracoes.js`): admin ou servidor da conta não configurado.
 - **Atalhos desligados:** `DEFAULT_KEYS` vazios (`main/atalhos.js`); qualquer tecla vale; dicas por `atalhoDe`.
-- **Sons:** `sounds.salaGente` (falso) cala quem só entra ou sai da sala; timbres novos no `synthTone` (sino, marimba,
-  bolha, triângulo).
+- **Sons:** `sounds.salaGente` (falso) cala quem só entra ou sai da sala; timbres novos no `synthTone` (hoje só a
+  bolha). Depois os sons viraram fixos, iguais para todos, e a aba Sons saiu (`defaults.sounds`).
 - **Barra:** **Sair da voz** com o nome; o último botão assistindo é **Fechar tela**.
 - **Volume, ordem fixa:** vozes → Som da tela (cada transmissão) → Pessoas → microfone; o alto-falante de cada linha
   silencia e volta ao volume de antes.

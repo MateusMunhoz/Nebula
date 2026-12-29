@@ -3,14 +3,11 @@
 // Os sons "Suave" não têm arquivo: são tons gerados na hora ([frequência Hz, início s, duração s, volume relativo]).
 const AppPreferences = (() => {
   const key = 'appPreferences.v1';
+  // Só os sons que o app toca: são os mesmos para todo mundo (defaults.sounds), sem escolha nas Configurações. O app
+  // nativo ainda usa os outros arquivos de assets/audio (include_bytes!); eles ficam na pasta, fora do pacote do Electron.
   const sounds = [
     { id: 'whoosh', label: 'Whoosh · transição', file: 'ksjsbwuil-whoosh-deep-short-481215.mp3' },
-    { id: 'notification017', label: 'Notificação 017', file: 'universfield-new-notification-017-352293.mp3' },
-    { id: 'notification033', label: 'Notificação 033', file: 'universfield-new-notification-033-480571.mp3' },
     { id: 'notification035', label: 'Notificação 035', file: 'universfield-new-notification-035-485894.mp3' },
-    { id: 'notification039', label: 'Notificação 039', file: 'universfield-new-notification-039-493472.mp3' },
-    { id: 'notification041', label: 'Notificação 041', file: 'universfield-new-notification-041-493473.mp3' },
-    { id: 'notification066', label: 'Notificação 066', file: 'universfield-new-notification-066-494545.mp3' },
     { id: 'wood', label: 'Madeira · toque', file: 'vittemacop-wood-allert-notification-switch-onoff-478077.mp3' },
     { id: 'suaveEntrou', label: 'Suave · dois tons subindo', synth: [[660, 0, 0.13, 1], [880, 0.09, 0.2, 1]] },
     { id: 'suaveSaiu', label: 'Suave · dois tons descendo', synth: [[880, 0, 0.13, 1], [587, 0.09, 0.22, 1]] },
@@ -23,30 +20,9 @@ const AppPreferences = (() => {
     { id: 'suaveMencao', label: 'Suave · chamado agudo', synth: [[988, 0, 0.08, 1], [1319, 0.07, 0.08, 1], [988, 0.2, 0.08, 1], [1319, 0.27, 0.16, 1]] },
     { id: 'suaveMao', label: 'Suave · duas batidinhas', synth: [[740, 0, 0.06, 0.9], [740, 0.14, 0.09, 0.9]] },
     { id: 'suavePalavra', label: 'Suave · quatro tons subindo', synth: [[523, 0, 0.08, 0.9], [659, 0.07, 0.08, 0.9], [784, 0.14, 0.08, 0.9], [1047, 0.21, 0.24, 0.9]] },
-    // Chamadas de rádio do tema Top Gun (voz de piloto no rádio UHF, geradas por assets/temas/gerar-radio.js). Com
-    // files, cada vez toca uma das falas, sorteada sem repetir a última (SoundPlayer)
-    { id: 'radioFoxOne', label: 'Rádio · "Fox one / two / three!"', files: ['radio-fox-1.wav', 'radio-fox-2.wav', 'radio-fox-3.wav'] },
-    { id: 'radioSplash', label: 'Rádio · "Splash one." e "Good kill."', files: ['radio-splash-1.wav', 'radio-splash-2.wav', 'radio-splash-3.wav'] },
-    { id: 'radioCheck', label: 'Rádio · "Radio check."', files: ['radio-radio-check-1.wav', 'radio-radio-check-2.wav', 'radio-radio-check-3.wav'] },
-    { id: 'radioTallyHo', label: 'Rádio · "Tally ho!"', files: ['radio-tally-ho-1.wav', 'radio-tally-ho-2.wav', 'radio-tally-ho-3.wav'] },
-    { id: 'radioRtb', label: 'Rádio · "R T B." (voltando à base)', files: ['radio-rtb-1.wav', 'radio-rtb-2.wav', 'radio-rtb-3.wav'] },
-    { id: 'radioGoingHot', label: 'Rádio · "Going hot." e "Master arm, on."', files: ['radio-going-hot-1.wav', 'radio-going-hot-2.wav', 'radio-going-hot-3.wav'] },
-    { id: 'radioGoingCold', label: 'Rádio · "Going cold." e "Master arm, safe."', files: ['radio-going-cold-1.wav', 'radio-going-cold-2.wav', 'radio-going-cold-3.wav'] },
-    { id: 'radioSilence', label: 'Rádio · "Radio silence."', files: ['radio-radio-silence-1.wav', 'radio-radio-silence-2.wav', 'radio-radio-silence-3.wav'] },
-    { id: 'radioLoudClear', label: 'Rádio · "Loud and clear." e "Five by five."', files: ['radio-loud-and-clear-1.wav', 'radio-loud-and-clear-2.wav', 'radio-loud-and-clear-3.wav'] },
-    { id: 'radioSquelch', label: 'Rádio · Copy', file: 'radio-squelch.wav' },
-    // Gerados na hora, com timbre (5º item: 'sino' soma harmônicos e soa por mais tempo, 'marimba' é um toque seco de
-    // madeira, 'bolha' sobe o tom no meio da nota, 'triangulo' é um pouco mais encorpado que o seno)
-    { id: 'sinoChegada', label: 'Sino · chegada (sala)', synth: [[784, 0, 0.6, 0.7, 'sino'], [1175, 0.12, 0.8, 0.6, 'sino']] },
-    { id: 'sinoDespedida', label: 'Sino · despedida (sala)', synth: [[1175, 0, 0.6, 0.6, 'sino'], [784, 0.12, 0.8, 0.6, 'sino']] },
-    { id: 'sinoBoasVindas', label: 'Sino · boas-vindas (três notas)', synth: [[659, 0, 0.5, 0.6, 'sino'], [880, 0.1, 0.5, 0.6, 'sino'], [1319, 0.2, 0.9, 0.55, 'sino']] },
-    { id: 'portaToque', label: 'Porta · toc-toc', synth: [[196, 0, 0.09, 1, 'marimba'], [196, 0.16, 0.12, 1, 'marimba']] },
-    { id: 'marimbaSubindo', label: 'Marimba · três notas subindo', synth: [[523, 0, 0.18, 0.9, 'marimba'], [659, 0.09, 0.18, 0.9, 'marimba'], [784, 0.18, 0.3, 0.9, 'marimba']] },
-    { id: 'marimbaDescendo', label: 'Marimba · três notas descendo', synth: [[784, 0, 0.18, 0.9, 'marimba'], [659, 0.09, 0.18, 0.9, 'marimba'], [523, 0.18, 0.3, 0.9, 'marimba']] },
+    // 5º item da nota: o timbre ('bolha' sobe o tom no meio da nota)
     { id: 'bolhaSubindo', label: 'Bolha · subindo (voz)', synth: [[420, 0, 0.12, 0.8, 'bolha'], [620, 0.08, 0.14, 0.8, 'bolha']] },
     { id: 'bolhaDescendo', label: 'Bolha · descendo (voz)', synth: [[620, 0, 0.12, 0.8, 'bolha'], [380, 0.08, 0.16, 0.8, 'bolha']] },
-    { id: 'cristal', label: 'Cristal · brilho', synth: [[1568, 0, 0.35, 0.45, 'sino'], [2093, 0.06, 0.35, 0.4, 'sino'], [2637, 0.12, 0.5, 0.35, 'sino']] },
-    { id: 'pingSuave', label: 'Ping · suave', synth: [[1046, 0, 0.35, 0.6, 'triangulo']] },
   ];
   // mute/unmute: o seu microfone (o apertar para falar não conta); deafen/undeafen: o seu fone (Silenciar vozes);
   // shareStart/shareStop: a sua transmissão; mention: alguém escreveu @seu nome no chat; enter: você entrou numa sala;
@@ -135,12 +111,12 @@ const AppPreferences = (() => {
   const defaults = { colors: { main: '#0B0D10', secondary: '#13161B', detail1: '#7FA3C7', detail2: '#39FF9F', text: '#D7DCE3', live: '', speaking: '', warn: '#D9A66C', line: '#232932' },
     appearance: { glass: 'opaque', level: glassLevel.clear, border: 'solid', ambient: true, voiceSky: false, mirror: false, paneWidth: 0 },
     font: { family: 'system', custom: '', chat: false }, nameFont: '',
-    // Calmo por padrão: só menção, mensagem privada e gente na sua transmissão tocam. salaGente: Alguém entrou/saiu da
-    // sala; vozGente: os outros entrando e saindo da voz; chatMuted: cada mensagem do chat da sala. versao: ver normalize()
-    sounds: { enter: 'sinoBoasVindas', join: 'portaToque', leave: 'whoosh', chat: 'wood', voiceJoin: 'bolhaSubindo', voiceLeave: 'bolhaDescendo', salaGente: false, vozGente: false, versao: 2,
+    // Sons fixos, iguais para todos: normalize() devolve sempre estes. salaGente: alguém entrou ou saiu só da sala;
+    // vozGente: os outros entrando e saindo da voz (com você na voz); chatMuted: cada mensagem do chat da sala
+    sounds: { enter: 'notification035', join: 'suaveEntrou', leave: 'whoosh', chat: 'wood', voiceJoin: 'suaveEntrou', voiceLeave: 'suaveSaiu',
       mute: 'suaveMutou', unmute: 'suaveDesmutou', deafen: 'suaveFoneDesligou', undeafen: 'suaveFoneLigou',
-      shareStart: 'suaveTransmitiu', shareStop: 'suaveParouTransmitir', mention: 'suaveMencao', dm: 'wood', viewerJoin: 'bolhaSubindo', viewerLeave: 'bolhaDescendo', liderPedido: 'suaveMao', liderPalavra: 'suavePalavra',
-      chatMuted: true, volume: 50, levels: { enter: 100, join: 100, leave: 100, chat: 100, mention: 100, dm: 100, viewerJoin: 100, viewerLeave: 100, voiceJoin: 100, voiceLeave: 100, mute: 100, unmute: 100, deafen: 100, undeafen: 100, shareStart: 100, shareStop: 100, liderPedido: 100, liderPalavra: 100 } },
+      shareStart: 'suaveTransmitiu', shareStop: 'suaveParouTransmitir', mention: 'suaveMencao', dm: 'suaveMao', viewerJoin: 'bolhaSubindo', viewerLeave: 'bolhaDescendo', liderPedido: 'suaveMao', liderPalavra: 'suavePalavra',
+      salaGente: false, vozGente: true, chatMuted: true, volume: 50, levels: Object.fromEntries(events.map((e) => [e, 100])) },
     // Mensagens privadas: histórico neste PC para sempre ou por 30 dias; levar o histórico no backup do celular
     mensagens: { retencao: 'sempre', backup: false },
     // Chat da sala: prévia (capa, título e canal) dos links do YouTube, buscada pelo processo principal
@@ -182,16 +158,11 @@ const AppPreferences = (() => {
     { id: 'renascenca', label: 'Renascença', note: 'Uma galeria da Renascença: uma pintura famosa no fundo (a cada vez que o app abre, outra), folhas douradas nos cantos, a obra assinada no canto e o tom de verniz antigo.',
       colors: { main: '#1C140D', secondary: '#2B1F15', detail1: '#D4AF5A', detail2: '#8DB37A', warn: '#E0873A', text: '#EEE2C6', line: '#5A4426' }, appearance: { glass: 'opaque', border: 'solid' } },
     // Top Gun: a escola de caça com a cabine do F-14. Painéis de MFD (fósforo verde no preto), o radar na voz, as asas
-    // de piloto e as chamadas de rádio como sons: Fox one (entrou), Splash one (saiu), Radio check (transmissão),
-    // R T B (parou), Going hot/cold (microfone), Radio silence/Loud and clear (fone), Tally ho (menção), e o
-    // "Copy" no chat (styles-topgun.css; o radar em ceu-voz.js › drawSkyRadar)
-    { id: 'topgun', label: 'Top Gun', note: 'A cabine do F-14: painéis de MFD em verde no preto, a voz num radar, asas de piloto, blueprints de caças em verde e as chamadas de rádio como sons (Fox one, Splash one, Radio check).',
-      colors: { main: '#010402', secondary: '#04100A', detail1: '#39FF6A', detail2: '#7DF9FF', warn: '#FFB000', text: '#B9F5C4', line: '#14532A' }, appearance: { glass: 'opaque', border: 'solid' },
-      sounds: { enter: 'radioCheck', join: 'radioFoxOne', voiceJoin: 'radioFoxOne', leave: 'radioSplash', voiceLeave: 'radioSplash', shareStart: 'radioCheck', shareStop: 'radioRtb',
-        mute: 'radioGoingCold', unmute: 'radioGoingHot', deafen: 'radioSilence', undeafen: 'radioLoudClear', mention: 'radioTallyHo', chat: 'radioSquelch', dm: 'radioSquelch', viewerJoin: 'radioFoxOne', viewerLeave: 'radioSplash',
-        liderPedido: 'radioSquelch', liderPalavra: 'radioLoudClear' } },
+    // de piloto (styles-topgun.css; o radar em ceu-voz.js › drawSkyRadar)
+    { id: 'topgun', label: 'Top Gun', note: 'A cabine do F-14: painéis de MFD em verde no preto, a voz num radar, asas de piloto e blueprints de caças em verde.',
+      colors: { main: '#010402', secondary: '#04100A', detail1: '#39FF6A', detail2: '#7DF9FF', warn: '#FFB000', text: '#B9F5C4', line: '#14532A' }, appearance: { glass: 'opaque', border: 'solid' } },
     // Cloud: a noite preta com nuvens vermelhas. Vermelho no destaque (você/ao vivo), osso em quem fala e laranja
-    // nos avisos (styles-cloud.css). Sem sons próprios: ficam os que a pessoa escolheu
+    // nos avisos (styles-cloud.css)
     { id: 'cloud', label: 'Cloud', note: 'Noite preta com nuvens vermelhas, cantos retos e enfeites em japonês.',
       colors: { main: '#050304', secondary: '#0E0809', detail1: '#D1122B', detail2: '#E8E2D0', warn: '#E0873A', text: '#E6DCD8', line: '#3A1218' }, appearance: { glass: 'opaque', border: 'solid' } },
     // Hook: noite espectral. Uma das cinco cenas do tema no fundo (a cada vez que o app abre, outra), a luz fria de fogo-fátuo
@@ -201,16 +172,14 @@ const AppPreferences = (() => {
       colors: { main: '#060B09', secondary: '#0B1411', detail1: '#1FF09E', detail2: '#5EF2D6', warn: '#FFB547', text: '#EBF7F2', line: '#233830' }, appearance: { glass: 'opaque', border: 'solid' } },
   ];
   const cleanSkin = (id) => skins.some((k) => k.id && k.id === id) ? id : '';
-  // Preferências com o tema aplicado (o resto, como fontes e sons, fica como está)
+  // Preferências com o tema aplicado (o resto, como as fontes, fica como está)
   function applyTheme(prefs, id) {
     const t = themes.find(x => x.id === id) || skins.find(x => x.id && x.id === id);
     if (!t) return normalize(prefs);
     const colors = { ...defaults.colors, text: '', live: '', speaking: '', warn: '', line: '', ...t.colors };
     const before = normalize(prefs).appearance;
     const appearance = { ...defaults.appearance, level: glassLevel[t.appearance.glass] ?? defaults.appearance.level, ambient: before.ambient, voiceSky: before.voiceSky, mirror: before.mirror, paneWidth: before.paneWidth, ...t.appearance };
-    // Tema com sons próprios (Top Gun): troca só os sons dos eventos dele; volume e o resto ficam
-    const sounds = t.sounds ? { ...normalize(prefs).sounds, ...t.sounds } : undefined;
-    return normalize({ ...prefs, colors, appearance, ...(sounds && { sounds }) });
+    return normalize({ ...prefs, colors, appearance });
   }
   // Qual tema pronto bate com as preferências atuais ('' = personalizado). Desfoque, escurecer e fonte não contam.
   // Material e bordas ficam livres: trocar Opaco, Transparente, Líquido ou Normal não tira o tema;
@@ -255,16 +224,6 @@ const AppPreferences = (() => {
     result.font.custom = custom;
     if (typeof raw?.font?.chat === 'boolean') result.font.chat = raw.font.chat;
     for (const field of Object.keys(result.colors)) result.colors[field] = hex(raw?.colors?.[field]) || result.colors[field];
-    for (const event of events) {
-      const id = raw?.sounds?.[event];
-      if (id === 'none' || sounds.some(s => s.id === id)) result.sounds[event] = id;
-      const level = raw?.sounds?.levels?.[event];
-      if (typeof level === 'number' && Number.isFinite(level)) result.sounds.levels[event] = Math.max(0, Math.min(100, Math.round(level)));
-    }
-    // Preferências de antes da versão 2 passam uma vez para o padrão calmo; o que a pessoa ligar depois fica
-    if (raw?.sounds?.versao === 2) for (const k of ['chatMuted', 'salaGente', 'vozGente']) if (typeof raw.sounds[k] === 'boolean') result.sounds[k] = raw.sounds[k];
-    const volume = raw?.sounds?.volume;
-    if (typeof volume === 'number' && Number.isFinite(volume)) result.sounds.volume = Math.max(0, Math.min(100, Math.round(volume)));
     return result;
   }
   function read(storage) { try { return normalize(JSON.parse(storage.getItem(key))); } catch { return normalize(null); } }
@@ -351,68 +310,45 @@ const AppPreferences = (() => {
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     const t0 = ctx.currentTime + 0.02;
     const nodes = [];
-    // Timbres: parciais [múltiplo da frequência, volume] e a forma da onda; o sino tem os parciais de um sino pequeno
-    const TIMBRES = {
-      sino: { onda: 'sine', parciais: [[1, 1], [2.76, 0.32], [5.4, 0.12]] },
-      marimba: { onda: 'sine', parciais: [[1, 1], [3.99, 0.18]], ataque: 0.003 },
-      triangulo: { onda: 'triangle', parciais: [[1, 1]] },
-      bolha: { onda: 'sine', parciais: [[1, 1]], subir: 1.35 },
-    };
     for (const [f, start, dur, rel, timbre] of notes) {
-      const tb = TIMBRES[timbre] || { onda: 'sine', parciais: [[1, 1]] };
-      const s = t0 + start, soma = tb.parciais.reduce((t, [, v]) => t + v, 0); // os parciais somados não passam do volume da nota
-      for (const [mult, vol] of tb.parciais) {
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = tb.onda;
-        o.frequency.setValueAtTime(f * mult, s);
-        if (tb.subir) o.frequency.exponentialRampToValueAtTime(f * mult * tb.subir, s + dur * 0.7);
-        const peak = Math.max(0.0002, 0.9 * rel * (vol / soma) * volume), fim = s + dur * (mult > 1 ? 0.6 : 1);
-        g.gain.setValueAtTime(0.0001, s);
-        g.gain.exponentialRampToValueAtTime(peak, s + (tb.ataque || 0.008));
-        g.gain.exponentialRampToValueAtTime(0.0001, fim);
-        o.connect(g); g.connect(ctx.destination);
-        o.start(s); o.stop(fim + 0.02);
-        nodes.push(o);
-      }
+      const s = t0 + start, o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.setValueAtTime(f, s);
+      if (timbre === 'bolha') o.frequency.exponentialRampToValueAtTime(f * 1.35, s + dur * 0.7);
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.9 * rel * volume), s + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(s); o.stop(s + dur + 0.02);
+      nodes.push(o);
     }
     return { pause() { for (const o of nodes) try { o.stop(); } catch {} }, currentTime: 0 };
   }
   class SoundPlayer {
-    constructor({ settings, calado = () => false, createAudio = url => new Audio(url), synth = synthTone, now = () => Date.now(), random = Math.random }) {
-      Object.assign(this, { settings, calado, createAudio, synth, now, random }); this.players = new Map(); this.last = new Map(); this.lastFile = new Map();
-    }
-    // Som com várias falas (files): uma sorteada, sem repetir a última que tocou desse som
-    fileOf(sound) {
-      if (!sound.files) return sound.file;
-      const before = this.lastFile.get(sound.id), pool = sound.files.length > 1 ? sound.files.filter(f => f !== before) : sound.files;
-      const file = pool[Math.floor(this.random() * pool.length) % pool.length];
-      this.lastFile.set(sound.id, file);
-      return file;
+    constructor({ settings, calado = () => false, createAudio = url => new Audio(url), synth = synthTone, now = () => Date.now() }) {
+      Object.assign(this, { settings, calado, createAudio, synth, now }); this.players = new Map(); this.last = new Map();
     }
     stop(event) {
       const player = this.players.get(event);
       if (player) { player.pause(); player.currentTime = 0; this.players.delete(event); }
     }
-    async play(event, preview = false) {
+    async play(event) {
       const config = this.settings().sounds;
-      if (!events.includes(event) || (!preview && ((event === 'chat' && config.chatMuted) || this.calado(event)))) return false;
+      if (!events.includes(event) || (event === 'chat' && config.chatMuted) || this.calado(event)) return false;
       const sound = sounds.find(s => s.id === config[event]);
-      const volume = config.volume / 100 * (config.levels?.[event] ?? 100) / 100;
-      if (!sound || !volume) return false;
-      const slot = preview ? 'preview' : event;
+      const volume = config.volume / 100 * config.levels[event] / 100;
       const time = this.now();
-      if (!preview && time - (this.last.get(slot) ?? -Infinity) < 180) return false;
-      this.last.set(slot, time);
-      this.stop(slot);
+      if (time - (this.last.get(event) ?? -Infinity) < 180) return false;
+      this.last.set(event, time);
+      this.stop(event);
       let player;
       try {
-        if (sound.synth) { this.players.set(slot, this.synth(sound.synth, volume)); return true; }
-        player = this.createAudio('assets/audio/' + this.fileOf(sound));
+        if (sound.synth) { this.players.set(event, this.synth(sound.synth, volume)); return true; }
+        player = this.createAudio('assets/audio/' + sound.file);
         player.volume = volume;
-        this.players.set(slot, player);
-        player.onended = () => { if (this.players.get(slot) === player) this.players.delete(slot); };
+        this.players.set(event, player);
+        player.onended = () => { if (this.players.get(event) === player) this.players.delete(event); };
         await player.play(); return true;
-      } catch { if (this.players.get(slot) === player) this.stop(slot); return false; }
+      } catch { if (this.players.get(event) === player) this.stop(event); return false; }
     }
     stopAll() { for (const event of [...this.players.keys()]) this.stop(event); }
   }

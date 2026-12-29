@@ -161,20 +161,9 @@ function renderGeneralSettings() {
     $('hex-' + key).removeAttribute('aria-invalid');
     $('error-' + key).hidden = true;
   }
-  for (const event of AppPreferences.events) {
-    $('sound-' + event).value = appPreferences.sounds[event];
-    $('preview-' + event).disabled = appPreferences.sounds[event] === 'none';
-    $('volume-' + event).value = appPreferences.sounds.levels[event];
-    $('value-' + event).textContent = appPreferences.sounds.levels[event] + '%';
-  }
   renderAppearance();
-  $('muteChatSound').checked = appPreferences.sounds.chatMuted;
-  $('salaGenteSound').checked = appPreferences.sounds.salaGente;
-  $('vozGenteSound').checked = appPreferences.sounds.vozGente;
-  $('notificationVolume').value = appPreferences.sounds.volume;
-  $('notificationVolumeValue').textContent = `${appPreferences.sounds.volume}%`;
 }
-// tab: a aba que abre (voice, transmissao, shortcuts, sounds, skin, appearance, colors, activity, phone, network, extras, perf, stream, help); sem ela, a última
+// tab: a aba que abre (voice, transmissao, shortcuts, skin, appearance, colors, activity, phone, network, extras, perf, stream, help); sem ela, a última
 function openGeneralSettings(tab) {
   if (typeof tab !== 'string') tab = null; // pelo onclick chega o evento
   if (!$('profilePane').hidden) closeProfilePopup();
@@ -194,7 +183,6 @@ function closeGeneralSettings() {
   syncConnectionMap();
   if (phone.modo) cancelPhone(); // o servidor da rede local do Celular não fica aberto com as configurações fechadas
   syncWorkspace();
-  appSounds.stop('preview');
   setUtilityBackground(false);
   settingsReturnFocus?.focus();
 }
@@ -273,21 +261,11 @@ function chooseSkin(id) {
   id = AppPreferences.cleanSkin(id);
   if (id === appSkin) return;
   if (!appSkin) save('temaCoresAntes', JSON.stringify({ colors: appPreferences.colors, appearance: appPreferences.appearance }));
-  // Tema com sons próprios (Top Gun): guarda os seus sons ao entrar e devolve ao sair para um tema sem sons
-  const skinSounds = (k) => !!AppPreferences.skins.find((s) => s.id === k)?.sounds;
-  const restoreSounds = skinSounds(appSkin) && !skinSounds(id);
-  if (skinSounds(id) && !skinSounds(appSkin)) save('temaSonsAntes', JSON.stringify(appPreferences.sounds));
   if (id) appPreferences = AppPreferences.applyTheme(appPreferences, id);
   else {
     let before = null;
     try { before = JSON.parse(load('temaCoresAntes', 'null')); } catch {}
     appPreferences = before ? AppPreferences.normalize({ ...appPreferences, ...before }) : AppPreferences.applyTheme(appPreferences, 'grafiteaco');
-  }
-  if (restoreSounds) {
-    let sounds = null;
-    try { sounds = JSON.parse(load('temaSonsAntes', 'null')); } catch {}
-    // O volume continua o de agora; só os sons de cada evento voltam
-    appPreferences = AppPreferences.normalize({ ...appPreferences, sounds: { ...(sounds || AppPreferences.defaults.sounds), volume: appPreferences.sounds.volume } });
   }
   appSkin = id;
   save('tema', id);
@@ -453,7 +431,7 @@ const settingsOpenOn = (group) => !$('generalSettingsDialog').hidden && settings
 // Grupos que dividem um botão da esquerda com outro (menos botões na barra): as abas dos dois aparecem juntas no topo.
 // O data-group das abas continua o de antes: é ele que liga e desliga o que só corre com o grupo à vista
 // Redesenho simples: Rede, Desempenho, Atalhos, Recursos extras e Ajuda dividem o botão Avançado
-const SETTINGS_NAV = { sons: 'voz', backup: 'privacidade', atalhos: 'avancado', stats: 'avancado', rede: 'avancado', extras: 'avancado', ajuda: 'avancado' };
+const SETTINGS_NAV = { backup: 'privacidade', atalhos: 'avancado', stats: 'avancado', rede: 'avancado', extras: 'avancado', ajuda: 'avancado' };
 const settingsNavOf = (group) => SETTINGS_NAV[group] || group;
 // Rede (servidor, endereços, mapa de conexões) é coisa de administrador: o Nebula se conecta sozinho. Fica à vista
 // para a conta com papel de administrador e quando o servidor da conta não está configurado (para configurá-lo)
@@ -558,43 +536,5 @@ function setupGeneralSettings() {
     field.oninput = () => change(field.value, field);
     field.onblur = () => { const value = AppPreferences.hex(field.value); if (value) field.value = value; };
   }
-  for (const event of AppPreferences.events) {
-    $('volume-' + event).oninput = () => {
-      appPreferences.sounds.levels[event] = Number($('volume-' + event).value);
-      $('value-' + event).textContent = appPreferences.sounds.levels[event] + '%';
-      appSounds.stop(event); appSounds.stop('preview');
-      saveAppPreferences();
-    };
-    const select = $('sound-' + event);
-    for (const s of [{ id: 'none', label: 'Sem som' }, ...AppPreferences.sounds]) {
-      const option = document.createElement('option'); option.value = s.id; option.textContent = s.label; select.append(option);
-    }
-    select.onchange = () => {
-      appPreferences.sounds[event] = select.value;
-      appSounds.stop(event); appSounds.stop('preview');
-      $('preview-' + event).disabled = select.value === 'none';
-      saveAppPreferences();
-    };
-    $('preview-' + event).onclick = async () => {
-      if (!await appSounds.play(event, true)) $('settingsSaveStatus').textContent = appPreferences.sounds.volume === 0 || appPreferences.sounds.levels[event] === 0
-        ? 'Aumente o volume geral e o volume deste evento para ouvir a prévia.' : 'Não foi possível reproduzir este som.';
-    };
-  }
-  $('salaGenteSound').onchange = () => { appPreferences.sounds.salaGente = $('salaGenteSound').checked; saveAppPreferences(); };
-  $('vozGenteSound').onchange = () => { appPreferences.sounds.vozGente = $('vozGenteSound').checked; saveAppPreferences(); };
-  $('muteChatSound').onchange = () => {
-    appPreferences.sounds.chatMuted = $('muteChatSound').checked;
-    if (appPreferences.sounds.chatMuted) appSounds.stop('chat');
-    saveAppPreferences();
-  };
-  $('notificationVolume').oninput = () => {
-    appPreferences.sounds.volume = Number($('notificationVolume').value);
-    $('notificationVolumeValue').textContent = `${appPreferences.sounds.volume}%`;
-    if (!appPreferences.sounds.volume) appSounds.stopAll();
-    saveAppPreferences();
-  };
-  $('resetColors').onclick = () => { appPreferences.colors = { ...AppPreferences.defaults.colors }; renderGeneralSettings(); saveAppPreferences(); };
-  $('closeGeneralSettings').onclick = closeGeneralSettings;
-  renderGeneralSettings();
   window.addEventListener('beforeunload', () => appSounds.stopAll());
 }

@@ -443,8 +443,8 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
     estão assim. O **Silenciar para mim** continua igual e separado: só muda o que você ouve.
 - **Painel recolhido:** na barra de baixo, ao lado de **Entrar na voz**, ficam até três fotos de quem está na voz (quem fala acende em verde) e quantos são ("6 na voz"). Clicar abre uma lista para cima com cada pessoa (clicar nela abre o perfil, com o volume), **Entrar na voz** (se você está fora) e **Abrir o painel da voz**. Esc ou um clique fora fecha.
 - **Roda do mouse:** em cima do controle do cartão de volume, muda de 5 em 5%. Em cima da tela da pessoa ou da janela flutuante (no modo de ajuste), muda o som da tela, com um balãozinho mostrando o valor. A voz de alguém só muda com o cartão aberto.
-- **Sons da voz:** uma bolha subindo quando alguém entra na voz (ou você), descendo quando sai, e um toque curto quando você muta ou desmuta o microfone. Os de quem entra e sai só tocam enquanto você está na voz; quem muta do outro lado e o apertar para falar não tocam. O som e o volume de cada um ficam em **Configurações › Áudio › Sons**.
-- **Sons da sala:** um sino de boas-vindas quando você entra numa sala. Quem só entra ou sai da sala, sem entrar na voz, não faz som (para não virar barulho); para ouvir também esses, marque **Tocar quando alguém entra ou sai da sala sem entrar na voz** em Sons. Além dos de antes, há sons novos gerados na hora: **Sino** (chegada, despedida e boas-vindas), **Porta · toc-toc**, **Marimba** (subindo e descendo), **Bolha**, **Cristal** e **Ping**.
+- **Sons da voz:** dois tons subindo quando alguém entra na voz (ou você), descendo quando sai, e um toque curto quando você muta ou desmuta o microfone. Os de quem entra e sai só tocam enquanto você está na voz; quem muta do outro lado e o apertar para falar não tocam. Os sons são os mesmos para todo mundo: veja **Status e sons**.
+- **Sons da sala:** um toque quando você entra numa sala e outro quando sai. Quem só entra ou sai da sala, sem entrar na voz, não faz som (para não virar barulho).
 - **Fone ou microfone desconectado:** você continua na chamada. O app passa para outro microfone (o padrão do Windows)
   e avisa; sem nenhum microfone, você segue ouvindo e volta a falar sozinho quando conectar um.
 - **Microfone negado:** se o Windows negar o microfone, permita o acesso para aplicativos de desktop nas configurações de privacidade.
@@ -501,8 +501,7 @@ ninguém do próprio grupo.
   Não há limite de pessoas com a palavra.
 - **Avisos:** quem pediu fica sabendo se foi aceito, recusado ou se a palavra foi tirada.
 - **Sons:** **Pediram para falar** (para quem decide; duas batidinhas) e **Você recebeu a palavra** (quatro tons
-  subindo), no grupo **Modo Líder** de **Configurações › Sons**, com o volume de cada um. No tema Top Gun, viram o
-  "Copy" do rádio e o "Loud and clear".
+  subindo).
 - **Some sozinho:** o pedido e a palavra somem quando a pessoa sai da voz ou da sala, entra na Líder (lá já fala
   livre) ou a Líder é apagada. Na troca de host, continuam.
 - **Silenciar as vozes** cala a Líder também.
@@ -810,8 +809,11 @@ Clique na sua foto para escolher o status:
 - **Aparecer offline:** os amigos veem você offline e não veem em que sala está. Quem está na mesma sala continua vendo você, e amigo
   numa versão antiga do app ainda vê online.
 
-Por padrão, tocam só: alguém marcar você com `@`, mensagem privada, e alguém entrar ou sair da **sua transmissão**. O chat da sala e quem
-entra ou sai da sala e da voz ficam sem som. Cada um se liga, troca ou desliga em **Configurações › Áudio**.
+**Os sons são fixos, iguais para todo mundo:** não há o que escolher nem uma aba para eles. Tocam quando você entra ou sai da sala,
+quando alguém entra ou sai da voz com você nela, ao ligar e desligar o microfone, o fone e a transmissão, quando alguém marca você com
+`@`, em mensagem privada, quando alguém entra ou sai da **sua transmissão** e no Modo Líder. As mensagens do chat e quem só entra ou
+sai da sala ficam sem som. O que você tinha escolhido numa versão antiga deixa de valer. Para sossego, use o status **Ocupado** ou
+**Silenciar** na conversa. (O app nativo ainda deixa escolher os sons, em Configurações › Áudio.)
 
 ## Configurações
 
@@ -819,14 +821,14 @@ No app nativo, um som avisa quando **alguém entra na sua transmissão** e outro
 
 Ao salvar um arquivo recebido, o app nativo marca que ele veio da internet, e o Windows avisa antes de abrir um programa. Prints colados, recebidos não salvos e imagens abertas das conversas saem do PC quando o app fecha.
 
-Cinco botões na esquerda: **Áudio** (microfone, ruído, sensibilidade, volume das vozes e os sons do app), **Vídeo e
+Cinco botões na esquerda: **Áudio** (microfone, ruído, sensibilidade, volume das vozes), **Vídeo e
 transmissão** (clipes e prioridade), **Conta e privacidade** (quem vê o quê e o backup no celular), **Aparência** (tema,
 janela e cores) e, separado, **Avançado**: Atalhos, Rede, Recursos extras, Desempenho, Transmissão (os números) e
 Ajuda, com o aviso **Você não precisa mexer aqui**. Abre em Áudio na primeira vez; depois, na última aba usada.
 
 ## Voz e atalhos
 
-Ficam nas **Configurações** (a engrenagem), nos grupos **Voz e sons** e **Transmissão e atalhos** (aba **Atalhos**). O botão de ajustes no **Seu sinal** abre a **Voz**. 
+Ficam nas **Configurações** (a engrenagem), nos grupos **Áudio** e **Transmissão e atalhos** (aba **Atalhos**). O botão de ajustes no **Seu sinal** abre a **Voz**. 
 
 - **Testar o microfone:** **Ouvir minha voz** toca no seu fone o som do seu microfone, do jeito que a sala ouve: depois da supressão de ruído e da sensibilidade. Funciona fora da voz (abre o microfone só para o teste) e dentro dela; na voz, desligue o microfone para testar sem os outros ouvirem. Dá para mexer nos filtros enquanto ouve. Use fone de ouvido: com caixa de som, o microfone pega o próprio som e apita. O teste para ao fechar a janela.
 - **Supressão de ruído:**
@@ -889,7 +891,7 @@ A configuração de outra pessoa só aparece se ela e o host estiverem na versã
 
 ## Tema
 
-Abra **Configurações** pela engrenagem no pé da barrinha da direita. Fecha com o **X**, Esc ou um clique fora da janela (no app nativo também). A barrinha fica na borda direita da janela, no início e dentro de uma sala. À esquerda da janela ficam os grupos, em blocos: **Uso diário** (**Voz e sons**, **Transmissão e atalhos**), **Personalizar** (**Aparência**), **Você e seus dados** (**Privacidade e backup**, **Rede e diagnóstico**) e **Mais** (**Recursos extras**, **Ajuda**: passo a passo e as dicas). **Sons**, **Atalhos**, **Backup no celular** e o diagnóstico (**Desempenho** e **Transmissão**) são abas desses grupos; em cima, as abas do grupo escolhido, quando ele tem mais de uma. Tema, **Janela e fonte** (transparência, efeitos e fonte) e **Cores** (os temas prontos de cores e as cores de cada parte) ficam juntos em **Aparência**. Cada grupo lembra a última aba aberta.
+Abra **Configurações** pela engrenagem no pé da barrinha da direita. Fecha com o **X**, Esc ou um clique fora da janela (no app nativo também). A barrinha fica na borda direita da janela, no início e dentro de uma sala. À esquerda da janela ficam os grupos, em blocos: **Uso diário** (**Áudio**, **Transmissão e atalhos**), **Personalizar** (**Aparência**), **Você e seus dados** (**Privacidade e backup**, **Rede e diagnóstico**) e **Mais** (**Recursos extras**, **Ajuda**: passo a passo e as dicas). **Atalhos**, **Backup no celular** e o diagnóstico (**Desempenho** e **Transmissão**) são abas desses grupos; em cima, as abas do grupo escolhido, quando ele tem mais de uma. Tema, **Janela e fonte** (transparência, efeitos e fonte) e **Cores** (os temas prontos de cores e as cores de cada parte) ficam juntos em **Aparência**. Cada grupo lembra a última aba aberta.
 
 No app nativo, a janela abre do tamanho e no lugar em que você a deixou, até maximizada. Se o monitor não estiver mais lá, ela aparece no que sobrou. Para abrir sempre no tamanho padrão, desligue **Configurações › Aparência › Lembrar o tamanho e o lugar da janela**.
 
@@ -913,7 +915,7 @@ A **miniatura do app**, na aba **Cores**, mostra o resultado na hora: passe o mo
 - **Detalhes 1:** botões, seleção e destaques.
 - **Detalhes 2:** indicadores de voz, conexão e avisos.
 
-Digite um hexadecimal de três ou seis dígitos, com ou sem `#`, ou use a amostra de cor. A mudança aparece imediatamente, inclusive nas janelas flutuantes abertas. Textos e tons de apoio se adaptam às cores escolhidas. Valores inválidos não substituem a última cor válida. **Restaurar cores padrão** recupera o tema oliva e amarelo, sem alterar os sons.
+Digite um hexadecimal de três ou seis dígitos, com ou sem `#`, ou use a amostra de cor. A mudança aparece imediatamente, inclusive nas janelas flutuantes abertas. Textos e tons de apoio se adaptam às cores escolhidas. Valores inválidos não substituem a última cor válida. **Restaurar cores padrão** recupera o tema oliva e amarelo.
 
 No app nativo, a aba **Cores** mostra uma **miniatura do app** que muda junto com as cores. Em cima ficam os temas: passe o mouse num deles para ver como fica na miniatura, e clique para usar. Embaixo da miniatura, a **faixa** tem as oito partes que você pode mudar: **Fundo**, **Painéis**, **Destaque**, **Quem fala**, **Texto**, **Ao vivo**, **Avisos** e **Bordas**. Passe o mouse numa parte para ver contornado o que ela pinta; clique nela, ou direto no pedaço da miniatura, para mudar a cor. Embaixo da faixa ficam o código e a amostra da cor escolhida: clique na amostra para abrir a paleta, arraste no quadro para escolher o tom e na barra colorida para trocar a cor. O app muda enquanto você arrasta e salva quando você solta.
 
@@ -923,21 +925,15 @@ No tema **Du'Sol** (aba Tema), o fundo é o Sol: um pedaço gigante dele à esqu
 
 O tema **Di'Luna** é o irmão do Du'Sol, com a Lua cheia: um pedaço gigante dela à esquerda, com crateras e a borda acesa em ciano, e a noite com véus roxos e faíscas de luz no resto. As cores ficam entre o branco, o ciano, o azul e o roxo, e os letreiros têm serifa. O nome **Di'Luna** aparece nos mesmos lugares do Du'Sol, em pé do lado de fora da Lua no saguão.
 O tema **Renascença** transforma o app numa galeria: o fundo é uma pintura famosa da Renascença (A Escola de Atenas, A Anunciação, A Última Ceia, A Criação de Adão, O Nascimento de Vênus, A Primavera e O Jardim das Delícias, uma a cada vez que o app abre), com o tom amarelado de verniz antigo e a obra assinada no canto, em itálico dourado (autor e título). Sem moldura de quadro: o cartão do Início, o palco e cada transmissão levam só um fio de ouro e folhas douradas nos cantos. Créditos das obras em `assets/temas/OBRAS.md`.
-O tema **Top Gun** é a cabine de um caça: cada painel vira um MFD, com fósforo verde no preto, moldura de bezel, colchetes nos cantos e letras de painel em caixa alta; o botão principal fica em inverso de vídeo, e os botões de entrar e sair da voz ganham as faixas amarelas e pretas do convés do porta-aviões. Fora da sala, o fundo é preto com o blueprint técnico de um caça em verde (cortes da fuselagem do F-16, F-15 e A-10 e desenhos em 3 vistas do F/A-18 e do F-22; um a cada vez que o app abre), com o nome do avião no canto do Início. Dentro da sala, o fundo é só preto. Na voz, o céu vira um **radar**: anéis de distância, rumos e a varredura girando em volta de você (o canal onde você está na voz; fora dela, a Voz geral); cada pessoa e cada subsala acende quando a varredura passa por ela e vai apagando até a próxima volta (você, quem fala e o seu canal ficam sempre acesos). A varredura gira mesmo com "reduzir movimento" do Windows e para com o app fora de foco e no modo gamer. O tema também troca os sons pelas chamadas de rádio, ditas por pilotos diferentes, só a voz (sem chiado), e com várias falas para cada aviso (o app sorteia uma e não repete a última): **"Radio check"** quando você entra numa sala, **"Fox one/two/three!"** quando alguém entra, **"Splash one."** ou **"Good kill."** quando alguém sai, **"Radio check."** e **"R T B."** quando você começa e para de transmitir, **"Going hot."** e **"Going cold."** ao ligar e desligar o microfone, **"Radio silence."** e **"Loud and clear."** ou **"Five by five."** ao silenciar e voltar a ouvir as vozes, **"Tally ho!"** quando te mencionam e o clique do rádio nas mensagens do chat. Ao trocar para outro tema, os seus sons de antes voltam. Créditos das fotos em `assets/temas/OBRAS.md`.
+O tema **Top Gun** é a cabine de um caça: cada painel vira um MFD, com fósforo verde no preto, moldura de bezel, colchetes nos cantos e letras de painel em caixa alta; o botão principal fica em inverso de vídeo, e os botões de entrar e sair da voz ganham as faixas amarelas e pretas do convés do porta-aviões. Fora da sala, o fundo é preto com o blueprint técnico de um caça em verde (cortes da fuselagem do F-16, F-15 e A-10 e desenhos em 3 vistas do F/A-18 e do F-22; um a cada vez que o app abre), com o nome do avião no canto do Início. Dentro da sala, o fundo é só preto. Na voz, o céu vira um **radar**: anéis de distância, rumos e a varredura girando em volta de você (o canal onde você está na voz; fora dela, a Voz geral); cada pessoa e cada subsala acende quando a varredura passa por ela e vai apagando até a próxima volta (você, quem fala e o seu canal ficam sempre acesos). A varredura gira mesmo com "reduzir movimento" do Windows e para com o app fora de foco e no modo gamer. Créditos das fotos em `assets/temas/OBRAS.md`.
 
-O tema **Cloud** é uma noite preta com nuvens vermelhas de contorno claro ao fundo (somem dentro da sala), cantos retos, um fio vermelho no alto de cada painel, letreiros em caixa alta e enfeites em japonês (o kanji de nuvem em pé no Início e "雲隠れ" na barra de título). Os sons não mudam: ficam os que você escolheu.
+O tema **Cloud** é uma noite preta com nuvens vermelhas de contorno claro ao fundo (somem dentro da sala), cantos retos, um fio vermelho no alto de cada painel, letreiros em caixa alta e enfeites em japonês (o kanji de nuvem em pé no Início e "雲隠れ" na barra de título).
 
 Ao abrir, o Nebula mostra a logo num card enquanto carrega (no mínimo 2 segundos): as três estrelas do N acendem e um rastro de luz corre pelos pontos. Com os efeitos de animação do Windows desligados, a logo aparece parada.
 
 No tema Padrão, a tela inicial tem um céu ao fundo; de vez em quando (a cada 20 a 90 segundos, ao acaso) uma estrela cadente cruza esse céu. Ela só aparece com a janela do app em foco e não aparece se o Windows estiver com os efeitos de animação desligados.
 
-Na mesma tela, escolha o som de **entrada na sala**, **saída da sala**, **mensagem no chat**, **entrada no chat de voz**, **saída do chat de voz**, **mutar o microfone** e **desmutar o microfone**. Há os oito MP3 incluídos no app e quatro sons **Suave**, gerados na hora pelo próprio app (os padrões da voz e do microfone). Os da voz dos outros só tocam enquanto você está na voz. Os arquivos já vêm dentro do app; não é preciso manter a pasta original ao lado do executável. **Ouvir** toca uma prévia. **Sem som** desativa um evento específico, e **Silenciar som do chat** mantém os outros avisos ativos. A prévia continua disponível com o chat silenciado.
-
-Cada evento tem seu próprio volume de 0 a 100%. O **volume geral dos avisos** multiplica esses valores: geral em 50% e um evento em 40% resultam em 20% para aquele evento. Geral em 0% silencia todos sem apagar os ajustes individuais. Os volumes dos avisos são independentes do volume da voz e das transmissões.
-
-Mensagens enviadas e recebidas fazem som quando chegam confirmadas pelo servidor. Carregar o histórico não faz som. Entrar ou sair da sala também avisa no próprio PC. Na voz, os avisos acompanham a entrada e saída das pessoas: mutar, desmutar ou reconectar alguém que já estava na voz não repete o som. Carregar os participantes existentes também é silencioso. Retornos de participantes já conhecidos durante uma troca de host não repetem o aviso de entrada.
-
-Todas essas escolhas são salvas automaticamente no perfil local do app e continuam ao fechá-lo e abri-lo de novo. Cada pessoa pode usar suas próprias cores e sons.
+Todas essas escolhas são salvas automaticamente no perfil local do app e continuam ao fechá-lo e abri-lo de novo. Cada pessoa pode usar suas próprias cores.
 
 Fontes do próprio Windows: Segoe UI Variable no app (Segoe UI no Windows 10, que não tem a Variable) e Tahoma no chat.
 

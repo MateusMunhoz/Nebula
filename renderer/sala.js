@@ -592,7 +592,7 @@ function onRoomMessage(m) {
       if (back) resendIncomingVideo(m.id); // voltou à sala: o aviso de vídeo pode ter se perdido enquanto ela estava fora
       renderMembers();
       updateStage();
-      if (!back && !m.resumed && appPreferences.sounds.salaGente) void appSounds.play('join'); // só entrou na sala: som só se a pessoa pediu
+      if (!back && !m.resumed && appPreferences.sounds.salaGente) void appSounds.play('join'); // só entrou na sala: sem som (salaGente)
       if (!back) toast(`${m.name} entrou na sala`);
       mandarStatusNaSala(m.id);
       mandarPlaylistsNaSala(m.id);

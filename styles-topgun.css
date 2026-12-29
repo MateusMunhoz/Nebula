@@ -7,8 +7,7 @@
    O fundo é preto, com o HUD apagado e o blueprint de um caça em verde (desenhos reais em domínio público ou livres; a cada vez
    que o app abre, o próximo, em data-foto, por renderer/configuracoes.js), linhas de monitor por cima e a placa de dados
    no canto do Início. Blueprints em assets/temas/topgun-bp-*.webp (origem e licença em assets/temas/OBRAS.md).
-   Os sons do tema são as chamadas de rádio (skins › sounds em preferencias-modelo.js; os arquivos por
-   assets/temas/gerar-radio.js). As cores vêm do tema; aqui fica só o desenho. Fora a varredura do radar (que para com
+   As cores vêm do tema; aqui fica só o desenho. Fora a varredura do radar (que para com
    o app fora de foco e no modo gamer, como as órbitas, e gira mesmo com "reduzir movimento" do Windows), nada anima sozinho. */
 :root[data-skin="topgun"] {
   --tg-mono: "Cascadia Mono", Consolas, monospace;    /* as letras do MFD */

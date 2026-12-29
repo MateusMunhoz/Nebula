@@ -8,11 +8,9 @@ test('Preferências: hexadecimal, dados inválidos e persistência', () => {
   for (const v of ['', '#12345', 'red', '#gggggg', null]) assert.equal(P.hex(v), null);
   let saved = '{invalid'; const storage = {getItem: () => saved, setItem: (_k,v) => {saved=v;}};
   assert.deepEqual(P.read(storage), P.defaults);
-  const desired = P.normalize({colors:{main:'#fff',secondary:'#000',detail1:'#ff0000',detail2:'#00ff00'},sounds:{join:'none',leave:'wood',chat:'notification066',chatMuted:true,volume:27}});
+  const desired = P.normalize({colors:{main:'#fff',secondary:'#000',detail1:'#ff0000',detail2:'#00ff00'}});
   P.write(storage, desired);
   assert.deepEqual(P.read(storage), desired);
-  assert.equal(P.normalize({sounds:{chat:'../../secret',volume:500}}).sounds.chat, P.defaults.sounds.chat);
-  assert.equal(P.normalize({sounds:{volume:500}}).sounds.volume, 100);
 });
 test('Cores escolhidas permanecem exatas e textos se adaptam a fundos opostos', () => {
   const colors={main:'#FFFFFF',secondary:'#000000',detail1:'#123456',detail2:'#ABCDEF'};
@@ -36,52 +34,51 @@ test('Texto sobre tons médios: cinzas vizinhos não viram o tema, e cores vivas
   for (const c of ['#D6C45C','#A6D089','#FFB74D']) assert.equal(on('detail1',c)['--primary-ink'],'#000000',c);
 });
 
-test('Volumes por evento preservam preferências antigas e multiplicam o volume geral', async () => {
-  const prefs=P.normalize({sounds:{join:'wood',volume:40,levels:{chat:30,voiceJoin:50,voiceLeave:-5,leave:'inválido'}}});
-  assert.equal(prefs.sounds.join,'wood'); assert.equal(prefs.sounds.levels.join,100);
-  assert.equal(prefs.sounds.levels.leave,100); assert.equal(prefs.sounds.levels.voiceLeave,0);
-  const played=[]; const player=new P.SoundPlayer({settings:()=>prefs,createAudio:url=>({pause(){},play(){played.push({url,volume:this.volume});return Promise.resolve();}}),
-    synth:(notes,volume)=>{played.push({url:'suave',volume});return {pause(){}};}});
-  await player.play('voiceJoin',true); assert.equal(played.at(-1).volume,.2);
-  await player.play('chat',true); assert.equal(played.at(-1).volume,.12);
-  assert.equal(await player.play('voiceLeave',true),false);
-  prefs.sounds.volume=0; assert.equal(await player.play('voiceJoin',true),false);
-  assert.equal(prefs.sounds.levels.voiceJoin,50);
-  let saved;P.write({setItem:(_k,v)=>{saved=v;}},prefs);
-  assert.deepEqual(P.read({getItem:()=>saved}),prefs);
+test('Sons fixos: os mesmos para todos, venha o que vier de preferência antiga, backup ou tema', () => {
+  const fixos = { enter: 'notification035', join: 'suaveEntrou', leave: 'whoosh', chat: 'wood', voiceJoin: 'suaveEntrou', voiceLeave: 'suaveSaiu',
+    mute: 'suaveMutou', unmute: 'suaveDesmutou', deafen: 'suaveFoneDesligou', undeafen: 'suaveFoneLigou', shareStart: 'suaveTransmitiu', shareStop: 'suaveParouTransmitir',
+    mention: 'suaveMencao', dm: 'suaveMao', viewerJoin: 'bolhaSubindo', viewerLeave: 'bolhaDescendo', liderPedido: 'suaveMao', liderPalavra: 'suavePalavra',
+    salaGente: false, vozGente: true, chatMuted: true, volume: 50, levels: Object.fromEntries(P.events.map((e) => [e, 100])) };
+  assert.deepEqual(P.normalize(null).sounds, fixos);
+  const antiga = { sounds: { versao: 2, enter: 'none', join: 'wood', mention: 'radioTallyHo', chatMuted: false, salaGente: true, vozGente: false, volume: 0, levels: { mute: 3 } } };
+  assert.deepEqual(P.normalize(antiga).sounds, fixos);
+  for (const t of [...P.themes, ...P.skins]) assert.deepEqual(P.applyTheme(antiga, t.id).sounds, fixos, t.id);
+  assert.ok(P.skins.every((k) => !k.sounds), 'nenhum tema troca os sons');
+  // Mexer no que o normalize devolveu não muda o padrão dos outros
+  P.normalize(null).sounds.volume = 1;
+  assert.equal(P.normalize(null).sounds.volume, 50);
 });
-test('Sons: silêncio do chat, prévia, volume, seleção e falha de reprodução', async () => {
+test('Sons: o catálogo só tem os que tocam, e o pacote leva só os arquivos deles', () => {
+  const fs = require('node:fs'), path = require('node:path'), raiz = path.join(__dirname, '..');
+  const usados = new Set(P.events.map((e) => P.defaults.sounds[e]));
+  assert.deepEqual(P.sounds.map((s) => s.id).sort(), [...usados].sort());
+  const arquivos = P.sounds.filter((s) => s.file).map((s) => 'assets/audio/' + s.file).sort();
+  assert.equal(arquivos.length, 3);
+  for (const a of arquivos) assert.ok(fs.existsSync(path.join(raiz, a)), a);
+  const pacote = JSON.parse(fs.readFileSync(path.join(raiz, 'package.json'), 'utf8')).build.files;
+  assert.deepEqual(pacote.filter((f) => f.startsWith('assets/audio/')).sort(), arquivos);
+});
+test('Tocar um som: chat mudo, repetição seguida, volume e falha de reprodução', async () => {
   const prefs=P.normalize(null); let time=1000; const played=[];
   const player=new P.SoundPlayer({settings:()=>prefs,now:()=>time,createAudio:url=>({volume:0,pause(){},async play(){played.push({url,volume:this.volume});}})});
-  prefs.sounds.chatMuted=true;
   assert.equal(await player.play('chat'),false);
-  assert.equal(await player.play('chat',true),true);
+  assert.equal(await player.play('leave'),true);
   assert.equal(played[0].volume,.5);
-  prefs.sounds.join='notification066';
-  assert.equal(await player.play('join'),true);
-  assert.ok(played.at(-1).url.endsWith('universfield-new-notification-066-494545.mp3'));
-  assert.equal(await player.play('join'),false);
-  time+=200; assert.equal(await player.play('join'),true);
-  prefs.sounds.leave='none'; assert.equal(await player.play('leave'),false);
-  prefs.sounds.volume=0; assert.equal(await player.play('chat',true),false);
-  prefs.sounds.volume=50; player.createAudio=()=>({pause(){},play:()=>Promise.reject(new Error('decode'))});
-  assert.equal(await player.play('chat',true),false);
-  assert.equal(player.players.has('preview'),false);
-  player.stopAll(); assert.equal(player.players.size,0);
+  assert.ok(played[0].url.endsWith('whoosh-deep-short-481215.mp3'));
+  assert.equal(await player.play('leave'),false);
+  time+=200; assert.equal(await player.play('leave'),true);
+  assert.equal(await player.play('inventado'),false);
+  time+=200; player.createAudio=()=>({pause(){},play:()=>Promise.reject(new Error('decode'))});
+  assert.equal(await player.play('leave'),false);
+  assert.equal(player.players.size,0);
 });
 
-test('Sons Suave: gerados na hora, sem arquivo, padrão da voz e do microfone', async () => {
-  const TIMBRES = [undefined, 'sino', 'marimba', 'triangulo', 'bolha'];
-  assert.ok(P.sounds.filter(s => s.synth).every(s => !s.file && s.synth.every(n => (n.length === 4 || n.length === 5) && TIMBRES.includes(n[4]))));
-  const d=P.normalize(null).sounds;
-  assert.deepEqual([d.voiceJoin,d.voiceLeave,d.mute,d.unmute],['bolhaSubindo','bolhaDescendo','suaveMutou','suaveDesmutou']);
-  assert.deepEqual([d.enter,d.join,d.salaGente],['sinoBoasVindas','portaToque',false]); // quem só entra na sala não faz som
-  assert.equal(P.normalize({ sounds: { versao: 2, salaGente: true } }).sounds.salaGente, true);
-  const played=[]; const prefs=P.normalize(null);
-  const player=new P.SoundPlayer({settings:()=>prefs,createAudio:()=>{throw new Error('não era para abrir arquivo');},synth:(notes,volume)=>{played.push({f:notes[0][0],volume});return {pause(){}};}});
+test('Sons Suave: gerados na hora, sem arquivo', async () => {
+  assert.ok(P.sounds.filter(s => s.synth).every(s => !s.file && s.synth.every(n => (n.length === 4 || n.length === 5) && [undefined, 'bolha'].includes(n[4]))));
+  const played=[];
+  const player=new P.SoundPlayer({settings:()=>P.normalize(null),createAudio:()=>{throw new Error('não era para abrir arquivo');},synth:(notes,volume)=>{played.push({f:notes[0][0],volume});return {pause(){}};}});
   assert.equal(await player.play('mute'),true);
   assert.deepEqual(played[0],{f:659,volume:.5});
-  prefs.sounds.levels.unmute=0; assert.equal(await player.play('unmute'),false);
 });
 
 test('Aparência: modos de vidro, transparência e dados inválidos', () => {
@@ -153,18 +150,18 @@ test('Sem imagem de fundo; material e bordas livres dentro do tema', () => {
   assert.deepEqual(Object.keys(old).sort(), ['ambient', 'border', 'glass', 'level', 'mirror', 'paneWidth', 'voiceSky'], 'preferência antiga de imagem é descartada');
   const neon = P.applyTheme(null, 'neon');
   assert.equal(P.currentTheme({ ...neon, appearance: { ...neon.appearance, glass: 'liquid', border: 'solid' } }), 'neon');
-});test('Tema E.V.A (aba Tema): um só, com as cores do EVA-01 e sem imagem de fundo', () => {
+});
+test('Tema E.V.A (aba Tema): um só, com as cores do EVA-01 e sem imagem de fundo', () => {
   assert.equal(P.themes.some(t => /eva/i.test(t.id)), false, 'saiu de Temas prontos');
   const eva = P.skins.find(k => k.id === 'eva');
   assert.equal(eva.label, 'E.V.A by Asock');
   assert.equal(P.cleanSkin('eva'), 'eva');
-  const p = P.applyTheme(P.normalize({ nameFont: 'impact', sounds: { volume: 12 }, appearance: { ambient: false, voiceSky: false } }), 'eva');
+  const p = P.applyTheme(P.normalize({ nameFont: 'impact', appearance: { ambient: false, voiceSky: false } }), 'eva');
   assert.equal(p.colors.detail1, '#FF8A1F', 'laranja no destaque');
   assert.equal(p.colors.secondary, '#170C29', 'roxo nos painéis');
   assert.equal(p.appearance.ambient, false, 'o tema não mexe na luz ambiente');
   assert.equal(p.appearance.voiceSky, false, 'nem no céu da voz');
   assert.equal(p.nameFont, 'impact');
-  assert.equal(p.sounds.volume, 12);
   const pal = P.palette(p.colors);
   assert.equal(new Set([pal['--live'], pal['--ok'], pal['--warn']]).size, 3, 'você, quem fala e cuidado em cores diferentes');
 });
@@ -189,59 +186,30 @@ test('largura do chat e da voz: automática, limitada e mantida ao trocar de tem
   assert.equal(P.normalize({ appearance: { paneWidth: '600' } }).appearance.paneWidth, 0);
   assert.equal(P.normalize({ appearance: { paneWidth: -1 } }).appearance.paneWidth, 0);
   assert.equal(P.applyTheme({ appearance: { paneWidth: 480 } }, 'neon').appearance.paneWidth, 480);
-});test('Tema Top Gun: cores de MFD e as chamadas de rádio como sons', () => {
-  const fs = require('node:fs'), path = require('node:path');
+});
+test('Tema Top Gun: cores de MFD', () => {
   const tg = P.skins.find(k => k.id === 'topgun');
   assert.equal(P.cleanSkin('topgun'), 'topgun');
-  for (const id of Object.values(tg.sounds)) {
-    const s = P.sounds.find(x => x.id === id);
-    assert.ok(s, `som ${id} existe`);
-    for (const file of s.files || [s.file]) assert.ok(fs.existsSync(path.join(__dirname, '..', 'assets', 'audio', file)), `arquivo ${file} existe`);
-  }
-  const p = P.applyTheme(P.normalize({ sounds: { volume: 30, join: 'none' } }), 'topgun');
-  assert.equal(p.sounds.voiceJoin, 'radioFoxOne', 'entrou: Fox one');
-  assert.equal(p.sounds.enter, 'radioCheck', 'você entrou na sala: Radio check');
-  assert.equal(p.sounds.voiceLeave, 'radioSplash', 'saiu: Splash one');
-  assert.equal(p.sounds.shareStart, 'radioCheck', 'transmissão: Radio check');
-  assert.equal(p.sounds.shareStop, 'radioRtb', 'parou de transmitir: R T B');
-  assert.equal(p.sounds.unmute, 'radioGoingHot', 'microfone ligado: Going hot');
-  assert.equal(p.sounds.volume, 30, 'o volume fica');
-  assert.equal(P.applyTheme(P.normalize({ sounds: { voiceJoin: 'whoosh' } }), 'eva').sounds.voiceJoin, 'whoosh', 'tema sem sons não mexe neles');
+  assert.ok(tg);
+  const p = P.applyTheme(null, 'topgun');
   const pal = P.palette(p.colors);
   assert.equal(new Set([pal['--live'], pal['--ok'], pal['--warn']]).size, 3, 'você, quem fala e cuidado em cores diferentes');
 });
-test('Tema Cloud: cores próprias e os sons da pessoa ficam como estão', () => {
+test('Tema Cloud: cores próprias', () => {
   const cl = P.skins.find(k => k.id === 'cloud');
   assert.equal(P.cleanSkin('cloud'), 'cloud');
   assert.equal(cl.label, 'Cloud');
-  assert.equal(cl.sounds, undefined, 'sem sons próprios');
-  const p = P.applyTheme(P.normalize({ sounds: { volume: 30, join: 'suaveEntrou' } }), 'cloud');
-  assert.equal(p.sounds.join, 'suaveEntrou', 'o som escolhido fica');
-  assert.equal(p.sounds.volume, 30, 'o volume fica');
+  const p = P.applyTheme(null, 'cloud');
   const pal = P.palette(p.colors);
   assert.equal(new Set([pal['--live'], pal['--ok'], pal['--warn']]).size, 3, 'você, quem fala e cuidado em cores diferentes');
 });
-test('Tema Hook: cores próprias e os sons da pessoa ficam', () => {
+test('Tema Hook: cores próprias', () => {
   const hk = P.skins.find(k => k.id === 'hook');
   assert.equal(P.cleanSkin('hook'), 'hook');
   assert.equal(hk.label, 'Hook');
-  assert.equal(hk.sounds, undefined, 'sem sons próprios');
-  const p = P.applyTheme(P.normalize({ sounds: { volume: 40 } }), 'hook');
-  assert.equal(p.sounds.volume, 40, 'o volume fica');
+  const p = P.applyTheme(null, 'hook');
   const pal = P.palette(p.colors);
   assert.equal(new Set([pal['--live'], pal['--ok'], pal['--warn']]).size, 3, 'você, quem fala e cuidado em cores diferentes');
-});
-test('Som com várias falas: sorteia uma e não repete a última', async () => {
-  const P2 = P, played = [];
-  const sound = P2.sounds.find(s => s.id === 'radioSplash');
-  let r = 0;
-  const player = new P2.SoundPlayer({ settings: () => P2.normalize({ sounds: { leave: 'radioSplash', volume: 100 } }), random: () => r,
-    createAudio: (url) => { played.push(url); return { play: async () => {}, pause() {} }; }, now: (() => { let t = 0; return () => (t += 1000); })() });
-  for (let i = 0; i < 6; i++) { r = 0; await player.play('leave'); }
-  assert.equal(played.length, 6);
-  for (let i = 1; i < played.length; i++) assert.notEqual(played[i], played[i - 1], 'não repete a última');
-  assert.ok(played.every(u => sound.files.some(f => u.endsWith(f))));
-  assert.ok(P2.events.includes('enter'), 'evento de você entrar na sala');
 });
 
 test('mensagens privadas: prazo do histórico e backup no celular, com padrão seguro e mantidos ao trocar de tema', () => {
@@ -257,20 +225,12 @@ test('chat: prévia do YouTube ligada por padrão, só booleano, e mantida ao tr
   assert.equal(P.normalize({ chat: { previaYoutube: 'não' } }).chat.previaYoutube, true);
   assert.equal(P.applyTheme({ chat: { previaYoutube: false } }, 'neon').chat.previaYoutube, false);
 });
-test('Sons calmos: chat e entradas sem som por padrão, também para quem já tinha preferências; o que ligar depois fica', () => {
-  const d = P.normalize(null).sounds;
-  assert.deepEqual([d.chatMuted, d.salaGente, d.vozGente], [true, false, false]);
-  const antigo = P.normalize({ sounds: { chatMuted: false, salaGente: true, mention: 'wood', volume: 30 } }).sounds;
-  assert.deepEqual([antigo.chatMuted, antigo.salaGente, antigo.mention, antigo.volume], [true, false, 'wood', 30]);
-  const ligou = P.normalize({ sounds: { ...antigo, chatMuted: false, vozGente: true } }).sounds;
-  assert.deepEqual([ligou.chatMuted, ligou.vozGente], [false, true]);
-});
-test('Status: só os quatro conhecidos; ocupado cala o que vem dos outros, não a prévia nem o que você faz', async () => {
+
+test('Status: só os quatro conhecidos; ocupado cala o que vem dos outros, não o que você faz', async () => {
   assert.deepEqual(['ocupado', 'offline', 'dnd', null].map(P.cleanStatus), ['ocupado', 'offline', 'on', 'on']);
   let ocupado = true, time = 0; const prefs = P.normalize(null);
   const player = new P.SoundPlayer({ settings: () => prefs, now: () => (time += 1000), createAudio: () => ({ pause() {}, async play() {} }), synth: () => ({ pause() {} }), calado: (e) => ocupado && P.dosOutros.includes(e) });
   for (const e of ['mention', 'dm', 'viewerJoin']) assert.equal(await player.play(e), false, e);
-  assert.equal(await player.play('dm', true), true);
   assert.equal(await player.play('mute'), true);
   ocupado = false;
   assert.equal(await player.play('dm'), true);

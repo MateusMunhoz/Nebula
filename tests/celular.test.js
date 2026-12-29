@@ -50,7 +50,7 @@ test('Celular: ao trazer, cada item é validado e o desconhecido fica de fora', 
   for (const k of ['clientId', 'quality', 'stageSide', 'fotoPerfilInteira']) assert.ok(fora.includes(k) && !(k in itens), k);
   const prefs = JSON.parse(itens['appPreferences.v1']);
   assert.equal(prefs.colors.main, '#000000');
-  assert.equal(prefs.sounds.volume, 100, 'passa pelo normalize das preferências');
+  assert.equal(prefs.sounds.volume, 50, 'passa pelo normalize das preferências: os sons são os fixos do app');
   assert.deepEqual(JSON.parse(itens.vozConfig), { micId: 'abc', echo: true, gateDb: -40, vozes: 60 });
   assert.deepEqual(JSON.parse(itens.volumes), { Ana: { voice: 80, screen: 30, muted: true } });
   assert.deepEqual(JSON.parse(itens.excludeApps), ['Discord.exe']);
