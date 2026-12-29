@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createApiServer } = require('../razze-api/server');
-const { SCRIPT } = require('../razze-api/convite-sala');
+const { SCRIPT, NAVEGADOR } = require('../razze-api/convite-sala');
 
 const CONVITE = { v: 1, modo: 'internet', servidor: 'wss://sala.exemplo', codigo: 'ABC234', pessoas: 2, passe: 'p'.repeat(43) };
 const cifra = (cv) => Buffer.from(JSON.stringify(cv)).toString('base64url');
@@ -39,6 +39,18 @@ test('a página monta o link do app e mostra só o código', () => {
   assert.equal(p.abrir.href, 'telap2p://sala?d=' + cifra(CONVITE));
   assert.equal(p.codigo.textContent, 'Sala ABC234');
   assert.deepEqual([p.abrir.hidden, p.copiar.hidden, p.aviso.hidden], [false, false, true]);
+});
+test('Entrar pelo navegador: só no servidor oficial e com passe; o app novo aponta para um servidor da lista', () => {
+  const [servidor, ver] = Object.entries(NAVEGADOR)[0], cv = { ...CONVITE, servidor };
+  const p = abrirPagina('#' + cifra(cv));
+  assert.equal(p.navegador.href, ver + '#c=' + cifra(cv));
+  assert.equal(p.navegador.hidden, false);
+  for (const outro of [{ ...cv, servidor: 'wss://mal.exemplo' }, { ...cv, servidor: 'constructor' }, { ...cv, passe: undefined }, { ...cv, passe: 'curto' }]) {
+    const q = abrirPagina('#' + cifra(outro));
+    assert.deepEqual([q.navegador.hidden, q.navegador.href, q.abrir.hidden], [true, '', false]);
+  }
+  const padrao = /INTERNET_URL_PADRAO = '([^']+)'/.exec(ler('renderer/conectividade.js'))[1];
+  assert.ok(NAVEGADOR[padrao]);
 });
 test('convite estragado: sem botão de abrir', () => {
   for (const h of ['', '#', '#javascript:alert(1)', '#' + 'a'.repeat(40), '#' + 'a'.repeat(1201), '#' + cifra({ ...CONVITE, codigo: '<b>oi</b>' }), '#' + cifra(null), '#' + cifra({ ...CONVITE, modo: 'radmin' })]) {

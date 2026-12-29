@@ -113,6 +113,7 @@ function tocarComandoVoz(nome) {
   if (!som) return;
   try {
     const ctx = new AudioContext();
+    void usarSaida(ctx);
     let fim = 0;
     for (const [freq, ini, dur] of som.notas) {
       const o = ctx.createOscillator(), g = ctx.createGain();
@@ -337,6 +338,11 @@ async function executarComandoVoz(c, texto) {
     case 'mic-on': {
       if (!voice.session) return avisoComandoVoz('Você não está na voz.', 'recusa');
       const desligar = c.acao === 'mic-off';
+      if (voice.semMic) { // só ouvindo: ligar tenta abrir o microfone; desligar vale para quando houver um
+        if (desligar) voice.mudoAntes = true;
+        else await tentarMicrofone();
+        return avisoComandoVoz(voice.semMic ? semMicTexto() : 'Microfone ligado.', voice.semMic ? 'recusa' : 'ok');
+      }
       if (voice.muted !== desligar) voice.mute();
       return avisoComandoVoz(desligar ? 'Microfone desligado.' : 'Microfone ligado.');
     }

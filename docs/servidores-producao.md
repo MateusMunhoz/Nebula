@@ -126,6 +126,8 @@ docker-compose up -d                                    # recria só o Caddy (pa
 sudo sed -i 's/^TRUST_PROXY=.*/TRUST_PROXY=1/' /etc/tela-p2p-internet.env && sudo systemctl restart tela-p2p-internet
 sleep 15 && curl -s https://34-63-86-72.sslip.io/health  # {"ok":true,"app":"tela-p2p-internet",...}
 ```
+Trocou o IP ou o nome deste endereço? Mude também a lista `NAVEGADOR` em `razze-api/convite-sala.js` (o botão **Entrar pelo navegador**).
+
 O `TRUST_PROXY=1` faz o servidor das salas ver o IP real de quem entra pelo Caddy (senão todos os convidados parecem um IP
 só e o limite de senhas erradas vale para todos juntos); conexões diretas na 8765 continuam com o IP delas. O `instalar.sh`
 mantém essa linha. Conferir: abrir `https://34-63-86-72.sslip.io/ver` no celular e ligar **Entrar na conversa**.

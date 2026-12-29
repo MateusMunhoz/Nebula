@@ -120,13 +120,13 @@ Várias pessoas transmitem ao mesmo tempo. Na **Grade**, todas as telas aparecem
 
 ### Temas
 
-A aba **Tema** muda o desenho do app inteiro: fundo, bordas, fontes, sons e até o jeito do chat e da voz. Além do Padrão, vêm prontos o Arasaka, o E.V.A by Asock, o Du'Sol, o Di'Luna, a Renascença, o Top Gun e o Cloud.
+A aba **Tema** muda o desenho do app inteiro: fundo, bordas, fontes e até o jeito do chat e da voz. Além do Padrão, vêm prontos o Arasaka, o E.V.A by Asock, o Du'Sol, o Di'Luna, a Renascença, o Top Gun e o Cloud.
 
 <p align="center"><img src="docs/imagens/temas.webp" alt="A mesma sala em seis temas: E.V.A, Arasaka, Du'Sol, Di'Luna, Top Gun e Renascença" width="900"></p>
 
 ### Configurações
 
-Aparência em Opaco, Transparente ou Líquido (vidro no estilo do iOS; no Windows 11 a área de trabalho aparece desfocada atrás do app), temas de cores, quatro cores por hexadecimal, luz ambiente nos vídeos, fonte da interface (incluindo as instaladas no PC), sons de cada evento com prévia e volume, atalhos e desempenho. Tudo fica salvo no PC.
+Aparência em Opaco, Transparente ou Líquido (vidro no estilo do iOS; no Windows 11 a área de trabalho aparece desfocada atrás do app), temas de cores, quatro cores por hexadecimal, luz ambiente nos vídeos, fonte da interface (incluindo as instaladas no PC), atalhos e desempenho. Tudo fica salvo no PC.
 
 <p align="center"><img src="docs/imagens/configuracoes-temas.webp" alt="Configurações, na aba Tema" width="820"></p>
 

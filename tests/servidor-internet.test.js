@@ -251,6 +251,32 @@ test('passe de convite: entra sem a senha, só quem entrou com a senha cria pass
   assert.equal(b2.first.id, b.first.id);
 });
 
+test('passe pelo navegador: o convidado entra visível e sem senha; o espectador invisível não; mudar a senha cancela', async (t) => {
+  const { url } = await start(t);
+  const passe = crypto.randomBytes(32).toString('base64url');
+  const a = await connect(url, { create: true, name: 'Ana', password: 'pizza-azul', client: client(), amigosMembros: false });
+  t.after(() => a.ws.terminate());
+  a.send({ type: 'passe', passe });
+  const sala = a.first.sala;
+  const b = await connect(url, { room: sala, role: 'convidado', name: 'Beto', passe, client: client() });
+  t.after(() => b.ws.terminate());
+  assert.equal(b.first.type, 'welcome');
+  assert.equal(b.first.password, undefined);
+  assert.equal(b.first.passeSala, undefined);
+  assert.equal((await a.wait((m) => m.type === 'member-joined')).name, 'Beto (convidado)');
+  assert.equal((await connect(url, { room: sala, role: 'espectador', name: 'X', passe, client: client() })).first.type, 'error');
+  assert.equal((await connect(url, { room: sala, role: 'convidado', name: 'X', passe: passe.slice(1) + 'A', client: client() })).first.type, 'error');
+  // Quem entrou pelo passe não ganha outro: a mensagem é ignorada
+  const outro = crypto.randomBytes(32).toString('base64url');
+  b.send({ type: 'passe', passe: outro });
+  assert.equal((await connect(url, { room: sala, role: 'convidado', name: 'X', passe: outro, client: client() })).first.type, 'error');
+  a.send({ type: 'senha', password: 'uva-verde' });
+  await a.wait((m) => m.type === 'senha');
+  const recusa = (await connect(url, { room: sala, role: 'convidado', name: 'X', passe, client: client() })).first;
+  assert.equal(recusa.type, 'error');
+  assert.match(recusa.message, /convite não vale/); // o ver.js procura este texto para mostrar o campo da senha
+});
+
 test('passe tirado (null) para de valer', async (t) => {
   const { url } = await start(t);
   const passe = crypto.randomBytes(32).toString('base64url');

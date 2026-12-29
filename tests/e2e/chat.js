@@ -26,14 +26,14 @@ run('Chat', 170000, async () => {
 
   await A.eval(`(() => { $('chatInput').value = 'Oi, bora jogar? https://osu.ppy.sh <b>negrito</b>'; sendChat(); })()`);
   await B.waitFor(`$('chatList').querySelectorAll('.msg').length === 1`, 5000);
-  check('Bia recebe e vê o número no balão', await B.eval(`chat.unread === 1 && !$('chatUnread').hidden && $('chatUnread').textContent === '1'`));
+  check('Bia recebe e vê o número no balão', await B.eval(`chat.unread === 1 && !$('navUnread').hidden && $('navUnread').textContent === '1'`));
   check('Divisor de mensagens novas', await B.eval(`$('chatList').querySelector('.new-divider')?.textContent === '1 mensagem nova'`));
   check('Texto com HTML aparece literal', await B.eval(`$('chatList').querySelector('.msg-text').textContent.includes('<b>negrito</b>') && !$('chatList').querySelector('.msg-text b')`));
   check('Link vira link', await B.eval(`$('chatList').querySelector('.msg-text a')?.textContent === 'https://osu.ppy.sh'`));
   check('Ana vê a própria mensagem com o nome dela, no formato "Nome : mensagem"', await A.eval(`$('chatList').querySelector('.msg.mine .msg-who')?.textContent === 'Ana' && $('chatList').querySelector('.msg.mine .msg-sep')?.textContent === ' : '`));
   await B.eval(`(() => { document.hasFocus = () => true; setPanelOpen(true); scrollChatToEnd(); markRead(); })()`);
 
-  check('Abrir o painel zera as não lidas', await B.eval(`chat.unread === 0 && $('chatUnread').hidden`));
+  check('Abrir o painel zera as não lidas', await B.eval(`chat.unread === 0 && $('navUnread').hidden`));
 
   // Arquivo de 5 MB: Bia baixa e confere o SHA-256
   const shaA = await A.eval(`(async () => {
@@ -135,6 +135,33 @@ run('Chat', 170000, async () => {
     win.remove();
     return chat.staged.length === 0;
   })()`));
+
+  // Responder: o texto (com menção no trecho citado), o clique que leva à original e o anexo que leva a citação
+  await B.eval(`(() => { $('chatInput').value = 'oi @Ana, a original'; sendChat(); })()`);
+  await A.waitFor(`[...chat.linhas.values()].some((x) => x.m.text === 'oi @Ana, a original')`, 5000);
+  await A.eval(`(() => {
+    const x = [...chat.linhas.values()].find((y) => y.m.text === 'oi @Ana, a original');
+    window.__original = x.m.id;
+    x.li.querySelector('.msg-responder').click();
+  })()`);
+  check('Responder abre a prévia com o nome e o trecho', await A.eval(`!$('chatResposta').hidden && $('chatResposta').textContent.includes('Respondendo a Bia') && $('chatResposta').textContent.includes('a original') && document.activeElement === $('chatInput')`));
+  await A.eval(`$('chatInput').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+  check('Esc cancela a resposta', await A.eval(`!chat.resposta && $('chatResposta').hidden`));
+  check('Resposta grande demais avisa e não corta', await A.eval(`(() => {
+    responderNoChat(chat.linhas.get(window.__original).m);
+    $('chatInput').value = 'x'.repeat(1999);
+    const antes = chat.log.length;
+    sendChat();
+    return $('chatInput').value.length === 1999 && !!chat.resposta && chat.log.length === antes;
+  })()`));
+  await A.eval(`(() => { $('chatInput').value = 'resposta da Ana'; sendChat(); })()`);
+  await B.waitFor(`[...$('chatList').querySelectorAll('.msg')].some((li) => li.querySelector('.citacao') && li.querySelector('.msg-text').textContent === 'resposta da Ana')`, 5000);
+  check('A resposta chega com a citação e o id da original', await B.eval(`(() => { const { citacao } = RespostaModelo.ler(chat.log.at(-1).text); return chat.linhas.get(citacao.id)?.m.text === 'oi @Ana, a original'; })()`));
+  await B.eval(`$('chatList').querySelector('.citacao').click()`);
+  check('Clicar na citação destaca a original', await B.eval(`[...chat.linhas.values()].find((x) => x.m.text === 'oi @Ana, a original').li.classList.contains('msg-destacada')`));
+  await A.eval(`(() => { responderNoChat(chat.linhas.get(window.__original).m); stageFiles([new File(['x'], 'anexo.txt', { type: 'text/plain' })]); sendChat(); })()`);
+  await B.waitFor(`[...$('chatList').querySelectorAll('.msg')].some((li) => li.querySelector('.citacao') && li.querySelector('.file-card'))`, 5000);
+  check('Anexo sozinho também leva a citação', await B.eval(`$('chatList').lastElementChild.querySelector('.file-name').textContent === 'anexo.txt'`));
 
   await A.eval(`leaveRoom(null, 'info', true)`).catch(() => {});
   await sleep(1500);

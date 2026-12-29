@@ -33,14 +33,14 @@ qualidade da transmissão.
   menu da tela (`#telaMenu`, `abrirMenuTela` em `assistir.js`) com o volume só dela, silenciar, tela cheia, janela
   flutuante e Sair da transmissão. O último botão da barra vira **Fechar tela** (`stopWatching`); Sair da sala vai
   para o Mais e o menu da sala.
-- **Controles que somem (assistindo):** `setupControlesOcultos` (`assistir.js`) põe `.assistindo` e `.controles-ocultos` no `#streamArea`: a barra fica por cima da tela e some com o cursor quando o mouse sai ou fica `CONTROLES_OCIOSO_MS` (3 s, como no Discord) parado; menus abertos seguram.
+- **Controles que somem (assistindo):** `setupControlesOcultos` (`assistir.js`) põe `.assistindo` e `.controles-ocultos` no `#streamArea`: a barra fica por cima da tela e some com o cursor quando o mouse sai ou fica `CONTROLES_OCIOSO_MS` (2,5 s) parado; o nome da tela e os controles da música seguem a mesma regra. Menus abertos, deslizante sendo arrastado e foco do teclado seguram (`controlesPresos`).
 - **Visitante (sem conta):** `souVisitante`/`renderSalaVisitante` (`primeira-entrada.js`): cria sem senha (se o servidor
   exigir, `criarSalaAgora` gera uma), entra só com o código (o campo da senha aparece se a sala pedir), cartão do Início
   com as vantagens da conta e **Criar conta**.
 - **Rede só para administrador:** `redePodeVer` (`configuracoes.js`): admin ou servidor da conta não configurado.
 - **Atalhos desligados:** `DEFAULT_KEYS` vazios (`main/atalhos.js`); qualquer tecla vale; dicas por `atalhoDe`.
-- **Sons:** `sounds.salaGente` (falso) cala quem só entra ou sai da sala; timbres novos no `synthTone` (sino, marimba,
-  bolha, triângulo).
+- **Sons:** `sounds.salaGente` (falso) cala quem só entra ou sai da sala; timbres novos no `synthTone` (hoje só a
+  bolha). Depois os sons viraram fixos, iguais para todos, e a aba Sons saiu (`defaults.sounds`).
 - **Barra:** **Sair da voz** com o nome; o último botão assistindo é **Fechar tela**.
 - **Volume, ordem fixa:** vozes → Som da tela (cada transmissão) → Pessoas → microfone; o alto-falante de cada linha
   silencia e volta ao volume de antes.

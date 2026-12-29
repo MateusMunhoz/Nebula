@@ -44,36 +44,36 @@
   --hk-soul: #E8701E; --hk-ghost: #FFB264; --hk-jade: #A8420C; --hk-ink: #160903;
   --hk-soul-rgb: 232, 112, 30; --hk-jade-rgb: 168, 66, 12; --hk-bg-rgb: 12, 7, 4; --hk-panel-rgb: 22, 13, 8;
   --primary: #E8701E !important; --primary-hover: #F2853A !important; --primary-ink: #160903 !important;
-  --accent: #FF9A45 !important; --accent-ink: #160903 !important; --accent-soft: rgba(232, 112, 30, .16) !important;
-  --live: #FF9A45 !important; --live-fill: #E8701E !important; --live-ink: #160903 !important;
-  --ok: #FFC266 !important; --ok-soft: rgba(255, 194, 102, .16) !important;
+  --accent: #FF9A45 !important; --accent-ink: #160903 !important; --accent-soft: rgba(232, 112, 30, .16) !important; --accent-text: #FF9A45 !important;
+  --live: #FF9A45 !important; --live-fill: #E8701E !important; --live-hover: #F2853A !important; --live-ink: #160903 !important; --live-text: #FF9A45 !important;
+  --ok: #FFC266 !important; --ok-soft: rgba(255, 194, 102, .16) !important; --ok-text: #FFC266 !important;
   --bg: #0C0704 !important; --panel: #160D08 !important; --panel-2: #1E120B !important; --panel-3: #28180F !important; --line: #3A2414 !important;
 }
 :root[data-skin="hook"][data-cena="3"] {
   --hk-soul: #8CFFC4; --hk-ghost: #FF5A6B; --hk-jade: #3FD98A; --hk-ink: #04120C;
   --hk-soul-rgb: 140, 255, 196; --hk-jade-rgb: 255, 90, 107; --hk-bg-rgb: 14, 6, 8; --hk-panel-rgb: 24, 11, 14;
   --primary: #8CFFC4 !important; --primary-hover: #A8FFD3 !important; --primary-ink: #04120C !important;
-  --accent: #8CFFC4 !important; --accent-ink: #04120C !important; --accent-soft: rgba(140, 255, 196, .14) !important;
-  --live: #8CFFC4 !important; --live-fill: #8CFFC4 !important; --live-ink: #04120C !important;
-  --ok: #FF7A88 !important; --ok-soft: rgba(255, 122, 136, .16) !important;
+  --accent: #8CFFC4 !important; --accent-ink: #04120C !important; --accent-soft: rgba(140, 255, 196, .14) !important; --accent-text: #8CFFC4 !important;
+  --live: #8CFFC4 !important; --live-fill: #8CFFC4 !important; --live-hover: #A8FFD3 !important; --live-ink: #04120C !important; --live-text: #8CFFC4 !important;
+  --ok: #FF7A88 !important; --ok-soft: rgba(255, 122, 136, .16) !important; --ok-text: #FF7A88 !important;
   --bg: #0E0608 !important; --panel: #180B0E !important; --panel-2: #211014 !important; --panel-3: #2C151A !important; --line: #46202A !important;
 }
 :root[data-skin="hook"][data-cena="4"] {
   --hk-soul: #A77BFF; --hk-ghost: #5FA8FF; --hk-jade: #3EE6A0; --hk-ink: #0B0618;
   --hk-soul-rgb: 167, 123, 255; --hk-jade-rgb: 62, 230, 160; --hk-bg-rgb: 7, 6, 15; --hk-panel-rgb: 14, 12, 28;
   --primary: #A77BFF !important; --primary-hover: #B994FF !important; --primary-ink: #0B0618 !important;
-  --accent: #A77BFF !important; --accent-ink: #0B0618 !important; --accent-soft: rgba(167, 123, 255, .16) !important;
-  --live: #A77BFF !important; --live-fill: #A77BFF !important; --live-ink: #0B0618 !important;
-  --ok: #3EE6A0 !important; --ok-soft: rgba(62, 230, 160, .14) !important;
+  --accent: #A77BFF !important; --accent-ink: #0B0618 !important; --accent-soft: rgba(167, 123, 255, .16) !important; --accent-text: #A77BFF !important;
+  --live: #A77BFF !important; --live-fill: #A77BFF !important; --live-hover: #B994FF !important; --live-ink: #0B0618 !important; --live-text: #A77BFF !important;
+  --ok: #3EE6A0 !important; --ok-soft: rgba(62, 230, 160, .14) !important; --ok-text: #3EE6A0 !important;
   --bg: #07060F !important; --panel: #0E0C1C !important; --panel-2: #141126 !important; --panel-3: #1B1732 !important; --line: #2A2450 !important;
 }
 :root[data-skin="hook"][data-cena="5"] {
   --hk-soul: #5FD4FF; --hk-ghost: #3EE6A0; --hk-jade: #B07BFF; --hk-ink: #031018;
   --hk-soul-rgb: 95, 212, 255; --hk-jade-rgb: 176, 123, 255; --hk-bg-rgb: 5, 10, 16; --hk-panel-rgb: 10, 20, 32;
   --primary: #5FD4FF !important; --primary-hover: #82DEFF !important; --primary-ink: #031018 !important;
-  --accent: #5FD4FF !important; --accent-ink: #031018 !important; --accent-soft: rgba(95, 212, 255, .15) !important;
-  --live: #5FD4FF !important; --live-fill: #5FD4FF !important; --live-ink: #031018 !important;
-  --ok: #C09BFF !important; --ok-soft: rgba(192, 155, 255, .16) !important;
+  --accent: #5FD4FF !important; --accent-ink: #031018 !important; --accent-soft: rgba(95, 212, 255, .15) !important; --accent-text: #5FD4FF !important;
+  --live: #5FD4FF !important; --live-fill: #5FD4FF !important; --live-hover: #82DEFF !important; --live-ink: #031018 !important; --live-text: #5FD4FF !important;
+  --ok: #C09BFF !important; --ok-soft: rgba(192, 155, 255, .16) !important; --ok-text: #C09BFF !important;
   --bg: #050A10 !important; --panel: #0A1420 !important; --panel-2: #0F1B2A !important; --panel-3: #152335 !important; --line: #1F3448 !important;
 }
 
@@ -211,6 +211,4 @@
   filter: drop-shadow(0 0 8px rgba(var(--hk-soul-rgb), .5));
 }
 
-/* ---------- Interface espelhada: a cena troca de lado ---------- */
-:root[data-skin="hook"][data-mirror="on"] .home-screen::after { right: auto; left: 26px; text-align: left; background: linear-gradient(90deg, var(--hk-soul), transparent) top left / 120px 1px no-repeat; }
 :root[data-skin="hook"][data-gamer="on"] .home-screen .home-title { filter: none; }

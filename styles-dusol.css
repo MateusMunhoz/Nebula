@@ -84,7 +84,6 @@
 /* O Início ocupa a largura toda (docs/spec/inicio-novo.md): em janela larga, o conteúdo e o rodapé começam depois do astro */
 @media (min-width: 1051px) {
   :root[data-skin="dusol"] :is(.home-main, .home-status) { padding-left: 220px; }
-  :root[data-skin="dusol"][data-mirror="on"] :is(.home-main, .home-status) { padding-left: 0; padding-right: 220px; }
 }
 :root[data-skin="dusol"] .home-title { text-transform: uppercase; letter-spacing: .04em; }
 /* Janela estreita: sem espaço para o nome entre o Sol e o conteúdo; o saguão volta ao normal */
@@ -124,10 +123,6 @@
   background: linear-gradient(135deg, #FFD23F, #FF7A1A 55%, #C8400C); -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 
-/* ---------- Interface espelhada (Aparência › Espelhar a interface): o Sol vai para a direita, longe do chat e da voz ---------- */
-:root[data-skin="dusol"][data-mirror="on"] body::before { transform: scaleX(-1); }
-:root[data-skin="dusol"][data-mirror="on"] body::after { background: linear-gradient(270deg, transparent 18%, rgba(0, 0, 0, .25) 45%, rgba(0, 0, 0, .1) 100%); }
-@media (min-width: 1301px) {
-  :root[data-skin="dusol"][data-mirror="on"] .home-screen::before { left: auto; right: calc(var(--ds-edge) + 4vh); }
-  :root[data-skin="dusol"][data-mirror="on"] .home-screen { padding-left: 40px; padding-right: calc(var(--ds-edge) + 4vh + var(--ds-name) * .85 + 40px); }
-}
+/* Na sala com o painel na esquerda, o Sol começa onde as telas começam (no Início, fica na borda da janela) */
+:root[data-skin="dusol"][data-mirror="on"] body.na-sala.has-workspace-pane:not(.workspace-wide)::before,
+:root[data-skin="dusol"][data-mirror="on"] body.na-sala.has-workspace-pane:not(.workspace-wide)::after { left: var(--workspace-width); }

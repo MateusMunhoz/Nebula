@@ -45,7 +45,7 @@ run('Voz, volume e chat por cima do jogo', 150000, async () => {
   await sleep(200);
   check('Voz da Ana em 150%: ganho 1,5 e salvo pelo nome', await B.eval(`Math.abs(mixer.nodes.get('${anaId}').gain.gain.value - 1.5) < 0.01 && JSON.parse(localStorage.getItem('volumes')).Ana.voice === 150`));
   check('Botão não mostra o valor, só que mudou', await B.eval(`!${row}.querySelector('.vol-btn').textContent.includes('%') && ${row}.querySelector('.vol-btn').classList.contains('changed')`));
-  await B.eval(`[...$('menuSolto').querySelectorAll('button')].find((b) => /^Silenciar .* para mim$/.test(b.getAttribute('aria-label') || '')).click()`);
+  await B.eval(`[...$('menuSolto').querySelectorAll('button')].find((b) => /^Silenciar voz e tela de /.test(b.getAttribute('aria-label') || '')).click()`);
   await sleep(200);
   check('Silenciar para mim: ganho 0 e "mudo"', await B.eval(`mixer.nodes.get('${anaId}').gain.gain.value === 0 && /mudo/i.test(${row}.querySelector('.vol-btn').textContent)`));
   await B.eval(`[...$('menuSolto').querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || '').startsWith('Voltar ao padrão')).click()`);

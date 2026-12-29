@@ -11,6 +11,7 @@ const CLIENT = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.t
 const S = { ws: null, ice: [], membros: new Map(), vistas: new Map(), destaque: null, manual: new Set(), nota: '', conversar: false };
 const nomeDe = (id) => S.membros.get(id)?.name || 'Alguém';
 let meuMudo = false;
+let convite = null; // { codigo, passe } do link do convite: entra na conversa sem senha
 
 function mostrar(tela) { $('entrar').hidden = tela !== 'entrar'; $('sala').hidden = tela !== 'sala'; }
 function aviso(texto, erro = false) { $('aviso').textContent = texto; $('aviso').classList.toggle('erro', erro); }
@@ -27,7 +28,8 @@ function conectar(codigo, senha, conversar = false, nome = '') {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`);
   S.ws = ws;
   let entrou = false;
-  const hello = { type: 'hello', role: conversar ? 'convidado' : 'espectador', room: codigo, password: senha, name: conversar ? nome : 'Espectador', client: CLIENT };
+  const hello = { type: 'hello', role: conversar ? 'convidado' : 'espectador', room: codigo, password: senha, name: conversar ? nome : 'Espectador', client: CLIENT,
+    ...(convite && conversar ? { passe: convite.passe } : {}) };
   ws.onopen = () => ws.send(JSON.stringify(hello));
   ws.onmessage = (e) => {
     let m;
@@ -60,10 +62,12 @@ function receber(m) {
       $('voz').hidden = false;
       $('mudo').hidden = false;
       montarSaida();
+      meuMudo = Voz.soOuvindo();
       rotuloMudo();
     }
     atualizar();
   } else if (m.type === 'error') {
+    if (convite && /convite não vale/.test(m.message)) largarConvite();
     aviso(String(m.message || 'Não consegui entrar.'), true);
   } else if (m.type === 'member-joined') {
     S.membros.set(m.id, { id: m.id, name: m.name, sharing: !!m.sharing, shareInfo: m.shareInfo || null });
@@ -354,7 +358,9 @@ $('form').onsubmit = (e) => {
   $('entrarBtn').disabled = true; // antes de pedir: dois toques não abrem dois microfones
   const mic = Voz.pedirMic();
   aviso('Pedindo o microfone…');
-  mic.then(() => conectar(codigo, senha, true, $('nome').value.trim()), () => {
+  const nome = $('nome').value.trim();
+  mic.then(() => conectar(codigo, senha, true, nome), () => {
+    if (convite) { Voz.semMic(); return conectar(codigo, senha, true, nome); } // convidado sem microfone entra só para ouvir
     $('entrarBtn').disabled = false;
     aviso('Não consegui usar o microfone. Libere nas permissões do navegador ou entre só para assistir.', true);
   });
@@ -368,12 +374,18 @@ if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { // micro
 // A tela muda na hora do toque; o aviso para a sala e o corte do som vêm logo atrás
 function rotuloMudo() {
   const b = $('mudo');
-  b.textContent = meuMudo ? 'Microfone mudo' : 'Microfone ligado';
+  b.textContent = Voz.soOuvindo() ? 'Só ouvindo: ligar microfone' : meuMudo ? 'Microfone mudo' : 'Microfone ligado';
   b.classList.toggle('secundario', meuMudo);
   b.setAttribute('aria-pressed', String(meuMudo));
   desenharVoz();
 }
-$('mudo').onclick = () => { meuMudo = !meuMudo; rotuloMudo(); Voz.mudo(meuMudo); };
+$('mudo').onclick = () => {
+  if (Voz.soOuvindo()) {
+    Voz.ligarMic().then(() => { meuMudo = false; rotuloMudo(); }, () => { if (Voz.ativo()) estado('Não consegui usar o microfone. Libere nas permissões do navegador e toque de novo.'); });
+    return;
+  }
+  meuMudo = !meuMudo; rotuloMudo(); Voz.mudo(meuMudo);
+};
 $('ouvir').onclick = () => { Voz.tocar(); $('ouvir').hidden = true; };
 // Saída de som: no iPhone, alto-falante ou auricular; onde o navegador deixa, os dispositivos de áudio do aparelho
 async function montarSaida() {
@@ -401,6 +413,37 @@ debug();
 addEventListener('hashchange', debug);
 $('sair').onclick = () => sair();
 // Link de convite: .../ver#ABC234 já traz o código (o # nunca sai do aparelho, não vai para o servidor); a senha, se tiver
+// .../ver#c=<convite> (da página do convite, razze-api/convite-sala.js) traz também o passe: só falta o nome
+function lerConvite() {
+  const m = /^#c=([A-Za-z0-9_-]{10,1200})$/.exec(location.hash);
+  if (!m) return null;
+  try {
+    const cv = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return cv && cv.v === 1 && cv.modo === 'internet' && /^[A-HJ-NP-Z2-9]{6}$/.test(cv.codigo) && /^[A-Za-z0-9_-]{43}$/.test(cv.passe)
+      ? { codigo: cv.codigo, passe: cv.passe } : null;
+  } catch { return null; }
+}
+// O link deixou de valer (trocaram a senha): volta a tela comum, com o código preenchido, para digitar a senha
+function largarConvite() {
+  convite = null;
+  $('entrar').classList.remove('convite');
+  $('titulo').textContent = 'Entrar na sala';
+  $('dicaEntrada').textContent = 'Este convite não vale mais. Peça a senha a quem chamou você, ou um convite novo.';
+  $('senha').focus();
+}
+function abrirConvite() {
+  if (S.ws) return;
+  convite = lerConvite();
+  $('entrar').classList.toggle('convite', !!convite); // esconde código, senha e o resto (ver.css)
+  if (!convite) return;
+  $('titulo').textContent = 'Você foi chamado para uma sala';
+  $('dicaEntrada').textContent = `Sala ${convite.codigo}. Escreva seu nome e entre: você ouve, fala e vê as telas sem instalar nada. Todos veem que você entrou.`;
+  $('codigo').value = convite.codigo;
+  $('senha').value = '';
+  $('conversar').checked = true;
+  $('nomeLabel').hidden = false;
+  $('nome').focus();
+}
 function codigoDoLink() {
   const m = !S.ws && /^#([A-HJ-NP-Z2-9]{6})$/i.exec(location.hash); // mesmas letras e números dos códigos do servidor
   if (!m) return;
@@ -416,6 +459,7 @@ function codigoDoLink() {
 const CHAVE_SALA = 'nebula-ver-sala';
 function lerSala() { try { return JSON.parse(localStorage.getItem(CHAVE_SALA)) || null; } catch { return null; } }
 function lembrarSala() {
+  if (convite) return; // o convite vale só para esta sala, não se guarda
   try {
     if (!$('lembrar').checked) return localStorage.removeItem(CHAVE_SALA);
     localStorage.setItem(CHAVE_SALA, JSON.stringify({ codigo: $('codigo').value.trim().toUpperCase(), senha: $('senha').value, nome: $('nome').value.trim(), conversar: S.conversar }));
@@ -436,6 +480,8 @@ $('lembrar').onchange = () => { $('dicaLembrar').hidden = !$('lembrar').checked;
 $('verSenha').onchange = () => { $('senha').type = $('verSenha').checked ? 'text' : 'password'; };
 restaurarSala();
 codigoDoLink();
+abrirConvite();
 addEventListener('hashchange', codigoDoLink);
+addEventListener('hashchange', abrirConvite);
 // Fechou a aba ou saiu da página: avisa a sala na hora (senão quem transmite só percebe quando a conexão cai)
 addEventListener('pagehide', () => sair(false));

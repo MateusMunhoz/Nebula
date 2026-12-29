@@ -67,6 +67,30 @@ run('Mensagens privadas pela conexão direta', 120000, async () => {
   await B.waitFor(`!!dm.convs.get('${ANA}').el.list.querySelector('.file-card a[download="notas.bin"]')`, 10000);
   check('Baixar traz o arquivo inteiro, com Salvar', (await B.eval(`window.__blobs`)).includes(tamanho), JSON.stringify(await B.eval(`window.__blobs`)));
 
+  // Responder: a id da mensagem direta é a mesma nos dois lados, só depois da confirmação
+  check('Mensagem ainda sem confirmação não tem Responder', await A.eval(`(() => {
+    const c = dm.convs.get('${BIA}');
+    c.el.input.value = 'ainda indo'; dmSend(c);
+    return c.el.list.lastElementChild.querySelector('.msg-responder').hidden;
+  })()`));
+  await A.waitFor(`!dm.convs.get('${BIA}').el.list.lastElementChild.querySelector('.msg-responder').hidden`, 5000);
+  check('Confirmada, passa a ter', true);
+  await B.waitFor(`dm.convs.get('${ANA}').messages.some((m) => m.text === 'ainda indo')`, 5000);
+  await B.eval(`(() => {
+    const c = dm.convs.get('${ANA}');
+    dmResponder(c, c.messages.find((m) => m.text === 'oi pela conexão direta'));
+    c.el.input.value = 'recebi'; dmSend(c);
+  })()`);
+  await A.waitFor(`!!dm.convs.get('${BIA}').el.list.querySelector('.citacao')`, 5000);
+  check('A resposta privada cita a original e leva até ela', await A.eval(`(() => {
+    const { list } = dm.convs.get('${BIA}').el;
+    list.querySelector('.citacao').click();
+    return list.querySelector('.citacao').textContent.includes('oi pela conexão direta') && list.querySelector('.msg-destacada .msg-text')?.textContent === 'oi pela conexão direta';
+  })()`));
+  await A.eval(`(async () => { const c = dm.convs.get('${BIA}'); dmResponder(c, c.messages.at(-1)); await diretoAnexar(c, [new File(['x'], 'com-citacao.txt', { type: 'text/plain' })]); })()`);
+  await B.waitFor(`[...dm.convs.get('${ANA}').el.list.querySelectorAll('.dm-msg')].some((li) => li.querySelector('.citacao') && li.querySelector('.file-card'))`, 5000);
+  check('Anexo privado leva a citação, e a lista de conversas mostra só o arquivo', await B.eval(`dmPreview(dm.convs.get('${ANA}').last)`) === 'Arquivo: com-citacao.txt');
+
   // Queda: a Ana fecha a conversa; na Bia, o canal cai e o clipe apaga
   ponte = false;
   await A.eval(`closeDm('${BIA}')`);

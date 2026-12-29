@@ -123,7 +123,7 @@ function setupUtilityPopup(id, close) {
   $(id).addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (capturing) return; e.preventDefault(); e.stopPropagation(); close(); return; } // trocando uma tecla de atalho, o Esc é da troca
     if (e.key !== 'Tab') return;
-    const items = [...$(id).querySelectorAll('button, input, select, textarea, [tabindex="0"]')].filter(el => !el.disabled && el.getClientRects().length);
+    const items = [...$(id).querySelectorAll('button, input, select, textarea, [tabindex="0"]'), ...document.querySelectorAll('.toasts.por-cima button')].filter(el => !el.disabled && el.getClientRects().length);
     const first = items[0], last = items.at(-1);
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
@@ -390,7 +390,7 @@ function setupSeuSinal() {
 
 // ---------- Barra da chamada ----------
 // Na voz, com a tela da sala à vista: mexer o mouse em cima das telas mostra a barra no pé delas, no meio; ela some
-// sozinha (TILE_IDLE_MS) e fica enquanto o mouse ou o foco está nela. Microfone, fone, transmitir e sair da voz: os
+// sozinha (CONTROLES_OCIOSO_MS) e fica enquanto o mouse ou o foco está nela. Microfone, fone, transmitir e sair da voz: os
 // botões só clicam nos de verdade (os do Seu sinal), que somem do painel enquanto a barra está à vista.
 // Com a grade de pessoas no palco (renderPalcoGente, membros.js), ela fica fixa, embaixo da grade.
 const callbar = { timer: 0, fixa: false };
@@ -416,9 +416,9 @@ function callbarAcordar() {
   setCallbar(true);
   if (callbarFixa()) return;
   callbar.timer = setTimeout(function dormir() {
-    if ($('callbar').matches(':hover, :focus-within')) callbar.timer = setTimeout(dormir, TILE_IDLE_MS);
+    if ($('callbar').matches(':hover, :focus-within')) callbar.timer = setTimeout(dormir, CONTROLES_OCIOSO_MS);
     else setCallbar(false);
-  }, TILE_IDLE_MS);
+  }, CONTROLES_OCIOSO_MS);
 }
 // Na voz, com a música da sala no palco, as telas terminam acima da barra (styles.css: .callbar-reserva): ela não
 // cobre a barra de play do YouTube. Vendo só a tela de alguém, a barra fica por cima, no pé do vídeo, e some sozinha.
@@ -440,7 +440,7 @@ function renderCallbar() {
   cbRotulo($('cbVoz'), voice.pending ? 'Cancelar' : 'Entrar na voz');
   $('cbVoz').disabled = !voice.supported;
   setIcon($('cbMic'), voice.muted ? micOffIcon() : 'mic', voice.muted ? micOffLabel(null, 'Ligar o microfone', true) : 'Desligar o microfone');
-  cbRotulo($('cbMic'), voice.muted ? 'Mudo' : 'Microfone');
+  cbRotulo($('cbMic'), voice.semMic ? 'Só ouvindo' : voice.muted ? 'Mudo' : 'Microfone');
   $('cbMic').setAttribute('aria-pressed', String(voice.muted));
   $('cbMic').classList.toggle('off', voice.muted);
   setIcon($('cbDeafen'), voice.deafened ? foneOffIcon() : 'headphones', voice.deafened ? 'Ouvir as vozes' : 'Silenciar as vozes');
@@ -453,15 +453,14 @@ function renderCallbar() {
   const live = !!state.sharing && !soCamera;
   setIcon($('cbShare'), 'monitor', live ? 'Parar de transmitir' : soCamera ? 'Transmitir também a tela (a câmera vai para o canto)' : 'Escolher a tela ou a janela para transmitir');
   if (live) $('cbShare').insertAdjacentHTML('beforeend', ICON.monitorOff);
-  cbRotulo($('cbShare'), live ? 'Parar de transmitir' : 'Transmitir minha tela');
+  cbRotulo($('cbShare'), live ? 'Parar de transmitir' : 'Transmitir');
   $('cbShare').classList.toggle('ao-vivo', live);
   $('cbSwap').hidden = !live;
   renderCam();
   $('cbAudience').hidden = !state.sharing;
   setIcon($('cbLeave'), 'phoneOff', 'Sair da voz (continua na sala)');
   cbRotulo($('cbLeave'), 'Sair da voz'); // com o nome: só o telefone parecia enfeite
-  setIcon($('cbVolume'), 'volume', 'Volume das vozes, de cada pessoa e do seu microfone');
-  cbRotulo($('cbVolume'), 'Volume');
+  renderCbVolume();
   // Assistindo alguém, o último botão fecha a tela (a que está grande); sem tela aberta, sai da sala (redesenho simples)
   const tela = telaParaSair();
   $('cbSair').classList.toggle('cb-sair-tela', !!tela);
@@ -473,6 +472,12 @@ function renderCallbar() {
     cbRotulo($('cbSair'), 'Sair');
   }
   if (!$('volumePainel').hidden) renderVolumePainel();
+}
+// O alto-falante cortado: todas as vozes em 0
+function renderCbVolume() {
+  const semVozes = voiceCfg.vozes === 0;
+  setIcon($('cbVolume'), semVozes ? 'muted' : 'volume', semVozes ? 'Volume: as vozes estão em 0' : 'Volume das vozes, de cada pessoa e do seu microfone');
+  cbRotulo($('cbVolume'), 'Volume');
 }
 // A tela que o "Fechar tela" fecha: a grande (ou a destacada), senão a primeira aberta
 function telaParaSair() {
@@ -509,6 +514,13 @@ function setupCallbar() {
   setIcon($('volumeFechar'), 'close', 'Fechar o volume');
   $('volumeFechar').onclick = () => setVolumePainel(false, true);
   $('volumePainel').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); setVolumePainel(false, true); } });
+  // Arrastando um controle, o painel não é desenhado de novo (o controle na mão sumiria): espera soltar
+  $('volumePainel').addEventListener('pointerdown', (e) => { volumeMeter.arrastando = e.button === 0 && e.target.matches('input[type=range]'); });
+  for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => {
+    if (!volumeMeter.arrastando) return;
+    volumeMeter.arrastando = false;
+    setTimeout(() => { if (!$('volumePainel').hidden) renderVolumePainel(); }); // depois do change, que grava o valor
+  });
   document.addEventListener('pointerdown', (e) => { if (!$('volumePainel').hidden && !e.target.closest('#volumePainel, #cbVolume, #personCard')) setVolumePainel(false); });
   setupSalaTopo();
   renderCallbar();
@@ -517,19 +529,20 @@ function setupCallbar() {
 // ---------- Volume (o botão Volume da barra) ----------
 // As vozes de uma vez (voiceCfg.vozes), cada pessoa (a voz e, de quem transmite, o som da tela: setVol em voz.js) e o
 // medidor do seu microfone. Só mexe no que já existia; o resto do áudio continua em Configurações › Voz.
-const volumeMeter = { raf: 0 };
+const volumeMeter = { raf: 0, arrastando: false };
 function setVolumePainel(open, foco) {
   $('volumePainel').hidden = !open;
   $('cbVolume').setAttribute('aria-expanded', String(open));
   $('cbVolume').classList.toggle('aberto', open);
+  volumeMeter.arrastando = false;
   cancelAnimationFrame(volumeMeter.raf);
   if (open) { renderVolumePainel(); medirVolumeMic(); $('volumePainel').querySelector('input, button')?.focus(); }
   else if (foco) $('cbVolume').focus();
 }
-// Uma linha do Volume: o nome, o alto-falante (clicar muta e desmuta) e o controle. mudo: { ligado, alternar }
+// Uma linha do Volume: o nome, o alto-falante (clicar muta e desmuta) e o controle. mudo: { chave, ligado, alternar }
 function vpSlider(rotulo, valor, max, aoMudar, aoSoltar, mudo) {
   const linha = document.createElement('div');
-  linha.className = 'vp-slider' + (mudo?.ligado ? ' mudo' : '');
+  linha.className = 'vp-slider';
   const topo = document.createElement('span');
   topo.className = 'vp-slider-topo';
   const nome = document.createElement('span');
@@ -543,24 +556,35 @@ function vpSlider(rotulo, valor, max, aoMudar, aoSoltar, mudo) {
   input.min = '0'; input.max = String(max); input.step = '5';
   input.value = String(valor);
   input.setAttribute('aria-label', rotulo);
+  input.dataset.vp = mudo.chave;
+  const alto = document.createElement('button');
+  alto.type = 'button';
+  alto.className = 'vp-mudo';
+  alto.dataset.vp = mudo.chave;
+  alto.onclick = () => { mudo.alternar(); renderVolumePainel(); };
+  let ligado = mudo.ligado; // mexer no controle tira do mudo
   const pinta = () => {
+    const off = ligado || input.value === '0';
     input.style.setProperty('--fill', `${(Number(input.value) / max) * 100}%`);
-    out.textContent = mudo?.ligado ? 'Mudo' : `${input.value}%`;
+    out.textContent = off ? 'Mudo' : `${input.value}%`;
+    input.setAttribute('aria-valuetext', out.textContent);
+    linha.classList.toggle('mudo', off);
+    if (alto.getAttribute('aria-pressed') === String(off)) return;
+    setIcon(alto, off ? 'muted' : 'volume', off ? `Tirar o mudo: ${rotulo}` : `Mutar: ${rotulo}`);
+    alto.setAttribute('aria-pressed', String(off));
   };
-  input.oninput = () => { pinta(); aoMudar(Number(input.value)); };
-  if (aoSoltar) input.onchange = () => aoSoltar(Number(input.value));
-  if (mudo) {
-    const alto = document.createElement('button');
-    alto.type = 'button';
-    alto.className = 'vp-mudo';
-    setIcon(alto, mudo.ligado ? 'muted' : 'volume', mudo.ligado ? `Tirar o mudo: ${rotulo}` : `Mutar: ${rotulo}`);
-    alto.setAttribute('aria-pressed', String(!!mudo.ligado));
-    alto.dataset.vp = rotulo;
-    // Desenha de novo e devolve o foco ao mesmo alto-falante
-    alto.onclick = () => { mudo.alternar(); renderVolumePainel(); $('volumePainel').querySelector(`.vp-mudo[data-vp="${CSS.escape(rotulo)}"]`)?.focus(); };
-    controle.append(alto);
-  }
-  controle.append(input);
+  input.oninput = () => { ligado = false; pinta(); aoMudar(Number(input.value)); };
+  input.onchange = () => aoSoltar(Number(input.value));
+  // A roda do mouse em cima do controle anda de 5 em 5, como no cartão da pessoa (menu-pessoa.js)
+  input.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const passos = wheelSteps(`painel|${mudo.chave}`, e);
+    if (!passos) return;
+    input.value = String(Number(input.value) + passos * WHEEL_STEP);
+    input.oninput();
+    input.onchange();
+  }, { passive: false });
+  controle.append(alto, input);
   pinta();
   linha.append(topo, controle);
   return linha;
@@ -591,11 +615,14 @@ function vpLinha(id, ...sliders) {
 }
 // A ordem é sempre a mesma: as vozes juntas, o som de cada tela transmitida e, depois, a voz de cada pessoa
 function renderVolumePainel() {
+  if (volumeMeter.arrastando) return;
+  // Os controles são refeitos: o foco (as setas mexem no volume) volta para o mesmo
+  const foco = $('volumePainel').contains(document.activeElement) ? document.activeElement : null;
   const geral = $('vpGeral');
   geral.textContent = '';
-  const definirVozes = (n) => { voiceCfg.vozes = n; for (const id of mixer.nodes.keys()) mixer.apply(id); };
+  const definirVozes = (n) => { voiceCfg.vozes = n; for (const id of mixer.nodes.keys()) mixer.apply(id); renderCbVolume(); };
   geral.append(vpSlider('Volume das vozes', voiceCfg.vozes, 200, definirVozes, (n) => setVozes(n),
-    { ligado: voiceCfg.vozes === 0, alternar: () => alternarMudoDe('vozes', voiceCfg.vozes, (n) => { definirVozes(n); setVozes(n); }) }));
+    { chave: 'vozes', ligado: voiceCfg.vozes === 0, alternar: () => alternarMudoDe('vozes', voiceCfg.vozes, (n) => { definirVozes(n); setVozes(n); }) }));
   // A música que você ouve (só para você): o mesmo volume da tela da música. Sem ouvir, com música no seu canal: Ouvir
   const ouvida = typeof listenedMusic === 'function' ? listenedMusic() : null;
   if (ouvida?.e) {
@@ -603,7 +630,7 @@ function renderVolumePainel() {
     const mudo = t.video.muted || Number(t.vol.value) === 0;
     const mexer = (n) => { t.vol.value = String(n); t.vol.dispatchEvent(new Event('input')); };
     geral.append(vpSlider(`Música: ${t.name || musicTitle(ouvida.e)}`, Number(t.vol.value), 100, mexer, () => t.vol.dispatchEvent(new Event('change')),
-      { ligado: mudo, alternar: () => t.el.querySelector('.tile-mute')?.click() }));
+      { chave: 'musica', ligado: mudo, alternar: () => t.el.querySelector('.tile-mute')?.click() }));
   } else if (typeof myVoiceChannel === 'function' && state.musicas?.has(myVoiceChannel())) {
     const ch = myVoiceChannel(), e = state.musicas.get(ch);
     const linha = document.createElement('div');
@@ -614,6 +641,7 @@ function renderVolumePainel() {
     b.type = 'button';
     b.className = 'link-btn';
     b.textContent = 'Ouvir';
+    b.dataset.vp = 'musica';
     b.title = 'Ouvir junto (no player flutuante), para mexer no volume daqui';
     b.onclick = () => { musicaOuvir(ch); renderVolumePainel(); };
     linha.append(txt, b);
@@ -628,16 +656,18 @@ function renderVolumePainel() {
   for (const id of transmitindo) {
     const v = volOf(id);
     const t = state.in.get(id)?.tile;
-    const mudo = !!(v.muted || t?.userMuted);
+    const chave = 'tela:' + volKey(id);
+    const mudo = !!(v.muted || t?.userMuted || !v.screen);
+    if (v.screen) volumeAntesDoMudo.set(chave, v.screen);
     const salvar = (n) => { volumes[volKey(id)] = { ...volOf(id), screen: n, muted: false }; if (t && n > 0) t.userMuted = false; applyScreenVolume(id); };
     telas.append(vpLinha(id, vpSlider(`Tela de ${nameOf(id)}`, v.screen, 100, salvar, (n) => setVol(id, { screen: n, muted: false }), {
+      chave,
       ligado: mudo,
       alternar: () => {
-        if (v.muted) return setVol(id, { muted: false }); // estava em "Silenciar para mim"
-        if (!t) return;
-        if (mudo) { t.userMuted = false; if (!v.screen) return setVol(id, { screen: 100 }); }
-        else t.userMuted = true;
-        applyScreenVolume(id);
+        if (t) t.userMuted = !mudo;
+        // muted: false tira também o "Silenciar para mim"; em 0, volta ao de antes (ou a 50)
+        if (mudo) setVol(id, { screen: v.screen || volumeAntesDoMudo.get(chave) || 50, muted: false });
+        else applyScreenVolume(id);
       },
     })));
   }
@@ -649,6 +679,7 @@ function renderVolumePainel() {
     const v = volOf(id);
     const salvar = (n) => { volumes[volKey(id)] = { ...volOf(id), voice: n, muted: false }; mixer.apply(id); };
     lista.append(vpLinha(id, vpSlider(nameOf(id), v.voice, 200, salvar, (n) => setVol(id, { voice: n, muted: false }), {
+      chave: 'voz:' + volKey(id),
       ligado: v.muted || v.voice === 0,
       alternar: () => (v.muted ? setVol(id, { muted: false }) : alternarMudoDe('voz:' + volKey(id), v.voice, (n) => setVol(id, { voice: n }))),
     })));
@@ -664,6 +695,7 @@ function renderVolumePainel() {
   ajustes.type = 'button';
   ajustes.className = 'link-btn';
   ajustes.textContent = 'Testar e ajustar';
+  ajustes.dataset.vp = 'mic';
   ajustes.onclick = () => { setVolumePainel(false); openVoiceDialog(); };
   topo.append(t, ajustes);
   const barra = document.createElement('div');
@@ -673,6 +705,10 @@ function renderVolumePainel() {
   estado.className = 'hint vp-mic-estado';
   estado.id = 'vpMicEstado';
   mic.append(topo, barra, estado);
+  if (foco && !foco.isConnected) {
+    const achar = (tipo) => $('volumePainel').querySelector(`${tipo}[data-vp="${CSS.escape(foco.dataset.vp || '')}"]`);
+    (achar(foco.localName) || achar('') || $('volumeFechar')).focus({ preventScroll: true });
+  }
 }
 // O medidor só anda com o painel aberto (como o de Configurações › Voz)
 function medirVolumeMic() {
@@ -682,13 +718,14 @@ function medirVolumeMic() {
     const ativo = !!voice.session && !!micNow;
     m.style.width = `${ativo ? dbToPct(micNow.level) : 0}%`;
     m.classList.toggle('falando', ativo && micNow.gateOpen && !voice.muted);
-    $('vpMicEstado').textContent = !voice.session ? 'Entre na voz para ver o seu microfone.' : voice.muted ? 'Microfone desligado.' : 'Ao vivo';
+    $('vpMicEstado').textContent = !voice.session ? 'Entre na voz para ver o seu microfone.' : voice.semMic ? semMicTexto() : voice.muted ? 'Microfone desligado.' : 'Ao vivo';
   }
   volumeMeter.raf = requestAnimationFrame(medirVolumeMic);
 }
 
 // ---------- Topo da sala: Ocultar painel e Mais ----------
-// O "Mais" leva ao que antes ficava na barrinha da direita (os botões dela continuam e fazem o trabalho)
+// O "Mais" leva ao que antes ficava na barrinha da direita (os botões dela continuam e fazem o trabalho). O Sair da sala
+// fica aqui também: assistindo, o último botão da barra é o Fechar tela
 function itensDoMais() {
   const itens = [
     { rotulo: 'Ir para o Início', icone: 'prev', detalhe: 'Sem sair da sala', acao: () => $('dockHome').click() },
@@ -697,9 +734,9 @@ function itensDoMais() {
   itens.push(
     { rotulo: 'Chat por cima do jogo', icone: 'overlay', marcado: $('overlayToggle').getAttribute('aria-pressed') === 'true', acao: () => $('overlayToggle').click() },
     { rotulo: 'Modo gamer', icone: 'game', marcado: $('navGamer').getAttribute('aria-pressed') === 'true', acao: () => $('navGamer').click() },
+    { rotulo: 'Configurações', icone: 'settings', acao: () => $('navSettings').click() },
     '-',
     { rotulo: 'Seu perfil', icone: 'user', acao: () => $('navProfile').click() },
-    { rotulo: 'Configurações', icone: 'settings', acao: () => $('navSettings').click() },
     { rotulo: 'Feedback e bugs', icone: 'feedback', acao: () => $('navFeedback').click() },
   );
   if (!$('navApoio').hidden) itens.push({ rotulo: 'Apoiar o Nebula', icone: 'heart', acao: () => $('navApoio').click() });
@@ -813,7 +850,7 @@ function renderHomeCall() {
   const people = state.members.size + 1;
   const sharing = [...state.members.values()].filter((m) => m.sharing).length + (state.sharing ? 1 : 0);
   const where = voice.session && voice.channel ? `você em ${channelName(voice.channel)}` : 'você na voz';
-  $('homeCallSub').textContent = [people === 1 ? 'só você' : `${people} pessoas`, voice.session ? (voice.muted ? `${where}, microfone desligado` : where) : 'fora da voz',
+  $('homeCallSub').textContent = [people === 1 ? 'só você' : `${people} pessoas`, voice.session ? (voice.semMic ? `${where}, só ouvindo` : voice.muted ? `${where}, microfone desligado` : where) : 'fora da voz',
     sharing ? (sharing === 1 ? '1 transmitindo' : `${sharing} transmitindo`) : ''].filter(Boolean).join(' · ');
   // No saguão a barra flutuante não aparece: aqui ficam microfone, fone e sair da voz (sair da sala é pela barrinha)
   $('homeCallMute').hidden = $('homeCallDeafen').hidden = $('homeCallLeave').hidden = !voice.session;

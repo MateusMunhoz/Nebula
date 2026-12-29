@@ -1,13 +1,14 @@
 'use strict';
 // Botão direito numa pessoa: o volume dela para você e o que dá para fazer com ela. O clique esquerdo abre a miniatura
-// do perfil (voz.js › renderPersonCard), que é só para ver. Antes as duas coisas dividiam o mesmo cartão.
+// do perfil (voz.js › renderPersonCard).
 // Script clássico: usa de util (abrirMenuSolto), voz, subsalas, chat, assistir e status.
 
-function itensDaPessoa(id) {
+// noPerfil: aberto pelo "⋯" do perfil, que já mostra a mensagem (ou a amizade) e o volume
+function itensDaPessoa(id, noPerfil = false) {
   const nome = nameOf(id), amigo = amigoDe(id), itens = [];
   const sharing = !!state.members.get(id)?.sharing;
-  itens.push({ rotulo: 'Abrir perfil', icone: 'user', acao: (r) => abrirPerfilDaPessoa(id, r) });
-  if (amigo) itens.push({ rotulo: 'Mandar mensagem', icone: 'chat', acao: () => void openDm(amigo.id) });
+  if (!noPerfil) itens.push({ rotulo: 'Abrir perfil', icone: 'user', acao: (r) => { menuSoltoVolta?.focus?.(); abrirPerfilDaPessoa(id, r); } }); // o foco volta para onde o menu abriu; fechar o perfil devolve
+  if (noPerfil) { /* o botão principal do perfil já faz */ } else if (amigo) itens.push({ rotulo: 'Mandar mensagem', icone: 'chat', acao: () => void openDm(amigo.id) });
   else {
     const fb = friendButton(id, nome);
     if (fb.getAttribute('aria-disabled') !== 'true') itens.push({ rotulo: fb.classList.contains('accent') ? 'Aceitar amizade' : 'Adicionar como amigo', icone: 'userPlus', acao: () => fb.onclick() });
@@ -23,17 +24,19 @@ function itensDaPessoa(id) {
     const outros = ['', ...state.subsalas.map((s) => s.id)].filter((ch) => ch !== aqui);
     if (outros.length) itens.push('-', ...outros.map((ch) => ({ rotulo: `Mover para ${channelName(ch)}`, icone: 'moveTo', acao: () => moveVoiceTo(id, ch) })));
   }
+  if (voice.supported) itens.push('-', { rotulo: `Por que ${nome} não me ouve?`, icone: 'info', acao: () => abrirCerto(id) });
   const sala = acoesSilencioSala(id);
   if (sala.length) itens.push('-', ...sala.map(([icone, rotulo, acao, { disabled, title }]) => ({ rotulo, icone, acao, perigo: true, desligado: disabled, dica: title })));
+  if (itens[0] === '-') itens.shift();
   return itens;
 }
-function abrirMenuPessoa(id, onde, teclado = false) {
+function abrirMenuPessoa(id, onde, teclado = false, noPerfil = false) {
   closePersonCard();
   if (!id || id === state.myId) {
     return abrirMenuSolto(onde, [...itensDoStatus(), '-', { rotulo: 'Seu perfil', icone: 'user', acao: () => $('navProfile').click() }], { rotulo: 'Seu status', teclado });
   }
   if (!state.members.has(id)) return;
-  abrirMenuSolto(onde, itensDaPessoa(id), { rotulo: `Opções de ${nameOf(id)}`, topo: blocoVolume(id), teclado });
+  abrirMenuSolto(onde, itensDaPessoa(id, noPerfil), { rotulo: `Opções de ${nameOf(id)}`, topo: noPerfil ? null : blocoVolume(id), teclado });
 }
 // O perfil inteiro; sem lugar para ele (fora da voz, janela pequena), a miniatura
 function abrirPerfilDaPessoa(id, r) {
@@ -68,7 +71,7 @@ function blocoVolume(id) {
   vol.append(el('strong', 'pc-vol-nome', name));
   const mute = el('button', 'pc-round pc-mute');
   mute.type = 'button';
-  setIcon(mute, v.muted ? 'muted' : 'volume', v.muted ? `Ouvir ${name} de novo` : `Silenciar ${name} para mim`);
+  setIcon(mute, v.muted ? 'muted' : 'volume', v.muted ? `Ouvir ${name} de novo` : `Silenciar voz e tela de ${name}`);
   mute.setAttribute('aria-pressed', String(v.muted));
   mute.onclick = () => { setVol(id, { muted: !v.muted }); refazer('.pc-mute'); };
   let lead = mute; // o silenciar fica na primeira linha; a segunda leva o ícone da tela

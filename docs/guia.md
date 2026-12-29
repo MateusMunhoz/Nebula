@@ -100,10 +100,11 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   "reduzir movimento"), o ponto em que está e o total (aparece depois que alguém da sala começa a ouvir) e quem está no canal.
   Clicar ouve junto. Embaixo da música (sem ela, quando há mais gente na sala; sozinho e sem música, fica a decoração do
   tema), a **grade** da sua chamada: só quem está na voz no seu canal (fora da voz, quem está na Voz geral; quem está em
-  outra subsala ou fora da voz fica só na lista do painel). Uma tela por pessoa, do maior tamanho que couber: quem transmite vem
+  outra subsala ou fora da voz fica só na lista do painel, a não ser que esteja ao vivo: a tela dela aparece aqui também; se
+  é fechada para você, o cartão diz para quem é). Uma tela por pessoa, do maior tamanho que couber: quem transmite vem
   primeiro, com a tela e o selo **Ao vivo**; os outros com a foto grande no meio, e você por último. No pé de cada uma, o
   nome, as barrinhas de quem fala e o microfone ou o fone desligados; quem fala ganha a borda verde. Clicar na de quem
-  transmite (o mouse em cima mostra **Assistir**) abre a tela; nas outras, mostra o perfil. Na voz, a barra da chamada
+  transmite (com **Assistir** à vista) abre a tela; nas outras, mostra o perfil. Na voz, a barra da chamada
   fica sempre à vista embaixo da grade.
 - **Barra da chamada:** na voz, mexer o mouse em cima das telas (com a grade de pessoas, sempre) mostra uma barra no pé delas, no meio, numa faixa só
   dela (na voz as telas terminam um pouco acima, para a barra não cobrir a barra de play nem a legenda), só com ícones,
@@ -118,31 +119,27 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   o aviso laranja **Você está falando no mudo**, com **Ligar microfone**. Ele some uns 3 s depois que você
   para de falar. O **×** esconde o aviso até você ligar e desligar o microfone de novo (para quem fica no mudo de
   propósito).
-- **Perfil de alguém:** o mesmo cartão em todo lugar (Pessoas da sala, voz em lista e voz no mapa): fundo, foto, nome, onde a pessoa está, as ações (assistir, adicionar como amigo, mandar mensagem para amigos, silenciar e mudar de canal na voz) e o volume.
-- **Coluna do perfil:** na sala, entre as telas e o painel (com o painel recolhido, encostada na barrinha), o perfil
-  inteiro de uma pessoa fica sempre à vista, como no Discord: fundo, foto grande, nome, frase, o que está jogando ou
-  ouvindo, as ações, o volume da voz (e o som da transmissão, se você assiste) e os recentes. Sem escolha, mostra quem
-  transmite (ou alguém da voz). Clicar numa pessoa (em Pessoas, no chat, no palco) abre a miniatura do perfil ao lado (como no Discord); o botão **Ver o perfil completo** dela mostra a pessoa
-  na coluna; as fotos de **Na voz** no pé também trocam (só a foto; o nome aparece com o mouse em cima; quem fala acende em verde, quem transmite tem o anel azul, microfone desligado tem o selinho laranja). A seta no
-  canto do fundo recolhe a coluna e devolve o espaço às telas; o **Ver o perfil completo** abre de novo, e o app lembra. Com a
-  janela estreita (menos de 1160 px) não há coluna: o perfil abre por cima do painel, como antes. O disco da música gira
-  e as barrinhas pulam como no perfil aberto; param com o app fora de foco (num jogo, por exemplo) e no modo gamer.
+- **Perfil:** o botão **Ver perfil** da miniatura da pessoa (ou o botão direito › **Abrir perfil**) abre um cartão que flutua
+  ao lado: fundo, foto grande, nome, frase, o botão principal (**Mandar mensagem** ou **Adicionar como amigo**), o
+  volume da voz (e o som da transmissão, se você assiste), o que está ouvindo ou jogando e os recentes. O alto-falante
+  do volume silencia a voz e a tela da pessoa só para você. O **⋯** tem o resto: playlists, mencionar, mover e
+  silenciar para a sala. Quem transmite tem **Assistir** no pé. No seu perfil, o botão é **Editar perfil**. Fecha com o
+  **X**, Esc ou um clique fora. No modo gamer, os botões ficam só com o ícone.
 - **Barra da chamada:** sempre à vista no pé das telas, com o nome em cada botão. Fora da voz: **Entrar na voz**; na voz,
   **Microfone** (vira **Mudo**, em laranja), **Fone** (vira **Sem som**) e **Sair da voz** (o telefone, com o nome). Depois,
-  **Transmitir minha tela** (ao vivo vira **Parar de transmitir**, com trocar e quem pode assistir ao lado), a câmera,
+  **Transmitir** (ao vivo vira **Parar de transmitir**, com trocar e quem pode assistir ao lado), a câmera,
   **Volume** e **Sair** (da sala, em vermelho). Assistindo a uma tela, o último botão vira **Fechar tela** (fecha só
-  a tela; você continua na sala). **Sair da sala** fica em vermelho no **Mais** e no menu da sala. Em janela estreita,
-  alguns botões ficam só com o ícone.
+  a tela; você continua na sala). **Sair da sala** fica no **Mais** e no menu da sala. Quando falta
+  largura para as telas, os nomes saem aos poucos e ficam os ícones; o de **Transmitir** é o último a sair.
 - **Controles que somem:** assistindo, a tela vai até o pé da janela e a barra da chamada fica por cima dela. A
   barra, o topo (Ocultar painel, Mais) e os botões da tela aparecem quando o mouse mexe em cima das telas
   e somem, junto com o cursor, quando o mouse sai delas ou fica 3 segundos parado (como no Discord). Com o Volume, o
   Mais ou o menu do botão direito aberto, ou com o Tab num botão, ficam à vista.
 - **Cartão da pessoa:** o **clique** na foto ou no nome abre a miniatura do perfil; segurar e arrastar leva a pessoa para
-  outro canal, se você pode mover. Na miniatura, clicar na foto ou no fundo abre a imagem grande. O **botão direito** na pessoa, na lista ou no
-  palco, abre as opções: volume, perfil, mensagem, playlists e, para quem pode, mover e silenciar. O cartão de volume tem **Silenciar** e **Ensurdecer para a sala** e **Mandar mensagem**, ao lado do
-  clique, sem sair da janela. O botão da pessoa, no canto do cartão, abre o **perfil em miniatura**: um cartão que
-  flutua ao lado (como no Discord), com o fundo, a frase, o que está fazendo, os jogos e músicas recentes e o volume,
-  e o **X** no canto. Fecha com o X, Esc ou um clique fora. Ele não ocupa mais uma coluna nem empurra as telas.
+  outro canal, se você pode mover. Na miniatura, clicar na foto ou no fundo abre a imagem grande. No pé
+  ficam a ação principal (**Assistir** se a pessoa transmite, **Mensagem** se é sua amiga, senão **Adicionar**) e **Ver
+  perfil**. O **⋯** no canto e o **botão direito** na pessoa, na lista ou no palco, abrem as opções: volume, perfil,
+  mensagem, playlists e, para quem pode, mover e silenciar.
 - **Amigo confirmado:** o selo **Amigos** no cartão da pessoa só aparece quando o app dela prova que é mesmo a
   conta do seu amigo. Sem a prova, aparece "Diz ser [nome] · não confirmado", e o volume que você guardou para o amigo não
   vale para ela (quem você silenciou continua silenciado). Quem está no app antigo, no Android ou numa versão nativa anterior
@@ -151,27 +148,30 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   voz fica só na Lista (sem o Mapa, que é animado). As prévias das telas ao vivo se atualizam a cada 8 s (no modo gamer,
   a cada 30 s).
 - **Tela que você assiste:** no canto de cima, **Janela flutuante**, **Tela cheia** e o **X** (fecha a tela). Clicar
-  com o botão direito na tela abre um menu com o volume só dessa transmissão (clicar no alto-falante silencia ou
-  volta o som), **Silenciar a transmissão**, **Tela cheia**, **Janela flutuante** e **Sair da transmissão**.
+  com o botão direito na tela (também em tela cheia) abre um menu com o volume só dessa transmissão (clicar no
+  alto-falante silencia ou volta o som; a roda do mouse muda de 5 em 5), **Tela cheia**, **Janela flutuante** e **Sair da
+  transmissão**. O nome, os botões da tela, os controles da música e a barra da chamada somem juntos com o mouse parado
+  por 2,5 s, ou assim que ele sai da tela; com um menu aberto, arrastando um volume ou usando o teclado, ficam. No modo
+  gamer, a tela só tem ícones (o nome aparece com o mouse na foto).
   No app nativo, se a qualidade cair por causa da internet ou do PC de quem transmite, a imagem perde nitidez, mas
   continua do mesmo tamanho.
   No app nativo, em tela cheia, mexer o mouse mostra a barra com os controles embaixo; ela some com o mouse parado.
 - **Volume:** abre em cima do botão, sempre nesta ordem: **Volume das vozes** (todas de uma vez, até 200%), **Som da
   tela** (uma linha para cada pessoa que transmite), **Pessoas** (a voz de cada uma) e **Seu microfone**, com o
   medidor ao vivo na voz e **Testar e ajustar** (Configurações › Áudio). Em cada linha, clicar no alto-falante
-  silencia (fica **Mudo**, em laranja) e clicar de novo volta ao volume de antes. Esc ou clicar fora fecha.
-- **Topo das telas:** **Ocultar painel** / **Mostrar painel** e **Mais**. Com uma tela aberta, ficam só com o ícone, na
+  silencia (fica **Mudo**, em laranja) e clicar de novo volta ao volume de antes. A roda do mouse em cima do controle
+  muda de 5 em 5%. Com as vozes em 0, o botão da barra mostra o alto-falante cortado. Esc ou clicar fora fecha.
+- **Topo das telas:** **Está tudo certo?**, **Ocultar painel** / **Mostrar painel** e **Mais**. Com uma tela aberta, ficam só com o ícone, na
   mesma linha dos botões da tela (janela flutuante, tela cheia e o X), que ficam na faixa do nome, à direita: uma fileira
   só, sem botão em cima de botão. **Convidar** saiu do topo: fica no menu da sala (o nome da sala, em cima), com o código
   e o **Copiar** e, logado, a lista **Convidar amigos** (online primeiro), que manda o convite direto nas mensagens do
   amigo; ele toca em **Entrar**, sem código nem senha, e o botão vira **Enviado**. **Copiar convite**, no alto do menu, copia um texto pronto para quem não é seu amigo (ou nem tem o app): um link para clicar (abre uma página com **Abrir no Nebula**, **Copiar convite** e **Baixar o Nebula**), o link para baixar e o link da sala, que a pessoa também pode colar no campo **Entrar** do Início; ela entra direto, sem senha (com o passe da sala; sem ele, a senha vai escrita). Vale enquanto a sala existir; **Mudar** a senha cancela. O **Mais** tem: Ir para o
-  Início (sem sair da sala), Chat por cima do jogo, Modo gamer, Seu perfil, Configurações, Feedback e bugs, Apoiar, a
-  Nova versão, quando tem, e **Sair da sala** (em vermelho). A barrinha de ícones da direita saiu.
+  Início (sem sair da sala), Chat por cima do jogo, Modo gamer, Configurações, Seu perfil, Feedback e bugs, Apoiar, a
+  Nova versão, quando tem, e **Sair da sala**. A barrinha de ícones da direita saiu.
 - **Mais no app nativo:** abre só de passar o mouse e fecha quando ele sai; com um clique, fica aberto até você clicar fora.
   **Novidades** e **Apoiar** não ficam nele: estão no topo do Início (**Mais › Ir para o Início** leva até lá sem sair da sala).
   Fora do modo gamer, Ir para o Início, Modo 3D, Música e playlists e Modo gamer são quatro blocos, com o resto em duas
   colunas embaixo. No modo gamer, vira uma barra só de ícones, e o nome de cada um aparece embaixo com o mouse em cima.
-- **Coluna do perfil:** começa recolhida; abre quando você pede o perfil completo de alguém.
 
 ### Como os PCs se conectam
 
@@ -267,32 +267,35 @@ Se o host sai, ou se o app dele fecha ou trava, a sala não acaba.
 
 ## Transmitir
 
-- **Várias ao mesmo tempo:** qualquer pessoa pode clicar em **Transmitir minha tela**, e várias podem transmitir juntas.
-- **O que transmitir:** na janela de transmitir, escolha a tela inteira ou uma janela (à esquerda), a qualidade e o
-  áudio (à direita; numa janela estreita, um embaixo do outro). Um clique
+- **Várias ao mesmo tempo:** qualquer pessoa pode clicar em **Transmitir**, e várias podem transmitir juntas.
+- **O que transmitir:** na janela de transmitir, escolha a tela inteira ou uma janela (à esquerda), o som
+  (à direita; numa janela estreita, um embaixo do outro). O resto fica em **Mais opções**, que abre fechado. Um clique
   fora dela fecha sem mudar nada (trocando a tela, a transmissão continua com a de antes).
-- **Qualidade:** três botões grandes: **Leve** (internet fraca ou jogando junto, 720p 60 fps), **Normal** (a
-  recomendada, para filmes e séries, 1080p 30 fps) e **Alta** (jogos e vídeo rápido, 1080p 60 fps). O **4K** e a **Sua
-  câmera no canto** ficam em **Avançado**, no pé da janela. O botão de começar é **Transmitir**. (A janela do app, ao abrir, volta no tamanho da última vez; na primeira, ocupa boa parte da tela, entre 1200×780 e 1600×1000.) A janela cobre o app inteiro (não só a área das telas) e se ajusta à altura: em janela baixa, o cabeçalho e o pé ficam mais enxutos.
+- **Qualidade:** em **Mais opções** (o botão mostra a escolhida): **Leve** (internet fraca ou jogando junto, 720p 60 fps), **Normal** (a
+  recomendada, para filmes e séries, 1080p 30 fps), **Alta** (jogos e vídeo rápido, 1080p 60 fps) e **4K** (30 fps). O botão de começar é **Transmitir**. (A janela do app, ao abrir, volta no tamanho da última vez; na primeira, ocupa boa parte da tela, entre 1200×780 e 1600×1000.) A janela cobre o app inteiro (não só a área das telas) e se ajusta à altura: em janela baixa, o cabeçalho e o pé ficam mais enxutos.
 - **Sem prévia:** a prévia da sua própria tela não aparece na sala. Você vê o que escolheu ao começar.
-- **Só para o seu canal:** na janela de transmitir, em **Avançado**, **Outros canais podem assistir** diz se quem está em outra subsala (ou na Voz geral, se você está numa subsala) pode assistir. Vem ligado e fica salvo. Durante a transmissão, o ícone ao lado de **Trocar** (globo = a sala toda, cadeado = só o seu canal) abre **Quem pode assistir**, com as duas opções; a escolha muda só a transmissão atual; a próxima começa como está na janela. Fechada, quem está fora do seu canal vê o **Assistir** desligado, e quem já assistia de fora para de ver (também quando você ou a pessoa muda de canal).
+- **Só para o seu canal:** na janela de transmitir, em **Mais opções**, **Outros canais podem assistir** diz se quem está em outra subsala (ou na Voz geral, se você está numa subsala) pode assistir. Vem ligado e fica salvo. Durante a transmissão, o ícone ao lado de **Trocar** (globo = a sala toda, cadeado = só o seu canal) abre **Quem pode assistir**, com as duas opções; a escolha muda só a transmissão atual; a próxima começa como está na janela. Fechada, quem está fora do seu canal vê o **Assistir** desligado, e quem já assistia de fora para de ver (também quando você ou a pessoa muda de canal).
 - **Trocar sem parar:** enquanto transmite, clique em **Trocar**, ao lado de "Ao vivo", e escolha outra tela ou janela (por exemplo, de uma janela do Chrome para a do Firefox, ou de uma janela para a tela inteira). Quem assiste passa a ver a fonte nova em um instante, sem reconectar. A qualidade, o som e a codificação continuam os mesmos. Funciona nos três modos (normal, WebCodecs e NVENC direto).
+- **Me ajuda aqui:** transmitindo a **tela inteira**, clique em **Me ajuda aqui** na barra da chamada e ligue quem pode apontar na sua tela, entre as pessoas que estão assistindo. Quem você ligou vê o botão **Apontar** em cima da sua tela; com ele ligado, clicar ou arrastar mostra na sua tela de verdade um círculo com o nome da pessoa, que some sozinho em uns 2 segundos e meio. **Ninguém clica, digita nem controla o seu PC.** Todos que assistem veem o círculo. Para quem aponta, **Esc** ou **Parar de apontar** desliga.
+  - Começa sempre desligado. Enquanto está ligado, a barra de título diz quem pode apontar, com **Parar** ao lado. Termina sozinho quando você para de transmitir, troca a tela ou sai da sala, e para a pessoa que para de assistir.
+  - Transmitindo uma janela ou a câmera, não funciona: precisa ser a tela inteira. Quem usa um Nebula antigo aparece na lista com o aviso de que precisa atualizar; pelo navegador e pelo celular não dá para apontar.
+  - O círculo não aparece por cima de jogo em tela cheia exclusiva; em tela cheia sem bordas, aparece. Na janela flutuante não dá para apontar: traga a tela de volta para o app.
 - **Câmera:** na janela de transmitir, a aba **Câmera** transmite a sua webcam no lugar da tela (escolha a câmera e a qualidade, como numa tela). Ao clicar numa câmera, ela aparece ao vivo no cartão (a prévia desliga ao fechar a janela). Na barra da chamada, o botão da câmera transmite só a câmera com um clique, sem abrir a janela e sem o som do PC; clicar de novo para. Quem transmite a câmera já abre a própria imagem no palco.
 - **Qual câmera:** com mais de uma câmera no PC, o botão pergunta qual usar na primeira vez e guarda a escolha. Para trocar depois, use o botão **Trocar de câmera** da miniatura **Você** (se o seu quadro está aberto no palco, feche-o ou minimize as telas para a miniatura aparecer).
 - **Você (a sua câmera para você):** com a câmera ligada você sempre se vê. Se o seu quadro não está aberto no palco (por exemplo, transmitindo a tela com a câmera no canto), a miniatura **Você** aparece num canto do palco, espelhada como num espelho (os outros veem normal). Arraste para outro canto (ou Alt + setas); ela gruda no mais perto e lembra. Com o mouse em cima: **Ver grande** (abre o seu quadro no palco), **Minimizar** (vira o botão **Você**; a sala continua vendo a sua câmera) e **Desligar a câmera**.
 - **Câmera e depois a tela:** só com a câmera ligada, o monitor da barra da chamada abre a janela de transmitir para pôr a tela junto; a câmera vai para o canto, sem parar. Para desligar só a câmera, clique no botão dela.
 - **Esconder a câmera de quem transmite:** na faixa do nome do quadro, o botão da câmera esconde ou mostra a câmera daquela pessoa, só para você. Clicar no quadrinho continua trocando a câmera e a tela de lugar.
-- **Câmera no canto:** para aparecer junto com a tela, escolha a câmera em **Sua câmera no canto** antes de começar, (em **Avançado**) ou clique no botão da câmera ao lado de "Ao vivo" durante a transmissão (ele liga e desliga). Quem assiste vê você num quadrinho no canto de baixo da sua tela. Ela começa sempre desligada. Só aparece para quem assiste pelo app nesta versão ou mais nova: no navegador, no celular, na janela flutuante e nos clipes fica só a tela. Clique no quadrinho para trocar: a câmera fica grande e a tela vai para o canto (só para você; outro clique desfaz).
+- **Câmera no canto:** para aparecer junto com a tela, escolha a câmera em **Sua câmera no canto** antes de começar (em **Mais opções**) ou clique no botão da câmera ao lado de "Ao vivo" durante a transmissão (ele liga e desliga). Quem assiste vê você num quadrinho no canto de baixo da sua tela. Ela começa sempre desligada. Só aparece para quem assiste pelo app nesta versão ou mais nova: no navegador, no celular, na janela flutuante e nos clipes fica só a tela. Clique no quadrinho para trocar: a câmera fica grande e a tela vai para o canto (só para você; outro clique desfaz).
 - **Firewall:** na primeira vez, o Windows pergunta se o app pode acessar a rede. Marque **redes privadas e públicas**.
 
 ### Áudio e apps ignorados
 
 - **Todo o som do PC:** o app captura tudo, mesmo se você escolher só uma janela. O som das telas que você está assistindo no app nunca vai para a sua transmissão, então ninguém se ouve de volta.
-- **Ignorar o som destes apps:** clique nos apps que quiser (Discord, Spotify...); o marcado acende, com um pontinho. O Discord já vem marcado na primeira vez. O jogo, o vídeo e o resto do som vão para a transmissão, mas o som desses apps não vai. Com o Discord marcado, a voz de vocês na call não vai, e ninguém se escuta com atraso.
+- **Não transmitir o som de:** clique nos apps que quiser (Discord, Spotify...); o marcado acende, com um pontinho. O Discord já vem marcado na primeira vez. O jogo, o vídeo e o resto do som vão para a transmissão, mas o som desses apps não vai. Com o Discord marcado, a voz de vocês na call não vai, e ninguém se escuta com atraso.
   - **A lista** mostra o nome de cada programa (ex.: "Wallpaper Engine" em vez de `wallpaper64.exe`) e esconde processos do Windows e de drivers.
   - **Apps abertos depois:** um app marcado fica de fora mesmo se abrir depois de a transmissão começar. Um app novo, não marcado, entra no som em até 2 segundos.
   - **Sons do Windows:** nesse modo, os sons de notificação do Windows não vão para a transmissão.
-  - **Discord PTB e Canary** aparecem com o próprio nome quando estão tocando algum som. Se um app não aparecer, clique em **Atualizar**.
+  - **Discord PTB e Canary** aparecem com o próprio nome quando estão tocando algum som. A lista se atualiza ao abrir a janela: se um app não aparecer, feche e abra de novo.
   - **Requisito:** Windows 10 versão 2004 (maio de 2020) ou mais novo, ou Windows 11.
 - **Se a captura separada falhar:** o som vem do `bin/audiocap.exe`. Sem nenhum app marcado, o app volta para a captura comum do Windows e avisa que quem você assiste pode se ouvir de volta. Com apps marcados, transmite sem som, para não vazar a call.
 
@@ -307,9 +310,11 @@ Qualidade, codificação e jogo em tela cheia estão em [Desempenho](desempenho.
 - **Várias telas:** com duas ou mais, uma fica grande à esquerda e as outras numa coluna ao lado, todas ao vivo. Clique numa pequena (ou Enter nela) para trocar o destaque.
 - **Só esta:** o botão de destacar deixa só essa tela ocupando tudo. As outras ficam em pausa só para você, sem vídeo e sem som: quem transmite para de mandar o vídeo para você, e o seu PC deixa de decodificar. A pílula de cima, **Em pausa**, mostra a bolinha de quem está em pausa (o nome aparece com o mouse em cima) e a música como **YouTube**, sem o nome do vídeo. Clique numa bolinha para trocar, ou na grade de **Mostrar todas** (ou Esc) para voltar.
 - **Em cima da tela grande:** sem faixa: a foto (com o anel de quem transmite), o nome e os botões ficam direto sobre o vídeo, com uma sombra escura no alto, e somem com o mouse parado (ou 2,5 s depois que ele sai do quadro). A barrinha do volume fica sempre aberta, ao lado do ícone de som; a resolução e os quadros que estão chegando ficam em **Configurações › Estatísticas**.
+- **Internet ruim:** se a tela que você assiste chega mal por alguns segundos, uma faixa em cima dela diz de quem parece ser o problema ("A internet de Ana parece instável", "Sua internet parece lenta"). Só dá para saber comparando com outra tela aberta: com uma só, ela diz que pode ser a sua ou a da outra pessoa. Quando é a sua, **Ver só esta** pausa as outras. Some sozinha quando melhora. Quem transmite recebe um aviso por transmissão (internet lenta ou computador no limite) com **Baixar a qualidade**, que vale só para aquela transmissão.
 - **Transmissão sem som:** se quem transmite está sem o som do PC (desligou em "Som do PC" ou a captura falhou), a faixa da tela mostra **sem som** e o controle de volume some. Quem transmite vê o aviso na dica do olho, na pílula **Transmitindo tela**; para ter som, é parar e transmitir de novo com "Som do PC" ligado.
-- **Som das telas:** toda transmissão começa **sem som** (0%). Para ouvir, role a roda do mouse para cima em cima da tela (5% por clique), use o controle da barra do vídeo ou clique no alto-falante (liga em 100%). O volume de cada pessoa fica guardado pelo nome.
+- **Som das telas:** toda transmissão começa **sem som** (0%). Para ouvir, role a roda do mouse para cima em cima da tela (5% por clique), use o controle da barra do vídeo ou clique no alto-falante (volta ao volume de antes, ou liga em 50%). O volume de cada pessoa fica guardado pelo nome.
 - **Volume por pessoa:** veja [Voz](#voz).
+- **Entrar pelo navegador com o convite:** quem recebe o link de **Copiar convite** e não tem o Nebula clica em **Entrar pelo navegador**, escreve o nome e entra, sem instalar nem digitar senha: ouve, fala e vê as telas. Sem microfone, entra só para ouvir. Aparece para todos como **"Nome (convidado)"**. Quem tiver o link consegue entrar; **Mudar a senha** cancela o link.
 - **Convidado pelo navegador:** um amigo sem o Nebula abre o endereço `/ver` do servidor do modo Internet no celular, digita o código e a senha da sala e escolhe só assistir (você vê "Alguém está assistindo você") ou **Entrar na conversa**, que usa o microfone e exige HTTPS. Quem entra na conversa aparece na lista de pessoas e na voz como **"Nome (convidado)"**; ele ouve, fala e vê as telas, mas não transmite, não escreve no chat e não mexe na sala. Quando mais de uma pessoa transmite, a página lista cada uma com **Assistir** ou **Parar**: dá para ver várias ao mesmo tempo (uma grande e as outras pequenas; tocar numa pequena troca o destaque) e parar só uma delas. Com uma única transmissão aberta, a tela entra sozinha, até a pessoa parar. Para convidar sem ditar o código, mande o endereço com o código no fim, como `https://…/ver#ABC234`: a página abre com o código preenchido e a pessoa só digita a senha (a senha nunca vai no link). Na conversa pelo iPhone, a voz sai pelo alto-falante e a lista **Saída de som** troca para o auricular (nos computadores e no Android ela lista as caixas e fones do aparelho). O botão grande **Microfone ligado / Microfone mudo** muda na hora. Marcando **Lembrar a sala neste aparelho**, o código, a senha e o nome ficam guardados só ali e o próximo acesso é um toque em Entrar; **Mostrar a senha** ajuda a conferir o que digitou. A música do **Música junto (YouTube)** ainda não toca no navegador. A transmissão chega com o som do PC: se o iPhone não deixar tocar sozinho, toque em **Ligar o som da tela** (ou **Desligar o som da tela**). Se algo não soar, abra `/ver#debug` e mande uma foto da caixinha.
 - **App minimizado:** com a janela minimizada ou coberta pelo jogo por 3 segundos, o app para de baixar o vídeo e fica só com o som. Ao voltar, o vídeo volta na hora. Quem transmite vê "(vídeo pausado)" ao lado do seu nome.
 
@@ -352,6 +357,12 @@ Para ver uma transmissão enquanto joga.
 ## Chat
 
 - **Mensagens:** Enter envia e Shift+Enter quebra a linha. Links abrem no navegador.
+- **Responder a uma mensagem** (na sala e nas conversas privadas): passe o mouse na mensagem, na imagem ou no arquivo e
+  clique na setinha, ou use **botão direito › Responder**. A mensagem escolhida aparece em cima do campo; o X ou o Esc
+  desistem, sem apagar o que você escreveu. A resposta sai com a citação (nome e trecho, ou a miniatura da imagem), também
+  quando você manda um anexo. Clicar na citação leva até a original, que fica acesa por instantes; se ela não está mais na
+  conversa, o app avisa. Quem usa uma versão antiga vê a citação como texto ("↪ Ana: bora jogar"). Pelo teclado: Tab chega à
+  setinha da última mensagem e ↑ ↓ andam pelas outras. Mensagem que ainda não foi enviada não tem Responder.
   - **No app nativo:** até 2000 letras (perto do limite aparece quantas já foram). O **botão direito** numa mensagem copia o
     texto ou o link. Escrevendo `@`, as setas escolhem a pessoa e **Enter** ou **Tab** põe o nome; Esc fecha a lista.
     Maiúsculas e minúsculas não fazem diferença.
@@ -407,7 +418,7 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
   de destaque quando o volume mudou (o valor só aparece no cartão, nunca na lista), e **Mudo** quando você silenciou a pessoa. Clicar abre um cartão no
   desenho do perfil: em cima, o fundo do perfil (ou a cor da pessoa) com a foto e a amizade no canto; o nome, com a
   conta embaixo, e onde ela está; e o volume:
-  - **Voz** (0 a 200%, com uma marca no 100%), com o alto-falante redondo de **Silenciar para mim** ao lado;
+  - **Voz** (0 a 200%, com uma marca no 100%), com o alto-falante redondo que silencia a voz e a tela da pessoa só para você ao lado;
   - **Som da transmissão** (0 a 100%, começa em 0%), quando você assiste;
   - **Voltar a 100%** (ou **Voltar ao padrão**), que só aparece quando algo mudou.
 
@@ -423,8 +434,8 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
   Embaixo do nome aparecem os **status** da pessoa, até três: **PC**, **Console**, **Casual**, **Competitivo**, **Busco duo** e
   **Madrugada**. Quem não escolheu nenhum, ou usa uma versão que ainda não tem os status, fica sem essa linha.
 - **Silenciar para a sala:** para quem saiu do PC e deixou o microfone ligado (como o "silenciar no servidor" do Discord,
-  mas sem cargos). No cartão de volume e na página da pessoa (lista e coluna do perfil) de quem está na voz, ao lado do
-  **Silenciar para mim**, ficam em laranja **Silenciar para a sala** (ninguém mais ouve o microfone dela) e
+  mas sem cargos). No **⋯** do perfil e no menu do botão direito de quem está na voz,
+  ficam em laranja **Silenciar para a sala** (ninguém mais ouve o microfone dela) e
   **Ensurdecer para a sala** (também corta o que ela ouve da call). Qualquer pessoa da sala pode usar, sem ser host.
   - Quem foi silenciado recebe um aviso, e o microfone (ou o fone) dele fica com um cadeadinho, na lista, no palco e no
     perfil, para diferenciar de quem só se mutou. Ao voltar, é só ligar o microfone: isso libera. Qualquer outra pessoa
@@ -434,14 +445,28 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
     silencia nem libera os outros; o silêncio continua para quem sai e volta na sala (pela conta ou, sem conta,
     pelo nome) e na troca de host. Contra um app modificado, cada um zera do seu lado o volume de quem está silenciado.
   - Quem está numa versão antiga do Nebula continua ouvindo quem foi silenciado; o menu da sala mostra quantas pessoas
-    estão assim. O **Silenciar para mim** continua igual e separado: só muda o que você ouve.
+    estão assim. O alto-falante do volume continua igual e separado: só muda o que você ouve.
 - **Painel recolhido:** na barra de baixo, ao lado de **Entrar na voz**, ficam até três fotos de quem está na voz (quem fala acende em verde) e quantos são ("6 na voz"). Clicar abre uma lista para cima com cada pessoa (clicar nela abre o perfil, com o volume), **Entrar na voz** (se você está fora) e **Abrir o painel da voz**. Esc ou um clique fora fecha.
 - **Roda do mouse:** em cima do controle do cartão de volume, muda de 5 em 5%. Em cima da tela da pessoa ou da janela flutuante (no modo de ajuste), muda o som da tela, com um balãozinho mostrando o valor. A voz de alguém só muda com o cartão aberto.
-- **Sons da voz:** uma bolha subindo quando alguém entra na voz (ou você), descendo quando sai, e um toque curto quando você muta ou desmuta o microfone. Os de quem entra e sai só tocam enquanto você está na voz; quem muta do outro lado e o apertar para falar não tocam. O som e o volume de cada um ficam em **Configurações › Áudio › Sons**.
-- **Sons da sala:** um sino de boas-vindas quando você entra numa sala. Quem só entra ou sai da sala, sem entrar na voz, não faz som (para não virar barulho); para ouvir também esses, marque **Tocar quando alguém entra ou sai da sala sem entrar na voz** em Sons. Além dos de antes, há sons novos gerados na hora: **Sino** (chegada, despedida e boas-vindas), **Porta · toc-toc**, **Marimba** (subindo e descendo), **Bolha**, **Cristal** e **Ping**.
+- **Sons da voz:** dois tons subindo quando alguém entra na voz (ou você), descendo quando sai, e um toque curto quando você muta ou desmuta o microfone. Os de quem entra e sai só tocam enquanto você está na voz; quem muta do outro lado e o apertar para falar não tocam. Os sons são os mesmos para todo mundo: veja **Status e sons**.
+- **Sons da sala:** um toque quando você entra numa sala e outro quando sai. Quem só entra ou sai da sala, sem entrar na voz, não faz som (para não virar barulho).
 - **Fone ou microfone desconectado:** você continua na chamada. O app passa para outro microfone (o padrão do Windows)
-  e avisa; sem nenhum microfone, você segue ouvindo e volta a falar sozinho quando conectar um.
-- **Microfone negado:** se o Windows negar o microfone, permita o acesso para aplicativos de desktop nas configurações de privacidade.
+  e avisa; sem nenhum microfone, você fica **só ouvindo** até conectar um.
+- **Sem microfone, só para ouvir:** sem microfone (ou com o Windows ou outro programa segurando ele), você entra na voz do
+  mesmo jeito e ouve todo mundo. Os outros veem o seu microfone desligado, o botão do microfone vira **Só ouvindo** e um
+  aviso fica na tela com o motivo e **Tentar de novo** (e **Escolher outro microfone** ou **Abrir configuração do Windows**,
+  quando ajuda). Conectou um
+  microfone, ou clicou no botão: você passa a falar sem sair da voz, e o app avisa que os outros já ouvem você. Quem estava
+  no mudo por escolha continua no mudo. Sem microfone não dá para pedir a palavra no Modo Líder.
+- **Avisos que ficam:** quando o microfone, a voz, o som ou a transmissão dão erro, o aviso não some sozinho: ele fica no canto
+  das telas com o botão que resolve (**Tentar de novo**, **Escolher outro microfone**…), até você agir, fechar no **×** ou o
+  problema acabar.
+- **Está tudo certo?** (no topo das telas): um quadro que diz, em frases, se o seu microfone está ligado e captando, onde o
+  som sai (com som de teste) e, para cada pessoa da voz, se ela ouve você ou por que não: microfone desligado, canais
+  diferentes, o som dela desligado, a conexão que caiu, a internet ruim, ou o seu volume em zero no PC dela. O que dá para
+  resolver daqui tem um botão. Para perguntar de uma pessoa só: botão direito nela › **Por que Fulano não me ouve?** Se o
+  app dela é antigo, ou ela não respondeu em 3 segundos, o quadro diz que não deu para conferir.
+- **Microfone negado:** se o Windows negar o microfone, permita o acesso para aplicativos de desktop nas configurações de privacidade e clique em **Tentar de novo**.
 - **Voz e transmissão juntas:** se a captura que exclui o som do app falhar durante a conversa, a tela é transmitida sem áudio do PC, para não retransmitir as vozes. Se uma transmissão já estiver capturando todo o som do PC, pare, entre na voz e recomece a transmissão.
 - **Como funciona:** a voz usa WebRTC direto entre os PCs, uma conexão por par de pessoas, sem servidor. Usa o microfone padrão.
 
@@ -461,9 +486,7 @@ No painel **Voz**, a voz fica dividida em canais: a **Voz geral** e as subsalas.
 - **Mudar alguém de canal:** arraste a pessoa (ou você) até outro canal. Enquanto arrasta, cada canal vira uma linha só com as fotos, para caberem todos à vista. Se tem mais canais em cima ou embaixo, uma seta aparece na borda; levar a pessoa até a borda rola a lista (a roda do mouse também, quando o Windows deixa), e dá para soltar em qualquer parte do canal: no nome, em alguém, no **Ninguém aqui** ou no espaço vazio embaixo dele. Qualquer um pode mover quem está na voz; o app da pessoa troca de canal sozinho. Precisa do host (ou do servidor da VPS) na versão nova; sem isso, só dá para arrastar você mesmo.
 - **Lista ou Mapa:** os dois ícones ao lado do título (três linhas para a Lista, um planeta para o Mapa) trocam a visão (fica salva neste PC). No **Mapa**, cada canal é um sol e quem está nele orbita como planeta. Cada canal com gente fica numa nebulosa de fumaça com a cor dele, e embaixo do nome aparece quantos estão nele. Quem fala solta ondas verdes, quem transmite solta ondas na cor de destaque e o canal com música solta notinhas. Ao fundo, uma galáxia em espiral gira bem devagar. Com o mouse em cima de um canal, os anéis e a nebulosa dele acendem e o sol cresce; em cima de uma pessoa, o planeta cresce e aparece uma linha até o sol. Quem entra chega como cometa, quem sai escapa da órbita, quem muda de canal faz um arco até o outro sol, quem começa a transmitir solta um anel, e a subsala nova acende com uma onda (a que é apagada se apaga). Com o Nebula fora de foco, só as órbitas continuam se mexendo. Clicar no sol abre um cartão preso a ele: o nome do canal, com quantos estão nele e quantos ao vivo (clicar no nome entra no canal), a música (no seu canal sem música, a linha tracejada **Sem música · Pôr uma**) e, numa subsala, o **X** de apagar. Embaixo, quem está no canal: quem transmite tem **AO VIVO** e o olho de **Assistir**; clicar na pessoa abre o perfil dela (volume e amizade). Esc ou um clique no mapa fecha; arrastar o planeta até outro sol muda a pessoa de canal. A roda do mouse (ou **+** e **−**) aproxima até caber uma subsala e afasta até ver todas; arrastar o fundo anda pelo mapa.
 - **Mapa grande:** com o chat e a voz na barra da direita, deixe o mouse parado no mapa: o chat encolhe e o mapa ocupa a barra toda. Do chat fica uma faixa em cima, com as mensagens novas; clicar nela traz o chat de volta. Tirando o mouse do painel de voz, o chat volta sozinho (menos enquanto você põe uma música, mexe no volume de alguém ou está no perfil de alguém). A chavinha **Fixar** ao lado de Lista e Mapa deixa o mapa aberto até você desligá-la. Com o chat e a voz abertos juntos, arraste o puxador entre os dois para mudar o tamanho de cada um (ou use as setas com ela selecionada); o tamanho fica salvo, e o clique duplo na linha volta ao automático. Com o mouse dentro da órbita mais de fora de um sol, as órbitas dele param; as outras seguem girando; com o Nebula fora de foco, o céu em cima da Lista não é desenhado (o Mapa continua girando).
-- **Pessoa no mapa:** clicar num planeta abre o mesmo cartão de perfil da lista, subindo do pé do painel de voz (o mapa continua à vista em cima). Em volta da foto ficam, só com o ícone (o nome aparece ao parar o mouse em cima), **Assistir**, **Perfil** (volume e amizade), **Silenciar para mim** e **Mudar de canal**, e ao lado o canal, o nome e o volume da voz dela. O **X**, Esc ou um clique fora da faixa fecha. Na **Lista**, clicar na linha de quem está na voz (foto, nome ou estado) transforma o painel de voz na página da pessoa: o fundo do perfil em cima (ou a cor dela), a foto grande, o nome, o canal e as ações numa linha só: a principal com nome (**Mandar mensagem** para amigos, que ganham o selo
-**Amigos** ao lado do nome; para os outros, **Adicionar como amigo**) e, ao lado, só com o ícone, **Silenciar para mim** e
-**Mudar de canal** (o seu perfil não tem ações: microfone, fone e sair ficam no cartão Seu sinal, e para mudar de canal é só clicar nele), mais o volume. O **X** ao lado do nome, Esc ou um clique fora do painel volta para a lista. Se a pessoa escolheu um **fundo do perfil**, ele aparece atrás, só dentro da faixa ou da caixinha.
+- **Pessoa no mapa:** clicar num planeta abre o perfil da pessoa, o mesmo cartão que flutua da lista. Para mudar alguém de canal, arraste o planeta ou use o **⋯** do perfil › **Mover para…**.
 - **Os nomes da pessoa:** quem está na conta aparece no perfil com os dois nomes: em destaque o **nome na sala** (o que ela escolheu no app) e, embaixo dele, pequeno, o **nome da conta** (o do servidor; ex.: "conta Flyleaf"). Se vocês já são amigos, o nome da conta vem da sua lista; senão, a dica dele diz "informado pelo app da pessoa". **Adicionar como amigo** manda o pedido para essa conta, não para o nome da sala (então funciona mesmo com os nomes diferentes ou com outro usuário de mesmo nome). Com um host ou servidor da sala em versão antiga, a conta não chega e vale o nome da sala, como antes.
 - **Céu na Lista:** na Lista, o céu pequeno em cima é só enfeite. Para escondê-lo ou mostrá-lo, use **Configurações › Aparência › Céu da voz em cima da lista**. O Mapa não muda.
 - **Mapa no centro da sala (app nativo):** com mais alguém na sala, o centro mostra os canais num mapa visto de lado, com a arte do céu da voz: cada canal é uma plataforma com um sol em cima, a nebulosa na cor dele e as pessoas girando em volta. O lugar de cada subsala e a forma do sol dela são sorteados, iguais para todos na sala. Clicar num canal entra nele; numa pessoa, abre o cartão dela; arrastar uma pessoa até outra plataforma muda ela de canal (para quem já pode mover). Num canal com mais de 6 pessoas, aparecem só o seu nome, o de quem fala e o debaixo do mouse. Os dois ícones no alto à esquerda (no Modo 3D, na barra do título, ao lado de Convidar) trocam entre o mapa e os **cartões das pessoas**. Quando alguém transmite, o centro abre nas telas, e os mesmos ícones trocam entre elas e o mapa. Eles aparecem também enquanto você assiste ou com a música no palco: ir para o mapa minimiza o vídeo (a música continua tocando), e o ícone das telas traz tudo de volta. O mapa para com o app fora do foco ou com "reduzir movimento", e não aparece no modo gamer. Em **Configurações › Aparência**: **Mapa dos canais no centro**, **Mapa parado** e **Mapa pequeno em cima da lista** (desligado por padrão).
@@ -495,8 +518,7 @@ ninguém do próprio grupo.
   Não há limite de pessoas com a palavra.
 - **Avisos:** quem pediu fica sabendo se foi aceito, recusado ou se a palavra foi tirada.
 - **Sons:** **Pediram para falar** (para quem decide; duas batidinhas) e **Você recebeu a palavra** (quatro tons
-  subindo), no grupo **Modo Líder** de **Configurações › Sons**, com o volume de cada um. No tema Top Gun, viram o
-  "Copy" do rádio e o "Loud and clear".
+  subindo).
 - **Some sozinho:** o pedido e a palavra somem quando a pessoa sai da voz ou da sala, entra na Líder (lá já fala
   livre) ou a Líder é apagada. Na troca de host, continuam.
 - **Silenciar as vozes** cala a Líder também.
@@ -790,6 +812,10 @@ O **telefone** no chip da conversa (ou ao lado do nome, na aba **Amigos** de **A
 - **Backup no celular:** em Configurações › **Backup no celular**, **Levar as mensagens privadas no backup** (desligado por padrão). Ligado, o **Guardar no celular** leva o texto das conversas da conta, cifrado com a senha do backup (imagens e arquivos não vão). Ao trazer, se for a mesma conta, junta com o histórico deste PC sem apagar nada. O arquivo tem até 16 MB: passando disso, vão as mensagens mais novas e o app avisa.
 - **Mensagem nova:** a conversa aparece na barra, minimizada, com o número de mensagens não lidas. O total aparece no envelope da barra.
   **Silenciar** um amigo e **Apagar deste PC** ficam no **⋯** da conversa, ou no botão direito nela.
+  Com o Nebula fora de foco, ou com a conversa fechada, aparece também um aviso do Windows com o nome e o começo da mensagem;
+  clicar nele abre a conversa. Várias seguidas da mesma pessoa ficam num aviso só. Conversa silenciada e status **Ocupado** não
+  avisam. Para não mostrar o texto: **Configurações › Privacidade › Mostrar o texto da mensagem no aviso**. Enquanto você
+  transmite pelo Nebula, o aviso não mostra nem o texto nem o nome.
   No app nativo, com ele fora de foco, toca o som e aparece uma notificação do Windows, mesmo com a conversa aberta. Enquanto você
   transmite, a notificação não mostra o texto. Para calar uma conversa: **⋯ › Silenciar** (as ligações continuam tocando).
 - **Arquivos e imagens:** pelo clipe, colando (Ctrl+V) ou arrastando para a janela, até 200 MB, sem metadados (como no chat da sala). Só pela conexão direta: arquivo nunca passa pelo servidor, então sem ela o clipe fica apagado. Imagem de até 8 MB chega sozinha, aparece na conversa e fica guardada, protegida, neste PC; outro arquivo chega com **Baixar**, que traz direto do PC de quem mandou enquanto o app dele estiver aberto, e depois **Salvar**.
@@ -804,8 +830,11 @@ Clique na sua foto para escolher o status:
 - **Aparecer offline:** os amigos veem você offline e não veem em que sala está. Quem está na mesma sala continua vendo você, e amigo
   numa versão antiga do app ainda vê online.
 
-Por padrão, tocam só: alguém marcar você com `@`, mensagem privada, e alguém entrar ou sair da **sua transmissão**. O chat da sala e quem
-entra ou sai da sala e da voz ficam sem som. Cada um se liga, troca ou desliga em **Configurações › Áudio**.
+**Os sons são fixos, iguais para todo mundo:** não há o que escolher nem uma aba para eles. Tocam quando você entra ou sai da sala,
+quando alguém entra ou sai da voz com você nela, ao ligar e desligar o microfone, o fone e a transmissão, quando alguém marca você com
+`@`, em mensagem privada, quando alguém entra ou sai da **sua transmissão** e no Modo Líder. As mensagens do chat e quem só entra ou
+sai da sala ficam sem som. O que você tinha escolhido numa versão antiga deixa de valer. Para sossego, use o status **Ocupado** ou
+**Silenciar** na conversa. (O app nativo ainda deixa escolher os sons, em Configurações › Áudio.)
 
 ## Configurações
 
@@ -813,27 +842,31 @@ No app nativo, um som avisa quando **alguém entra na sua transmissão** e outro
 
 Ao salvar um arquivo recebido, o app nativo marca que ele veio da internet, e o Windows avisa antes de abrir um programa. Prints colados, recebidos não salvos e imagens abertas das conversas saem do PC quando o app fecha.
 
-Cinco botões na esquerda: **Áudio** (microfone, ruído, sensibilidade, volume das vozes e os sons do app), **Vídeo e
-transmissão** (clipes e prioridade), **Conta e privacidade** (quem vê o quê e o backup no celular), **Aparência** (tema,
-janela e cores) e, separado, **Avançado**: Atalhos, Rede, Recursos extras, Desempenho, Transmissão (os números) e
-Ajuda, com o aviso **Você não precisa mexer aqui**. Abre em Áudio na primeira vez; depois, na última aba usada.
+Seis botões na esquerda: **Áudio** (microfone, por onde ouvir, volume das vozes, como falar e ruído), **Vídeo e
+transmissão** (clipes), **Privacidade e backup** (quem vê o quê e o backup no celular), **Aparência** (tema, janela e
+cores), **Ajuda** (dicas e passo a passo) e, separado, **Avançado**: Atalhos, Rede, Recursos extras, Desempenho (com a
+**Prioridade do app**) e Números da transmissão. No que é técnico aparece o aviso **Você não precisa mexer aqui**. Abre em Áudio na primeira vez; depois, na última aba usada.
 
 ## Voz e atalhos
 
-Ficam nas **Configurações** (a engrenagem), nos grupos **Voz e sons** e **Transmissão e atalhos** (aba **Atalhos**). O botão de ajustes no **Seu sinal** abre a **Voz**. 
+Ficam nas **Configurações** (a engrenagem), nos grupos **Áudio** e **Transmissão e atalhos** (aba **Atalhos**). O botão de ajustes no **Seu sinal** abre a **Voz**. 
 
 - **Testar o microfone:** **Ouvir minha voz** toca no seu fone o som do seu microfone, do jeito que a sala ouve: depois da supressão de ruído e da sensibilidade. Funciona fora da voz (abre o microfone só para o teste) e dentro dela; na voz, desligue o microfone para testar sem os outros ouvirem. Dá para mexer nos filtros enquanto ouve. Use fone de ouvido: com caixa de som, o microfone pega o próprio som e apita. O teste para ao fechar a janela.
+- **Ouvir em:** por onde sai o som das vozes, das telas e dos avisos: o **Padrão do Windows** ou um aparelho só para o Nebula
+  (o fone, por exemplo). **Tocar som de teste** toca um aviso do app nele. A escolha fica neste PC. Se o aparelho for
+  desconectado, o som passa para o padrão do Windows, com um aviso, e volta sozinho quando ele reaparecer. O YouTube e a voz
+  falada do comando de voz saem sempre no padrão do Windows.
 - **Supressão de ruído:**
   - **Avançado** (padrão): passa sua voz pelo [RNNoise](https://github.com/xiph/rnnoise), uma IA que roda no seu PC e tira teclado, ventilador, barulho da rua e respiração.
   - **Básica:** o filtro do Chrome, só para chiado constante.
   - **Desligada.**
 - **Cancelamento de eco:** tira da sua voz o que sai das suas caixas (as vozes dos outros e o som das telas). Com fone, pode desligar. Dá para trocar este e o anterior no meio da conversa, sem sair da voz.
-- **Sensibilidade do microfone:** abaixo do limite, o microfone fica fechado, e o barulho baixo entre as falas não passa.
+- **Sensibilidade do microfone** (em **Ajustes finos**, no fim da aba): abaixo do limite, o microfone fica fechado, e o barulho baixo entre as falas não passa.
   - **Automática** (padrão): mede o ruído de fundo e fica 12 dB acima dele. O ruído vem das pausas entre as falas (os últimos ~4 s), então falar sem parar não faz o limite subir e cortar sílabas. Um barulho novo e constante (ventilador, ar-condicionado) passa a contar como ruído em uns 3 s. Ao abrir o microfone, ele se ajusta ao ambiente em meio segundo, começando do último ruído medido naquele microfone. Com a supressão por IA, o limite nunca fica abaixo de −60 dB, para que qualquer estalo não abra o microfone, e a IA também diz se o som é voz: barulho alto que não é voz não abre, e voz clara abre um pouco antes do limite, sem cortar a primeira sílaba. Embaixo do medidor aparece o **Ruído do ambiente** medido (o som antes da IA).
   - O microfone abre no limite e só fecha 3 dB abaixo dele, depois de 300 ms: perto do limite ele não fica abrindo e fechando (vale também no manual).
   - **Manual:** desmarcando, você escolhe o limite, vendo a marca no medidor. A barra fica verde quando o microfone abre.
 - **Volume das vozes:** aumenta ou abaixa todas as vozes de uma vez, de 0 a 200%, sem mexer no volume de cada pessoa: os dois se multiplicam (alguém em 150% com as vozes em 50% fica em 75%). Vale na hora, em qualquer sala. Clique duplo no controle volta para 100%.
-- **Atenuação:** abaixa o som das transmissões enquanto alguém fala na voz, de 0 (desligada) a 100%, e volta suave meio segundo depois. Dá para abaixar também quando você fala. Não mexe em outros programas do PC.
+- **Abaixar as telas quando alguém fala** (em **Ajustes finos**): abaixa o som das transmissões enquanto alguém fala na voz, de 0 (desligada) a 100%, e volta suave meio segundo depois. Dá para abaixar também quando você fala. Não mexe em outros programas do PC.
 - **Como falar:**
   - **Detecção de voz:** o microfone fica aberto.
   - **Apertar para falar:** o microfone só manda som enquanto você segura a tecla escolhida, de qualquer lugar, até de dentro do jogo. Vale tecla ou botão do mouse (meio, Mouse 4, Mouse 5). Ao soltar, fica aberto mais 200 ms, para não cortar a última palavra.
@@ -883,13 +916,15 @@ A configuração de outra pessoa só aparece se ela e o host estiverem na versã
 
 ## Tema
 
-Abra **Configurações** pela engrenagem no pé da barrinha da direita. Fecha com o **X**, Esc ou um clique fora da janela (no app nativo também). A barrinha fica na borda direita da janela, no início e dentro de uma sala. À esquerda da janela ficam os grupos, em blocos: **Uso diário** (**Voz e sons**, **Transmissão e atalhos**), **Personalizar** (**Aparência**), **Você e seus dados** (**Privacidade e backup**, **Rede e diagnóstico**) e **Mais** (**Recursos extras**, **Ajuda**: passo a passo e as dicas). **Sons**, **Atalhos**, **Backup no celular** e o diagnóstico (**Desempenho** e **Transmissão**) são abas desses grupos; em cima, as abas do grupo escolhido, quando ele tem mais de uma. Tema, **Janela e fonte** (transparência, efeitos e fonte) e **Cores** (os temas prontos de cores e as cores de cada parte) ficam juntos em **Aparência**. Cada grupo lembra a última aba aberta.
+Abra **Configurações** pelo **Mais** (na sala) ou pelo menu da sua conta (no Início). Fecha com o **X**, Esc ou um clique fora da janela (no app nativo também). À esquerda da janela ficam os grupos, em blocos: **Uso diário** (**Áudio**, **Transmissão e atalhos**), **Personalizar** (**Aparência**), **Você e seus dados** (**Privacidade e backup**, **Rede e diagnóstico**) e **Mais** (**Recursos extras**, **Ajuda**: passo a passo e as dicas). **Sons**, **Atalhos**, **Backup no celular** e o diagnóstico (**Desempenho** e **Transmissão**) são abas desses grupos; em cima, as abas do grupo escolhido, quando ele tem mais de uma. Tema, **Janela e fonte** (transparência, efeitos e fonte) e **Cores** (os temas prontos de cores e as cores de cada parte) ficam juntos em **Aparência**. Cada grupo lembra a última aba aberta.
 
 No app nativo, a janela abre do tamanho e no lugar em que você a deixou, até maximizada. Se o monitor não estiver mais lá, ela aparece no que sobrou. Para abrir sempre no tamanho padrão, desligue **Configurações › Aparência › Lembrar o tamanho e o lugar da janela**.
 
 No app nativo, a sala abre no **Modo 3D**: o chat, as telas e as pessoas lado a lado; o ícone no alto do chat ou das pessoas mostra só aquele painel, e de novo volta aos três. Para voltar ao layout normal, use **Mais › Modo 3D** na sala ou a chave em **Configurações › Aparência › Cores › Layout da sala**; a escolha fica salva. A **ordem dos painéis** fica junto dessa chave e só pode ser mudada com o Modo 3D ligado; no layout normal, arrastar o fundo da sala para o lado (ou Shift+roda) troca de painel na ordem que ficou salva (arrastar a partir do chat não troca). Com a janela mais estreita que 1100 px, vale o layout normal. Em janela pequena, o convite e os enfeites do tema encolhem para caber; em monitor grande, o Início e o mapa dos canais crescem. Em todos os temas, os avisos (como o microfone desligado) têm uma cor diferente da de quem está falando.
 
-Prefere tudo do outro lado? **Configurações › Aparência › Espelhar a interface** troca os lados: a barrinha, o chat e a voz vão para a esquerda. O resto continua igual, e a escolha fica salva (trocar de tema não desfaz).
+**Letra pequena demais?** Em **Configurações › Aparência › Janela e fonte › Tamanho do texto**, escolha **Normal**, **Grande** ou **Maior**. Vale na hora, no app todo, no chat por cima do jogo e nas janelas flutuantes, e fica salvo mesmo trocando de tema. Só a letra cresce: botões e vídeos continuam do mesmo tamanho, e o que não couber quebra a linha ou rola.
+
+Na sala, as pessoas e o chat ficam na esquerda e as telas na direita. Prefere o contrário? Desmarque **Pessoas e chat na esquerda, telas na direita** em **Configurações › Aparência › Janela e fonte**. A escolha fica salva (trocar de tema não desfaz). Quem já usava o app com o painel na direita passa uma vez para a esquerda, com um aviso.
 
 **Largura do chat e da voz:** passe o mouse no vão entre o painel e o vídeo até aparecer uma linha; arraste para alargar ou estreitar (de 300 a 520 px, e nunca mais que pouco mais da metade da janela). O vídeo se ajusta e a largura fica salva. Dois cliques na linha voltam ao tamanho automático. Pelo teclado: Tab até a linha e as setas.
 
@@ -899,7 +934,7 @@ O botão **Perfil** (no alto da barrinha) abre **Seu perfil**, com duas partes n
 
 O painel **Voz** mostra os participantes, seus controles de volume e botões para entrar, sair, mutar e silenciar as vozes. Quem está transmitindo aparece em cima da lista, em **Transmitindo**, num cartão com a miniatura da tela (selo **Ao vivo**, **Assistindo** ou **Em pausa**): clicar assiste; assistindo, para. A mesma miniatura fica nos cartões do palco vazio, que só mostram quem está fazendo algo (transmitindo, jogando ou ouvindo música); quem só está na sala ou na voz não ganha cartão. No palco, os cartões ficam em seções pelo que cada um está fazendo, com quantos estão nela, das maiores para as menores: **Jogando** (uma seção por jogo, como **Jogando Deadlock**; quem transmite o jogo fica nela, com a tela no cartão), **Transmitindo** (só quem transmite sem jogo conhecido), **Spotify** e **Ouvindo música** (outros players). O volume de cada um aparece com o mouse em cima (ou sempre, se você mudou ou silenciou). Mostrar ou ocultar esse painel não liga nem desliga o microfone. Da mesma forma, ocultar **Transmissão** não encerra uma transmissão em andamento; use o botão **Parar** para encerrá-la.
 
-A **miniatura do app**, na aba **Cores**, mostra o resultado na hora: passe o mouse para ver qual cor pinta cada parte e clique para mudar.
+A **miniatura do app**, na aba **Cores**, mostra o resultado na hora: passe o mouse para ver qual cor pinta cada parte e clique nela para escolher a cor (o seletor abre ali mesmo; pelo teclado, Tab e Enter). Vale em todos os temas, também nas cenas do Hook.
 **Voltar esta cor** desfaz só ela; **Desfazer** volta a última mudança. Se o texto ficar difícil de ler, um aviso aparece.
 
 - **Principal:** fundo do aplicativo.
@@ -907,7 +942,7 @@ A **miniatura do app**, na aba **Cores**, mostra o resultado na hora: passe o mo
 - **Detalhes 1:** botões, seleção e destaques.
 - **Detalhes 2:** indicadores de voz, conexão e avisos.
 
-Digite um hexadecimal de três ou seis dígitos, com ou sem `#`, ou use a amostra de cor. A mudança aparece imediatamente, inclusive nas janelas flutuantes abertas. Textos e tons de apoio se adaptam às cores escolhidas. Valores inválidos não substituem a última cor válida. **Restaurar cores padrão** recupera o tema oliva e amarelo, sem alterar os sons.
+Digite um hexadecimal de três ou seis dígitos, com ou sem `#`, ou use a amostra de cor. A mudança aparece imediatamente, inclusive nas janelas flutuantes abertas. Textos e tons de apoio se adaptam às cores escolhidas: a letra dos botões, dos links e dos nomes clareia ou escurece até ficar fácil de ler, e o fundo fica com a cor exata que você escolheu. Valores inválidos não substituem a última cor válida. **Restaurar cores padrão** recupera o tema oliva e amarelo.
 
 No app nativo, a aba **Cores** mostra uma **miniatura do app** que muda junto com as cores. Em cima ficam os temas: passe o mouse num deles para ver como fica na miniatura, e clique para usar. Embaixo da miniatura, a **faixa** tem as oito partes que você pode mudar: **Fundo**, **Painéis**, **Destaque**, **Quem fala**, **Texto**, **Ao vivo**, **Avisos** e **Bordas**. Passe o mouse numa parte para ver contornado o que ela pinta; clique nela, ou direto no pedaço da miniatura, para mudar a cor. Embaixo da faixa ficam o código e a amostra da cor escolhida: clique na amostra para abrir a paleta, arraste no quadro para escolher o tom e na barra colorida para trocar a cor. O app muda enquanto você arrasta e salva quando você solta.
 
@@ -917,21 +952,15 @@ No tema **Du'Sol** (aba Tema), o fundo é o Sol: um pedaço gigante dele à esqu
 
 O tema **Di'Luna** é o irmão do Du'Sol, com a Lua cheia: um pedaço gigante dela à esquerda, com crateras e a borda acesa em ciano, e a noite com véus roxos e faíscas de luz no resto. As cores ficam entre o branco, o ciano, o azul e o roxo, e os letreiros têm serifa. O nome **Di'Luna** aparece nos mesmos lugares do Du'Sol, em pé do lado de fora da Lua no saguão.
 O tema **Renascença** transforma o app numa galeria: o fundo é uma pintura famosa da Renascença (A Escola de Atenas, A Anunciação, A Última Ceia, A Criação de Adão, O Nascimento de Vênus, A Primavera e O Jardim das Delícias, uma a cada vez que o app abre), com o tom amarelado de verniz antigo e a obra assinada no canto, em itálico dourado (autor e título). Sem moldura de quadro: o cartão do Início, o palco e cada transmissão levam só um fio de ouro e folhas douradas nos cantos. Créditos das obras em `assets/temas/OBRAS.md`.
-O tema **Top Gun** é a cabine de um caça: cada painel vira um MFD, com fósforo verde no preto, moldura de bezel, colchetes nos cantos e letras de painel em caixa alta; o botão principal fica em inverso de vídeo, e os botões de entrar e sair da voz ganham as faixas amarelas e pretas do convés do porta-aviões. Fora da sala, o fundo é preto com o blueprint técnico de um caça em verde (cortes da fuselagem do F-16, F-15 e A-10 e desenhos em 3 vistas do F/A-18 e do F-22; um a cada vez que o app abre), com o nome do avião no canto do Início. Dentro da sala, o fundo é só preto. Na voz, o céu vira um **radar**: anéis de distância, rumos e a varredura girando em volta de você (o canal onde você está na voz; fora dela, a Voz geral); cada pessoa e cada subsala acende quando a varredura passa por ela e vai apagando até a próxima volta (você, quem fala e o seu canal ficam sempre acesos). A varredura gira mesmo com "reduzir movimento" do Windows e para com o app fora de foco e no modo gamer. O tema também troca os sons pelas chamadas de rádio, ditas por pilotos diferentes, só a voz (sem chiado), e com várias falas para cada aviso (o app sorteia uma e não repete a última): **"Radio check"** quando você entra numa sala, **"Fox one/two/three!"** quando alguém entra, **"Splash one."** ou **"Good kill."** quando alguém sai, **"Radio check."** e **"R T B."** quando você começa e para de transmitir, **"Going hot."** e **"Going cold."** ao ligar e desligar o microfone, **"Radio silence."** e **"Loud and clear."** ou **"Five by five."** ao silenciar e voltar a ouvir as vozes, **"Tally ho!"** quando te mencionam e o clique do rádio nas mensagens do chat. Ao trocar para outro tema, os seus sons de antes voltam. Créditos das fotos em `assets/temas/OBRAS.md`.
+O tema **Top Gun** é a cabine de um caça: cada painel vira um MFD, com fósforo verde no preto, moldura de bezel, colchetes nos cantos e letras de painel em caixa alta; o botão principal fica em inverso de vídeo, e os botões de entrar e sair da voz ganham as faixas amarelas e pretas do convés do porta-aviões. Fora da sala, o fundo é preto com o blueprint técnico de um caça em verde (cortes da fuselagem do F-16, F-15 e A-10 e desenhos em 3 vistas do F/A-18 e do F-22; um a cada vez que o app abre), com o nome do avião no canto do Início. Dentro da sala, o fundo é só preto. Na voz, o céu vira um **radar**: anéis de distância, rumos e a varredura girando em volta de você (o canal onde você está na voz; fora dela, a Voz geral); cada pessoa e cada subsala acende quando a varredura passa por ela e vai apagando até a próxima volta (você, quem fala e o seu canal ficam sempre acesos). A varredura gira mesmo com "reduzir movimento" do Windows e para com o app fora de foco e no modo gamer. Créditos das fotos em `assets/temas/OBRAS.md`.
 
-O tema **Cloud** é uma noite preta com nuvens vermelhas de contorno claro ao fundo (somem dentro da sala), cantos retos, um fio vermelho no alto de cada painel, letreiros em caixa alta e enfeites em japonês (o kanji de nuvem em pé no Início e "雲隠れ" na barra de título). Os sons não mudam: ficam os que você escolheu.
+O tema **Cloud** é uma noite preta com nuvens vermelhas de contorno claro ao fundo (somem dentro da sala), cantos retos, um fio vermelho no alto de cada painel, letreiros em caixa alta e enfeites em japonês (o kanji de nuvem em pé no Início e "雲隠れ" na barra de título).
 
 Ao abrir, o Nebula mostra a logo num card enquanto carrega (no mínimo 2 segundos): as três estrelas do N acendem e um rastro de luz corre pelos pontos. Com os efeitos de animação do Windows desligados, a logo aparece parada.
 
 No tema Padrão, a tela inicial tem um céu ao fundo; de vez em quando (a cada 20 a 90 segundos, ao acaso) uma estrela cadente cruza esse céu. Ela só aparece com a janela do app em foco e não aparece se o Windows estiver com os efeitos de animação desligados.
 
-Na mesma tela, escolha o som de **entrada na sala**, **saída da sala**, **mensagem no chat**, **entrada no chat de voz**, **saída do chat de voz**, **mutar o microfone** e **desmutar o microfone**. Há os oito MP3 incluídos no app e quatro sons **Suave**, gerados na hora pelo próprio app (os padrões da voz e do microfone). Os da voz dos outros só tocam enquanto você está na voz. Os arquivos já vêm dentro do app; não é preciso manter a pasta original ao lado do executável. **Ouvir** toca uma prévia. **Sem som** desativa um evento específico, e **Silenciar som do chat** mantém os outros avisos ativos. A prévia continua disponível com o chat silenciado.
-
-Cada evento tem seu próprio volume de 0 a 100%. O **volume geral dos avisos** multiplica esses valores: geral em 50% e um evento em 40% resultam em 20% para aquele evento. Geral em 0% silencia todos sem apagar os ajustes individuais. Os volumes dos avisos são independentes do volume da voz e das transmissões.
-
-Mensagens enviadas e recebidas fazem som quando chegam confirmadas pelo servidor. Carregar o histórico não faz som. Entrar ou sair da sala também avisa no próprio PC. Na voz, os avisos acompanham a entrada e saída das pessoas: mutar, desmutar ou reconectar alguém que já estava na voz não repete o som. Carregar os participantes existentes também é silencioso. Retornos de participantes já conhecidos durante uma troca de host não repetem o aviso de entrada.
-
-Todas essas escolhas são salvas automaticamente no perfil local do app e continuam ao fechá-lo e abri-lo de novo. Cada pessoa pode usar suas próprias cores e sons.
+Todas essas escolhas são salvas automaticamente no perfil local do app e continuam ao fechá-lo e abri-lo de novo. Cada pessoa pode usar suas próprias cores.
 
 Fontes do próprio Windows: Segoe UI Variable no app (Segoe UI no Windows 10, que não tem a Variable) e Tahoma no chat.
 
@@ -1030,7 +1059,7 @@ no celular, e nada passa pela internet: o celular precisa estar no mesmo Wi-Fi d
 
 ## Ícone na bandeja
 
-O Nebula fica com um ícone na bandeja do Windows (perto do relógio), na cor do tema.
+O Nebula fica com um ícone na bandeja do Windows (perto do relógio): o N branco no quadrado magenta, o mesmo da barra de tarefas, em qualquer tema.
 
 - **O X da janela minimiza, não fecha:** o botão continua na barra de tarefas e a call, a transmissão e as janelas flutuantes seguem. Quem prefere o jeito do Discord liga, em **Configurações › Aparência**, **Ao clicar no X, esconder o Nebula na bandeja**: aí o X tira o botão da barra de tarefas e deixa só o ícone perto do relógio (no Windows 11 ele pode ficar escondido na seta **^**; arraste-o para a barra para fixar). Na primeira vez, um aviso lembra onde o app ficou. Sem ícone na bandeja (alguns Linux), o X fecha o app.
 - **Clique no ícone:** abre a janela de novo.

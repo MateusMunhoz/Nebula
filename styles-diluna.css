@@ -86,7 +86,6 @@
 /* O Início ocupa a largura toda (docs/spec/inicio-novo.md): em janela larga, o conteúdo e o rodapé começam depois do astro */
 @media (min-width: 1051px) {
   :root[data-skin="diluna"] :is(.home-main, .home-status) { padding-left: 220px; }
-  :root[data-skin="diluna"][data-mirror="on"] :is(.home-main, .home-status) { padding-left: 0; padding-right: 220px; }
 }
 :root[data-skin="diluna"] .home-title { font-family: var(--dl-font); letter-spacing: .02em; }
 @media (max-width: 1300px) {
@@ -126,10 +125,6 @@
   background: linear-gradient(135deg, #EAF6FF, #6FE3FF 35%, #4D7CFF 68%, #A57BFF); -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 
-/* ---------- Interface espelhada (Aparência › Espelhar a interface): a Lua vai para a direita, longe do chat e da voz ---------- */
-:root[data-skin="diluna"][data-mirror="on"] body::before { transform: scaleX(-1); }
-:root[data-skin="diluna"][data-mirror="on"] body::after { background: linear-gradient(270deg, transparent 18%, rgba(2, 3, 12, .25) 45%, rgba(2, 3, 12, .1) 100%); }
-@media (min-width: 1301px) {
-  :root[data-skin="diluna"][data-mirror="on"] .home-screen::before { left: auto; right: calc(var(--dl-edge) + 4vh); }
-  :root[data-skin="diluna"][data-mirror="on"] .home-screen { padding-left: 40px; padding-right: calc(var(--dl-edge) + 4vh + var(--dl-name) * .95 + 40px); }
-}
+/* Na sala com o painel na esquerda, a Lua começa onde as telas começam (no Início, fica na borda da janela) */
+:root[data-skin="diluna"][data-mirror="on"] body.na-sala.has-workspace-pane:not(.workspace-wide)::before,
+:root[data-skin="diluna"][data-mirror="on"] body.na-sala.has-workspace-pane:not(.workspace-wide)::after { left: var(--workspace-width); }

@@ -8,15 +8,15 @@ const THEME = {
   bg: 'var(--bg)', sunken: 'var(--sunken)', card: 'var(--panel)', raised: 'var(--panel-2)', line: 'var(--line)', field: 'var(--field-line)',
   text: 'var(--text)', muted: 'var(--muted)', primary: 'var(--primary)', onPrimary: 'var(--primary-ink)', accent: 'var(--accent)',
   accentSoft: 'var(--accent-soft)', ok: 'var(--ok)', ink: 'var(--primary-ink)', glass: 'var(--theme-glass)',
+  letra: (px) => `calc(${px}px * var(--texto, 1))`, // o tamanho do texto escolhido em Aparência
   font: 'var(--font-body, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif)', // a fonte escolhida em Aparência
 };
-// Longe do amarelo (você) e do verde (quem fala), e legíveis sobre o oliva
-const PERSON_COLORS = ['#E3A76F', '#8FC1E3', '#D59BD0', '#7FD1C1', '#B9C7F2', '#E6C3A0'];
+// As cores das outras pessoas saem do tema (preferencias-modelo.js › palette), legíveis no fundo escolhido
 function personColor(id) {
-  if (!id || id === state.myId) return 'var(--accent)';
+  if (!id || id === state.myId) return 'var(--accent-text)';
   let h = 0;
   for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return PERSON_COLORS[h % PERSON_COLORS.length];
+  return `var(--pessoa-${h % 6 + 1})`;
 }
 
 // Bolinha da pessoa: a foto de perfil (renderer/fotos.js) ou a inicial. id vazio = eu.
@@ -77,7 +77,7 @@ function talkerChip(d, id) {
   const el = d.createElement('span');
   Object.assign(el.style, {
     display: 'inline-flex', alignItems: 'center', gap: '7px', height: '24px', padding: '0 9px', borderRadius: '5px',
-    background: THEME.glass, border: `1px solid ${THEME.ok}`, color: THEME.text, fontSize: '12px', fontWeight: '600',
+    background: THEME.glass, border: `1px solid ${THEME.ok}`, color: THEME.text, fontSize: THEME.letra(12), fontWeight: '600',
   });
   const dot = d.createElement('span');
   Object.assign(dot.style, { width: '8px', height: '8px', borderRadius: '2px', background: personColor(id) });

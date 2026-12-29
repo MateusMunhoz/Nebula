@@ -8,7 +8,7 @@ const Voz = (() => {
     .join('').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5'); // iOS antigo não tem randomUUID
   const S = {
     enviar: null, aoMudar: () => {}, perdeuMic: () => {}, ice: [], meuId: '', sessao: '', canal: '', mudo: false, eco: false,
-    stream: null, membros: new Map(), pares: new Map(), alto: true, sink: '',
+    stream: null, soOuvindo: false, membros: new Map(), pares: new Map(), alto: true, sink: '',
   };
 
   // Por onde a voz dos outros sai. No iPhone, com o microfone aberto, o som vai para o auricular (o de chamada, perto
@@ -62,19 +62,36 @@ const Voz = (() => {
 
   // Pede o microfone. Tem que ser chamado direto no toque do usuário (o iPhone só libera assim)
   function pedirMic() {
+    if (!navigator.mediaDevices?.getUserMedia) return Promise.reject(new Error('sem microfone neste navegador'));
     return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
       .then((stream) => {
         S.stream?.getTracks().forEach((t) => t.stop()); // pedido antigo que sobrou: o indicador do microfone não fica ligado à toa
         S.stream = stream;
+        S.soOuvindo = false;
         // Ligação, bloqueio de tela ou outro app no iPhone encerram o microfone: a página avisa e sai
         stream.getAudioTracks().forEach((t) => { t.onended = () => { if (S.stream === stream) S.perdeuMic(); }; });
       });
   }
 
+  // Sem microfone: entra com uma faixa muda no lugar dele, só para ouvir. O app e o resto da malha não mudam em nada
+  function semMic() {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    S.stream = ctx.createMediaStreamDestination().stream;
+    S.soOuvindo = true;
+  }
+  // Já na conversa, só ouvindo: tenta o microfone de novo (direto no toque) e troca a faixa sem sair
+  function ligarMic() {
+    return pedirMic().then(() => {
+      if (!S.sessao) { S.stream.getTracks().forEach((t) => t.stop()); S.stream = null; throw new Error('saiu da sala'); } // saiu antes de responder ao navegador
+      const faixa = S.stream.getAudioTracks()[0];
+      return Promise.all([...S.pares.values()].map((p) => p.pc.getSenders()[0]?.replaceTrack(faixa).catch(() => {})));
+    }).then(() => mudo(false));
+  }
+
   function entrar({ enviar, meuId, membros, ice, aoMudar, aoPerderMic }) {
     S.enviar = enviar; S.meuId = String(meuId); S.ice = Array.isArray(ice) ? ice : []; S.aoMudar = aoMudar || (() => {});
     S.perdeuMic = aoPerderMic || (() => {});
-    S.sessao = uuid(); S.canal = ''; S.eco = false; S.mudo = false; S.alto = true; S.sink = '';
+    S.sessao = uuid(); S.canal = ''; S.eco = false; S.mudo = S.soOuvindo; S.alto = true; S.sink = '';
     aplicarSaida();
     S.membros = new Map();
     for (const x of Array.isArray(membros) ? membros : []) guardar(x.id, x.name, x.voiceSession, x.voiceChannel, x.muted);
@@ -254,5 +271,5 @@ const Voz = (() => {
     try { if (temSaida()) navigator.audioSession.type = 'auto'; } catch { /* sem suporte */ }
   }
 
-  return { pedirMic, entrar, receber, mudo, lista, tocar, opcoesSaida, escolherSaida, sinkAtual: () => S.sink, diagnostico, sair, ativo: () => !!S.sessao };
+  return { semMic, ligarMic, soOuvindo: () => S.soOuvindo, pedirMic, entrar, receber, mudo, lista, tocar, opcoesSaida, escolherSaida, sinkAtual: () => S.sink, diagnostico, sair, ativo: () => !!S.sessao };
 })();

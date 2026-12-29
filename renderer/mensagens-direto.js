@@ -271,13 +271,14 @@ async function diretoMensagem(p, data) {
     if (!dmAdd(c, { id: fid, from: p.id, text, createdAt, e2e: true, direto: true, ...(file ? { file } : {}) })) return;
     if (!dmIsOpen(p.id)) { c.unread++; dmPutInBar(p.id, false); }
     if (!dmMuda(p.id)) void appSounds.play('dm');
+    avisarDm(c, { from: p.id, text, file, direto: true });
     dmSaveConv(c);
     dmSaveBar();
     renderDm();
     if (file && CHAT_IMAGE_TYPES.includes(file.mime) && file.size <= DIRETO_AUTO_IMAGEM) diretoPedir(p.id, file);
   } else if (m.t === 'ack') {
     const a = p.acks.get(fid);
-    if (a) { clearTimeout(a.timer); p.acks.delete(fid); }
+    if (a) { clearTimeout(a.timer); p.acks.delete(fid); dmConfirmada(p.id, fid); }
   } else if (m.t === 'quero') {
     const file = direto.arquivos.get(fid);
     if (!file) diretoEnviar(p, { t: 'indisponivel', id: fid });
@@ -301,6 +302,7 @@ async function diretoAnexar(c, list) {
   const p = diretoAberto(c.id);
   if (!p) { c.el.status.textContent = `Arquivos só vão pela conexão direta, e ela não está ligada com ${friendName(c.id)}.`; return; }
   c.el.status.textContent = '';
+  let citacao = c.resposta ? RespostaModelo.montar(c.resposta, '') : ''; // vai no primeiro arquivo
   for (let file of list) {
     if (!file.size) continue;
     if (file.size > DIRETO_MAX_ARQUIVO) { toast(`${file.name} passa de 200 MB e não pode ser enviado.`, 'error'); continue; }
@@ -313,10 +315,11 @@ async function diretoAnexar(c, list) {
     if (CHAT_IMAGE_TYPES.includes(f.mime) && f.size <= DIRETO_AUTO_IMAGEM) {
       window.api.dmImagemSalvar(dm.account, f.id, f.mime, new Uint8Array(await file.arrayBuffer())).catch(() => {});
     }
-    const m = { id: diretoNovaId(), from: dm.account, text: '', createdAt: Date.now(), e2e: true, direto: true, file: f };
+    const m = { id: diretoNovaId(), from: dm.account, text: citacao, createdAt: Date.now(), e2e: true, direto: true, file: f };
+    if (citacao) { citacao = ''; dmResponder(c, null); }
     dmAdd(c, m);
     dmSaveConv(c);
-    diretoEnviar(p, { t: 'msg', id: m.id, text: '', createdAt: m.createdAt, file: f });
+    diretoEnviar(p, { t: 'msg', id: m.id, text: m.text, createdAt: m.createdAt, file: f });
     renderDm();
     dmScrollEnd(c, true);
   }

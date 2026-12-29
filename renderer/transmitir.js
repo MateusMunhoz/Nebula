@@ -3,7 +3,9 @@
 // Script clássico: divide o escopo global com os outros (ordem no index.html). Usa de: util, estado, rtc, voz, membros, assistir, estatisticas.
 
 // ---------- Transmitir ----------
+let shareVoltaFoco = null; // quem abriu a janela: o foco volta para ele ao fechar
 function openShareDialog(switching = false) {
+  if ($('shareDialog').hidden) shareVoltaFoco = document.activeElement;
   state.shareSwitching = switching && state.sharing;
   $('shareDialog').hidden = false;
   $('shareDialog').classList.toggle('switching', state.shareSwitching);
@@ -13,9 +15,10 @@ function openShareDialog(switching = false) {
     : 'Escolha o que seus amigos vão ver na sala';
   if (state.shareSwitching) state.selectedSource = state.sharingSource;
   loadSources();
-  syncAudioMode();
+  syncAudioMode(!state.shareSwitching); // a lista de apps com som é a de agora
   checkEncodeOnce();
-  renderShareSummary();
+  setAdvanced(false);
+  $('shareDialog').querySelector('[role=tab][aria-selected="true"]').focus();
 }
 
 const QUALITY_SPEC = { '720p30': '720p 30 fps', '720p60': '720p 60 fps', '1080p30': '1080p 30 fps', '1080p60': '1080p 60 fps', '2160p30': '4K 30 fps' };
@@ -70,11 +73,6 @@ function syncCursor() {
     : 'Sem mouse: usa "Uma vez só (NVENC)".';
 }
 
-function encodeText() {
-  if (radioValue('encodeMode') !== 'once' || !encodeOnceSupport) return 'uma codificação por pessoa';
-  return encodeOnceSupport.engine === 'nvenc' ? 'NVENC direto' : encodeOnceSupport.hardware ? 'uma vez só pela placa' : 'uma vez só pelo processador';
-}
-
 function soundText() {
   if (!$('soundOn').checked) return 'sem som';
   const names = appsLoaded()
@@ -83,7 +81,7 @@ function soundText() {
   return names.length ? `som sem ${joinNames(names)}` : 'todo o som do PC';
 }
 
-// Rodapé: o que vai acontecer ao clicar em Iniciar; e o resumo do Avançado quando está fechado
+// Rodapé: o que vai acontecer ao clicar em Iniciar; e a qualidade no botão Mais opções, quando está fechado
 function renderShareSummary() {
   const src = state.sources.find((s) => s.id === state.selectedSource);
   const same = state.shareSwitching && state.selectedSource === state.sharingSource;
@@ -95,15 +93,16 @@ function renderShareSummary() {
     : src
       ? [sourceLabel(src), QUALITY_SPEC[radioValue('quality')], camCornerChoice(src.id) !== null && 'com a sua câmera no canto'].filter(Boolean).join(' · ')
       : 'Escolha uma tela ou janela para começar';
-  // Segunda linha: codificação e som, por inteiro (o som é o que mais dá errado); clicar leva até o Som do PC
+  // Segunda linha: o som, por inteiro (é o que mais dá errado); clicar leva até o Som do PC
   const more = !state.shareSwitching && !!src;
   $('shareSummaryMore').hidden = !more;
-  $('shareSummaryMore').textContent = more ? `${soundText()} · ${encodeText()}` : ''; // o som primeiro: se cortar, corta a codificação
+  $('shareSummaryMore').textContent = more ? soundText() : '';
   $('shareSummary').title = [$('shareSummaryText').textContent, $('shareSummaryMore').textContent].filter(Boolean).join(' · '); // texto inteiro, se não couber
   $('startBtn').disabled = !src || same;
   if (!$('startBtn').dataset.busy) $('startBtn').textContent = state.shareSwitching ? 'Trocar para esta' : 'Transmitir';
   const open = $('advToggle').getAttribute('aria-expanded') === 'true';
-  $('advSummary').textContent = open ? '' : encodeText();
+  const qualidade = document.querySelector('input[name="quality"]:checked')?.closest('.q-card').querySelector('strong').firstChild.textContent.trim();
+  $('advSummary').textContent = open || !qualidade ? '' : `Qualidade: ${qualidade}`;
 }
 
 function setAdvanced(open) {
@@ -115,7 +114,11 @@ function setAdvanced(open) {
 }
 
 function closeShareDialog() {
+  const aberta = !$('shareDialog').hidden;
+  fecharAvisoFixo('transmitir');
   $('shareDialog').hidden = true;
+  if (aberta) shareVoltaFoco?.focus();
+  shareVoltaFoco = null;
   stopCamPreview();
   if (state.shareSwitching) state.selectedSource = state.sharingSource; // cancelou: a escolha volta a ser a de agora
   state.shareSwitching = false;
@@ -243,11 +246,12 @@ function checkedApps() {
 
 async function loadAudioApps() {
   const box = $('excludeApps');
-  const wanted = appsLoaded() ? checkedApps() : savedExcludes();
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
   if (!appsLoaded()) box.innerHTML = '<span class="hint">Procurando apps que estão tocando som…</span>';
   let apps = [];
   try { apps = await window.api.listAudioApps(); } catch (e) { console.error(e); }
+  const wanted = appsLoaded() ? checkedApps() : savedExcludes(); // depois da espera: vale o que marcaram nela
+  const foco = box.contains(document.activeElement) ? document.activeElement.value : null;
   // Discord sempre aparece, mesmo sem estar numa call agora; os marcados antes também
   if (!apps.some((a) => same(a.exe, 'Discord.exe'))) apps.push({ exe: 'Discord.exe', name: 'Discord' });
   for (const w of wanted) if (!apps.some((a) => same(a.exe, w))) apps.push({ exe: w, name: w.replace(/\.exe$/i, '') });
@@ -267,15 +271,16 @@ async function loadAudioApps() {
     text.textContent = a.name;
     chip.append(input, text);
     box.append(chip);
+    if (foco === a.exe) input.focus();
   }
   renderShareSummary();
 }
 
-function syncAudioMode() {
+function syncAudioMode(recarregar = false) {
   const withAudio = $('soundOn').checked;
   // Deixar apps de fora do som só existe no Windows (audiocap.exe)
   $('excludeField').hidden = !withAudio || window.api.platform !== 'win32';
-  if (withAudio && !appsLoaded() && window.api.platform === 'win32') loadAudioApps();
+  if (withAudio && (recarregar || !appsLoaded()) && window.api.platform === 'win32') loadAudioApps();
 }
 
 async function createAppAudioTrack(exes) {
@@ -577,6 +582,12 @@ async function toggleCamera(id) {
   }
 }
 
+// A captura não abriu: o aviso fica até tentar de novo, desistir (fechar a janela) ou dar certo (closeShareDialog)
+function avisoTransmitir(err, oque, tentar) {
+  console.warn('Captura:', err);
+  avisoFixo('transmitir', `Não deu para abrir ${oque}. ${oque === 'a câmera' ? 'Outro programa pode estar usando ela.' : 'Se for uma janela, veja se ela ainda está aberta, ou escolha outra.'}`,
+    [{ label: 'Tentar de novo', run: tentar }]);
+}
 // soCamera: veio do botão da câmera (toggleCamera); vai sem o som do PC e sem mexer no que a janela de transmitir guarda
 async function startSharing(soCamera = false) {
   if (!state.selectedSource || state.sharing || !state.ws) return;
@@ -641,7 +652,7 @@ async function startSharing(soCamera = false) {
     stopAppAudio();
     state.systemLoopback = false;
     setBusy(btn, false, 'Transmitir');
-    return toast(`Não foi possível capturar a ${camSrc ? 'câmera' : 'tela'}: ${err.message}`, 'error');
+    return avisoTransmitir(err, camSrc ? 'a câmera' : 'a tela', soCamera ? () => void toggleCamera() : () => void startSharing());
   }
   // Saiu da sala enquanto a captura abria: nada fica ligado (a câmera, principalmente)
   if (!state.ws) { stopTracks(); stopOnceEncoder(); stopAppAudio(); audioTrack?.stop(); state.systemLoopback = false; return setBusy(btn, false, 'Transmitir'); }
@@ -747,14 +758,15 @@ function stopSharing(reason) {
 //   Uma vez só pelo WebCodecs: o codificador passa a ler da faixa nova.
 //   Uma vez só pelo NVENC direto: o videocap recomeça apontando para a fonte nova, e todos recebem um
 //   quadro-chave. Se o NVENC não conseguir, continua pelo WebCodecs com a faixa do Chromium.
-async function switchSource() {
-  const id = state.selectedSource;
-  if (!state.sharing || !id || id === state.sharingSource) return closeShareDialog();
+// qualidade: em vez de trocar de tela, recomeça a mesma nessa qualidade (baixarQualidade)
+async function switchSource(qualidade = '') {
+  const id = qualidade ? state.sharingSource : state.selectedSource;
+  if (!state.sharing || !id || (id === state.sharingSource && !qualidade)) return closeShareDialog();
   stopCamPreview(); // senão a câmera já aberta na prévia (640x360) pode ditar a qualidade da transmissão
   const btn = $('startBtn');
   btn.dataset.busy = '1';
   setBusy(btn, true, 'Trocando…');
-  const q = QUALITY[state.quality];
+  const q = QUALITY[qualidade || state.quality];
   const oldVideo = state.stream.getVideoTracks()[0] || null;
   const nvenc = once.active && once.engine === 'nvenc';
   let newVideo = null;
@@ -765,9 +777,11 @@ async function switchSource() {
   } catch (err) {
     delete btn.dataset.busy;
     setBusy(btn, false, 'Trocar para esta');
-    return toast(`Não foi possível capturar: ${err.message}`, 'error');
+    return avisoTransmitir(err, isCamera(id) ? 'a câmera' : 'a tela', () => void switchSource(qualidade));
   }
   if (!state.sharing) { newVideo?.stop(); delete btn.dataset.busy; return; }
+  if (id !== state.sharingSource) pararAjuda(); // outra tela: quem apontava pede de novo (apontar.js)
+  if (qualidade) state.quality = qualidade;
   const eraCamera = isCamera(state.sharingSource) ? state.sharingSource : null;
   state.sharingSource = id;
   if (isCamera(id)) await setCam(false); // a câmera virou a transmissão: sai do canto
@@ -779,12 +793,14 @@ async function switchSource() {
     for (const link of state.out.values()) {
       const sender = link.pc.getSenders().find((x) => x.track && x.track.kind === 'video' && x !== link.camTr?.sender);
       if (sender) await sender.replaceTrack(newVideo).catch((e) => console.warn(e));
+      if (qualidade) await applyBitrate(link);
     }
     if (once.active && once.engine === 'webcodecs') {
       const reader = once.reader;
       once.reader = null;
       if (reader) reader.cancel().catch(() => {});
       once.keyWanted = true;
+      if (qualidade) configureEncoder(once.width, once.height); // mesmo tamanho, outra taxa: o codificador não perceberia sozinho
       readFrames(newVideo);
     }
     oldVideo?.stop();
@@ -813,8 +829,14 @@ async function switchSource() {
   refreshSelfView();
   // Estava só com a câmera e passou a transmitir a tela: a câmera continua, agora no canto (desliga no botão da câmera)
   if (eraCamera && !isCamera(id)) void setCam(true, eraCamera);
+  if (qualidade) return toast(`Qualidade baixada para ${QUALITY_TEXT(qualidade)}. Vale só para esta transmissão.`);
   const src = state.sources.find((s) => s.id === id);
   toast(`Agora você está transmitindo: ${src ? sourceLabel(src) : 'a fonte nova'}.`);
+}
+const QUALIDADE_MENOR = { '2160p30': '1080p30', '1080p60': '1080p30', '1080p30': '720p30', '720p60': '720p30' };
+function baixarQualidade() {
+  const menor = QUALIDADE_MENOR[state.quality];
+  if (menor && $('startBtn').dataset.busy !== '1') return switchSource(menor);
 }
 
 // Alguém clicou em Assistir na minha transmissão: só agora a conexão é criada
@@ -1100,6 +1122,7 @@ function startOutStats() {
         codec = codecName(report, r.codecId) || codec;
         const h = usesHardware(r.powerEfficientEncoder, r.encoderImplementation);
         if (h !== null) hw = hw === null ? h : hw && h;
+        link.limite = r.qualityLimitationReason;
         if (r.qualityLimitationReason === 'cpu') limit = 'cpu';
         else if (r.qualityLimitationReason === 'bandwidth' && limit !== 'cpu') limit = 'bandwidth';
         sentFps += (r.framesPerSecond || 0) / active.length;
@@ -1114,6 +1137,7 @@ function startOutStats() {
     const dura = (x) => perf.limites.length >= 10 && perf.limites.filter((l) => l === x).length >= 8;
     Object.assign(perf.live, { captureFps, sentFps, upMbps: mbps, limite: dura('cpu') ? 'cpu' : dura('bandwidth') ? 'bandwidth' : 'none' });
     sendShareInfo(hw); // a placa de vídeo só aparece depois das primeiras medidas
+    avisarEnvioRuim(active);
     if (document.hidden) {
       away.samples.push({ captureFps, sentFps, mbps, limit }); // ninguém está vendo o painel agora
       return;
@@ -1140,6 +1164,7 @@ function stopOutStats() {
   state.outStatsTimer = null;
   Object.assign(perf.live, { captureFps: null, sentFps: null, upMbps: 0, limite: 'none' });
   perf.limites = [];
+  perf.avisouEnvio = false;
   $('encoderInfo').textContent = '';
   $('awayInfo').textContent = '';
   away.samples = [];
@@ -1190,6 +1215,7 @@ function renderWatchers() {
   $('liveText').classList.toggle('live-silent', silent);
   $('liveText').title = quem + (silent ? '. Sua transmissão está sem o som do PC. Para ter som, pare e transmita de novo com "Som do PC" ligado.' : '');
   $('liveText').setAttribute('aria-label', $('liveText').title);
+  renderAjuda(); // quem pode apontar na sua tela (apontar.js)
 }
 
 // ---------- Miniatura da tela (a prévia nos cartões da grade do palco) ----------

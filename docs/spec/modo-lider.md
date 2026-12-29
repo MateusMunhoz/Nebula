@@ -140,7 +140,8 @@ Mais de uma pessoa transmitindo na subsala Líder: qualquer uma delas pode aceit
 
 ### Como ficou a fase 3
 - Sons próprios: `liderPedido` (Suave · duas batidinhas) e `liderPalavra` (Suave · quatro tons subindo), com o grupo
-  **Modo Líder** em Configurações › Sons. No Top Gun: "Copy" e "Loud and clear".
+  **Modo Líder** em Configurações › Sons. No Top Gun: "Copy" e "Loud and clear". (No Electron, desde a 1.20.32 os sons são
+  fixos e iguais para todos: a aba Sons e os sons do Top Gun saíram.)
 - O aviso de app antigo não compara versões (o app em desenvolvimento tem o mesmo número da última sem o Modo Líder):
   o app novo diz no `hello` que conhece o Modo Líder (`lider: true`), o servidor repassa no `memberInfo`, e quem
   não diz conta como antigo. Quem está dentro da Líder não conta (ouve pelo canal).

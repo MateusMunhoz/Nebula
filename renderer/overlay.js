@@ -70,7 +70,7 @@ function buildChatOverlay(win) {
   Object.assign(d.documentElement.style, { height: '100%', background: 'transparent' });
   Object.assign(d.body.style, {
     margin: '0', height: '100%', overflow: 'hidden', background: 'transparent', color: THEME.text,
-    fontFamily: THEME.font, fontSize: '14px',
+    fontFamily: THEME.font, fontSize: THEME.letra(14),
   });
   d.title = 'Chat da sala · Nebula';
   const frame = d.createElement('div');
@@ -81,7 +81,7 @@ function buildChatOverlay(win) {
   const head = d.createElement('div');
   Object.assign(head.style, {
     display: 'none', alignItems: 'center', gap: '6px', padding: '6px 6px 6px 10px', borderRadius: '8px',
-    background: THEME.glass, fontSize: '12px', cursor: 'move',
+    background: THEME.glass, fontSize: THEME.letra(12), cursor: 'move',
   });
   head.style.setProperty('-webkit-app-region', 'drag');
   const title = d.createElement('span');
@@ -104,7 +104,7 @@ function buildChatOverlay(win) {
   input.setAttribute('aria-label', 'Mensagem para a sala');
   Object.assign(input.style, {
     flex: '1', minWidth: '0', height: '34px', boxSizing: 'border-box', padding: '0 10px', borderRadius: '8px',
-    border: `1px solid ${THEME.field}`, background: THEME.glass, color: THEME.text, font: 'inherit', fontSize: '13px', outline: 'none',
+    border: `1px solid ${THEME.field}`, background: THEME.glass, color: THEME.text, font: 'inherit', fontSize: THEME.letra(13), outline: 'none',
   });
   input.onfocus = () => { input.style.borderColor = THEME.accent; };
   input.onblur = () => { input.style.borderColor = THEME.field; };
@@ -124,7 +124,7 @@ function buildChatOverlay(win) {
   form.append(input);
   const hint = d.createElement('span');
   hint.textContent = dicasDeAtalho(['edit', 'trava'], ['hideChat', 'esconde']);
-  Object.assign(hint.style, { display: 'none', fontSize: '11px', color: THEME.muted, textShadow: 'none' });
+  Object.assign(hint.style, { display: 'none', fontSize: THEME.letra(11), color: THEME.muted, textShadow: 'none' });
   frame.append(head, talkers, list, form, hint);
   d.body.append(frame);
   return { win, frame, head, talkers, list, form, input, hint };
@@ -156,13 +156,13 @@ function renderChatOverlay() {
     const row = d.createElement('div');
     Object.assign(row.style, {
       alignSelf: 'flex-start', maxWidth: '100%', boxSizing: 'border-box', padding: '5px 9px', borderRadius: '8px',
-      background: THEME.glass, lineHeight: '1.35', overflowWrap: 'anywhere', fontSize: '13px',
+      background: THEME.glass, lineHeight: '1.35', overflowWrap: 'anywhere', fontSize: THEME.letra(13),
     });
     const who = d.createElement('strong');
     who.textContent = m.name;
-    who.style.color = m.from === state.myId ? THEME.accent : personColor(m.from);
+    who.style.color = personColor(m.from);
     who.style.marginRight = '6px';
-    row.append(who, m.text || `mandou ${m.file ? m.file.name : 'um arquivo'}`);
+    row.append(who, resumoDoChat(m));
     return row;
   }));
   // Acorda quando a próxima mensagem visível tiver que sumir

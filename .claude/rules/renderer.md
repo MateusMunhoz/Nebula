@@ -19,7 +19,7 @@ paths:
   O `'wasm-unsafe-eval'` existe para o RNNoise; não acrescente outras exceções.
 - Cores só por `var(--...)`: tokens em `styles.css` (`:root`) e `palette()` em `renderer/preferencias-modelo.js`.
   Semântica: amarelo = você/ao vivo, verde = falando, laranja = cuidado. Sem vermelho.
-  Exceção aprovada pelo dono: o **Sair** da barrinha (`.rail-leave`) é vermelho.
+  Exceção aprovada pelo dono: o **Sair** da barra da chamada (`.cb-sair`) é vermelho.
 - Texto corrido nunca abaixo de 12 px. Só letra dentro de selo ou bolinha de tamanho fixo (inicial da foto, contador,
   pílula) pode ser menor.
 - Sem animação contínua: o app roda junto com jogos. Só transições curtas em resposta a uma ação.
@@ -45,15 +45,20 @@ paths:
 - Exceções: escolha obrigatória (atualização obrigatória, primeira entrada) e janela com algo digitado ou editado que se
   perderia (senha, recorte de foto): nessa, o clique fora não fecha ou pergunta antes. Outra exceção, só pedindo.
 
-## Layout (não há mais barra de cima)
-- `#workspaceNav` é a **barrinha da direita** (em pé, `--rail-w`), só com ícones. De cima
-  para baixo: perfil · linha · `peopleBtn` (pessoas), Chat, Voz, Transmissão ·
-  espaço · `dockHome` (Início) ou `navBackToRoom` (no menu), `leaveBtn` (Sair) · linha · `navGamer` (modo gamer) · engrenagem. Início e Sair
-  **não** estão mais na barra de baixo (`.dock`) nem em `DOCK_OVERFLOW`. Chat e voz abrem à esquerda dela
-  (`#workspacePanes`, `right: 16px + --rail-w`), com a animação `pane-expand` só ao abrir.
+## Layout (sem barra de cima e sem barrinha de ícones)
+- **Painel da sala** (`#workspacePanes`: abas Pessoas e Chat): na **esquerda** por padrão, com as telas (`#streamArea`,
+  `.stage-area`) na direita. O lado é `appPreferences.mirror` (`true` = esquerda; fora de `appearance`, para não mudar com o
+  tema) e vira `:root[data-mirror="on"]`. No CSS, a regra sem ele é a do painel na direita: mexeu num lado, confira o outro.
+- **Barra da chamada** (`#callbar`, `setupCallbar` e `renderCallbar` em `navegacao.js`): no pé das telas, sempre à vista na
+  sala: voz (Entrar na voz, ou microfone, fone e Sair da voz), Transmitir, câmera, Volume (`#volumePainel`) e Sair (vira
+  Fechar tela assistindo). Os nomes somem pela largura do **palco** (`@container palco` em `styles.css`), não da janela;
+  botão novo ou nome mais comprido: confira a 820 x 560, também transmitindo. No modo gamer, só ícones.
+- **Topo da sala** (`#salaTopo`): Ocultar painel e **Mais** (`itensDoMais`). No Início, o menu da conta faz esse papel.
+- `#workspaceNav` (a antiga barrinha) está escondida e `--rail-w` é 0; os botões dela continuam no HTML porque o Mais e o
+  menu da conta clicam neles.
+- Avisos (`.toasts`): na sala ficam em cima da barra da chamada, no canto das telas.
 - `syncWorkspace()` (`navegacao.js`) separa `inCall` (`state.myId`, mesmo no menu inicial) de `inRoom` (a tela da sala
-  à vista). No menu, com a sala aberta, a barrinha e os painéis de chat e voz continuam; só as telas ficam na sala
-  (Transmissão volta para ela). A classe `workspace-in-room` do body segue `inCall`.
+  à vista). No menu, com a sala aberta, o painel some e uma faixa (`#homeCall`) mostra a sala e o Voltar. A classe `workspace-in-room` do body segue `inCall`.
 - Não há mais HUB (a barra da esquerda). A rede mora em **Configurações › Rede** (`#settingsPanel-network`, grupo `rede`),
   com o Mapa de conexões (`#connectionMap`), que atualiza a cada 5 s só com o grupo à vista (`syncConnectionMap`, chamado
   por `settingsGroupChanged` e `closeGeneralSettings`). A conta Razze (`#profileAccount`) fica no fim do Perfil; os
@@ -63,13 +68,15 @@ paths:
   `configuracoes.js`; nunca grave isso em `appPreferences`), sem animação/transição/`backdrop-filter`, sem o céu do fundo,
   o céu da voz e a luz ambiente; GIF do fundo do perfil parado. Recurso novo que pesa no PC (animação, desfoque, timer
   de desenho)? Desligue também com `gamerOn()`.
-- O perfil da voz (`renderSkyProfile`, `ceu-voz.js`) serve ao mapa e à lista: na lista vira a caixinha `.sky-pop`, solta no
-  `body` e com a foto em cima da foto da linha (`placeSkyProfile`). O fundo do perfil (`renderer/fundo-perfil.js`) chega
-  por `{ side: 'fundo' }` em pedaços; valide tudo que chega como em `onPhotoSignal`.
-- A **coluna do perfil** (`renderer/perfil-fixo.js`, `#perfilFixo`) usa o mesmo `renderSkyPage` com `fixo: true` e fica
-  entre o palco e o painel (`body.com-perfil-fixo`, `--perfil-w`). Clicar numa foto ou nome abre a miniatura
-  (`openPersonCard`, `voz.js`); o botão "Ver o perfil completo" dela leva a pessoa à coluna quando cabe (`mostrarNoPerfilFixo`). Fica aberta o tempo todo: além do vinil e das barrinhas da música (que param com o app fora de
-  foco), nada nela anima sozinho.
+- **Miniatura da pessoa** (`openPersonCard`/`renderPersonCard`, `voz.js`, `#personCard`): abre ao clicar numa foto ou nome.
+  No pé, uma ação principal (Assistir, Mensagem ou Adicionar) e **Ver perfil**; o "⋯" abre o menu do botão direito
+  (`menu-pessoa.js`). Nunca passa de 40 px do topo (a barra de título).
+- **Perfil** (`renderer/perfil-fixo.js`, `#perfilFixo`): cartão que flutua ao lado de onde abriu (`posicionarPerfilFixo`), com o
+  desenho de `renderSkyPage` (`ceu-voz.js`, `fixo: true`): botão principal e "⋯", volume, o que está fazendo e recentes.
+  Mover e silenciar para a sala ficam só no "⋯". Além do vinil e das barrinhas da música (que param com o app fora de
+  foco), nada nele anima sozinho. Abrir leva o foco para o cartão e fechar devolve (`voltarFoco`).
+- O fundo do perfil (`renderer/fundo-perfil.js`) chega por `{ side: 'fundo' }` em pedaços; valide tudo que chega como em
+  `onPhotoSignal`.
 
 ## Temas (aba Tema)
 - Cada tema é um `styles-<tema>.css` sob `:root[data-skin="<id>"]` (Arasaka, E.V.A, Du'Sol, Cloud) + a entrada em `skins`
@@ -84,8 +91,8 @@ paths:
 
 ## Logo e céu (tema Padrão)
 - A logo (três estrelas ligadas por pontilhados, cores fixas `--logo-1/2/3`) existe em três lugares que andam
-  juntos: o SVG `.app-logo` no `index.html` (barra de título e Início), `LOGO_STARS`/`LOGO_DOTS` em
-  `renderer/icone-app.js` (ícone da janela e o `.ico` via `npm run icone`) e `--st-logo` em `styles-estelar.css`
-  (palco vazio), mais a cópia da abertura (`#abertura` no `index.html`, sem os pontos grandes). Mudou o desenho? Mude os três e rode `npm run icone` (o `.icns` do Mac não é gerado por ele).
+  juntos: o SVG `.app-logo` no `index.html` (barra de título e Início), `LOGO_STARS`/`LOGO_DOTS_G` em
+  `renderer/icone-app.js` (o ícone, em branco sobre magenta, via `npm run icone`) e `--st-logo` em `styles-estelar.css`
+  (palco vazio), mais a cópia da abertura (`#abertura` no `index.html`, sem os pontos grandes). Mudou o desenho? Mude os três e rode `npm run icone`.
 - O fundo do tema Padrão é um céu parado: estrelas em `--st-sky` (máscara SVG na cor do texto) e nebulosas nas cores
   da logo, em `styles-estelar.css`. O antigo céu de exemplo da tela inicial (`renderHomeSky`) saiu.

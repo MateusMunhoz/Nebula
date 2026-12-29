@@ -70,7 +70,7 @@ function buildMenu() {
 
 let themeIcon = null; // PNG da cor do tema, mandado pela página (setWindowIcon no main.js)
 function trayImage(size) {
-  const img = themeIcon || nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'icone', 'tela-p2p.png'));
+  const img = themeIcon || nativeImage.createFromPath(path.join(__dirname, '..', 'assets', 'icone', 'tela-p2p-bandeja.png'));
   return img.isEmpty() ? img : img.resize({ width: size, height: size, quality: 'best' });
 }
 

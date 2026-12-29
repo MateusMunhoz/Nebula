@@ -7,8 +7,7 @@
    O fundo é preto, com o HUD apagado e o blueprint de um caça em verde (desenhos reais em domínio público ou livres; a cada vez
    que o app abre, o próximo, em data-foto, por renderer/configuracoes.js), linhas de monitor por cima e a placa de dados
    no canto do Início. Blueprints em assets/temas/topgun-bp-*.webp (origem e licença em assets/temas/OBRAS.md).
-   Os sons do tema são as chamadas de rádio (skins › sounds em preferencias-modelo.js; os arquivos por
-   assets/temas/gerar-radio.js). As cores vêm do tema; aqui fica só o desenho. Fora a varredura do radar (que para com
+   As cores vêm do tema; aqui fica só o desenho. Fora a varredura do radar (que para com
    o app fora de foco e no modo gamer, como as órbitas, e gira mesmo com "reduzir movimento" do Windows), nada anima sozinho. */
 :root[data-skin="topgun"] {
   --tg-mono: "Cascadia Mono", Consolas, monospace;    /* as letras do MFD */
@@ -262,7 +261,3 @@ body.app-blurred .voice-sky .sky-sweep { animation-play-state: paused; }
   background: linear-gradient(#D7343E, #D7343E) 0 0 / 36% 100% no-repeat, linear-gradient(#D7343E, #D7343E) 100% 0 / 36% 100% no-repeat, #F4F6FB;
   -webkit-mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 60'><g fill='black'><path d='M2 18H34V24H6ZM8 28H34V34H12ZM14 38H34V44H18ZM98 18H66V24H94ZM92 28H66V34H88ZM86 38H66V44H82Z'/><path d='M50 16 53.29 25.47 63.31 25.67 55.33 31.73 58.23 41.33 50 35.6 41.77 41.33 44.67 31.73 36.69 25.67 46.71 25.47Z'/></g></svg>") center / contain no-repeat;
 }
-
-/* ---------- Interface espelhada (Aparência › Espelhar a interface): a foto vira e a placa vai para a direita ---------- */
-:root[data-skin="topgun"][data-mirror="on"] body::before { transform: scaleX(-1); }
-:root[data-skin="topgun"][data-mirror="on"] .home-screen::after { left: auto; right: 54px; }

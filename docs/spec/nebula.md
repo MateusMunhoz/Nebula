@@ -23,6 +23,11 @@ pontilhados da logo de antes; o resto da palavra ("ebula") vem logo depois, em S
 - Sempre nas cores da logo (`--logo-1..3`), como antes: os temas que trocam essas cores continuam trocando.
 - Desenho gerado por fórmula (estrela de lados curvos `k = .075r`, `m = .367r`; pontos numa curva quadrática) e
   gravado em números fixos em `index.html`, `renderer/icone-app.js` e `styles-estelar.css`.
+- **O ícone tem fundo** (desde a 1.20.32): quadrado de cantos redondos em magenta (`#D8468F` a `#8E1F63`, a cor das
+  nebulosas de hidrogênio) com o N em branco. Vale para o .exe, a janela, a bandeja, o Linux e o Mac, e no tema Padrão
+  também para a barra de título (com "Nebula" inteiro do lado), a primeira entrada e a abertura
+  (`--logo-fundo`, `--logo-no-fundo`). Magenta porque se destaca na barra clara e na escura e não se confunde com os
+  azuis e roxos de outros apps. Até 48 px o N é um traço cheio, sem pontilhado.
 
 ## O que não muda (de propósito)
 | O quê | Por quê |

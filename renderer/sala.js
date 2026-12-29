@@ -364,6 +364,8 @@ function leaveRoom(reason, kind = 'info', endRoom = false) {
     ws.close(1000); // fechar direito: o servidor da sala tira na hora, sem o tempo de espera de quem caiu
   }
   stopSharing();
+  for (const k of ['voz', 'transmitir']) fecharAvisoFixo(k); // o que eles tentariam de novo era nesta sala
+  fecharCerto();
   for (const id of [...state.in.keys()]) stopWatching(id, false);
   clearMusicas();
   stopStats();
@@ -592,7 +594,7 @@ function onRoomMessage(m) {
       if (back) resendIncomingVideo(m.id); // voltou à sala: o aviso de vídeo pode ter se perdido enquanto ela estava fora
       renderMembers();
       updateStage();
-      if (!back && !m.resumed && appPreferences.sounds.salaGente) void appSounds.play('join'); // só entrou na sala: som só se a pessoa pediu
+      if (!back && !m.resumed && appPreferences.sounds.salaGente) void appSounds.play('join'); // só entrou na sala: sem som (salaGente)
       if (!back) toast(`${m.name} entrou na sala`);
       mandarStatusNaSala(m.id);
       mandarPlaylistsNaSala(m.id);
@@ -710,10 +712,11 @@ function onRoomMessage(m) {
 function handleSignal(from, data) {
   if (data.side === 'voice') return voice.receive(from, data);
   if (data.side === 'lider') return lider.receive(from, data); // a voz da subsala Líder (voice.js)
+  if (data.side === 'certo') return receberCerto(from, data); // "Está tudo certo?" (certo.js)
   if (data.side === 'pl') return receberPlaylists(from, data);
   if (data.side === 'viewer') {
     // Mensagem de alguém que assiste (ou quer assistir) a minha tela
-    if (data.subscribe) return addWatcher(from, data.once === true, data.cam === true);
+    if (data.subscribe) { addWatcher(from, data.once === true, data.cam === true); return ajudaPodeApontar(from, data.apontar === true); }
     if (data.unsubscribe) { closeOut(from); espectadorSaiu(from); return; }
     const link = state.out.get(from);
     if (!link) return;
@@ -744,6 +747,8 @@ function handleSignal(from, data) {
     else void receberMiniatura(from, data);
   } else if (data.side === 'fundo') {
     onProfileBgSignal(from, data).catch(console.error);
+  } else if (data.side === 'apontar') {
+    receberApontar(from, data); // "Me ajuda aqui" (apontar.js)
   } else if (data.side === 'bio') {
     onBioSignal(from, data);
   } else if (data.side === 'prova') {

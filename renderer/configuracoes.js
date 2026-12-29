@@ -2,7 +2,7 @@
 // Preferências deste PC. Só a fonte do nome (nameFont) vai para a sala, pelo perfil (navegacao.js).
 let appPreferences = AppPreferences.read(localStorage);
 let appSkin = AppPreferences.cleanSkin(load('tema', '')); // Configurações > Tema ('' = padrão)
-const appSounds = new AppPreferences.SoundPlayer({ settings: () => appPreferences, calado: (evento) => ocupadoAgora() && AppPreferences.dosOutros.includes(evento) }); // status.js
+const appSounds = new AppPreferences.SoundPlayer({ settings: () => appPreferences, saida: (alvo) => usarSaida(alvo), calado: (evento) => ocupadoAgora() && AppPreferences.dosOutros.includes(evento) }); // status.js
 let settingsReturnFocus = null;
 
 // Modo gamer (renderer/modo-gamer.js): marcado já aqui, antes do primeiro applyAppTheme, para a janela não abrir
@@ -34,17 +34,6 @@ function applyTitleBar() {
   if (key === titleBarKey) return;
   titleBarKey = key;
   window.api.setTitleBar(color, text).catch(() => {});
-}
-// Ícone do app no sistema (barra de tarefas, Alt+Tab, bandeja, Dock do Mac): sempre o N do Nebula, em qualquer tema.
-// Os temas mudam a logo só dentro do app (o emblema da Arasaka, o rosto do EVA, as asas do Top Gun, a nuvem do Cloud)
-let appIconColor = '';
-function applyAppIcon() {
-  if (appIconColor || !window.api?.setWindowIcon) return;
-  appIconColor = 'nebula';
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
-  drawAppIcon(canvas.getContext('2d'), 256);
-  window.api.setWindowIcon(canvas.toDataURL('image/png')).catch(() => {});
 }
 // A imagem de fundo saiu do app: apaga a que tenha ficado guardada
 try { localStorage.removeItem('appWallpaper.v1'); } catch {}
@@ -78,9 +67,29 @@ function applyPaneWidth(px) {
   if (px > 0) root.style.setProperty('--workspace-width', `min(${px}px, 55vw)`);
   else root.style.removeProperty('--workspace-width');
 }
+// Tamanho do texto: as letras dos .css estão em px e só elas crescem (não a tela toda, que não caberia na janela mínima).
+// Na primeira vez que alguém aumenta, cada letra vira "px × --texto"; daí em diante basta mudar --texto.
+// Título de 24 px ou mais já é grande e fica como está
+let letrasProntas = false;
+function prepararLetras() {
+  if (letrasProntas) return;
+  letrasProntas = true;
+  const ver = (regras) => { for (const r of regras) {
+    const px = /^([\d.]+)px$/.exec(r.style?.fontSize || '')?.[1];
+    if (px > 0 && px < 24) r.style.setProperty('font-size', `calc(${px}px * var(--texto, 1))`, r.style.getPropertyPriority('font-size'));
+    if (r.cssRules) ver(r.cssRules);
+  } };
+  for (const folha of document.styleSheets) ver(folha.cssRules);
+}
 function applyAppTheme(d = document) {
   const root = d.documentElement;
-  for (const [key, value] of Object.entries(AppPreferences.palette(appPreferences.colors))) root.style.setProperty(key, value);
+  if (appPreferences.texto !== 'normal') prepararLetras();
+  root.dataset.texto = appPreferences.texto;
+  root.style.setProperty('--texto', AppPreferences.textSizes[appPreferences.texto]);
+  // As cenas do Hook trocam as cores do tema com !important (styles-hook.css); a que a pessoa mudou precisa vencer a cena
+  const doHook = appSkin === 'hook' && AppPreferences.applyTheme(null, 'hook').colors;
+  const pintar = (vars, doTema) => { for (const [key, value] of Object.entries(vars || {})) root.style.setProperty(key, value, doTema && doTema[key] !== value ? 'important' : ''); };
+  pintar(AppPreferences.palette(appPreferences.colors), doHook && AppPreferences.palette(doHook));
   // Tema (aba Tema): o desenho do app inteiro. Continua mesmo se as cores forem ajustadas depois.
   const skin = appSkin;
   if (skin) root.dataset.skin = skin; else delete root.dataset.skin;
@@ -113,7 +122,7 @@ function applyAppTheme(d = document) {
   root.style.setProperty('--font-display', fonts.display);
   root.style.setProperty('--font-console', fonts.console);
   const borders = AppPreferences.borders(appPreferences.colors, appPreferences.appearance);
-  if (borders) for (const [key, value] of Object.entries(borders)) root.style.setProperty(key, value);
+  if (borders) pintar(borders, doHook && AppPreferences.borders(doHook, appPreferences.appearance));
   else root.style.removeProperty('--edge-sheen');
   root.dataset.border = appPreferences.appearance.border;
   // As janelas por cima do jogo usam painéis translúcidos, sem o fundo da página principal.
@@ -123,18 +132,17 @@ function applyAppTheme(d = document) {
     return;
   }
   // Vidro: só na janela principal; as flutuantes já são translúcidas por cima do jogo
-  const glass = AppPreferences.glass(appPreferences.colors, { ...appPreferences.appearance, glass: glassMode() });
-  for (const [key, value] of Object.entries(glass || {})) root.style.setProperty(key, value);
+  const material = { ...appPreferences.appearance, glass: glassMode() };
+  pintar(AppPreferences.glass(appPreferences.colors, material), doHook && AppPreferences.glass(doHook, material));
   root.dataset.glass = glassMode();
-  // Interface espelhada: barrinha e painéis de chat e voz na esquerda (styles.css)
-  root.dataset.mirror = appPreferences.appearance.mirror ? 'on' : 'off';
+  // Pessoas e chat na esquerda, o padrão (styles.css)
+  root.dataset.mirror = appPreferences.mirror ? 'on' : 'off';
   if (skin === 'renascenca' && !root.dataset.obra) root.dataset.obra = nextRenaissanceWork();
   if (skin === 'topgun' && !root.dataset.foto) root.dataset.foto = nextTopGunPhoto();
   if (skin === 'hook' && !root.dataset.cena) root.dataset.cena = nextHookScene();
   applyPaneWidth(appPreferences.appearance.paneWidth);
   applyWindowMaterial();
   applyTitleBar();
-  applyAppIcon();
 }
 applyAppTheme();
 
@@ -161,20 +169,9 @@ function renderGeneralSettings() {
     $('hex-' + key).removeAttribute('aria-invalid');
     $('error-' + key).hidden = true;
   }
-  for (const event of AppPreferences.events) {
-    $('sound-' + event).value = appPreferences.sounds[event];
-    $('preview-' + event).disabled = appPreferences.sounds[event] === 'none';
-    $('volume-' + event).value = appPreferences.sounds.levels[event];
-    $('value-' + event).textContent = appPreferences.sounds.levels[event] + '%';
-  }
   renderAppearance();
-  $('muteChatSound').checked = appPreferences.sounds.chatMuted;
-  $('salaGenteSound').checked = appPreferences.sounds.salaGente;
-  $('vozGenteSound').checked = appPreferences.sounds.vozGente;
-  $('notificationVolume').value = appPreferences.sounds.volume;
-  $('notificationVolumeValue').textContent = `${appPreferences.sounds.volume}%`;
 }
-// tab: a aba que abre (voice, transmissao, shortcuts, sounds, skin, appearance, colors, activity, phone, network, extras, perf, stream, help); sem ela, a última
+// tab: a aba que abre (voice, transmissao, shortcuts, skin, appearance, colors, activity, phone, network, extras, perf, stream, help); sem ela, a última
 function openGeneralSettings(tab) {
   if (typeof tab !== 'string') tab = null; // pelo onclick chega o evento
   if (!$('profilePane').hidden) closeProfilePopup();
@@ -194,7 +191,6 @@ function closeGeneralSettings() {
   syncConnectionMap();
   if (phone.modo) cancelPhone(); // o servidor da rede local do Celular não fica aberto com as configurações fechadas
   syncWorkspace();
-  appSounds.stop('preview');
   setUtilityBackground(false);
   settingsReturnFocus?.focus();
 }
@@ -273,21 +269,11 @@ function chooseSkin(id) {
   id = AppPreferences.cleanSkin(id);
   if (id === appSkin) return;
   if (!appSkin) save('temaCoresAntes', JSON.stringify({ colors: appPreferences.colors, appearance: appPreferences.appearance }));
-  // Tema com sons próprios (Top Gun): guarda os seus sons ao entrar e devolve ao sair para um tema sem sons
-  const skinSounds = (k) => !!AppPreferences.skins.find((s) => s.id === k)?.sounds;
-  const restoreSounds = skinSounds(appSkin) && !skinSounds(id);
-  if (skinSounds(id) && !skinSounds(appSkin)) save('temaSonsAntes', JSON.stringify(appPreferences.sounds));
   if (id) appPreferences = AppPreferences.applyTheme(appPreferences, id);
   else {
     let before = null;
     try { before = JSON.parse(load('temaCoresAntes', 'null')); } catch {}
     appPreferences = before ? AppPreferences.normalize({ ...appPreferences, ...before }) : AppPreferences.applyTheme(appPreferences, 'grafiteaco');
-  }
-  if (restoreSounds) {
-    let sounds = null;
-    try { sounds = JSON.parse(load('temaSonsAntes', 'null')); } catch {}
-    // O volume continua o de agora; só os sons de cada evento voltam
-    appPreferences = AppPreferences.normalize({ ...appPreferences, sounds: { ...(sounds || AppPreferences.defaults.sounds), volume: appPreferences.sounds.volume } });
   }
   appSkin = id;
   save('tema', id);
@@ -361,8 +347,9 @@ function setupAmbient() {
   };
   $('voiceSkyOn').onchange = () => setVoiceSkyOn($('voiceSkyOn').checked);
   $('mirrorOn').onchange = () => {
-    appPreferences.appearance = { ...appPreferences.appearance, mirror: $('mirrorOn').checked };
+    appPreferences.mirror = $('mirrorOn').checked;
     saveAppPreferences();
+    posicionarFlutuante(); // o player da música acompanha o palco (musica.js)
   };
   // Privacidade › Chat da sala: a prévia dos links do YouTube (renderer/chat.js); vale para as próximas mensagens
   $('chatPreviaYoutube').onchange = () => {
@@ -380,6 +367,7 @@ function renderAppearance() {
   renderSkins();
   renderThemes();
   const a = appPreferences.appearance;
+  for (const input of document.querySelectorAll('input[name=texto]')) input.checked = input.value === appPreferences.texto;
   for (const input of document.querySelectorAll('input[name=glass]')) input.checked = input.value === a.glass;
   $('glassLevelRow').hidden = a.glass === 'opaque';
   $('glassLevel').value = a.level;
@@ -388,11 +376,17 @@ function renderAppearance() {
   renderGlassHint();
   $('ambientLight').checked = appPreferences.appearance.ambient;
   $('voiceSkyOn').checked = appPreferences.appearance.voiceSky;
-  $('mirrorOn').checked = appPreferences.appearance.mirror;
+  $('mirrorOn').checked = appPreferences.mirror;
   $('chatPreviaYoutube').checked = appPreferences.chat.previaYoutube;  if (!$('fontFamily').options.length) renderFontOptions();
   renderFontPreview();
 }
 function setupAppearance() {
+  for (const input of document.querySelectorAll('input[name=texto]')) input.onchange = () => {
+    if (!input.checked) return;
+    appPreferences.texto = input.value;
+    saveAppPreferences();
+    fitChatInput(); // o campo do chat tem a altura medida pela letra
+  };
   for (const input of document.querySelectorAll('input[name=glass]')) input.onchange = () => {
     if (!input.checked) return;
     appPreferences.appearance = { ...appPreferences.appearance, glass: input.value, level: AppPreferences.glassLevel[input.value] ?? appPreferences.appearance.level };
@@ -452,8 +446,8 @@ const settingsGroupOf = (name) => settingsTabs().find((t) => t.dataset.tab === n
 const settingsOpenOn = (group) => !$('generalSettingsDialog').hidden && settingsGroupOf(settingsTabNow) === group;
 // Grupos que dividem um botão da esquerda com outro (menos botões na barra): as abas dos dois aparecem juntas no topo.
 // O data-group das abas continua o de antes: é ele que liga e desliga o que só corre com o grupo à vista
-// Redesenho simples: Rede, Desempenho, Atalhos, Recursos extras e Ajuda dividem o botão Avançado
-const SETTINGS_NAV = { sons: 'voz', backup: 'privacidade', atalhos: 'avancado', stats: 'avancado', rede: 'avancado', extras: 'avancado', ajuda: 'avancado' };
+// Redesenho simples: Rede, Desempenho, Atalhos e Recursos extras dividem o botão Avançado
+const SETTINGS_NAV = { backup: 'privacidade', atalhos: 'avancado', stats: 'avancado', rede: 'avancado', extras: 'avancado' };
 const settingsNavOf = (group) => SETTINGS_NAV[group] || group;
 // Rede (servidor, endereços, mapa de conexões) é coisa de administrador: o Nebula se conecta sozinho. Fica à vista
 // para a conta com papel de administrador e quando o servidor da conta não está configurado (para configurá-lo)
@@ -475,7 +469,7 @@ function showSettingsTab(name, focus = false) {
   }
   for (const id of new Set(tabs.map(panel))) $('settingsPanel-' + id).hidden = id !== panel(tab);
   document.querySelector('.settings-tabs').hidden = tabs.filter((t) => !t.hidden).length < 2;
-  $('settingsAvancadoAviso').hidden = nav !== 'avancado';
+  $('settingsAvancadoAviso').hidden = nav !== 'avancado' || group === 'atalhos'; // atalho é de todo mundo
   for (const b of document.querySelectorAll('.settings-nav [data-group]')) {
     if (b.dataset.group === nav) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   }
@@ -526,7 +520,17 @@ function setupSettingsTabs() {
   }
   showSettingsTab(load('settingsTab') || 'voice');
 }
+// O leitor de tela fala o mesmo valor que está escrito ao lado de cada deslizante ("Sem som", "-50 dB"), venha de onde vier
+function setupValoresFalados() {
+  for (const valor of document.querySelectorAll('#generalSettingsDialog :is(.vd-value, output)')) {
+    const barra = valor.parentElement.querySelector('input[type=range]');
+    const falar = () => valor.textContent ? barra.setAttribute('aria-valuetext', valor.textContent) : barra.removeAttribute('aria-valuetext');
+    new MutationObserver(falar).observe(valor, { childList: true });
+    falar();
+  }
+}
 function setupGeneralSettings() {
+  setupValoresFalados();
   setupConnectivitySettings();
   setupSettingsTabs();
   setupAppearance();
@@ -558,41 +562,7 @@ function setupGeneralSettings() {
     field.oninput = () => change(field.value, field);
     field.onblur = () => { const value = AppPreferences.hex(field.value); if (value) field.value = value; };
   }
-  for (const event of AppPreferences.events) {
-    $('volume-' + event).oninput = () => {
-      appPreferences.sounds.levels[event] = Number($('volume-' + event).value);
-      $('value-' + event).textContent = appPreferences.sounds.levels[event] + '%';
-      appSounds.stop(event); appSounds.stop('preview');
-      saveAppPreferences();
-    };
-    const select = $('sound-' + event);
-    for (const s of [{ id: 'none', label: 'Sem som' }, ...AppPreferences.sounds]) {
-      const option = document.createElement('option'); option.value = s.id; option.textContent = s.label; select.append(option);
-    }
-    select.onchange = () => {
-      appPreferences.sounds[event] = select.value;
-      appSounds.stop(event); appSounds.stop('preview');
-      $('preview-' + event).disabled = select.value === 'none';
-      saveAppPreferences();
-    };
-    $('preview-' + event).onclick = async () => {
-      if (!await appSounds.play(event, true)) $('settingsSaveStatus').textContent = appPreferences.sounds.volume === 0 || appPreferences.sounds.levels[event] === 0
-        ? 'Aumente o volume geral e o volume deste evento para ouvir a prévia.' : 'Não foi possível reproduzir este som.';
-    };
-  }
-  $('salaGenteSound').onchange = () => { appPreferences.sounds.salaGente = $('salaGenteSound').checked; saveAppPreferences(); };
-  $('vozGenteSound').onchange = () => { appPreferences.sounds.vozGente = $('vozGenteSound').checked; saveAppPreferences(); };
-  $('muteChatSound').onchange = () => {
-    appPreferences.sounds.chatMuted = $('muteChatSound').checked;
-    if (appPreferences.sounds.chatMuted) appSounds.stop('chat');
-    saveAppPreferences();
-  };
-  $('notificationVolume').oninput = () => {
-    appPreferences.sounds.volume = Number($('notificationVolume').value);
-    $('notificationVolumeValue').textContent = `${appPreferences.sounds.volume}%`;
-    if (!appPreferences.sounds.volume) appSounds.stopAll();
-    saveAppPreferences();
-  };
+
   $('resetColors').onclick = () => { appPreferences.colors = { ...AppPreferences.defaults.colors }; renderGeneralSettings(); saveAppPreferences(); };
   $('closeGeneralSettings').onclick = closeGeneralSettings;
   renderGeneralSettings();

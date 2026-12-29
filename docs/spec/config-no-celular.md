@@ -47,7 +47,7 @@ entrega ao PC novo. Não precisa instalar nada no celular (é o navegador dele, 
 ## O que vai no arquivo
 | Vai | Chave hoje |
 |---|---|
-| Tema, cores, aparência, fontes, sons e volumes dos avisos | `appPreferences.v1` (passa por `AppPreferences.normalize`) |
+| Tema, cores, aparência e fontes | `appPreferences.v1` (passa por `AppPreferences.normalize`) |
 | Nome, foto de perfil e o encaixe dela | `name`, `fotoPerfil`, `fotoPerfilInteira`, `fotoEncaixe` |
 | Microfone, ruído, eco, modo de fala, sensibilidade, atenuação | `vozConfig` (o `micId` vai, mas só vale se o mesmo microfone existir; senão, o padrão do Windows) |
 | Volume de cada amigo, volume da música | `volumes`, `musicaVolume` |

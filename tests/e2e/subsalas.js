@@ -132,19 +132,15 @@ run('Subsalas: arrastar pessoas e controles da voz fixos', 200000, async () => {
   await clickAt(A, await centerOf(A, '#voiceMapPop button.sky-card-info')); // o nome do canal é o Entrar
   await A.waitFor(`voice.channel === '2'`, 5000);
   check('Mapa: Entrar pelo balão leva você para a Subsala_2', true);
-  // Clicar num planeta: o perfil na órbita (Assistir, Perfil, Silenciar para mim, Mudar de canal) e o volume
+  // Clicar num planeta: o perfil dela, com o volume e o "⋯"
   await sleep(300);
   // Com o mouse no mapa os planetas param de girar (como quem vai clicar); o balão do canal aberto segura o foco
   { const b = await A.eval(`(() => { const r = $('voiceSkyBox').getBoundingClientRect(); return [r.left + 6, r.top + 6]; })()`); await mouse(A, 'mouseMoved', b); await sleep(100); }
   const biaAt = await centerOf(A, `#voiceSky .sky-star[data-person="${biaId}"]`);
   await clickAt(A, biaAt);
-  check('Mapa: clicar na Bia abre o perfil dela na órbita, com o volume', await A.eval(`!$('skyFocus').hidden && $('skyFocusName').textContent === 'Bia' && document.querySelectorAll('#skyFocus .sky-act').length === 4 && !!$('skyFocus').querySelector('input[type=range]') && $('voiceMapPop').hidden`));
-  await A.eval(`document.querySelector('#skyFocus .sky-act.a2').click()`);
-  await sleep(200);
-  check('Mapa: Perfil abre o cartão da Bia, e o perfil continua', await A.eval(`!$('personCard').hidden && !$('skyFocus').hidden`));
-  await A.eval(`closePersonCard()`);
+  check('Mapa: clicar na Bia abre o perfil dela, com o volume', await A.eval(`!$('perfilFixo').hidden && $('perfilFixo').textContent.includes('Bia') && !!$('perfilFixo').querySelector('input[type=range]')`));
   await A.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
-  check('Mapa: Esc fecha o perfil', await A.eval(`$('skyFocus').hidden`));
+  check('Mapa: Esc fecha o perfil', await A.eval(`$('perfilFixo').hidden`));
   // Arrastar o planeta da Bia até o sol da Subsala_2
   await sleep(200);
   const marked = await dragTo(A, await centerOf(A, `#voiceSky .sky-star[data-person="${biaId}"]`), await centerOf(A, '#voiceSky .sky-sun[data-channel="2"]'));

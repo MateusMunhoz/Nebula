@@ -1,6 +1,7 @@
 'use strict';
 // Gera as chamadas de rádio do tema Top Gun (assets/audio/radio-*.wav). Cada som tem várias falas (o app sorteia uma,
-// sem repetir a última: preferencias-modelo.js › sounds[].files), ditas por pilotos diferentes: as vozes em inglês
+// sem repetir a última). Hoje só o app nativo (nativo/) toca estes sons; o Electron não os usa nem leva no pacote. São
+// falas ditas por pilotos diferentes: as vozes em inglês
 // instaladas no Windows (as masculinas primeiro: David e Mark; a Zira se for a única), cada uma num tom um pouco
 // diferente. A voz passa por um rádio UHF de avião: filtro de banda (400 a 2800 Hz), saturada e comprimida. Só a voz:
 // sem chiado, sem clique, sem squelch.
@@ -8,7 +9,7 @@
 //   node assets/temas/gerar-radio.js
 // Para ter as vozes masculinas, instale a voz em inglês (PowerShell como administrador):
 //   Add-WindowsCapability -Online -Name "Language.TextToSpeech~~~en-US~0.0.1.0"
-// Mudou uma fala, uma voz ou o efeito? Rode de novo; os .wav entram no pacote pela lista de sons.
+// Mudou uma fala, uma voz ou o efeito? Rode de novo.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
