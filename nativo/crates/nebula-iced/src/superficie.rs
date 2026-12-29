@@ -34,23 +34,25 @@ fn alca(janela: usize) -> HWND {
 /// Um retângulo de cantos redondos: x, y, largura, altura e o raio, em pixels
 pub type Furo = (i32, i32, i32, i32, i32);
 
-/// Abre um furo na janela filha (do vídeo ou do player), medido a partir do canto dela: ali aparece o que o app desenhou embaixo,
-/// e o mouse chega nele. O resto do vídeo segue à vista. None fecha o furo
-pub fn furar(janela: u64, furo: Option<Furo>) {
+/// Abre furos na janela filha (do vídeo ou do player), medidos a partir do canto dela: ali aparece o que o app desenhou embaixo,
+/// e o mouse chega nele. O resto do vídeo segue à vista. Sem nenhum, a janela volta a ficar inteira
+pub fn furar(janela: u64, furos: &[Furo]) {
     let janela = alca(janela as usize);
     // Segurança: a janela é do app e vive nesta thread; as regiões criadas aqui são soltas, menos a que o Windows passa a guardar
     unsafe {
-        let Some((x, y, l, a, raio)) = furo else {
+        if furos.is_empty() {
             SetWindowRgn(janela, null_mut(), 1);
             return;
-        };
+        }
         let mut area: RECT = std::mem::zeroed();
         GetWindowRect(janela, &mut area);
         let inteira = CreateRectRgn(0, 0, area.right - area.left, area.bottom - area.top);
-        // A região redonda do Windows não inclui a última coluna nem a última fileira
-        let buraco = CreateRoundRectRgn(x, y, x + l + 1, y + a + 1, raio * 2, raio * 2);
-        CombineRgn(inteira, inteira, buraco, RGN_DIFF);
-        DeleteObject(buraco as _);
+        for &(x, y, l, a, raio) in furos {
+            // A região redonda do Windows não inclui a última coluna nem a última fileira
+            let buraco = CreateRoundRectRgn(x, y, x + l + 1, y + a + 1, raio * 2, raio * 2);
+            CombineRgn(inteira, inteira, buraco, RGN_DIFF);
+            DeleteObject(buraco as _);
+        }
         if SetWindowRgn(janela, inteira, 1) == 0 {
             DeleteObject(inteira as _);
         }
@@ -102,8 +104,8 @@ impl Superficie {
         self.tamanho.store(0, Ordering::Relaxed);
     }
 
-    pub fn furar(&self, furo: Option<Furo>) {
-        furar(self.janela as u64, furo);
+    pub fn furar(&self, furos: &[Furo]) {
+        furar(self.janela as u64, furos);
     }
 
     pub fn esconder(&self) {
