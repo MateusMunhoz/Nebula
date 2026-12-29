@@ -32,6 +32,8 @@
   left: 8px; right: calc(var(--rail-w) + 8px); width: auto; bottom: calc(8px + env(safe-area-inset-bottom));
   top: calc(var(--workspace-top) + 4px);
 }
+/* O painel fica embaixo: o lado escolhido no PC (data-mirror) não vale aqui */
+:root[data-plataforma="ios"][data-mirror="on"] .na-sala.has-workspace-pane:not(.workspace-wide) #workspacePanes { left: 8px; right: calc(var(--rail-w) + 8px); }
 /* Na sala o desktop cola o painel no pé (bottom: 0, regra mais forte); no iPhone ele fica acima da barra de baixo */
 :root[data-plataforma="ios"] .workspace-in-room.has-workspace-pane:not(.workspace-wide) #workspacePanes { bottom: env(safe-area-inset-bottom); }
 :root[data-plataforma="ios"] .workspace-in-room.has-workspace-pane #workspacePanes { top: 42vh; }

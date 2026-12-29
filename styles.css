@@ -478,9 +478,11 @@ body:not(.workspace-in-room) #workspaceNav .rail-overlay { display: none; }
 /* Cartão da pessoa (o volume dela para você), no desenho do perfil da lista: a faixa com o fundo do perfil (ou a cor
    da pessoa) e a foto encaixada nela; o nome com a conta embaixo; o volume numa linha; as ações no pé (voz.js › renderPersonCard) */
 .person-card {
-  position: fixed; z-index: 30; width: 320px; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden;
+  position: fixed; z-index: 30; width: 320px; box-sizing: border-box; display: flex; flex-direction: column;
+  max-height: calc(100vh - 56px); overflow: hidden auto; scrollbar-width: none;
   padding: 0; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-2); box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
 }
+.person-card > * { flex: none; }
 .pc-banner { position: relative; flex: none; height: 112px; background: color-mix(in srgb, var(--person, var(--accent)) 35%, var(--sunken)); }
 .person-card.has-bg .pc-banner { background: var(--fundo) center / cover no-repeat, var(--sunken); }
 .pc-banner > .avatar, .pc-banner > .pc-photo-btn { position: absolute; left: 16px; bottom: -40px; }
@@ -517,11 +519,14 @@ body:not(.workspace-in-room) #workspaceNav .rail-overlay { display: none; }
 .mention-item .avatar { width: 22px; height: 22px; font-size: 11px; }
 .mention-item.active, .mention-item:hover { background: var(--panel-3); }
 .mention-all { background: var(--accent) !important; color: var(--accent-ink) !important; }
-/* Amizade: no canto da faixa; já amigos ou pedido enviado, só informa */
-.person-card .pc-friend { position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; padding: 0; border-radius: 50%; border-color: transparent;
-  background: color-mix(in srgb, var(--panel) 70%, transparent); box-shadow: none; }
-.person-card .pc-friend.done { color: var(--ok); cursor: default; }
-.person-card .pc-friend.accent { border-color: var(--accent); color: var(--accent); }
+/* No pé, sempre à vista: a ação principal e Ver perfil */
+.pc-acoes { position: sticky; bottom: 0; z-index: 1; display: flex; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: var(--panel-2); }
+.pc-acoes .btn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 12px; white-space: nowrap; }
+.pc-acoes .btn:not(.primary) { background: var(--panel-3); }
+.pc-acoes .btn[aria-disabled=true] { box-shadow: none; color: var(--muted); cursor: default; }
+:is(.pc-acoes, .sky-page-livebar) .btn svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:root[data-gamer="on"] :is(.person-card, .perfil-fixo) .acao-rotulo { display: none; } /* só os ícones; o nome fica na dica */
+:root[data-gamer="on"] :is(.pc-acoes .btn, .pf-corpo .sky-page-act.principal) { flex: 0 0 56px; padding: 0; }
 .pc-who { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 48px 16px 16px; }
 .pc-who strong { font-size: 20px; line-height: 1.2; font-weight: 700; overflow-wrap: anywhere; }
 .pc-conta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -541,7 +546,7 @@ body:not(.workspace-in-room) #workspaceNav .rail-overlay { display: none; }
 .pc-track { position: relative; flex: 1; min-width: 0; display: flex; }
 .pc-track.notch::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 14px; translate: -50% -50%; border-radius: 1px;
   background: var(--muted); opacity: .6; pointer-events: none; }
-.pc-track input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 0; background: transparent; cursor: pointer; }
+.pc-track input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 24px; margin: 0; background: transparent; cursor: pointer; }
 .pc-track input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
   background: linear-gradient(var(--accent), var(--accent)) 0 0 / var(--fill, 50%) 100% no-repeat, var(--panel-3); }
 .pc-track input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%;
@@ -555,7 +560,6 @@ body:not(.workspace-in-room) #workspaceNav .rail-overlay { display: none; }
   background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
 .pc-reset:hover { background: var(--panel-3); }
 .pc-vol .hint { flex: 1; margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
-.sky-page-act.sala { color: var(--warn); }
 .dock-share { display: inline-flex; align-items: center; gap: 8px; height: 40px; }
 
 /* Faixa da chamada no saguão (você saiu da tela da sala pelo Início, mas continua nela) */
@@ -686,11 +690,9 @@ kbd { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); bo
 .cam-voce.min > #camVoceAbrir { display: inline-flex; align-items: center; color: var(--live-ink); background: var(--live-fill); }
 .tile:fullscreen { border: 0; border-radius: 0; }
 /* Tela grande (e tela cheia): a faixa do nome, em cima, e os controles da música, embaixo, ficam por cima do vídeo e
-   somem com o mouse parado ou fora da tela (setupTileIdle, palco.js); o foco do teclado traz de volta */
+   somem com o mouse parado ou fora da tela (.controles-ocultos, assistir.js) */
 .tile:not(.small) .tile-name { position: absolute; top: 0; left: 0; right: 0; z-index: 3; border-bottom: 0; background: var(--theme-glass); transition: opacity .2s; }
 .tile:not(.small) .music-controls { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; border-top: 0; background: var(--theme-glass); transition: opacity .2s; }
-.tile.ui-idle:not(.small):not(:has(:focus-visible, input[type="range"]:active)) :is(.tile-name, .music-controls) { opacity: 0; pointer-events: none; } /* arrastando uma barrinha, nada some */
-.tile.ui-idle:not(.small) .tile-body { cursor: none; }
 @media (prefers-reduced-motion: reduce) { .tile:not(.small) :is(.tile-name, .music-controls) { transition: none; } }
 .tile-overlay {
   position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center;
@@ -712,10 +714,11 @@ kbd { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); bo
 .tile-bar .btn.icon { width: 30px; height: 30px; background: transparent; border-color: transparent; box-shadow: none; }
 .tile-bar .btn.icon:hover { background: var(--panel-2); }
 .tile-bar-space { display: none; }
-.tile-vol { accent-color: var(--accent); width: 80px; margin: 0 4px 0 0; }
+.tile-vol { accent-color: var(--accent); width: 80px; height: 24px; margin: 0; cursor: pointer; }
+.tile-vol-pct { min-width: 36px; margin-right: 4px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* Tela estreita: some primeiro a qualidade, depois o "Ao vivo" e por último a barra do volume (o botão de som e a
    roda do mouse continuam) */
-@container (max-width: 540px) { .tile-quality { display: none; } }
+@container (max-width: 540px) { .tile-quality, .tile-vol-pct { display: none; } } /* a porcentagem continua no botão direito e na roda */
 @container (max-width: 470px) { .tile-name .tile-chip.live { display: none; } }
 @container (max-width: 400px) { .tile-vol { display: none; } }
 .tile.small .tile-chip, .tile.small .tile-name > .avatar { display: none; }
@@ -1004,7 +1007,7 @@ html .chat-form #chatSend:disabled { opacity: 1; background: transparent; border
 @container transmitir (min-width: 720px) {
   /* A janela toda não rola: a altura é a dos ajustes (Avançado sempre à vista) e só a coluna das telas rola, quando
      tem mais telas ou janelas do que cabe. A height: 0 + min-height: 100% faz as telas não esticarem a janela */
-  .share-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+  .share-body { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); overflow: hidden; }
   .share-body::after { display: none; }
   .share-sources { height: 0; min-height: 100%; box-sizing: border-box; overflow-y: auto; border-right: 1px solid var(--line); }
   .share-settings { border-top: 0; min-height: 0; overflow-y: auto; } /* só numa janela mais baixa que os ajustes */
@@ -1146,6 +1149,10 @@ fieldset.group > legend { margin-bottom: 6px; }
   position: fixed; left: 16px; bottom: 48px; z-index: 10; display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
   max-width: min(460px, calc(100vw - 32px)); pointer-events: none;
 }
+/* Na sala, em cima da barra da chamada (e do aviso de microfone desligado); com o painel na esquerda, no canto das telas */
+.callbar-on .toasts { bottom: calc(var(--dm-h) + 88px); }
+.callbar-on:has(#mutadoAviso:not([hidden])) .toasts { bottom: calc(var(--dm-h) + 132px); }
+:root[data-mirror="on"] .na-sala.has-workspace-pane:not(.workspace-wide) .toasts { left: calc(var(--workspace-width) + 16px); max-width: min(460px, calc(100vw - var(--workspace-width) - 32px)); }
 .toast {
   display: none; background: var(--panel); border: 1px solid var(--line); padding: 12px 18px; border-radius: 10px;
   font-size: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
@@ -1491,19 +1498,12 @@ body:not(.workspace-in-room) .nav-sep { display: none; }
 .sky-focus.closing { animation: sky-focus-out .18s ease-in forwards; pointer-events: none; }
 .sky-focus.closing .sky-orbit { animation: sky-orbit-out .18s ease-in forwards; }
 @keyframes sky-focus-out { to { opacity: 0; } }
+.sky-focus.sky-pop .sky-focus-back { top: 6px; left: auto; right: 6px; }
 @keyframes sky-orbit-out { to { transform: scale(.85); } }
 .sky-focus-back { position: absolute; top: 8px; left: 8px; }
 /* Perfil aberto por uma linha da lista (não no mapa): uma caixinha solta na página, com a foto em cima da foto da
    linha (placeSkyProfile). Abaixo do cartão da pessoa (z-index 30), que o botão Perfil abre por cima */
 .sky-focus.sky-pop { --text: var(--surface-text); --text-2: var(--surface-text-2); --muted: var(--surface-muted); color: var(--text);
-  position: fixed; inset: auto; z-index: 29; width: 260px; gap: 6px; padding: 36px 14px 14px;
-  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
-.sky-focus.sky-pop .sky-focus-back { top: 6px; left: auto; right: 6px; }
-/* Fundo do perfil (renderer/fundo-perfil.js): a imagem cobrindo, com o véu escuro por cima para o texto e os botões */
-.sky-focus.has-bg { background: linear-gradient(var(--scrim), var(--scrim)), var(--fundo) center / cover no-repeat, var(--sunken); }
-/* Perfil no mapa: uma faixa no topo da caixa do céu, com a órbita menor à esquerda e canal, nome e volume ao lado;
-   o mapa continua à vista embaixo. O fundo do perfil fica só nela, mais escuro do lado do texto */
-.sky-focus-info { width: 100%; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: inherit; }
 .sky-focus.sky-head { inset: 0 0 auto 0; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 10px 48px 10px 10px;
   border-radius: var(--radius) var(--radius) 0 0; border-bottom: 1px solid var(--line-strong); }
 .sky-head .sky-orbit { margin: calc((var(--orbit, 1) - 1) * 85px); }
@@ -1513,17 +1513,17 @@ body:not(.workspace-in-room) .nav-sep { display: none; }
 .sky-focus.sky-head.has-bg { background: linear-gradient(90deg, color-mix(in srgb, var(--sunken) 85%, transparent) 35%, color-mix(in srgb, var(--sunken) 45%, transparent)),
   linear-gradient(var(--scrim), var(--scrim)), var(--fundo) center / cover no-repeat, var(--sunken); }
 .sky-focus.sky-pop.has-bg { background: linear-gradient(var(--scrim), var(--scrim)), var(--fundo) center / cover no-repeat, var(--panel); }
-/* Na caixinha, a foto é maior (76 px em vez de 52, dentro da mesma órbita), e os selos acompanham a borda dela */
+  position: fixed; inset: auto; z-index: 29; width: 260px; gap: 6px; padding: 36px 14px 14px;
 .sky-pop .sky-orbit .avatar { left: 47px; top: 47px; width: 76px; height: 76px; font-size: 30px; }
 .sky-pop .sky-seal.mic { left: 102px; top: 102px; }
 .sky-pop .sky-seal.fone { left: 48px; top: 102px; }
 .sky-pop .sky-seal.mudo { left: 102px; top: 48px; }
 .sky-pop .sky-live { top: 120px; }
-.sky-focus-back svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
 .sky-act svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.sky-orbit { position: relative; flex: none; width: 170px; height: 170px; scale: var(--orbit, 1); margin: calc((var(--orbit, 1) - 1) * 85px) 0; }
-.sky-orbit > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--line-strong); }
-.sky-orbit .avatar { position: absolute; left: 59px; top: 59px; width: 52px; height: 52px; font-size: 21px; }
+/* Fundo do perfil (renderer/fundo-perfil.js): a imagem cobrindo, com o véu escuro por cima para o texto e os botões */
+.sky-focus.has-bg { background: linear-gradient(var(--scrim), var(--scrim)), var(--fundo) center / cover no-repeat, var(--sunken); }
+/* Perfil no mapa: uma faixa no topo da caixa do céu, com a órbita menor à esquerda e canal, nome e volume ao lado;
 .sky-act { position: absolute; width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 50%;
   border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--text); cursor: pointer; }
 .sky-act:hover:not(:disabled) { border-color: var(--accent); }
@@ -1536,6 +1536,13 @@ body:not(.workspace-in-room) .nav-sep { display: none; }
 .sky-act.t { left: 66px; top: -9px; }
 .sky-act.r { left: 131px; top: 104px; }
 .sky-act.l { left: 1px; top: 104px; }
+   o mapa continua à vista embaixo. O fundo do perfil fica só nela, mais escuro do lado do texto */
+.sky-focus-info { width: 100%; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: inherit; }
+/* Na caixinha, a foto é maior (76 px em vez de 52, dentro da mesma órbita), e os selos acompanham a borda dela */
+.sky-focus-back svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sky-orbit { position: relative; flex: none; width: 170px; height: 170px; scale: var(--orbit, 1); margin: calc((var(--orbit, 1) - 1) * 85px) 0; }
+.sky-orbit > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--line-strong); }
+.sky-orbit .avatar { position: absolute; left: 59px; top: 59px; width: 52px; height: 52px; font-size: 21px; }
 .sky-focus-name { margin: 0; font-size: 15px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sky-orbit .avatar.live { box-shadow: 0 0 0 2px var(--sunken), 0 0 0 4px var(--live); }
 .sky-orbit .avatar.speaking { box-shadow: 0 0 0 2px var(--sunken), 0 0 0 4px var(--ok); }
@@ -1544,6 +1551,10 @@ body:not(.workspace-in-room) .nav-sep { display: none; }
 .sky-seal { position: absolute; width: 20px; height: 20px; box-sizing: border-box; display: grid; place-items: center; border-radius: 50%;
   background: var(--sunken); border: 1.5px solid var(--warn); color: var(--warn); }
 .sky-seal svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.sky-move-menu { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px; min-width: 160px; padding: 6px;
+  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
+.sky-move-menu button { padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.sky-move-menu button:hover, .sky-move-menu button:focus-visible { background: var(--panel-2); }
 .sky-seal.mic { left: 97px; top: 95px; }
 .sky-seal.fone { left: 53px; top: 95px; }
 .sky-seal.mudo { left: 97px; top: 55px; border-color: var(--muted); color: var(--muted); }
@@ -1551,10 +1562,6 @@ body:not(.workspace-in-room) .nav-sep { display: none; }
 .sky-focus-vol { width: min(100%, 300px); display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 12px; color: var(--muted); }
 .sky-focus-vol input { flex: 1; min-width: 0; accent-color: var(--accent); }
 .sky-focus-vol output { width: 38px; text-align: right; color: var(--text); }
-.sky-move-menu { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 2px; min-width: 160px; padding: 6px;
-  background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
-.sky-move-menu button { padding: 7px 10px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-.sky-move-menu button:hover, .sky-move-menu button:focus-visible { background: var(--panel-2); }
 /* Mapa: o céu ocupa o lugar da lista; embaixo ficam só Nova subsala e quem transmite fora da voz */
 #voicePane.voice-map > .voice-sky-box { flex: 1 1 0; min-height: 170px; display: flex; margin-bottom: 10px; }
 .voice-sky-box { position: relative; }
@@ -1683,6 +1690,7 @@ button.sky-card-info:hover:not(:disabled) .sky-card-go { color: var(--accent); }
 .settings-pane .sound-row input[type=range] { grid-column: 2; }
 .settings-pane .sound-master { flex-wrap: wrap; }
 .settings-pane .sound-master-sep { display: none; }
+@media (max-width: 900px) { .sound-row { grid-template-columns: 32px minmax(0,1fr) minmax(0,160px) minmax(60px,80px) 38px; } } /* o nome do aviso inteiro na janela mínima */
 @media (max-width: 580px) {
   .sound-row { grid-template-columns: 32px minmax(0,1fr) 38px; row-gap: 6px; }
   .sound-row label, .sound-row .select-btn { grid-column: 2 / -1; }
@@ -1751,7 +1759,7 @@ main { padding-top: 0; }
 .tile-vendo { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tile-vendo[hidden] { display: none; }
 .tile-vendo svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.tile.no-audio .tile-vol, .tile.no-audio .tile-mute { display: none; }
+.tile.no-audio :is(.tile-vol, .tile-vol-pct, .tile-mute) { display: none; }
 
 /* ── Aparência (Configurações gerais) ──────────────────────────────────────────────────────────────── */
 .settings-row { display: grid; gap: 7px; }
@@ -2665,7 +2673,7 @@ html[data-tips="off"] .tip { display: none !important; }
 .music-tile .music-note svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .music-tile .music-where { flex: none; }
 /* Tela grande (transmissão e música): sem faixa. A foto, o nome e os ícones ficam direto sobre o vídeo, numa cor
-   clara, com uma sombra escura no alto só para dar leitura; somem junto com os controles (ui-idle). Saem o "Ao vivo"
+   clara, com uma sombra escura no alto só para dar leitura; somem junto com os controles (.controles-ocultos). Saem o "Ao vivo"
    (o anel da foto já diz) e a qualidade (fica nas Estatísticas); na música, a nota e o canal (é a do seu canal). A
    barrinha do volume fica sempre aberta: abrindo só com o mouse em cima, ela fugia na hora de usar */
 .tile:not(.small) .tile-name { height: 64px; align-items: flex-start; padding: 8px 8px 0 12px; background: linear-gradient(var(--scrim), transparent); color: var(--on-video); }
@@ -2684,7 +2692,7 @@ html[data-tips="off"] .tip { display: none !important; }
 .music-controls .btn.icon { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
 .music-controls svg { width: 15px; height: 15px; fill: currentColor; stroke: none; }
 .music-time { flex: none; min-width: 84px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.music-seek { flex: 1; min-width: 60px; accent-color: var(--accent); }
+.music-seek { flex: 1; min-width: 60px; height: 24px; accent-color: var(--accent); }
 .music-live { margin-right: auto; }
 .music-controls .btn.small { flex: none; }
 .music-controls :disabled { opacity: .45; cursor: not-allowed; }
@@ -3012,7 +3020,7 @@ button.hist-bloco { cursor: pointer; }
 .grande .hist-veu strong { font-size: 18px; letter-spacing: -.02em; line-height: 1.15; text-shadow: 0 2px 8px rgba(0, 0, 0, .6); }
 .grande .hist-veu small:empty { display: none; }
 .hist-chip { position: absolute; z-index: 1; top: 8px; left: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px;
-  border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+  border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; }
 .hist-chip svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* Música: a seta de "abrir no Spotify" aparece no canto */
 .hist-abrir { position: absolute; z-index: 1; top: 6px; right: 6px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%;
@@ -3048,7 +3056,7 @@ button.hist-bloco { cursor: pointer; }
 .sky-page-act:disabled { opacity: .45; cursor: default; }
 .sky-page-act svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* Já são amigos: um selo ao lado do nome, no lugar da linha "Vocês já são amigos" */
-.sky-page-amigos { padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; }
+.sky-page-amigos { padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; }
 .sky-page .sky-focus-vol { width: auto; margin: 4px 20px 16px; }
 
 /* Página do perfil: nome em destaque, canal e Ao vivo em selos na mesma linha, volume com nome, X sem fundo e sem
@@ -3138,8 +3146,8 @@ button.hist-bloco { cursor: pointer; }
 #peoplePop > .sky-focus.sky-page, #peoplePop > .sky-focus.sky-page.has-bg { position: sticky; inset: auto; bottom: -12px; z-index: 3; flex: none;
   margin: auto -10px -12px; max-height: none; overflow: visible; }
 
-/* Interface espelhada (Aparência › Espelhar a interface; renderer/configuracoes.js põe data-mirror): a barrinha, o
-   chat e a voz vão para a esquerda. Só troca os lados; tamanhos e ordem continuam os mesmos */
+/* Pessoas e chat na esquerda, o padrão (Aparência; renderer/configuracoes.js põe data-mirror). As regras sem ele são as
+   do painel na direita. Só troca os lados; tamanhos e ordem continuam os mesmos */
 :root[data-mirror="on"] main { margin-left: var(--rail-w); }
 :root[data-mirror="on"] #workspaceNav { right: auto; left: 0; border-left: 0; border-right: 1px solid var(--line); }
 :root[data-mirror="on"] #workspacePanes { right: auto; left: calc(16px + var(--rail-w)); }
@@ -3768,7 +3776,15 @@ button.home-chip:hover { color: var(--text); }
 
 /* A grade (renderPalcoGente, ajustarPalcoGrade): todo mundo da sala, uma tela por pessoa, do tamanho que couber.
    O palco fica com uma margem fina; embaixo, o espaço da barra da chamada (fixa com a grade à vista) */
-#room .empty-stage.com-grade, .na-sala #room .empty-stage.com-grade { padding: 16px 16px 72px; }
+#room .empty-stage.com-grade, .na-sala #room .empty-stage.com-grade { padding: 62px 16px 84px; } /* em cima, a linha do Ocultar painel · Mais */
+/* Janela baixa: a música encolhe para os cartões (e o Assistir) caberem embaixo dela */
+@media (max-height: 720px) {
+  .palco-gente:has(> .pg-grade) > .pg-musica { flex: none; grid-template-columns: 96px minmax(0, 340px); gap: 16px; }
+  .palco-gente:has(> .pg-grade) > .pg-musica .pg-capa { width: 96px; }
+  .palco-gente:has(> .pg-grade) > .pg-musica .pg-musica-titulo { -webkit-line-clamp: 1; margin: 8px 0 0; font-size: 18px; }
+  .palco-gente:has(> .pg-grade) > .pg-musica :is(.pg-musica-art, .pg-viz, .pg-barra, .pg-tempo, .pg-musica-quem) { display: none; }
+  .palco-gente:has(> .pg-grade) > .pg-musica :is(.pg-musica-ctl, .pg-musica-acoes) { margin-top: 8px; }
+}
 .palco-gente:has(> .pg-grade) { display: flex; flex-direction: column; align-items: center; gap: 16px; height: 100%; align-self: stretch; overflow: hidden; }
 .pg-grade {
   flex: 1 1 0; min-height: 0; align-self: stretch; display: grid; gap: 8px; overflow: hidden;
@@ -3788,6 +3804,7 @@ button.pg-cartao { cursor: pointer; transition: border-color .15s; }
 .pg-midia > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .pg-midia.tela { background: var(--sunken); }
 .pg-midia.tela > svg { width: 30px; height: 30px; color: var(--muted); opacity: .7; }
+.pg-midia.tela:has(.pg-assistir, .pg-fechada) > svg { display: none; } /* o meio é da pílula */
 /* A foto grande no meio: cresce com a tela, até 96 px; falando, o anel verde */
 .pg-cartao { container-type: inline-size; }
 .pg-midia.foto .avatar { width: clamp(48px, 24cqi, 96px); height: auto; aspect-ratio: 1; font-size: clamp(18px, 9cqi, 34px); }
@@ -3800,10 +3817,13 @@ button.pg-cartao { cursor: pointer; transition: border-color .15s; }
 .pg-selo { background: var(--accent); color: var(--bg); }
 .pg-selo::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .pg-chip { background: var(--ok-soft); color: var(--ok); letter-spacing: .12em; text-transform: uppercase; font-size: 10px; }
-.pg-assistir { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: rgba(5, 8, 14, .55); opacity: 0; transition: opacity .15s; }
-.pg-assistir span { display: inline-flex; gap: 8px; align-items: center; padding: 9px 16px; border-radius: 18px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 700; line-height: 1; }
+/* Assistir sempre à vista; o escurecido só com o mouse em cima */
+.pg-assistir { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; transition: background .15s; }
+.pg-assistir span { display: inline-flex; gap: 8px; align-items: center; padding: 9px 16px; border-radius: 18px; background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 700; line-height: 1; }
+.pg-fechada { position: absolute; z-index: 3; max-width: calc(100% - 16px); box-sizing: border-box; padding: 6px 12px; border-radius: 14px; background: var(--panel); color: var(--text); font-size: 12px; font-weight: 600; text-align: center; }
 .pg-assistir svg { width: 16px; height: 16px; }
-button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { opacity: 1; }
+@container (max-width: 180px) { .pg-assistir span { padding: 6px 12px; } } /* cartão pequeno: não encosta no nome nem no Ao vivo */
+button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { background: color-mix(in srgb, var(--bg) 60%, transparent); }
 /* O pé: uma pílula escura com o nome, no canto de baixo */
 .pg-info {
   position: absolute; left: 8px; bottom: 8px; z-index: 2; max-width: calc(100% - 16px); display: inline-flex; align-items: center; gap: 6px;
@@ -3938,7 +3958,7 @@ button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { opacity: 1; }
 .na-sala.com-perfil-fixo.has-workspace-pane:not(.workspace-wide) main { padding-right: calc(var(--workspace-width) + var(--perfil-w)); }
 .com-perfil-fixo:not(.has-workspace-pane) .dm-bar { right: calc(var(--rail-w) + var(--perfil-w)); }
 .workspace-in-room.com-perfil-fixo.has-workspace-pane:not(.workspace-wide) .dm-bar { right: calc(var(--rail-w) + var(--workspace-width) + var(--perfil-w)); }
-/* Interface espelhada: a barrinha e o painel à esquerda, e a coluna logo depois deles */
+/* O painel na esquerda, e a coluna logo depois dele */
 :root[data-mirror="on"] .perfil-fixo { right: auto; left: var(--rail-w); }
 :root[data-mirror="on"] .has-workspace-pane:not(.workspace-wide) .perfil-fixo { right: auto; left: calc(var(--rail-w) + var(--workspace-width)); }
 :root[data-mirror="on"] .na-sala.com-perfil-fixo:not(.has-workspace-pane) main { padding-right: 0; padding-left: var(--perfil-w); }
@@ -3947,13 +3967,10 @@ button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { opacity: 1; }
 :root[data-mirror="on"] .workspace-in-room.com-perfil-fixo.has-workspace-pane:not(.workspace-wide) .dm-bar { left: calc(var(--rail-w) + var(--workspace-width) + var(--perfil-w)); right: 0; }
 
 .pf-corpo { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; background: var(--pf-bg); }
-/* A ordem na coluna: quem é, o que está fazendo, as ações e o volume; os recentes por último, e o Assistir preso no pé */
-.pf-corpo > .sky-page-head { order: 1; }
-.pf-corpo > .sky-page-atv { order: 2; }
-.pf-corpo > .sky-page-actions { order: 3; }
-.pf-corpo > :is(.sky-page-label, .sky-focus-vol) { order: 4; }
-.pf-corpo > .sky-page-hist { order: 5; }
-.pf-corpo > .sky-page-livebar { order: 6; }
+/* Respiro no fim do que rola; a barra de Assistir fica depois dele, presa no pé */
+.pf-corpo::after { content: ""; flex: none; height: 20px; }
+.pf-corpo:has(> .sky-page-livebar) { scroll-padding-bottom: 72px; } /* o foco do teclado não para embaixo dela */
+.pf-corpo > .sky-page-livebar { order: 1; }
 /* Topo: o fundo mais alto e a foto grande saindo dele, com o nome logo embaixo */
 .pf-corpo .sky-page-banner { height: 120px; place-items: end start; }
 .pf-corpo .sky-page-banner > :is(.avatar.sky-page-avatar, .sky-page-face) { margin-bottom: -44px; }
@@ -3963,11 +3980,11 @@ button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { opacity: 1; }
 .pf-corpo .sky-page-live-tag { box-shadow: 0 0 0 3px var(--pf-bg); }
 .pf-corpo .sky-page-head, .pf-corpo .sky-page-banner:has(.sky-page-face) + .sky-page-head { padding: 56px 16px 0; }
 .pf-corpo .sky-page-head > .sky-focus-where { display: none; } /* "Na voz" já é o título da lista embaixo */
-.pf-corpo .sky-focus-name { font-family: var(--font-display); font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; }
+.pf-corpo .sky-focus-name { font-family: var(--font-display); font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; overflow-wrap: anywhere; }
 .pf-corpo .sky-page-tags { margin-top: 2px; font-size: 12.5px; }
 .pf-corpo .sky-focus-bio { margin-top: 12px; font-size: 13px; font-style: normal; line-height: 1.45; color: var(--text-2); }
 /* O que está fazendo: um cartão afundado, com a capa (ou o ícone) de 40 px */
-.pf-corpo .sky-page-atv { gap: 6px; margin: 14px 16px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunken); }
+.pf-corpo .sky-page-atv { gap: 6px; margin: 20px 16px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunken); }
 .pf-corpo .sky-page-atv .atv-item { gap: 10px; padding: 0; }
 .pf-corpo .sky-page-atv button.atv-item { width: calc(100% + 12px); margin: -6px; padding: 6px; }
 .pf-corpo .sky-page-atv .atv-icon:not(.atv-vinil) { width: 40px; height: 40px; border-radius: 6px; }
@@ -3978,17 +3995,17 @@ button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { opacity: 1; }
 .pf-corpo .atv-item.pausada .vinil-sai { transform: translateX(0); }
 .pf-corpo .sky-page-atv .atv-title { font-size: 13px; font-weight: 600; }
 .pf-corpo .sky-page-atv .atv-sub { font-size: 12px; color: var(--muted); }
-.pf-corpo .sky-page-actions { gap: 8px; padding: 14px 16px 0; }
-.pf-corpo .sky-page-act { width: 36px; height: 36px; }
-.pf-corpo .sky-page-act.principal { width: auto; font-size: 13px; }
+.pf-corpo .sky-page-actions { gap: 8px; padding: 16px 16px 0; }
+.pf-corpo .sky-page-act { width: 40px; height: 40px; }
+.pf-corpo .sky-page-act.principal { width: auto; white-space: nowrap; }
 /* Títulos de seção (Volume, Som da transmissão, Atividade) como no protótipo: pequenos, em versalete, espaçados */
-.pf-corpo :is(.sky-page-label, .sky-page-hist-t) { font: 600 11px/1 var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.pf-corpo .sky-page-label { margin: 16px 16px 0; }
+.pf-corpo :is(.sky-page-label, .sky-page-hist-t) { font: 600 12px/1 var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.pf-corpo .sky-page-label { margin: 20px 16px 0; }
 .pf-corpo .sky-focus-vol { gap: 10px; margin: 8px 16px 0; }
+.pf-corpo .sky-focus-vol input { height: 24px; }
 .pf-corpo .sky-focus-vol output { font-variant-numeric: tabular-nums; }
-.pf-corpo .sky-page-hist { gap: 8px; margin: 16px 16px 16px; }
-.pf-corpo .sky-page-livebar { margin-top: auto; }
-:root[data-mirror="on"] .pf-corpo .sky-page-back svg { transform: scaleX(-1); } /* recolher aponta para o lado do painel */
+.pf-corpo .sky-page-hist { gap: 8px; margin: 20px 16px 0; }
+.pf-corpo .sky-page-livebar .btn { display: inline-flex; align-items: center; gap: 8px; }
 /* O vinil e as barrinhas da música mexem como no perfil aberto (parados no modo gamer e em "reduzir movimento"). Como a
    coluna fica sempre à vista, também param com o app fora de foco (num jogo, por exemplo) */
 .app-blurred .pf-corpo :is(.atv-vinil .vinil-disco, .sky-page-atv .atv-eq > span) { animation-play-state: paused; }
@@ -4296,11 +4313,32 @@ body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e
 /* Com a barra sempre à vista, o Seu sinal não repete o Entrar na voz nem o Transmitir */
 .callbar-on .seu-sinal :is(#voiceJoin, #shareBtn) { display: none; }
 .callbar-on .seu-sinal .ss-tx:not(:has(.live-chip:not([hidden]), .pip-chip:not([hidden]))) { display: none; }
-/* Janela estreita: só os ícones (o nome continua na dica) */
-@media (max-width: 1100px) { .callbar .cb-grupo .cb-rotulo, .callbar .cb-sair .cb-rotulo { display: none; } }
+/* Palco estreito: os nomes saem aos poucos (o nome continua na dica): primeiro voz e Sair, depois Volume e, por último,
+   Transmitir. Ao vivo (.cb-tela.ao-vivo) a barra tem mais botões e perde os nomes antes. A medida é a do palco, não a da
+   janela: o painel muda de largura. Se ainda faltar espaço (fonte larga), o nome encolhe com reticências */
+.stage-area { container: palco / inline-size; }
+.callbar { max-width: calc(100% - 8px); box-sizing: border-box; }
+.callbar .cb-grupo { min-width: 0; }
+.callbar .cb { min-width: 44px; }
+.callbar .cb.icon { flex: none; }
+.callbar .cb-rotulo { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@container palco (max-width: 830px) { .callbar :is(#cbMic, #cbDeafen, #cbLeave, #cbSair) .cb-rotulo { display: none; } }
+@container palco (max-width: 960px) { .callbar:has(.cb-tela.ao-vivo) :is(#cbMic, #cbDeafen, #cbLeave, #cbSair) .cb-rotulo { display: none; } }
+@container palco (max-width: 700px) { .callbar:has(.cb-tela.ao-vivo) #cbVolume .cb-rotulo { display: none; } }
+@container palco (max-width: 560px) { .callbar #cbVolume .cb-rotulo { display: none; } }
+@container palco (max-width: 640px) { .callbar .cb.ao-vivo .cb-rotulo { display: none; } }
+@container palco (max-width: 440px) { .callbar .cb-tela .cb-rotulo { display: none; } }
+@container palco (max-width: 500px) {
+  .callbar.fixa, :root[data-gamer="on"] .callbar.fixa { gap: 4px; padding: 6px; }
+  .callbar .cb, .callbar .cb-grupo .cb { padding-inline: 12px; }
+}
+/* Sem largura para o painel do Volume caber em cima do botão: ele abre no meio da barra */
+@container palco (max-width: 830px) { .callbar .cb-pop-wrap { position: static; } }
+/* Volume ou Mais aberto: por cima do player flutuante (7); o Volume, também do topo da sala (5) */
+.callbar:has(.volume-painel:not([hidden])), .sala-topo:has(.menu-pop:not([hidden])) { z-index: 8; }
 
 /* Volume: o painel sobe do botão */
-.volume-painel { position: absolute; bottom: calc(100% + 14px); left: 50%; translate: -50% 0; z-index: 20; width: 380px; max-height: min(560px, 70vh); overflow-y: auto; box-sizing: border-box;
+.volume-painel { position: absolute; bottom: calc(100% + 14px); left: 50%; translate: -50% 0; z-index: 20; width: min(380px, calc(100cqw - 16px)); max-height: min(560px, 70vh); overflow-y: auto; box-sizing: border-box;
   display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--line-strong); border-radius: 24px; background: var(--panel); box-shadow: var(--shadow-3); color: var(--text); text-align: left; }
 .volume-painel[hidden] { display: none; }
 .vp-head { display: flex; align-items: center; justify-content: space-between; }
@@ -4316,13 +4354,14 @@ body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e
 .vp-slider { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
 .vp-slider-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; }
 .vp-slider output { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.vp-slider input[type=range] { width: 100%; accent-color: var(--accent); }
+.vp-slider input[type=range] { width: 100%; height: 24px; accent-color: var(--accent); }
 .vp-medidor { height: 8px; border-radius: 999px; background: var(--panel-3); overflow: hidden; }
 .vp-medidor span { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--muted); }
 .vp-medidor span.falando { background: var(--ok); }
 .vp-mic-estado { font-size: 12px; }
 
-/* Topo da sala: Ocultar painel e Mais, no canto de cima das telas */
+/* Topo da sala: Ocultar painel e Mais, no canto de cima das telas. O desenho do Ocultar tem o painel na direita */
+:root[data-mirror="on"] :is(#salaPainel, #paneExpand, #paneRecolher) svg { transform: scaleX(-1); }
 .sala-topo { position: absolute; top: 12px; right: 12px; z-index: 5; display: flex; gap: 8px; }
 .sala-topo-btn { height: 38px; display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 999px; background: var(--panel); font-size: 13px; font-weight: 600; }
 .sala-topo-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -4331,16 +4370,8 @@ body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e
 /* Fora da voz e sem transmitir, o Seu sinal não tem nada além dos ajustes: some (os ajustes ficam no Volume › Testar e ajustar) */
 .callbar-on .seu-sinal:not(:has(#voiceMe:not([hidden]), .live-chip:not([hidden]), .pip-chip:not([hidden]), #ssLider:not([hidden]))) { display: none; }
 
-/* Transmitir minha tela (redesenho simples): três qualidades lado a lado, como botões grandes; 4K e a câmera no canto
-   ficam em Avançado */
-.share-settings > fieldset.group:first-child { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border: 0; margin: 0; }
-.share-settings > fieldset.group:first-child > legend { grid-column: 1 / -1; padding: 0; margin-bottom: 10px; }
-.share-settings > fieldset.group:first-child .q-card { flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; }
-.share-settings > fieldset.group:first-child .q-dot { display: none; }
-.share-settings > fieldset.group:first-child .q-text strong { font-size: 15px; }
-.share-settings > fieldset.group:first-child .q-text .spec { display: none; }
-.share-settings > fieldset.group:first-child .q-card:has(input:checked) { border-color: var(--accent); }
-.q-extra { border: 0; margin: 0; padding: 0 0 12px; }
+/* Transmitir minha tela (redesenho simples): à vista, o que transmitir e o som; a qualidade e o resto, em Mais opções */
+.adv-panel > fieldset.group { gap: 2px; }
 .dialog.share .share-actions .btn { height: 44px; padding: 0 22px; border-radius: 999px; }
 .dialog.share .seg { border-radius: 999px; }
 .dialog.share .seg button { border-radius: 999px; }
@@ -4358,6 +4389,17 @@ body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e
 .settings-aviso strong { color: var(--text); }
 .dialog.general-settings { border-radius: 24px; }
 .general-settings .settings-tabs [role=tab] { border-radius: 999px; }
+/* Alvos de 32 px (deslizante: 24) e as partes recolhidas (Ajustes finos, sons menos usados) */
+#generalSettingsDialog input[type=range] { height: 24px; margin: 0; }
+#generalSettingsDialog .vd-check { min-height: 32px; }
+#generalSettingsDialog .check-line { padding: 6px 0; }
+#generalSettingsDialog .tip::after { inset: -7px; }
+#generalSettingsDialog .sound-row .select-btn { min-height: 32px; }
+#generalSettingsDialog summary { line-height: 32px; cursor: pointer; }
+#generalSettingsDialog summary:hover { color: var(--text); }
+.vd-finos > summary { font-size: 14px; font-weight: 600; }
+.vd-finos > .vd-section + .vd-section { margin-top: 18px; }
+details.sound-group > .sound-row + .sound-row { margin-top: 4px; }
 
 /* Amigos online no Início (redesenho simples): uma fileira de fotos com o nome e uma palavra; clicar abre as ações */
 .home-screen .home-friends { padding: 18px 20px; }
@@ -4437,10 +4479,10 @@ body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e
 .stage-area.assistindo .sala-topo-btn { width: 34px; height: 34px; padding: 0; gap: 0; justify-content: center; border: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 82%, transparent); }
 .stage-area.assistindo .sala-topo-btn:hover { border-color: var(--line-strong); background: var(--panel-2); }
 .stage-area.assistindo .sala-topo-btn > span:not(.sr-only) { display: none; }
-.tela-menu { position: fixed; top: var(--y, 0); left: var(--x, 0); right: auto; z-index: 60; width: 300px; }
+.tela-menu { position: fixed; top: var(--y, 0); left: var(--x, 0); right: auto; z-index: 60; width: 300px; max-height: calc(100vh - 56px); overflow-y: auto; box-sizing: border-box; }
 .tela-menu-titulo { padding: 6px 12px 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .tela-menu-volume { display: flex; align-items: center; gap: 10px; padding: 6px 12px 10px; }
-.tela-menu-volume input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.tela-menu-volume input[type=range] { flex: 1; min-width: 0; height: 24px; accent-color: var(--accent); cursor: pointer; }
 .tela-menu-volume output { width: 42px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .tela-menu-volume.mudo .vp-mudo, .tela-menu-volume.mudo output { border-color: var(--warn); color: var(--warn); }
 .tela-menu-volume.mudo input[type=range] { opacity: .5; }
@@ -4473,9 +4515,17 @@ body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e
 .callbar-reserva #room .stage-area.assistindo #tiles:not(.minimizado):has(> .music-tile:not(.small):not(.flutuante):not([hidden])) { margin-bottom: 84px; }
 .stage-area.assistindo .callbar, .stage-area.assistindo .sala-topo, .stage-area.assistindo .tile-topo { transition: opacity .2s ease; }
 .stage-area.controles-ocultos .callbar, .stage-area.controles-ocultos .sala-topo,
-.stage-area.controles-ocultos .tile-topo, .stage-area.controles-ocultos .tile-bar { opacity: 0; pointer-events: none; }
+.stage-area.controles-ocultos .tile-topo, .stage-area.controles-ocultos .tile:not(.small) :is(.tile-name, .music-controls) { opacity: 0; pointer-events: none; }
 .stage-area.controles-ocultos, .stage-area.controles-ocultos * { cursor: none; }
 :root[data-gamer="on"] .stage-area.assistindo .callbar, :root[data-gamer="on"] .stage-area.assistindo .sala-topo { transition: none; }
+/* Modo gamer: no quadro da tela, só ícones (o nome está na dica da foto; na música, no botão direito) */
+.music-controls .btn.small > svg { display: none; }
+:root[data-gamer="on"] .tile:not(.small):not(.flutuante) .tile-name-text { display: none; }
+:root[data-gamer="on"] .tile-noaudio { font-size: 0; gap: 0; }
+:root[data-gamer="on"] .stage-area.assistindo .sala-topo-btn { padding: 0; }
+:root[data-gamer="on"] .music-controls .btn.small { width: 32px; height: 32px; padding: 0; }
+:root[data-gamer="on"] .music-controls .btn.small > svg { display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:root[data-gamer="on"] :is(.music-controls .btn.small > span, .pg-assistir b) { display: none; }
 
 /* Chat e voz juntos: a voz sempre em cima e o chat embaixo (as mensagens e a caixa de escrever não empurram os
    canais para fora da vista). Só a ordem na tela muda (order); no HTML continuam chat, divisória, voz, e os seletores
@@ -4524,7 +4574,7 @@ body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e
    perfil do Discord, com o X no canto; não empurra mais as telas (posicionarPerfilFixo em perfil-fixo.js) */
 .perfil-fixo, .has-workspace-pane:not(.workspace-wide) .perfil-fixo, :root[data-mirror="on"] .perfil-fixo, :root[data-mirror="on"] .has-workspace-pane:not(.workspace-wide) .perfil-fixo {
   top: var(--y, 12px); left: var(--x, 12px); right: auto; bottom: auto; z-index: 55; width: min(340px, calc(100vw - 24px));
-  max-height: min(640px, calc(100vh - 24px)); border: 1px solid var(--line-strong); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-3); }
+  max-height: min(640px, calc(100vh - 56px)); border: 1px solid var(--line-strong); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-3); }
 .perfil-fixo .pf-lista { display: none; } /* a lista "Na voz" do pé era para trocar de pessoa na coluna: na miniatura, cada um abre a sua */
 .perfil-fixo .sky-page-banner .sky-page-back { position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 50%; background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--text); }
 @media (max-height: 560px) { .perfil-fixo .pf-corpo .sky-page-banner { height: 80px; } }
@@ -4610,7 +4660,6 @@ body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e
 .pc-photo-btn > .st { position: absolute; right: 4px; bottom: 4px; width: 16px; height: 16px; box-shadow: 0 0 0 4px var(--panel-2); }
 .person-card .pc-mais { position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; padding: 0; border-radius: 50%; border-color: transparent;
   background: color-mix(in srgb, var(--panel) 70%, transparent); box-shadow: none; }
-.person-card .pc-friend { right: 50px; }
 .selo-amigo { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--accent); }
 .selo-amigo svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pc-bio { margin: 0; padding: 0 16px 16px; font-size: 14px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }

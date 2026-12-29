@@ -30,15 +30,14 @@
     var(--cl-cloud) 62% 6% / 170px auto no-repeat;
 }
 :root[data-skin="cloud"] body.workspace-in-room::before { display: none; }
-:root[data-skin="cloud"][data-mirror="on"] body::before { transform: scaleX(-1); }
 
 /* ---------- Cantos retos em tudo o que é caixa (a bolinha das pessoas continua redonda) ---------- */
+
 :root[data-skin="cloud"] :is(.btn, .dock, .tile, .dialog, .workspace-pane, .panel, .home-card, .theme-card, .person-card,
   .tile-chip, .toast, .workspace-tab, .dock-more-menu, .voice-more-menu, input, textarea, select, .seg, .seg label,
   .live-chip, .file-card, .chat-staged, .update-banner, .session, .seg > *, .seg button, .members li, .mention-pop,
   .people-pop, .skin-card, .skin-preview, .sky-focus, .sky-move-menu, .rail-music-menu, .rail-music-menu button,
   .profile-bg-preview, .phone-flow, .phone-url, .phone-qr-code, .hub-room, .hub-badge, .voice-channel, .dm-window) { border-radius: 2px !important; }
-
 /* Painéis: um fio vermelho no alto e o colchete de baixo, como o corte de uma lâmina */
 :root[data-skin="cloud"] :is(.dock, .workspace-pane, .panel, .home-card, .dialog) { box-shadow: inset 0 2px 0 var(--accent); }
 :root[data-skin="cloud"] :is(.dock, .workspace-pane, .panel, .home-card) { background: var(--cl-bracket), var(--panel); }
@@ -85,8 +84,6 @@
   content: ""; position: fixed; left: 150px; top: 22%; bottom: 20%; width: 1px; background: var(--accent); opacity: .6; pointer-events: none;
 }
 :root[data-skin="cloud"] .home-main { position: relative; z-index: 1; }
-:root[data-skin="cloud"][data-mirror="on"] .home-screen::before { left: auto; right: 30px; }
-:root[data-skin="cloud"][data-mirror="on"] .home-screen::after { left: auto; right: 150px; }
 @media (max-width: 1050px) {
   :root[data-skin="cloud"] .home-screen::before, :root[data-skin="cloud"] .home-screen::after { display: none; }
 }

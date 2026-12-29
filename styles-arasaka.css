@@ -84,7 +84,6 @@
 /* O Início ocupa a largura toda (docs/spec/inicio-novo.md): em janela larga, o conteúdo começa depois do nome em pé */
 @media (min-width: 1051px) {
   :root[data-skin="arasaka"] .home-main { padding-left: 150px; }
-  :root[data-skin="arasaka"][data-mirror="on"] .home-main { padding-left: 0; padding-right: 150px; }
 }
 :root[data-skin="arasaka"] .home-title { text-transform: uppercase; letter-spacing: .06em; }
 @media (max-width: 1050px) {
@@ -256,7 +255,3 @@
     var(--bracket), #030304;
 }
 :root[data-skin="arasaka"] .voice-sky .sky-link { stroke: rgba(255, 31, 79, .55); stroke-dasharray: 3 2; }
-
-/* Interface espelhada (Aparência › Espelhar a interface): o nome em pé e a linha vermelha vão para a direita */
-:root[data-skin="arasaka"][data-mirror="on"] .home-screen::before { left: auto; right: 26px; }
-:root[data-skin="arasaka"][data-mirror="on"] .home-screen::after { left: auto; right: 150px; }

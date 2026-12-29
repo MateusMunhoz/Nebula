@@ -24,11 +24,11 @@ run('Assistir pelo painel Voz', 90000, async () => {
   await B.eval(`setPainelSala({ aba: 'voz', juntos: false, recolhido: false })`);
   await B.waitFor(`!!${ROW(anaId)}`, 5000);
   check('Ana transmite fora da voz: aparece em "Fora da voz · N", com o que isso quer dizer', await B.eval(`(() => { const h = $('voicePaneMembers').querySelector('.members-sub.fora-da-voz'); return !!h && h.firstChild.textContent.startsWith('Fora da voz · ') && h.querySelector('small').textContent.includes('não falam'); })()`));
-  check('Sem os cartões com miniatura no painel; a linha da Ana tem o AO VIVO, que assiste', await B.eval(`!$('voicePaneMembers').querySelector('.voz-tela') && ${BTN(anaId)}?.textContent === 'Ao vivo' && ${BTN(anaId)}.getAttribute('aria-label') === 'Ana está ao vivo. Clique para assistir'`));
-  check('Fora da voz, a Ana não aparece na grade do palco (ela é da chamada de quem está na voz)', await B.eval(`!${CARD(anaId)}`));
+  check('Sem os cartões com miniatura no painel; a linha da Ana tem o Assistir', await B.eval(`!$('voicePaneMembers').querySelector('.voz-tela') && ${BTN(anaId)}?.textContent === 'Assistir' && ${BTN(anaId)}.getAttribute('aria-label') === 'Ana está ao vivo. Clique para assistir'`));
+  check('Fora da voz, a Ana ao vivo aparece no palco com o Assistir (só ela: a grade é da chamada)', await B.eval(`${CARD(anaId)}?.tagName === 'BUTTON' && ${CARD(anaId)}.querySelector('.pg-assistir').textContent === 'Assistir' && document.querySelectorAll('#emptyGente .pg-cartao').length === 1`));
   await B.eval(`${BTN(anaId)}.click()`);
   await B.waitFor(`state.in.size === 1 && [...state.in.values()][0].tile.video.videoWidth > 0`, 20000);
-  check('Clicar começa a assistir, e o selo vira Assistindo (clicar para)', await B.eval(`${BTN(anaId)}?.getAttribute('aria-label') === 'Parar de assistir Ana' && ${BTN(anaId)}.textContent === 'Assistindo'`));
+  check('Clicar começa a assistir, e o botão vira Assistindo (clicar para)', await B.eval(`${BTN(anaId)}?.getAttribute('aria-label') === 'Parar de assistir Ana' && ${BTN(anaId)}.textContent === 'Assistindo'`));
 
   await A.eval(TONE);
   await A.eval(`$('voiceJoin').click()`);

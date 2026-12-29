@@ -76,12 +76,11 @@
       <button id="leaveBtn" type="button" class="workspace-tab rail-leave" hidden></button>
     </nav>
   </header>
-  <!-- Coluna do perfil (renderer/perfil-fixo.js): na sala, entre as telas e o painel, o perfil de uma pessoa sempre à
-       vista; a lista "Na voz" no pé troca de pessoa -->
-  <aside id="perfilFixo" class="perfil-fixo" aria-label="Perfil" hidden>
+  <!-- O perfil de uma pessoa num cartão que flutua (renderer/perfil-fixo.js) -->
+  <div id="perfilFixo" class="perfil-fixo" role="dialog" aria-label="Perfil" tabindex="-1" hidden>
     <div id="perfilFixoCorpo" class="pf-corpo sky-page"></div>
     <div id="perfilFixoLista" class="pf-lista" role="group" aria-label="Ver o perfil de outra pessoa"></div>
-  </aside>
+  </div>
   <aside id="workspacePanes" aria-label="Painéis selecionados" hidden>
     <section id="profilePane" class="modal global utility-popup" hidden>
       <div class="dialog profile-dialog" role="dialog" aria-modal="true" aria-labelledby="profileTitle" tabindex="-1">
@@ -774,7 +773,7 @@
                  delas e some sozinha. Só ícones, em blocos: voz (microfone, fone), transmissão (o monitor transmite e,
                  ao vivo, para; trocar e quem pode assistir só ao vivo) e sair da voz; enquanto está à vista, os do painel somem -->
             <!-- Redesenho simples (docs/spec/redesenho-simples.md): a barra fica sempre à vista na sala, com o nome em cada
-                 botão: Entrar na voz (ou Microfone e Fone), Transmitir minha tela, Volume e Sair (da sala) -->
+                 botão: Entrar na voz (ou Microfone e Fone), Transmitir, Volume e Sair (da sala) -->
             <div id="callbar" class="callbar" role="toolbar" aria-label="Chamada" hidden>
               <button id="cbVoz" type="button" class="cb cb-voz"></button>
               <div class="cb-grupo" id="cbGrupoVoz" role="group" aria-label="Voz">
@@ -805,7 +804,7 @@
             </div>
             <!-- Botão direito numa tela assistida (renderer/assistir.js: abrirMenuTela) -->
             <div id="telaMenu" class="menu-pop tela-menu" role="menu" aria-label="Tela" hidden></div>
-            <!-- Topo da sala: esconder ou mostrar o painel da direita e o "Mais" (o que antes ficava na barrinha). O Convidar fica no menu da sala -->
+            <!-- Topo da sala: esconder ou mostrar o painel e o "Mais" . O Convidar fica no menu da sala -->
             <div id="salaTopo" class="sala-topo" role="group" aria-label="Sala">
               <button id="salaPainel" type="button" class="btn sala-topo-btn"></button>
               <span class="cb-pop-wrap">
@@ -860,6 +859,29 @@
                   </div>
 
                   <div class="share-settings">
+                    <div class="group" id="soundGroup">
+                      <div class="group-head">
+                        <span class="group-title" id="soundLabel">Som do PC<button type="button" class="tip" data-tip="O som das telas que você assiste nunca vai para a sua transmissão." aria-label="O som das telas que você assiste nunca vai para a sua transmissão."></button></span>
+                        <label class="switch">
+                          <input type="checkbox" id="soundOn" role="switch" aria-labelledby="soundLabel">
+                          <span class="track" aria-hidden="true"></span>
+                        </label>
+                      </div>
+                      <div id="excludeField" class="exclude">
+                        <div class="field-head">
+                          <span class="hint" id="excludeLabel">Não transmitir o som de</span>
+                        </div>
+                        <div id="excludeApps" class="app-list" role="group" aria-labelledby="excludeLabel"></div>
+                      </div>
+                    </div>
+
+                    <div class="group advanced">
+                      <button type="button" class="adv-toggle" id="advToggle" aria-expanded="false" aria-controls="advPanel">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                        <span class="adv-title">Mais opções</span>
+                        <span class="hint" id="advSummary"></span>
+                      </button>
+                      <div id="advPanel" class="adv-panel" hidden>
                     <fieldset class="group">
                       <legend class="group-title">Qualidade</legend>
                       <label class="q-card">
@@ -877,36 +899,6 @@
                         <span class="q-dot" aria-hidden="true"></span>
                         <span class="q-text"><strong>Alta <span class="spec">· 1080p 60 fps</span></strong><span class="hint">Jogos e vídeo rápido</span></span>
                       </label>
-                    </fieldset>
-
-                    <div class="group" id="soundGroup">
-                      <div class="group-head">
-                        <span class="group-title" id="soundLabel">Som do PC<button type="button" class="tip" data-tip="O som das telas que você assiste nunca vai para a sua transmissão." aria-label="O som das telas que você assiste nunca vai para a sua transmissão."></button></span>
-                        <label class="switch">
-                          <input type="checkbox" id="soundOn" role="switch" aria-labelledby="soundLabel">
-                          <span class="track" aria-hidden="true"></span>
-                        </label>
-                      </div>
-                      <div id="excludeField" class="exclude">
-                        <div class="field-head">
-                          <span class="hint" id="excludeLabel">Ignorar o som destes apps</span>
-                          <button class="link-btn" id="refreshApps" type="button">Atualizar lista</button>
-                        </div>
-                        <div id="excludeApps" class="app-list" role="group" aria-labelledby="excludeLabel"></div>
-                      </div>
-                    </div>
-
-
-                    <div class="group advanced">
-                      <button type="button" class="adv-toggle" id="advToggle" aria-expanded="false" aria-controls="advPanel">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-                        <span class="adv-title">Avançado</span>
-                        <span class="hint" id="advSummary"></span>
-                      </button>
-                      <div id="advPanel" class="adv-panel" hidden>
-                    <!-- 4K (redesenho simples: fora das três principais) -->
-                    <fieldset class="group q-extra">
-                      <legend class="group-title">Mais qualidade</legend>
                       <label class="q-card">
                         <input type="radio" name="quality" value="2160p30">
                         <span class="q-dot" aria-hidden="true"></span>
@@ -954,7 +946,7 @@
                 </div>
 
                 <div class="share-foot">
-                  <!-- Resumo em duas linhas: o que e a qualidade; embaixo, codificação e som (clica e vai até o Som) -->
+                  <!-- Resumo em duas linhas: o que e a qualidade; embaixo, o som (clica e vai até o Som) -->
                   <div class="share-summary" id="shareSummary">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v12H3zM8 21h8M12 17v4"/></svg>
                     <div class="share-summary-lines">
@@ -975,7 +967,7 @@
         </div>
 
         <!-- Painel: endereço, sua transmissão, quem está na sala e o chat, sempre à vista -->
-        <!-- Painel: só o chat. As pessoas (e o endereço da sala) abrem pelo botão de pessoas da barrinha da direita -->
+        <!-- Painel: só o chat. As pessoas (e o endereço da sala) ficam na aba Pessoas -->
         <aside class="panel" id="sidePanel">
           <div class="chat" id="chatTab">
             <div class="chat-head">
@@ -1075,15 +1067,16 @@
       <div class="settings-layout">
         <nav class="settings-nav" aria-label="Grupos das configurações">
           <!-- Redesenho simples (docs/spec/redesenho-simples.md): o que se usa no dia a dia em cima; o resto em Avançado -->
-          <button type="button" data-group="voz">Áudio<small>Microfone · Fone · Sons</small></button>
-          <button type="button" data-group="transmissao">Vídeo e transmissão<small>Clipes · Prioridade</small></button>
-          <button type="button" data-group="privacidade">Conta e privacidade<small>Quem vê o quê · Backup</small></button>
+          <button type="button" data-group="voz">Áudio<small>Microfone · Vozes · Sons</small></button>
+          <button type="button" data-group="transmissao">Vídeo e transmissão<small>Clipes</small></button>
+          <button type="button" data-group="privacidade">Privacidade e backup<small>Quem vê o quê · Celular</small></button>
           <button type="button" data-group="aparencia">Aparência<small>Tema · Janela · Cores</small></button>
-          <button type="button" data-group="avancado" class="settings-nav-avancado">Avançado<small>Atalhos · Ajuda</small></button>
+          <button type="button" data-group="ajuda">Ajuda<small>Dicas · Passo a passo</small></button>
+          <button type="button" data-group="avancado" class="settings-nav-avancado">Avançado<small>Atalhos · Desempenho</small></button>
         </nav>
         <div class="settings-main">
         <p class="hint" id="settingsSaveStatus" role="status"></p>
-        <!-- Só em Avançado -->
+        <!-- Só no que é técnico: em Avançado, menos Atalhos -->
         <p id="settingsAvancadoAviso" class="settings-aviso" hidden><strong>Você não precisa mexer aqui.</strong> O Nebula já se ajusta sozinho; estas opções são para quem quer ir além.</p>
         <div class="settings-tabs" role="tablist" aria-label="Seções do grupo">
           <button id="settingsTab-voice" type="button" role="tab" data-group="voz" data-tab="voice" aria-controls="settingsPanel-voice">Microfone e vozes</button>
@@ -1098,7 +1091,7 @@
           <button id="settingsTab-network" type="button" role="tab" data-group="rede" data-tab="network" aria-controls="settingsPanel-network">Rede</button>
           <button id="settingsTab-extras" type="button" role="tab" data-group="extras" data-tab="extras" aria-controls="settingsPanel-extras">Recursos extras</button>
           <button id="statsTabPerf" type="button" role="tab" data-group="stats" data-tab="perf" data-panel="stats" aria-controls="settingsPanel-stats">Desempenho</button>
-          <button id="statsTabStream" type="button" role="tab" data-group="stats" data-tab="stream" data-panel="stats" aria-controls="settingsPanel-stats">Transmissão</button>
+          <button id="statsTabStream" type="button" role="tab" data-group="stats" data-tab="stream" data-panel="stats" aria-controls="settingsPanel-stats">Números da transmissão</button>
           <button id="settingsTab-help" type="button" role="tab" data-group="ajuda" data-tab="help" aria-controls="settingsPanel-help">Ajuda</button>
         </div>
         <section id="settingsPanel-voice" class="settings-section voice-dialog" role="tabpanel" aria-labelledby="settingsTab-voice" hidden>
@@ -1109,6 +1102,32 @@
               <span id="micTestLabel">Testar o microfone<button type="button" class="tip" id="micTestHint" data-tip="Você se ouve como a sala ouve. Use fone: com caixa de som, apita." aria-label="Você se ouve como a sala ouve. Use fone: com caixa de som, apita."></button></span>
               <button class="btn small" id="micTestBtn" type="button" aria-pressed="false" aria-labelledby="micTestLabel micTestBtn" aria-describedby="micTestHint">Ouvir minha voz</button>
             </div>
+            <div class="vd-meter" id="micMeterBox" hidden>
+              <div class="vd-meter-bar" aria-hidden="true"><span id="micMeter"></span><i id="gateMark"></i></div>
+              <p class="hint vd-ambient" id="micAmbient" aria-live="off"></p>
+            </div>
+          </section>
+          <section class="vd-section">
+            <h3 id="vozesLabel">Volume das vozes<button type="button" class="tip" data-tip="Aumenta ou abaixa todas as vozes de uma vez, junto com o volume de cada pessoa. Clique duplo volta para 100%." aria-label="Aumenta ou abaixa todas as vozes de uma vez, junto com o volume de cada pessoa. Clique duplo volta para 100%."></button></h3>
+            <div class="vd-slider">
+              <input type="range" id="vozesVolume" min="0" max="200" step="5" aria-labelledby="vozesLabel">
+              <span id="vozesValue" class="vd-value"></span>
+            </div>
+          </section>
+          <section class="vd-section">
+            <h3 id="modeLabel">Como falar</h3>
+            <div class="seg" role="radiogroup" aria-labelledby="modeLabel">
+              <label><input type="radio" name="talkMode" value="voz"><span>Detecção de voz</span></label>
+              <label><input type="radio" name="talkMode" value="ptt"><span>Apertar para falar</span></label>
+            </div>
+            <div class="vd-row" id="pttRow" hidden>
+              <span>Tecla para falar</span>
+              <span class="vd-keys">
+                <kbd id="pttKey"></kbd>
+                <button class="btn small" id="pttChange" type="button">Trocar</button>
+              </span>
+            </div>
+            <p class="hint" id="modeHint"></p>
           </section>
           <section class="vd-section">
             <h3 id="nsLabel">Supressão de ruído</h3>
@@ -1126,51 +1145,28 @@
               </label>
             </div>
           </section>
-          <section class="vd-section">
-            <div class="vd-row">
-              <h3 id="gateLabel">Sensibilidade do microfone</h3>
-              <label class="vd-check"><input type="checkbox" id="gateAuto"> Automática</label>
-            </div>
-            <div class="vd-meter" id="micMeterBox" hidden>
-              <div class="vd-meter-bar" aria-hidden="true"><span id="micMeter"></span><i id="gateMark"></i></div>
-              <p class="hint vd-ambient" id="micAmbient" aria-live="off"></p>
-            </div>
-            <div class="vd-slider">
-              <input type="range" id="gateDb" min="-80" max="0" step="1" aria-labelledby="gateLabel" aria-describedby="gateHint">
-              <span id="gateValue" class="vd-value"></span>
-            </div>
-            <p class="hint" id="gateHint"></p>
-          </section>
-          <section class="vd-section">
-            <h3 id="vozesLabel">Volume das vozes<button type="button" class="tip" data-tip="Aumenta ou abaixa todas as vozes de uma vez, junto com o volume de cada pessoa. Clique duplo volta para 100%." aria-label="Aumenta ou abaixa todas as vozes de uma vez, junto com o volume de cada pessoa. Clique duplo volta para 100%."></button></h3>
-            <div class="vd-slider">
-              <input type="range" id="vozesVolume" min="0" max="200" step="5" aria-labelledby="vozesLabel">
-              <span id="vozesValue" class="vd-value"></span>
-            </div>
-          </section>
-          <section class="vd-section">
-            <h3 id="duckLabel">Atenuação<button type="button" class="tip" data-tip="Abaixa o som das telas enquanto alguém fala na voz." aria-label="Abaixa o som das telas enquanto alguém fala na voz."></button></h3>
-            <div class="vd-slider">
-              <input type="range" id="duckAmount" min="0" max="100" step="5" aria-labelledby="duckLabel">
-              <span id="duckValue" class="vd-value"></span>
-            </div>
-            <label class="vd-check"><input type="checkbox" id="duckSelf"> Abaixar também quando eu falo</label>
-          </section>
-          <section class="vd-section">
-            <h3 id="modeLabel">Como falar</h3>
-            <div class="seg" role="radiogroup" aria-labelledby="modeLabel">
-              <label><input type="radio" name="talkMode" value="voz"><span>Detecção de voz</span></label>
-              <label><input type="radio" name="talkMode" value="ptt"><span>Apertar para falar</span></label>
-            </div>
-            <div class="vd-row" id="pttRow" hidden>
-              <span>Tecla para falar</span>
-              <span class="vd-keys">
-                <kbd id="pttKey"></kbd>
-                <button class="btn small" id="pttChange" type="button">Trocar</button>
-              </span>
-            </div>
-            <p class="hint" id="modeHint"></p>
-          </section>
+          <details class="vd-section stat-more vd-finos">
+            <summary>Ajustes finos</summary>
+            <section class="vd-section">
+              <div class="vd-row">
+                <h3 id="gateLabel">Sensibilidade do microfone</h3>
+                <label class="vd-check"><input type="checkbox" id="gateAuto"> Automática</label>
+              </div>
+              <div class="vd-slider">
+                <input type="range" id="gateDb" min="-80" max="0" step="1" aria-labelledby="gateLabel" aria-describedby="gateHint">
+                <span id="gateValue" class="vd-value"></span>
+              </div>
+              <p class="hint" id="gateHint"></p>
+            </section>
+            <section class="vd-section">
+              <h3 id="duckLabel">Abaixar as telas quando alguém fala<button type="button" class="tip" data-tip="Abaixa o som das telas enquanto alguém fala na voz." aria-label="Abaixa o som das telas enquanto alguém fala na voz."></button></h3>
+              <div class="vd-slider">
+                <input type="range" id="duckAmount" min="0" max="100" step="5" aria-labelledby="duckLabel">
+                <span id="duckValue" class="vd-value"></span>
+              </div>
+              <label class="vd-check"><input type="checkbox" id="duckSelf"> Abaixar também quando eu falo</label>
+            </section>
+          </details>
         </section>
         <section id="settingsPanel-shortcuts" class="settings-section voice-dialog" role="tabpanel" aria-labelledby="settingsTab-shortcuts" hidden>
           <section class="vd-section">
@@ -1194,14 +1190,6 @@
             <p class="hint">Mais tempo usa mais memória: 2 min de uma transmissão em 1080p ficam em uns 100 a 200 MB.</p>
             <label class="check-line"><input type="checkbox" id="clipVoice"><span>Gravar a voz da call nos clipes<small class="hint">O que você ouve na voz e o seu microfone. Avise quem está na call. Fica desligado no modo gamer.</small></span></label>
           </section>
-          <section class="vd-section">
-            <h3 id="priorityLabel">Prioridade do app<button type="button" class="tip" data-tip="Quanto o Windows dá do processador para o app quando o PC está apertado. Vale para o app inteiro, mas pesa mais ao transmitir. No modo gamer fica normal." aria-label="Quanto o Windows dá do processador para o app quando o PC está apertado. Vale para o app inteiro, mas pesa mais ao transmitir. No modo gamer fica normal."></button></h3>
-            <div class="seg" role="radiogroup" aria-labelledby="priorityLabel">
-              <label><input type="radio" name="priority" value="normal"><span>Normal</span></label>
-              <label><input type="radio" name="priority" value="above"><span>Acima do normal</span></label>
-              <label><input type="radio" name="priority" value="high"><span>Alta</span></label>
-            </div>
-          </section>
         </section>
         <section id="settingsPanel-skin" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-skin" hidden>
           <h3 id="skinTitle">Tema<button type="button" class="tip" data-tip="Muda o desenho do app inteiro, não só as cores. Voltar ao Padrão devolve as suas cores." aria-label="Muda o desenho do app inteiro, não só as cores. Voltar ao Padrão devolve as suas cores."></button></h3>
@@ -1209,7 +1197,6 @@
         </section>
         <section id="settingsPanel-appearance" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-appearance" hidden>
           <h3 id="appearanceTitle">Aparência</h3>
-          <label class="vd-check"><input type="checkbox" id="fecharNaBandeja"> Ao clicar no X, esconder o Nebula na bandeja (perto do relógio) em vez de minimizar</label>
           <p class="hint" id="glassLabel">Material das janelas</p>
           <div class="seg glass-seg" role="radiogroup" aria-labelledby="glassLabel">
             <label><input type="radio" name="glass" value="opaque"><span class="glass-swatch" data-glass-swatch="opaque" aria-hidden="true"></span><span>Opaco</span></label>
@@ -1227,7 +1214,7 @@
           </div>
           <label class="vd-check"><input type="checkbox" id="ambientLight"> Luz ambiente nos vídeos: as barras pretas pegam as cores da transmissão e da música</label>
           <label class="vd-check"><input type="checkbox" id="voiceSkyOn"> Céu da voz em cima da lista: canais como sóis e quem está neles como planetas</label>
-          <label class="vd-check"><input type="checkbox" id="mirrorOn"> Espelhar a interface: barrinha, chat e voz na esquerda</label>
+          <label class="vd-check"><input type="checkbox" id="mirrorOn"> Pessoas e chat na esquerda, telas na direita</label>
           <div class="settings-row"><label for="fontFamily">Fonte</label>
             <div class="font-pick"><select id="fontFamily"></select><button id="loadLocalFonts" class="btn small" type="button">Fontes deste PC</button></div>
           </div>
@@ -1235,6 +1222,8 @@
           <p id="fontPreview" class="font-preview" aria-live="polite"><strong>Nebula · Transmitindo ao vivo</strong><span>Ação, coração, pão e ânimo · 0123456789</span><span id="fontPreviewScript" hidden></span></p>
           <label class="vd-check"><input type="checkbox" id="fontChat"> Usar também no chat (o padrão é a letra de console, Tahoma)</label>
           <p class="hint" id="fontStatus" role="status"></p>
+          <h4>Fechar a janela</h4>
+          <label class="vd-check"><input type="checkbox" id="fecharNaBandeja"> Ao clicar no X, esconder o Nebula na bandeja (perto do relógio) em vez de minimizar</label>
         </section>
         <section id="settingsPanel-colors" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-colors" hidden>
           <div class="settings-row"><span id="themesLabel" class="settings-label">Temas prontos</span><div id="themeList" class="theme-list" role="radiogroup" aria-labelledby="themesLabel"></div><small id="themeHint" class="hint"></small></div>
@@ -1246,7 +1235,7 @@
           <button id="resetColors" class="btn small" type="button">Restaurar cores padrão</button>
         </section>
         <section id="settingsPanel-sounds" class="settings-section sounds-panel" role="tabpanel" aria-labelledby="settingsTab-sounds" hidden>
-          <div class="sound-master"><svg class="sound-master-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7"/></svg><label for="notificationVolume">Volume geral<button type="button" class="tip" data-tip="Multiplica os volumes de cada aviso. Em 0%, todos ficam em silêncio." aria-label="Multiplica os volumes de cada aviso. Em 0%, todos ficam em silêncio."></button></label><input type="range" id="notificationVolume" min="0" max="100" step="1"><output id="notificationVolumeValue" for="notificationVolume"></output><span class="sound-master-sep" aria-hidden="true"></span><label class="vd-check"><input type="checkbox" id="muteChatSound"> Chat em silêncio<button type="button" class="tip" data-tip="Sem som a cada mensagem do chat da sala. Menções a você e mensagens privadas continuam tocando." aria-label="Sem som a cada mensagem do chat da sala. Menções a você e mensagens privadas continuam tocando."></button></label></div>
+          <div class="sound-master"><svg class="sound-master-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7"/></svg><label for="notificationVolume">Volume dos avisos<button type="button" class="tip" data-tip="Multiplica os volumes de cada aviso. Em 0%, todos ficam em silêncio." aria-label="Multiplica os volumes de cada aviso. Em 0%, todos ficam em silêncio."></button></label><input type="range" id="notificationVolume" min="0" max="100" step="1"><output id="notificationVolumeValue" for="notificationVolume"></output><span class="sound-master-sep" aria-hidden="true"></span><label class="vd-check"><input type="checkbox" id="muteChatSound"> Chat em silêncio<button type="button" class="tip" data-tip="Sem som a cada mensagem do chat da sala. Menções a você e mensagens privadas continuam tocando." aria-label="Sem som a cada mensagem do chat da sala. Menções a você e mensagens privadas continuam tocando."></button></label></div>
           <div class="sound-group" role="group" aria-labelledby="soundGroupRoom"><h4 class="sound-group-title" id="soundGroupRoom">Sala</h4>
             <div class="sound-row"><button class="btn icon sound-play" id="preview-enter" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Você entrou"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-enter">Você entrou</label><select id="sound-enter"></select><input id="volume-enter" type="range" min="0" max="100" step="1" aria-label="Volume: Você entrou"><output id="value-enter" for="volume-enter">100%</output></div>
           <div class="sound-row"><button class="btn icon sound-play" id="preview-join" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Alguém entrou"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-join">Alguém entrou</label><select id="sound-join"></select><input id="volume-join" type="range" min="0" max="100" step="1" aria-label="Volume: Alguém entrou"><output id="value-join" for="volume-join">100%</output></div>
@@ -1268,16 +1257,16 @@
             <div class="sound-row"><button class="btn icon sound-play" id="preview-deafen" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Fone silenciado"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-deafen">Fone silenciado</label><select id="sound-deafen"></select><input id="volume-deafen" type="range" min="0" max="100" step="1" aria-label="Volume: Fone silenciado"><output id="value-deafen" for="volume-deafen">100%</output></div>
             <div class="sound-row"><button class="btn icon sound-play" id="preview-undeafen" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Fone ligado"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-undeafen">Fone ligado</label><select id="sound-undeafen"></select><input id="volume-undeafen" type="range" min="0" max="100" step="1" aria-label="Volume: Fone ligado"><output id="value-undeafen" for="volume-undeafen">100%</output></div>
           </div>
-          <div class="sound-group" role="group" aria-labelledby="soundGroupShare"><h4 class="sound-group-title" id="soundGroupShare">Transmissão</h4>
+          <details class="sound-group" aria-labelledby="soundGroupShare"><summary class="sound-group-title" id="soundGroupShare">Transmissão</summary>
             <div class="sound-row"><button class="btn icon sound-play" id="preview-shareStart" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Começou a transmitir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-shareStart">Começou a transmitir</label><select id="sound-shareStart"></select><input id="volume-shareStart" type="range" min="0" max="100" step="1" aria-label="Volume: Começou a transmitir"><output id="value-shareStart" for="volume-shareStart">100%</output></div>
             <div class="sound-row"><button class="btn icon sound-play" id="preview-shareStop" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Parou de transmitir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-shareStop">Parou de transmitir</label><select id="sound-shareStop"></select><input id="volume-shareStop" type="range" min="0" max="100" step="1" aria-label="Volume: Parou de transmitir"><output id="value-shareStop" for="volume-shareStop">100%</output></div>
             <div class="sound-row"><button class="btn icon sound-play" id="preview-viewerJoin" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Entrou para te assistir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-viewerJoin">Entrou para te assistir</label><select id="sound-viewerJoin"></select><input id="volume-viewerJoin" type="range" min="0" max="100" step="1" aria-label="Volume: Entrou para te assistir"><output id="value-viewerJoin" for="volume-viewerJoin">100%</output></div>
             <div class="sound-row"><button class="btn icon sound-play" id="preview-viewerLeave" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Parou de te assistir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-viewerLeave">Parou de te assistir</label><select id="sound-viewerLeave"></select><input id="volume-viewerLeave" type="range" min="0" max="100" step="1" aria-label="Volume: Parou de te assistir"><output id="value-viewerLeave" for="volume-viewerLeave">100%</output></div>
-          </div>
-          <div class="sound-group" role="group" aria-labelledby="soundGroupLider"><h4 class="sound-group-title" id="soundGroupLider">Modo Líder</h4>
+          </details>
+          <details class="sound-group" aria-labelledby="soundGroupLider"><summary class="sound-group-title" id="soundGroupLider">Modo Líder</summary>
             <div class="sound-row"><button class="btn icon sound-play" id="preview-liderPedido" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Pediram para falar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-liderPedido">Pediram para falar</label><select id="sound-liderPedido"></select><input id="volume-liderPedido" type="range" min="0" max="100" step="1" aria-label="Volume: Pediram para falar"><output id="value-liderPedido" for="volume-liderPedido">100%</output></div>
             <div class="sound-row"><button class="btn icon sound-play" id="preview-liderPalavra" type="button" title="Ouvir prévia" aria-label="Ouvir prévia: Você recebeu a palavra"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><label for="sound-liderPalavra">Você recebeu a palavra</label><select id="sound-liderPalavra"></select><input id="volume-liderPalavra" type="range" min="0" max="100" step="1" aria-label="Volume: Você recebeu a palavra"><output id="value-liderPalavra" for="volume-liderPalavra">100%</output></div>
-          </div>
+          </details>
         </section>
         <!-- Celular (renderer/celular.js): guardar as configurações num arquivo cifrado no celular e trazer de volta em
              qualquer PC, pelo Wi-Fi, com QR code e senha (docs/spec/config-no-celular.md) -->
@@ -1402,6 +1391,14 @@
           <div class="stat-card"><span class="stat-label">Recebendo</span><strong id="stDown">–</strong><span id="stDownAvg" class="stat-avg"></span><svg id="stDownChart" class="spark" viewBox="0 0 600 60" preserveAspectRatio="none" role="img"></svg></div>
         </div>
         <p id="stNote" class="hint"></p>
+          <section class="vd-section">
+            <h3 id="priorityLabel">Prioridade do app<button type="button" class="tip" data-tip="Quanto o Windows dá do processador para o app quando o PC está apertado. Vale para o app inteiro, mas pesa mais ao transmitir. No modo gamer fica normal." aria-label="Quanto o Windows dá do processador para o app quando o PC está apertado. Vale para o app inteiro, mas pesa mais ao transmitir. No modo gamer fica normal."></button></h3>
+            <div class="seg" role="radiogroup" aria-labelledby="priorityLabel">
+              <label><input type="radio" name="priority" value="normal"><span>Normal</span></label>
+              <label><input type="radio" name="priority" value="above"><span>Acima do normal</span></label>
+              <label><input type="radio" name="priority" value="high"><span>Alta</span></label>
+            </div>
+          </section>
         <details class="stat-more">
           <summary>Mais detalhes</summary>
           <div class="stat-cards">

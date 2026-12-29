@@ -119,7 +119,6 @@
 }
 :root[data-skin="renascenca"] .home-screen::after { position: fixed; left: 26px; bottom: 60px; }
 :root[data-skin="renascenca"] .empty-stage::after { position: absolute; left: 26px; bottom: 22px; }
-:root[data-skin="renascenca"][data-mirror="on"] .home-screen::after { left: auto; right: 26px; text-align: right; background-position: top right; }
 @media (max-height: 640px), (max-width: 980px) { :root[data-skin="renascenca"] .home-screen::after { display: none; } }
 
 /* Céu da voz: o mesmo desenho, sobre um fundo de sépia */

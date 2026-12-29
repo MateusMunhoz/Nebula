@@ -1,31 +1,29 @@
 'use strict';
-// ---------- Coluna do perfil ----------
-// Na sala, entre as telas e o painel, o perfil inteiro de uma pessoa fica sempre à vista (como no Discord). O desenho
-// é o do perfil da voz (renderSkyPage em ceu-voz.js, no modo fixo); no pé, a lista "Na voz" com quem está na sala
-// troca de pessoa. Clicar numa foto ou nome abre a miniatura (openPersonCard, voz.js); "Abrir perfil", no botão direito,
-// dela (openSkyProfile) troca a coluna. A setinha recolhe; o botão da miniatura abre de novo. Com a janela estreita não há coluna: volta o perfil por cima do painel.
-// px de janela: abaixo disso, a coluna tiraria espaço demais das telas. A janela começa com 1200 (main.js) e o Windows
-// come uns pixels da borda: 1160 deixa a coluna no tamanho de abertura, com ~430 px de telas
-const PERFIL_FIXO_MIN = 1160;
+// ---------- Perfil em miniatura ----------
+// O perfil inteiro de uma pessoa num cartão que flutua ao lado de onde abriu (como no Discord). O desenho é o do perfil
+// da voz (renderSkyPage em ceu-voz.js, no modo fixo). Abre pelo "Ver perfil" do cartão da pessoa (openPersonCard, voz.js),
+// pelo botão direito e pelos nomes da voz (openSkyProfile). Fecha com X, Esc ou um clique fora.
 const perfilFixo = (() => {
   let s; try { s = JSON.parse(load('perfilFixo.v1', '{}')); } catch {}
   void s; // redesenho simples: o perfil virou uma miniatura que flutua (como no Discord) e começa sempre fechada
-  return { aberto: false, escolhido: null, onde: null }; // onde: o retângulo de onde abriu (para nascer ao lado)
+  return { aberto: false, escolhido: null, onde: null, volta: null }; // onde: o retângulo de onde abriu (para nascer ao lado); volta: quem tinha o foco
 })();
 let perfilFixoKey = '', perfilFixoListaKey = '', perfilFixoHistVisto = '';
 
 // A coluna cabe aqui (na sala à vista, com a janela larga); NaTela: cabe e está aberta
 // Miniatura (redesenho simples): cabe em qualquer largura; ela mesma se ajusta à janela (posicionarPerfilFixo)
 function perfilFixoCabe() {
-  void PERFIL_FIXO_MIN;
   return !!state.myId && !$('room').hidden;
 }
 const perfilFixoNaTela = () => perfilFixo.aberto && perfilFixoCabe();
 
 function setPerfilFixoAberto(aberto) {
+  const col = $('perfilFixo'), foco = document.activeElement;
+  if (aberto && !col.contains(foco)) perfilFixo.volta = foco === document.body ? null : foco;
+  if (!aberto && col.contains(foco)) voltarFoco(perfilFixo.volta, perfilFixo.escolhido);
   perfilFixo.aberto = aberto;
   syncPerfilFixo();
-  if (aberto) posicionarPerfilFixo();
+  if (aberto) { posicionarPerfilFixo(); col.focus({ preventScroll: true }); } // no cartão, e não num botão: Espaço não aciona nada sem querer
 }
 // Clicou em alguém: mostra na coluna (abrindo, se estava recolhida). false: a coluna não cabe, quem chamou segue como antes
 // at: o elemento ou o clique de onde abriu; a miniatura nasce ao lado (sem cobrir o cartão da pessoa, se ele estava aberto)
@@ -88,7 +86,9 @@ function renderPerfilFixo(forcar = false) {
   const id = quemNoPerfilFixo(), corpo = $('perfilFixoCorpo');
   const nova = corpo.dataset.for !== id;
   if (nova) { pedirBio(id); pedirAtvh(id); requestProfileBg(id); } // como ao abrir o perfil da voz: pode ter mudado
+  col.setAttribute('aria-label', id === state.myId ? 'Seu perfil' : `Perfil de ${nameOf(id)}`);
   const { key, bg, dados } = dadosDoPerfil(id, 'fixo');
+  if (!nova && corpo.querySelector('input:active')) return; // no meio do arraste do volume: a próxima chamada redesenha
   if (forcar || nova || key !== perfilFixoKey) {
     perfilFixoKey = key;
     // Redesenhar não pode tirar o foco do teclado (o volume pelas setas) nem pular a rolagem de quem está lendo
@@ -99,9 +99,10 @@ function renderPerfilFixo(forcar = false) {
     pintarCaixaDoPerfil(corpo, dados.pid, bg);
     renderSkyPage(corpo, { ...dados, fixo: true });
     corpo.scrollTop = rolagem;
-    if (foco) [...corpo.querySelectorAll('[aria-label]')].find((e) => e.getAttribute('aria-label') === foco)?.focus();
+    if (foco) ([...corpo.querySelectorAll('[aria-label]')].find((e) => e.getAttribute('aria-label') === foco) || col).focus();
   }
   renderPerfilFixoLista(id);
+  posicionarPerfilFixo(); // a frase e a atividade chegam depois: cresceu, sobe
 }
 // A frase, o fundo, os recentes ou o modo gamer mudaram: redesenha se é de quem a coluna mostra (sem id: de todos)
 function perfilFixoMudou(id) {

@@ -132,8 +132,10 @@ const AppPreferences = (() => {
     const display = family ? body : fonts[0].display;
     return { body, display, console: font?.chat && family ? body : 'Tahoma, Verdana, sans-serif' };
   }
-  const defaults = { colors: { main: '#0B0D10', secondary: '#13161B', detail1: '#7FA3C7', detail2: '#39FF9F', text: '#D7DCE3', live: '', speaking: '', warn: '#D9A66C', line: '#232932' },
-    appearance: { glass: 'opaque', level: glassLevel.clear, border: 'solid', ambient: true, voiceSky: false, mirror: false, paneWidth: 0 },
+  // mirror: pessoas e chat na esquerda (o padrão) ou na direita. Fica fora de appearance: é a marca de que a pessoa já passou
+  // para o painel na esquerda (o appearance.mirror de antes não vale mais) e não muda ao trocar de tema
+  const defaults = { mirror: true, colors: { main: '#0B0D10', secondary: '#13161B', detail1: '#7FA3C7', detail2: '#39FF9F', text: '#D7DCE3', live: '', speaking: '', warn: '#D9A66C', line: '#232932' },
+    appearance: { glass: 'opaque', level: glassLevel.clear, border: 'solid', ambient: true, voiceSky: false, paneWidth: 0 },
     font: { family: 'system', custom: '', chat: false }, nameFont: '',
     // Calmo por padrão: só menção, mensagem privada e gente na sua transmissão tocam. salaGente: Alguém entrou/saiu da
     // sala; vozGente: os outros entrando e saindo da voz; chatMuted: cada mensagem do chat da sala. versao: ver normalize()
@@ -207,7 +209,7 @@ const AppPreferences = (() => {
     if (!t) return normalize(prefs);
     const colors = { ...defaults.colors, text: '', live: '', speaking: '', warn: '', line: '', ...t.colors };
     const before = normalize(prefs).appearance;
-    const appearance = { ...defaults.appearance, level: glassLevel[t.appearance.glass] ?? defaults.appearance.level, ambient: before.ambient, voiceSky: before.voiceSky, mirror: before.mirror, paneWidth: before.paneWidth, ...t.appearance };
+    const appearance = { ...defaults.appearance, level: glassLevel[t.appearance.glass] ?? defaults.appearance.level, ambient: before.ambient, voiceSky: before.voiceSky, paneWidth: before.paneWidth, ...t.appearance };
     // Tema com sons próprios (Top Gun): troca só os sons dos eventos dele; volume e o resto ficam
     const sounds = t.sounds ? { ...normalize(prefs).sounds, ...t.sounds } : undefined;
     return normalize({ ...prefs, colors, appearance, ...(sounds && { sounds }) });
@@ -237,7 +239,7 @@ const AppPreferences = (() => {
   function normalize(raw) {
     // Sem cores salvas: o tema padrão inteiro. Com cores, a opcional que faltar fica no automático ('').
     const base = raw?.colors ? { ...defaults.colors, ...Object.fromEntries(optionalColors.map(k => [k, ''])) } : defaults.colors;
-    const result = { colors: { ...base }, appearance: { ...defaults.appearance }, font: { ...defaults.font },
+    const result = { mirror: typeof raw?.mirror === 'boolean' ? raw.mirror : defaults.mirror, colors: { ...base }, appearance: { ...defaults.appearance }, font: { ...defaults.font },
       nameFont: cleanNameFont(raw?.nameFont), sounds: { ...defaults.sounds, levels: { ...defaults.sounds.levels } }, mensagens: { ...defaults.mensagens }, chat: { ...defaults.chat } };
     if (['sempre', '30'].includes(raw?.mensagens?.retencao)) result.mensagens.retencao = raw.mensagens.retencao;
     if (typeof raw?.mensagens?.backup === 'boolean') result.mensagens.backup = raw.mensagens.backup;
@@ -248,7 +250,6 @@ const AppPreferences = (() => {
     if (typeof level === 'number' && Number.isFinite(level)) result.appearance.level = Math.max(0, Math.min(100, Math.round(level)));
     if (typeof raw?.appearance?.ambient === 'boolean') result.appearance.ambient = raw.appearance.ambient;
     if (typeof raw?.appearance?.voiceSky === 'boolean') result.appearance.voiceSky = raw.appearance.voiceSky;
-    if (typeof raw?.appearance?.mirror === 'boolean') result.appearance.mirror = raw.appearance.mirror;
     result.appearance.paneWidth = paneWidth(raw?.appearance?.paneWidth);
     const custom = fontName(raw?.font?.custom);
     if (raw?.font?.family === 'custom' ? !!custom : fonts.some(f => f.id === raw?.font?.family)) result.font.family = raw.font.family;
@@ -267,6 +268,8 @@ const AppPreferences = (() => {
     if (typeof volume === 'number' && Number.isFinite(volume)) result.sounds.volume = Math.max(0, Math.min(100, Math.round(volume)));
     return result;
   }
+  // O painel desta pessoa ainda vai mudar de lado? (preferências salvas de antes, com ele na direita)
+  const mudaDeLado = raw => typeof raw?.mirror !== 'boolean' && raw?.appearance?.mirror !== true;
   function read(storage) { try { return normalize(JSON.parse(storage.getItem(key))); } catch { return normalize(null); } }
   function write(storage, value) { const normalized = normalize(value); storage.setItem(key, JSON.stringify(normalized)); return normalized; }
   const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
@@ -416,7 +419,7 @@ const AppPreferences = (() => {
     }
     stopAll() { for (const event of [...this.players.keys()]) this.stop(event); }
   }
-  return { key, sounds, events, statusIds, cleanStatus, dosOutros, defaults, optionalColors, glassModes, glassLevel, borderModes, fonts,
+  return { key, mudaDeLado, sounds, events, statusIds, cleanStatus, dosOutros, defaults, optionalColors, glassModes, glassLevel, borderModes, fonts,
     fontName, fontStacks, cleanNameFont, nameFontStack, borders, paneLimits, paneWidth, themes, skins, cleanSkin, applyTheme, currentTheme, hex, normalize, read, write, palette, glass, SoundPlayer };
 })();
 if (typeof module !== 'undefined') module.exports = AppPreferences;

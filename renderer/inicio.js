@@ -487,7 +487,6 @@ document.addEventListener('pointerdown', (e) => {
   closeShareDialog();
 });
 $('refreshSources').onclick = loadSources;
-$('refreshApps').onclick = loadAudioApps;
 // Desempenho, no menu da sala: o ícone das Estatísticas com o nome
 setIcon($('openStatsRoom'), 'stats', 'Estatísticas: desempenho do PC e a transmissão de cada pessoa');
 $('openStatsRoom').append(rotuloMenu('Desempenho'));
@@ -545,6 +544,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (!$('generalSettingsDialog').hidden) { if (!capturing) closeGeneralSettings(); } // trocando uma tecla, o Esc cancela só a troca
   else if (!$('personCard').hidden) closePersonCard();
+  else if (!$('volumePainel').hidden) setVolumePainel(false, true);
   else if ($('voiceJoinPop')) { closeVoiceJoinPop(); $('voiceJoinMore').focus(); }
   else if ($('voiceStackPop')) { closeVoiceStackPop(); $('voiceAvatars').querySelector('.voice-stack')?.focus(); }
   else if (!$('voiceMapPop').hidden) closeSkyPop();
@@ -574,4 +574,15 @@ setupYtEscolher(); // escolher a música no YouTube dentro do app (renderer/yout
 setupFila(); // a fila de músicas de cada canal (renderer/musica-fila.js)
 setupPhone();
 show('home');
+// O painel passou para a esquerda: grava a marca (AppPreferences.mirror) e avisa, uma vez só, quem já usava o app
+(() => {
+  let salvas = null;
+  try { salvas = JSON.parse(load(AppPreferences.key, 'null')); } catch {}
+  if (typeof salvas?.mirror === 'boolean') return;
+  saveAppPreferences();
+  // No iPhone o painel fica embaixo das telas: não há lado para avisar
+  if (AppPreferences.mudaDeLado(salvas) && load('primeiraEntrada') === '1' && document.documentElement.dataset.plataforma !== 'ios') {
+    toast('Pessoas e chat agora ficam na esquerda. Para voltar: Configurações › Aparência.', 'info', { label: 'Abrir', run: () => openGeneralSettings('appearance') });
+  }
+})();
 fecharAbertura(); // a logo animada sai (renderer/abertura.js)

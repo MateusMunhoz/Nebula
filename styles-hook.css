@@ -211,6 +211,4 @@
   filter: drop-shadow(0 0 8px rgba(var(--hk-soul-rgb), .5));
 }
 
-/* ---------- Interface espelhada: a cena troca de lado ---------- */
-:root[data-skin="hook"][data-mirror="on"] .home-screen::after { right: auto; left: 26px; text-align: left; background: linear-gradient(90deg, var(--hk-soul), transparent) top left / 120px 1px no-repeat; }
 :root[data-skin="hook"][data-gamer="on"] .home-screen .home-title { filter: none; }

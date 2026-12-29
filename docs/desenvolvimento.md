@@ -91,7 +91,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | — | `status.js`, `menu-pessoa.js`, `amigo-prova.js` | O status e o que ele cala; o menu do botão direito na pessoa; a prova de que a pessoa da sala é mesmo a conta do amigo |
 | — | `mensagens-conversa.js` | Mensagens privadas: a fila sem internet, silenciar, apagar deste PC e o menu da conversa |
 | — | `cores-miniatura.js` | A miniatura clicável de Configurações › Cores, com Desfazer e o aviso de contraste |
-| 23b | `perfil-fixo.js` (depois do `ceu-voz.js`) | Coluna do perfil: entre as telas e o painel, o perfil de uma pessoa sempre à vista (`renderSkyPage` no modo `fixo`, com `dadosDoPerfil` do `ceu-voz.js`), a lista "Na voz" no pé e o recolher (`perfilFixo.v1`). Pega os cliques em pessoas (`openSkyProfile` e `[data-profile]`) quando a janela tem 1160 px ou mais |
+| 23b | `perfil-fixo.js` (depois do `ceu-voz.js`) | Perfil num cartão que flutua ao lado de onde abriu (`renderSkyPage` no modo `fixo`, com `dadosDoPerfil` do `ceu-voz.js`); abre por `openSkyProfile` e leva o foco para dentro, devolvendo ao fechar |
 | 24 | `clipe-mp4.js`, `clipes.js` | Clipe dos últimos segundos com som: buffer dos pedaços H.264 (do modo "uma vez só", ou recodificados no "uma por pessoa"), som em AAC/Opus, MP4 com o `mp4-muxer` de `vendor/`, duração, atalho, tesoura e aviso ([spec](spec/clipes.md)) |
 | 25 | `assistir.js` | Quadros de vídeo, ver a própria transmissão, destaque, tela cheia |
 | 26 | `palco.js` | Como as telas assistidas se arrumam no palco |

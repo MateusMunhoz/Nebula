@@ -168,13 +168,13 @@ function memberRow(id, name, sharing) {
     const watching = state.in.has(id);
     const btn = botaoAoVivo(watching, watching ? `Parar de assistir ${name}` : `${name} está ao vivo. Clique para assistir`);
     btn.onclick = () => (watching ? stopWatching(id) : watch(id));
-    if (!watching && !canWatch(id)) { btn.disabled = true; btn.title = closedShareText(id); btn.setAttribute('aria-label', closedShareText(id)); }
+    if (!watching && !canWatch(id)) { btn.disabled = true; btn.querySelector('.wb-texto').textContent = 'Ao vivo'; btn.title = closedShareText(id); btn.setAttribute('aria-label', closedShareText(id)); }
     li.append(btn);
   }
   return li;
 }
 
-// O selo de quem transmite, na linha da pessoa: AO VIVO chamativo (clicar assiste); assistindo, ASSISTINDO (clicar
+// O botão de quem transmite, na linha da pessoa: ASSISTIR chamativo; assistindo, ASSISTINDO (clicar
 // para). No modo gamer, só o ícone de antes, pequeno (CSS: .watch-btn .wb-texto some e o ícone aparece)
 function botaoAoVivo(watching, titulo) {
   const btn = document.createElement('button');
@@ -183,7 +183,7 @@ function botaoAoVivo(watching, titulo) {
   setIcon(btn, watching ? 'monitorStop' : 'monitorPlay', titulo);
   const t = document.createElement('span');
   t.className = 'wb-texto';
-  t.textContent = watching ? 'Assistindo' : 'Ao vivo';
+  t.textContent = watching ? 'Assistindo' : 'Assistir';
   btn.append(t);
   return btn;
 }
@@ -293,11 +293,14 @@ function renderPalcoGente() {
   // Quem está no canal da música conta você mesmo sozinho na sala
   const gente = musica && !ids.length ? [pessoa(state.myId)] : ids.map(pessoa);
   // A grade é a sua chamada: só quem está na voz no seu canal (fora da voz, no da Voz geral, onde você entraria).
-  // Quem está em outra subsala ou fora da voz fica na lista do painel. Só você no canal: sem grade
-  const chamada = gente.filter((p) => p.naVoz && p.canal === ch);
-  const grade = chamada.some((p) => !p.eu);
+  // Quem está em outra subsala ou fora da voz fica na lista do painel, menos quem está ao vivo: a tela dela entra na
+  // grade. Só você no canal: a grade só tem quem transmite
+  const comigo = gente.filter((p) => p.naVoz && p.canal === ch);
+  const chamada = comigo.some((p) => !p.eu) ? comigo : [];
+  const cartoes = gente.filter((p) => chamada.includes(p) || (p.sharing && !p.eu));
+  const grade = cartoes.length > 0;
   // A tela de quem transmite: a mesma miniatura dos cartões do painel da voz, pedida a cada 15 s (assistir.js)
-  const aoVivo = grade ? chamada.filter((p) => p.sharing && !p.eu).map((p) => p.id) : [];
+  const aoVivo = cartoes.filter((p) => p.sharing && !p.eu && p.podeVer).map((p) => p.id);
   pedirMiniaturas(aoVivo); // sem ninguém ao vivo à vista: para de pedir e solta as imagens
   const previa = musica ? palcoPrevias.get(musica.videoId) : null;
   const key = JSON.stringify([musica && [musica.videoId, musica.title, musica.by, musica.playing, musica.pos, musica.at, musica.dur, musica.fila?.length, ch, previa?.canal, ouvindo], gente]);
@@ -317,7 +320,7 @@ function renderPalcoGente() {
   if (!grade) return;
   const g = document.createElement('div');
   g.className = 'pg-grade';
-  g.append(...chamada.map(palcoCartao));
+  g.append(...cartoes.map(palcoCartao));
   box.append(g);
   ajustarPalcoGrade();
 }
@@ -443,7 +446,7 @@ function palcoMusica(e, noCanal) {
   return el;
 }
 
-// Uma tela da grade: quem transmite aparece com a tela (Ao vivo; o mouse em cima mostra Assistir), os outros com a foto
+// Uma tela da grade: quem transmite aparece com a tela (Ao vivo e Assistir; fechada para você, para quem é), os outros com a foto
 // grande no meio. No pé, o nome, as barrinhas de quem fala e o microfone ou o fone desligados; falando, a borda fica
 // verde (o .speaking vem do voz.js, pelo data-person). A de quem transmite (e você pode ver) assiste; as outras mostram
 // o perfil (na coluna do perfil, ou no cartão da pessoa)
@@ -455,6 +458,7 @@ function palcoCartao(p) {
   if (el.tagName === 'BUTTON') {
     el.type = 'button';
     el.title = p.assistindo ? `Voltar para a tela de ${p.nome}` : `Assistir a tela de ${p.nome}`;
+    el.setAttribute('aria-label', el.title); // no modo gamer a pílula é só o ícone
     el.onclick = () => (p.assistindo ? setMinimizado(false, p.id) : watch(p.id));
   } else if (aoVivo) el.title = closedShareText(p.id);
   else markProfile(el, p.eu ? '' : p.id, p.nome);
@@ -473,10 +477,10 @@ function palcoCartao(p) {
       assistir.className = 'pg-assistir';
       const pilula = document.createElement('span');
       pilula.innerHTML = ICON.monitor;
-      pilula.append(p.assistindo ? 'Voltar' : 'Assistir');
+      pilula.append(Object.assign(document.createElement('b'), { textContent: p.assistindo ? 'Voltar' : 'Assistir' }));
       assistir.append(pilula);
       midia.append(assistir);
-    }
+    } else if (aoVivo) midia.append(Object.assign(document.createElement('span'), { className: 'pg-fechada', textContent: `Só para quem está em ${channelName(channelOfMember(p.id))}` }));
   } else {
     midia.classList.add('foto');
     midia.append(avatar(p.nome, p.eu ? '' : p.id));

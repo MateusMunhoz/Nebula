@@ -1069,10 +1069,8 @@ window.addEventListener('focus', () => {
 });
 
 // ---------- Perfil no mapa: clicar num planeta aproxima até a pessoa ----------
-// A pessoa grande no meio, numa órbita com as ações em volta, e o volume embaixo. Dos outros: Assistir, Perfil
-// (o cartão com volume e amizade; na caixinha da lista, Voltar o volume ao padrão), Silenciar para mim e Mudar de canal; de você: microfone, fone e Mudar de canal.
-// Só os ícones; o nome de cada ação fica na dica. Põe o mapa em foco; "‹ Mapa" ou Esc volta. Só redesenha quando algo mostrado muda (o volume
-// arrastando não perde o foco); quem fala acende sozinho pelo data-person (voz.js).
+// O perfil é o cartão que flutua (perfil-fixo.js); fora da sala à vista, a página no painel de voz (renderSkyPage). Só
+// redesenha quando algo mostrado muda (o volume arrastando não perde o foco); quem fala acende sozinho pelo data-person (voz.js).
 let skyJustClosed = null; // quem teve o perfil fechado por este clique (pointerdown); vale até o próximo clique
 let skyProfileBack = null; // o canal do cartão de onde o perfil foi aberto: sair do perfil volta para ele
 let skyFocusFrom = null; // 'pessoas': pela lista de Pessoas da sala; 'pilula': pela lista "Na voz" da pílula (o cartão fica nela)
@@ -1200,13 +1198,12 @@ function dadosDoPerfil(id, origem = '') {
   const v = me ? null : volOf(id);
   const channels = subsalasOn() ? ['', ...state.subsalas.map((s) => s.id)] : [];
   const here = voiceChannelOf(pid);
-  const canMove = channels.length > 1 && canDragVoice(pid);
   const bg = profileBgOf(pid); // o fundo do perfil da pessoa (renderer/fundo-perfil.js), se já chegou
   // O silêncio para a sala muda os botões e o cadeado sem mexer no micOff (alvo já mutado, liberado mas ainda mudo)
   const agora = Date.now();
   const sil = [silOf(me ? null : id)?.surdo ?? null, !!silOf(null), !!state.muteRoomOn, silencioHits.filter((t) => agora - t < 60000).length >= 3];
-  const key = JSON.stringify([origem, voiceNow, id, name, sharing, state.in.has(id), micOff, deafOn, sil, v?.muted, v?.voice, v?.screen, bg.length, bg.slice(-40), here, canMove, channels.map(channelName), photoHashOf(pid), bioDe(pid), atvDe(pid), [...(atvhDe(pid)?.jogos || []), ...(atvhDe(pid)?.musicas || [])].map((x) => [x.nome || x.artista, x.faixa, x.em, (x.imagem || x.capa || '').length]), contaDe(id), typeof friendsData === 'object' ? [friendsData.friends.length, friendsData.outgoing.length, friendsData.incoming.length] : 0]);
-  return { key, bg, dados: { id, me, pid, name, sharing, micOff, deafOn, v, channels, here, canMove: voiceNow && canMove, voiceNow } };
+  const key = JSON.stringify([origem, voiceNow, id, name, sharing, state.in.has(id), micOff, deafOn, sil, v?.muted, v?.voice, v?.screen, bg.length, bg.slice(-40), here, channels.map(channelName), photoHashOf(pid), bioDe(pid), atvDe(pid), [...(atvhDe(pid)?.jogos || []), ...(atvhDe(pid)?.musicas || [])].map((x) => [x.nome || x.artista, x.faixa, x.em, (x.imagem || x.capa || '').length]), contaDe(id), typeof friendsData === 'object' ? [friendsData.friends.length, friendsData.outgoing.length, friendsData.incoming.length] : 0]);
+  return { key, bg, dados: { id, me, pid, name, sharing, micOff, deafOn, v, here, voiceNow } };
 }
 // Pinta a caixa do perfil com a cor e o fundo da pessoa (CSS .has-bg); o fundo some ao fechar
 function pintarCaixaDoPerfil(box, pid, bg) {
@@ -1220,7 +1217,6 @@ function renderSkyProfile() {
   if (!id || (!me && !state.members.has(id)) || (homeId ? !$(homeId) || $(homeId).hidden : $('voiceSkyBox').hidden || !voiceNow)) return closeSkyProfile();
   // O mesmo cartão de perfil em todo lugar (.sky-page, renderSkyPage): sobe do pé do painel onde a pessoa foi clicada,
   // a lista de Pessoas da sala ou o painel de voz (na lista e no mapa), com o resto ainda à vista em cima
-  const list = true;
   const home = homeId ? $(homeId) : $('voicePane');
   if (box.parentElement !== home) home.append(box);
   box.style.left = box.style.top = '';
@@ -1228,124 +1224,53 @@ function renderSkyProfile() {
   box.classList.add('sky-page');
   box.style.setProperty('--orbit', '0.62');
   const { key, bg, dados } = dadosDoPerfil(id, skyFocusFrom);
-  if (key === skyFocusKey && !box.hidden) return placeSkyProfile();
+  if (key === skyFocusKey && !box.hidden) return;
   skyFocusKey = key;
   box.replaceChildren();
   pintarCaixaDoPerfil(box, dados.pid, bg);
-  if (list) return renderSkyPage(box, dados);
-  const { pid, name, sharing, micOff, deafOn, v, channels, here, canMove } = dados;
-
-  const back = document.createElement('button');
-  back.type = 'button';
-  back.className = 'btn small icon sky-focus-back';
-  setIcon(back, 'close', 'Fechar perfil');
-  back.onclick = leaveSkyProfile;
-
-  const orbit = document.createElement('div');
-  orbit.className = 'sky-orbit';
-  orbit.innerHTML = '<svg viewBox="0 0 170 170" aria-hidden="true"><circle cx="85" cy="85" r="75"/></svg>';
-  const av = avatar(me ? getName() : name, pid);
-  av.dataset.person = id;
-  av.classList.toggle('speaking', speaking.has(id));
-  orbit.append(av);
-  const act = (slot, icon, label, onclick, { pressed, disabled } = {}) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = `sky-act ${slot}`;
-    setIcon(b, icon, label);
-    if (pressed !== undefined) b.setAttribute('aria-pressed', String(pressed));
-    if (disabled) b.disabled = true;
-    b.onclick = onclick;
-    orbit.append(b);
-    return b;
-  };
-  // Você: microfone, fone e Mudar de canal em triângulo (t, r, l)
-  if (me) {
-    act('t', micOff ? 'micOff' : 'mic', micOff ? 'Ligar microfone' : 'Desligar microfone', () => $('voiceMute').click(), { pressed: micOff });
-    act('r', deafOn ? 'headphonesOff' : 'headphones', deafOn ? 'Ouvir vozes' : 'Silenciar vozes', () => $('voiceDeafen').click(), { pressed: deafOn });
-  } else {
-    // Assistir só aparece para quem está transmitindo; sem ele, os três que sobram ficam em triângulo (t, r, l)
-    const watching = state.in.has(id);
-    if (sharing) act('a1', 'eye', watching ? 'Parar de assistir' : 'Assistir', () => (watching ? stopWatching(id) : watch(id)));
-    // Perfil abre o cartão da pessoa (volume e amizade), no mapa e na lista
-    act(sharing ? 'a2' : 't', 'user', 'Perfil', (e) => openPersonCard(id, e.currentTarget, e.detail === 0));
-    act(sharing ? 'a3' : 'r', v.muted ? 'muted' : 'volume', v.muted ? 'Ouvir de novo' : 'Silenciar para mim', () => setVol(id, { muted: !v.muted }), { pressed: v.muted });
-  }
-  const moveBtn = act(sharing && !me ? 'a4' : 'l', 'moveTo', canMove ? 'Mudar de canal' : 'Sem outro canal', () => toggleSkyMoveMenu(moveBtn, pid, channels, here), { disabled: !canMove });
-  moveBtn.setAttribute('aria-haspopup', 'menu');
-
-  const title = document.createElement('h3');
-  title.id = 'skyFocusName';
-  title.className = 'sky-focus-name';
-  title.textContent = name;
-  paintName(title, pid);
-  // O estado em selos presos à bolinha (como em app de chamada), sem texto: AO VIVO embaixo, microfone e fone
-  // cortados nos cantos de baixo, silenciada para você no canto de cima; o nome de cada um na dica
-  av.classList.toggle('live', sharing);
-  const seal = (cls, icon, label) => {
-    const s = document.createElement('span');
-    s.className = `sky-seal ${cls}`;
-    s.innerHTML = ICON[icon];
-    s.title = label;
-    s.setAttribute('role', 'img');
-    s.setAttribute('aria-label', label);
-    orbit.append(s);
-  };
-  if (sharing) {
-    const live = document.createElement('span');
-    live.className = 'sky-live';
-    live.textContent = 'AO VIVO';
-    live.title = 'Transmitindo';
-    orbit.append(live);
-  }
-  if (micOff) seal('mic', micOffIcon(me ? null : id), micOffLabel(me ? null : id));
-  if (deafOn) seal('fone', foneOffIcon(me ? null : id), 'Fone silenciado');
-  if (v?.muted) seal('mudo', 'muted', 'Silenciada para você');
-  // O canal, pequeno, em cima do nome
-  const where = document.createElement('span');
-  where.className = 'sky-focus-where';
-  where.textContent = subsalasOn() ? channelName(here) : 'Na voz';
-  // Canal, nome e volume numa coluna: centrada embaixo da órbita na caixinha, ao lado dela na faixa do mapa
-  const info = document.createElement('div');
-  info.className = 'sky-focus-info';
-  info.append(where, title);
-  if (bioDe(pid)) { const f = document.createElement('p'); f.className = 'sky-focus-bio'; f.textContent = bioDe(pid); info.append(f); }
-  box.append(back, orbit, info);
-
-  if (v) info.append(skyVolumeRow(id, name, v));
-  box.hidden = false;
-  placeSkyProfile();
+  renderSkyPage(box, dados);
 }
-// Volume da voz (ou, com key 'screen', do som da transmissão) dessa pessoa para você, como no cartão: enquanto arrasta
-// só muda o som; ao soltar, salva. Silenciar para mim cala só a voz
-function skyVolumeRow(id, name, v, key = 'voice') {
-  const voz = key === 'voice', mudo = voz && v.muted;
-  const row = document.createElement('label');
+// Volume da voz (ou, com key 'screen', do som da transmissão) dessa pessoa para você: enquanto arrasta só muda o som; ao
+// soltar, salva. comMudo: o alto-falante no começo da linha, que cala a voz e a tela dela para você
+function skyVolumeRow(id, name, v, key = 'voice', comMudo = key === 'voice') {
+  const voz = key === 'voice';
+  const row = document.createElement('div');
   row.className = 'sky-focus-vol';
-  const icon = document.createElement('span');
-  icon.innerHTML = voz ? ICON.volume : ICON.monitor;
-  icon.className = mudo ? 'mic-off-icon' : 'mic-off-icon sky-vol-icon';
+  let icon;
+  if (comMudo) {
+    icon = document.createElement('button');
+    icon.type = 'button';
+    icon.className = 'pc-round';
+    setIcon(icon, v.muted ? 'muted' : 'volume', `Silenciar voz e tela de ${name}`);
+    if (v.muted) icon.title = `Ouvir ${name} de novo`; // o nome não muda (aria-pressed diz o estado): o foco volta por ele ao redesenhar
+    icon.setAttribute('aria-pressed', String(v.muted));
+    icon.onclick = () => setVol(id, { muted: !v.muted });
+  } else {
+    icon = document.createElement('span');
+    icon.className = 'pc-lead';
+    icon.innerHTML = ICON.monitor;
+  }
   const input = document.createElement('input');
   input.type = 'range';
   input.min = '0'; input.max = voz ? '200' : '100'; input.step = '5';
   input.value = String(v[key]);
   input.setAttribute('aria-label', voz ? `Volume da voz de ${name}` : `Som da transmissão de ${name}`);
   const out = document.createElement('output');
-  out.textContent = mudo ? 'mudo' : `${v[key]}%`;
+  out.textContent = v.muted ? 'Mudo' : `${v[key]}%`;
   input.oninput = () => {
     out.textContent = `${input.value}%`;
-    volumes[volKey(id)] = { ...volOf(id), [key]: Number(input.value), ...(voz && { muted: false }) };
+    volumes[volKey(id)] = { ...volOf(id), [key]: Number(input.value), muted: false };
     mixer.apply(id);
-    if (!voz) applyScreenVolume(id);
+    applyScreenVolume(id);
   };
-  input.onchange = () => setVol(id, { [key]: Number(input.value), ...(voz && { muted: false }) });
+  input.onchange = () => setVol(id, { [key]: Number(input.value), muted: false });
   row.append(icon, input, out);
   return row;
 }
 // Página do perfil (na lista): o painel de voz inteiro vira a pessoa. Em cima, o fundo do perfil (ou a cor dela) com a
-// setinha de voltar; a foto grande sobreposta, o nome e o canal; embaixo, as ações em lista, com nome, e o volume.
-// fixo: a coluna do perfil (renderer/perfil-fixo.js), sempre aberta: o X vira recolher a coluna, no canto do fundo
-function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, channels, here, canMove, voiceNow = true, fixo = false }) {
+// setinha de voltar; a foto grande sobreposta, o nome e o canal; embaixo, a ação principal e o "⋯", o volume, o que está
+// fazendo e os recentes. fixo: o cartão que flutua (renderer/perfil-fixo.js), com o X no canto do fundo
+function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, here, voiceNow = true, fixo = false }) {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
   const banner = el('div', 'sky-page-banner');
   const back = el('button', 'btn small icon ghost sky-page-back');
@@ -1402,21 +1327,22 @@ function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, cha
   if (bioDe(pid)) who.append(el('p', 'sky-focus-bio', bioDe(pid)));
   head.append(who, where);
   const list = el('div', 'sky-page-actions');
-  // A principal (mensagem ou amizade) leva o nome escrito; as outras são só o ícone, com o nome na dica
-  const act = (icon, label, onclick, { pressed, disabled, principal } = {}) => {
+  // A principal (mensagem ou amizade) leva o nome escrito (no modo gamer, só o ícone); o "⋯" é só o ícone, com o nome na dica
+  const act = (icon, label, onclick, { disabled, principal } = {}) => {
     const b = el('button', 'sky-page-act' + (principal ? ' principal' : ''));
     b.type = 'button';
     b.innerHTML = ICON[icon];
-    if (principal) b.append(label);
-    else { b.title = label; b.setAttribute('aria-label', label); }
-    if (pressed !== undefined) b.setAttribute('aria-pressed', String(pressed));
+    if (principal) b.append(el('span', 'acao-rotulo', label));
+    b.title = label;
+    b.setAttribute('aria-label', label);
     if (disabled) b.disabled = true;
     b.onclick = onclick;
     list.append(b);
     return b;
   };
   // No seu perfil não há microfone nem fone: eles ficam na barra flutuante (não se repetem pela tela)
-  if (!me) {
+  if (me) act('edit', 'Editar perfil', () => { fecharPerfilFixo(); $('navProfile').click(); }, { principal: true });
+  else {
     const fb = friendButton(id, nameOf(id));
     const done = fb.getAttribute('aria-disabled') === 'true';
     const amigos = done && fb.title.startsWith('Você e');
@@ -1427,7 +1353,7 @@ function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, cha
       const selo = el('span', 'sky-page-amigos', 'Amigos');
       selo.title = fb.title;
       nameRow.append(seloAmigo(id) || selo);
-      if (friend && typeof openDm === 'function') act('chat', 'Mandar mensagem', () => { closeSkyProfile(); void openDm(friend.id); }, { principal: true });
+      if (friend && typeof openDm === 'function') act('chat', 'Mandar mensagem', () => { fecharPerfilFixo(); closeSkyProfile(); void openDm(friend.id); }, { principal: true });
     } else {
       const label = fb.title.startsWith('Pedido') ? 'Pedido de amizade enviado' : fb.title.startsWith('Aceitar') ? 'Aceitar o pedido de amizade' : 'Adicionar como amigo';
       const add = act('userPlus', label, async () => {
@@ -1438,18 +1364,18 @@ function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, cha
       }, { disabled: done, principal: true });
       add.title = fb.title;
     }
-    if (voiceNow) act(v.muted ? 'muted' : 'volume', v.muted ? 'Ouvir de novo' : 'Silenciar para mim', () => setVol(id, { muted: !v.muted }), { pressed: v.muted });
-    // Silenciar para a sala, ao lado (voz.js › acoesSilencioSala)
-    if (voiceNow) for (const [icon, label, onclick, { disabled, title }] of acoesSilencioSala(id)) { const b = act(icon, label, onclick, { disabled }); b.classList.add('sala'); if (title) b.title = title; }
-  }
-  if (canMove && !me) { // no seu perfil não: você muda de canal clicando no canal da lista
-    const move = act('moveTo', 'Mudar de canal', () => toggleSkyMoveMenu(move, pid, channels, here));
-    move.setAttribute('aria-haspopup', 'menu');
+    // O resto (playlists, mencionar, mover, silenciar para a sala) fica no "⋯", o mesmo menu do botão direito
+    if (itensDaPessoa(id, true).length) {
+      const mais = act('more', `Mais opções de ${nameOf(id)}`, (e) => abrirMenuPessoa(id, mais, e.detail === 0, true));
+      mais.setAttribute('aria-haspopup', 'menu');
+    }
   }
   if (fixo) banner.append(back); else head.append(back);
   banner.append(face); // a foto fica dentro do fundo, no canto de baixo
-  box.append(banner, head);
-  // O que a pessoa está ouvindo e jogando (conta.js), numa caixa entre os nomes e as ações
+  box.append(banner, head, list);
+  if (v && voiceNow) box.append(el('span', 'sky-page-label', 'Volume da voz'), skyVolumeRow(id, name, v));
+  if (fixo && v && state.in.has(id)) box.append(el('span', 'sky-page-label', 'Som da transmissão'), skyVolumeRow(id, name, v, 'screen', !voiceNow));
+  // O que a pessoa está ouvindo e jogando (conta.js), numa caixa embaixo do volume
   const atv = atvDe(pid);
   if (atv) {
     const caixa = el('div', 'sky-page-atv');
@@ -1584,78 +1510,26 @@ Abrir no Spotify`;
       box.append(s);
     }
   }
-  if (list.childElementCount) box.append(list); // no seu perfil, sem outro canal, não sobra ação nenhuma
-  if (v && voiceNow) box.append(el('span', 'sky-page-label', 'Volume da voz'), skyVolumeRow(id, name, v));
-  // Na coluna, o som da tela também (no painel ele fica no cartão da pessoa, que a coluna substitui)
-  if (fixo && v && state.in.has(id)) box.append(el('span', 'sky-page-label', 'Som da transmissão'), skyVolumeRow(id, name, v, 'screen'));
   if (liveOther) {
     const watching = state.in.has(id);
     const bar = el('div', 'sky-page-livebar');
     const ic = el('span', 'slb-icon');
     ic.innerHTML = ICON.monitor;
-    const go = el('button', watching ? 'btn small' : 'btn small primary', watching ? 'Parar' : 'Assistir');
+    const go = el('button', watching ? 'btn small' : 'btn small primary');
     go.type = 'button';
-    go.title = watching ? 'Parar de assistir a tela' : 'Assistir a tela';
+    setIcon(go, 'eye', watching ? 'Parar de assistir a tela' : 'Assistir a tela');
+    go.append(el('span', 'acao-rotulo', watching ? 'Parar' : 'Assistir'));
     go.onclick = () => (watching ? stopWatching(id) : watch(id));
-    bar.append(ic, el('strong', 'slb-title', watching ? 'Você está assistindo' : `${name} está transmitindo`), go);
+    const fechada = !watching && !canWatch(id); // só para quem está no canal dela: sem botão que não faz nada
+    bar.append(ic, el('strong', 'slb-title', watching ? 'Você está assistindo' : fechada ? `Só para quem está em ${channelName(channelOfMember(id))}` : `${name} está transmitindo`), ...(fechada ? [] : [go]));
     box.append(bar);
   }
   box.hidden = false;
 }
-// A caixinha da lista: a foto de dentro dela fica centrada em cima da foto da linha (sem sair da janela). As linhas são
-// redesenhadas a toda hora, então acha a linha de novo pelo data-person. "fixed" conta a partir do body (que desce
-// pela barra de título): mede o 0 de verdade e desconta, como o cartão da pessoa
-function placeSkyProfile() {
-  const box = $('skyFocus');
-  if (voiceMapOn() || box.hidden || box.matches('.sky-head, .sky-page')) return; // a faixa e a página ficam no lugar delas
-  const row = $('voicePaneMembers').querySelector(`li.member[data-person="${CSS.escape(skyFocusId || '')}"]`);
-  const from = row?.querySelector('.avatar')?.getBoundingClientRect(), inner = box.querySelector('.sky-orbit .avatar');
-  box.style.left = box.style.top = '0px';
-  const origin = box.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
-  let left = (innerWidth - w) / 2, top = (innerHeight - h) / 2;
-  if (from && inner) {
-    const a = inner.getBoundingClientRect(); // com a caixa no 0: onde a foto de dentro fica em relação ao canto dela
-    left = from.left + from.width / 2 - (a.left - origin.left + a.width / 2);
-    top = from.top + from.height / 2 - (a.top - origin.top + a.height / 2);
-  }
-  left = Math.max(8, Math.min(left, innerWidth - w - 8));
-  top = Math.max(8, Math.min(top, innerHeight - h - 8));
-  box.style.left = `${left - origin.left}px`;
-  box.style.top = `${top - origin.top}px`;
-}
-// Mudar de canal: um menu com os outros canais, ao lado do botão
-function toggleSkyMoveMenu(btn, pid, channels, here) {
-  const box = $('skyFocus');
-  const open = box.querySelector('.sky-move-menu');
-  if (open) { open.remove(); btn.setAttribute('aria-expanded', 'false'); return; }
-  const menu = document.createElement('div');
-  menu.className = 'sky-move-menu';
-  menu.setAttribute('role', 'menu');
-  for (const ch of channels.filter((c) => c !== here)) {
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.setAttribute('role', 'menuitem');
-    item.textContent = channelName(ch);
-    item.onclick = () => { menu.remove(); moveVoiceTo(pid, ch); };
-    menu.append(item);
-  }
-  box.append(menu);
-  const b = btn.getBoundingClientRect(), r = box.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(b.left - r.left, r.width - menu.offsetWidth - 8))}px`;
-  menu.style.top = `${Math.min(b.bottom - r.top + 6, r.height - menu.offsetHeight - 8)}px`;
-  btn.setAttribute('aria-expanded', 'true');
-  menu.querySelector('button')?.focus();
-}
-// Clicar no perfil fora dos botões com o menu de canais aberto fecha só o menu; o perfil fecha pelo X, Esc ou um clique fora
-$('skyFocus').addEventListener('click', (e) => {
-  if (e.target.closest('button, input, label, .sky-move-menu')) return;
-  $('skyFocus').querySelector('.sky-move-menu')?.remove();
-});
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !skyFocusId || !$('personCard').hidden) return;
   e.stopImmediatePropagation(); // o Esc geral (inicio.js) fecharia o cartão que acabou de voltar
-  const menu = $('skyFocus').querySelector('.sky-move-menu');
-  if (menu) menu.remove(); else leaveSkyProfile();
+  leaveSkyProfile();
 });
 
 // ---------- Tela inicial (só no tema Padrão; o CSS esconde nos outros) ----------

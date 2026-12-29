@@ -126,8 +126,8 @@ function applyAppTheme(d = document) {
   const glass = AppPreferences.glass(appPreferences.colors, { ...appPreferences.appearance, glass: glassMode() });
   for (const [key, value] of Object.entries(glass || {})) root.style.setProperty(key, value);
   root.dataset.glass = glassMode();
-  // Interface espelhada: barrinha e painéis de chat e voz na esquerda (styles.css)
-  root.dataset.mirror = appPreferences.appearance.mirror ? 'on' : 'off';
+  // Pessoas e chat na esquerda, o padrão (styles.css)
+  root.dataset.mirror = appPreferences.mirror ? 'on' : 'off';
   if (skin === 'renascenca' && !root.dataset.obra) root.dataset.obra = nextRenaissanceWork();
   if (skin === 'topgun' && !root.dataset.foto) root.dataset.foto = nextTopGunPhoto();
   if (skin === 'hook' && !root.dataset.cena) root.dataset.cena = nextHookScene();
@@ -361,8 +361,9 @@ function setupAmbient() {
   };
   $('voiceSkyOn').onchange = () => setVoiceSkyOn($('voiceSkyOn').checked);
   $('mirrorOn').onchange = () => {
-    appPreferences.appearance = { ...appPreferences.appearance, mirror: $('mirrorOn').checked };
+    appPreferences.mirror = $('mirrorOn').checked;
     saveAppPreferences();
+    posicionarFlutuante(); // o player da música acompanha o palco (musica.js)
   };
   // Privacidade › Chat da sala: a prévia dos links do YouTube (renderer/chat.js); vale para as próximas mensagens
   $('chatPreviaYoutube').onchange = () => {
@@ -388,7 +389,7 @@ function renderAppearance() {
   renderGlassHint();
   $('ambientLight').checked = appPreferences.appearance.ambient;
   $('voiceSkyOn').checked = appPreferences.appearance.voiceSky;
-  $('mirrorOn').checked = appPreferences.appearance.mirror;
+  $('mirrorOn').checked = appPreferences.mirror;
   $('chatPreviaYoutube').checked = appPreferences.chat.previaYoutube;  if (!$('fontFamily').options.length) renderFontOptions();
   renderFontPreview();
 }
@@ -452,8 +453,8 @@ const settingsGroupOf = (name) => settingsTabs().find((t) => t.dataset.tab === n
 const settingsOpenOn = (group) => !$('generalSettingsDialog').hidden && settingsGroupOf(settingsTabNow) === group;
 // Grupos que dividem um botão da esquerda com outro (menos botões na barra): as abas dos dois aparecem juntas no topo.
 // O data-group das abas continua o de antes: é ele que liga e desliga o que só corre com o grupo à vista
-// Redesenho simples: Rede, Desempenho, Atalhos, Recursos extras e Ajuda dividem o botão Avançado
-const SETTINGS_NAV = { sons: 'voz', backup: 'privacidade', atalhos: 'avancado', stats: 'avancado', rede: 'avancado', extras: 'avancado', ajuda: 'avancado' };
+// Redesenho simples: Rede, Desempenho, Atalhos e Recursos extras dividem o botão Avançado
+const SETTINGS_NAV = { sons: 'voz', backup: 'privacidade', atalhos: 'avancado', stats: 'avancado', rede: 'avancado', extras: 'avancado' };
 const settingsNavOf = (group) => SETTINGS_NAV[group] || group;
 // Rede (servidor, endereços, mapa de conexões) é coisa de administrador: o Nebula se conecta sozinho. Fica à vista
 // para a conta com papel de administrador e quando o servidor da conta não está configurado (para configurá-lo)
@@ -475,7 +476,7 @@ function showSettingsTab(name, focus = false) {
   }
   for (const id of new Set(tabs.map(panel))) $('settingsPanel-' + id).hidden = id !== panel(tab);
   document.querySelector('.settings-tabs').hidden = tabs.filter((t) => !t.hidden).length < 2;
-  $('settingsAvancadoAviso').hidden = nav !== 'avancado';
+  $('settingsAvancadoAviso').hidden = nav !== 'avancado' || group === 'atalhos'; // atalho é de todo mundo
   for (const b of document.querySelectorAll('.settings-nav [data-group]')) {
     if (b.dataset.group === nav) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   }
@@ -526,7 +527,17 @@ function setupSettingsTabs() {
   }
   showSettingsTab(load('settingsTab') || 'voice');
 }
+// O leitor de tela fala o mesmo valor que está escrito ao lado de cada deslizante ("Sem som", "-50 dB"), venha de onde vier
+function setupValoresFalados() {
+  for (const valor of document.querySelectorAll('#generalSettingsDialog :is(.vd-value, output)')) {
+    const barra = valor.parentElement.querySelector('input[type=range]');
+    const falar = () => valor.textContent ? barra.setAttribute('aria-valuetext', valor.textContent) : barra.removeAttribute('aria-valuetext');
+    new MutationObserver(falar).observe(valor, { childList: true });
+    falar();
+  }
+}
 function setupGeneralSettings() {
+  setupValoresFalados();
   setupConnectivitySettings();
   setupSettingsTabs();
   setupAppearance();
@@ -577,7 +588,7 @@ function setupGeneralSettings() {
     };
     $('preview-' + event).onclick = async () => {
       if (!await appSounds.play(event, true)) $('settingsSaveStatus').textContent = appPreferences.sounds.volume === 0 || appPreferences.sounds.levels[event] === 0
-        ? 'Aumente o volume geral e o volume deste evento para ouvir a prévia.' : 'Não foi possível reproduzir este som.';
+        ? 'Aumente o volume dos avisos e o deste evento para ouvir a prévia.' : 'Não foi possível reproduzir este som.';
     };
   }
   $('salaGenteSound').onchange = () => { appPreferences.sounds.salaGente = $('salaGenteSound').checked; saveAppPreferences(); };
