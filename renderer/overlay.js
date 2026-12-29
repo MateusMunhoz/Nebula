@@ -162,7 +162,7 @@ function renderChatOverlay() {
     who.textContent = m.name;
     who.style.color = m.from === state.myId ? THEME.accent : personColor(m.from);
     who.style.marginRight = '6px';
-    row.append(who, m.text || `mandou ${m.file ? m.file.name : 'um arquivo'}`);
+    row.append(who, resumoDoChat(m));
     return row;
   }));
   // Acorda quando a próxima mensagem visível tiver que sumir

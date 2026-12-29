@@ -11,7 +11,7 @@ const ler = (arquivo) => fs.readFileSync(path.join(__dirname, '..', arquivo), 'u
 
 function renderer() {
   const janela = vm.createContext({ btoa, atob, TextEncoder, TextDecoder, URL, crypto: globalThis.crypto, console });
-  for (const arquivo of ['renderer/salas-amigos.js', 'renderer/chamada.js', 'renderer/mensagens.js']) vm.runInContext(ler(arquivo), janela);
+  for (const arquivo of ['renderer/resposta-modelo.js', 'renderer/salas-amigos.js', 'renderer/chamada.js', 'renderer/mensagens.js']) vm.runInContext(ler(arquivo), janela);
   return (codigo, dados = {}) => { Object.assign(janela, dados); return vm.runInContext(codigo, janela); };
 }
 

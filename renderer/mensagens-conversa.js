@@ -86,6 +86,7 @@ function dmLimparAnexos(mensagens) {
 function dmApagarMensagem(c, m) {
   const account = dm.account;
   c.messages = c.messages.filter((x) => x !== m);
+  if (c.resposta?.id === m.id) dmResponder(c, null);
   const refazer = () => { c.last = c.messages.at(-1) || null; c.shown = -1; dmSaveConv(c); dmGuardarEspera(); renderDm(); };
   refazer();
   const limpar = setTimeout(() => { if (dm.account === account && !c.messages.includes(m)) dmLimparAnexos([m]); }, 12000);
@@ -128,8 +129,9 @@ function itensDaConversa(id) {
 }
 const abrirMenuConversa = (id, onde, teclado = false) => abrirMenuSolto(onde, itensDaConversa(id), { rotulo: `Opções de ${friendName(id)}`, teclado });
 function itensDaMensagem(c, m) {
-  const itens = [];
-  if (m.text && !m.locked) itens.push({ rotulo: 'Copiar texto', icone: 'doc', acao: () => void copiar(m.text).then(() => toast('Texto copiado.')) });
+  const itens = [], corpo = RespostaModelo.corpo(m.text);
+  if (dmDefinitiva(c, m)) itens.push({ rotulo: 'Responder', icone: 'responder', acao: () => dmResponder(c, m) });
+  if (corpo && !m.locked) itens.push({ rotulo: 'Copiar texto', icone: 'doc', acao: () => void copiar(corpo).then(() => toast('Texto copiado.')) });
   if (m.seq === DM_RECUSADA) itens.push({ rotulo: 'Tentar de novo', icone: 'refresh', acao: () => { m.seq = DM_ESPERA; c.shown = -1; if (c.el) c.el.status.textContent = ''; dmSaveConv(c); void dmMandarFila(c); } });
   itens.push({ rotulo: 'Apagar deste PC', icone: 'lixo', perigo: true, acao: () => dmApagarMensagem(c, m) });
   return itens;

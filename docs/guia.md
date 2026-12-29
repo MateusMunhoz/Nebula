@@ -352,6 +352,12 @@ Para ver uma transmissão enquanto joga.
 ## Chat
 
 - **Mensagens:** Enter envia e Shift+Enter quebra a linha. Links abrem no navegador.
+- **Responder a uma mensagem** (na sala e nas conversas privadas): passe o mouse na mensagem, na imagem ou no arquivo e
+  clique na setinha, ou use **botão direito › Responder**. A mensagem escolhida aparece em cima do campo; o X ou o Esc
+  desistem, sem apagar o que você escreveu. A resposta sai com a citação (nome e trecho, ou a miniatura da imagem), também
+  quando você manda um anexo. Clicar na citação leva até a original, que fica acesa por instantes; se ela não está mais na
+  conversa, o app avisa. Quem usa uma versão antiga vê a citação como texto ("↪ Ana: bora jogar"). Pelo teclado: Tab chega à
+  setinha da última mensagem e ↑ ↓ andam pelas outras. Mensagem que ainda não foi enviada não tem Responder.
   - **No app nativo:** até 2000 letras (perto do limite aparece quantas já foram). O **botão direito** numa mensagem copia o
     texto ou o link. Escrevendo `@`, as setas escolhem a pessoa e **Enter** ou **Tab** põe o nome; Esc fecha a lista.
     Maiúsculas e minúsculas não fazem diferença.

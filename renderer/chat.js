@@ -22,6 +22,8 @@ const chat = {
   cards: new Map(),       // id do arquivo -> partes do cartão na tela
   urls: [],               // blob: criados, para liberar ao sair
   espera: [],             // { text, li } escrito com a conexão caída (mandarTextoNoChat)
+  linhas: new Map(),      // id da mensagem -> { m, li } à vista na lista: para citar e para ir até a original
+  resposta: null,         // { m, alvo } da mensagem que você está respondendo (responderNoChat)
   staged: [],             // { file, url } esperando o Enviar (a bandeja em cima do campo de mensagem)
 };
 
@@ -76,6 +78,7 @@ function resetChat(welcome) {
   chat.files.clear();
   chat.downloads.clear();
   chat.cards.clear();
+  chat.linhas.clear();
   chat.sending.clear();
   chat.unread = 0;
   chat.lastMsg = null;
@@ -83,6 +86,8 @@ function resetChat(welcome) {
   chat.divider = null;
   chat.supported = !!welcome && Array.isArray(welcome.features) && welcome.features.includes('chat');
   chat.log = ((welcome && welcome.chat) || []).slice(-100);
+  // Voltou para a mesma sala: a resposta que você escrevia continua; em outra, a mensagem não é dela
+  if (chat.resposta && !chat.log.some((m) => m.id === chat.resposta.m.id && m.ts === chat.resposta.m.ts)) responderNoChat(null);
   $('chatList').innerHTML = '';
   $('chatOff').hidden = !welcome || chat.supported;
   $('chatInput').disabled = $('chatAttach').disabled = !chat.supported;
@@ -95,7 +100,7 @@ function resetChat(welcome) {
 
 function onChatMessage(m) {
   if (m.id && chat.log.some(entry => entry.id === m.id)) return;
-  const calledMe = m.from !== state.myId && mentionsMe(m.text);
+  const calledMe = m.from !== state.myId && mentionsMe(RespostaModelo.corpo(m.text)); // só na resposta, não no trecho citado
   void appSounds.play(calledMe ? 'mention' : 'chat'); // menção tem som próprio
   // Cópia da conversa: se eu virar o host, o novo servidor continua daqui
   const { type, ...entry } = m;
@@ -119,10 +124,33 @@ function onChatMessage(m) {
   if (unseen) {
     chat.unread++;
     chat.divider.textContent = `${chat.unread} ${chat.unread === 1 ? 'mensagem nova' : 'mensagens novas'}`;
-    if ((!chat.open || away) && !calledMe) toast(`${m.name}: ${m.text || `mandou ${m.file.name}`}`);
+    if ((!chat.open || away) && !calledMe) toast(`${m.name}: ${resumoDoChat(m)}`);
   }
   if (calledMe) notifyMention(m);
   renderUnread();
+}
+
+// ---------- Responder (renderer/resposta.js) ----------
+// O que a mensagem diz, sem a citação que veio com ela: para os avisos e o chat por cima do jogo
+const resumoDoChat = (m) => RespostaModelo.corpo(m.text) || (m.file ? `mandou ${m.file.name}` : 'respondeu a uma mensagem');
+const trechoDoChat = (m) => RespostaModelo.corpo(m.text) || (m.file ? (CHAT_IMAGE_TYPES.includes(m.file.mime) ? 'Imagem' : `Arquivo: ${m.file.name}`) : 'Mensagem');
+const alvoDoChat = (m) => ({ id: m.id, nome: m.name, trecho: RespostaModelo.trecho(trechoDoChat(m)) || 'Mensagem', cor: personColor(m.from),
+  mini: m.file && chat.cards.get(m.file.id)?.card.querySelector('img.chat-image')?.src });
+function responderNoChat(m) {
+  const noFim = chatAtBottom();
+  chat.resposta = m ? { m, alvo: alvoDoChat(m) } : null;
+  pintarPrevia($('chatResposta'), chat.resposta?.alvo, () => { responderNoChat(null); $('chatInput').focus(); });
+  if (noFim) scrollChatToEnd(); // a prévia encolhe a lista
+  if (m) $('chatInput').focus();
+}
+// O nome e o trecho são os da original, se ela está aqui; os que vieram no texto podem mentir
+function citacaoDoChat(c, propria) {
+  const m = RespostaModelo.achar(c, [...chat.linhas.values()].map((x) => x.m).filter((x) => x.id !== propria), (x) => x.name, trechoDoChat);
+  return citacaoEl(m ? alvoDoChat(m) : c, (teclado) => {
+    const li = m && chat.linhas.get(m.id)?.li;
+    if (li) destacarMensagem(li, teclado);
+    return !!li;
+  });
 }
 
 // Texto sempre como texto; só endereços http(s) viram link, que abre no navegador, e @nome vira destaque
@@ -158,10 +186,11 @@ function appendMessage(m, live) {
     return;
   }
   const mine = m.from === state.myId;
+  const { citacao, corpo } = RespostaModelo.ler(m.text);
   const prev = chat.lastMsg;
   const grouped = !!prev && prev.from === m.from && m.ts - prev.ts < 5 * 60 * 1000;
   const li = document.createElement('li');
-  li.className = 'msg' + (mine ? ' mine' : '') + (grouped ? ' grouped' : '') + (!mine && mentionsMe(m.text) ? ' mentioned' : '');
+  li.className = 'msg' + (mine ? ' mine' : '') + (grouped ? ' grouped' : '') + (!mine && mentionsMe(corpo) ? ' mentioned' : '');
   const name = m.name; // as suas também com o seu nome, como os outros veem
   li.style.setProperty('--person', personColor(m.from));
   const d = new Date(m.ts);
@@ -181,20 +210,30 @@ function appendMessage(m, live) {
   // Com foto de perfil, ela vem antes do nome (quem não tem continua só com o nome colorido)
   if (photoHashOf(m.from)) line.append(mine ? avatar(m.name, m.from) : markProfile(avatar(m.name, m.from), m.from, name));
   line.append(who, sep);
-  if (m.text) {
+  if (corpo) {
     const text = document.createElement('span');
     text.className = 'msg-text';
-    textWithLinks(text, m.text);
+    textWithLinks(text, corpo);
     line.append(text);
   }
   const body = document.createElement('div');
   body.className = 'msg-body';
+  if (citacao) body.append(citacaoDoChat(citacao, m.id));
   body.append(line);
   if (m.file) body.append(fileCard(m, live));
   li.append(when, body);
+  if (m.id) {
+    li.append(botaoResponder(name, () => responderNoChat(m)));
+    li.oncontextmenu = (e) => {
+      e.preventDefault();
+      abrirMenuSolto({ x: e.clientX, y: e.clientY }, [{ rotulo: 'Responder', icone: 'responder', acao: () => responderNoChat(m) }], { rotulo: 'Opções da mensagem' });
+    };
+    chat.linhas.set(m.id, { m, li });
+  }
   $('chatList').append(li);
+  umTabPorLista($('chatList'));
   chat.lastMsg = { from: m.from, ts: m.ts };
-  if (m.text) void previaYoutubeNoChat(body, m.text);
+  if (corpo) void previaYoutubeNoChat(body, corpo);
   aparaChat();
 }
 // A lista do chat guarda as últimas CHAT_MAX_LINHAS na tela (a conversa da sala já guarda só 100): numa sala aberta o
@@ -210,6 +249,7 @@ function aparaChat() {
       const i = chat.urls.indexOf(url);
       if (i >= 0) { chat.urls.splice(i, 1); URL.revokeObjectURL(url); }
     }
+    for (const [id, x] of chat.linhas) if (x.li === velha) chat.linhas.delete(id);
     for (const [id, parts] of chat.cards) if (velha.contains(parts.card)) chat.cards.delete(id);
     velha.remove();
   }
@@ -477,13 +517,15 @@ function mandarTextoNoChat(text) {
   li.className = 'msg mine dm-esperando';
   const line = document.createElement('p');
   line.className = 'msg-line msg-text';
-  line.textContent = text;
+  const { citacao, corpo: resposta } = RespostaModelo.ler(text);
+  line.textContent = resposta;
   const nota = document.createElement('p');
   nota.className = 'dm-espera';
   nota.innerHTML = ICON.clock;
   nota.append('Vai quando a conexão com a sala voltar');
   const corpo = document.createElement('div');
   corpo.className = 'msg-body';
+  if (citacao) corpo.append(citacaoDoChat(citacao));
   corpo.append(line, nota);
   li.append(corpo);
   $('chatList').append(li);
@@ -499,9 +541,15 @@ function sendChat() {
   const text = input.value.trim();
   if ((!text && !chat.staged.length) || !chat.supported) return;
   const files = chat.staged.map((s) => s.file);
+  const alvo = chat.resposta?.alvo;
+  const comCitacao = alvo ? RespostaModelo.montar(alvo, text) : text;
+  // A sala corta em 2000: com a citação, avisa em vez de perder o fim
+  if (comCitacao.length > 2000) return toast(`Com a citação, a mensagem passa do limite. Tire ${comCitacao.length - 2000} letras.`, 'error');
   clearStaged();
-  if (files.length) attachFiles(files).then(() => { if (text) mandarTextoNoChat(text); });
-  else mandarTextoNoChat(text);
+  responderNoChat(null);
+  // Com arquivo, a citação vai no primeiro (e no texto, se nenhum arquivo pôde ir)
+  if (files.length) attachFiles(files, alvo && RespostaModelo.montar(alvo, '')).then((foi) => { if (text) mandarTextoNoChat(foi ? text : comCitacao); });
+  else mandarTextoNoChat(comCitacao);
   input.value = '';
   fitChatInput();
 }
@@ -594,8 +642,10 @@ async function withoutMetadata(file) {
   }
 }
 
-async function attachFiles(list) {
-  if (!chat.supported) return;
+// citacao: a primeira linha de uma resposta, que vai junto do primeiro arquivo. Devolve se algum foi
+async function attachFiles(list, citacao = '') {
+  if (!chat.supported) return false;
+  let foi = false;
   for (let file of list) {
     if (!file.size) continue;
     if (file.size > CHAT_MAX_FILE) { toast(`${file.name} passa de 200 MB e não pode ser enviado pelo chat.`, 'error'); continue; }
@@ -604,8 +654,10 @@ async function attachFiles(list) {
     file = clean;
     const id = crypto.randomUUID();
     chat.files.set(id, file);
-    send({ type: 'chat', file: { id, name: file.name, size: file.size, mime: file.type } });
+    send({ type: 'chat', file: { id, name: file.name, size: file.size, mime: file.type }, ...(citacao && !foi && { text: citacao }) });
+    foi = true;
   }
+  return foi;
 }
 
 // Ctrl+V na sala com imagem (print da tela) ou arquivo copiado: manda para o chat, como o clipe. Texto
@@ -775,7 +827,7 @@ function appendMentions(p, text) {
   p.append(text.slice(at));
 }
 function notifyMention(m) {
-  const body = (m.text || '').slice(0, 140);
+  const body = RespostaModelo.corpo(m.text).slice(0, 140);
   toast(`${m.name} mencionou você: ${body}`, 'mention');
   if (ocupadoAgora() || (document.hasFocus() && !document.hidden)) return; // ocupado: sem aviso do Windows (status.js)
   try {
@@ -1029,6 +1081,14 @@ function runChatCommand() {
   renderChatCommand();
 }
 $('chatInput').addEventListener('input', renderChatCommand);
+// Esc desiste da resposta, sem apagar o que você escreveu (a lista de @nomes e os comandos fecham antes)
+$('chatTab').addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !chat.resposta) return;
+  e.preventDefault();
+  e.stopPropagation();
+  responderNoChat(null);
+  $('chatInput').focus();
+});
 // Antes do Enter que envia (inicio.js): com um comando na linha, Enter (ou Tab) é dele, e não vai como mensagem
 $('chatInput').addEventListener('keydown', (e) => {
   if ($('chatCmd').hidden) return;

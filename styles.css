@@ -878,6 +878,34 @@ kbd { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); bo
 .chat-image-badge svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chat-image-wrap:hover .chat-image-badge, .chat-image-wrap:focus-within .chat-image-badge { opacity: 1; }
 
+/* Responder (renderer/resposta.js). A setinha tem o lugar dela reservado à direita: aparece sem empurrar nem cobrir o texto */
+#chatList .msg:not(.sistema) { position: relative; }
+#chatList .msg:not(.sistema) > .msg-body { padding-right: 28px; }
+.msg-responder { position: absolute; right: 0; top: -2px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.msg-responder[hidden] { display: none; }
+.msg-responder svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.msg:hover > .msg-responder, .msg-responder:focus-visible { opacity: 1; }
+.msg-responder:hover { color: var(--text); background: var(--panel-3); }
+.msg-responder:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+@media (hover: none) { .msg-responder { opacity: .7; } } /* no toque não há mouse em cima */
+/* A mensagem citada, na resposta enviada e na prévia em cima do campo: a barra e o nome na cor de quem escreveu */
+.citacao, .resposta-previa { display: flex; align-items: center; gap: 8px; min-width: 0; box-sizing: border-box; border: 0; border-left: 3px solid var(--citado, var(--muted)); border-radius: 4px; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); font: inherit; font-size: 12px; line-height: 1.4; text-align: left; }
+.citacao { align-self: flex-start; max-width: 100%; margin: 2px 0; padding: 4px 8px; cursor: pointer; }
+.citacao:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.citacao:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.resposta-previa { flex: none; padding: 6px 4px 6px 10px; }
+.resposta-previa[hidden] { display: none; }
+.resposta-previa .btn.icon { flex: none; }
+.citacao-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.citacao-texto > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.citacao-texto strong { color: var(--citado, var(--text)); }
+.citacao-texto span { color: var(--muted); }
+.citacao-mini { flex: none; width: 34px; height: 34px; border-radius: 4px; object-fit: cover; }
+/* Clicou na citação: a original fica acesa por instantes */
+.msg-destacada { border-radius: 6px; background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); animation: msg-destaque 1.8s ease-out; }
+@keyframes msg-destaque { from, 55% { background: color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); } to { background: transparent; box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) { .msg-destacada { animation: none; } .msg-responder { transition: none; } }
+
 /* Bandeja: arquivos esperando o Enviar, em cima do campo de mensagem */
 .chat-staged { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; border: 1px dashed var(--line-strong); border-radius: 8px; background: var(--sunken); max-height: 180px; overflow-y: auto; }
 .chat-staged[hidden] { display: none; }
@@ -2597,7 +2625,7 @@ input[type="search"]::-webkit-search-cancel-button:hover { background: var(--tex
 .dm-msg-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 2px; }
 .dm-msg-head .msg-time { width: auto; font-size: 12px; }
 .dm-window .dm-msg.grouped .dm-msg-head { display: none; }
-.dm-window .dm-msg .msg-line { margin: 0 -6px; padding: 1px 40px 1px 6px; border-radius: 6px; transition: background .15s; }
+.dm-window .dm-msg .msg-line { margin: 0 -6px; padding: 1px 58px 1px 6px; border-radius: 6px; transition: background .15s; }
 .dm-window .dm-msg:hover .msg-line { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .dm-dia { display: flex; align-items: center; gap: 8px; margin: 14px 0 2px; font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); list-style: none; }
 .dm-dia:first-child { margin-top: 4px; }
@@ -4637,7 +4665,9 @@ body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e
 .dm-esperando .msg-text { opacity: .65; }
 .dm-window .dm-msg > .dm-msg-mais { position: absolute; right: 0; bottom: 0; background: var(--panel-2); opacity: 0; }
 .dm-window .dm-msg:hover > .dm-msg-mais, .dm-msg-mais:focus-visible { opacity: 1; }
-.dm-window .dm-msg.grouped > .msg-time { right: 32px; }
+.dm-window .dm-msg > .msg-responder { right: 27px; top: auto; bottom: 1px; }
+/* A hora das seguidas sobe para a margem da linha de cima: embaixo ficam os dois botões */
+.dm-window .dm-msg.grouped > .msg-time { right: 4px; top: -18px; }
 
 /* ---------- Janela Música (renderer/musica-janela.js) ---------- */
 .modal.mj { padding: 16px; }

@@ -98,6 +98,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | 27 | `pip.js` | Janelas flutuantes |
 | 28 | `overlay.js` | Chat por cima do jogo |
 | 29 | `metadados.js` | Tira localização, autor, datas e outros metadados dos arquivos (fotos, vídeos, PDF, Office) antes de irem para o chat |
+| — | `resposta-modelo.js`, `resposta.js` | Responder (sala e mensagens privadas): o formato da citação, que viaja na 1ª linha do texto (`↪ Nome: trecho` + o id da original em caracteres invisíveis, igual ao do app nativo; testado em Node), e a setinha, a prévia e o pulo até a original |
 | 30 | `chat.js` | Mensagens, arquivos, não lidas |
 | 31 | `estatisticas.js` | Desempenho, aba Transmissão, codificador em uso |
 | 32 | `novidades.js`, `atualizacao.js` | `NOVIDADES` (gerada pelo `publicar.js` com os commits); atualização pela sala, pelo GitHub, o aviso e o cartão Novidades do Início |
