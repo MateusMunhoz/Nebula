@@ -66,9 +66,13 @@ h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px;
 /* A logo: três estrelas ligadas por pontilhados, sempre nas cores dela (não seguem o tema). O mesmo desenho do
    ícone do app (renderer/icone-app.js, LOGO). Nos pontilhados, os do meio misturam as cores das duas pontas. */
 :root { --logo-1: #FF6B61; --logo-2: #8B93FF; --logo-3: #22E5FA; }
-/* O ícone do app (renderer/icone-app.js): o N em branco sobre o magenta. É a logo do tema Padrão na barra de título, na
+/* O ícone do app (renderer/icone-app.js): o N em branco sobre a nebulosa azul, roxa e vermelha. É a logo do tema Padrão na barra de título, na
    primeira entrada e na abertura; os outros temas têm o desenho deles */
-:root { --logo-fundo: linear-gradient(155deg, #D8468F, #8E1F63); --logo-no-fundo: #FFFFFF; }
+:root {
+  --logo-fundo: radial-gradient(50% 50% at 50% 52%, #6B35D8B0, #6B35D800), radial-gradient(72% 72% at 92% 88%, #E0304AD0, #E0304A00),
+    radial-gradient(75% 75% at 12% 18%, #2F6BFFD0, #2F6BFF00), linear-gradient(155deg, #272C58, #281A46);
+  --logo-no-fundo: #FFFFFF;
+}
 :root:not([data-skin]) :is(.titlebar .app-logo, .ob-logo) { --logo-1: var(--logo-no-fundo); --logo-2: var(--logo-no-fundo); --logo-3: var(--logo-no-fundo); box-sizing: border-box; border-radius: 22%; background: var(--logo-fundo); }
 /* QR code (renderer/qr.js): sempre escuro sobre claro, em qualquer tema, senão a câmera não lê */
 :root { --qr-dark: #000000; --qr-light: #FFFFFF; }

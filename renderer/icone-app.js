@@ -1,6 +1,6 @@
 'use strict';
 // O ícone do app: o N de constelação do Nebula (três estrelas ligadas por pontilhados, o mesmo desenho da barra de título e
-// do Início: index.html, .app-logo) em branco sobre o fundo magenta, num canvas. Só o gerar-icone.js usa este arquivo, para
+// do Início: index.html, .app-logo) em branco sobre a nebulosa, num canvas. Só o gerar-icone.js usa este arquivo, para
 // fazer os ícones de assets/icone; o app aberto usa os arquivos prontos, iguais em qualquer tema. Os desenhos dos temas
 // abaixo ficam para os builds de tema (npm run dist:eva e dist:topgun).
 // Quadro de 0 a 100. Estrelas: [centro x, centro y, caminho SVG]; pontos: [x, y, raio]
@@ -10,8 +10,9 @@ const LOGO_STARS = [
   [71.5, 82, 'M71.5 67C72.63 76.5 77.01 80.88 86.5 82C77.01 83.13 72.63 87.51 71.5 97C70.38 87.51 66 83.13 56.5 82C66 80.88 70.38 76.5 71.5 67Z'],
 ];
 const LOGO_DOTS_G = [[22.6, 63.6, 2.5], [25.6, 50.2, 2.1], [28.8, 37, 2.5], [42.6, 29.6, 2.5], [47.6, 39.2, 2.2], [52.7, 48.8, 2.2], [58, 58.2, 2.6], [76.4, 57.4, 3], [79.5, 45, 2.6], [83, 32.8, 2.3], [87, 20.6, 2]];
-// O fundo: um quadrado de cantos redondos no magenta das nebulosas (a cor do hidrogênio brilhando), com o N em branco
-const LOGO_FUNDO = ['#D8468F', '#8E1F63'];
+// O fundo: um quadrado de cantos redondos azul-noite, com três manchas de nebulosa. O mesmo de --logo-fundo (styles.css)
+const LOGO_FUNDO = ['#272C58', '#281A46'];
+const LOGO_MANCHAS = [[0.12, 0.18, 0.75, '#2F6BFF', 'D0'], [0.92, 0.88, 0.72, '#E0304A', 'D0'], [0.5, 0.52, 0.5, '#6B35D8', 'B0']]; // x, y, raio, cor, força
 function fundoDoIcone(ctx, size, cores, margem = size >= 48 ? 0.04 : 0) { // margem: a sobra em volta que o sistema espera
   const m = Math.round(size * margem), t = size - 2 * m;
   const g = ctx.createLinearGradient(m, m, m + t / 2, m + t);
@@ -23,6 +24,14 @@ function fundoDoIcone(ctx, size, cores, margem = size >= 48 ? 0.04 : 0) { // mar
 function drawAppIcon(ctx, size, margem) {
   ctx.clearRect(0, 0, size, size);
   const { m, t } = fundoDoIcone(ctx, size, LOGO_FUNDO, margem);
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop'; // só dentro do quadrado
+  for (const [x, y, r, cor, forca] of LOGO_MANCHAS) {
+    const g = ctx.createRadialGradient(m + t * x, m + t * y, 0, m + t * x, m + t * y, t * r);
+    g.addColorStop(0, cor + forca); g.addColorStop(1, cor + '00');
+    ctx.fillStyle = g; ctx.fillRect(m, m, t, t);
+  }
+  ctx.restore();
   const pequeno = size <= 48, e = t * (pequeno ? 0.74 : 0.7) / 100;
   ctx.save();
   ctx.translate(m + t / 2 - 49.5 * e, m + t / 2 - 50 * e); // o meio do N no quadro de 0 a 100
