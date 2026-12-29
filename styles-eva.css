@@ -26,7 +26,7 @@
     linear-gradient(var(--eva-mark), var(--eva-mark)) 100% 100% / 2px 12px no-repeat;
   --eva-head: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><g fill='none' stroke='%23120820' stroke-width='2' stroke-linejoin='round'><path d='M9 29 L19 21 L24 33 L22 46 L14 51 L7 44 Z'/><path d='M55 29 L45 21 L40 33 L42 46 L50 51 L57 44 Z'/><path d='M32 9 L44 15 L50.5 28 L46 44 L38 50 L32 52 L26 50 L18 44 L13.5 28 L20 15 Z'/><path d='M32 9 L44 15 L50 27 L37 21 Z'/><path d='M19 29 L30 33 L32 39 L34 33 L45 29 L45 32.5 L34.5 36.5 L32 44 L29.5 36.5 L19 32.5 Z'/><path d='M21.5 34.5 L29 37.2 L28 39.4 L22 36.8 Z'/><path d='M42.5 34.5 L35 37.2 L36 39.4 L42 36.8 Z'/><path d='M16.5 43.5 L23 46.5 L22 50 L14.5 47 Z'/><path d='M47.5 43.5 L41 46.5 L42 50 L49.5 47 Z'/><path d='M24 48 L32 52 L40 48 L38.5 56 L33.5 60.5 L30.5 60.5 L25.5 56 Z'/><path d='M31 58 L33 58 L32.6 62.5 L31.4 62.5 Z'/><path d='M31 1.5 L33 1.5 L33 42 L32 46 L31 42 Z'/><path d='M31.35 35 L32.65 35 L32.4 40 L31.6 40 Z'/></g><path d='M9 29 L19 21 L24 33 L22 46 L14 51 L7 44 Z' fill='%234E2A80'/><path d='M55 29 L45 21 L40 33 L42 46 L50 51 L57 44 Z' fill='%234E2A80'/><path d='M32 9 L44 15 L50.5 28 L46 44 L38 50 L32 52 L26 50 L18 44 L13.5 28 L20 15 Z' fill='%237443B5'/><path d='M32 9 L44 15 L50 27 L37 21 Z' fill='%239366D8'/><path d='M19 29 L30 33 L32 39 L34 33 L45 29 L45 32.5 L34.5 36.5 L32 44 L29.5 36.5 L19 32.5 Z' fill='%233A1F66'/><path d='M21.5 34.5 L29 37.2 L28 39.4 L22 36.8 Z' fill='%23F5E663'/><path d='M42.5 34.5 L35 37.2 L36 39.4 L42 36.8 Z' fill='%23F5E663'/><path d='M16.5 43.5 L23 46.5 L22 50 L14.5 47 Z' fill='%23A3F43C'/><path d='M47.5 43.5 L41 46.5 L42 50 L49.5 47 Z' fill='%23A3F43C'/><path d='M24 48 L32 52 L40 48 L38.5 56 L33.5 60.5 L30.5 60.5 L25.5 56 Z' fill='%237F8FE6'/><path d='M31 58 L33 58 L32.6 62.5 L31.4 62.5 Z' fill='%23A3F43C'/><path d='M31 1.5 L33 1.5 L33 42 L32 46 L31 42 Z' fill='%23241440'/><path d='M31.35 35 L32.65 35 L32.4 40 L31.6 40 Z' fill='%23A3F43C'/></svg>");
 }
-:root[data-skin="eva"] ::selection { background: var(--accent); color: #000; }
+:root[data-skin="eva"] ::selection { background: var(--accent); color: var(--accent-ink); }
 
 /* ---------- Fundo: o interior do plug. Colmeia roxa e o brilho laranja do LCL subindo de baixo ---------- */
 :root[data-skin="eva"] body {
@@ -64,11 +64,11 @@
   font-family: var(--eva-mincho); font-weight: 800; letter-spacing: -.01em; color: var(--text);
 }
 :root[data-skin="eva"] :is(.settings-section h3, h3, .settings-label) {
-  font-family: var(--eva-mono); font-weight: 400; text-transform: uppercase; letter-spacing: .22em; font-size: 12px; color: var(--accent);
+  font-family: var(--eva-mono); font-weight: 400; text-transform: uppercase; letter-spacing: .22em; font-size: 12px; color: var(--accent-text);
 }
-:root[data-skin="eva"] .chat-title::after { content: "  通信回線"; font: 400 11px var(--eva-mono); letter-spacing: .2em; color: var(--accent); }
-:root[data-skin="eva"] #voicePaneTitle::after { content: "  音声"; font: 400 11px var(--eva-mono); letter-spacing: .2em; color: var(--accent); }
-:root[data-skin="eva"] .stream-pane-head h2::after { content: "  映像"; font: 400 11px var(--eva-mono); letter-spacing: .2em; color: var(--accent); }
+:root[data-skin="eva"] .chat-title::after { content: "  通信回線"; font: 400 11px var(--eva-mono); letter-spacing: .2em; color: var(--accent-text); }
+:root[data-skin="eva"] #voicePaneTitle::after { content: "  音声"; font: 400 11px var(--eva-mono); letter-spacing: .2em; color: var(--accent-text); }
+:root[data-skin="eva"] .stream-pane-head h2::after { content: "  映像"; font: 400 11px var(--eva-mono); letter-spacing: .2em; color: var(--accent-text); }
 
 /* ---------- Botões: laranja com a quina cortada, em caixa alta; os outros com contorno roxo ---------- */
 :root[data-skin="eva"] :is(.btn.primary, .btn.live) {
@@ -76,13 +76,13 @@
   text-transform: uppercase; letter-spacing: .12em; font-weight: 700; box-shadow: none; color: #000;
 }
 :root[data-skin="eva"] .btn:not(.primary):not(.live):not(.danger) { border-color: var(--line); box-shadow: none; }
-:root[data-skin="eva"] .btn:not(.primary):not(.live):not(.danger):hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+:root[data-skin="eva"] .btn:not(.primary):not(.live):not(.danger):hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); }
 /* Sair, encerrar e parar: a faixa de perigo embaixo */
 :root[data-skin="eva"] :is(.btn.danger, .room-menu-item.danger) {
   border-image: repeating-linear-gradient(-45deg, var(--warn) 0 6px, #000 6px 12px) 0 0 3 0 / 0 0 3px 0;
 }
 :root[data-skin="eva"] .workspace-tab[aria-pressed=true], :root[data-skin="eva"] .workspace-tab[aria-expanded=true] {
-  border-color: var(--accent); color: var(--accent); background: rgba(255, 138, 31, .10);
+  border-color: var(--accent); color: var(--accent-text); background: rgba(255, 138, 31, .10);
 }
 
 /* ---------- Telas: marcas de mira laranja nos cantos (verdes em quem fala) e rótulos de HUD ---------- */
@@ -102,7 +102,7 @@
 }
 :root[data-skin="eva"] .tile.speaking .tile-body::before { --eva-mark: var(--ok); }
 :root[data-skin="eva"] .tile-name { font-family: var(--eva-mono); letter-spacing: .06em; }
-:root[data-skin="eva"] .tile-name-text { text-transform: uppercase; color: var(--accent); }
+:root[data-skin="eva"] .tile-name-text { text-transform: uppercase; color: var(--accent-text); }
 :root[data-skin="eva"] .tile-chip { font-family: var(--eva-mono); font-weight: 400; letter-spacing: .12em; text-transform: uppercase; }
 :root[data-skin="eva"] .tile-chip:not(.live) { background: transparent; border: 1px solid var(--eva-purple-hi); color: var(--eva-purple-hi); }
 
@@ -132,10 +132,10 @@
 :root[data-skin="eva"] .eva-plate-rv { left: 44px; top: 84px; }
 :root[data-skin="eva"] .eva-plate-text { display: grid; gap: 6px; min-width: 0; }
 :root[data-skin="eva"] .eva-plate-unit {
-  font: 700 clamp(56px, 8vw, 104px)/.9 "Chakra Petch", var(--font-display); letter-spacing: .02em; color: var(--accent);
+  font: 700 clamp(56px, 8vw, 104px)/.9 "Chakra Petch", var(--font-display); letter-spacing: .02em; color: var(--accent-text);
 }
 :root[data-skin="eva"] .eva-plate-bar {
-  padding: 4px 10px 3px; background: var(--accent); color: #000; text-align: center; white-space: nowrap;
+  padding: 4px 10px 3px; background: var(--accent); color: var(--accent-ink); text-align: center; white-space: nowrap;
   font: 700 clamp(15px, 2vw, 24px)/1.1 "Chakra Petch", var(--font-display); letter-spacing: .03em;
 }
 :root[data-skin="eva"] .eva-plate-foot {
@@ -146,7 +146,7 @@
 :root[data-skin="eva"] .empty-stage::after {
   content: "EVANGELION UNIT-01  //  起動待機 STANDBY  //  シンクロ率 0.0%  //  パターン待ち";
   position: absolute; left: 18px; right: 18px; bottom: 14px; pointer-events: none; text-align: left; white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; font: 400 11px/1 var(--eva-mono); letter-spacing: .2em; color: var(--accent); opacity: .85;
+  text-overflow: ellipsis; font: 400 11px/1 var(--eva-mono); letter-spacing: .2em; color: var(--accent-text); opacity: .85;
 }
 :root[data-skin="eva"] .empty-stage p { position: relative; z-index: 1; color: var(--text); }
 
@@ -163,12 +163,12 @@
 :root[data-skin="eva"] .msg-line .avatar { display: none; }
 :root[data-skin="eva"] .msg-who { text-transform: uppercase; letter-spacing: .06em; font-weight: 400; }
 :root[data-skin="eva"] .msg-sep { font-size: 0; }
-:root[data-skin="eva"] .msg-sep::before { content: " > "; font-size: 13px; color: var(--accent); }
+:root[data-skin="eva"] .msg-sep::before { content: " > "; font-size: 13px; color: var(--accent-text); }
 :root[data-skin="eva"] .msg-text { color: var(--eva-amber); }
-:root[data-skin="eva"] .msg-text a { color: var(--ok); }
+:root[data-skin="eva"] .msg-text a { color: var(--ok-text); }
 :root[data-skin="eva"] .new-divider { font-family: var(--eva-mono); letter-spacing: .2em; text-transform: uppercase; }
 :root[data-skin="eva"] .chat-form { align-items: center; }
-:root[data-skin="eva"] .chat-form::before { content: "MAGI>"; flex: none; font: 400 13px/1 var(--eva-mono); letter-spacing: .08em; color: var(--accent); }
+:root[data-skin="eva"] .chat-form::before { content: "MAGI>"; flex: none; font: 400 13px/1 var(--eva-mono); letter-spacing: .08em; color: var(--accent-text); }
 :root[data-skin="eva"] .chat-form textarea {
   font-family: var(--eva-mono); color: var(--eva-amber); caret-color: var(--accent); background: #000; border-color: var(--line);
 }
@@ -177,7 +177,7 @@
 
 /* Avisos: tag do MAGI e a borda laranja */
 :root[data-skin="eva"] .toast { font-family: var(--eva-mono); letter-spacing: .04em; border-left: 3px solid var(--accent); }
-:root[data-skin="eva"] .toast::before { content: "MAGI // "; color: var(--accent); }
+:root[data-skin="eva"] .toast::before { content: "MAGI // "; color: var(--accent-text); }
 :root[data-skin="eva"] ::-webkit-scrollbar-thumb { background-color: rgba(255, 138, 31, .5) !important; border-radius: 0 !important; }
 
 /* ---------- Barra de título e logo: o rosto do EVA-01 e as leituras do plug ---------- */
@@ -189,13 +189,13 @@
 }
 :root[data-skin="eva"] .brand-mark::before { width: 34px; height: 34px; }
 :root[data-skin="eva"] .titlebar span { font-family: var(--eva-mono); font-weight: 400; letter-spacing: .2em; text-transform: uppercase; color: var(--text); }
-:root[data-skin="eva"] .titlebar .brand-name::after { content: "  //  EVANGELION 初号機"; color: var(--accent); }
+:root[data-skin="eva"] .titlebar .brand-name::after { content: "  //  EVANGELION 初号機"; color: var(--accent-text); }
 :root[data-skin="eva"] .titlebar::after {
   content: "ENTRY PLUG 挿入  ·  LCL 注水  ·  シンクロ率 41.3%"; position: absolute; right: 160px;
-  font: 400 11px/1 var(--eva-mono); letter-spacing: .2em; color: var(--ok); opacity: .85;
+  font: 400 11px/1 var(--eva-mono); letter-spacing: .2em; color: var(--ok-text); opacity: .85;
 }
 :root[data-skin="eva"] .brand-mark::after {
-  content: "// 汎用人型決戦兵器"; margin-left: 8px; font: 700 12px/1 var(--eva-mincho); letter-spacing: .2em; color: var(--accent);
+  content: "// 汎用人型決戦兵器"; margin-left: 8px; font: 700 12px/1 var(--eva-mincho); letter-spacing: .2em; color: var(--accent-text);
 }
 @media (max-width: 1000px) { :root[data-skin="eva"] .titlebar::after { display: none; } }
 
@@ -203,23 +203,23 @@
 .theme-decor {
   position: fixed; left: 0; top: calc(var(--workspace-top) + 8px); bottom: 16px; z-index: 1; width: 44px;
   display: flex; flex-direction: column; align-items: center; gap: 12px; overflow: hidden;
-  pointer-events: none; user-select: none; color: var(--accent);
+  pointer-events: none; user-select: none; color: var(--accent-text);
   font-family: "Share Tech Mono", Consolas, monospace; font-size: 12px; letter-spacing: .24em; line-height: 1;
 }
 .theme-decor > span { writing-mode: vertical-rl; flex: none; }
 .theme-decor .decor-num {
   writing-mode: horizontal-tb; font-family: "Chakra Petch", var(--font-display); font-weight: 700; font-size: 26px;
-  letter-spacing: -.02em; color: var(--accent); padding-bottom: 6px; border-bottom: 2px solid #A57BE6;
+  letter-spacing: -.02em; color: var(--accent-text); padding-bottom: 6px; border-bottom: 2px solid #A57BE6;
 }
 .theme-decor .decor-hazard {
   width: 10px; height: 44px; border: 1px solid color-mix(in srgb, var(--warn) 70%, transparent);
   background: repeating-linear-gradient(-45deg, var(--warn) 0 4px, transparent 4px 8px); opacity: .85;
 }
 .theme-decor .decor-jp { font-family: "Shippori Mincho B1 EVA", "Yu Mincho", "MS Mincho", serif; font-weight: 700; font-size: 15px; letter-spacing: .12em; color: var(--text); }
-.theme-decor .decor-unit { font-size: 19px; letter-spacing: .06em; color: var(--accent); }
+.theme-decor .decor-unit { font-size: 19px; letter-spacing: .06em; color: var(--accent-text); }
 .theme-decor .decor-en { color: #A57BE6; }
 .theme-decor .decor-rail { flex: 1 1 0; min-height: 24px; width: 1px; background: linear-gradient(var(--accent), #6B3FA0 70%, transparent); }
-.theme-decor .decor-code { color: var(--ok); font-size: 12px; }
+.theme-decor .decor-code { color: var(--ok-text); font-size: 12px; }
 .theme-decor .decor-sign { color: var(--muted); font-size: 12px; letter-spacing: .34em; }
 :root[data-skin="eva"] .screen { padding-left: 64px; }
 :root[data-skin="eva"] #room { padding-left: 56px; }
@@ -249,17 +249,17 @@
 }
 
 /* ---------- Listas de amigos e conversas (envelope) e subsalas ---------- */
-:root[data-skin="eva"] .hub-section { font-family: var(--eva-mono); text-transform: uppercase; letter-spacing: .22em; color: var(--accent); }
+:root[data-skin="eva"] .hub-section { font-family: var(--eva-mono); text-transform: uppercase; letter-spacing: .22em; color: var(--accent-text); }
 :root[data-skin="eva"] :is(.hub-room, .hub-badge, .voice-channel) { border-radius: 2px; }
-:root[data-skin="eva"] .hub-badge { background: var(--accent); color: #000; font-family: var(--eva-mono); }
+:root[data-skin="eva"] .hub-badge { background: var(--accent); color: var(--accent-ink); font-family: var(--eva-mono); }
 :root[data-skin="eva"] .hub-room .btn.small { letter-spacing: .08em; text-transform: uppercase; }
 :root[data-skin="eva"] #chatEmpty { font-family: var(--eva-mono); color: var(--eva-purple-hi); }
-:root[data-skin="eva"] #chatEmpty::before { content: "> MAGI: CANAL ABERTO. AGUARDANDO TRANSMISSÃO…\A"; white-space: pre-wrap; color: var(--accent); letter-spacing: .06em; }
+:root[data-skin="eva"] #chatEmpty::before { content: "> MAGI: CANAL ABERTO. AGUARDANDO TRANSMISSÃO…\A"; white-space: pre-wrap; color: var(--accent-text); letter-spacing: .06em; }
 
 /* ---------- Mensagens diretas: janelas com as marcas de mira, rótulo laranja e texto de terminal ---------- */
 :root[data-skin="eva"] .dm-window { border-radius: 2px; background: var(--eva-marks), linear-gradient(180deg, rgba(107, 63, 160, .22), transparent 120px), var(--panel); box-shadow: inset 0 2px 0 var(--accent), 0 14px 34px rgba(0, 0, 0, .5); }
 :root[data-skin="eva"] :is(.dm-chip-btn, .dm-dot) { border-radius: 2px; }
-:root[data-skin="eva"] .dm-bar-label { font-family: var(--eva-mono); text-transform: uppercase; letter-spacing: .2em; color: var(--accent); }
+:root[data-skin="eva"] .dm-bar-label { font-family: var(--eva-mono); text-transform: uppercase; letter-spacing: .2em; color: var(--accent-text); }
 :root[data-skin="eva"] .dm-chip { font-family: var(--eva-mono); font-size: 12px; letter-spacing: .04em; }
 :root[data-skin="eva"] :is(.dm-list, .dm-form textarea) { font-family: var(--eva-mono); color: var(--eva-amber); }
 :root[data-skin="eva"] .dm-form textarea { background: #000; caret-color: var(--accent); }

@@ -160,7 +160,7 @@ function renderChatOverlay() {
     });
     const who = d.createElement('strong');
     who.textContent = m.name;
-    who.style.color = m.from === state.myId ? THEME.accent : personColor(m.from);
+    who.style.color = personColor(m.from);
     who.style.marginRight = '6px';
     row.append(who, resumoDoChat(m));
     return row;

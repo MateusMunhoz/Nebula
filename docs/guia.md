@@ -917,7 +917,7 @@ A **miniatura do app**, na aba **Cores**, mostra o resultado na hora: passe o mo
 - **Detalhes 1:** botões, seleção e destaques.
 - **Detalhes 2:** indicadores de voz, conexão e avisos.
 
-Digite um hexadecimal de três ou seis dígitos, com ou sem `#`, ou use a amostra de cor. A mudança aparece imediatamente, inclusive nas janelas flutuantes abertas. Textos e tons de apoio se adaptam às cores escolhidas. Valores inválidos não substituem a última cor válida. **Restaurar cores padrão** recupera o tema oliva e amarelo.
+Digite um hexadecimal de três ou seis dígitos, com ou sem `#`, ou use a amostra de cor. A mudança aparece imediatamente, inclusive nas janelas flutuantes abertas. Textos e tons de apoio se adaptam às cores escolhidas: a letra dos botões, dos links e dos nomes clareia ou escurece até ficar fácil de ler, e o fundo fica com a cor exata que você escolheu. Valores inválidos não substituem a última cor válida. **Restaurar cores padrão** recupera o tema oliva e amarelo.
 
 No app nativo, a aba **Cores** mostra uma **miniatura do app** que muda junto com as cores. Em cima ficam os temas: passe o mouse num deles para ver como fica na miniatura, e clique para usar. Embaixo da miniatura, a **faixa** tem as oito partes que você pode mudar: **Fundo**, **Painéis**, **Destaque**, **Quem fala**, **Texto**, **Ao vivo**, **Avisos** e **Bordas**. Passe o mouse numa parte para ver contornado o que ela pinta; clique nela, ou direto no pedaço da miniatura, para mudar a cor. Embaixo da faixa ficam o código e a amostra da cor escolhida: clique na amostra para abrir a paleta, arraste no quadro para escolher o tom e na barra colorida para trocar a cor. O app muda enquanto você arrasta e salva quando você solta.
 

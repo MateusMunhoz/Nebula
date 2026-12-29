@@ -10,13 +10,12 @@ const THEME = {
   accentSoft: 'var(--accent-soft)', ok: 'var(--ok)', ink: 'var(--primary-ink)', glass: 'var(--theme-glass)',
   font: 'var(--font-body, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif)', // a fonte escolhida em Aparência
 };
-// Longe do amarelo (você) e do verde (quem fala), e legíveis sobre o oliva
-const PERSON_COLORS = ['#E3A76F', '#8FC1E3', '#D59BD0', '#7FD1C1', '#B9C7F2', '#E6C3A0'];
+// As cores das outras pessoas saem do tema (preferencias-modelo.js › palette), legíveis no fundo escolhido
 function personColor(id) {
-  if (!id || id === state.myId) return 'var(--accent)';
+  if (!id || id === state.myId) return 'var(--accent-text)';
   let h = 0;
   for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return PERSON_COLORS[h % PERSON_COLORS.length];
+  return `var(--pessoa-${h % 6 + 1})`;
 }
 
 // Bolinha da pessoa: a foto de perfil (renderer/fotos.js) ou a inicial. id vazio = eu.

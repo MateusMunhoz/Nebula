@@ -238,37 +238,54 @@ const AppPreferences = (() => {
     const other = rgb(b);
     return '#' + rgb(a).map((x, i) => Math.round(x * (1 - ratio) + other[i] * ratio).toString(16).padStart(2, '0')).join('').toUpperCase();
   }
-  // Texto preto ou branco sobre uma cor: o que tiver mais contraste pelo APCA (o contraste perceptivo do WCAG 3).
-  // O limiar antigo (luminância 0,179, do WCAG 2) punha preto cedo demais em tons médios: #787878 ficava com texto
-  // preto apagado, e azul, verde e rosa médios também. Pelo APCA, o cinza só passa para texto preto em #A4A4A4.
-  function apcaY(c) {
-    const [r, g, b] = rgb(c).map(v => (v / 255) ** 2.4);
-    const y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
-    return y < 0.022 ? y + (0.022 - y) ** 1.414 : y;
+  // Contraste do WCAG 2.2 (1 a 21): 4,5 é o mínimo do texto e 3 o do contorno dos campos (tests/contraste.test.js)
+  function luz(c) {
+    const [r, g, b] = rgb(c).map(v => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
-  function apcaContrast(text, bg) {
-    const t = apcaY(text), b = apcaY(bg);
-    if (b > t) { const s = (b ** 0.56 - t ** 0.57) * 1.14; return s < 0.1 ? 0 : (s - 0.027) * 100; }
-    const s = (b ** 0.65 - t ** 0.62) * 1.14; return s > -0.1 ? 0 : (s + 0.027) * 100;
+  function contraste(a, b) { const x = luz(a), y = luz(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  // Texto preto ou branco sobre uma cor: o de maior contraste. Um dos dois sempre passa de 4,5
+  // Cada pessoa tem uma cor (renderer/tema.js › personColor): longe do destaque (você) e do verde (quem fala)
+  const PESSOAS = ['#E3A76F', '#8FC1E3', '#D59BD0', '#7FD1C1', '#B9C7F2', '#E6C3A0'];
+  const ink = c => contraste('#000000', c) > contraste('#FFFFFF', c) ? '#000000' : '#FFFFFF';
+  // A cor, puxada para o destino só até alcançar o mínimo em todos os fundos. Sem jeito (fundos opostos), null
+  function legivel(cor, fundos, destino, min = 4.5) {
+    for (let r = 0; r <= 1; r += .05) { const c = mix(cor, destino, r); if (fundos.every(f => contraste(c, f) >= min)) return c; }
+    return null;
   }
-  const ink = c => Math.abs(apcaContrast('#000000', c)) > Math.abs(apcaContrast('#FFFFFF', c)) ? '#000000' : '#FFFFFF';
+  // O mesmo tom, no máximo de brilho: um vermelho escuro vira vermelho vivo, e não rosa
+  function aceso(c) {
+    const v = rgb(c), pico = Math.max(...v) || 1;
+    return '#' + v.map(x => Math.round(x * 255 / pico).toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
   const alpha = (c, a) => `rgba(${rgb(c).join(', ')}, ${a})`;
   function palette(colors) {
     const c = normalize({ colors }).colors;
     const text = c.text || ink(c.main), surface = c.text || ink(c.secondary), muted = mix(surface, c.secondary, .32);
     const live = c.live || c.detail1, speaking = c.speaking || c.detail2, warn = c.warn || c.detail2;
     const line = c.line || mix(c.secondary, surface, .18);
+    // Com o mouse em cima, o botão vai para o lado contrário da tinta: o contraste cresce
+    const comMouse = cor => mix(cor, ink(cor) === '#000000' ? '#FFFFFF' : '#000000', .12);
+    const sunken = mix(c.secondary, '#000000', .15), panel2 = mix(c.secondary, surface, .07), panel3 = mix(c.secondary, surface, .13);
+    // O destaque, o verde e o laranja escritos: o fundo e a borda levam a cor escolhida; a letra, a versão legível dela.
+    // suave: o fundo dela mesma, quase transparente (--accent-soft e os outros)
+    const letra = (cor, suave) => {
+      const fundos = [c.main, c.secondary, panel2, panel3, sunken, mix(c.secondary, cor, suave)];
+      return (luz(surface) > luz(cor) ? legivel(cor, fundos, aceso(cor)) || legivel(aceso(cor), fundos, '#FFFFFF') : legivel(cor, fundos, '#000000')) || cor;
+    };
+    const campo = c.line ? mix(c.line, surface, .3) : mix(c.secondary, surface, .45);
     return {
-      '--bg': c.main, '--bg-solid': c.main, '--panel': c.secondary, '--sunken': mix(c.secondary, '#000000', .15),
-      '--panel-2': mix(c.secondary, surface, .07), '--panel-3': mix(c.secondary, surface, .13),
+      '--bg': c.main, '--bg-solid': c.main, '--panel': c.secondary, '--sunken': sunken,
+      '--panel-2': panel2, '--panel-3': panel3,
       '--text': text, '--text-2': mix(text, c.main, .15), '--muted': mix(text, c.main, .3),
       '--surface-text': surface, '--surface-text-2': mix(surface, c.secondary, .15), '--surface-muted': muted,
-      '--line': line, '--line-strong': c.line ? mix(c.line, surface, .15) : mix(c.secondary, surface, .3), '--field-line': c.line ? mix(c.line, surface, .3) : mix(c.secondary, surface, .45),
-      '--primary': c.detail1, '--primary-hover': mix(c.detail1, ink(c.detail1), .12), '--primary-ink': ink(c.detail1),
-      '--accent': c.detail1, '--accent-ink': ink(c.detail1), '--accent-soft': alpha(c.detail1, .14),
-      '--live': live, '--live-fill': live, '--live-ink': ink(live),
-      '--ok': speaking, '--ok-soft': alpha(speaking, .1), '--warn': warn, '--warn-soft': alpha(warn, .12),
-      '--thumb': mix(c.secondary, '#000000', .15), '--theme-glass': alpha(c.secondary, .94),
+      '--line': line, '--line-strong': c.line ? mix(c.line, surface, .15) : mix(c.secondary, surface, .3), '--field-line': legivel(campo, [c.main, c.secondary, sunken], surface, 3) || campo,
+      '--primary': c.detail1, '--primary-hover': comMouse(c.detail1), '--primary-ink': ink(c.detail1),
+      '--accent': c.detail1, '--accent-ink': ink(c.detail1), '--accent-soft': alpha(c.detail1, .14), '--accent-text': letra(c.detail1, .14),
+      '--live': live, '--live-fill': live, '--live-hover': comMouse(live), '--live-ink': ink(live), '--live-text': letra(live, 0),
+      '--ok': speaking, '--ok-soft': alpha(speaking, .1), '--ok-text': letra(speaking, .1), '--ok-ink': ink(speaking), '--warn': warn, '--warn-ink': ink(warn), '--warn-soft': alpha(warn, .12), '--warn-text': letra(warn, .12),
+      ...Object.fromEntries(PESSOAS.map((cor, i) => [`--pessoa-${i + 1}`, letra(cor, 0)])),
+      '--thumb': sunken, '--theme-glass': alpha(c.secondary, .94),
       '--on-video': '#FFFFFF', '--scrim': 'rgba(0, 0, 0, .65)',
       'color-scheme': ink(c.main) === '#000000' ? 'light' : 'dark', // barras de rolagem e campos seguem o texto
     };
