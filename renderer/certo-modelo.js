@@ -38,7 +38,7 @@ function linhaDaSaida(eu) {
 }
 
 // rede: a última medida da conexão (voice.js › medidaDaVoz)
-const redeRuim = (r) => !!r && (r.perda >= 5 || r.rtt >= 300 || r.buffer > 300);
+const conexaoRuim = (r) => !!r && (r.perda >= 5 || r.rtt >= 300 || r.buffer > 300);
 
 // Por que a pessoa não ouve você, do mais certo para o que depende do PC dela
 function porQueNaoOuve(eu, p) {
@@ -73,7 +73,7 @@ function diagnostico({ eu, pessoas, foco }) {
     const { ouve, linha } = porQueNaoOuve(eu, p);
     const linhas = [linha];
     if (eu.naVoz && p.naVoz) {
-      if (redeRuim(p.rede)) linhas.push(linhaCerto('atencao', 'A internet entre vocês está ruim agora: a voz pode falhar ou atrasar.'));
+      if (conexaoRuim(p.rede)) linhas.push(linhaCerto('atencao', 'A internet entre vocês está ruim agora: a voz pode falhar ou atrasar.'));
       if (p.resposta?.soOuvindo) linhas.push(linhaCerto('info', `${p.nome} está sem microfone, só ouvindo.`));
       else if (p.mudo) linhas.push(linhaCerto('info', `${p.nome} está com o microfone desligado.`));
       if (p.meuVolumeZero) linhas.push(linhaCerto('atencao', `Você não ouve ${p.nome}: o volume está em zero no seu PC.`, 'volume'));

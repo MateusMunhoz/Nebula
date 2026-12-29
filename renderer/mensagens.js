@@ -165,7 +165,7 @@ function avisarDm(c, m) {
   const conta = dm.account, nome = friendName(c.id);
   const comTexto = appPreferences.mensagens.avisoTexto && !state.sharing; // transmitindo, o aviso apareceria na tela dos outros
   try {
-    const n = new Notification(comTexto ? nome : `Mensagem nova de ${nome}`, { tag: 'dm-' + c.id, silent: true, // o som é o do app
+    const n = new Notification(comTexto ? nome : state.sharing ? 'Mensagem nova' : `Mensagem nova de ${nome}`, { tag: 'dm-' + c.id, silent: true, // o som é o do app
       ...(comTexto ? { body: dmTrecho(m).slice(0, 140) } : {}) });
     n.onclick = () => {
       window.focus();

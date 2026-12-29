@@ -534,6 +534,7 @@ function stopWatching(id, notify = true) {
   link.pc.close();
   link.tile.video.srcObject = null;
   if ($('telaMenu').dataset.tela === id) fecharMenuTela();
+  if (aponto.id === id) pararDeApontar();
   link.tile.el.remove();
   state.in.delete(id);
   if (link.self) renderCamVoce(); // fechou o seu quadro com a câmera ligada: a miniatura assume

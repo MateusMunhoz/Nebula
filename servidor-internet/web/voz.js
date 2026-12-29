@@ -82,6 +82,7 @@ const Voz = (() => {
   // Já na conversa, só ouvindo: tenta o microfone de novo (direto no toque) e troca a faixa sem sair
   function ligarMic() {
     return pedirMic().then(() => {
+      if (!S.sessao) { S.stream.getTracks().forEach((t) => t.stop()); S.stream = null; throw new Error('saiu da sala'); } // saiu antes de responder ao navegador
       const faixa = S.stream.getAudioTracks()[0];
       return Promise.all([...S.pares.values()].map((p) => p.pc.getSenders()[0]?.replaceTrack(faixa).catch(() => {})));
     }).then(() => mudo(false));

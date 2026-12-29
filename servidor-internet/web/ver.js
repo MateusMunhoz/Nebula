@@ -67,6 +67,7 @@ function receber(m) {
     }
     atualizar();
   } else if (m.type === 'error') {
+    if (convite && /convite não vale/.test(m.message)) largarConvite();
     aviso(String(m.message || 'Não consegui entrar.'), true);
   } else if (m.type === 'member-joined') {
     S.membros.set(m.id, { id: m.id, name: m.name, sharing: !!m.sharing, shareInfo: m.shareInfo || null });
@@ -380,7 +381,7 @@ function rotuloMudo() {
 }
 $('mudo').onclick = () => {
   if (Voz.soOuvindo()) {
-    Voz.ligarMic().then(() => { meuMudo = false; rotuloMudo(); }, () => estado('Não consegui usar o microfone. Libere nas permissões do navegador e toque de novo.'));
+    Voz.ligarMic().then(() => { meuMudo = false; rotuloMudo(); }, () => { if (Voz.ativo()) estado('Não consegui usar o microfone. Libere nas permissões do navegador e toque de novo.'); });
     return;
   }
   meuMudo = !meuMudo; rotuloMudo(); Voz.mudo(meuMudo);
@@ -421,6 +422,14 @@ function lerConvite() {
     return cv && cv.v === 1 && cv.modo === 'internet' && /^[A-HJ-NP-Z2-9]{6}$/.test(cv.codigo) && /^[A-Za-z0-9_-]{43}$/.test(cv.passe)
       ? { codigo: cv.codigo, passe: cv.passe } : null;
   } catch { return null; }
+}
+// O link deixou de valer (trocaram a senha): volta a tela comum, com o código preenchido, para digitar a senha
+function largarConvite() {
+  convite = null;
+  $('entrar').classList.remove('convite');
+  $('titulo').textContent = 'Entrar na sala';
+  $('dicaEntrada').textContent = 'Este convite não vale mais. Peça a senha a quem chamou você, ou um convite novo.';
+  $('senha').focus();
 }
 function abrirConvite() {
   if (S.ws) return;

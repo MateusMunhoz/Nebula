@@ -79,7 +79,7 @@ app.whenReady().then(async () => {
 
     await run(`window.__foco = false; state.sharing = {}; 1`);
     a = await servidor(msg('transmitindo'));
-    check('Transmitindo a tela, o texto não aparece', a[0]?.titulo === 'Mensagem nova de Ana' && !a[0].corpo, a);
+    check('Transmitindo a tela, nem o texto nem o nome aparecem', a[0]?.titulo === 'Mensagem nova' && !a[0].corpo, a);
     await run(`state.sharing = null; 1`);
     await run(`window.__foco = false; openGeneralSettings('activity'); $('dmAvisoTexto').click(); 1`);
     a = await servidor(msg('segredo'));

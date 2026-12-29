@@ -272,7 +272,9 @@ test('passe pelo navegador: o convidado entra visível e sem senha; o espectador
   assert.equal((await connect(url, { room: sala, role: 'convidado', name: 'X', passe: outro, client: client() })).first.type, 'error');
   a.send({ type: 'senha', password: 'uva-verde' });
   await a.wait((m) => m.type === 'senha');
-  assert.equal((await connect(url, { room: sala, role: 'convidado', name: 'X', passe, client: client() })).first.type, 'error');
+  const recusa = (await connect(url, { room: sala, role: 'convidado', name: 'X', passe, client: client() })).first;
+  assert.equal(recusa.type, 'error');
+  assert.match(recusa.message, /convite não vale/); // o ver.js procura este texto para mostrar o campo da senha
 });
 
 test('passe tirado (null) para de valer', async (t) => {

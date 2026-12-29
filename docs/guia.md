@@ -815,7 +815,7 @@ O **telefone** no chip da conversa (ou ao lado do nome, na aba **Amigos** de **A
   Com o Nebula fora de foco, ou com a conversa fechada, aparece também um aviso do Windows com o nome e o começo da mensagem;
   clicar nele abre a conversa. Várias seguidas da mesma pessoa ficam num aviso só. Conversa silenciada e status **Ocupado** não
   avisam. Para não mostrar o texto: **Configurações › Privacidade › Mostrar o texto da mensagem no aviso**. Enquanto você
-  transmite a tela, ele nunca aparece.
+  transmite pelo Nebula, o aviso não mostra nem o texto nem o nome.
   No app nativo, com ele fora de foco, toca o som e aparece uma notificação do Windows, mesmo com a conversa aberta. Enquanto você
   transmite, a notificação não mostra o texto. Para calar uma conversa: **⋯ › Silenciar** (as ligações continuam tocando).
 - **Arquivos e imagens:** pelo clipe, colando (Ctrl+V) ou arrastando para a janela, até 200 MB, sem metadados (como no chat da sala). Só pela conexão direta: arquivo nunca passa pelo servidor, então sem ela o clipe fica apagado. Imagem de até 8 MB chega sozinha, aparece na conversa e fica guardada, protegida, neste PC; outro arquivo chega com **Baixar**, que traz direto do PC de quem mandou enquanto o app dele estiver aberto, e depois **Salvar**.

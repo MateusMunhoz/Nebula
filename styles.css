@@ -4512,6 +4512,7 @@ details.sound-group > .sound-row + .sound-row { margin-top: 4px; }
 .tile-rede-faixa { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 12px; border-radius: 16px; border: 1px solid var(--warn); background: var(--bg-solid); color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.35; }
 .tile-rede-faixa svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--warn); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tile-rede-faixa .btn { flex: none; margin-right: -6px; pointer-events: auto; }
+.tile:not(.small):has(.tile-apontar) .tile-rede { top: 100px; } /* embaixo do botão Apontar */
 .tile.small .tile-rede { top: 34px; left: 6px; right: 6px; }
 .tile.small .tile-rede-faixa { padding: 3px 8px; font-size: 12px; }
 .tile.small .tile-rede-faixa .btn { display: none; }
@@ -4869,7 +4870,7 @@ ul + .mj-lado-titulo { margin-top: 14px; }
 .ajuda-faixa button { flex: none; height: 24px; margin: -2px 0; padding: 0 12px; border: 0; border-radius: 12px; background: var(--primary); color: var(--primary-ink); font: inherit; font-weight: 700; cursor: pointer; }
 .ajuda-faixa button:hover { background: var(--primary-hover); }
 .ajuda-faixa button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* Quem aponta: o botão em cima da imagem (abaixo do aviso de internet) e a camada que recebe o clique */
+/* Quem aponta: o botão em cima da imagem (acima do aviso de internet) e a camada que recebe o clique */
 .tile-apontar { position: absolute; top: 52px; right: 12px; z-index: 4; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); pointer-events: none; transition: opacity .2s ease; }
 .tile-apontar .btn { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 999px; box-shadow: var(--shadow-2); pointer-events: auto; }
 .tile-apontar .btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }

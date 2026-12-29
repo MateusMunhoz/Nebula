@@ -485,7 +485,7 @@ function createInternetServer(options = {}) {
         // Com passe: um passe ativo da sala, ou (voltando depois de a conexão cair) o mesmo passe com que entrou,
         // mesmo que quem convidou já tenha saído
         const back = found && !pelaWeb && /^\d{1,6}$/.test(String(msg.resume || '')) ? found.members.get(String(msg.resume)) : null;
-        // Pelo navegador, o passe só vale para o convidado, que aparece na sala; assistir invisível continua pedindo a senha
+        // Pelo navegador, o passe só vale para o convidado, que aparece na sala; assistir invisível só com a senha da sala (se tiver uma)
         const viaPasse = !espectador && !!found && typeof msg.passe === 'string' && (found.passes.check(msg.passe) ||
           !!(back?.passeDigest && PASSE_RE.test(msg.passe) && crypto.timingSafeEqual(back.passeDigest, found.passes.digest(msg.passe))));
         if (!found || (!viaPasse && !found.check(msg.password))) {

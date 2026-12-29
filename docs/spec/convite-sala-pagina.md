@@ -40,7 +40,7 @@ revogar o link. Para cancelar, vale o de hoje: **Mudar a senha**.
 
 **Entrar pelo navegador (aprovado em 29/12/2026):** botão da página do convite que abre `/ver#c=<convite>` no servidor das salas.
 - Só aparece para os servidores da lista `NAVEGADOR` (`razze-api/convite-sala.js`) e com passe: um convite estranho não leva ninguém a outro endereço.
-- O passe vale só para o **convidado**, que aparece como "Nome (convidado)". Assistir invisível continua pedindo a senha.
+- O passe vale só para o **convidado**, que aparece como "Nome (convidado)". Assistir invisível não aceita o passe: pede a senha, e numa sala sem senha basta o código (já era assim).
 - A pessoa só escreve o nome. Sem microfone, entra só para ouvir e pode ligá-lo depois, sem sair.
 - O servidor das salas é atualizado **antes** da RazzeAPI: com ele antigo, o link abre a tela comum, vazia.
 
