@@ -907,7 +907,7 @@ O botão **Perfil** (no alto da barrinha) abre **Seu perfil**, com duas partes n
 
 O painel **Voz** mostra os participantes, seus controles de volume e botões para entrar, sair, mutar e silenciar as vozes. Quem está transmitindo aparece em cima da lista, em **Transmitindo**, num cartão com a miniatura da tela (selo **Ao vivo**, **Assistindo** ou **Em pausa**): clicar assiste; assistindo, para. A mesma miniatura fica nos cartões do palco vazio, que só mostram quem está fazendo algo (transmitindo, jogando ou ouvindo música); quem só está na sala ou na voz não ganha cartão. No palco, os cartões ficam em seções pelo que cada um está fazendo, com quantos estão nela, das maiores para as menores: **Jogando** (uma seção por jogo, como **Jogando Deadlock**; quem transmite o jogo fica nela, com a tela no cartão), **Transmitindo** (só quem transmite sem jogo conhecido), **Spotify** e **Ouvindo música** (outros players). O volume de cada um aparece com o mouse em cima (ou sempre, se você mudou ou silenciou). Mostrar ou ocultar esse painel não liga nem desliga o microfone. Da mesma forma, ocultar **Transmissão** não encerra uma transmissão em andamento; use o botão **Parar** para encerrá-la.
 
-A **miniatura do app**, na aba **Cores**, mostra o resultado na hora: passe o mouse para ver qual cor pinta cada parte e clique para mudar.
+A **miniatura do app**, na aba **Cores**, mostra o resultado na hora: passe o mouse para ver qual cor pinta cada parte e clique nela para escolher a cor (o seletor abre ali mesmo; pelo teclado, Tab e Enter). Vale em todos os temas, também nas cenas do Hook.
 **Voltar esta cor** desfaz só ela; **Desfazer** volta a última mudança. Se o texto ficar difícil de ler, um aviso aparece.
 
 - **Principal:** fundo do aplicativo.

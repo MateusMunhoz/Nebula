@@ -13,7 +13,7 @@ app.whenReady().then(async()=>{
   })) ipcMain.handle(channel,()=>value);
   const win=new BrowserWindow({show:false,width:1200,height:780,webPreferences:{backgroundThrottling:false,preload:path.join(root,'preload.js')}});
   win.webContents.setWindowOpenHandler(()=>({action:'allow',overrideBrowserWindowOptions:{show:false}}));
-  const errors=[]; win.webContents.on('console-message',(_e,level,msg)=>{if(level>=3)errors.push(msg);});
+  const errors=[]; win.webContents.on('console-message',(_e,level,msg)=>{if(level>=3)errors.push(msg);if(msg.startsWith('PRESAS'))console.log(msg);});
   const run=code=>win.webContents.executeJavaScript(code);
   const check=async(label,code)=>{assert.ok(await run(code),label);console.log('OK '+label);};
   try {
@@ -70,6 +70,28 @@ app.whenReady().then(async()=>{
       await run(`document.querySelector('input[name=glass][value=liquid]').click();`);
       await check('Vidro líquido aplicado na hora',`document.documentElement.dataset.glass==='liquid' && getComputedStyle($('workspaceNav')).backdropFilter.includes('liquidLens') && !$('glassLevelRow').hidden`);
       await check('Abas: uma seção por vez',`(() => {$('settingsTab-colors').click();return !$('settingsPanel-colors').hidden && $('settingsPanel-appearance').hidden && $('settingsPanel-network').hidden && $('settingsTab-network').hidden && $('settingsTab-colors').getAttribute('aria-selected')==='true';})()`);
+      await run(`(async()=>{for(let i=0;i<100&&$('abertura')&&!$('abertura').hidden;i++)await new Promise(r=>setTimeout(r,100));$('onboarding').hidden=true;})()`); // a abertura e a primeira entrada cobrem a janela e pegariam os cliques
+      // Aba Cores: clique de verdade (mouse, não .click()) em cada parte da miniatura abre a cor dela, ao lado do clique, e a parte muda
+      await run(`window.coresAntes=JSON.parse(JSON.stringify(appPreferences));window.seletor=[];HTMLInputElement.prototype.showPicker=function(){seletor.push(this);};showSettingsTab('colors');$('coresMini').scrollIntoView({block:'center'});0`);
+      for (const [parte,propriedade] of Object.entries({main:'backgroundColor',secondary:'backgroundColor',live:'borderTopColor',detail1:'backgroundColor',warn:'color',speaking:'borderTopColor',text:'color',line:'borderTopColor'})) {
+        // O mouse sempre chega passando pelo fundo da miniatura, como o de quem usa
+        const [fundo,ponto] = await run(`(()=>{const m=$('coresMini').getBoundingClientRect(),r=document.querySelector('#coresMini [data-cor=${parte}]').getBoundingClientRect();const p=['main','secondary'].includes('${parte}')?[r.right-8,r.top+8]:[r.left+r.width/2,r.top+r.height/2];return [[m.left+6,m.top+6],'${parte}'==='main'?[m.left+6,m.top+6]:p].map(q=>q.map(Math.round));})()`);
+        for (const [type,[x,y]] of [['mouseMove',fundo],['mouseMove',ponto],['mouseDown',ponto],['mouseUp',ponto]]) win.webContents.sendInputEvent({type,x,y,button:'left',clickCount:1});
+        await new Promise(r=>setTimeout(r,60));
+        await check(`Cores: clicar em "${parte}" na miniatura abre a cor dela, junto do clique`,`(()=>{const i=seletor.pop();if(!i||seletor.length||coresMini.parte!=='${parte}')return false;const a=i.getBoundingClientRect(),b=document.querySelector('#coresMini [data-cor=${parte}]').getBoundingClientRect();return i.value.toUpperCase()===$('color-${parte}').value.toUpperCase()&&a.left>=b.left-1&&a.top>=b.top-1&&a.right<=b.right+1&&a.bottom<=b.bottom+1&&(window.seletorAtual=i,true);})()`);
+        await check(`Cores: a cor escolhida para "${parte}" aparece na parte e é salva`,`(async()=>{seletorAtual.value='#3366cc';seletorAtual.dispatchEvent(new Event('input'));await new Promise(r=>setTimeout(r,350));return AppPreferences.read(localStorage).colors['${parte}']==='#3366CC'&&$('hex-${parte}').value.toUpperCase()==='#3366CC'&&${parte==='line'?'true':`getComputedStyle(document.querySelector('#coresMini [data-cor=${parte}]')).${propriedade}==='rgb(51, 102, 204)'`};})()`);
+        await run(`appPreferences=AppPreferences.normalize({...appPreferences,colors:coresAntes.colors,appearance:{...appPreferences.appearance,glass:'opaque',border:'solid'}});saveAppPreferences();renderGeneralSettings();0`);
+      }
+      await check('Cores: em todos os temas (e nas 5 cenas do Hook) a cor escolhida vale',`(async()=>{
+        const presas=[],vars={main:'--bg',secondary:'--panel',live:'--live',detail1:'--primary',warn:'--warn',speaking:'--ok',text:'--surface-text',line:'--line'},root=document.documentElement;
+        for(const [tema,cena] of [...AppPreferences.skins.map(k=>[k.id]),['hook','2'],['hook','3'],['hook','4'],['hook','5']]) for(const vidro of ['opaque','liquid']){
+          chooseSkin(tema);if(cena)root.dataset.cena=cena;
+          for(const k of Object.keys(vars)){const antes=appPreferences.colors[k];appPreferences.appearance.glass=vidro;$('color-'+k).value='#3366cc';$('color-'+k).dispatchEvent(new Event('input'));
+            if(!/^(#3366CC|rgba\\(51, 102, 204)/i.test(getComputedStyle(root).getPropertyValue(vars[k]).trim()))presas.push([tema,cena,vidro,k].join(' '));
+            appPreferences.colors[k]=antes;saveAppPreferences();}
+          chooseSkin('');}
+        if(presas.length)console.log('PRESAS '+presas.join(', '));return !presas.length;})()`);
+      await run(`delete document.documentElement.dataset.cena;appPreferences=AppPreferences.normalize(coresAntes);saveAppPreferences();renderGeneralSettings();0`);
       await run(`$('settingsTab-appearance').click();$('fontFamily').nextElementSibling.click();0`);
       await check('Lista de fontes no tema, com vidro e cada fonte na própria letra',`(() => {const p=document.querySelector('.select-pop');return !!p && getComputedStyle(p).backdropFilter.includes('blur') && [...p.querySelectorAll('[role=option]')].some(o=>o.textContent.startsWith('Georgia')&&o.style.fontFamily.startsWith('Georgia')) && $('fontFamily').nextElementSibling.getAttribute('aria-expanded')==='true';})()`);
       await run(`[...document.querySelectorAll('.select-pop [role=option]')].find(o=>o.textContent.startsWith('Georgia')).click();0`);

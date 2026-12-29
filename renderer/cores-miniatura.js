@@ -22,11 +22,16 @@ function coresContraste(a, b) {
   const [x, y] = [luz(a), luz(b)].sort((m, n) => n - m);
   return (x + .05) / (y + .05);
 }
-function coresEscolher(key) {
+// O seletor abre grudado na parte clicada: o campo de cor da lista costuma estar rolado para fora da vista, e o seletor
+// abre onde o campo dele está. Este é invisível, fica em cima da parte e repassa a cor para o campo da lista
+function coresEscolher(key, parte) {
   coresMini.parte = key;
   renderCoresMini();
-  const amostra = $('color-' + key);
-  try { amostra.showPicker(); } catch { amostra.click(); }
+  const seletor = $('coresSeletor'), campo = $('color-' + key);
+  Object.assign(seletor.style, { left: parte.offsetLeft + 'px', top: parte.offsetTop + 'px', width: parte.offsetWidth + 'px', height: parte.offsetHeight + 'px' });
+  seletor.value = campo.value;
+  seletor.oninput = () => { campo.value = seletor.value; campo.dispatchEvent(new Event('input')); };
+  try { seletor.showPicker(); } catch { seletor.click(); }
 }
 // Chamado a cada preferência salva: guarda como era antes. Arrastar no seletor muda várias vezes seguidas e vira um passo só
 function coresMudaram() {
@@ -72,9 +77,15 @@ function setupCoresMini() {
     else b.textContent = texto;
     b.onmouseenter = b.onfocus = () => coresContornar(key);
     b.onmouseleave = b.onblur = () => coresContornar(coresMini.parte);
-    b.onclick = () => coresEscolher(key);
+    b.onclick = () => coresEscolher(key, b);
     return b;
   }));
+  const seletor = document.createElement('input');
+  seletor.type = 'color';
+  seletor.id = 'coresSeletor';
+  seletor.tabIndex = -1;
+  seletor.ariaHidden = 'true';
+  box.append(seletor);
   for (const key of Object.keys(CORES_NOMES)) {
     const linha = $('hex-' + key).closest('.settings-color');
     linha.addEventListener('mouseenter', () => coresContornar(key));

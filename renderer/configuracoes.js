@@ -80,7 +80,10 @@ function applyPaneWidth(px) {
 }
 function applyAppTheme(d = document) {
   const root = d.documentElement;
-  for (const [key, value] of Object.entries(AppPreferences.palette(appPreferences.colors))) root.style.setProperty(key, value);
+  // As cenas do Hook trocam as cores do tema com !important (styles-hook.css); a que a pessoa mudou precisa vencer a cena
+  const doHook = appSkin === 'hook' && AppPreferences.applyTheme(null, 'hook').colors;
+  const pintar = (vars, doTema) => { for (const [key, value] of Object.entries(vars || {})) root.style.setProperty(key, value, doTema && doTema[key] !== value ? 'important' : ''); };
+  pintar(AppPreferences.palette(appPreferences.colors), doHook && AppPreferences.palette(doHook));
   // Tema (aba Tema): o desenho do app inteiro. Continua mesmo se as cores forem ajustadas depois.
   const skin = appSkin;
   if (skin) root.dataset.skin = skin; else delete root.dataset.skin;
@@ -113,7 +116,7 @@ function applyAppTheme(d = document) {
   root.style.setProperty('--font-display', fonts.display);
   root.style.setProperty('--font-console', fonts.console);
   const borders = AppPreferences.borders(appPreferences.colors, appPreferences.appearance);
-  if (borders) for (const [key, value] of Object.entries(borders)) root.style.setProperty(key, value);
+  if (borders) pintar(borders, doHook && AppPreferences.borders(doHook, appPreferences.appearance));
   else root.style.removeProperty('--edge-sheen');
   root.dataset.border = appPreferences.appearance.border;
   // As janelas por cima do jogo usam painéis translúcidos, sem o fundo da página principal.
@@ -123,8 +126,8 @@ function applyAppTheme(d = document) {
     return;
   }
   // Vidro: só na janela principal; as flutuantes já são translúcidas por cima do jogo
-  const glass = AppPreferences.glass(appPreferences.colors, { ...appPreferences.appearance, glass: glassMode() });
-  for (const [key, value] of Object.entries(glass || {})) root.style.setProperty(key, value);
+  const material = { ...appPreferences.appearance, glass: glassMode() };
+  pintar(AppPreferences.glass(appPreferences.colors, material), doHook && AppPreferences.glass(doHook, material));
   root.dataset.glass = glassMode();
   // Interface espelhada: barrinha e painéis de chat e voz na esquerda (styles.css)
   root.dataset.mirror = appPreferences.appearance.mirror ? 'on' : 'off';

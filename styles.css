@@ -4734,10 +4734,11 @@ ul + .mj-lado-titulo { margin-top: 14px; }
 /* ---------- Cores: a miniatura do app (renderer/cores-miniatura.js) ---------- */
 .cm { position: relative; height: 180px; max-width: 560px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line-strong); }
 .cm button { position: absolute; margin: 0; padding: 0; border: 0; font: 600 12px var(--font-body); cursor: pointer; }
-.cm button:is(.alvo, :focus-visible) { outline: 2px dashed var(--text); outline-offset: 2px; z-index: 1; }
+.cm button:is(.alvo, :focus-visible) { outline: 2px dashed var(--text); outline-offset: 2px; }
 .cm .cm-fundo { inset: 0; background: var(--bg-solid, var(--bg)); }
 .cm .cm-painel { inset: 0 0 0 64%; background: var(--panel); }
 .cm :is(.cm-fundo, .cm-painel).alvo { outline-offset: -6px; }
+.cm #coresSeletor { position: absolute; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; } /* só ancora o seletor de cor */
 .cm .cm-tela { left: 5%; top: 9%; width: 52%; height: 60%; display: flex; align-items: flex-end; padding: 8px; box-sizing: border-box; border-radius: 8px; background: var(--sunken); color: var(--live); border: 2px solid var(--live); }
 .cm .cm-botao { left: 5%; bottom: 10%; width: 27%; height: 30px; border-radius: 999px; background: var(--primary); color: var(--primary-ink); }
 .cm .cm-aviso { left: 36%; bottom: 10%; width: 21%; height: 30px; border-radius: 999px; background: var(--panel-2); color: var(--warn); }
