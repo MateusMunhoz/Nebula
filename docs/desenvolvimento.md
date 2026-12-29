@@ -154,7 +154,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 | `npm run test:clipe` | Clipe com H.264 e som de verdade (WebCodecs): monta o MP4 e abre num `<video>`; depois o modo "uma por pessoa" com uma faixa ao vivo dentro do app (uns 25 s) | Não |
 | `npm run test:e2e` | Tudo de ponta a ponta (uns 10 minutos) | Sim |
 | `npx electron tests/e2e/carga.cjs` | Se o app abre sem erro e os nomes globais existem (5 s) | Não |
-| `npx electron tests/e2e/avisos.cjs` | O aviso do Windows para mensagem privada, com a notificação trocada por uma de mentira (5 s) | Não |
+| `npx electron tests/e2e/avisos.cjs` | O aviso do Windows para mensagem privada (com a notificação trocada por uma de mentira) e os de internet ruim, assistindo e transmitindo (10 s) | Não |
 | `npx electron tests/e2e/chamada.cjs` | Ligar e atender com dois apps (modo Internet com o servidor de verdade em 127.0.0.1 e modo Radmin), a voz dos dois e mudar a senha (~30 s). Sem internet | Não |
 | `npx electron tests/e2e/comando-voz.cjs` | Comando de voz de ponta a ponta: liga, baixa o Whisper (internet na 1ª vez, ~70 MB, fica guardado na pasta temporária), grava de um microfone de mentira com a voz do Windows e confere o comando. Só Windows | Não |
 

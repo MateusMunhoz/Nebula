@@ -4477,6 +4477,15 @@ details.sound-group > .sound-row + .sound-row { margin-top: 4px; }
 .tile-topo .btn.icon:hover { border-color: var(--line-strong); background: var(--panel-2); }
 .tile-topo .btn.tile-x { border-color: var(--accent); color: var(--accent); }
 .tile-topo .btn.icon svg { width: 16px; height: 16px; }
+/* Internet ruim (avisarRedeRuim, estatisticas.js): uma linha embaixo da faixa do nome, com fundo cheio para ler sobre
+   qualquer vídeo. O clique passa por ela, menos no botão */
+.tile-rede { position: absolute; top: 52px; left: 12px; right: 12px; z-index: 3; display: flex; justify-content: center; pointer-events: none; }
+.tile-rede-faixa { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 12px; border-radius: 16px; border: 1px solid var(--warn); background: var(--bg-solid); color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.35; }
+.tile-rede-faixa svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--warn); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tile-rede-faixa .btn { flex: none; margin-right: -6px; pointer-events: auto; }
+.tile.small .tile-rede { top: 34px; left: 6px; right: 6px; }
+.tile.small .tile-rede-faixa { padding: 3px 8px; font-size: 12px; }
+.tile.small .tile-rede-faixa .btn { display: none; }
 /* Vendo telas: o topo da sala (Ocultar painel e Mais) fica só com os ícones, do tamanho dos botões da tela, na
    linha da faixa da tela de baixo dele (--sala-topo-cima) */
 .sala-topo { top: var(--sala-topo-cima, 12px); }

@@ -1,5 +1,7 @@
-// Aviso do Windows para mensagem privada, numa janela invisível: a classe Notification é trocada por uma de mentira
-// (nada aparece no Windows) e as mensagens chegam pelos dois caminhos de verdade, o servidor (dmPoll) e a conexão direta.
+// Avisos, numa janela invisível:
+// - do Windows para mensagem privada: a classe Notification é trocada por uma de mentira (nada aparece no Windows) e as
+//   mensagens chegam pelos dois caminhos de verdade, o servidor (dmPoll) e a conexão direta;
+// - de internet ruim: a faixa sobre a tela assistida, o aviso de quem transmite e o Baixar a qualidade, com câmera de mentira.
 // Roda com: npx electron tests/e2e/avisos.cjs
 const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('node:fs');
@@ -7,7 +9,8 @@ const os = require('node:os');
 const path = require('node:path');
 const APP = path.resolve(__dirname, '..', '..');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'tela-avisos-')));
-console.log('\n== Aviso de mensagem privada (janela invisível)');
+for (const s of ['use-fake-device-for-media-stream', 'use-fake-ui-for-media-stream', 'mute-audio']) app.commandLine.appendSwitch(s);
+console.log('\n== Avisos: mensagem privada e internet ruim (janela invisível)');
 let ok = 0, bad = 0;
 const check = (n, c, x = '') => { c ? ok++ : bad++; console.log(`${c ? 'OK   ' : 'FALHA'} ${n}${c ? '' : '  (' + JSON.stringify(x) + ')'}`); };
 setTimeout(() => { console.log('TEMPO ESGOTADO'); app.exit(1); }, 30000);
@@ -17,7 +20,7 @@ app.whenReady().then(async () => {
   let fila = [], seq = 0;
   for (const [canal, valor] of Object.entries({
     'get-ips': [], 'razze-pending-invite': '', 'razze-presence-state': { friends: [], networks: [], rooms: [], error: '' }, 'get-version': '1.9.2', 'github-check': { ok: false }, 'set-priority': true,
-    'get-shortcuts': {}, 'atividade-steam-jogos': [], 'dm-list': [], 'dm-load': { name: '', messages: [] }, 'dm-save': true, 'dm-retencao': true, 'dm-signals': [], 'dm-signal-send': {},
+    'get-shortcuts': {}, 'videocap-probe': { nvenc: false }, 'select-source': true, 'stop-app-audio': true, 'razze-internet-room': true, 'stats-start': true, 'stats-stop': true, 'atividade-steam-jogos': [], 'dm-list': [], 'dm-load': { name: '', messages: [] }, 'dm-save': true, 'dm-retencao': true, 'dm-signals': [], 'dm-signal-send': {},
   })) ipcMain.handle(canal, () => valor);
   ipcMain.handle('razze-messages', () => ({ messages: fila.splice(0), more: false }));
   const win = new BrowserWindow({ show: false, width: 1200, height: 780, webPreferences: { backgroundThrottling: false, preload: path.join(APP, 'preload.js') } });
@@ -82,6 +85,48 @@ app.whenReady().then(async () => {
     a = await servidor(msg('segredo'));
     check('Sem o texto: só "Mensagem nova de Ana"', a[0]?.titulo === 'Mensagem nova de Ana' && !a[0].corpo, a);
     check('A escolha fica gravada', await run(`AppPreferences.read(localStorage).mensagens.avisoTexto === false`));
+
+    // Internet ruim, assistindo: duas telas de mentira, com as medidas postas à mão
+    await run(`enterRoom({ id: '1', features: ['chat', 'voice'], members: [{ id: '2', name: 'Ana', sharing: true }, { id: '3', name: 'Beto', sharing: true }], chat: [] }, false, '127.0.0.1', 8765);
+      window.__tela = (id, nome) => state.in.set(id, { pc: { connectionState: 'connected', getStats: async () => new Map(), close() {} }, tile: createTile(id, nome), videoOn: true, tracks: [], once: null, rx: { once: false, perdaAgora: 0, pingMs: 40, travadas30s: 0 } });
+      window.__medir = (n) => { for (let i = 0; i < n; i++) avisarRedeRuim(); };
+      window.__faixa = (id) => state.in.get(id).tile.rede.textContent;
+      __tela('2', 'Ana'); __tela('3', 'Beto'); renderFocus(); 1`);
+    check('Uma medida ruim não mostra a faixa; alguns segundos, sim, e diz de quem é', await run(`(() => { state.in.get('2').rx.perdaAgora = 9; __medir(3); const cedo = __faixa('2'); __medir(5); return cedo === '' && __faixa('2') === 'A internet de Ana parece instável' && __faixa('3') === ''; })()`));
+    check('Tela parada (só travadas, sem perda) não acusa a internet de ninguém', await run(`(() => { state.in.get('3').rx.travadas30s = 9; __medir(10); return __faixa('3') === ''; })()`));
+    check('As duas ruins: é a sua, dito uma vez só, com Ver só esta', await run(`(() => { state.in.get('3').rx.perdaAgora = 9; __medir(8); const r = [...document.querySelectorAll('.tile-rede')];
+      return __faixa('2').startsWith('Sua internet parece lenta') && !!r[0].querySelector('button') && r[1].getAttribute('aria-live') === 'off'; })()`));
+    check('Ver só esta pausa a outra; com uma tela só, a dúvida é dita', await run(`(() => { state.in.get('2').tile.rede.querySelector('button').click(); __medir(1); return state.focus === '2' && state.in.get('3').tile.el.hidden && __faixa('3') === '' && __faixa('2') === 'Imagem instável: pode ser a sua internet ou a de Ana'; })()`));
+    check('Melhorou: some', await run(`(() => { state.in.get('2').rx.perdaAgora = 0; __medir(12); return __faixa('2') === ''; })()`));
+    check('Uma vez só: quadro que quem transmite pulou conta como travada; recomeço da numeração, não', await run(`(() => {
+      const link = { tracks: [], tile: { video: document.createElement('video') } };
+      setupOnceReceiver(link, { readyState: 'open', send() {} });
+      const parte = (seq) => { const b = new ArrayBuffer(18), v = new DataView(b); v.setUint32(1, seq); v.setUint16(15, 1); return b; };
+      for (const s of [1, 2, 3, 40, 41, 1, 2]) onPart(link, parte(s));
+      const n = link.once.saltos; closeOnceReceiver(link); return n === 1; })()`));
+
+    // Quem transmite: o aviso com Baixar a qualidade, nos dois modos
+    await run(`for (const id of ['2', '3']) stopWatching(id); navigator.mediaDevices.getDisplayMedia = (o) => { window.__pedido = o.video; return navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720, frameRate: o.video.frameRate.max } }); }; state.ws = { readyState: 1, bufferedAmount: 0, send() {}, close() {} }; 1`);
+    for (const modo of ['per', 'once']) {
+      const r = await run(`(async () => {
+        $('soundOn').checked = false; setRadio('encodeMode', '${modo}'); setRadio('quality', '1080p60'); state.selectedSource = 'tela-de-mentira';
+        await startSharing();
+        clearInterval(state.outStatsTimer);
+        const l = { pc: { connectionState: 'connected', getSenders: () => [], close() {} }, dc: { readyState: 'connecting', close() {} }, behind: 0 };
+        state.out.set('2', l);
+        for (let i = 0; i < 12; i++) { l.behind++; avisarEnvioRuim([l]); }
+        const texto = $('toastAcao').querySelector('.toast-texto').textContent, botao = $('toastAcao').querySelector('.toast-action');
+        toastAcaoFechar(); avisarEnvioRuim([l]);
+        const umaVez = !$('toastAcao').classList.contains('show');
+        botao.click();
+        for (let i = 0; i < 60 && state.quality === '1080p60'; i++) await new Promise((r) => setTimeout(r, 50));
+        await new Promise((r) => setTimeout(r, 200));
+        const d = { texto, umaVez, motor: once.engine, quality: state.quality, altura: __pedido.height.max, fps: __pedido.frameRate.max, sharing: state.sharing, info: state.shareInfo.quality, toast: $('toast').textContent, guardada: load('quality') };
+        state.out.clear(); stopSharing(); return d;
+      })()`);
+      check(`Transmitindo (${modo}): avisa uma vez e Baixar a qualidade troca sem parar`, r.texto === 'Sua tela chega instável: pode ser a sua internet ou a de Ana.' && r.umaVez && r.quality === '1080p30' && r.altura === 1080 && r.fps === 30 && r.sharing && r.info === '1080p30'
+        && r.guardada === '1080p60' && (modo === 'per' ? !r.motor : r.motor === 'webcodecs') && r.toast.startsWith('Qualidade baixada para 1080p a 30 fps'), r);
+    }
   } catch (e) { check('Sem exceção', false, e.message); }
   console.log(`${ok} ok, ${bad} falhas`);
   app.exit(bad ? 1 : 0);
