@@ -792,6 +792,10 @@ O **telefone** no chip da conversa (ou ao lado do nome, na aba **Amigos** de **A
 - **Backup no celular:** em Configurações › **Backup no celular**, **Levar as mensagens privadas no backup** (desligado por padrão). Ligado, o **Guardar no celular** leva o texto das conversas da conta, cifrado com a senha do backup (imagens e arquivos não vão). Ao trazer, se for a mesma conta, junta com o histórico deste PC sem apagar nada. O arquivo tem até 16 MB: passando disso, vão as mensagens mais novas e o app avisa.
 - **Mensagem nova:** a conversa aparece na barra, minimizada, com o número de mensagens não lidas. O total aparece no envelope da barra.
   **Silenciar** um amigo e **Apagar deste PC** ficam no **⋯** da conversa, ou no botão direito nela.
+  Com o Nebula fora de foco, ou com a conversa fechada, aparece também um aviso do Windows com o nome e o começo da mensagem;
+  clicar nele abre a conversa. Várias seguidas da mesma pessoa ficam num aviso só. Conversa silenciada e status **Ocupado** não
+  avisam. Para não mostrar o texto: **Configurações › Privacidade › Mostrar o texto da mensagem no aviso**. Enquanto você
+  transmite a tela, ele nunca aparece.
   No app nativo, com ele fora de foco, toca o som e aparece uma notificação do Windows, mesmo com a conversa aberta. Enquanto você
   transmite, a notificação não mostra o texto. Para calar uma conversa: **⋯ › Silenciar** (as ligações continuam tocando).
 - **Arquivos e imagens:** pelo clipe, colando (Ctrl+V) ou arrastando para a janela, até 200 MB, sem metadados (como no chat da sala). Só pela conexão direta: arquivo nunca passa pelo servidor, então sem ela o clipe fica apagado. Imagem de até 8 MB chega sozinha, aparece na conversa e fica guardada, protegida, neste PC; outro arquivo chega com **Baixar**, que traz direto do PC de quem mandou enquanto o app dele estiver aberto, e depois **Salvar**.

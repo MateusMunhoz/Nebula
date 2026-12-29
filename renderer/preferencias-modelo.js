@@ -119,8 +119,9 @@ const AppPreferences = (() => {
       mute: 'suaveMutou', unmute: 'suaveDesmutou', deafen: 'suaveFoneDesligou', undeafen: 'suaveFoneLigou',
       shareStart: 'suaveTransmitiu', shareStop: 'suaveParouTransmitir', mention: 'suaveMencao', dm: 'suaveMao', viewerJoin: 'bolhaSubindo', viewerLeave: 'bolhaDescendo', liderPedido: 'suaveMao', liderPalavra: 'suavePalavra',
       salaGente: false, vozGente: true, chatMuted: true, volume: 50, levels: Object.fromEntries(events.map((e) => [e, 100])) },
-    // Mensagens privadas: histórico neste PC para sempre ou por 30 dias; levar o histórico no backup do celular
-    mensagens: { retencao: 'sempre', backup: false },
+    // Mensagens privadas: histórico neste PC para sempre ou por 30 dias; levar o histórico no backup do celular; o texto
+    // no aviso do Windows
+    mensagens: { retencao: 'sempre', backup: false, avisoTexto: true },
     // Chat da sala: prévia (capa, título e canal) dos links do YouTube, buscada pelo processo principal
     chat: { previaYoutube: true } };
   // Temas prontos (Aparência > Temas): cores e material de uma vez. As cores de detalhe que não aparecem aqui
@@ -212,6 +213,7 @@ const AppPreferences = (() => {
       nameFont: cleanNameFont(raw?.nameFont), sounds: { ...defaults.sounds, levels: { ...defaults.sounds.levels } }, mensagens: { ...defaults.mensagens }, chat: { ...defaults.chat } };
     if (['sempre', '30'].includes(raw?.mensagens?.retencao)) result.mensagens.retencao = raw.mensagens.retencao;
     if (typeof raw?.mensagens?.backup === 'boolean') result.mensagens.backup = raw.mensagens.backup;
+    if (typeof raw?.mensagens?.avisoTexto === 'boolean') result.mensagens.avisoTexto = raw.mensagens.avisoTexto;
     if (typeof raw?.chat?.previaYoutube === 'boolean') result.chat.previaYoutube = raw.chat.previaYoutube;
     if (borderModes.includes(raw?.appearance?.border)) result.appearance.border = raw.appearance.border;
     if (glassModes.includes(raw?.appearance?.glass)) result.appearance.glass = raw.appearance.glass;

@@ -21,6 +21,7 @@ const dm = {
   unsupported: false, error: '', filter: '',
   tela: false, // Mensagens em tela inteira (renderDmTela)
   mudas: new Set(), // conversas silenciadas (mensagens-conversa.js)
+  emDia: false, // a primeira busca (o que chegou com o app fechado) já terminou
 };
 let dmPanelTab = 'convs'; // o painel do envelope: convs (as conversas) | friends (Adicionar amigo por cima delas)
 
@@ -99,7 +100,7 @@ function dmStop() {
   diretoParar();
   dm.timer = null;
   for (const c of dm.convs.values()) { c.el?.slot.remove(); c.el?.win.remove(); } // a janela pode estar na tela inteira
-  Object.assign(dm, { account: '', convs: new Map(), bar: [], cursor: 0, unsupported: false, error: '', tela: false });
+  Object.assign(dm, { account: '', convs: new Map(), bar: [], cursor: 0, unsupported: false, error: '', tela: false, emDia: false });
   renderDm();
 }
 
@@ -111,6 +112,7 @@ async function dmPoll() {
   let incoming = false;
   let ligando = null; // chamada que acabou de chegar (chamada.js)
   const changed = new Set();
+  const avisar = new Map(); // conversa -> a última nova: um aviso do Windows por pessoa
   try {
     for (let page = 0; page < 20; page++) {
       const res = await window.api.razzeMessages(dm.cursor);
@@ -123,6 +125,7 @@ async function dmPoll() {
         if (mine && !c.messages.some((x) => x.id === m.id)) dmTirarDaFila(c, m);
         if (!dmAdd(c, m)) continue;
         changed.add(c);
+        if (!mine && !m.locked && dm.emDia) avisar.set(c, m);
         if (!mine && !dmIsOpen(c.id)) { c.unread++; dmPutInBar(c.id, false); incoming ||= !dmMuda(c.id); }
         const cv = !mine && conviteDaMensagem(m);
         if (cv?.chamada && Date.now() - m.createdAt < CHAMADA_AVISO_MS) ligando = { cv, quem: friendName(c.id) };
@@ -131,6 +134,7 @@ async function dmPoll() {
       if (!res.more) break;
     }
     dm.error = '';
+    dm.emDia = true;
     save(dmKey('dmCursor'), String(dm.cursor));
   } catch (error) {
     // Servidor Razze antigo, sem mensagens diretas: para de perguntar e avisa na aba
@@ -140,6 +144,7 @@ async function dmPoll() {
     dm.polling = false;
   }
   for (const c of changed) dmSaveConv(c);
+  for (const [c, m] of avisar) avisarDm(c, m);
   if (ligando) avisarChamada(ligando.cv, ligando.quem);
   else if (incoming) void appSounds.play('dm');
   if (changed.size || incoming) dmSaveBar();
@@ -148,6 +153,28 @@ async function dmPoll() {
     if (!razzeUser) void refreshRazzeState(); // abriu sem internet: agora carrega a conta e os amigos
   }
   renderDm();
+}
+
+// Aviso do Windows. A tag junta as seguidas da mesma pessoa num aviso só. A conversa à vista, com o app em foco, não avisa
+function avisarDm(c, m) {
+  if (dmMuda(c.id) || ocupadoAgora() || (document.hasFocus() && !document.hidden && dmIsOpen(c.id))) return;
+  // A direta sem confirmação volta pelo servidor com outra id (diretoPeloServidor): é a mesma mensagem
+  const antes = c.avisada;
+  if (!m.direto && antes?.direto && antes.text === m.text && Date.now() - antes.em < 60000) return;
+  c.avisada = { direto: !!m.direto, text: m.text, em: Date.now() };
+  const conta = dm.account, nome = friendName(c.id);
+  const comTexto = appPreferences.mensagens.avisoTexto && !state.sharing; // transmitindo, o aviso apareceria na tela dos outros
+  try {
+    const n = new Notification(comTexto ? nome : `Mensagem nova de ${nome}`, { tag: 'dm-' + c.id, silent: true, // o som é o do app
+      ...(comTexto ? { body: dmTrecho(m).slice(0, 140) } : {}) });
+    n.onclick = () => {
+      window.focus();
+      if (dm.account !== conta) return;
+      if (!$('generalSettingsDialog').hidden) closeGeneralSettings(); // cobriria a conversa
+      closeProfilePopup();
+      void openDm(c.id);
+    };
+  } catch {}
 }
 
 // ---------- Responder (renderer/resposta.js) ----------
@@ -1040,6 +1067,7 @@ function renderDmConfig() {
     ? 'Mensagens e imagens guardadas com mais de 30 dias saem deste PC sozinhas.'
     : 'Tudo fica neste PC, protegido, até você apagar (até 10 mil mensagens por conversa).';
   $('dmBackup').checked = m.backup;
+  $('dmAvisoTexto').checked = m.avisoTexto;
 }
 // Mudou o prazo: o processo principal apaga o que passou e as conversas abertas recarregam do arquivo
 async function setDmRetencao(valor) {
@@ -1057,6 +1085,7 @@ async function setDmRetencao(valor) {
 function setupDm() {
   for (const r of document.querySelectorAll('input[name="dmRetencao"]')) r.onchange = () => { if (r.checked) void setDmRetencao(r.value); };
   $('dmBackup').onchange = () => { appPreferences.mensagens = { ...appPreferences.mensagens, backup: $('dmBackup').checked }; saveAppPreferences(); renderDmConfig(); };
+  $('dmAvisoTexto').onchange = () => { appPreferences.mensagens = { ...appPreferences.mensagens, avisoTexto: $('dmAvisoTexto').checked }; saveAppPreferences(); };
   renderDmConfig();
   $('dmBarLabel').onclick = () => setDmPanel($('dmPanel').hidden);
   setIcon($('dmTelaMais'), 'more', 'Opções: silenciar, apagar deste PC');

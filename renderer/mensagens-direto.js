@@ -271,6 +271,7 @@ async function diretoMensagem(p, data) {
     if (!dmAdd(c, { id: fid, from: p.id, text, createdAt, e2e: true, direto: true, ...(file ? { file } : {}) })) return;
     if (!dmIsOpen(p.id)) { c.unread++; dmPutInBar(p.id, false); }
     if (!dmMuda(p.id)) void appSounds.play('dm');
+    avisarDm(c, { from: p.id, text, file, direto: true });
     dmSaveConv(c);
     dmSaveBar();
     renderDm();

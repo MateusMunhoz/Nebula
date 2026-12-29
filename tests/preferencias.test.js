@@ -226,10 +226,10 @@ test('Tema Hook: cores próprias', () => {
 });
 
 test('mensagens privadas: prazo do histórico e backup no celular, com padrão seguro e mantidos ao trocar de tema', () => {
-  assert.deepEqual(P.normalize(null).mensagens, { retencao: 'sempre', backup: false });
-  assert.deepEqual(P.normalize({ mensagens: { retencao: '30', backup: true } }).mensagens, { retencao: '30', backup: true });
-  assert.deepEqual(P.normalize({ mensagens: { retencao: '7', backup: 'sim' } }).mensagens, { retencao: 'sempre', backup: false });
-  assert.deepEqual(P.applyTheme({ mensagens: { retencao: '30', backup: true } }, 'neon').mensagens, { retencao: '30', backup: true });
+  assert.deepEqual(P.normalize(null).mensagens, { retencao: 'sempre', backup: false, avisoTexto: true });
+  assert.deepEqual(P.normalize({ mensagens: { retencao: '30', backup: true, avisoTexto: false } }).mensagens, { retencao: '30', backup: true, avisoTexto: false });
+  assert.deepEqual(P.normalize({ mensagens: { retencao: '7', backup: 'sim' } }).mensagens, { retencao: 'sempre', backup: false, avisoTexto: true });
+  assert.deepEqual(P.applyTheme({ mensagens: { retencao: '30', backup: true } }, 'neon').mensagens, { retencao: '30', backup: true, avisoTexto: true });
 });
 
 test('chat: prévia do YouTube ligada por padrão, só booleano, e mantida ao trocar de tema', () => {
