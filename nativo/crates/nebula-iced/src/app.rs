@@ -885,6 +885,8 @@ pub enum Mensagem {
     SinalDeHistorico(String, serde_json::Value),
     /// A frase do perfil: alguém pergunta pela minha, ou responde com a dele
     SinalDeFrase(String, serde_json::Value),
+    /// O aviso foi desenhado com este tamanho: o vídeo embaixo abre um furo igual
+    TamanhoDoAviso(iced::Size),
     /// O segundo botão do aviso ("Agora não")
     OutraAcaoDoAviso,
     /// A cada 8 s, com os cartões das telas à vista: pede a miniatura a quem transmite
@@ -1371,6 +1373,8 @@ pub struct App {
     pub aviso: Option<String>,
     /// Quando o aviso apareceu: ele entra subindo
     pub aviso_desde: Instant,
+    /// O tamanho com que o último aviso foi desenhado: muda com o texto, os botões e a letra do tema
+    pub(crate) tamanho_do_aviso: iced::Size,
     /// O relógio das animações, atualizado a cada quadro
     pub agora: Instant,
     /// "Mostrar animações" desligado no Windows
@@ -1681,8 +1685,8 @@ pub struct App {
     /// As subsalas de quando pedi uma nova: a que aparecer é a minha, e eu entro nela
     esperando_subsala: Option<(Vec<String>, Instant)>,
     lugares_mostrados: HashMap<String, (i32, i32, i32, i32)>,
-    /// O furo aberto em cada janela de vídeo (e no player), com o lugar dela quando ele foi feito
-    furos: HashMap<String, ((i32, i32, i32, i32), Furo)>,
+    /// Os furos abertos em cada janela de vídeo (e no player), com o lugar dela quando eles foram feitos
+    furos: HashMap<String, ((i32, i32, i32, i32), Vec<Furo>)>,
     ouvinte: Ouvinte,
     conta_servico: Option<Conta>,
     /// O ícone perto do relógio. Os testes não põem
@@ -2047,6 +2051,12 @@ fn esperar(ms: u64, depois: Mensagem) -> Task<Mensagem> {
     })
 }
 
+/// O furo, medido na janela do app, a partir do canto da janela que está em `lugar` (None se ele não passa por cima dela)
+fn furo_na_janela((x, y, l, a, raio): Furo, lugar: (i32, i32, i32, i32)) -> Option<Furo> {
+    let em_cima = x < lugar.0 + lugar.2 && lugar.0 < x + l && y < lugar.1 + lugar.3 && lugar.1 < y + a;
+    em_cima.then_some((x - lugar.0, y - lugar.1, l, a, raio))
+}
+
 impl App {
     pub fn nova(opcoes: Opcoes) -> (App, Task<Mensagem>) {
         let (saida, entrada) = mpsc::unbounded_channel();
@@ -2214,6 +2224,7 @@ impl App {
             senha: String::new(),
             aviso: None,
             aviso_desde: Instant::now(),
+            tamanho_do_aviso: iced::Size::ZERO,
             agora: Instant::now(),
             reduzir_movimento: reduzir_movimento(),
             em_foco: true,
@@ -4194,13 +4205,30 @@ impl App {
         (self.tela_cheia && self.mouse_na_cheia.is_some() && !self.em_flutuante(&lugar.id)).then(|| iced::Rectangle { x: 0.0, y: self.tamanho.height - altura, width: self.tamanho.width, height: altura })
     }
 
-    /// O que o app mostra por cima do vídeo, em pixels da janela: a barra da tela cheia ou o menu Mais
-    fn furo_no_video(&self) -> Option<Furo> {
+    /// O que o app mostra por cima do vídeo e que se usa com o mouse, em pixels da janela: a barra da tela cheia ou o menu Mais
+    fn furo_do_menu(&self) -> Option<Furo> {
         let e = self.escala;
         if self.tela_cheia {
             return self.barra_da_cheia().map(|r| (0, (r.y * e).round() as i32, (r.width * e).ceil() as i32, (r.height * e).ceil() as i32, 0));
         }
         self.furo_do_mais()
+    }
+
+    /// As janelas de vídeo à vista dentro da janela do app, e o player, em pixels dela. As das flutuantes ficam de fora
+    fn janelas_no_palco(&self) -> HashMap<String, (i32, i32, i32, i32)> {
+        let e = f64::from(self.escala);
+        let mut janelas = self.lugares_mostrados.clone();
+        if let Some((x, y, l, a)) = self.ouvinte.lugar.filter(|l| *l != FORA_DA_TELA) {
+            let px = |v: i64| (v as f64 * e).round() as i32;
+            janelas.insert(MUSICA_NO_PALCO.to_owned(), (px(x), px(y), px(l), px(a)));
+        }
+        janelas.retain(|id, _| !self.em_flutuante(id));
+        janelas
+    }
+
+    /// O aviso está em cima de um vídeo ou do player
+    pub(crate) fn aviso_sobre_o_video(&self) -> bool {
+        self.furo_do_aviso().is_some_and(|f| self.janelas_no_palco().into_values().any(|lugar| furo_na_janela(f, lugar).is_some()))
     }
 
     /// A música na janela flutuante ocupa a janela toda, dentro da moldura
@@ -4222,39 +4250,36 @@ impl App {
         self.ouvinte.player.as_ref().map(Player::hwnd)
     }
 
+    /// Os furos abertos na janela do vídeo, a partir do canto dela, para os testes
+    pub fn furos_no_video(&self, id: &str) -> &[Furo] {
+        self.furos.get(id).map_or(&[], |(_, f)| f)
+    }
+
     /// A janela do app, para os testes
     pub fn hwnd_do_app(&self) -> u64 {
         self.hwnd
     }
 
-    /// Acerta as janelas de vídeo e o player, e abre neles o furo do menu Mais
+    /// Acerta as janelas de vídeo e o player, e abre neles os furos do que aparece por cima
     fn atualizar_janelas(&mut self) {
         self.posicionar_janelas();
         self.furar_os_videos();
     }
 
-    /// O Mais aberto aparece por cima do vídeo e do player por um furo na janela deles, e eles continuam à vista em volta
+    /// O Mais aberto e o aviso aparecem por cima do vídeo e do player por furos na janela deles, e eles continuam à vista em volta
     fn furar_os_videos(&mut self) {
-        let furo = self.furo_no_video();
-        if furo.is_none() && self.furos.is_empty() {
+        let (menu, aviso) = (self.furo_do_menu(), self.furo_do_aviso());
+        if menu.is_none() && aviso.is_none() && self.furos.is_empty() {
             return;
         }
-        let e = f64::from(self.escala);
-        let mut janelas = self.lugares_mostrados.clone();
-        if let Some((x, y, l, a)) = self.ouvinte.lugar.filter(|l| *l != FORA_DA_TELA) {
-            let px = |v: i64| (v as f64 * e).round() as i32;
-            janelas.insert(MUSICA_NO_PALCO.to_owned(), (px(x), px(y), px(l), px(a)));
-        }
         let mut novos = HashMap::new();
-        if let Some((x, y, l, a, raio)) = furo {
-            for (id, lugar) in janelas {
-                let dentro = x < lugar.0 + lugar.2 && lugar.0 < x + l && y < lugar.1 + lugar.3 && lugar.1 < y + a;
-                // A que está numa janela flutuante não fica embaixo do menu
-                if dentro && !self.em_flutuante(&id) {
-                    novos.insert(id, (lugar, (x - lugar.0, y - lugar.1, l, a, raio)));
-                }
+        for (id, lugar) in self.janelas_no_palco() {
+            let furos: Vec<Furo> = [menu, aviso].into_iter().flatten().filter_map(|f| furo_na_janela(f, lugar)).collect();
+            if !furos.is_empty() {
+                novos.insert(id, (lugar, furos));
             }
         }
+        let menu_no_player = novos.get(MUSICA_NO_PALCO).is_some_and(|(lugar, _)| menu.is_some_and(|f| furo_na_janela(f, *lugar).is_some()));
         let musica_pequena = self.lugares().iter().any(|l| l.id == MUSICA_NO_PALCO && !l.grande);
         let superficies = self.partes.superficies.lock().unwrap();
         for id in self.furos.keys().chain(novos.keys()).collect::<HashSet<_>>() {
@@ -4262,15 +4287,15 @@ impl App {
             if self.furos.get(id) == novo {
                 continue;
             }
-            let furo = novo.map(|(_, f)| *f);
+            let furos = novo.map_or(&[][..], |(_, f)| f);
             if id != MUSICA_NO_PALCO {
                 if let Some(s) = superficies.get(id) {
-                    s.furar(furo);
+                    s.furar(furos);
                 }
             } else if let Some(player) = &self.ouvinte.player {
-                crate::superficie::furar(player.hwnd(), furo);
-                // Com o Mais aberto, o clique fora dele tem de chegar ao app, que fecha o menu
-                player.aceitar_o_mouse(furo.is_none() && !musica_pequena);
+                crate::superficie::furar(player.hwnd(), furos);
+                // Com o Mais aberto, o clique fora dele tem de chegar ao app, que fecha o menu. O aviso não tira o mouse do player
+                player.aceitar_o_mouse(!menu_no_player && !musica_pequena);
             }
         }
         drop(superficies);
@@ -5117,6 +5142,7 @@ impl App {
 
     pub fn update(&mut self, mensagem: Mensagem) -> Task<Mensagem> {
         let antes = (self.cobre_palco(), self.area_do_mais(), self.barra_da_cheia());
+        let aviso_antes = self.area_do_aviso();
         // Escolher um item do menu Mais fecha o menu
         if (self.mais_aberto || self.menu_da_conta) && matches!(mensagem, Mensagem::IrParaInicio | Mensagem::AlternarConta | Mensagem::AbrirConfiguracoes(_) | Mensagem::AbrirNovidades | Mensagem::Sair | Mensagem::ContaSair) {
             self.mais_aberto = false;
@@ -5161,6 +5187,8 @@ impl App {
         if antes != (self.cobre_palco(), self.area_do_mais(), self.barra_da_cheia()) {
             self.atualizar_janelas();
             self.acompanhar_a_musica();
+        } else if aviso_antes != self.area_do_aviso() {
+            self.furar_os_videos();
         }
         tarefa
     }
@@ -5356,6 +5384,7 @@ impl App {
             }
             Mensagem::Tab(para_tras) => return if para_tras { iced::widget::operation::focus_previous() } else { iced::widget::operation::focus_next() },
             Mensagem::Avisar(texto) => return self.avisar(texto),
+            Mensagem::TamanhoDoAviso(tamanho) => self.tamanho_do_aviso = tamanho,
             Mensagem::LimparAviso(n) => {
                 if n == self.aviso_n {
                     self.aviso = None;

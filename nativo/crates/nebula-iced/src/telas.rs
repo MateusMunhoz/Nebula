@@ -1,9 +1,9 @@
 //! O que aparece na janela: Início, entrada, sala e os painéis, com as medidas do app atual.
 
-use iced::widget::{Space, canvas, column, container, float, hover, mouse_area, opaque, pin, qr_code, rich_text, row, scrollable, span, stack, text, text_editor, tooltip};
+use iced::widget::{Space, canvas, column, container, float, hover, mouse_area, opaque, pin, qr_code, rich_text, row, scrollable, sensor, span, stack, text, text_editor, tooltip};
 use chrono::{Local, TimeZone};
 use std::time::Duration;
-use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Rectangle, mouse, window};
+use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length, Padding, Point, Rectangle, mouse, window};
 
 use nebula_conta::mensagens::{self, ArquivoDireto, Envio, MensagemDireta};
 use nebula_core::ArquivoChat;
@@ -73,6 +73,8 @@ const BLOCOS_DO_MAIS: f32 = 344.0;
 /// As alturas do Mais, nos blocos e na barra: fixas, porque o vídeo embaixo abre um furo desse tamanho
 const ALTURA_DOS_BLOCOS_DO_MAIS: f32 = 278.0;
 const ALTURA_DA_BARRA_DO_MAIS: f32 = 86.0;
+/// O raio dos cantos do aviso
+const RAIO_DO_AVISO: f32 = 10.0;
 /// O raio dos cantos do Mais
 const RAIO_DO_MAIS: f32 = 16.0;
 const ICONE_DO_MAIS: f32 = 46.0;
@@ -633,10 +635,10 @@ impl App {
             camadas = camadas.push(self.pergunta("Sair desta sala?".to_owned(), "Para entrar na outra sala, você sai desta.".to_owned(), "Sair e entrar", Mensagem::ConfirmarTrocaDeSala));
         }
         if let Some(aviso) = self.aviso.as_ref().filter(|_| !self.no_formulario) {
-            // Na sala, o aviso fica acima da barra da chamada
-            let y = if self.tela == Tela::Sala { self.tamanho.height - 32.0 - 84.0 - 70.0 } else if self.videos.is_empty() { self.tamanho.height - 92.0 } else { 36.0 };
-            // Entra subindo 8 px e aparecendo, como `toast-entra`
+            let lugar = self.lugar_do_aviso();
+            // Entra subindo 8 px e aparecendo, como `toast-entra`. Em cima do vídeo só aparece: o furo já está no lugar final
             let p = self.entrada_do_aviso();
+            let subida = if self.aviso_sobre_o_video() { 0.0 } else { 8.0 * (1.0 - p) };
             // No Renascença, o aviso com a borda de ouro velho e a letra das etiquetas
             let renascenca_ = desenho() == Desenho::Renascenca;
             let (fundo_, borda, letra) = (Color { a: p, ..PANEL_2() }, Color { a: p, ..if renascenca_ { cor(OURO_ESCURO) } else { LINE() } }, Color { a: p, ..TEXTO() });
@@ -666,10 +668,11 @@ impl App {
             if let Some((texto, _)) = &self.outra_acao_do_aviso {
                 dentro = dentro.push(link(texto, 12.5, MUTED(), Mensagem::OutraAcaoDoAviso));
             }
-            let caixa_do_aviso = container(dentro).padding(Padding::from([13, 14])).width(if self.outra_acao_do_aviso.is_some() { 540 } else { 420 }).style(caixa(fundo_, borda, 10.0));
+            let caixa_do_aviso = container(dentro).padding(Padding::from([13, 14])).width(if self.outra_acao_do_aviso.is_some() { 540 } else { 420 }).style(caixa(fundo_, borda, RAIO_DO_AVISO));
             // No E.V.A, com a borda laranja à esquerda
             let caixa_do_aviso: Element<'_, Mensagem> = if desenho() == Desenho::Eva { stack![caixa_do_aviso, container(Space::new().width(3).height(Length::Fill)).style(fundo(Color { a: p, ..ACCENT() }))].into() } else { caixa_do_aviso.into() };
-            camadas = camadas.push(pin(caixa_do_aviso).x(if self.tela == Tela::Sala { 16.0 } else { 40.0 }).y(y + 8.0 * (1.0 - p)));
+            let caixa_do_aviso = sensor(container(caixa_do_aviso).id("aviso")).on_resize(Mensagem::TamanhoDoAviso);
+            camadas = camadas.push(pin(caixa_do_aviso).x(lugar.x).y(lugar.y + subida));
         }
         // Comando de voz: "Ouvindo…" enquanto a tecla está apertada, "Entendendo…" depois (parado, sem animação)
         if !self.comando.selo.is_empty() {
@@ -2437,8 +2440,33 @@ impl App {
 
     /// O furo do Mais em pixels da janela do app, com o raio dos cantos do tema
     pub(crate) fn furo_do_mais(&self) -> Option<crate::superficie::Furo> {
+        self.area_do_mais().map(|r| self.furo_de(r, RAIO_DO_MAIS))
+    }
+
+    /// O canto de cima do aviso, em pontos da janela
+    fn lugar_do_aviso(&self) -> Point {
+        // Na sala, o aviso fica acima da barra da chamada
+        if self.tela == Tela::Sala {
+            return Point::new(16.0, self.tamanho.height - 32.0 - 84.0 - 70.0);
+        }
+        Point::new(40.0, if self.videos.is_empty() { self.tamanho.height - 92.0 } else { 36.0 })
+    }
+
+    /// Onde o aviso está, em pontos da janela (None sem aviso). O vídeo e o player abrem um furo aqui, para ele aparecer por cima
+    pub fn area_do_aviso(&self) -> Option<Rectangle> {
+        // Em tela cheia, o aviso não é desenhado
+        let a_vista = self.aviso.is_some() && !self.no_formulario && !self.tela_cheia && self.tamanho_do_aviso.height > 0.0;
+        a_vista.then(|| Rectangle::new(self.lugar_do_aviso(), self.tamanho_do_aviso))
+    }
+
+    /// O furo do aviso em pixels da janela do app
+    pub(crate) fn furo_do_aviso(&self) -> Option<crate::superficie::Furo> {
+        self.area_do_aviso().map(|r| self.furo_de(r, RAIO_DO_AVISO))
+    }
+
+    fn furo_de(&self, r: Rectangle, raio: f32) -> crate::superficie::Furo {
         let e = self.escala;
-        self.area_do_mais().map(|r| ((r.x * e).round() as i32, (r.y * e).round() as i32, (r.width * e).round() as i32, (r.height * e).round() as i32, (canto(RAIO_DO_MAIS) * e).round() as i32))
+        ((r.x * e).round() as i32, (r.y * e).round() as i32, (r.width * e).round() as i32, (r.height * e).round() as i32, (canto(raio) * e).round() as i32)
     }
 
     fn largura_da_barra_do_mais(&self) -> f32 {

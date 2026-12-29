@@ -109,8 +109,9 @@ e o nativo ainda gasta cerca do dobro. Guardar o painel lateral e reaproveitar u
 medível e foram desfeitos. A causa era a janela inteira ser redesenhada a cada quadro: com o vídeo numa janela filha só
 dele, pintada direto pela thread da mídia (`superficie.rs`), assistir caiu para 13 a 14% em 5 rodadas, com cerca de 235 MB.
 Isso fica na faixa do app atual, de 9 a 21% nas últimas rodadas. Como a GPU não foi medida, a comparação vale só para a
-CPU. Por ser outra janela, nada da interface aparece sobre o vídeo: o aviso sobe para o topo do palco, e uma barra de
-controles por cima da tela, como a do app atual, vai precisar de outra solução. A crate não decodifica pela placa no
+CPU. Por ser outra janela, nada da interface aparece sobre o vídeo sem um furo nela (`furar_os_videos`, com `SetWindowRgn`): o
+menu Mais, a barra da tela cheia e o aviso abrem um do tamanho deles. O do aviso segue o tamanho desenhado (`TamanhoDoAviso`),
+porque a altura muda com o texto, os botões e a letra do tema. A crate não decodifica pela placa no
 Windows, mas isso não foi o gargalo.
 
 Uma rodada deu 3456 MB e CPU negativa, valores impossíveis. A suspeita é um processo sem relação que entrou na conta pela

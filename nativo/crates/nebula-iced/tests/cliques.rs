@@ -5582,6 +5582,60 @@ fn novidades_e_apoiar_ficam_so_no_topo_do_inicio() {
     }
 }
 
+/// Desenha a tela uma vez, como a janela de verdade, e entrega ao app o que o desenho avisou. Volta com o lugar do aviso na tela
+fn desenhar_o_aviso(app: &mut App) -> Option<iced::Rectangle> {
+    let (lugar, mensagens) = {
+        let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+        let _ = tela.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(std::time::Instant::now()))]);
+        (tela.find(iced::widget::Id::new("aviso")).ok().map(|t| t.bounds()), tela.into_messages().collect())
+    };
+    aplicar(app, mensagens);
+    lugar
+}
+
+#[test]
+fn o_aviso_aparece_inteiro_por_cima_do_video() {
+    let mut app = no_layout_normal();
+    app.tamanho = iced::Size::new(1186.0, 718.0);
+    app.prefs.modo_gamer = false;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.videos.push(Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    let tamanho = app.tamanho;
+    aplicar(&mut app, vec![Mensagem::Tamanho(tamanho)]);
+    let video = app.lugar_mostrado("2").expect("o vídeo está no palco");
+    assert!(app.furos_no_video("2").is_empty());
+    // O furo é do tamanho exato do aviso desenhado, no lugar dele
+    let confere = |app: &mut App| {
+        desenhar_o_aviso(app);
+        let r = desenhar_o_aviso(app).expect("o aviso está na tela");
+        assert_eq!(Some(r), app.area_do_aviso());
+        assert!(!app.cobre_palco() && app.lugar_mostrado("2") == Some(video), "o vídeo não sai do lugar");
+        let f = app.furos_no_video("2").to_vec();
+        assert_eq!(f.len(), 1);
+        assert_eq!((f[0].0 + video.0, f[0].1 + video.1, f[0].2, f[0].3), (r.x.round() as i32, r.y.round() as i32, r.width.round() as i32, r.height.round() as i32));
+        r.height
+    };
+    // Ligar e desligar o modo gamer
+    aplicar(&mut app, vec![Mensagem::AlternarModoGamer]);
+    let duas_linhas = confere(&mut app);
+    aplicar(&mut app, vec![Mensagem::AlternarModoGamer]);
+    confere(&mut app);
+    // Os outros avisos: o furo acompanha a altura de cada um
+    aplicar(&mut app, vec![Mensagem::Avisar("Copiado.".into())]);
+    assert!(confere(&mut app) < duas_linhas);
+    // Com o Mais aberto junto, um furo para cada
+    aplicar(&mut app, vec![Mensagem::AlternarMais]);
+    assert_eq!(app.furos_no_video("2").len(), 2);
+    aplicar(&mut app, vec![Mensagem::FecharPaineis]);
+    confere(&mut app);
+    // O aviso some: o vídeo volta a ficar inteiro
+    for n in 0..10 {
+        aplicar(&mut app, vec![Mensagem::LimparAviso(n)]);
+    }
+    assert!(app.aviso.is_none() && app.furos_no_video("2").is_empty() && app.lugar_mostrado("2") == Some(video));
+}
+
 #[test]
 fn o_mais_abre_com_o_mouse_em_cima_e_o_clique_fixa() {
     let mut app = no_layout_normal();
