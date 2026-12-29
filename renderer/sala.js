@@ -364,6 +364,7 @@ function leaveRoom(reason, kind = 'info', endRoom = false) {
     ws.close(1000); // fechar direito: o servidor da sala tira na hora, sem o tempo de espera de quem caiu
   }
   stopSharing();
+  for (const k of ['voz', 'transmitir']) fecharAvisoFixo(k); // o que eles tentariam de novo era nesta sala
   for (const id of [...state.in.keys()]) stopWatching(id, false);
   clearMusicas();
   stopStats();

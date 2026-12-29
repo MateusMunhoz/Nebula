@@ -123,7 +123,7 @@ function setupUtilityPopup(id, close) {
   $(id).addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (capturing) return; e.preventDefault(); e.stopPropagation(); close(); return; } // trocando uma tecla de atalho, o Esc é da troca
     if (e.key !== 'Tab') return;
-    const items = [...$(id).querySelectorAll('button, input, select, textarea, [tabindex="0"]')].filter(el => !el.disabled && el.getClientRects().length);
+    const items = [...$(id).querySelectorAll('button, input, select, textarea, [tabindex="0"]'), ...document.querySelectorAll('.toasts.por-cima button')].filter(el => !el.disabled && el.getClientRects().length);
     const first = items[0], last = items.at(-1);
     if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }

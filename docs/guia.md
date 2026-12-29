@@ -451,6 +451,9 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
   aviso fica na tela com o motivo e **Tentar de novo** (e **Escolher outro microfone**, quando ajuda). Conectou um
   microfone, ou clicou no botão: você passa a falar sem sair da voz, e o app avisa que os outros já ouvem você. Quem estava
   no mudo por escolha continua no mudo. Sem microfone não dá para pedir a palavra no Modo Líder.
+- **Avisos que ficam:** quando o microfone, a voz, o som ou a transmissão dão erro, o aviso não some sozinho: ele fica no canto
+  das telas com o botão que resolve (**Tentar de novo**, **Escolher outro microfone**…), até você agir, fechar no **×** ou o
+  problema acabar.
 - **Microfone negado:** se o Windows negar o microfone, permita o acesso para aplicativos de desktop nas configurações de privacidade e clique em **Tentar de novo**.
 - **Voz e transmissão juntas:** se a captura que exclui o som do app falhar durante a conversa, a tela é transmitida sem áudio do PC, para não retransmitir as vozes. Se uma transmissão já estiver capturando todo o som do PC, pare, entre na voz e recomece a transmissão.
 - **Como funciona:** a voz usa WebRTC direto entre os PCs, uma conexão por par de pessoas, sem servidor. Usa o microfone padrão.

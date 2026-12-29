@@ -115,6 +115,7 @@ function setAdvanced(open) {
 
 function closeShareDialog() {
   const aberta = !$('shareDialog').hidden;
+  fecharAvisoFixo('transmitir');
   $('shareDialog').hidden = true;
   if (aberta) shareVoltaFoco?.focus();
   shareVoltaFoco = null;
@@ -581,6 +582,12 @@ async function toggleCamera(id) {
   }
 }
 
+// A captura não abriu: o aviso fica até tentar de novo, desistir (fechar a janela) ou dar certo (closeShareDialog)
+function avisoTransmitir(err, oque, tentar) {
+  console.warn('Captura:', err);
+  avisoFixo('transmitir', `Não deu para abrir ${oque}. ${oque === 'a câmera' ? 'Outro programa pode estar usando ela.' : 'Se for uma janela, veja se ela ainda está aberta, ou escolha outra.'}`,
+    [{ label: 'Tentar de novo', run: tentar }]);
+}
 // soCamera: veio do botão da câmera (toggleCamera); vai sem o som do PC e sem mexer no que a janela de transmitir guarda
 async function startSharing(soCamera = false) {
   if (!state.selectedSource || state.sharing || !state.ws) return;
@@ -645,7 +652,7 @@ async function startSharing(soCamera = false) {
     stopAppAudio();
     state.systemLoopback = false;
     setBusy(btn, false, 'Transmitir');
-    return toast(`Não foi possível capturar a ${camSrc ? 'câmera' : 'tela'}: ${err.message}`, 'error');
+    return avisoTransmitir(err, camSrc ? 'a câmera' : 'a tela', soCamera ? () => void toggleCamera() : () => void startSharing());
   }
   // Saiu da sala enquanto a captura abria: nada fica ligado (a câmera, principalmente)
   if (!state.ws) { stopTracks(); stopOnceEncoder(); stopAppAudio(); audioTrack?.stop(); state.systemLoopback = false; return setBusy(btn, false, 'Transmitir'); }
@@ -769,7 +776,7 @@ async function switchSource() {
   } catch (err) {
     delete btn.dataset.busy;
     setBusy(btn, false, 'Trocar para esta');
-    return toast(`Não foi possível capturar: ${err.message}`, 'error');
+    return avisoTransmitir(err, isCamera(id) ? 'a câmera' : 'a tela', () => void switchSource());
   }
   if (!state.sharing) { newVideo?.stop(); delete btn.dataset.busy; return; }
   const eraCamera = isCamera(state.sharingSource) ? state.sharingSource : null;

@@ -34,7 +34,7 @@ function doisApps(titulo, porta, teste) {
       'razze-pending-invite': '', 'razze-presence-state': { friends: [], networks: [], rooms: [], error: '' }, 'get-version': '1.9.2', 'github-check': { ok: false },
       'set-priority': true, 'stats-start': true, 'stats-stop': true, 'stop-app-audio': true, 'room-keys': true, 'sessoes-observar': true, 'capture-exclude': true,
       ptt: true, 'get-shortcuts': {}, 'razze-state': { configured: false, authenticated: false }, 'get-ips': [{ address: '127.0.0.1', radmin: true }],
-      'dm-load': { name: '', messages: [] }, 'dm-save': true, 'razze-internet-room': true, 'stop-server': true, 'razze-sala-atual': true, 'atividade-steam-jogos': [],
+      'dm-load': { name: '', messages: [] }, 'dm-save': true, 'razze-internet-room': true, 'stop-server': true, 'razze-sala-atual': true, 'select-source': true, 'get-sources': [], 'list-audio-apps': [], 'atividade-steam-jogos': [],
       'voz-cmd-estado': { programa: false, modelos: {} }, 'voz-ia-estado': { temChave: false, nuvem: false }, 'voz-cmd-tecla': true,
     })) ipcMain.handle(canal, () => valor);
     const erros = [];

@@ -63,7 +63,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 |-------|---------|-----------|
 | 1 | `encode-once.js` | Modo "uma vez só" (fica na raiz) |
 | 2 | `voice.js` | Classe `VoiceChat` (fica na raiz) |
-| 3 | `util.js` | `$`, telas, aviso, preferências, `send`, ícones, formatação, `closeOnBackdrop` |
+| 3 | `util.js` | `$`, telas, aviso (`toast`, que some, e `avisoFixo(chave, texto, ações)`, que fica até resolver; um por assunto), preferências, `send`, ícones, formatação, `closeOnBackdrop` |
 | 4 | `lista.js` | Listas de opções (`<select>`) desenhadas no tema do app; o `<select>` continua sendo a fonte da verdade |
 | 5 | `estado.js` | `state`, `update` e as qualidades de transmissão |
 | 6 | `rtc.js` | Ajustes do WebRTC: Opus, H.264 primeiro, codec, bitrate |

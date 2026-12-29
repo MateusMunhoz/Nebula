@@ -183,6 +183,7 @@ async function reabrirMic(silencioso, ligar) {
   await trocarFluxo(stream);
   closeMic(old);
   if (voice.semMic) chegouMicrofone(ligar);
+  fecharAvisoFixo('mic');
   applyMicGate();
   syncMicTest();
   return true;
@@ -288,7 +289,7 @@ function renderSemMic(denovo = false) {
 // Não deu para abrir outro microfone (ou o mesmo, com outro filtro)
 function avisarErroMic(motivo) {
   if (voice.semMic) { voice.semMic = motivo; renderSemMic(true); return renderVoice(); }
-  toast(`Não deu para trocar de microfone: ${motivoSemMic(motivo, window.api.platform)}.`, 'error');
+  avisoFixo('mic', `Não deu para trocar de microfone: ${motivoSemMic(motivo, window.api.platform)}. O de antes continua ligado.`, acoesDoMic(motivo, () => void restartMic()));
 }
 
 // ---------- Ouvir a própria voz (testar o microfone) ----------
@@ -332,8 +333,9 @@ async function attachMicTest() {
       micTest.busy = false;
       micTest.on = false;
       renderMicTest();
-      toast(err.name === 'NotAllowedError' ? 'Permita o acesso ao microfone nas configurações do Windows.'
-        : err.name === 'NotFoundError' ? 'Nenhum microfone encontrado.' : `Não foi possível abrir o microfone: ${err.message}`, 'error');
+      // Na voz sem microfone, o motivo já está no aviso de lá
+      if (!voice.semMic) avisoFixo('mic', `Não deu para testar: ${motivoSemMic(err.name, window.api.platform)}.`, acoesDoMic(err.name, () => void startMicTest()));
+      else renderSemMic(true);
       return;
     }
     micTest.own = mic;
@@ -348,6 +350,7 @@ async function attachMicTest() {
   if (mic.ctx.state === 'suspended') mic.ctx.resume().catch(() => {});
   micTest.tap = tap;
   micTest.mic = mic;
+  fecharAvisoFixo('mic');
   passoFeito('mic'); // os três passos do Início (primeira-entrada.js)
   renderMicTest();
   syncMicTest(); // a voz pode ter começado ou acabado enquanto abria
@@ -387,10 +390,12 @@ function syncPtt() {
   ptt.active = want;
   ptt.down = false;
   window.api.ptt(want).then((ok) => {
-    if (ok || !want) return;
-    toast(window.api.platform === 'linux'
-      ? 'Não foi possível ligar o apertar para falar. No Linux ele precisa de uma sessão X11 e do xinput (sudo apt install xinput).'
-      : 'Não foi possível ligar o apertar para falar (teclas.exe não encontrado).', 'error');
+    if (ok || !want) return fecharAvisoFixo('ptt');
+    // Sem a tecla, ninguém ouve a pessoa: o botão deixa o microfone aberto
+    avisoFixo('ptt', window.api.platform === 'linux'
+      ? 'O apertar para falar não funcionou, então ninguém ouve você. No Linux ele precisa de uma sessão X11 e do xinput (sudo apt install xinput).'
+      : 'O apertar para falar não funcionou neste PC, então ninguém ouve você.',
+    [{ label: 'Deixar o microfone aberto', run: () => document.querySelector('input[name="talkMode"][value="voz"]').click() }]);
   }).catch(() => {});
   applyMicGate();
 }

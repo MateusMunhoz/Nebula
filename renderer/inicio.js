@@ -13,7 +13,6 @@ document.addEventListener('mousedown', (e) => {
 
 $('voiceJoin').onclick = () => {
   if (voice.session || voice.pending) return voice.leave();
-  if (state.systemLoopback) return toast('Pare sua transmissão, entre na voz e depois reinicie a transmissão: a captura atual inclui todo o som do PC.', 'error');
   joinVoiceIn($('voiceJoin').dataset.channel || ''); // o canal com mais gente (renderVoiceJoin)
 };
 $('voiceJoinMore').onclick = () => ($('voiceJoinPop') ? closeVoiceJoinPop() : openVoiceJoinPop());

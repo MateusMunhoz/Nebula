@@ -1202,6 +1202,7 @@ fieldset.group > legend { margin-bottom: 6px; }
 .toast-fechar { flex: none; margin-left: -2px; }
 /* Aviso que fica até resolver (util.js: avisoFixo): o texto e o X em cima, os botões embaixo */
 .toast.aviso-fixo.show { flex-wrap: wrap; row-gap: 8px; width: 380px; max-width: 100%; box-sizing: border-box; }
+.toasts.por-cima { z-index: 31; } /* aberto com uma janela na frente: por cima dela (.utility-popup é 30) */
 .aviso-fixo .toast-texto { flex: 1 1 0; }
 .aviso-acoes { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 2px; }
 

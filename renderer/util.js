@@ -93,10 +93,16 @@ function avisoFixo(chave, texto, acoes = []) {
     t.append(linha);
   }
   antes?.remove();
-  document.querySelector('.toasts').prepend(t);
+  const pilha = document.querySelector('.toasts');
+  pilha.prepend(t);
+  // Um erro com as Configurações ou a janela Transmitir abertas: por cima delas, com o Tab chegando nele
+  if (document.querySelector('.modal.global:not([hidden])')) pilha.classList.add('por-cima');
   if (comFoco) t.querySelector('.aviso-acoes button, button').focus();
 }
-function fecharAvisoFixo(chave) { $('avisoFixo-' + chave)?.remove(); }
+function fecharAvisoFixo(chave) {
+  $('avisoFixo-' + chave)?.remove();
+  if (!document.querySelector('.aviso-fixo')) document.querySelector('.toasts').classList.remove('por-cima');
+}
 
 function save(key, val) { try { localStorage.setItem(key, val); } catch {} }
 function load(key, def = '') { try { return localStorage.getItem(key) ?? def; } catch { return def; } }

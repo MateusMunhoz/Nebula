@@ -71,6 +71,28 @@ doisApps('Voz sem microfone, só para ouvir', 18871, async ({ ana, bia, check, s
     navigator.mediaDevices.dispatchEvent(new Event('devicechange')); $('cbMic').click(); restartMic(); 1`);
   await sleep(1500);
   check('Dois pedidos juntos: um microfone aberto só', await ana.run('!voice.semMic && abertos === 1'), await ana.run('abertos'));
+  // Avisos que ficam até resolver (util.js: avisoFixo)
+  const aviso = (k) => `$('avisoFixo-${k}')`;
+  const botao = (k, t) => ana.run(`[...${aviso(k)}.querySelectorAll('button')].find((b) => b.textContent === '${t}').click(); 1`);
+  await ana.run(`window.erroMic = 'NotReadableError'; $('echoOn').click(); $('echoOn').click(); 1`);
+  check('Trocar o filtro com o microfone preso: a voz segue e fica um aviso só, com dois botões', await ana.until(`${aviso('mic')} && !voice.semMic && voice.session`)
+    && await ana.run(`document.querySelectorAll('.aviso-fixo').length === 1 && ${aviso('mic')}.querySelectorAll('.aviso-acoes button').length === 2 && ${aviso('mic')}.getAttribute('role') === 'alert'`));
+  await botao('mic', 'Escolher outro microfone');
+  check('Escolher outro microfone abre a lista', await ana.until(`document.querySelector('.select-pop') && document.activeElement.closest('.select-pop, .select-btn')`));
+  await ana.run(`closeList(false); restartMic(); 1`);
+  check('Com as Configurações abertas, o aviso fica por cima e o Tab chega nele', await ana.until(`document.querySelector('.toasts').classList.contains('por-cima') && ${aviso('mic')}`)
+    && await ana.run(`(() => { const r = ${aviso('mic')}.querySelector('.aviso-acoes button').getBoundingClientRect(); return !!document.elementFromPoint(r.x + 5, r.y + 5).closest('.aviso-fixo'); })()`));
+  await ana.run(`window.erroMic = ''; 1`); await botao('mic', 'Tentar de novo');
+  check('Tentar de novo resolve e o aviso some', await ana.until(`!${aviso('mic')} && !document.querySelector('.toasts').classList.contains('por-cima')`));
+  await ana.run('closeVoiceDialog(); 1');
+  await ana.run(`voice.error('Não foi possível reproduzir a voz.', 'tocar'); 1`);
+  await botao('tocar', 'Tentar de novo');
+  check('Voz que não tocou: Tentar de novo toca e some', await ana.until(`!${aviso('tocar')} && [...voice.peers.values()].every((p) => !p.audio.paused)`));
+  await ana.run(`navigator.mediaDevices.getDisplayMedia = async () => { throw new DOMException('x', 'NotReadableError'); }; openShareDialog(); setRadio('encodeMode', 'per'); $('soundOn').checked = false; state.selectedSource = 'teste'; startSharing(); 1`);
+  check('Transmissão que não começou: aviso com Tentar de novo, por cima da janela', await ana.until(`${aviso('transmitir')} && document.querySelector('.toasts').classList.contains('por-cima')`));
+  await ana.run('closeShareDialog(); 1');
+  check('Desistiu da transmissão: o aviso some', await ana.run(`!${aviso('transmitir')}`));
+
   await ana.run('voice.leave()');
   check('Sair da voz fecha tudo', await ana.run(`abertos === 0 && !voice.stream && !$('avisoFixo-semmic')`));
 });

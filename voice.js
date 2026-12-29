@@ -280,7 +280,7 @@ class VoiceChat {
       audio.srcObject = e.streams[0] || new MediaStream([e.track]);
       this.mixer?.attach(id, audio.srcObject);
       audio.play().catch(() => {
-        if (this.peers.get(id) === p) this.error('Não foi possível reproduzir a voz. Saia e entre na voz novamente.');
+        if (this.peers.get(id) === p) this.error('Não foi possível reproduzir a voz.', 'tocar');
       });
     };
     pc.onconnectionstatechange = () => {

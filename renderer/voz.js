@@ -332,8 +332,17 @@ function acoesSilencioSala(id) {
 
 const inVoice = (id) => (id === state.myId ? !!voice.session : !!voice.members.get(id)?.session);
 
+// Erro da voz (voice.js): fica na tela com o botão que resolve. tipo 'tocar': a voz de alguém não tocou; sem tipo: não entrou
+let ultimoCanal = '', avisosDaVoz = false;
+function erroDeVoz(texto, tipo = 'voz') {
+  avisoFixo(tipo, texto, [{ label: 'Tentar de novo', run: () => (tipo === 'tocar' ? tocarVozesDeNovo() : joinVoiceIn(ultimoCanal)) }]);
+}
+function tocarVozesDeNovo() {
+  mixer.ensure();
+  for (const p of voice.peers.values()) p.audio.play().catch((err) => { if (err.name !== 'AbortError') erroDeVoz('Não foi possível reproduzir a voz.', 'tocar'); });
+}
 // Entrar e sair da voz: o som toca para você mesmo; dos outros, só com você na voz
-const voice = new VoiceChat({ send, changed: () => { lider.sync(); liderPedirPendente(); conferirMeuSilencio(); conferirSoMusica(); renderVoice(); renderJanelaMusica(); }, error: message => toast(message, 'error'), mixer,
+const voice = new VoiceChat({ send, changed: () => { lider.sync(); liderPedirPendente(); conferirMeuSilencio(); conferirSoMusica(); renderVoice(); renderJanelaMusica(); }, error: erroDeVoz, mixer,
   activity: (event, id) => { if (id === voice.id || (voice.session && appPreferences.sounds.vozGente)) void appSounds.play(event); } });
 // A voz da subsala Líder para a sala toda (voice.js › LiderAudio; o canal dela vem de setSubsalas, em subsalas.js)
 const lider = new LiderAudio({ voice, send, mixer, changed: () => scheduleVoiceLists() });
@@ -360,6 +369,10 @@ function renderVoice() {
   if (typeof syncShareOpen === 'function') syncShareOpen(); // transmissão só para o seu canal: quem saiu dele para de ver
   if (typeof syncComandoVozMic === 'function') void syncComandoVozMic(); // comando de voz: na voz, o microfone dele espera aberto
   const active = !!voice.session;
+  if (active !== avisosDaVoz) { // entrou ou saiu da voz: os avisos de antes não valem mais
+    avisosDaVoz = active;
+    for (const k of active ? ['voz'] : ['mic', 'tocar', 'ptt']) fecharAvisoFixo(k);
+  }
   const join = $('voiceJoin');
   join.disabled = !voice.supported;
   $('voiceDock').classList.toggle('active', active || voice.pending);
@@ -554,7 +567,11 @@ function renderVoiceJoinPop() {
   pop.style.bottom = `${window.innerHeight - r.top + 8}px`;
 }
 function joinVoiceIn(ch) {
-  if (state.systemLoopback) return toast('Pare sua transmissão, entre na voz e depois reinicie a transmissão: a captura atual inclui todo o som do PC.', 'error');
+  ultimoCanal = ch;
+  if (state.systemLoopback) {
+    return avisoFixo('voz', 'Para entrar na voz, pare a sua transmissão antes: ela está levando todo o som do PC. Depois é só transmitir de novo.',
+      [{ label: 'Parar e entrar na voz', run: () => { stopSharing(); joinVoiceIn(ch); } }]);
+  }
   mixer.ensure(); // o clique libera o áudio do app
   voice.setChannel(ch);
 }
