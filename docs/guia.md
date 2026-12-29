@@ -532,12 +532,17 @@ Uma música por canal (Voz geral ou subsala), que todo mundo ouve junto, no mesm
 
 ## Primeira entrada
 
-Na primeira vez que o app abre, uma tela só: **Bem-vindo ao Nebula**, o campo do nome e **Começar**. Pronto: o Início
-abre, sem conta e sem nada por cima. Embaixo do Começar, **Entrar com Google** (quando o servidor tem) e **Já tenho conta**
-guardam o nome e levam à tela da conta (entrar ou criar com e-mail e senha; **Continuar sem conta por enquanto** volta ao
-Início). A foto e o que o perfil mostra (jogo e música, os dois ligados) ficam para depois, no Perfil e em
-Configurações › Conta e privacidade. O passo a passo não aparece sozinho: fica no **Como entrar numa sala?**, embaixo dos
-dois botões do Início.
+Na primeira vez que o app abre, **Bem-vindo ao Nebula** pergunta por onde começar (docs/spec/primeiro-acesso.md):
+
+- **Sou novo aqui:** seu nome e, se quiser, a foto. Depois, **O que você quer fazer?**: **Entrar na sala de um amigo**, **Criar minha sala**
+  ou **Só olhar**. Não precisa de conta. **Entrar com Google** aparece ali quando o servidor tem.
+- **Já tenho conta:** entrar com e-mail e senha ou com o Google. Os amigos online e as salas deles aparecem no Início. As mensagens antigas
+  continuam no PC em que você conversava.
+- **Recebi um convite ou código:** cole a mensagem inteira, o link ou o código da sala, diga seu nome e entre. Se o convite for de amizade,
+  o app pede a conta e pergunta se você aceita. Quem clica num link de amizade já cai nessa parte.
+
+No Início, quem é novo vê os **Primeiros passos**: testar o microfone, adicionar um amigo e entrar numa sala. Cada um se marca sozinho, e o
+quadro some quando os três estão prontos ou no **X**. O passo a passo guiado continua no **Como entrar numa sala?**.
 
 Quem já usava o app não vê essa tela.
 

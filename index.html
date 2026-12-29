@@ -596,6 +596,15 @@
               <button class="btn primary grow" id="joinBtn" type="button">Entrar</button>
             </div>
           </div>
+          <!-- Só para quem é novo: somem quando prontos (renderPassosInicio, primeira-entrada.js) -->
+          <section id="homePassos" class="home-passos" aria-labelledby="homePassosTitulo" hidden>
+            <div class="home-passos-head">
+              <h2 class="sessions-title" id="homePassosTitulo">Primeiros passos</h2>
+              <span id="homePassosConta" class="hint"></span>
+              <button class="btn icon small ghost" id="homePassosFechar" type="button" title="Dispensar" aria-label="Dispensar os primeiros passos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+            </div>
+            <ul id="homePassosLista"></ul>
+          </section>
           <!-- As salas abertas na rede em uso (a sala em que você está não entra: ela fica só na faixa do topo) -->
           <section class="sessions" id="homeSessoes" aria-labelledby="sessionsTitle">
             <h2 class="sessions-title" id="sessionsTitle">Salas abertas</h2>
@@ -1593,27 +1602,54 @@
   <!-- Primeira entrada: 3 telas, uma por vez (renderer/primeira-entrada.js) -->
   <div id="onboarding" class="ob-modal" hidden>
     <div id="obDialog" class="ob-dialog" role="dialog" aria-modal="true" aria-labelledby="obTitle1">
-      <!-- Entrada simples (docs/spec/redesenho-simples.md): só o nome e Começar. A conta é opcional: "Entrar com Google"
-           ou "Já tenho conta" levam à tela da conta; dá para entrar depois pelo Início -->
-      <div id="obDots" class="ob-dots" aria-hidden="true" hidden><i></i><i></i></div>
+      <!-- Primeiro acesso (docs/spec/primeiro-acesso.md): 1 novo ou com conta, 2 nome e foto, 3 a conta, 4 o que fazer, 5 o convite -->
       <section data-ob="1" class="ob-boasvindas">
         <svg class="app-logo ob-logo" viewBox="0 0 100 100" aria-hidden="true"><path class="logo-c2" d="M19.5 73C20.18 78.7 22.8 81.33 28.5 82C22.8 82.68 20.18 85.3 19.5 91C18.83 85.3 16.2 82.68 10.5 82C16.2 81.33 18.83 78.7 19.5 73Z"/><path class="logo-c1" d="M35.5 3C36.33 9.96 39.54 13.18 46.5 14C39.54 14.83 36.33 18.04 35.5 25C34.67 18.04 31.46 14.83 24.5 14C31.46 13.18 34.67 9.96 35.5 3Z"/><path class="logo-c3" d="M71.5 67C72.63 76.5 77.01 80.88 86.5 82C77.01 83.13 72.63 87.51 71.5 97C70.38 87.51 66 83.13 56.5 82C66 80.88 70.38 76.5 71.5 67Z"/><g class="logo-dots"><circle class="logo-c2" cx="21.42" cy="70.12" r="1.04"/><circle class="logo-c2" cx="22.41" cy="64.72" r="0.92"/><circle class="logo-c2" cx="23.47" cy="59.34" r="0.81"/><circle class="logo-c12" cx="24.61" cy="53.98" r="0.69"/><circle class="logo-c12" cx="25.81" cy="48.63" r="0.57"/><circle class="logo-c12" cx="27.09" cy="43.3" r="0.65"/><circle class="logo-c1" cx="28.44" cy="37.99" r="0.76"/><circle class="logo-c1" cx="29.86" cy="32.69" r="0.88"/><circle class="logo-c1" cx="31.36" cy="27.41" r="1"/><circle class="logo-c1" cx="41.26" cy="26.79" r="1.03"/><circle class="logo-c1" cx="42.86" cy="30.18" r="0.95"/><circle class="logo-c1" cx="44.49" cy="33.56" r="0.88"/><circle class="logo-c1" cx="46.14" cy="36.92" r="0.81"/><circle class="logo-c1" cx="47.81" cy="40.27" r="0.74"/><circle class="logo-c13" cx="49.52" cy="43.61" r="0.66"/><circle class="logo-c13" cx="51.24" cy="46.93" r="0.59"/><circle class="logo-c13" cx="52.99" cy="50.24" r="0.58"/><circle class="logo-c13" cx="54.77" cy="53.54" r="0.66"/><circle class="logo-c3" cx="56.57" cy="56.82" r="0.73"/><circle class="logo-c3" cx="58.4" cy="60.09" r="0.8"/><circle class="logo-c3" cx="60.25" cy="63.35" r="0.88"/><circle class="logo-c3" cx="62.13" cy="66.59" r="0.95"/><circle class="logo-c3" cx="74.9" cy="64.29" r="1.25"/><circle class="logo-c3" cx="76.28" cy="58.03" r="1.14"/><circle class="logo-c3" cx="77.75" cy="51.79" r="1.02"/><circle class="logo-c3" cx="79.32" cy="45.57" r="0.91"/><circle class="logo-c3" cx="80.98" cy="39.38" r="0.8"/><circle class="logo-c3" cx="82.73" cy="33.21" r="0.69"/><circle class="logo-c3" cx="84.57" cy="27.07" r="0.57"/><circle class="logo-c3" cx="86.5" cy="20.94" r="0.46"/><circle class="logo-c3" cx="88.52" cy="14.85" r="0.35"/></g><g class="logo-dots-p"><circle class="logo-c2" cx="21.42" cy="70.12" r="2.71"/><circle class="logo-c12" cx="24.22" cy="55.76" r="1.89"/><circle class="logo-c12" cx="27.53" cy="41.53" r="1.78"/><circle class="logo-c1" cx="31.36" cy="27.41" r="2.6"/><circle class="logo-c1" cx="41.26" cy="26.79" r="2.67"/><circle class="logo-c1" cx="45.14" cy="34.9" r="2.21"/><circle class="logo-c13" cx="49.17" cy="42.94" r="1.76"/><circle class="logo-c13" cx="53.35" cy="50.9" r="1.56"/><circle class="logo-c3" cx="57.66" cy="58.79" r="2.01"/><circle class="logo-c3" cx="62.13" cy="66.59" r="2.47"/><circle class="logo-c3" cx="74.9" cy="64.29" r="3"/><circle class="logo-c3" cx="78.79" cy="47.64" r="2.28"/><circle class="logo-c3" cx="83.33" cy="31.16" r="1.56"/><circle class="logo-c3" cx="88.52" cy="14.85" r="0.84"/></g></svg>
         <h2 id="obTitle1">Bem-vindo ao Nebula</h2>
-        <p class="ob-sub">Sua tela e sua voz, direto no PC dos amigos. Como eles te chamam?</p>
+        <p class="ob-sub">Sua tela e sua voz, direto no PC dos amigos.</p>
+        <div class="ob-cards">
+          <button class="ob-card" id="obNovo" type="button"><strong>Sou novo aqui</strong><span>Escolha um nome e comece. Não precisa de conta.</span></button>
+          <button class="ob-card" id="obConta" type="button"><strong>Já tenho conta</strong><span>Entre e veja os amigos online e as salas deles.</span></button>
+        </div>
+        <button class="link-btn" id="obTemConvite" type="button">Recebi um convite ou código</button>
+      </section>
+      <section data-ob="2" class="ob-boasvindas" hidden>
+        <h2 id="obTitle2">Como te chamam?</h2>
+        <p id="obNomeAviso" class="ob-aviso" hidden></p>
+        <button class="ob-foto" id="obFoto" type="button"><span id="obAvatar" class="avatar" aria-hidden="true"></span><span>Escolher foto</span></button>
         <label class="field ob-nome">
           <input id="obName" aria-label="Seu nome" maxlength="32" placeholder="Seu nome" autocomplete="off" spellcheck="false">
         </label>
         <p id="obNameHint" class="hint" role="status"></p>
-        <button class="btn primary ob-comecar" id="obStart" type="button">Começar</button>
-        <div class="ob-ou"><span>ou use uma conta (grátis) para ver os amigos e entrar nas salas deles com um clique</span></div>
+        <button class="btn primary ob-comecar" id="obStart" type="button">Continuar</button>
         <div class="ob-contas">
+          <button class="btn ghost ob-voltar" type="button">Voltar</button>
           <button class="btn ob-google" id="obStartGoogle" type="button" hidden>Entrar com Google</button>
-          <button class="btn" id="obStartCriar" type="button">Criar conta</button>
-          <button class="btn" id="obStartConta" type="button">Já tenho conta</button>
+          <button class="btn ghost" id="obStartConta" type="button">Já tenho conta</button>
         </div>
       </section>
+      <section data-ob="4" class="ob-boasvindas" hidden>
+        <h2 id="obTitle4">O que você quer fazer?</h2>
+        <div class="ob-cards">
+          <button class="ob-card" id="obQuerEntrar" type="button"><strong>Entrar na sala de um amigo</strong><span>Com o convite ou o código que ele te mandou.</span></button>
+          <button class="ob-card" id="obQuerCriar" type="button"><strong>Criar minha sala</strong><span>Abre na hora. Depois é só mandar o código.</span></button>
+          <button class="ob-card" id="obQuerOlhar" type="button"><strong>Só olhar</strong><span>Vai para o Início, com três passos para começar.</span></button>
+        </div>
+        <button class="btn ghost ob-voltar" type="button">Voltar</button>
+      </section>
+      <section data-ob="5" class="ob-boasvindas" hidden>
+        <h2 id="obTitle5">Cole o convite</h2>
+        <p class="ob-sub">Vale a mensagem inteira, o link ou o código da sala.</p>
+        <label class="field ob-nome">
+          <input id="obConvite" aria-label="Convite ou código" maxlength="4000" placeholder="Convite ou código" autocomplete="off" spellcheck="false">
+        </label>
+        <p id="obConviteStatus" class="hint" role="status"></p>
+        <button class="btn primary ob-comecar" id="obConviteUsar" type="button">Continuar</button>
+        <button class="btn ghost ob-voltar" type="button">Voltar</button>
+      </section>
       <section data-ob="3" hidden>
-        <h2>Sua conta</h2>
+        <h2 id="obTitle3">Sua conta</h2>
+        <p id="obContaAviso" class="ob-aviso" hidden></p>
         <p id="obGoogleHint" class="hint" hidden>Entre com o Google para ter amigos, mensagens e salas deles no Início. É um clique, sem senha para guardar. Sem conta, o app continua funcionando por código e senha da sala.</p>
         <div class="seg legacy-login" role="tablist" aria-label="Entrar ou criar conta">
           <button id="obTabLogin" type="button" role="tab" aria-selected="true">Entrar</button>
@@ -1624,7 +1660,7 @@
         <label class="field legacy-login"><span>Senha</span><input id="obPassword" type="password" autocomplete="current-password"></label>
         <p id="obStatus" class="hint" role="status" aria-live="polite"></p>
         <div class="actions">
-          <button class="btn ghost" id="obBack3" type="button">Voltar</button>
+          <button class="btn ghost ob-voltar" id="obBack3" type="button">Voltar</button>
           <button class="btn primary legacy-login" id="obSubmit" type="button">Entrar</button>
         </div>
         <button class="btn" id="obGoogle" type="button" hidden>Entrar com Google</button>

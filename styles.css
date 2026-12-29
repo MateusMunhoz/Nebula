@@ -3183,7 +3183,7 @@ button.hist-bloco { cursor: pointer; }
 .dm-call-btn svg { stroke-linejoin: round; }
 
 /* ---------- Primeira entrada (renderer/primeira-entrada.js) ---------- */
-.ob-modal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: var(--bg); }
+.ob-modal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: safe center; overflow-y: auto; padding: 24px; background: var(--bg); }
 .ob-dialog { width: min(460px, 100%); display: flex; flex-direction: column; gap: 14px; }
 .ob-dialog section { display: flex; flex-direction: column; gap: 12px; }
 .ob-dialog section[hidden] { display: none; }
@@ -4219,6 +4219,24 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .home-screen .home-friends, .home-screen .home-novo, .home-screen .home-news { border-radius: 20px; padding: 18px 20px; }
 .home-screen .home-friends-head .sessions-title { font-size: 17px; }
 
+/* Os três passos de quem é novo */
+.home-screen .home-passos { padding: 18px 20px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); }
+.home-passos[hidden] { display: none; }
+.home-passos-head { display: flex; align-items: center; gap: 10px; }
+.home-passos-head .hint { margin: 0 auto 0 0; }
+.home-passos ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.home-passo { display: flex; align-items: flex-start; gap: 12px; width: 100%; height: 100%; padding: 12px; border: 0; border-radius: 14px; background: var(--panel-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.home-passo:hover { background: var(--panel-3); }
+.home-passo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.home-passo > span:last-child { display: flex; flex-direction: column; gap: 3px; }
+.home-passo strong { font-size: 14px; }
+.home-passo small { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.home-passo-marca { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border: 2px solid var(--line-strong); border-radius: 50%; }
+.home-passo.feito { background: none; cursor: default; }
+.home-passo.feito strong { color: var(--muted); }
+.home-passo.feito .home-passo-marca { border-color: var(--ok, var(--accent)); color: var(--ok, var(--accent)); }
+.home-passo-marca svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 3; }
+
 /* Na sala (pelo Início): a faixa de voltar com os cantos dos cartões */
 .home-screen .home-call { border-radius: 20px; }
 .home-screen .home-call .btn.primary { border-radius: 999px; }
@@ -4239,6 +4257,15 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .ob-contas { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .ob-contas .btn { height: 42px; padding: 0 20px; border-radius: 999px; }
 .ob-contas .btn[hidden] { display: none; }
+.ob-cards { display: flex; flex-direction: column; gap: 10px; width: min(400px, 100%); margin: 6px 0; }
+.ob-cards .ob-card { padding: 18px 22px; border-radius: 20px; }
+.ob-aviso { margin: 0; padding: 10px 16px; border-radius: 12px; background: var(--panel-2); color: var(--text); font-size: 14px; line-height: 1.45; }
+.ob-aviso[hidden] { display: none; }
+body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e do convite aparece por cima */
+.ob-foto { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 10px; border: 0; border-radius: 16px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.ob-foto:hover { color: var(--text); }
+.ob-foto:focus-visible, .ob-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ob-foto .avatar { width: 76px; height: 76px; font-size: 30px; }
 /* A tela da conta: os mesmos cantos redondos */
 .ob-dialog section[data-ob="3"] .btn { border-radius: 999px; }
 .ob-dialog section[data-ob="3"] .field > input { border-radius: 12px; }
@@ -4372,7 +4399,7 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .home-acoes-pe .tour-lista { top: auto; bottom: calc(100% + 12px); }
 
 /* Início: tudo na mesma largura; um cartão de sala sozinho usa a linha toda, dois ficam lado a lado */
-.home-screen .home-card > :is(.sessions, .home-signin, .home-friends, .home-novo, .home-news) { width: 100%; box-sizing: border-box; align-self: stretch; }
+.home-screen .home-card > :is(.sessions, .home-signin, .home-passos, .home-friends, .home-novo, .home-news) { width: 100%; box-sizing: border-box; align-self: stretch; }
 .home-screen .session-list { grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); }
 .home-screen .last-room { width: 100%; box-sizing: border-box; }
 .home-screen .sessions .session { align-items: center; }

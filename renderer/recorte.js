@@ -69,6 +69,7 @@ async function abrirRecorte({ blob, forma, titulo, dica, saidaLado = 1024, quadr
   recorte.cx = quadro?.cx ?? 0.5;
   recorte.cy = quadro?.cy ?? 0.5;
   recorte.origem = blob;
+  recorte.foco = document.activeElement;
   $('recorteTitulo').textContent = titulo;
   $('recorteDica').textContent = dica;
   $('recorteZoom').max = String(RECORTE_ZOOM_MAX);
@@ -80,6 +81,7 @@ async function abrirRecorte({ blob, forma, titulo, dica, saidaLado = 1024, quadr
 
 function recorteFechar(resultado) {
   $('recorteDialog').hidden = true;
+  recorte.foco?.focus?.();
   recorte.bmp?.close?.();
   recorte.bmp = null;
   const r = recorte.resolver;

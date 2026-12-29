@@ -267,6 +267,7 @@ async function attachMicTest() {
   if (mic.ctx.state === 'suspended') mic.ctx.resume().catch(() => {});
   micTest.tap = tap;
   micTest.mic = mic;
+  passoFeito('mic'); // os três passos do Início (primeira-entrada.js)
   renderMicTest();
   syncMicTest(); // a voz pode ter começado ou acabado enquanto abria
 }

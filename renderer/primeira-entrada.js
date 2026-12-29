@@ -1,23 +1,51 @@
 'use strict';
-// Primeira entrada (docs/spec/redesenho-simples.md: o nome e Começar; a conta é opcional, na tela da conta) e o Início de quem tem conta: amigos online com Ligar e
+// Primeira entrada (docs/spec/primeiro-acesso.md: Sou novo ou Já tenho conta, e o atalho de quem chega por convite) e o Início de quem tem conta: amigos online com Ligar e
 // Mensagem, e "Abrir minha sala" em um clique. Plano e motivos: docs/auditoria-fluxo.md.
 // Script clássico: só declara; quem liga é renderer/inicio.js (setupPrimeiraEntrada). Usa: util, conectividade
 // (razzeUser, refreshRazzeState), hub (friendsData, hubAvatar, openFriendsDialog), chamada (ligarPara, novaSenhaSala),
 // mensagens (openDm), fotos (setMyPhoto), sala (createRoom), conta (atvLigada, atvAgendar), tour (oferecerTour).
 
-const entrada = { passo: 1, modo: '', registrar: false, ocupado: false, troca: false };
+// volta: por onde a pessoa passou (Voltar e Esc). novo: ganha os três passos no Início. criar: falta só o nome para criar a
+// conta. convite: o que ela colou ({ tipo: 'sala' | 'codigo' | 'amigo', … })
+const entrada = { passo: 1, registrar: false, ocupado: false, troca: false, volta: [], novo: false, criar: false, convite: null };
 
 const modoDeUso = () => load('modoUso', '');
 
-function entradaIrPara(n) {
+const ENTRADA_FOCO = { 1: 'obNovo', 2: 'obName', 3: 'obEmail', 4: 'obQuerEntrar', 5: 'obConvite' };
+function entradaIrPara(n, voltando = false) {
+  if (!voltando && entrada.passo !== n) entrada.volta.push(entrada.passo);
   entrada.passo = n;
   for (const s of $('onboarding').querySelectorAll('[data-ob]')) s.hidden = Number(s.dataset.ob) !== n;
-  $({ 1: 'obName', 3: 'obEmail' }[n]).focus();
+  $('obDialog').setAttribute('aria-labelledby', 'obTitle' + n);
+  entradaAvisos();
+  $(ENTRADA_FOCO[n]).focus();
+}
+// Voltar e Esc: a tela de antes; aberta direto na conta (pelo Início), fecha
+function entradaVoltar() {
+  const n = entrada.volta.pop();
+  entrada.criar = false; // desistiu de criar a conta
+  if (n) return entradaIrPara(n, true);
+  if (load('primeiraEntrada') === '1') fecharPrimeiraEntrada();
+}
+const conviteAmigoEsperando = () => !!load('amigoPendente', '');
+// Quem chegou por convite vê isso escrito, e o botão diz o que vem depois do nome
+function entradaAvisos() {
+  const sala = !!entrada.convite && entrada.convite.tipo !== 'amigo', amigo = conviteAmigoEsperando();
+  $('obNomeAviso').textContent = sala ? 'Você tem um convite para uma sala. Falta só o seu nome.'
+    : amigo ? 'Você recebeu um convite de amizade. Falta o seu nome e uma conta grátis.' : '';
+  $('obNomeAviso').hidden = !$('obNomeAviso').textContent;
+  $('obStart').textContent = sala ? 'Entrar na sala' : 'Continuar';
+  $('obContaAviso').textContent = amigo ? 'Entre ou crie a conta para aceitar o convite de amizade.'
+    : !entrada.registrar && load('primeiraEntrada') !== '1' ? 'Já conversava em outro PC? As mensagens antigas continuam lá.' : '';
+  $('obContaAviso').hidden = !$('obContaAviso').textContent;
 }
 
 function abrirPrimeiraEntrada(passo = 1) {
   $('obName').value = $('name').value || '';
   $('onboarding').hidden = false;
+  if (load('primeiraEntrada') !== '1') save('primeiraEntrada', '0'); // no meio: fechar o app agora não a dá por feita
+  Object.assign(entrada, { passo, volta: [], novo: false, criar: false, convite: null });
+  entradaFoto();
   entradaIrPara(passo);
 }
 
@@ -45,18 +73,27 @@ function fecharPrimeiraEntrada() {
   }
   $('onboarding').hidden = true;
   save('primeiraEntrada', '1');
+  if (primeiraVez && entrada.novo) save('passosInicio', '1');
+  // Entrou na conta sem passar pela tela do nome: usa o da conta
+  if (!$('name').value.trim() && razzeUser?.displayName) { $('name').value = razzeUser.displayName; save('name', razzeUser.displayName); }
   renderHomeAmigos();
   void retomarConviteAmigo();
   if (!$('home').hidden) $('goQuick').focus();
-  // Sem a oferta do passo a passo logo de cara (docs/spec/redesenho-simples.md): quem chega já vê os dois botões;
-  // o "Como entrar numa sala?" embaixo deles abre o passo a passo quando a pessoa quiser
-  void primeiraVez;
+  // O convite de sala colado é seguido por qualquer caminho até aqui, inclusive depois de entrar na conta
+  const c = entrada.convite;
+  entrada.convite = null;
+  if (c?.tipo === 'sala') void aceitarConvite(c.cv, 'quem te convidou');
+  if (c?.tipo !== 'codigo') return;
+  $('roomAddr').value = c.codigo;
+  setJoinOpen(true);
+  void joinRoom();
 }
 
-// Começar (sem conta) ou ir para a conta: os dois guardam o nome antes
-function entradaContinuarNome(modo = 'rapida') {
-  entrada.modo = modo;
-  save('modoUso', modo);
+// A foto da tela do nome: a mesma do perfil (o botão abre o seletor do perfil, em inicio.js)
+const entradaFoto = () => paintAvatar($('obAvatar'));
+
+// Guarda o nome; false se falta
+function entradaGuardarNome() {
   const nome = $('obName').value.trim();
   if (!nome) {
     $('obNameHint').textContent = 'Escolha um nome para os amigos te reconhecerem.';
@@ -67,9 +104,103 @@ function entradaContinuarNome(modo = 'rapida') {
   save('name', nome);
   $('obNameHint').textContent = '';
   renderHomeTopo();
-  if (entrada.modo === 'amigos' && !razzeUser) { entradaIrPara(3); return true; }
-  fecharPrimeiraEntrada();
+  entrada.novo = true;
   return true;
+}
+// Depois do nome: quem tem convite pula a pergunta e já segue para ele
+function entradaContinuarNome() {
+  if (!entradaGuardarNome()) return;
+  save('modoUso', 'rapida');
+  if (entrada.convite) return entradaSeguirConvite();
+  if (!razzeUser && (entrada.criar || conviteAmigoEsperando())) return entradaCriarConta();
+  entradaIrPara(4);
+}
+function entradaTenhoConta() {
+  save('modoUso', 'amigos');
+  entrada.novo = false;
+  entradaIrPara(3);
+  entradaAba(false);
+}
+// Criar conta pede o nome antes: sem ele, os amigos veriam o e-mail no lugar
+function entradaCriarConta() {
+  entrada.criar = !$('name').value.trim();
+  if (entrada.criar) return entradaIrPara(2);
+  save('modoUso', 'amigos');
+  entradaIrPara(3);
+  entradaAba(true);
+}
+
+// ---------- Chegou por convite ----------
+// O que a pessoa colou: o convite de uma sala, o código de uma sala ou o convite de amizade. lerSala: lerConvite (salas-amigos.js)
+function conviteDaEntrada(texto, lerSala) {
+  const raw = String(texto ?? '').trim();
+  const cv = lerSala(raw);
+  if (cv) return { tipo: 'sala', cv };
+  if (/^[A-HJ-NP-Z2-9]{6}$/i.test(raw)) return { tipo: 'codigo', codigo: raw.toUpperCase() };
+  const token = amigoTokenDe(raw);
+  return token ? { tipo: 'amigo', token } : null;
+}
+function entradaUsarConvite() {
+  const c = conviteDaEntrada($('obConvite').value, lerConvite);
+  $('obConviteStatus').textContent = c ? '' : 'Não reconheci esse convite. Cole a mensagem inteira ou o código de 6 letras e números da sala.';
+  if (!c) return $('obConvite').focus();
+  entrada.convite = c;
+  if (c.tipo === 'amigo') save('amigoPendente', c.token);
+  if ($('name').value.trim()) entradaSeguirConvite(); else entradaIrPara(2);
+}
+function entradaSeguirConvite() {
+  if (entrada.convite.tipo === 'amigo' && !razzeUser) return entradaCriarConta();
+  fecharPrimeiraEntrada(); // segue o convite
+}
+
+// ---------- Os três passos no Início (só para quem é novo) ----------
+const PASSOS_INICIO = [
+  { id: 'mic', titulo: 'Testar o microfone', texto: 'Ouça como os amigos vão te ouvir. Use fone.', acao: () => {
+    openGeneralSettings('voice');
+    $('micTestBtn').scrollIntoView({ block: 'center' });
+    $('micTestBtn').focus();
+  } },
+  { id: 'amigo', titulo: 'Adicionar um amigo', texto: 'Para ver quando ele está online e entrar na sala dele.', acao: () => {
+    if (razzeUser) { openFriendsDialog(); return setFriendsAddOpen(true); }
+    abrirPrimeiraEntrada(3);
+    entradaCriarConta();
+  } },
+  { id: 'sala', titulo: 'Entrar numa sala', texto: 'Com o código de um amigo. Criar a sua também vale.', acao: () => setJoinOpen(true) },
+];
+// Os passos com o que já foi feito; [] quando não há o que mostrar (não é novo, dispensou ou terminou)
+function passosDoInicio(ativo, feitos) {
+  const lista = PASSOS_INICIO.map((p) => ({ ...p, feito: feitos.includes(p.id) }));
+  return ativo && lista.some((p) => !p.feito) ? lista : [];
+}
+const passosFeitos = () => load('passosFeitos', '').split(',').filter(Boolean);
+// Chamado por quem faz a coisa: o teste do microfone (microfone.js) e a entrada numa sala (sala.js)
+function passoFeito(id) {
+  if (load('passosInicio', '') !== '1' || passosFeitos().includes(id)) return;
+  save('passosFeitos', [...passosFeitos(), id].join(','));
+  renderHomeAmigos();
+}
+function renderPassosInicio() {
+  if (friendsData.friends.length) passoFeito('amigo'); // guardado: continua feito se sair da conta
+  const passos = passosDoInicio(load('passosInicio', '') === '1', passosFeitos());
+  $('homePassos').hidden = !passos.length;
+  $('homePassosConta').textContent = `${passos.filter((p) => p.feito).length} de ${passos.length}`;
+  $('homePassosLista').replaceChildren(...passos.map((p) => {
+    const li = document.createElement('li'), b = document.createElement('button'), t = document.createElement('span');
+    const titulo = document.createElement('strong'), texto = document.createElement('small'), marca = document.createElement('span');
+    b.type = 'button';
+    b.className = 'home-passo' + (p.feito ? ' feito' : '');
+    b.disabled = p.feito;
+    marca.className = 'home-passo-marca';
+    if (p.feito) marca.innerHTML = ICON.check;
+    marca.setAttribute('aria-hidden', 'true');
+    titulo.textContent = p.titulo;
+    texto.textContent = p.feito ? 'Feito' : p.id === 'amigo' && !razzeUser ? p.texto + ' Pede uma conta grátis.' : p.texto;
+    t.append(titulo, texto);
+    b.append(marca, t);
+    b.onclick = p.acao;
+    li.append(b);
+    return li;
+  }));
 }
 
 function entradaAba(registrar) {
@@ -82,6 +213,7 @@ function entradaAba(registrar) {
   if (registrar && !$('obHandleName').value) $('obHandleName').value = sugerirNomeId($('name').value);
   $('obPassword').autocomplete = registrar ? 'new-password' : 'current-password';
   $('obStatus').textContent = '';
+  entradaAvisos();
 }
 
 async function entradaEnviarConta() {
@@ -164,7 +296,7 @@ function pedirSenhaVisitante(foco = true) {
 }
 function setupSalaVisitante() {
   $('joinSenhaLink').onclick = () => pedirSenhaVisitante();
-  $('roomVisitanteConta').onclick = () => { show('home'); abrirPrimeiraEntrada(3); entradaAba(true); }; // a mesma tela do Criar conta do Início
+  $('roomVisitanteConta').onclick = () => { show('home'); abrirPrimeiraEntrada(3); entradaCriarConta(); }; // a mesma tela do Criar conta do Início
   renderSalaVisitante();
 }
 
@@ -331,7 +463,8 @@ function renderHomeAmigos() {
   if (!$('homeFriends')) return;
   renderHomeTopo();
   const logado = !!razzeUser;
-  $('homeSignin').hidden = logado; // sem conta, o cartão Entrar fica no lugar das salas dos amigos
+  renderPassosInicio();
+  $('homeSignin').hidden = logado || !$('homePassos').hidden; // quem é novo tem a conta nos três passos; sem conta, o cartão Entrar fica no lugar das salas dos amigos
   $('homeFriends').hidden = !logado;
   if (!logado) return;
   const online = friendsData.friends.filter((f) => f.online);
@@ -382,24 +515,39 @@ function setHomeConvidarOpen(open) {
 
 function setupPrimeiraEntrada() {
   // Quem já usava o app não passa pela primeira entrada
-  if (load('primeiraEntrada') !== '1' && (load('name') || load('roomAddr'))) save('primeiraEntrada', '1');
-  $('obStart').onclick = () => entradaContinuarNome('rapida');
-  $('obName').addEventListener('keydown', (e) => { if (e.key === 'Enter') entradaContinuarNome('rapida'); });
-  $('obStartConta').onclick = () => { if (entradaContinuarNome('amigos')) entradaAba(false); };
-  $('obStartCriar').onclick = () => { if (entradaContinuarNome('amigos')) entradaAba(true); }; // já na aba Criar conta
-  // Google direto da primeira tela: guarda o nome, vai para a conta e já abre o login do Google (conta.js: obGoogle)
-  $('obStartGoogle').onclick = () => { if (entradaContinuarNome('amigos') && !$('onboarding').hidden) $('obGoogle').click(); };
-  $('obBack3').onclick = () => entradaIrPara(1);
+  if (!load('primeiraEntrada') && (load('name') || load('roomAddr'))) save('primeiraEntrada', '1');
+  $('obNovo').onclick = () => {
+    if (entrada.convite?.tipo === 'amigo') save('amigoPendente', ''); // colou, voltou e desistiu: não força a conta
+    entrada.convite = null;
+    entradaIrPara(2);
+  };
+  $('obConta').onclick = $('obStartConta').onclick = entradaTenhoConta;
+  $('obTemConvite').onclick = $('obQuerEntrar').onclick = () => entradaIrPara(5);
+  $('obQuerCriar').onclick = () => { fecharPrimeiraEntrada(); $('goQuick').click(); };
+  $('obQuerOlhar').onclick = fecharPrimeiraEntrada;
+  $('obConviteUsar').onclick = entradaUsarConvite;
+  $('obConvite').addEventListener('keydown', (e) => { if (e.key === 'Enter') entradaUsarConvite(); });
+  $('obFoto').onclick = () => $('profilePhotoFile').click();
+  $('obStart').onclick = entradaContinuarNome;
+  $('obName').addEventListener('keydown', (e) => { if (e.key === 'Enter') entradaContinuarNome(); });
+  $('homePassosFechar').onclick = () => { save('passosInicio', ''); renderHomeAmigos(); $('goQuick').focus(); };
+  // Google direto da tela do nome: guarda o nome, vai para a conta e já abre o login do Google (conta.js: obGoogle)
+  $('obStartGoogle').onclick = () => { if (entradaGuardarNome()) { entradaCriarConta(); $('obGoogle').click(); } };
+  for (const b of $('obDialog').querySelectorAll('.ob-voltar')) b.onclick = entradaVoltar;
   $('obTabLogin').onclick = () => entradaAba(false);
-  $('obTabRegister').onclick = () => entradaAba(true);
+  $('obTabRegister').onclick = entradaCriarConta;
   $('obSubmit').onclick = entradaEnviarConta;
   $('obPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') entradaEnviarConta(); });
   $('obForgot').onclick = () => void esqueciSenha($('obEmail').value.trim());
-  $('obSkip').onclick = () => { if (!entrada.troca) save('modoUso', 'rapida'); fecharPrimeiraEntrada(); };
-  $('obDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape' && entrada.passo > 1) entradaIrPara(entrada.passo - 1); });
+  $('obSkip').onclick = () => {
+    if (!entrada.troca) save('modoUso', 'rapida');
+    if (load('primeiraEntrada') === '1' || $('name').value.trim()) return fecharPrimeiraEntrada();
+    entradaIrPara(2); // sem conta, falta o nome
+  };
+  $('obDialog').addEventListener('keydown', (e) => { if (e.key === 'Escape') entradaVoltar(); });
   $('goQuick').onclick = () => foraDaSala('criar outra sala', abrirMinhaSala);
   $('homeSigninBtn').onclick = () => { abrirPrimeiraEntrada(3); entradaAba(false); };
-  $('homeSigninCriar').onclick = () => { abrirPrimeiraEntrada(3); entradaAba(true); };
+  $('homeSigninCriar').onclick = () => { abrirPrimeiraEntrada(3); entradaCriarConta(); };
   setupSalaVisitante();
   $('homeFriendsAll').onclick = () => openFriendsDialog();
   $('homeFriendsMais').onclick = () => { homeFriendsTodos = !homeFriendsTodos; renderHomeAmigos(); };
@@ -437,7 +585,7 @@ function setupPrimeiraEntrada() {
   $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { pararDeEditar(); $('homeNameEdit').focus(); } });
   ligarMenu($('homeConta'), $('homeContaMenu'), itensDaConta);
   entradaAba(false);
-  if (load('primeiraEntrada') !== '1') abrirPrimeiraEntrada();
+  if (load('primeiraEntrada') !== '1') { abrirPrimeiraEntrada(); if (conviteAmigoEsperando()) entradaIrPara(2); }
   renderHomeAmigos();
 }
 
@@ -491,7 +639,7 @@ function amigoTokenDe(valor) {
   }
   return '';
 }
-if (typeof module !== 'undefined') module.exports = { amigoTokenDe };
+if (typeof module !== 'undefined') module.exports = { amigoTokenDe, conviteDaEntrada, passosDoInicio };
 
 function erroDoServico(err) {
   // O Electron põe "Error invoking remote method '…': Error:" na frente da mensagem do serviço
@@ -504,7 +652,7 @@ async function receberConviteAmigo(token) {
   save('amigoPendente', convite);
   if (!razzeUser) { try { await refreshRazzeState(); } catch {} }
   if (!razzeUser) {
-    if (!$('onboarding').hidden) return;
+    if (!$('onboarding').hidden) return entrada.passo === 1 || entrada.passo === 4 ? entradaIrPara(2) : entradaAvisos(); // o convite já leva ao nome
     abrirPrimeiraEntrada(3);
     $('obStatus').textContent = 'Entre ou crie a conta para aceitar o convite de amigo.';
     return;

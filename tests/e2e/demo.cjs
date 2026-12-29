@@ -52,12 +52,14 @@ app.whenReady().then(async () => {
     toast('Demo: Ana e Beto estão na voz e são seus amigos. Nada que você fizer aqui chega a alguém.');
   })(); 1`);
   if (!FOTOS) return;
-  // A janela escondida não pinta sozinha: a foto sai pelo DevTools, na pasta do script
+  // Escondida de todo, a janela para de pintar e a foto trava: fica fora da tela, sem tomar o foco. A foto sai na pasta do script
   win.webContents.on('console-message', (_e, nivel, msg, linha, de) => { if (nivel >= 3) console.log('ERRO', msg, de, linha); });
-  win.webContents.debugger.attach();
+  win.webContents.setBackgroundThrottling(false);
+  win.setPosition(-4000, 0);
+  win.showInactive();
   const foto = async (nome) => {
-    const { data } = await win.webContents.debugger.sendCommand('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(path.dirname(FOTOS), nome + '.png'), Buffer.from(data, 'base64'));
+    win.webContents.invalidate();
+    fs.writeFileSync(path.join(path.dirname(FOTOS), nome + '.png'), (await win.webContents.capturePage()).toPNG());
   };
   let codigo = 0;
   try { await require(FOTOS)({ run, foto, sleep, win }); } catch (e) { console.log('FALHA', e.message); codigo = 1; }

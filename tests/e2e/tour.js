@@ -197,7 +197,7 @@ run('Passo a passo guiado', 240000, async () => {
     // ---------- Primeira entrada (Davi): a oferta, uma vez, e Configurações › Ajuda ----------
     const D = await openApp('tourD', 9794, { primeiraEntrada: true });
     await D.eval(useInternet);
-    await D.eval(`(() => { $('obName').value = 'Davi'; $('obStart').click(); })()`);
+    await D.eval(`(() => { $('obNovo').click(); $('obName').value = 'Davi'; $('obStart').click(); $('obQuerOlhar').click(); })()`);
     await sleep(400);
     // Redesenho simples: sem a oferta por cima logo depois da entrada; o "Como entrar numa sala?" abre os roteiros
     check('Fim da primeira entrada: nada por cima, os dois botões à vista', await D.eval(`$('onboarding').hidden && $('tour').hidden && !$('goQuick').hidden && !$('goJoin').hidden`));

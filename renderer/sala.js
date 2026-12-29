@@ -316,6 +316,7 @@ function enterRoom(welcome, owner, host, port, cloud = null) {
   state.order = [...welcome.members.map((m) => m.id), welcome.id];
   lembrarDaSala();
   lembrarUltimaSala();
+  passoFeito('sala'); // os três passos do Início (primeira-entrada.js)
   voice.reset(welcome);
   lider.reset();
   lider.setCanal(liderChannel());
