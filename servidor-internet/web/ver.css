@@ -60,3 +60,5 @@ button:disabled { opacity: .6; }
 .barra { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: var(--fundo); border-top: 1px solid var(--borda); }
 #debug { margin: 16px 0 0; font-size: .75rem; color: var(--suave); white-space: pre-wrap; word-break: break-all; }
 [hidden] { display: none !important; }
+/* Entrou pelo link do convite: só o nome e o Entrar */
+.convite .sem-convite { display: none; }

@@ -12,7 +12,7 @@
 //   hello { room, password, role: 'espectador' } -> assiste pelo navegador (página /ver): invisível, só vê as transmissões
 //                                         abertas (nunca cria sala, sem passe nem resume); veja o README, "Assistir pelo navegador"
 //   hello { room, password, role: 'convidado', name } -> conversa pelo navegador (página /ver + voz.js): visível como
-//                                         "Nome (convidado)", voz e assistir; veja o README, "Entrar na conversa pelo navegador"
+//                                         "Nome (convidado)", voz e assistir; aceita passe no lugar da senha; veja o README, "Entrar na conversa pelo navegador"
 //   passe { passe }                     -> quem entrou com a senha registra o próprio passe de convite (null tira);
 //                                          o app anuncia o passe só para os amigos, pela RazzeAPI
 //   senha { password }                  -> o host muda a senha; quem entrou com a senha recebe a nova, os passes caem
@@ -484,8 +484,9 @@ function createInternetServer(options = {}) {
         const found = code && rooms.get(code);
         // Com passe: um passe ativo da sala, ou (voltando depois de a conexão cair) o mesmo passe com que entrou,
         // mesmo que quem convidou já tenha saído
-        const back = found && /^\d{1,6}$/.test(String(msg.resume || '')) ? found.members.get(String(msg.resume)) : null;
-        const viaPasse = !pelaWeb && !!found && typeof msg.passe === 'string' && (found.passes.check(msg.passe) ||
+        const back = found && !pelaWeb && /^\d{1,6}$/.test(String(msg.resume || '')) ? found.members.get(String(msg.resume)) : null;
+        // Pelo navegador, o passe só vale para o convidado, que aparece na sala; assistir invisível continua pedindo a senha
+        const viaPasse = !espectador && !!found && typeof msg.passe === 'string' && (found.passes.check(msg.passe) ||
           !!(back?.passeDigest && PASSE_RE.test(msg.passe) && crypto.timingSafeEqual(back.passeDigest, found.passes.digest(msg.passe))));
         if (!found || (!viaPasse && !found.check(msg.password))) {
           fails.hit(ip);

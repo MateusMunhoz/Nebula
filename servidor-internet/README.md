@@ -157,7 +157,9 @@ A mesma página `/ver` tem o interruptor **Entrar na conversa (usa o microfone)*
 com o protocolo de voz dos apps (`voz.js`). Spec: `docs/spec/convidado-web.md`.
 
 - Só `name` e `client` do hello valem. Só manda `voice-state`, `leave` e `signal` de voz ou de assistir (`viewer`, `once` sempre `false`);
-  o resto é ignorado. Não recebe o passe da sala nem a senha nova, nunca vira host, nunca cria sala, sem passe nem `resume`.
+  o resto é ignorado. Não recebe o passe da sala nem a senha nova, nunca vira host, nunca cria sala, sem `resume`.
+- **Convite sem senha** (`/ver#c=<convite>`, aberto pela página do convite): o convidado pode entrar com o passe no lugar da senha,
+  porque aparece na sala. O espectador, que é invisível, continua precisando da senha. Sem microfone, entra só para ouvir.
 - Limite `MAX_CONVIDADOS` por sala, à parte das 50 pessoas. A sala fecha quando só sobram convidados e espectadores.
 - **O microfone exige HTTPS.** Sem HTTPS a página só deixa assistir. Atrás do Caddy, `TRUST_PROXY=1` (senão todos parecem ter o IP do
   Caddy e o limite de tentativas errada vale para todos juntos).
