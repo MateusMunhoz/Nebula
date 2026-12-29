@@ -148,6 +148,11 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.removeAllListeners('razze-friend-link');
     ipcRenderer.on('razze-friend-link', (_event, token) => callback(String(token || '')));
   },
+  pendingSalaLink: () => ipcRenderer.invoke('pending-sala-link'),
+  onSalaLink: (callback) => {
+    ipcRenderer.removeAllListeners('sala-link');
+    ipcRenderer.on('sala-link', (_event, d) => callback(String(d || '')));
+  },
   razzeSendMessage: (to, text) => ipcRenderer.invoke('razze-send-message', String(to || ''), String(text || '')),
   razzeMessages: (after) => ipcRenderer.invoke('razze-messages', Number(after) || 0),
   dmList: (account) => ipcRenderer.invoke('dm-list', String(account || '')),

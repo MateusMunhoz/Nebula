@@ -15,7 +15,10 @@ Voltar e Esc refazem o caminho. Aberta pelo Início (só a conta), Voltar fecha.
 - **De sala** (mensagem ou código colado): falta só o nome, e entra direto, sem a tela 4.
 - **De amizade** (link que abre o app, ou colado): pula a tela 1, pede o nome e a conta, e aí aparece o "quer ser seu amigo".
 - O convite de amizade fica guardado (`amigoPendente`) se a pessoa deixar a conta para depois.
-- **Fora daqui:** abrir o app direto numa sala por um link clicado. O `main.js` só aceita `telap2p://invite` e `telap2p://amigo`.
+- **Link de sala clicado** (`telap2p://sala?d=…`): abre o app, pede o nome se for a primeira vez e pergunta **Entrar na sala?** antes de entrar,
+  avisando quando a sala fica em outro servidor. `main.js` valida o formato (`lerLinkDoApp`); a página valida o conteúdo (`lerConvite`).
+- **Limite:** a maioria dos apps de conversa não deixa um `telap2p://` clicável. Para isso falta uma página `https` da sala no servidor, como a do
+  convite de amizade (`/a/<token>`).
 
 ## Três passos no Início
 Só para quem escolheu um nome no primeiro acesso: testar o microfone, adicionar um amigo e entrar numa sala (criar também vale). Cada um
@@ -23,4 +26,4 @@ marca sozinho quando a coisa acontece. Somem quando os três estão prontos ou n
 Guardado em `passosInicio` e `passosFeitos` (localStorage). Quem já usava o app não vê nada disso.
 
 ## Testes
-`tests/primeiro-acesso.test.js` e `npm run test:e2e -- primeiro-acesso`. Manual: Google e conta de verdade, link de amizade com o app fechado.
+`tests/primeiro-acesso.test.js` e `npm run test:e2e -- primeiro-acesso`. Manual: Google e conta de verdade, links de amizade e de sala com o app fechado.

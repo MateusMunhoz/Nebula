@@ -55,6 +55,26 @@ run('Primeiro acesso', 60000, async () => {
   await nome('Davi');
   check('A mensagem inteira do convite entra na sala', await A.eval(`$('onboarding').hidden && anotado.join() === 'sala XYZ789'`));
 
+  const link = `b64url(JSON.stringify({ v: 1, modo: 'internet', servidor: 'wss://estranho.com', codigo: 'XYZ789', pessoas: 2 }))`;
+  await deNovo();
+  await A.eval(`void receberLinkSala(${link})`);
+  check('Link de sala no primeiro acesso: pede o nome', (await passo()) === 2 && await A.eval(`$('obStart').textContent === 'Entrar na sala'`));
+  await nome('Davi');
+  await sleep(200);
+  check('E pergunta antes, mostrando o servidor estranho', await A.eval(`!anotado.length && /estranho\\.com/.test(document.querySelector('.app-confirm')?.textContent)`));
+  const responder = (t) => A.eval(`[...document.querySelectorAll('.app-confirm button')].find((b) => b.textContent === '${t}').click()`);
+  await responder('Agora não');
+  await sleep(100);
+  check('Agora não: não entra', await A.eval(`!anotado.length && !document.querySelector('.app-confirm')`));
+  await A.eval(`(() => { void receberLinkSala(${link}); void receberLinkSala(${link}); })()`);
+  await sleep(100);
+  check('Dois cliques no link: uma pergunta só', await A.eval(`document.querySelectorAll('.app-confirm').length === 1`));
+  await responder('Entrar na sala');
+  await sleep(100);
+  check('Confirmou: entra', await A.eval(`anotado.join() === 'sala XYZ789'`));
+  await A.eval(`void receberLinkSala('lixo_que_passa')`);
+  check('Link estragado: só avisa', await A.eval(`!document.querySelector('.app-confirm') && /não parece certo/.test($('toast').textContent)`));
+
   await deNovo();
   await A.eval(`receberConviteAmigo('telap2p://amigo/' + 'a'.repeat(24))`);
   await A.waitFor(`entrada.passo === 2`, 5000);

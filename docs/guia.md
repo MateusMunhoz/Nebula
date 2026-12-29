@@ -540,6 +540,7 @@ Na primeira vez que o app abre, **Bem-vindo ao Nebula** pergunta por onde começ
   continuam no PC em que você conversava.
 - **Recebi um convite ou código:** cole a mensagem inteira, o link ou o código da sala, diga seu nome e entre. Se o convite for de amizade,
   o app pede a conta e pergunta se você aceita. Quem clica num link de amizade já cai nessa parte.
+- **Link de sala** (`telap2p://sala…`): clicado, abre o app e pergunta **Entrar na sala?** antes de entrar. Se o app de conversa não deixar clicar, copie e cole.
 
 No Início, quem é novo vê os **Primeiros passos**: testar o microfone, adicionar um amigo e entrar numa sala. Cada um se marca sozinho, e o
 quadro some quando os três estão prontos ou no **X**. O passo a passo guiado continua no **Como entrar numa sala?**.

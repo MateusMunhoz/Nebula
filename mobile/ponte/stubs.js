@@ -110,6 +110,8 @@ export const STUBS = {
   onRazzeInvite: ev,
   razzePendingFriendLink: v(''),
   onFriendLink: ev,
+  pendingSalaLink: v(''),
+  onSalaLink: ev,
   razzeConfigure: e(SEM_CONTA),
   razzeHealth: e(SEM_CONTA),
   razzeMe: e(SEM_CONTA),

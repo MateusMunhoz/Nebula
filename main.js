@@ -52,16 +52,28 @@ const razzePresence = createPresence({
 
 let pendingRazzeInvite = '';
 let pendingFriendLink = '';
-// Links do app: telap2p://invite/<token> (rede Razze) e telap2p://amigo/<token> (convite de amigo, docs/spec/convite-por-link.md)
-function consumeRazzeInvite(value) {
+let pendingSalaLink = '';
+// Links do app: telap2p://invite/<token> (rede Razze), telap2p://amigo/<token> (convite de amigo, docs/spec/convite-por-link.md) e
+// telap2p://sala?d=<convite> (sala: a página valida o conteúdo, lerConvite, e pergunta antes de entrar). null: não é nosso
+function lerLinkDoApp(value) {
   let parsed;
-  try { parsed = new URL(String(value || '')); } catch { return false; }
-  if (parsed.protocol !== 'telap2p:' || !['invite', 'amigo'].includes(parsed.hostname)) return false;
+  try { parsed = new URL(String(value || '')); } catch { return null; }
+  if (parsed.protocol !== 'telap2p:') return null;
+  if (parsed.hostname === 'sala') {
+    const d = parsed.searchParams.get('d') || '';
+    return /^[A-Za-z0-9_-]{10,1200}$/.test(d) ? { tipo: 'sala', valor: d } : null;
+  }
+  if (!['invite', 'amigo'].includes(parsed.hostname)) return null;
   const token = parsed.pathname.replace(/^\//, '');
-  if (!/^[A-Za-z0-9_-]{20,120}$/.test(token)) return false;
-  const friend = parsed.hostname === 'amigo';
-  if (friend) pendingFriendLink = token; else pendingRazzeInvite = token;
-  if (janelas.main && !janelas.main.isDestroyed()) janelas.main.webContents.send(friend ? 'razze-friend-link' : 'razze-invite', token);
+  return /^[A-Za-z0-9_-]{20,120}$/.test(token) ? { tipo: parsed.hostname, valor: token } : null;
+}
+function consumeRazzeInvite(value) {
+  const link = lerLinkDoApp(value);
+  if (!link) return false;
+  if (link.tipo === 'sala') pendingSalaLink = link.valor;
+  else if (link.tipo === 'amigo') pendingFriendLink = link.valor;
+  else pendingRazzeInvite = link.valor;
+  if (janelas.main && !janelas.main.isDestroyed()) janelas.main.webContents.send({ sala: 'sala-link', amigo: 'razze-friend-link', invite: 'razze-invite' }[link.tipo], link.valor);
   return true;
 }
 function showMainWindow() {
@@ -452,6 +464,7 @@ if (hasSingleInstance) app.whenReady().then(() => {
   ipcMain.handle('copy-text', (_e, text) => { clipboard.writeText(String(text || '').slice(0, 4096)); return true; });
   ipcMain.handle('razze-state', () => razze.state());
   ipcMain.handle('razze-pending-invite', () => { const token = pendingRazzeInvite; pendingRazzeInvite = ''; return token; });
+  ipcMain.handle('pending-sala-link', () => { const d = pendingSalaLink; pendingSalaLink = ''; return d; });
   ipcMain.handle('razze-pending-friend-link', () => { const token = pendingFriendLink; pendingFriendLink = ''; return token; });
   ipcMain.handle('razze-configure', async (_e, url) => {
     const { RazzeApiClient } = require('./main/razze-api-client');

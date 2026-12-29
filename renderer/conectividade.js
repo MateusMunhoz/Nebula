@@ -837,4 +837,7 @@ function setupConnectivitySettings() {
   // Convite de amigo (telap2p://amigo/…): chegou com o app aberto ou abriu o app
   window.api.onFriendLink((token) => { void receberConviteAmigo(token); });
   window.api.razzePendingFriendLink().then((token) => { if (token) void receberConviteAmigo(token); }).catch(() => {});
+  // Convite de sala (telap2p://sala?d=…): do mesmo jeito
+  window.api.onSalaLink((d) => { void window.api.pendingSalaLink(); void receberLinkSala(d); }); // o pending limpa: recarregar não pergunta de novo
+  window.api.pendingSalaLink().then((d) => { if (d) void receberLinkSala(d); }).catch(() => {});
 }

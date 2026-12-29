@@ -82,7 +82,7 @@ function fecharPrimeiraEntrada() {
   // O convite de sala colado é seguido por qualquer caminho até aqui, inclusive depois de entrar na conta
   const c = entrada.convite;
   entrada.convite = null;
-  if (c?.tipo === 'sala') void aceitarConvite(c.cv, 'quem te convidou');
+  if (c?.tipo === 'sala') void (c.link ? confirmarLinkSala(c.cv) : aceitarConvite(c.cv, 'quem te convidou'));
   if (c?.tipo !== 'codigo') return;
   $('roomAddr').value = c.codigo;
   setJoinOpen(true);
@@ -658,6 +658,30 @@ async function receberConviteAmigo(token) {
     return;
   }
   await retomarConviteAmigo();
+}
+
+// ---------- Link de convite de sala (telap2p://sala?d=…) ----------
+// Qualquer página pode abrir o link: o convite passa pela validação do colado e nunca entra sem a pessoa confirmar
+async function receberLinkSala(d) {
+  const cv = lerConvite('telap2p://sala?d=' + d);
+  if (!cv) return toast('Esse link de convite não parece certo. Peça outro a quem te chamou.', 'error');
+  if (!$('onboarding').hidden && load('primeiraEntrada') !== '1') { // primeiro acesso: falta o nome; a pergunta vem depois
+    entrada.convite = { tipo: 'sala', cv, link: true };
+    return entrada.passo === 3 ? entradaAvisos() : entradaIrPara(2);
+  }
+  await confirmarLinkSala(cv);
+}
+async function confirmarLinkSala(cv) {
+  if (entrada.confirmandoSala) return; // clicou no link de novo com a pergunta aberta
+  if (state.myId && mesmaSala(cv)) return toast('Você já está nessa sala.');
+  const outro = cv.modo === 'internet' && cv.servidor !== internetServerUrl() ? ` Ela fica em outro servidor: ${new URL(cv.servidor).host}.` : '';
+  entrada.confirmandoSala = true;
+  try {
+    const ok = await appConfirm(`O link é da sala ${cv.codigo || cv.endereco}.${outro} Entre só se você conhece quem mandou.`, { title: 'Entrar na sala?', ok: 'Entrar na sala', cancel: 'Agora não' });
+    if (!ok) return;
+  } finally { entrada.confirmandoSala = false; }
+  if (!$('onboarding').hidden) fecharPrimeiraEntrada();
+  await aceitarConvite(cv, 'quem te convidou');
 }
 
 // Chamada quando a conta fica pronta (e na hora, se já estava): mostra "quer ser seu amigo" e aceita se a pessoa confirmar
