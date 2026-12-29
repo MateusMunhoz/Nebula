@@ -428,7 +428,7 @@ function watch(id) {
     }
   };
 
-  sendSignal(id, { side: 'viewer', subscribe: true, once: onceSupportedForViewer(), cam: true });
+  sendSignal(id, { side: 'viewer', subscribe: true, once: onceSupportedForViewer(), cam: true, apontar: true });
   if (document.hidden) onVisibility(); // começou a assistir com a janela já oculta: pausa o vídeo também
   if (state.focus) state.focus = id;   // pediu para assistir alguém durante o destaque: essa pessoa vira o destaque
   state.minimizado = false;            // e com as telas minimizadas, elas voltam
@@ -866,7 +866,7 @@ async function receberMiniatura(from, data) {
 // parado CONTROLES_OCIOSO_MS. Com um menu aberto, arrastando um deslizante ou com o foco do teclado num botão, ficam à
 // vista (controlesPresos) e a conta recomeça.
 const CONTROLES_OCIOSO_MS = 2500;
-const MENUS_DOS_CONTROLES = ['volumePainel', 'telaMenu', 'salaMaisMenu', 'camMenu', 'shareOpenMenu', 'musicPop', 'filaPop'];
+const MENUS_DOS_CONTROLES = ['volumePainel', 'ajudaPainel', 'telaMenu', 'salaMaisMenu', 'camMenu', 'shareOpenMenu', 'musicPop', 'filaPop'];
 const controles = { timer: 0, dentro: false, teclado: false, telas: '' };
 function assistindoTela() { return telasNoPalco() > 0 && !state.minimizado && !$('room').hidden; }
 function controlesPresos() {

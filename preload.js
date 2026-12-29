@@ -21,6 +21,11 @@ contextBridge.exposeInMainWorld('api', {
   chatCompose: (on, opening = false) => ipcRenderer.invoke('chat-compose', !!on, !!opening),
   // Uma página das Configurações do Windows: 'microfone' ou 'som' (main/config-windows.js). Devolve true se abriu
   abrirConfigWindows: (qual) => ipcRenderer.invoke('abrir-config-windows', String(qual || '')),
+  // "Me ajuda aqui" (main/apontar.js): o círculo sobre a tela transmitida. Só desenha; nada clica nem digita no PC
+  apontarAbrir: (fonte) => ipcRenderer.invoke('apontar-abrir', String(fonte || '')),
+  apontarPonto: (p) => ipcRenderer.invoke('apontar-ponto', { x: p?.x, y: p?.y, nome: p?.nome, cor: p?.cor }),
+  apontarFechar: () => ipcRenderer.invoke('apontar-fechar'),
+  onApontarFechou: (cb) => ipcRenderer.on('apontar-fechou', () => cb()),
   openLink: (url) => ipcRenderer.invoke('open-link', url),
   youtubePrevia: (id) => ipcRenderer.invoke('youtube-previa', String(id || '')),
   // Escolher a música no YouTube dentro do app (main/youtube-escolher.js): a página do YouTube não fala com a página do

@@ -772,6 +772,7 @@ async function switchSource() {
     return toast(`Não foi possível capturar: ${err.message}`, 'error');
   }
   if (!state.sharing) { newVideo?.stop(); delete btn.dataset.busy; return; }
+  if (id !== state.sharingSource) pararAjuda(); // outra tela: quem apontava pede de novo (apontar.js)
   const eraCamera = isCamera(state.sharingSource) ? state.sharingSource : null;
   state.sharingSource = id;
   if (isCamera(id)) await setCam(false); // a câmera virou a transmissão: sai do canto
@@ -1194,6 +1195,7 @@ function renderWatchers() {
   $('liveText').classList.toggle('live-silent', silent);
   $('liveText').title = quem + (silent ? '. Sua transmissão está sem o som do PC. Para ter som, pare e transmita de novo com "Som do PC" ligado.' : '');
   $('liveText').setAttribute('aria-label', $('liveText').title);
+  renderAjuda(); // quem pode apontar na sua tela (apontar.js)
 }
 
 // ---------- Miniatura da tela (a prévia nos cartões da grade do palco) ----------

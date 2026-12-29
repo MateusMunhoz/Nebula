@@ -23,10 +23,13 @@ const escolhedorYt = criarEscolhedor({
   enviar: (msg) => { const w = janelas.main; if (w && !w.isDestroyed()) w.webContents.send('yt-escolher', msg); },
   devTools: !app.isPackaged,
 });
+// "Me ajuda aqui": o círculo de quem aponta, por cima da tela transmitida (TELA_APONTAR_ESCONDIDA=1: não aparece, para os testes)
+let apontar = null;
 let vozCmd = null; // comando de voz: Whisper baixado só por quem liga (criado quando o app fica pronto)
 const sessoes = require('./main/sessoes');
 const celular = require('./main/celular');
 const { abrirConfigWindows } = require('./main/config-windows');
+const { criarApontar } = require('./main/apontar');
 const { dedupeWindows, thumbSignature } = require('./main/fontes');
 const { createRazzeService } = require('./main/razze-service');
 const razze = createRazzeService();
@@ -372,9 +375,11 @@ function createWindow() {
   if (inicial.maximizada) win.maximize();
   lembrarTamanhoDaJanela(win);
   // A página do app recarregou: o escolhedor do YouTube (que é dela) fecha junto
-  win.webContents.on('did-navigate', () => escolhedorYt.fechar());
+  win.webContents.on('did-navigate', () => { escolhedorYt.fechar(); apontar.fechar(); });
+  win.webContents.on('render-process-gone', () => apontar.fechar());
   win.on('closed', () => {
     escolhedorYt.fechar();
+    apontar.fechar();
     for (const p of pips.values()) if (!p.win.isDestroyed()) p.win.close();
     if (janelas.chat && !janelas.chat.isDestroyed()) janelas.chat.close();
   });
@@ -678,6 +683,13 @@ if (hasSingleInstance) app.whenReady().then(() => {
     if (typeof url === 'string' && /^https?:\/\/[^\s]+$/i.test(url)) shell.openExternal(url);
   });
   ipcMain.handle('abrir-config-windows', (_e, qual) => abrirConfigWindows(qual, { abrir: (url) => shell.openExternal(url) }));
+  apontar = criarApontar({
+    BrowserWindow, screen, desktopCapturer, mostrar: process.env.TELA_APONTAR_ESCONDIDA !== '1',
+    aoPerder: () => { const w = janelas.main; if (w && !w.isDestroyed()) w.webContents.send('apontar-fechou'); },
+  });
+  ipcMain.handle('apontar-abrir', (_e, fonte) => apontar.abrir(String(fonte || '')));
+  ipcMain.handle('apontar-ponto', (_e, p) => apontar.ponto(p));
+  ipcMain.handle('apontar-fechar', () => apontar.fechar());
   ipcMain.handle('restart-app', restartApp);
 
   // A sala aberta aparece na lista de sessões de quem está na rede (menos se foi criada oculta)
