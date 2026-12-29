@@ -223,6 +223,7 @@
 .theme-decor .decor-sign { color: var(--muted); font-size: 12px; letter-spacing: .34em; }
 :root[data-skin="eva"] .screen { padding-left: 64px; }
 :root[data-skin="eva"] #room { padding-left: 56px; }
+:root[data-skin="eva"][data-mirror="on"] .has-workspace-pane:not(.workspace-wide) #room { padding-left: 0; } /* o painel na esquerda cobre os letreiros */
 @media (max-width: 900px), (max-height: 560px) {
   .theme-decor { display: none; }
   :root[data-skin="eva"] .screen { padding-left: 24px; }

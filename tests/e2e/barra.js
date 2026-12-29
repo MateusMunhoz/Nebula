@@ -88,7 +88,7 @@ run('Sala: cabeçalho, abas e Seu sinal', 120000, async () => {
   await B.eval(`$('salaPainel').click()`);
   await sleep(300);
   check('Ocultar painel: o palco vai até a borda e a voz continua na barra da chamada', await B.eval(`$('workspacePanes').hidden && ${visivel('cbMic')} && ${visivel('cbDeafen')}
-    && innerWidth - $('streamArea').getBoundingClientRect().right < 100 && $('salaPainel').textContent.includes('Mostrar painel')`));
+    && innerWidth - $('streamArea').getBoundingClientRect().width < 100 && $('salaPainel').textContent.includes('Mostrar painel')`));
   await B.eval(`$('cbMic').click()`);
   await sleep(200);
   check('O Microfone da barra desliga o microfone de verdade', await B.eval(`voice.muted && $('cbMic').getAttribute('aria-pressed') === 'true' && $('cbMic').textContent.includes('Mudo')`));

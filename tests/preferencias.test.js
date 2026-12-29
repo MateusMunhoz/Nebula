@@ -82,7 +82,7 @@ test('Sons Suave: gerados na hora, sem arquivo', async () => {
 });
 
 test('Aparência: modos de vidro, transparência e dados inválidos', () => {
-  assert.deepEqual(P.normalize(null).appearance, { glass: 'opaque', level: 70, border: 'solid', ambient: true, voiceSky: false, mirror: false, paneWidth: 0 }); // o céu em cima da Lista vem desligado
+  assert.deepEqual(P.normalize(null).appearance, { glass: 'opaque', level: 70, border: 'solid', ambient: true, voiceSky: false, paneWidth: 0 }); // o céu em cima da Lista vem desligado
   assert.equal(P.normalize({ appearance: { ambient: false } }).appearance.ambient, false);
   assert.equal(P.normalize({ appearance: { ambient: 'sim' } }).appearance.ambient, true);
   assert.equal(P.normalize({ appearance: { voiceSky: true } }).appearance.voiceSky, true);
@@ -147,7 +147,7 @@ test('Temas prontos: aplicam cores e material, zeram detalhes e são reconhecido
 });
 test('Sem imagem de fundo; material e bordas livres dentro do tema', () => {
   const old = P.normalize({ appearance: { wallpaper: 'custom', blur: 12, dim: 55 } }).appearance;
-  assert.deepEqual(Object.keys(old).sort(), ['ambient', 'border', 'glass', 'level', 'mirror', 'paneWidth', 'voiceSky'], 'preferência antiga de imagem é descartada');
+  assert.deepEqual(Object.keys(old).sort(), ['ambient', 'border', 'glass', 'level', 'paneWidth', 'voiceSky'], 'preferência antiga de imagem é descartada');
   const neon = P.applyTheme(null, 'neon');
   assert.equal(P.currentTheme({ ...neon, appearance: { ...neon.appearance, glass: 'liquid', border: 'solid' } }), 'neon');
 });
@@ -172,10 +172,23 @@ test('Fontes incluídas no app: arquivos locais que existem', () => {
   for (const f of bundled) for (const file of f.files) assert.ok(fs.existsSync(path.join(__dirname, '..', file)), file);
 });
 
-test('interface espelhada: só booleano, e trocar de tema não desfaz', () => {
-  assert.equal(P.normalize({ appearance: { mirror: true } }).appearance.mirror, true);
-  assert.equal(P.normalize({ appearance: { mirror: 'sim' } }).appearance.mirror, false);
-  assert.equal(P.applyTheme({ appearance: { mirror: true } }, 'neon').appearance.mirror, true);
+test('pessoas e chat na esquerda: padrão para quem chega e, uma vez, para quem já usava; depois vale a escolha', () => {
+  assert.equal(P.normalize(null).mirror, true, 'novo');
+  assert.equal(P.normalize({ mirror: 'não' }).mirror, true, 'só booleano');
+  const antigo = { appearance: { mirror: false } };
+  assert.equal(P.normalize(antigo).mirror, true, 'antigo muda uma vez');
+  assert.equal(P.mudaDeLado(antigo), true);
+  assert.equal(P.mudaDeLado({ appearance: { mirror: true } }), false, 'já estava na esquerda: sem aviso');
+  // Escolheu a direita depois: fica, mesmo salvando, lendo e trocando de tema
+  const guarda = new Map(), storage = { getItem: k => guarda.get(k) ?? null, setItem: (k, v) => guarda.set(k, v) };
+  P.write(storage, { ...P.normalize(antigo), mirror: false });
+  const lido = P.read(storage);
+  assert.equal(lido.mirror, false);
+  assert.equal(P.mudaDeLado(lido), false);
+  assert.equal(P.applyTheme(lido, 'neon').mirror, false);
+  assert.equal(P.applyTheme(lido, 'eva').mirror, false);
+  // Voltar ao tema Padrão devolve o appearance guardado (configuracoes.js: chooseSkin), que pode ser de antes da mudança
+  assert.equal(P.normalize({ ...lido, ...antigo }).mirror, false);
 });
 test('largura do chat e da voz: automática, limitada e mantida ao trocar de tema', () => {
   assert.equal(P.normalize({}).appearance.paneWidth, 0);

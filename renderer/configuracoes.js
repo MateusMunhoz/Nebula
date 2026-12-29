@@ -118,8 +118,8 @@ function applyAppTheme(d = document) {
   const material = { ...appPreferences.appearance, glass: glassMode() };
   pintar(AppPreferences.glass(appPreferences.colors, material), doHook && AppPreferences.glass(doHook, material));
   root.dataset.glass = glassMode();
-  // Interface espelhada: barrinha e painéis de chat e voz na esquerda (styles.css)
-  root.dataset.mirror = appPreferences.appearance.mirror ? 'on' : 'off';
+  // Pessoas e chat na esquerda, o padrão (styles.css)
+  root.dataset.mirror = appPreferences.mirror ? 'on' : 'off';
   if (skin === 'renascenca' && !root.dataset.obra) root.dataset.obra = nextRenaissanceWork();
   if (skin === 'topgun' && !root.dataset.foto) root.dataset.foto = nextTopGunPhoto();
   if (skin === 'hook' && !root.dataset.cena) root.dataset.cena = nextHookScene();
@@ -330,8 +330,9 @@ function setupAmbient() {
   };
   $('voiceSkyOn').onchange = () => setVoiceSkyOn($('voiceSkyOn').checked);
   $('mirrorOn').onchange = () => {
-    appPreferences.appearance = { ...appPreferences.appearance, mirror: $('mirrorOn').checked };
+    appPreferences.mirror = $('mirrorOn').checked;
     saveAppPreferences();
+    posicionarFlutuante(); // o player da música acompanha o palco (musica.js)
   };
   // Privacidade › Chat da sala: a prévia dos links do YouTube (renderer/chat.js); vale para as próximas mensagens
   $('chatPreviaYoutube').onchange = () => {
@@ -357,7 +358,7 @@ function renderAppearance() {
   renderGlassHint();
   $('ambientLight').checked = appPreferences.appearance.ambient;
   $('voiceSkyOn').checked = appPreferences.appearance.voiceSky;
-  $('mirrorOn').checked = appPreferences.appearance.mirror;
+  $('mirrorOn').checked = appPreferences.mirror;
   $('chatPreviaYoutube').checked = appPreferences.chat.previaYoutube;  if (!$('fontFamily').options.length) renderFontOptions();
   renderFontPreview();
 }
@@ -421,8 +422,8 @@ const settingsGroupOf = (name) => settingsTabs().find((t) => t.dataset.tab === n
 const settingsOpenOn = (group) => !$('generalSettingsDialog').hidden && settingsGroupOf(settingsTabNow) === group;
 // Grupos que dividem um botão da esquerda com outro (menos botões na barra): as abas dos dois aparecem juntas no topo.
 // O data-group das abas continua o de antes: é ele que liga e desliga o que só corre com o grupo à vista
-// Redesenho simples: Rede, Desempenho, Atalhos, Recursos extras e Ajuda dividem o botão Avançado
-const SETTINGS_NAV = { backup: 'privacidade', atalhos: 'avancado', stats: 'avancado', rede: 'avancado', extras: 'avancado', ajuda: 'avancado' };
+// Redesenho simples: Rede, Desempenho, Atalhos e Recursos extras dividem o botão Avançado
+const SETTINGS_NAV = { backup: 'privacidade', atalhos: 'avancado', stats: 'avancado', rede: 'avancado', extras: 'avancado' };
 const settingsNavOf = (group) => SETTINGS_NAV[group] || group;
 // Rede (servidor, endereços, mapa de conexões) é coisa de administrador: o Nebula se conecta sozinho. Fica à vista
 // para a conta com papel de administrador e quando o servidor da conta não está configurado (para configurá-lo)
@@ -444,7 +445,7 @@ function showSettingsTab(name, focus = false) {
   }
   for (const id of new Set(tabs.map(panel))) $('settingsPanel-' + id).hidden = id !== panel(tab);
   document.querySelector('.settings-tabs').hidden = tabs.filter((t) => !t.hidden).length < 2;
-  $('settingsAvancadoAviso').hidden = nav !== 'avancado';
+  $('settingsAvancadoAviso').hidden = nav !== 'avancado' || group === 'atalhos'; // atalho é de todo mundo
   for (const b of document.querySelectorAll('.settings-nav [data-group]')) {
     if (b.dataset.group === nav) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   }
@@ -495,7 +496,17 @@ function setupSettingsTabs() {
   }
   showSettingsTab(load('settingsTab') || 'voice');
 }
+// O leitor de tela fala o mesmo valor que está escrito ao lado de cada deslizante ("Sem som", "-50 dB"), venha de onde vier
+function setupValoresFalados() {
+  for (const valor of document.querySelectorAll('#generalSettingsDialog :is(.vd-value, output)')) {
+    const barra = valor.parentElement.querySelector('input[type=range]');
+    const falar = () => valor.textContent ? barra.setAttribute('aria-valuetext', valor.textContent) : barra.removeAttribute('aria-valuetext');
+    new MutationObserver(falar).observe(valor, { childList: true });
+    falar();
+  }
+}
 function setupGeneralSettings() {
+  setupValoresFalados();
   setupConnectivitySettings();
   setupSettingsTabs();
   setupAppearance();
@@ -527,6 +538,7 @@ function setupGeneralSettings() {
     field.oninput = () => change(field.value, field);
     field.onblur = () => { const value = AppPreferences.hex(field.value); if (value) field.value = value; };
   }
+
   $('resetColors').onclick = () => { appPreferences.colors = { ...AppPreferences.defaults.colors }; renderGeneralSettings(); saveAppPreferences(); };
   $('closeGeneralSettings').onclick = closeGeneralSettings;
   renderGeneralSettings();

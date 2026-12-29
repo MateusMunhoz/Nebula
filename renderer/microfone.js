@@ -430,7 +430,7 @@ function renderVoiceDialog() {
   $('vozesVolume').value = String(voiceCfg.vozes);
   $('vozesValue').textContent = voiceCfg.vozes ? `${voiceCfg.vozes}%` : 'Sem som';
   $('duckAmount').value = String(voiceCfg.duck);
-  $('duckValue').textContent = voiceCfg.duck ? `${voiceCfg.duck}%` : 'Desligada';
+  $('duckValue').textContent = voiceCfg.duck ? `${voiceCfg.duck}%` : 'Desligado';
   $('duckSelf').checked = voiceCfg.duckSelf;
   $('duckSelf').disabled = !voiceCfg.duck;
 }

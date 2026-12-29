@@ -3,7 +3,9 @@
 // Script clássico: divide o escopo global com os outros (ordem no index.html). Usa de: util, estado, rtc, voz, membros, assistir, estatisticas.
 
 // ---------- Transmitir ----------
+let shareVoltaFoco = null; // quem abriu a janela: o foco volta para ele ao fechar
 function openShareDialog(switching = false) {
+  if ($('shareDialog').hidden) shareVoltaFoco = document.activeElement;
   state.shareSwitching = switching && state.sharing;
   $('shareDialog').hidden = false;
   $('shareDialog').classList.toggle('switching', state.shareSwitching);
@@ -13,9 +15,10 @@ function openShareDialog(switching = false) {
     : 'Escolha o que seus amigos vão ver na sala';
   if (state.shareSwitching) state.selectedSource = state.sharingSource;
   loadSources();
-  syncAudioMode();
+  syncAudioMode(!state.shareSwitching); // a lista de apps com som é a de agora
   checkEncodeOnce();
-  renderShareSummary();
+  setAdvanced(false);
+  $('shareDialog').querySelector('[role=tab][aria-selected="true"]').focus();
 }
 
 const QUALITY_SPEC = { '720p30': '720p 30 fps', '720p60': '720p 60 fps', '1080p30': '1080p 30 fps', '1080p60': '1080p 60 fps', '2160p30': '4K 30 fps' };
@@ -70,11 +73,6 @@ function syncCursor() {
     : 'Sem mouse: usa "Uma vez só (NVENC)".';
 }
 
-function encodeText() {
-  if (radioValue('encodeMode') !== 'once' || !encodeOnceSupport) return 'uma codificação por pessoa';
-  return encodeOnceSupport.engine === 'nvenc' ? 'NVENC direto' : encodeOnceSupport.hardware ? 'uma vez só pela placa' : 'uma vez só pelo processador';
-}
-
 function soundText() {
   if (!$('soundOn').checked) return 'sem som';
   const names = appsLoaded()
@@ -83,7 +81,7 @@ function soundText() {
   return names.length ? `som sem ${joinNames(names)}` : 'todo o som do PC';
 }
 
-// Rodapé: o que vai acontecer ao clicar em Iniciar; e o resumo do Avançado quando está fechado
+// Rodapé: o que vai acontecer ao clicar em Iniciar; e a qualidade no botão Mais opções, quando está fechado
 function renderShareSummary() {
   const src = state.sources.find((s) => s.id === state.selectedSource);
   const same = state.shareSwitching && state.selectedSource === state.sharingSource;
@@ -95,15 +93,16 @@ function renderShareSummary() {
     : src
       ? [sourceLabel(src), QUALITY_SPEC[radioValue('quality')], camCornerChoice(src.id) !== null && 'com a sua câmera no canto'].filter(Boolean).join(' · ')
       : 'Escolha uma tela ou janela para começar';
-  // Segunda linha: codificação e som, por inteiro (o som é o que mais dá errado); clicar leva até o Som do PC
+  // Segunda linha: o som, por inteiro (é o que mais dá errado); clicar leva até o Som do PC
   const more = !state.shareSwitching && !!src;
   $('shareSummaryMore').hidden = !more;
-  $('shareSummaryMore').textContent = more ? `${soundText()} · ${encodeText()}` : ''; // o som primeiro: se cortar, corta a codificação
+  $('shareSummaryMore').textContent = more ? soundText() : '';
   $('shareSummary').title = [$('shareSummaryText').textContent, $('shareSummaryMore').textContent].filter(Boolean).join(' · '); // texto inteiro, se não couber
   $('startBtn').disabled = !src || same;
   if (!$('startBtn').dataset.busy) $('startBtn').textContent = state.shareSwitching ? 'Trocar para esta' : 'Transmitir';
   const open = $('advToggle').getAttribute('aria-expanded') === 'true';
-  $('advSummary').textContent = open ? '' : encodeText();
+  const qualidade = document.querySelector('input[name="quality"]:checked')?.closest('.q-card').querySelector('strong').firstChild.textContent.trim();
+  $('advSummary').textContent = open || !qualidade ? '' : `Qualidade: ${qualidade}`;
 }
 
 function setAdvanced(open) {
@@ -115,7 +114,10 @@ function setAdvanced(open) {
 }
 
 function closeShareDialog() {
+  const aberta = !$('shareDialog').hidden;
   $('shareDialog').hidden = true;
+  if (aberta) shareVoltaFoco?.focus();
+  shareVoltaFoco = null;
   stopCamPreview();
   if (state.shareSwitching) state.selectedSource = state.sharingSource; // cancelou: a escolha volta a ser a de agora
   state.shareSwitching = false;
@@ -243,11 +245,12 @@ function checkedApps() {
 
 async function loadAudioApps() {
   const box = $('excludeApps');
-  const wanted = appsLoaded() ? checkedApps() : savedExcludes();
   const same = (a, b) => a.toLowerCase() === b.toLowerCase();
   if (!appsLoaded()) box.innerHTML = '<span class="hint">Procurando apps que estão tocando som…</span>';
   let apps = [];
   try { apps = await window.api.listAudioApps(); } catch (e) { console.error(e); }
+  const wanted = appsLoaded() ? checkedApps() : savedExcludes(); // depois da espera: vale o que marcaram nela
+  const foco = box.contains(document.activeElement) ? document.activeElement.value : null;
   // Discord sempre aparece, mesmo sem estar numa call agora; os marcados antes também
   if (!apps.some((a) => same(a.exe, 'Discord.exe'))) apps.push({ exe: 'Discord.exe', name: 'Discord' });
   for (const w of wanted) if (!apps.some((a) => same(a.exe, w))) apps.push({ exe: w, name: w.replace(/\.exe$/i, '') });
@@ -267,15 +270,16 @@ async function loadAudioApps() {
     text.textContent = a.name;
     chip.append(input, text);
     box.append(chip);
+    if (foco === a.exe) input.focus();
   }
   renderShareSummary();
 }
 
-function syncAudioMode() {
+function syncAudioMode(recarregar = false) {
   const withAudio = $('soundOn').checked;
   // Deixar apps de fora do som só existe no Windows (audiocap.exe)
   $('excludeField').hidden = !withAudio || window.api.platform !== 'win32';
-  if (withAudio && !appsLoaded() && window.api.platform === 'win32') loadAudioApps();
+  if (withAudio && (recarregar || !appsLoaded()) && window.api.platform === 'win32') loadAudioApps();
 }
 
 async function createAppAudioTrack(exes) {

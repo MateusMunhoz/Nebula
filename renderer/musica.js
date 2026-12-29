@@ -381,7 +381,9 @@ function createMusicTile(ch, entry) {
     save('musicaLegenda', musica.legenda ? '1' : '0');
     for (const link of state.in.values()) link.music?.captions();
   };
-  bar.append(barSpace, mute, vol, cc, focusBtn, minBtn);
+  const volPct = document.createElement('output');
+  volPct.className = 'tile-vol-pct';
+  bar.append(barSpace, mute, vol, volPct, cc, focusBtn, minBtn);
   label.append(note, labelText, where, bar);
   // No canto de cima, como nas transmissões: janela flutuante, tela cheia e o X de parar de ouvir
   const topo = document.createElement('div');
@@ -429,11 +431,13 @@ function createMusicTile(ch, entry) {
   const swap = document.createElement('button');
   swap.type = 'button';
   swap.className = 'btn small';
-  swap.textContent = 'Trocar';
+  swap.innerHTML = ICON.swap; // o ícone só no modo gamer, no lugar do texto (CSS)
+  swap.append(Object.assign(document.createElement('span'), { textContent: 'Trocar' }));
   const stopAll = document.createElement('button');
   stopAll.type = 'button';
   stopAll.className = 'btn small danger';
-  stopAll.textContent = 'Parar a música';
+  stopAll.innerHTML = ICON.stop;
+  stopAll.append(Object.assign(document.createElement('span'), { textContent: 'Parar a música' }));
   // A fila (musica-fila.js): Próxima colada ao tocar e Fila com o número; ícones, para não sumir em tela estreita
   const nextBtn = document.createElement('button');
   nextBtn.type = 'button';
@@ -533,22 +537,30 @@ function createMusicTile(ch, entry) {
   });
   $('tiles').append(el);
   setupTileDrag(key, el);
-  setupTileIdle(el);
 
   // O "vídeo" do quadro, para o palco: mudo quando outra tela está em destaque (setTilePaused) e no alto-falante
   const video = { srcObject: null, volume: 1, mutedFlag: false, get muted() { return this.mutedFlag; }, set muted(v) { this.mutedFlag = !!v; applyVolume(); } };
   const syncMute = () => {
     const silent = video.muted || musica.volume === 0;
     setIcon(mute, silent ? 'muted' : 'volume', silent ? 'Ativar o som da música' : 'Silenciar a música (só para você)');
+    mostrarVolume(vol, volPct, vol.value, silent);
   };
-  mute.onclick = () => { video.muted = !video.muted; syncMute(); };
+  mute.onclick = () => {
+    if (musica.volume > 0) { video.muted = !video.muted; return syncMute(); }
+    vol.value = String(musica.antes || VOLUME_AO_LIGAR); // em 0, volta ao volume de antes
+    vol.dispatchEvent(new Event('input'));
+    vol.dispatchEvent(new Event('change'));
+  };
   vol.oninput = () => {
     musica.volume = Number(vol.value);
     if (musica.volume > 0 && video.muted && !tile.paused) video.muted = false;
     applyVolume();
     syncMute();
   };
-  vol.onchange = () => save('musicaVolume', String(musica.volume));
+  vol.onchange = () => {
+    musica.antes = Number(load('musicaVolume', '60')) || musica.antes; // foi até 0: o alto-falante volta para cá
+    save('musicaVolume', String(musica.volume));
+  };
   // Mexeu no volume da tela: o da barrinha da direita (menu da música) acompanha
   vol.addEventListener('input', () => { const nav = $('navMusicVol'); if (nav && nav !== document.activeElement) { nav.value = vol.value; nav.nextElementSibling.textContent = `${vol.value}%`; } });
 
@@ -719,10 +731,11 @@ function createMusicTile(ch, entry) {
   prevBtn.onclick = () => musicaAnterior(ch, mu.ready && !mu.live ? playerTime() : null);
   seek.oninput = () => { mu.seeking = true; time.textContent = `${clock(Number(seek.value))} / ${clock(mu.duration)}`; };
   seek.onchange = () => { mu.seeking = false; if (canControlMusic(mu.entry)) musicCtl(mu.entry, 'seek', { pos: Number(seek.value) }); };
-  swap.onclick = () => escolherMusica(ch, swap, 'trocar'); // o YouTube dentro do app (youtube-escolher.js)
+  swap.onclick = async () => { await sairDaTelaCheia(); escolherMusica(ch, swap, 'trocar'); }; // o YouTube dentro do app (youtube-escolher.js)
   nextBtn.onclick = () => musicaProxima(ch);
-  filaBtn.onclick = () => toggleFila(ch, filaBtn);
+  filaBtn.onclick = async () => { await sairDaTelaCheia(); toggleFila(ch, filaBtn); };
   stopAll.onclick = async () => {
+    await sairDaTelaCheia();
     const n = state.filaOn ? mu.entry.fila.length : 0;
     const texto = n ? `Parar a música de ${channelName(ch)} e limpar a fila (${n}) para todo mundo?` : `Parar a música de ${channelName(ch)} para todo mundo?`;
     if (!(await appConfirm(texto, { title: 'Parar a música', ok: 'Parar', danger: true }))) return;
@@ -763,6 +776,8 @@ function createMusicTile(ch, entry) {
     liveChip.hidden = !mu.live;
     swap.title = can ? 'Trocar por outra música (para todos)' : why.trim();
     stopAll.title = can ? 'Parar a música para todo mundo' : why.trim();
+    swap.setAttribute('aria-label', `Trocar${why}`);
+    stopAll.setAttribute('aria-label', `Parar a música${why}`);
     syncMute();
   }
   // Luz ambiente: o player é de outro site e a página não lê os pixels dele; quem tira a foto (32 x 18) da área dele
@@ -809,6 +824,8 @@ function createMusicTile(ch, entry) {
   loadVideo(entry.videoId, musicPos(entry));
   return tile;
 }
+// O que abre no body (fila, playlists, YouTube, confirmação) não aparece por cima da tela cheia: sai dela antes
+async function sairDaTelaCheia() { if (document.fullscreenElement) await document.exitFullscreen().catch(() => {}); }
 // ---------- Botão direito na tela da música ----------
 // O mesmo menu das transmissões (#telaMenu, assistir.js): o volume (só seu), anterior · tocar · próxima (para todos)
 // e o que é só do seu quadro
@@ -821,33 +838,15 @@ function abrirMenuMusica(key, x, y) {
   titulo.className = 'tela-menu-titulo';
   titulo.textContent = t.name || musicTitle(e);
   menu.append(titulo);
-  const linha = document.createElement('div');
-  linha.className = 'tela-menu-volume';
-  const alto = document.createElement('button');
-  alto.type = 'button';
-  alto.className = 'vp-mudo';
-  const range = document.createElement('input');
-  range.type = 'range';
-  range.min = '0'; range.max = '100'; range.step = '5';
-  range.setAttribute('aria-label', 'Volume da música (só para você)');
-  const out = document.createElement('output');
-  const pinta = () => {
-    const mudo = t.video.muted || Number(range.value) === 0;
-    setIcon(alto, mudo ? 'muted' : 'volume', mudo ? 'Ativar o som da música' : 'Silenciar a música (só para você)');
-    alto.setAttribute('aria-pressed', String(mudo));
-    linha.classList.toggle('mudo', mudo);
-    out.textContent = mudo ? 'Mudo' : `${range.value}%`;
-    range.style.setProperty('--fill', `${range.value}%`);
-  };
-  range.value = t.vol.value;
-  range.oninput = () => { t.vol.value = range.value; t.vol.dispatchEvent(new Event('input')); pinta(); };
-  range.onchange = () => t.vol.dispatchEvent(new Event('change'));
-  alto.onclick = () => { t.el.querySelector('.tile-mute').click(); pinta(); };
-  pinta();
-  linha.append(alto, range, out);
+  linhaVolumeMenu(menu, {
+    rotulo: 'Volume da música (só para você)', dicas: ['Silenciar a música (só para você)', 'Ativar o som da música'],
+    ler: () => t.vol.value, mudo: () => t.video.muted,
+    mexer: (n) => { t.vol.value = String(n); t.vol.dispatchEvent(new Event('input')); }, soltar: () => t.vol.dispatchEvent(new Event('change')),
+    alternar: () => t.el.querySelector('.tile-mute').click(),
+  });
   const transporte = musicaTransporte(ch, 'tela-menu-transporte');
   transporte.addEventListener('click', () => fecharMenuTela());
-  menu.append(linha, transporte);
+  menu.append(transporte);
   const item = (icone, rotulo, acao, classe = '') => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -861,9 +860,9 @@ function abrirMenuMusica(key, x, y) {
     b.onclick = () => { fecharMenuTela(); acao(); };
     menu.append(b);
   };
-  if (state.filaOn) item('fila', e.fila.length ? `Fila (${e.fila.length})` : 'Fila', () => abrirFila(ch, t.el.querySelector('.music-fila-btn')));
+  if (state.filaOn) item('fila', e.fila.length ? `Fila (${e.fila.length})` : 'Fila', async () => { await sairDaTelaCheia(); abrirFila(ch, t.el.querySelector('.music-fila-btn')); });
   item('soMusica', soMusica ? 'Voltar a ouvir todos' : 'Só a música, sem as vozes', alternarSoMusica);
-  item('salvar', 'Salvar numa playlist', () => menuSalvarNaPlaylist({ video: e.videoId, titulo: e.title || '' }, { x, y }));
+  item('salvar', 'Salvar numa playlist', async () => { await sairDaTelaCheia(); menuSalvarNaPlaylist({ video: e.videoId, titulo: e.title || '' }, { x, y }); });
   item('link', 'Copiar o link do vídeo', async () => {
     try { await copiar(`https://www.youtube.com/watch?v=${e.videoId}`); toast('Link do vídeo copiado.'); } catch { toast('Não foi possível copiar.', 'error'); }
   });
@@ -875,7 +874,7 @@ function abrirMenuMusica(key, x, y) {
   }
   else item('minimizar', 'Voltar para o player flutuante', () => setMusicaFlutuante(key, true));
   if (canControlMusic(e)) {
-    item('music', 'Trocar a música (para todos)', () => escolherMusica(ch, t.el, 'trocar'));
+    item('music', 'Trocar a música (para todos)', async () => { await sairDaTelaCheia(); escolherMusica(ch, t.el, 'trocar'); });
     item('stop', 'Parar a música (para todos)', () => t.el.querySelector('.music-controls .btn.danger')?.click());
   }
   item(document.fullscreenElement === t.el ? 'shrink' : 'expand', document.fullscreenElement === t.el ? 'Sair da tela cheia' : 'Tela cheia', () => toggleFullscreen(t.el));
@@ -883,13 +882,7 @@ function abrirMenuMusica(key, x, y) {
   sep.className = 'menu-sep';
   menu.append(sep);
   item('close', 'Parar de ouvir', () => stopWatching(key, false), 'tela-menu-sair');
-  const b0 = document.body.getBoundingClientRect();
-  menu.hidden = false;
-  const w = menu.offsetWidth, h = menu.offsetHeight;
-  menu.style.setProperty('--x', `${Math.max(8, Math.min(innerWidth - w - 8, x - b0.left))}px`);
-  menu.style.setProperty('--y', `${Math.max(8, Math.min(innerHeight - b0.top - h - 8, y - b0.top))}px`);
-  menu.dataset.tela = key;
-  menu.querySelector('.vp-mudo')?.focus();
+  mostrarMenuTela(key, x, y);
 }
 
 // A voz mudou (você entrou, saiu ou trocou de canal): quem controla cada música pode ter mudado

@@ -33,7 +33,7 @@ qualidade da transmissão.
   menu da tela (`#telaMenu`, `abrirMenuTela` em `assistir.js`) com o volume só dela, silenciar, tela cheia, janela
   flutuante e Sair da transmissão. O último botão da barra vira **Fechar tela** (`stopWatching`); Sair da sala vai
   para o Mais e o menu da sala.
-- **Controles que somem (assistindo):** `setupControlesOcultos` (`assistir.js`) põe `.assistindo` e `.controles-ocultos` no `#streamArea`: a barra fica por cima da tela e some com o cursor quando o mouse sai ou fica `CONTROLES_OCIOSO_MS` (3 s, como no Discord) parado; menus abertos seguram.
+- **Controles que somem (assistindo):** `setupControlesOcultos` (`assistir.js`) põe `.assistindo` e `.controles-ocultos` no `#streamArea`: a barra fica por cima da tela e some com o cursor quando o mouse sai ou fica `CONTROLES_OCIOSO_MS` (2,5 s) parado; o nome da tela e os controles da música seguem a mesma regra. Menus abertos, deslizante sendo arrastado e foco do teclado seguram (`controlesPresos`).
 - **Visitante (sem conta):** `souVisitante`/`renderSalaVisitante` (`primeira-entrada.js`): cria sem senha (se o servidor
   exigir, `criarSalaAgora` gera uma), entra só com o código (o campo da senha aparece se a sala pedir), cartão do Início
   com as vantagens da conta e **Criar conta**.

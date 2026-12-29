@@ -654,12 +654,12 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   if (state.members.has(e.target.dataset.profile)) openPersonCard(e.target.dataset.profile, e.target, true);
 });
+let cartaoVolta = null; // de onde o cartão abriu: fechar devolve o foco do teclado para lá
 function openPersonCard(id, anchor, byKeyboard = false, ponto = null) {
   const card = $('personCard');
   if (!card.hidden && card.dataset.for === id) return closePersonCard();
   card.dataset.for = id;
-  // De qual lista abriu: o botão do perfil abre o perfil inteiro nela (ceu-voz.js › SKY_HOMES)
-  card.dataset.from = anchor.closest?.('#peoplePop') ? 'pessoas' : anchor.closest?.('#voiceStackPop') ? 'pilula' : '';
+  cartaoVolta = anchor;
   card.style.setProperty('--person', personColor(id));
   pedirBio(id); pedirAtv(id); pedirAtvh(id); requestProfileBg(id); // chegam e redesenham sozinhos
   renderPersonCard();
@@ -675,25 +675,30 @@ function openPersonCard(id, anchor, byKeyboard = false, ponto = null) {
     top = ponto.y + h < innerHeight - 8 ? ponto.y : innerHeight - 8 - h;
   } else {
     if (grande) r = { left: r.left + r.width / 2, right: r.left + r.width / 2, top: r.top + r.height / 2 - 20, bottom: r.top + r.height / 2 + 20 };
-    left = r.right - w;
+    left = r.right - w < 8 ? r.left : r.right - w; // com o painel à esquerda, alinha pelo outro lado
     top = r.bottom + 6 + h < innerHeight - 8 ? r.bottom + 6 : r.top - 6 - h;
   }
   left = Math.min(Math.max(8, left), innerWidth - w - 8);
-  top = Math.min(Math.max(8, top), innerHeight - h - 8);
+  top = Math.max(40, Math.min(top, innerHeight - h - 8)); // 40: a barra de título
   // "fixed" aqui conta a partir do body (que desce pela barra de título): mede o 0 de verdade e desconta
   card.style.left = '0px'; card.style.top = '0px';
   const origin = card.getBoundingClientRect();
   card.style.left = `${left - origin.left}px`;
   card.style.top = `${top - origin.top}px`;
   // Pelo teclado, o foco vai para o controle; com o mouse, fica onde estava
-  if (byKeyboard) card.querySelector('input, button')?.focus();
+  if (byKeyboard) card.querySelector('.pc-acoes .btn:not([aria-disabled=true])')?.focus();
 }
 function closePersonCard() {
   const card = $('personCard');
   if (card.hidden) return;
+  if (card.contains(document.activeElement)) voltarFoco(cartaoVolta, card.dataset.for);
   card.hidden = true;
   delete card.dataset.for;
   card.style.removeProperty('--fundo'); // o GIF do fundo para de vez com o cartão fechado
+}
+// As listas são redesenhadas a toda hora: se o elemento de onde abriu já não existe, vale o novo da mesma pessoa
+function voltarFoco(el, id) {
+  (el?.isConnected ? el : document.querySelector(`[data-profile="${CSS.escape(id || '')}"]`))?.focus?.();
 }
 // ---------- Os nomes de quem está na sala ----------
 // Cada pessoa tem o nome que escolheu no app (o da sala) e, se entrou na conta Razze, o nome da conta no servidor,
@@ -745,7 +750,8 @@ function friendButton(id, name) {
   };
   return b;
 }
-// A miniatura do perfil: só para ver a pessoa. Volume e ações ficam no botão direito (menu-pessoa.js), que o "⋯" também abre
+// A miniatura do perfil: ver a pessoa, uma ação principal e o perfil inteiro. O volume e o resto ficam no botão direito
+// (menu-pessoa.js), que o "⋯" também abre
 function renderPersonCard() {
   const card = $('personCard');
   const id = card.dataset.for;
@@ -764,7 +770,7 @@ function renderPersonCard() {
   if (bg) banner.append(botao('pc-fundo-btn', `Ver o fundo do perfil de ${name}`, (b) => openFundoViewer(id, name, b)));
   const mais = botao('btn small icon pc-mais', `Volume e opções de ${name}`, (b) => abrirMenuPessoa(id, b.getBoundingClientRect(), true));
   mais.innerHTML = ICON.more;
-  banner.append(friendButton(id, name), mais);
+  banner.append(mais);
   const av = avatar(name, id);
   av.dataset.person = id;
   av.classList.add('pc-photo');
@@ -821,8 +827,29 @@ function renderPersonCard() {
     }
     card.append(s);
   }
-  if (focused) card.querySelector(`[aria-label="${CSS.escape(focused)}"]`)?.focus();
-  // A frase, o fundo e a atividade chegam depois de abrir: cresceu para fora da janela, sobe
-  const sobra = card.getBoundingClientRect().bottom - (innerHeight - 8);
-  if (!card.hidden && sobra > 0) card.style.top = `${parseFloat(card.style.top) - sobra}px`;
+  // No pé: assistir (se transmite), mensagem (se é amigo) ou amizade, e o perfil inteiro. No modo gamer, só os ícones
+  const pe = el('div', 'pc-acoes'), vendo = state.in.has(id);
+  const acao = (icone, texto, rotulo, onclick) => { const b = botao('btn', rotulo, onclick); b.innerHTML = ICON[icone]; b.append(el('span', 'acao-rotulo', texto)); return b; };
+  let principal;
+  if (state.members.get(id)?.sharing && (vendo || canWatch(id))) {
+    principal = acao('eye', vendo ? 'Parar' : 'Assistir', vendo ? `Parar de assistir a tela de ${name}` : `Assistir a tela de ${name}`, () => { closePersonCard(); if (vendo) stopWatching(id); else watch(id); });
+  } else if (amigo) principal = acao('chat', 'Mensagem', `Mandar mensagem para ${amigo.displayName}`, () => { closePersonCard(); void openDm(amigo.id); });
+  else {
+    principal = friendButton(id, name);
+    principal.classList.remove('small', 'icon');
+    principal.append(el('span', 'acao-rotulo', principal.classList.contains('done') ? 'Pedido enviado' : principal.classList.contains('accent') ? 'Aceitar' : 'Adicionar'));
+  }
+  if (!principal.classList.contains('done')) principal.classList.add('primary');
+  pe.append(principal);
+  if (perfilFixoCabe()) pe.append(acao('user', 'Ver perfil', `Ver o perfil de ${name}`, () => {
+    const r = card.getBoundingClientRect(); // o perfil nasce no lugar do cartão (posicionarPerfilFixo deixa 12 px de cada lado)
+    closePersonCard();
+    abrirPerfilDaPessoa(id, { left: r.right + 12, right: r.left - 12, top: r.top, bottom: r.bottom });
+  }));
+  card.append(pe);
+  if (focused) (card.querySelector(`[aria-label="${CSS.escape(focused)}"]`) || principal).focus();
+  // A frase, o fundo e a atividade chegam depois de abrir: cresceu para fora da janela, sobe (sem entrar na barra de título)
+  if (card.hidden) return;
+  const r = card.getBoundingClientRect();
+  card.style.top = `${parseFloat(card.style.top) + Math.max(40, Math.min(r.top, innerHeight - 8 - r.height)) - r.top}px`;
 }
