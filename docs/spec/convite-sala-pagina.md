@@ -1,6 +1,6 @@
 # Página do convite de sala
 
-*Plano de 28/12/2026, esperando aprovação do Andrick. Nada foi implementado.*
+*Plano de 28/12/2026, aprovado em 29/12/2026 com as duas recomendações. Implementado no branch; falta atualizar a VM, publicar o app e o teste manual.*
 
 ## Problema
 O convite de sala é um `telap2p://sala?d=…`. A maioria dos apps de conversa não deixa clicar nele, então a pessoa copia e cola. Quem ainda não
@@ -18,7 +18,7 @@ tem o Nebula não tem onde clicar.
 **O convite vai depois do `#`.** Ele pode levar o passe, que entra na sala sem senha. O navegador não manda essa parte ao servidor, então o passe
 não chega ao servidor, aos registros dele nem à prévia do link feita pelo app de conversa.
 
-**Servidor (`razze-api/server.js`):**
+**Servidor (`razze-api/convite-sala.js`, chamado pelo `server.js`; o arquivo entra no `COPY` do `Dockerfile`):**
 - `GET /s`: página fixa, igual para todos. Sem login e sem banco.
 - `GET /s.js`: o script que lê o `#`. A página de amizade não tem script; esta precisa, porque só o navegador vê o `#`.
 - CSP: `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
@@ -30,7 +30,8 @@ não chega ao servidor, aos registros dele nem à prévia do link feita pelo app
 **App Electron:**
 - `textoConviteSala` (`renderer/navegacao.js`): põe a linha `https` antes. O `telap2p://` continua **por último**, porque as versões antigas só leem o
   convite no fim do texto.
-- `lerConvite` (`renderer/salas-amigos.js`): aceita também o link `https` colado, com a mesma validação do conteúdo.
+- `lerConviteColado` (`renderer/salas-amigos.js`): aceita também o link `https` colado, com a mesma validação do conteúdo. Numa mensagem direta, o
+  `https` continua como texto.
 - O link só entra na mensagem no modo Internet.
 - Sem mudança em `main.js`, `preload.js` ou `boot.js`.
 
@@ -41,7 +42,9 @@ revogar o link. Para cancelar, vale o de hoje: **Mudar a senha**.
 | Risco | Resposta |
 |---|---|
 | Quem tiver o link entra sem senha | Já é assim com o convite copiado. O link deixa mais fácil repassar |
-| Alguém monta um link para um servidor estranho | O app mostra o servidor e pergunta antes de entrar |
+| Alguém monta um link para um servidor estranho | O app mostra o servidor e pergunta antes de entrar, clicado ou colado |
+| O link fica no histórico do navegador de quem abriu | Aceito: vale só enquanto a sala existir, e **Mudar a senha** cancela |
+| App de antes desta versão ignora o **Abrir no Nebula** | A página manda copiar o convite e colar no app |
 | App novo com servidor antigo: a página dá 404 | Atualizar o servidor **antes** de publicar o app. O `telap2p://` continua na mensagem |
 | RazzeAPI fora do ar | A página não abre; colar a mensagem continua funcionando |
 

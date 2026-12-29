@@ -49,8 +49,8 @@ run('Primeiro acesso', 60000, async () => {
   await deNovo();
   await clicar('obTemConvite');
   await A.eval(`(() => {
-    const d = b64url(JSON.stringify({ v: 1, modo: 'internet', servidor: 'wss://exemplo.com', codigo: 'XYZ789', pessoas: 2 }));
-    $('obConvite').value = 'Ana te chamou. telap2p://sala?d=' + d; $('obConviteUsar').click();
+    const d = b64url(JSON.stringify({ v: 1, modo: 'internet', servidor: internetServerUrl(), codigo: 'XYZ789', pessoas: 2 }));
+    $('obConvite').value = 'Ana te chamou. https://nebula-sys.duckdns.org/s#' + d; $('obConviteUsar').click();
   })()`);
   await nome('Davi');
   check('A mensagem inteira do convite entra na sala', await A.eval(`$('onboarding').hidden && anotado.join() === 'sala XYZ789'`));
@@ -72,6 +72,13 @@ run('Primeiro acesso', 60000, async () => {
   await responder('Entrar na sala');
   await sleep(100);
   check('Confirmou: entra', await A.eval(`anotado.join() === 'sala XYZ789'`));
+  await A.eval(`(() => { $('roomAddr').value = 'telap2p://sala?d=' + ${link}; $('roomAddr').dispatchEvent(new Event('input')); })()`);
+  await sleep(100);
+  check('Colado, de outro servidor: também pergunta', await A.eval(`anotado.length === 1 && /estranho\\.com/.test(document.querySelector('.app-confirm')?.textContent)`));
+  check('O foco começa em Agora não', await A.eval(`document.activeElement.textContent === 'Agora não'`));
+  await A.eval(`void receberLinkSala(b64url(JSON.stringify({ v: 1, modo: 'internet', servidor: 'wss://estranho.com', codigo: 'BBB222', pessoas: 1 })))`);
+  check('Outro convite com a pergunta aberta: avisa', await A.eval(`document.querySelectorAll('.app-confirm').length === 1 && /XYZ789/.test($('toast').textContent)`));
+  await responder('Agora não');
   await A.eval(`void receberLinkSala('lixo_que_passa')`);
   check('Link estragado: só avisa', await A.eval(`!document.querySelector('.app-confirm') && /não parece certo/.test($('toast').textContent)`));
 

@@ -308,7 +308,7 @@ function closeOnBackdrop(id, close) {
 
 // Confirmação no tema do app (o confirm() do navegador abre a caixa do Windows, que não segue as cores).
 // Promessa: true no botão de confirmar ou Enter; false em Cancelar, Esc ou clique no fundo.
-function appConfirm(text, { ok = 'Confirmar', cancel = 'Cancelar', danger = false, title = 'Confirmar' } = {}) {
+function appConfirm(text, { ok = 'Confirmar', cancel = 'Cancelar', danger = false, title = 'Confirmar', focoCancelar = false } = {}) {
   return new Promise((resolve) => {
     const back = document.activeElement;
     const modal = document.createElement('div');
@@ -341,7 +341,7 @@ function appConfirm(text, { ok = 'Confirmar', cancel = 'Cancelar', danger = fals
       else if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === yes ? no : yes).focus(); }
     });
     document.body.append(modal);
-    yes.focus();
+    (focoCancelar ? no : yes).focus();
   });
 }
 

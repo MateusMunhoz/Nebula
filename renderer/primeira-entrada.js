@@ -82,7 +82,7 @@ function fecharPrimeiraEntrada() {
   // O convite de sala colado é seguido por qualquer caminho até aqui, inclusive depois de entrar na conta
   const c = entrada.convite;
   entrada.convite = null;
-  if (c?.tipo === 'sala') void (c.link ? confirmarLinkSala(c.cv) : aceitarConvite(c.cv, 'quem te convidou'));
+  if (c?.tipo === 'sala') void (c.link ? confirmarLinkSala(c.cv) : entrarPeloConviteColado(c.cv));
   if (c?.tipo !== 'codigo') return;
   $('roomAddr').value = c.codigo;
   setJoinOpen(true);
@@ -131,7 +131,7 @@ function entradaCriarConta() {
 }
 
 // ---------- Chegou por convite ----------
-// O que a pessoa colou: o convite de uma sala, o código de uma sala ou o convite de amizade. lerSala: lerConvite (salas-amigos.js)
+// O que a pessoa colou: o convite de uma sala, o código de uma sala ou o convite de amizade. lerSala: lerConviteColado (salas-amigos.js)
 function conviteDaEntrada(texto, lerSala) {
   const raw = String(texto ?? '').trim();
   const cv = lerSala(raw);
@@ -141,7 +141,7 @@ function conviteDaEntrada(texto, lerSala) {
   return token ? { tipo: 'amigo', token } : null;
 }
 function entradaUsarConvite() {
-  const c = conviteDaEntrada($('obConvite').value, lerConvite);
+  const c = conviteDaEntrada($('obConvite').value, lerConviteColado);
   $('obConviteStatus').textContent = c ? '' : 'Não reconheci esse convite. Cole a mensagem inteira ou o código de 6 letras e números da sala.';
   if (!c) return $('obConvite').focus();
   entrada.convite = c;
@@ -671,15 +671,23 @@ async function receberLinkSala(d) {
   }
   await confirmarLinkSala(cv);
 }
+// Colado: entra direto no servidor em uso; em outro, pergunta antes (ele veria seu nome, sua conta e seu endereço)
+function entrarPeloConviteColado(cv) {
+  return cv.modo === 'internet' && cv.servidor !== internetServerUrl() ? confirmarLinkSala(cv) : aceitarConvite(cv, 'quem te convidou');
+}
 async function confirmarLinkSala(cv) {
-  if (entrada.confirmandoSala) return; // clicou no link de novo com a pergunta aberta
+  const sala = cv.codigo || cv.endereco;
+  if (entrada.confirmandoSala) { // já há uma pergunta aberta: a mesma sala é só um clique repetido
+    if (entrada.confirmandoSala !== sala) toast(`Responda primeiro sobre a sala ${entrada.confirmandoSala} e abra o outro convite de novo.`, 'error');
+    return;
+  }
   if (state.myId && mesmaSala(cv)) return toast('Você já está nessa sala.');
   const outro = cv.modo === 'internet' && cv.servidor !== internetServerUrl() ? ` Ela fica em outro servidor: ${new URL(cv.servidor).host}.` : '';
-  entrada.confirmandoSala = true;
+  entrada.confirmandoSala = sala;
   try {
-    const ok = await appConfirm(`O link é da sala ${cv.codigo || cv.endereco}.${outro} Entre só se você conhece quem mandou.`, { title: 'Entrar na sala?', ok: 'Entrar na sala', cancel: 'Agora não' });
+    const ok = await appConfirm(`O convite é da sala ${sala}.${outro} Entre só se você conhece quem mandou.`, { title: 'Entrar na sala?', ok: 'Entrar na sala', cancel: 'Agora não', focoCancelar: true }); // aberta de fora do app: um Enter no meio da digitação não entra
     if (!ok) return;
-  } finally { entrada.confirmandoSala = false; }
+  } finally { entrada.confirmandoSala = ''; }
   if (!$('onboarding').hidden) fecharPrimeiraEntrada();
   await aceitarConvite(cv, 'quem te convidou');
 }

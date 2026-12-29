@@ -17,8 +17,8 @@ Voltar e Esc refazem o caminho. Aberta pelo Início (só a conta), Voltar fecha.
 - O convite de amizade fica guardado (`amigoPendente`) se a pessoa deixar a conta para depois.
 - **Link de sala clicado** (`telap2p://sala?d=…`): abre o app, pede o nome se for a primeira vez e pergunta **Entrar na sala?** antes de entrar,
   avisando quando a sala fica em outro servidor. `main.js` valida o formato (`lerLinkDoApp`); a página valida o conteúdo (`lerConvite`).
-- **Limite:** a maioria dos apps de conversa não deixa um `telap2p://` clicável. Para isso falta uma página `https` da sala no servidor, como a do
-  convite de amizade (`/a/<token>`).
+- **Limite:** a maioria dos apps de conversa não deixa um `telap2p://` clicável. Para isso existe a página `https` da sala
+  (`docs/spec/convite-sala-pagina.md`).
 
 ## Três passos no Início
 Só para quem escolheu um nome no primeiro acesso: testar o microfone, adicionar um amigo e entrar numa sala (criar também vale). Cada um

@@ -8,7 +8,7 @@ ENV NODE_ENV=production \
     RAZZE_DB_PATH=/data/razze.sqlite
 
 WORKDIR /app
-COPY package.json server.js control.js email.js totp.js identificador.js ./
+COPY package.json server.js control.js email.js totp.js identificador.js convite-sala.js ./
 COPY admin ./admin
 RUN mkdir -p /data \
     && chown -R node:node /app /data

@@ -12,6 +12,7 @@ const { promisify } = require('node:util');
 const scryptAsync = promisify(scrypt);
 const { createControl, podarSessoes } = require('./control');
 const ident = require('./identificador');
+const { servirConviteSala } = require('./convite-sala');
 const totp = require('./totp');
 const { enviarSmtp, configDoAmbiente, criarCorreio, EMAIL_RE } = require('./email');
 
@@ -606,8 +607,8 @@ function createApiServer(options = {}) {
     const proto = process.env.RAZZE_TRUST_PROXY === '1' && req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
     return proto + '://' + host;
   };
+  const download = String(options.downloadUrl || process.env.RAZZE_DOWNLOAD_URL || DEFAULT_DOWNLOAD_URL).replace(/[<>"']/g, '');
   const friendLinkPage = (token) => {
-    const download = String(options.downloadUrl || process.env.RAZZE_DOWNLOAD_URL || DEFAULT_DOWNLOAD_URL).replace(/[<>"']/g, '');
     return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
       + '<meta name="referrer" content="no-referrer"><title>Convite de amigo · Tela P2P</title>'
       + '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0B0D10;color:#D7DCE3;font:16px/1.5 system-ui,sans-serif}'
@@ -794,6 +795,8 @@ function createApiServer(options = {}) {
       catch { throw new ApiError(400, 'invalid_path', 'Endereço da requisição inválido.'); }
       const method = req.method || 'GET';
       if (control.serveAdmin(req, res, pathname)) return;
+
+      if (servirConviteSala(res, method, pathname, download)) return;
 
       // Página de abertura do convite de amigo: sem login, sem consultar o banco (não confirma se o link existe) e sem script
       const linkPage = method === 'GET' ? /^\/a\/([A-Za-z0-9_-]{20,120})$/.exec(pathname) : null;

@@ -279,16 +279,19 @@ function renderRoomConvidar() {
 // link que entra direto, como o convite das mensagens (com o passe da sala, sem senha). Vale enquanto a sala existir;
 // Mudar a senha ou desligar "Amigos de quem está na sala podem entrar" cancela. Sem passe, a senha vai escrita
 const NEBULA_BAIXAR = 'https://github.com/MateusMunhoz/AmostradinhoScreenShare/releases/latest';
+const CONVITE_PAGINA = 'https://nebula-sys.duckdns.org/s#'; // dá para clicar no WhatsApp e no Discord; o convite vai depois do #
 function textoConviteSala() {
   const cv = conviteDaSala();
   if (!cv) return '';
   const semSenha = cv.modo === 'internet' ? !!cv.passe : !cv.senha;
+  const d = b64url(JSON.stringify(cv));
   return [
     `${getName()} te chamou para a sala no Nebula.`,
+    ...(cv.modo === 'internet' ? [`Clique para entrar: ${CONVITE_PAGINA}${d}`] : []),
     `Ainda não tem o app? Baixe em ${NEBULA_BAIXAR} e abra.`,
-    'No Nebula, cole esta mensagem (ou só o link) no campo Entrar, no Início, e você entra na sala.',
+    'Se preferir, copie esta mensagem e cole no campo Entrar, no Início do Nebula.',
     ...(semSenha || !state.password ? [] : [`Senha da sala: ${state.password}`]),
-    `telap2p://sala?d=${b64url(JSON.stringify(cv))}`, // por último: o campo Entrar acha o link no fim do texto
+    `telap2p://sala?d=${d}`, // por último: o campo Entrar (e só este link, nas versões antigas) é lido no fim do texto
   ].join('\n');
 }
 function renderConviteCopiar() {
@@ -309,7 +312,7 @@ async function copiarConviteSala() {
     await copiar(texto);
     $('roomConviteCopiar').replaceChildren(rotuloMenu('Convite copiado'));
     setTimeout(() => { setIcon($('roomConviteCopiar'), 'link', 'Copiar convite'); cbRotulo($('roomConviteCopiar'), 'Copiar convite'); }, 1800);
-    toast('Convite copiado. Cole para quem você quiser: é só a pessoa colar no campo Entrar do Nebula.');
+    toast('Convite copiado. Mande para quem você quiser: a pessoa clica no link ou cola no Nebula.');
   } catch { toast('Não foi possível copiar.', 'error'); }
 }
 function setupRoomHead() {

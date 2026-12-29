@@ -419,10 +419,10 @@ $('joinBtn').onclick = joinRoom;
 $('roomAddr').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
 // Colar o link de convite (telap2p://sala?d=…, o do QR do palco vazio): entra como o cartão do convite das mensagens
 $('roomAddr').addEventListener('input', () => {
-  const cv = lerConvite($('roomAddr').value.trim());
+  const cv = lerConviteColado($('roomAddr').value.trim());
   if (!cv) return;
   $('roomAddr').value = '';
-  void aceitarConvite(cv, 'quem te convidou');
+  void entrarPeloConviteColado(cv);
 });
 $('joinPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
 

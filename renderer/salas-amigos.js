@@ -268,6 +268,10 @@ function lerConvite(text) {
   return { modo: cv.modo, endereco: cv.endereco, senha: !!cv.senha, pessoas, rede, ...chamadaInfo };
 }
 
+// O que a pessoa colou: também o link da página (https://…/s#…, razze-api/convite-sala.js). Numa mensagem direta ele fica como
+// texto: virar cartão esconderia o que a pessoa escreveu junto
+const lerConviteColado = (text) => lerConvite(String(text || '').replace(/\bhttps:\/\/[^\s/?#]{1,253}\/s#([A-Za-z0-9_-]{10,1200})\s*$/, 'telap2p://sala?d=$1'));
+
 // O convite de uma mensagem direta. Só vale o que abriu pela criptografia: mensagem sem criptografia pode ter sido escrita
 // pelo próprio servidor, com o nome de um amigo, e nela o convite fica só como texto
 function conviteDaMensagem(m) {

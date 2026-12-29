@@ -161,7 +161,7 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   mesma linha dos botões da tela (janela flutuante, tela cheia e o X), que ficam na faixa do nome, à direita: uma fileira
   só, sem botão em cima de botão. **Convidar** saiu do topo: fica no menu da sala (o nome da sala, em cima), com o código
   e o **Copiar** e, logado, a lista **Convidar amigos** (online primeiro), que manda o convite direto nas mensagens do
-  amigo; ele toca em **Entrar**, sem código nem senha, e o botão vira **Enviado**. **Copiar convite**, no alto do menu, copia um texto pronto para quem não é seu amigo (ou nem tem o app): o link para baixar e o link da sala, que a pessoa cola no campo **Entrar** do Início e entra direto, sem senha (com o passe da sala; sem ele, a senha vai escrita). Vale enquanto a sala existir; **Mudar** a senha cancela. O **Mais** tem: Ir para o
+  amigo; ele toca em **Entrar**, sem código nem senha, e o botão vira **Enviado**. **Copiar convite**, no alto do menu, copia um texto pronto para quem não é seu amigo (ou nem tem o app): um link para clicar (abre uma página com **Abrir no Nebula**, **Copiar convite** e **Baixar o Nebula**), o link para baixar e o link da sala, que a pessoa também pode colar no campo **Entrar** do Início; ela entra direto, sem senha (com o passe da sala; sem ele, a senha vai escrita). Vale enquanto a sala existir; **Mudar** a senha cancela. O **Mais** tem: Ir para o
   Início (sem sair da sala), Chat por cima do jogo, Modo gamer, Seu perfil, Configurações, Feedback e bugs, Apoiar, a
   Nova versão, quando tem, e **Sair da sala** (em vermelho). A barrinha de ícones da direita saiu.
 - **Mais no app nativo:** abre só de passar o mouse e fecha quando ele sai; com um clique, fica aberto até você clicar fora.
@@ -540,7 +540,7 @@ Na primeira vez que o app abre, **Bem-vindo ao Nebula** pergunta por onde começ
   continuam no PC em que você conversava.
 - **Recebi um convite ou código:** cole a mensagem inteira, o link ou o código da sala, diga seu nome e entre. Se o convite for de amizade,
   o app pede a conta e pergunta se você aceita. Quem clica num link de amizade já cai nessa parte.
-- **Link de sala** (`telap2p://sala…`): clicado, abre o app e pergunta **Entrar na sala?** antes de entrar. Se o app de conversa não deixar clicar, copie e cole.
+- **Link de sala** (`telap2p://sala…`): clicado, abre o app e pergunta **Entrar na sala?** antes de entrar. Se o app de conversa não deixar clicar nele, use o link `https` da mesma mensagem.
 
 No Início, quem é novo vê os **Primeiros passos**: testar o microfone, adicionar um amigo e entrar numa sala. Cada um se marca sozinho, e o
 quadro some quando os três estão prontos ou no **X**. O passo a passo guiado continua no **Como entrar numa sala?**.
