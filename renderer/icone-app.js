@@ -1,28 +1,46 @@
 'use strict';
-// O ícone do app: a logo (o N de constelação do Nebula: três estrelas ligadas por pontilhados), o mesmo desenho da barra de título e do Início
-// (index.html, .app-logo), num canvas. Usado pela janela aberta (barra de tarefas e Alt+Tab) e pelo gerar-icone.js
-// (o .ico do .exe). Sempre nas cores da logo, em qualquer tema: o ícone do sistema é sempre o N (configuracoes.js:
-// applyAppIcon). Os desenhos dos temas abaixo ficam só para os builds de tema (gerar-icone.js, npm run dist:eva e dist:topgun).
-// Quadro de 0 a 100. Estrelas: [cor, caminho SVG]; pontos: [x, y, raio, cor]. Cor 12, 23: a mistura das duas.
-const LOGO_COLORS = { 1: '#FF6B61', 2: '#8B93FF', 3: '#22E5FA', 12: '#C57FB0', 13: '#91A8AE' };
+// O ícone do app: o N de constelação do Nebula (três estrelas ligadas por pontilhados, o mesmo desenho da barra de título e
+// do Início: index.html, .app-logo) em branco sobre o fundo magenta, num canvas. Só o gerar-icone.js usa este arquivo, para
+// fazer os ícones de assets/icone; o app aberto usa os arquivos prontos, iguais em qualquer tema. Os desenhos dos temas
+// abaixo ficam para os builds de tema (npm run dist:eva e dist:topgun).
+// Quadro de 0 a 100. Estrelas: [centro x, centro y, caminho SVG]; pontos: [x, y, raio]
 const LOGO_STARS = [
-  ['2', 'M19.5 73C20.18 78.7 22.8 81.33 28.5 82C22.8 82.68 20.18 85.3 19.5 91C18.83 85.3 16.2 82.68 10.5 82C16.2 81.33 18.83 78.7 19.5 73Z'],
-  ['1', 'M35.5 3C36.33 9.96 39.54 13.18 46.5 14C39.54 14.83 36.33 18.04 35.5 25C34.67 18.04 31.46 14.83 24.5 14C31.46 13.18 34.67 9.96 35.5 3Z'],
-  ['3', 'M71.5 67C72.63 76.5 77.01 80.88 86.5 82C77.01 83.13 72.63 87.51 71.5 97C70.38 87.51 66 83.13 56.5 82C66 80.88 70.38 76.5 71.5 67Z'],
+  [19.5, 82, 'M19.5 73C20.18 78.7 22.8 81.33 28.5 82C22.8 82.68 20.18 85.3 19.5 91C18.83 85.3 16.2 82.68 10.5 82C16.2 81.33 18.83 78.7 19.5 73Z'],
+  [35.5, 14, 'M35.5 3C36.33 9.96 39.54 13.18 46.5 14C39.54 14.83 36.33 18.04 35.5 25C34.67 18.04 31.46 14.83 24.5 14C31.46 13.18 34.67 9.96 35.5 3Z'],
+  [71.5, 82, 'M71.5 67C72.63 76.5 77.01 80.88 86.5 82C77.01 83.13 72.63 87.51 71.5 97C70.38 87.51 66 83.13 56.5 82C66 80.88 70.38 76.5 71.5 67Z'],
 ];
-const LOGO_DOTS = [[21.42, 70.12, 1.04, 2], [22.41, 64.72, 0.92, 2], [23.47, 59.34, 0.81, 2], [24.61, 53.98, 0.69, 12], [25.81, 48.63, 0.57, 12], [27.09, 43.3, 0.65, 12], [28.44, 37.99, 0.76, 1], [29.86, 32.69, 0.88, 1], [31.36, 27.41, 1, 1], [41.26, 26.79, 1.03, 1], [42.86, 30.18, 0.95, 1], [44.49, 33.56, 0.88, 1], [46.14, 36.92, 0.81, 1], [47.81, 40.27, 0.74, 1], [49.52, 43.61, 0.66, 13], [51.24, 46.93, 0.59, 13], [52.99, 50.24, 0.58, 13], [54.77, 53.54, 0.66, 13], [56.57, 56.82, 0.73, 3], [58.4, 60.09, 0.8, 3], [60.25, 63.35, 0.88, 3], [62.13, 66.59, 0.95, 3], [74.9, 64.29, 1.25, 3], [76.28, 58.03, 1.14, 3], [77.75, 51.79, 1.02, 3], [79.32, 45.57, 0.91, 3], [80.98, 39.38, 0.8, 3], [82.73, 33.21, 0.69, 3], [84.57, 27.07, 0.57, 3], [86.5, 20.94, 0.46, 3], [88.52, 14.85, 0.35, 3]];
-// Até 48 px: menos pontos e maiores, senão o N vira só três estrelas soltas
-const LOGO_DOTS_P = [[21.42, 70.12, 2.71, 2], [24.22, 55.76, 1.89, 12], [27.53, 41.53, 1.78, 12], [31.36, 27.41, 2.6, 1], [41.26, 26.79, 2.67, 1], [45.14, 34.9, 2.21, 1], [49.17, 42.94, 1.76, 13], [53.35, 50.9, 1.56, 13], [57.66, 58.79, 2.01, 3], [62.13, 66.59, 2.47, 3], [74.9, 64.29, 3, 3], [78.79, 47.64, 2.28, 3], [83.33, 31.16, 1.56, 3], [88.52, 14.85, 0.84, 3]];
-function drawAppIcon(ctx, size) {
+const LOGO_DOTS_G = [[22.6, 63.6, 2.5], [25.6, 50.2, 2.1], [28.8, 37, 2.5], [42.6, 29.6, 2.5], [47.6, 39.2, 2.2], [52.7, 48.8, 2.2], [58, 58.2, 2.6], [76.4, 57.4, 3], [79.5, 45, 2.6], [83, 32.8, 2.3], [87, 20.6, 2]];
+// O fundo: um quadrado de cantos redondos no magenta das nebulosas (a cor do hidrogênio brilhando), com o N em branco
+const LOGO_FUNDO = ['#D8468F', '#8E1F63'];
+function fundoDoIcone(ctx, size, cores, margem = size >= 48 ? 0.04 : 0) { // margem: a sobra em volta que o sistema espera
+  const m = Math.round(size * margem), t = size - 2 * m;
+  const g = ctx.createLinearGradient(m, m, m + t / 2, m + t);
+  g.addColorStop(0, cores[0]); g.addColorStop(1, cores[1]);
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.roundRect(m, m, t, t, t * 0.22); ctx.fill();
+  return { m, t };
+}
+function drawAppIcon(ctx, size, margem) {
   ctx.clearRect(0, 0, size, size);
+  const { m, t } = fundoDoIcone(ctx, size, LOGO_FUNDO, margem);
+  const pequeno = size <= 48, e = t * (pequeno ? 0.74 : 0.7) / 100;
   ctx.save();
-  ctx.scale(size / 100, size / 100);
-  for (const [c, d] of LOGO_STARS) { ctx.fillStyle = LOGO_COLORS[c]; ctx.fill(new Path2D(d)); }
-  for (const [x, y, r, c] of size > 48 ? LOGO_DOTS : LOGO_DOTS_P) { ctx.fillStyle = LOGO_COLORS[c]; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+  ctx.translate(m + t / 2 - 49.5 * e, m + t / 2 - 50 * e); // o meio do N no quadro de 0 a 100
+  ctx.scale(e, e);
+  ctx.fillStyle = ctx.strokeStyle = '#FFFFFF';
+  // Até 48 px os pontilhados somem: o N vai em traço cheio, com as três estrelas nas pontas
+  if (pequeno) {
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.lineWidth = size <= 24 ? 12 : 9;
+    ctx.stroke(new Path2D('M19.5 82 35.5 14 71.5 82 87 18'));
+  } else for (const [x, y, r] of LOGO_DOTS_G) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
+  for (const [x, y, d] of LOGO_STARS) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(1.25, 1.25); ctx.translate(-x, -y); ctx.fill(new Path2D(d)); ctx.restore();
+  }
   ctx.restore();
 }
-// Tema E.V.A: o rosto do EVA-01 no lugar das duas telas. Desenho próprio em 64 x 64 ([cor, caminho SVG]), fundo
-// transparente; também vira o .ico do build E.V.A (gerar-icone.js > tela-p2p-eva.ico)
+// Tema E.V.A: o rosto do EVA-01 no lugar das duas telas. Desenho próprio em 64 x 64 ([cor, caminho SVG]),
+// sobre o laranja do HUD; vira o .ico do build E.V.A (gerar-icone.js > tela-p2p-eva.ico)
 const evaMirror = d => d.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => `${64 - x} ${y}`); // espelha na vertical do meio
 const EVA_HEAD = [
   ['#4E2A80', 'M9 29 L19 21 L24 33 L22 46 L14 51 L7 44 Z'],                       // aba lateral esquerda
@@ -41,7 +59,8 @@ const EVA_HEAD = [
 ];
 function drawEvaIcon(ctx, size) {
   ctx.clearRect(0, 0, size, size);
-  ctx.save(); ctx.scale(size / 64, size / 64);
+  const { m, t } = fundoDoIcone(ctx, size, ['#FF9A3C', '#D9600F']), e = t * 0.86 / 64;
+  ctx.save(); ctx.translate(m + t * 0.07, m + t * 0.07); ctx.scale(e, e);
   ctx.lineJoin = 'round'; ctx.strokeStyle = '#120820'; ctx.lineWidth = size <= 24 ? 3 : size <= 48 ? 2.2 : 1.4;
   const paths = EVA_HEAD.map(([color, d]) => [color, new Path2D(d)]);
   for (const [, p] of paths) ctx.stroke(p); // contorno por baixo de tudo: separa a cabeça de qualquer fundo

@@ -35,17 +35,6 @@ function applyTitleBar() {
   titleBarKey = key;
   window.api.setTitleBar(color, text).catch(() => {});
 }
-// Ícone do app no sistema (barra de tarefas, Alt+Tab, bandeja, Dock do Mac): sempre o N do Nebula, em qualquer tema.
-// Os temas mudam a logo só dentro do app (o emblema da Arasaka, o rosto do EVA, as asas do Top Gun, a nuvem do Cloud)
-let appIconColor = '';
-function applyAppIcon() {
-  if (appIconColor || !window.api?.setWindowIcon) return;
-  appIconColor = 'nebula';
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
-  drawAppIcon(canvas.getContext('2d'), 256);
-  window.api.setWindowIcon(canvas.toDataURL('image/png')).catch(() => {});
-}
 // A imagem de fundo saiu do app: apaga a que tenha ficado guardada
 try { localStorage.removeItem('appWallpaper.v1'); } catch {}
 // Tema Renascença: a pintura do fundo (styles-renascenca.css › data-obra). A cada vez que o app abre, a próxima da lista.
@@ -137,7 +126,6 @@ function applyAppTheme(d = document) {
   applyPaneWidth(appPreferences.appearance.paneWidth);
   applyWindowMaterial();
   applyTitleBar();
-  applyAppIcon();
 }
 applyAppTheme();
 

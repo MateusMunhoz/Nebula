@@ -1032,7 +1032,7 @@ no celular, e nada passa pela internet: o celular precisa estar no mesmo Wi-Fi d
 
 ## Ícone na bandeja
 
-O Nebula fica com um ícone na bandeja do Windows (perto do relógio), na cor do tema.
+O Nebula fica com um ícone na bandeja do Windows (perto do relógio): o N branco no quadrado magenta, o mesmo da barra de tarefas, em qualquer tema.
 
 - **O X da janela minimiza, não fecha:** o botão continua na barra de tarefas e a call, a transmissão e as janelas flutuantes seguem. Quem prefere o jeito do Discord liga, em **Configurações › Aparência**, **Ao clicar no X, esconder o Nebula na bandeja**: aí o X tira o botão da barra de tarefas e deixa só o ícone perto do relógio (no Windows 11 ele pode ficar escondido na seta **^**; arraste-o para a barra para fixar). Na primeira vez, um aviso lembra onde o app ficou. Sem ícone na bandeja (alguns Linux), o X fecha o app.
 - **Clique no ícone:** abre a janela de novo.

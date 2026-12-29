@@ -13,6 +13,9 @@
   border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
   box-shadow: 0 24px 60px color-mix(in srgb, var(--bg) 80%, transparent), 0 0 80px color-mix(in srgb, var(--logo-3) 10%, transparent);
 }
+/* Tema Padrão: o card é o ícone do app */
+:root:not([data-skin]) .abertura-card { background: var(--logo-fundo) border-box; border-color: transparent; }
+:root:not([data-skin]) .abertura-logo { --logo-1: var(--logo-no-fundo); --logo-2: var(--logo-no-fundo); --logo-3: var(--logo-no-fundo); }
 /* anel que gira em volta do card, nas três cores da logo (gira o ângulo do gradiente, não a caixa) */
 @property --ab-ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 .abertura-card::before {

@@ -1,13 +1,12 @@
-// Gera assets/icone/tela-p2p.ico (o ícone do .exe) com a logo (o mesmo desenho da barra de título, nas cores
-// dela), e assets/icone/tela-p2p-eva.ico (o do build E.V.A, npm run dist:eva) com o rosto do EVA-01, e
-// assets/icone/tela-p2p-topgun.ico (o do build Top Gun, npm run dist:topgun) com as asas de piloto.
-// Roda pelo Electron para desenhar num canvas de verdade: npm run icone
+// Gera todos os ícones do app em assets/icone (npm run icone), com os desenhos de renderer/icone-app.js:
+// tela-p2p.ico (.exe, instalador, janela), tela-p2p.png (Linux, README), tela-p2p-bandeja.png (o desenho dos tamanhos
+// pequenos, para a bandeja) e tela-p2p.icns (Mac); tela-p2p-eva e tela-p2p-topgun são os dos builds de tema (npm run
+// dist:eva e dist:topgun). Roda pelo Electron para desenhar num canvas de verdade.
 // O .ico leva PNGs de 16 a 256 px; o Windows escolhe o tamanho certo para cada lugar.
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-const COLOR = '#D6C45C'; // Detalhe 1 padrão (renderer/preferencias-modelo.js)
 const SIZES = [16, 24, 32, 48, 64, 128, 256];
 const OUT = path.join(__dirname, 'assets', 'icone');
 
@@ -27,22 +26,34 @@ function packIco(pngs) {
   return Buffer.concat([head, ...entries, ...pngs.map((p) => p.data)]);
 }
 
+// ICNS com PNG dentro: 'icns' e o tamanho total, depois cada imagem com o tipo (4 letras) e o tamanho dela
+const ICNS = [['ic11', 32], ['ic12', 64], ['ic07', 128], ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024]];
+function packIcns(pngs) {
+  const bloco = (tipo, data) => { const h = Buffer.alloc(8); h.write(tipo, 'latin1'); h.writeUInt32BE(data.length + 8, 4); return Buffer.concat([h, data]); };
+  return bloco('icns', Buffer.concat(pngs.map(({ tipo, data }) => bloco(tipo, data))));
+}
+
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
   await win.loadURL('data:text/html,<canvas></canvas>');
   const draw = fs.readFileSync(path.join(__dirname, 'renderer', 'icone-app.js'), 'utf8');
   await win.webContents.executeJavaScript(draw.replace("'use strict';", '') + '; window.drawAppIcon = drawAppIcon; window.drawEvaIcon = drawEvaIcon; window.drawTopGunIcon = drawTopGunIcon; 1');
   fs.mkdirSync(OUT, { recursive: true });
-  for (const [name, call] of [['tela-p2p', `drawAppIcon(ctx, size, ${JSON.stringify(COLOR)})`], ['tela-p2p-eva', 'drawEvaIcon(ctx, size)'], ['tela-p2p-topgun', 'drawTopGunIcon(ctx, size)']]) {
+  const png = async (size, call) => {
+    const url = await win.webContents.executeJavaScript(`(() => { const size = ${size}, c = document.createElement('canvas'); c.width = c.height = size;
+      const ctx = c.getContext('2d'); ${call}; return c.toDataURL('image/png'); })()`);
+    return Buffer.from(url.split(',')[1], 'base64');
+  };
+  for (const [name, call] of [['tela-p2p', 'drawAppIcon(ctx, size)'], ['tela-p2p-eva', 'drawEvaIcon(ctx, size)'], ['tela-p2p-topgun', 'drawTopGunIcon(ctx, size)']]) {
     const pngs = [];
-    for (const size of SIZES) {
-      const url = await win.webContents.executeJavaScript(`(() => { const size = ${size}, c = document.createElement('canvas'); c.width = c.height = size;
-        const ctx = c.getContext('2d'); ${call}; return c.toDataURL('image/png'); })()`);
-      pngs.push({ size, data: Buffer.from(url.split(',')[1], 'base64') });
-    }
+    for (const size of SIZES) pngs.push({ size, data: await png(size, call) });
     fs.writeFileSync(path.join(OUT, name + '.ico'), packIco(pngs));
     fs.writeFileSync(path.join(OUT, name + '.png'), pngs.at(-1).data);
   }
+  fs.writeFileSync(path.join(OUT, 'tela-p2p-bandeja.png'), await png(48, 'drawAppIcon(ctx, size, 0)'));
+  const mac = []; // a grade de ícones do Mac deixa 10% de sobra em volta
+  for (const [tipo, size] of ICNS) mac.push({ tipo, data: await png(size, 'drawAppIcon(ctx, size, 0.1)') });
+  fs.writeFileSync(path.join(OUT, 'tela-p2p.icns'), packIcns(mac));
   console.log('Ícone gerado em ' + path.relative(__dirname, OUT) + ': ' + SIZES.join(', ') + ' px');
   app.quit();
 });

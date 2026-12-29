@@ -84,8 +84,8 @@ paths:
 
 ## Logo e céu (tema Padrão)
 - A logo (três estrelas ligadas por pontilhados, cores fixas `--logo-1/2/3`) existe em três lugares que andam
-  juntos: o SVG `.app-logo` no `index.html` (barra de título e Início), `LOGO_STARS`/`LOGO_DOTS` em
-  `renderer/icone-app.js` (ícone da janela e o `.ico` via `npm run icone`) e `--st-logo` em `styles-estelar.css`
-  (palco vazio), mais a cópia da abertura (`#abertura` no `index.html`, sem os pontos grandes). Mudou o desenho? Mude os três e rode `npm run icone` (o `.icns` do Mac não é gerado por ele).
+  juntos: o SVG `.app-logo` no `index.html` (barra de título e Início), `LOGO_STARS`/`LOGO_DOTS_G` em
+  `renderer/icone-app.js` (o ícone, em branco sobre magenta, via `npm run icone`) e `--st-logo` em `styles-estelar.css`
+  (palco vazio), mais a cópia da abertura (`#abertura` no `index.html`, sem os pontos grandes). Mudou o desenho? Mude os três e rode `npm run icone`.
 - O fundo do tema Padrão é um céu parado: estrelas em `--st-sky` (máscara SVG na cor do texto) e nebulosas nas cores
   da logo, em `styles-estelar.css`. O antigo céu de exemplo da tela inicial (`renderHomeSky`) saiu.

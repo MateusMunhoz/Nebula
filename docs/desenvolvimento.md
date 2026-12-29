@@ -72,7 +72,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | 9 | `fotos.js` | Foto de perfil sem servidor: a sua, pedir a dos outros pelo hash, pintar as bolinhas |
 | 10 | `fundo-perfil.js` | Fundo do perfil (imagem ou GIF até 1 MB): o seu, e o dos outros por mensagens diretas em pedaços, conferido pelo hash ([spec](spec/fundo-do-perfil.md)) |
 | — | `abertura.js` | A abertura: a logo animada num card até o `inicio.js` terminar (mínimo 2 s, `fecharAbertura`). Estilos em `styles-abertura.css`. O mesmo card volta na atualização, com etapa e barra (`mostrarAtualizando`/`avancarAtualizando`/`fecharAtualizando`; o progresso do GitHub chega por `update-progresso`, de `github.js` `lerComProgresso`) |
-| 11 | `icone-app.js` | O ícone do app desenhado num canvas: a logo (`LOGO_STARS`, `LOGO_DOTS`), nas cores dela; os temas E.V.A, Arasaka e Cloud têm o próprio (também usado pelo `gerar-icone.js`) |
+| — | `icone-app.js` | Não carrega no app: é o desenho dos ícones (o N branco no quadrado magenta; até 48 px em traço cheio, sem pontilhado), usado pelo `gerar-icone.js`. `npm run icone` refaz tudo em `assets/icone`: `.ico`, `.png`, `.icns`, o da bandeja e os dos builds E.V.A e Top Gun. A janela, a barra de tarefas e a bandeja usam esses arquivos, iguais em qualquer tema |
 | 12 | `configuracoes.js` | Configurações: a janela única (grupos à esquerda, abas em cima: `showSettingsTab`, `settingsOpenOn`), interface e preferências deste PC (`appPreferences.v1`) |
 | 13 | `modo-gamer.js` | Modo gamer (o controle na barrinha): prioridade normal, vidro opaco, sem animações, sem céu e sem luz ambiente, sem mudar as escolhas salvas |
 | 14 | `qr.js` | Gerador de QR code próprio (modo byte, correção M, versões 1 a 10), em SVG |

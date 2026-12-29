@@ -58,6 +58,10 @@ h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px;
 /* A logo: três estrelas ligadas por pontilhados, sempre nas cores dela (não seguem o tema). O mesmo desenho do
    ícone do app (renderer/icone-app.js, LOGO). Nos pontilhados, os do meio misturam as cores das duas pontas. */
 :root { --logo-1: #FF6B61; --logo-2: #8B93FF; --logo-3: #22E5FA; }
+/* O ícone do app (renderer/icone-app.js): o N em branco sobre o magenta. É a logo do tema Padrão na barra de título, na
+   primeira entrada e na abertura; os outros temas têm o desenho deles */
+:root { --logo-fundo: linear-gradient(155deg, #D8468F, #8E1F63); --logo-no-fundo: #FFFFFF; }
+:root:not([data-skin]) :is(.titlebar .app-logo, .ob-logo) { --logo-1: var(--logo-no-fundo); --logo-2: var(--logo-no-fundo); --logo-3: var(--logo-no-fundo); box-sizing: border-box; border-radius: 22%; background: var(--logo-fundo); }
 /* QR code (renderer/qr.js): sempre escuro sobre claro, em qualquer tema, senão a câmera não lê */
 :root { --qr-dark: #000000; --qr-light: #FFFFFF; }
 .app-logo { stroke: none; }
@@ -2014,6 +2018,11 @@ body { height: calc(100% - var(--titlebar)); margin-top: var(--titlebar); contai
 .titlebar .logo-dots-p { display: inline; }
 .titlebar { gap: 0; }
 .titlebar svg + .brand-name { margin-left: -2px; transform: translateY(5px); font-size: 14px; font-weight: 400; }
+/* Tema Padrão: a logo com fundo é um ícone, então o nome aparece inteiro do lado, e os pontos engrossam para o N se ler */
+:root:not([data-skin]) .titlebar .app-logo { width: 22px; height: 22px; padding: 3px; }
+:root:not([data-skin]) .titlebar .logo-dots-p { stroke: var(--logo-no-fundo); stroke-width: 5; }
+:root:not([data-skin]) .titlebar .brand-n { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+:root:not([data-skin]) .titlebar svg + .brand-name { margin-left: 8px; transform: none; }
 html[data-platform=darwin] .titlebar { padding-left: 78px; } /* macOS: fechar/minimizar/maximizar ficam à esquerda */
 :is(html[data-glass=clear], html[data-glass=liquid]) .titlebar { background: transparent; }
 
@@ -4241,6 +4250,7 @@ body:not(.workspace-in-room) #workspaceNav { display: none; }
 .ob-boasvindas { align-items: center; text-align: center; }
 .ob-dialog .ob-boasvindas { gap: 14px; }
 .ob-logo { width: 76px; height: 76px; margin-bottom: 4px; }
+:root:not([data-skin]) .ob-logo { padding: 11px; }
 .ob-dialog .ob-boasvindas h2 { font-size: clamp(28px, 4vw, 36px); font-weight: 700; letter-spacing: -.02em; }
 .ob-sub { margin: 0; max-width: 380px; font-size: 16px; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 .ob-nome { width: min(340px, 100%); margin-top: 6px; }
