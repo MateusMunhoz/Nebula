@@ -199,7 +199,7 @@ const mixer = {
     if (!n) return;
     const lider = id.startsWith('lider:'), v = volOf(lider ? id.slice(6) : id);
     // O volume da pessoa vezes o volume geral das vozes (Voz e atalhos › Volume das vozes); da Líder, vezes o volume dela
-    n.gain.gain.value = this.deafened || v.muted || silencioDe(lider ? id.slice(6) : id) ? 0 : (v.voice / 100) * (voiceCfg.vozes / 100) * (lider ? liderVolume / 100 : 1);
+    n.gain.gain.value = this.deafened || soMusica || v.muted || silencioDe(lider ? id.slice(6) : id) ? 0 : (v.voice / 100) * (voiceCfg.vozes / 100) * (lider ? liderVolume / 100 : 1);
   },
   level(an) {
     const buf = new Float32Array(an.fftSize);

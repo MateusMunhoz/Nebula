@@ -2,11 +2,15 @@
 // conversas, playlists e música. Só a busca e o player de música usam a internet (YouTube); o resto são respostas fixas daqui.
 // Limite: mandar mensagem, ligar e silenciar não chegam a ninguém; serve para ver e clicar nos botões.
 // Roda com: npm run demo
+// Fotos sem abrir janela nem tocar som: FOTOS=<script.cjs> npm run demo (skill ver-tela)
 const { app, BrowserWindow, ipcMain, session } = require('electron');
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const APP = path.resolve(__dirname, '..', '..');
-app.setPath('userData', path.join(os.tmpdir(), 'tela-p2p-e2e', 'perfil-demo'));
+const FOTOS = process.env.FOTOS ? path.resolve(process.env.FOTOS) : '';
+app.setPath('userData', path.join(os.tmpdir(), 'tela-p2p-e2e', FOTOS ? 'perfil-foto-' + process.pid : 'perfil-demo'));
+if (FOTOS) app.commandLine.appendSwitch('mute-audio');
 app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -17,7 +21,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('youtube-previa', (_e, id) => previaYoutube(id));
   ipcMain.handle('voz-cmd-youtube', (_e, busca) => buscarYoutube(busca));
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/embed/*'] }, (d, cb) => cb({ requestHeaders: { ...d.requestHeaders, Referer: 'https://com.telap2p.app/' } }));
-  const win = new BrowserWindow({ width: 1280, height: 800, webPreferences: { preload: path.join(APP, 'preload.js') } });
+  const win = new BrowserWindow({ width: 1280, height: 800, show: !FOTOS, webPreferences: { preload: path.join(APP, 'preload.js') } });
   const run = (c) => win.webContents.executeJavaScript(c);
   await win.loadFile(path.join(APP, 'index.html'));
   await run(`save('primeiraEntrada', '1'); if (!load('name')) save('name', 'Eu'); 1`);
@@ -47,5 +51,16 @@ app.whenReady().then(async () => {
     setMusicas([{ ch: '', videoId: '9bZkp7q19f0', title: 'PSY - GANGNAM STYLE', by: '2', playing: true, pos: 0, at: Date.now(), fila: [] }], Date.now());
     toast('Demo: Ana e Beto estão na voz e são seus amigos. Nada que você fizer aqui chega a alguém.');
   })(); 1`);
+  if (!FOTOS) return;
+  // A janela escondida não pinta sozinha: a foto sai pelo DevTools, na pasta do script
+  win.webContents.on('console-message', (_e, nivel, msg, linha, de) => { if (nivel >= 3) console.log('ERRO', msg, de, linha); });
+  win.webContents.debugger.attach();
+  const foto = async (nome) => {
+    const { data } = await win.webContents.debugger.sendCommand('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(path.dirname(FOTOS), nome + '.png'), Buffer.from(data, 'base64'));
+  };
+  let codigo = 0;
+  try { await require(FOTOS)({ run, foto, sleep, win }); } catch (e) { console.log('FALHA', e.message); codigo = 1; }
+  app.exit(codigo);
 });
 app.on('window-all-closed', () => app.quit());

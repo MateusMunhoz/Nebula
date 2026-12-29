@@ -75,3 +75,4 @@ Regras específicas de cada parte carregam sozinhas de `.claude/rules/` quando v
 - `testar` — escolher e rodar os testes certos; escrever teste novo.
 - `sala-webrtc` — sala, sinalização, troca de host, voz, subsalas, conexões WebRTC.
 - `revisar-ui` — revisão de UI/UX de uma tela.
+- `ver-tela` — fotografar qualquer tela do Electron, sem abrir janela, para conferir o visual.

@@ -16,6 +16,7 @@ function dmGuardarEspera() {
 }
 function dmPorNaFila(c, text) {
   dmAdd(c, { id: diretoNovaId(), seq: DM_ESPERA, from: dm.account, text, createdAt: Date.now(), e2e: true });
+  c.messages.filter((m) => m.seq === DM_ESPERA && m.duvida === undefined).at(-1).duvida = false;
   dmSaveConv(c);
   dmGuardarEspera();
 }
@@ -23,11 +24,13 @@ function dmPorNaFila(c, text) {
 async function dmMandarFila(c) {
   if (c.mandando) return;
   c.mandando = true;
+  c.semRede = false;
   const account = dm.account;
   try {
     for (;;) {
       const m = c.messages.find((x) => x.seq === DM_ESPERA);
       if (!m) break;
+      m.duvida = true; // daqui em diante ela pode ter chegado, mesmo que dê erro
       try {
         const res = await window.api.razzeSendMessage(c.id, m.text);
         if (dm.account !== account) return;
@@ -51,9 +54,10 @@ async function dmMandarFila(c) {
   }
 }
 function dmMandarFilas() { for (const c of dm.convs.values()) if (c.loaded && c.messages.some((m) => m.seq === DM_ESPERA)) void dmMandarFila(c); }
-// A resposta se perdeu mas a mensagem chegou: a cópia do servidor (na busca) toma o lugar da que esperava
+// A resposta se perdeu mas a mensagem chegou: a cópia do servidor (na busca) toma o lugar da que esperava. Só a que já foi
+// tentada (ou veio do disco, sem saber) e nunca uma cópia mais velha que ela: "kkk" de antes não apaga o "kkk" que espera
 function dmTirarDaFila(c, m) {
-  const i = c.messages.findIndex((x) => x.seq === DM_ESPERA && x.text === m.text);
+  const i = c.messages.findIndex((x) => x.seq === DM_ESPERA && x.duvida !== false && x.text === m.text && m.createdAt >= x.createdAt - 60000);
   if (i < 0) return;
   c.messages.splice(i, 1);
   c.shown = -1;

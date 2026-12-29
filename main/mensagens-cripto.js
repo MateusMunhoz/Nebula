@@ -172,23 +172,27 @@ function createKeyStore(baseDir, storage) {
   }
   const known = (account, friend, keyB64) => pinned(account, friend) === keyB64 || !!get(account).aparelhos[friend]?.chaves.includes(keyB64);
   // Conhece os aparelhos do amigo; true se apareceu um novo. A primeira lista entra sem aviso. lista: veio do servidor inteira
-  // (quem saiu dela deixa de ser conhecido e, se voltar, avisa); sem ela, é só quem mandou uma mensagem que abriu
-  function learn(account, friend, chaves, lista) {
+  // (quem saiu dela deixa de ser conhecido e, se voltar, avisa); sem ela, é só quem mandou uma mensagem que abriu, e avisa
+  // sempre que já havia alguma chave deste amigo. gravar = false: só responde (o envio grava depois de dar certo)
+  function learn(account, friend, chaves, lista, gravar = true) {
     const entry = get(account), antes = entry.aparelhos[friend] || { visto: false, chaves: [] };
     const novas = chaves.filter((c) => !antes.chaves.includes(c));
+    const novo = novas.some((c) => c !== entry.amigos[friend]) && (antes.visto || (!lista && (antes.chaves.length > 0 || !!entry.amigos[friend])));
+    if (!gravar) return novo;
     const depois = { visto: antes.visto || !!lista, chaves: (lista ? chaves : [...antes.chaves, ...novas]).slice(-DESTINOS_MAX) };
     if (JSON.stringify(antes) !== JSON.stringify(depois)) {
       entry.aparelhos[friend] = depois;
       write(account, entry);
     }
-    return antes.visto && novas.length > 0;
+    return novo;
   }
-  return { get, pin, pinned, known, learn };
+  const seen = (account, friend) => !!get(account).aparelhos[friend]?.visto;
+  return { get, pin, pinned, known, learn, seen };
 }
 
 function createDmE2E({ baseDir, storage, service }) {
   const keys = createKeyStore(baseDir, storage);
-  let account = '', published = '', serverOld = false, semAparelhos = false;
+  let account = '', published = '', serverOld = false, semAparelhos = false, recusado = '';
 
   async function me() {
     if (account) return account;
@@ -208,11 +212,12 @@ function createDmE2E({ baseDir, storage, service }) {
     catch (e) { if (e.status === 404) serverOld = true; else throw e; }
     // Este PC como um aparelho da conta: sem isto, o app nativo e o Android não cifram para ele
     semAparelhos = serverOld;
+    recusado = '';
     if (!serverOld) {
       try { await service.api().setDmDevice(k.aparelho, { publicKey: k.myRaw.toString('base64'), nome: 'Nebula no PC', plataforma: process.platform === 'win32' ? 'windows' : 'linux' }); }
       catch (e) {
         if (e.status === 404) semAparelhos = true; // servidor antigo: tudo em e2e1, como antes
-        else if (e.status === 409) console.warn('Mensagens: este PC não entrou nos aparelhos da conta:', e.message); // já são 10
+        else if (e.status === 409) { semAparelhos = true; recusado = e.message; } // já são 10: a conversa avisa, e segue em e2e1
         else throw e;
       }
     }
@@ -230,21 +235,27 @@ function createDmE2E({ baseDir, storage, service }) {
   async function send(to, text) {
     const { acct, k } = await ensurePublished();
     const f = await friendInfo(to);
-    if (!f?.dmKey || !KEY_RE.test(f.dmKey)) {
+    const dele = semAparelhos ? [] : chavesDe(f?.dmKeys), principal = KEY_RE.test(String(f?.dmKey)) ? f.dmKey : '';
+    if (!principal && !dele.length) {
       throw new RazzeApiError(0, 'no_dm_key', serverOld
         ? 'O servidor Razze ainda não tem mensagens criptografadas. Peça para quem cuida dele atualizar.'
         : `${f?.displayName || 'Esse amigo'} precisa atualizar o Nebula para receber mensagens criptografadas.`);
     }
     // A dmKey é do último app que o amigo abriu. Fora da lista de aparelhos, é um app antigo, que só lê e2e1
-    const dele = semAparelhos ? [] : chavesDe(f.dmKeys), paraTodos = dele.includes(f.dmKey);
-    const aparelhoNovo = dele.length > 0 && keys.learn(acct, to, dele, true);
-    const conhecida = keys.known(acct, to, f.dmKey);
-    const keyChanged = keys.pin(acct, to, f.dmKey) && !conhecida; // passou de um aparelho para outro dele: não é "chave trocada"
+    const paraTodos = dele.length > 0 && (!principal || dele.includes(principal));
+    const aparelhoNovo = dele.length > 0 && keys.learn(acct, to, dele, true, false);
+    // Passou de um aparelho para outro dele não é "chave trocada". Se a fixada sumiu da primeira lista que vejo, é
+    const fixada = keys.pinned(acct, to);
+    const outroDele = dele.includes(principal) && (keys.seen(acct, to) || dele.includes(fixada));
+    const keyChanged = !!fixada && !!principal && fixada !== principal && !keys.known(acct, to, principal) && !outroDele;
     const base = { privateKey: k.privateKey, myRaw: k.myRaw, from: acct, to, text };
     const payload = paraTodos
       ? seal2({ ...base, destinos: [...dele, ...chavesDe((await service.api().dmDevices()).devices)].map((c) => Buffer.from(c, 'base64')).concat(k.myRaw) })
-      : seal({ ...base, toRaw: Buffer.from(f.dmKey, 'base64') });
+      : seal({ ...base, toRaw: Buffer.from(principal, 'base64') });
     const res = await service.sendMessage(to, payload);
+    // Só agora: se o envio falhar, a próxima tentativa ainda avisa
+    if (dele.length) keys.learn(acct, to, dele, true);
+    if (principal) keys.pin(acct, to, principal);
     return { ...res, message: res?.message ? { ...res.message, text, e2e: true, ...(keyChanged ? { keyChanged: true } : {}), ...(aparelhoNovo ? { aparelhoNovo: true } : {}) } : res?.message };
   }
 
@@ -268,7 +279,7 @@ function createDmE2E({ baseDir, storage, service }) {
   async function messages(after) {
     const { acct, k } = await ensurePublished();
     const res = await service.messages(after);
-    return { ...res, messages: (res?.messages || []).map((m) => decode(acct, k, m)) };
+    return { ...res, messages: (res?.messages || []).map((m) => decode(acct, k, m)), ...(recusado ? { aparelhoRecusado: recusado } : {}) };
   }
 
   // Sinal da conexão direta para um amigo (texto JSON da janela, até 12000 caracteres)
@@ -306,7 +317,7 @@ function createDmE2E({ baseDir, storage, service }) {
   }
 
   // Trocou de conta ou de servidor: esquece quem sou
-  function reset() { account = ''; published = ''; serverOld = false; semAparelhos = false; }
+  function reset() { account = ''; published = ''; serverOld = false; semAparelhos = false; recusado = ''; }
 
   return { send, messages, sendSignal, signals, reset, ensurePublished };
 }

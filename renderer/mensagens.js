@@ -120,13 +120,14 @@ async function dmPoll() {
         const mine = m.from === account;
         const c = dmConv(mine ? m.to : m.from);
         await dmLoadConv(c);
-        if (mine) dmTirarDaFila(c, m);
+        if (mine && !c.messages.some((x) => x.id === m.id)) dmTirarDaFila(c, m);
         if (!dmAdd(c, m)) continue;
         changed.add(c);
         if (!mine && !dmIsOpen(c.id)) { c.unread++; dmPutInBar(c.id, false); incoming ||= !dmMuda(c.id); }
         const cv = !mine && conviteDaMensagem(m);
         if (cv?.chamada && Date.now() - m.createdAt < CHAMADA_AVISO_MS) ligando = { cv, quem: friendName(c.id) };
       }
+      if (res.aparelhoRecusado && !dm.avisouAparelho) { dm.avisouAparelho = true; toast(`Mensagens do app novo não abrem neste PC. ${res.aparelhoRecusado}`, 'error'); }
       if (!res.more) break;
     }
     dm.error = '';
@@ -169,7 +170,8 @@ async function dmSend(c) {
   dmPorNaFila(c, text);
   renderDm();
   dmScrollEnd(c, true);
-  await dmMandarFila(c);
+  // Sem rede na última: a anterior pode ter chegado. A busca confere primeiro e depois manda a fila
+  await (c.semRede ? dmPoll() : dmMandarFila(c));
 }
 
 // ---------- Barra de conversas ----------
@@ -802,7 +804,7 @@ function fillDmList(prefix = 'dmPanel') {
   }
   box.replaceChildren(...itens);
   if (focoId) itens.find((li) => li.dataset.id === focoId)?.focus({ preventScroll: true });
-  $(prefix + 'ConvEmpty').hidden = rows.length > 0;
+  $(prefix + 'ConvEmpty').hidden = rows.some((r) => needle || !dmEhVoce(r.id)); // só as anotações: ainda falta um amigo
   $(prefix + 'ConvEmpty').textContent = needle ? `Ninguém com “${dm.filter.trim()}”.` : 'Clique em Adicionar amigo, no alto, para conversar com alguém.';
   if (prefix === 'dmPanel') fillDmOnline(needle);
 }

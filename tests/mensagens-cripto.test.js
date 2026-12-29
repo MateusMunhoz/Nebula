@@ -235,3 +235,43 @@ test('chave.json de antes ganha o id do aparelho e continua com a mesma chave', 
   assert.equal(depois.publicKey, antes.publicKey);
   assert.match(depois.aparelho, /^[a-f0-9]{16}$/);
 });
+
+test('chave trocada: a primeira lista sem a chave fixada avisa, e o aviso sobrevive a um envio que falhou', async (t) => {
+  const srv = fakeServer(), dA = dir(t);
+  const servico = srv.serviceFor(ANA), mandar = servico.sendMessage;
+  const ana = createDmE2E({ baseDir: dA, storage, service: servico });
+  srv.antigos.add(BIA);
+  await createDmE2E({ baseDir: dir(t), storage, service: srv.serviceFor(BIA) }).ensurePublished();
+  await ana.send(BIA, 'fixa a chave antiga');
+  srv.antigos.delete(BIA); // reinstalou: outra chave, agora na lista de aparelhos
+  await createDmE2E({ baseDir: dir(t), storage, service: srv.serviceFor(BIA) }).ensurePublished();
+  servico.sendMessage = async () => { throw new Error('caiu'); };
+  await assert.rejects(ana.send(BIA, 'oi'));
+  servico.sendMessage = mandar;
+  assert.equal((await ana.send(BIA, 'oi')).message.keyChanged, true);
+  assert.equal((await ana.send(BIA, 'de novo')).message.keyChanged, undefined);
+});
+
+test('mensagem de uma chave que não é a fixada avisa aparelho novo, mesmo antes de eu escrever', async (t) => {
+  const srv = fakeServer(), novo = (id) => createDmE2E({ baseDir: dir(t), storage, service: srv.serviceFor(id) });
+  const ana = novo(ANA), bia1 = novo(BIA), bia2 = novo(BIA);
+  await ana.ensurePublished();
+  await bia1.send(ANA, 'um');
+  await bia2.send(ANA, 'dois');
+  await bia2.send(ANA, 'três');
+  assert.deepEqual((await ana.messages(0)).messages.map((m) => !!m.aparelhoNovo), [false, true, false]);
+});
+
+test('conta com 10 aparelhos: a mensagem ainda sai, em e2e1, e a tela fica sabendo; amigo só com Android recebe e2e2', async (t) => {
+  const srv = fakeServer(), cheia = srv.serviceFor(ANA), api = cheia.api();
+  cheia.api = () => ({ ...api, setDmDevice: async () => { throw Object.assign(new Error('Já tem 10 aparelhos.'), { status: 409 }); } });
+  const ana = createDmE2E({ baseDir: dir(t), storage, service: cheia }), bia = createDmE2E({ baseDir: dir(t), storage, service: srv.serviceFor(BIA) });
+  await bia.ensurePublished();
+  await ana.send(BIA, 'oi');
+  assert.match(srv.msgs[0].text, /^e2e1:/);
+  assert.equal((await ana.messages(0)).aparelhoRecusado, 'Já tem 10 aparelhos.');
+  srv.keys.delete(ANA); // só aparelhos, sem a chave principal
+  srv.devices.set(ANA, new Map([['a'.repeat(16), { publicKey: parDe(Buffer.alloc(32, 5).toString('base64')).myRaw.toString('base64') }]]));
+  await bia.send(ANA, 'para o celular');
+  assert.match(srv.msgs[1].text, /^e2e2:/);
+});

@@ -58,6 +58,7 @@ const Playlists = (() => {
     constructor(ch, musicas) { this.ch = ch; this.restantes = [...musicas]; this.esperando = null; this.comecou = false; }
     // A sala mudou. e: a música do canal, com a fila (ou undefined). Devolve ['tocar' | 'fila', música], 'parar' ou null (espera)
     proximo(e, eu, temFila) {
+      if (!e && !this.comecou && this.esperando) return null; // mudou outro canal: a primeira ainda está a caminho
       this.esperando = null;
       if (!e) return this.comecou ? 'parar' : this.mandar('tocar');
       this.comecou = true;

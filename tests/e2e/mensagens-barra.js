@@ -37,9 +37,9 @@ run('Barra de mensagens abre para cima', 120000, async () => {
     renderDmPanel();
     return ok && some;
   })()`));
-  check('Lista: Bia (com a prévia e 2 não lidas) antes do Caio', await A.eval(`(() => {
+  check('Lista: Você no alto, depois a Bia (com a prévia e 2 não lidas) e o Caio', await A.eval(`(() => {
     const rows = [...$('dmPanelConvList').querySelectorAll('.hub-conv')];
-    return rows.length === 2 && rows[0].textContent.includes('Bia') && rows[0].textContent.includes('oi, bora jogar?') && rows[0].querySelector('.hub-badge')?.textContent === '2' && rows[1].textContent.includes('Caio');
+    return rows.length === 3 && rows[0].textContent.includes('Você') && rows[1].textContent.includes('Bia') && rows[1].textContent.includes('oi, bora jogar?') && rows[1].querySelector('.hub-badge')?.textContent === '2' && rows[2].textContent.includes('Caio');
   })()`));
   check('O botão fica marcado como aberto e a busca recebe o foco', await A.eval(`$('dmBarLabel').getAttribute('aria-expanded') === 'true' && document.activeElement === $('dmPanelFilter')`));
   await A.eval(`(() => { const f = $('dmPanelFilter'); f.value = 'cai'; f.dispatchEvent(new Event('input')); })()`);
@@ -54,7 +54,7 @@ run('Barra de mensagens abre para cima', 120000, async () => {
   await A.eval(`(() => { const f = $('dmPanelFilter'); f.value = 'zeca'; f.dispatchEvent(new Event('input')); })()`);
   check('Busca sem ninguém ainda não abre Adicionar amigo durante a digitação', await A.eval(`$('dmFriends').hidden`));
   await sleep(1100);
-  check('Depois da pausa, abre Adicionar amigo com o nome no campo, Enviar ativo e a busca limpa', await A.eval(`!$('dmFriends').hidden && $('razzeFriendNickname').value === 'zeca' && document.activeElement === $('razzeFriendNickname') && !$('razzeAddFriend').disabled && $('dmPanelFilter').value === '' && $('dmPanelConvList').querySelectorAll('.hub-conv').length === 2`));
+  check('Depois da pausa, abre Adicionar amigo com o nome no campo, Enviar ativo e a busca limpa', await A.eval(`!$('dmFriends').hidden && $('razzeFriendNickname').value === 'zeca' && document.activeElement === $('razzeFriendNickname') && !$('razzeAddFriend').disabled && $('dmPanelFilter').value === '' && $('dmPanelConvList').querySelectorAll('.hub-conv').length === 3`));
   const fechar = await A.eval(`(() => { const a = $('dmAddOpen').getBoundingClientRect(), b = $('dmAddClose').getBoundingClientRect(), c = $('dmPanelClose').getBoundingClientRect(); return [a.width, a.height, b.width, b.height, c.width, c.height]; })()`);
   check('Os X têm o tamanho do botão de adicionar amigo', fechar.every((v) => v === fechar[0]), JSON.stringify(fechar));
   await A.shot('mensagens-barra-busca-adicionar.png');
@@ -91,7 +91,7 @@ run('Barra de mensagens abre para cima', 120000, async () => {
   check('Clicar fora fecha', await A.eval(`$('dmPanel').hidden`));
 
   await clickAt(A, await centerOf(A, '#dmBarLabel'));
-  await clickAt(A, await centerOf(A, '#dmPanelConvList > .hub-conv'));
+  await clickAt(A, await centerOf(A, `#dmPanelConvList > .hub-conv[data-id="${BIA}"]`));
   await A.waitFor(`dm.bar.some((b) => b.id === '${BIA}' && b.open)`, 5000);
   check('Clicar na conversa abre a janela dela na barra e fecha a lista', await A.eval(`$('dmPanel').hidden && !document.querySelector('.dm-slot.open .dm-window').hidden && dm.convs.get('${BIA}').unread === 0`));
   await sleep(300); // o trilho sobe numa animação curta

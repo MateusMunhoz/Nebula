@@ -34,6 +34,7 @@ test('link: só a página da playlist é playlist; nome novo não repete', () =>
 test('alimentador: toca a primeira, enche a fila uma por vez, espera vaga e para se alguém parar a música', () => {
   const a = new P.Alimentador('', muitas(13).map((m) => ({ ...m })));
   assert.deepEqual(a.proximo(undefined, 'eu', true), ['tocar', { video: V(0), titulo: 'm0' }]);
+  assert.equal(a.proximo(undefined, 'eu', true), null); // mudou outro canal antes de a minha aparecer: não pula a primeira
   const e = { fila: [{ by: 'outro' }] };
   for (let i = 1; i <= 10; i++) {
     const [como, m] = a.proximo(e, 'eu', true);

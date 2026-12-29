@@ -92,13 +92,13 @@ run('Música junto (YouTube)', 180000, async () => {
   check('Bia ouve no mesmo ponto que a Ana (menos de 2 s de diferença)', Math.abs(pa - pb) < 2, `${pa?.toFixed(1)} × ${pb?.toFixed(1)}`);
 
   // Pausar e pular valem para as duas
-  await A.eval(`state.in.get('musica:1').tile.el.querySelector('.music-controls .btn.icon').click()`);
+  await A.eval(`state.in.get('musica:1').tile.el.querySelector('.music-controls .music-play').click()`);
   await B.waitFor(`${MU('1')}.state === 2`, 8000);
   check('Ana pausa: pausa para a Bia também', await B.eval(`state.musicas.get('1').playing === false`));
   await A.eval(`(() => { const s = state.in.get('musica:1').tile.el.querySelector('.music-seek'); s.value = '60'; s.dispatchEvent(new Event('change')); })()`);
   await B.waitFor(`Math.abs(${MU('1')}.time - 60) < 2`, 8000);
   check('Ana pula para 1:00: a Bia vai junto (pausada)', await B.eval(`${MU('1')}.state !== 1`));
-  await B.eval(`state.in.get('musica:1').tile.el.querySelector('.music-controls .btn.icon').click()`);
+  await B.eval(`state.in.get('musica:1').tile.el.querySelector('.music-controls .music-play').click()`);
   await A.waitFor(`${MU('1')}.state === 1`, 8000);
   check('Bia (no mesmo canal) toca de novo: toca para a Ana', true);
 

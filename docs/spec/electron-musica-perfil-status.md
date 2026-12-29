@@ -18,6 +18,11 @@ da sala ou pelos sinais cifrados entre amigos (`dmSignalSend`), que os servidore
 | Só a música | Silencia vozes e transmissões; a música continua. Desligar devolve o fone como estava. |
 | Cores | Miniatura do app; clicar numa parte escolhe a cor dela. |
 
+## Mensagens do app nativo (`e2e2`)
+
+Entrou no fim desta leva, com aprovação: as mensagens do app nativo chegavam como código. Mexe em `main/mensagens-cripto.js` e
+`main/razze-api-client.js`; o servidor já tinha as rotas. Formato e limites: `docs/spec/mensagens-varios-aparelhos.md`.
+
 ## Fora desta leva
 
 - Anotações iguais em todos os PCs e status visível no app antigo: precisam da RazzeAPI.

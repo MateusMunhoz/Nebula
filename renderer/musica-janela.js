@@ -338,14 +338,14 @@ function botaoRadio(ch) {
 }
 // Só a música: corta as vozes e o som das transmissões; a música segue. É o fone (Silenciar vozes) mais as telas mudas,
 // então os outros veem que você não está ouvindo. Voltar deixa o fone como estava
-let soMusica = null; // { fone: eu que desliguei o fone }
+let soMusica = null; // { fone: eu que desliguei o fone, naVoz }
 function alternarSoMusica() {
   if (soMusica) {
     const { fone } = soMusica;
     soMusica = null;
     if (fone && voice.deafened) voice.deafen();
   } else {
-    soMusica = { fone: !!voice.session && !voice.deafened };
+    soMusica = { fone: !!voice.session && !voice.deafened, naVoz: !!voice.session };
     if (soMusica.fone) voice.deafen();
     toast('Só a música: vozes e transmissões ficam mudas, e o seu microfone desliga.', 'info', { label: 'Voltar a ouvir todos', run: () => { if (soMusica) alternarSoMusica(); } });
   }
@@ -353,13 +353,19 @@ function alternarSoMusica() {
 }
 function soMusicaMudou() {
   for (const id of state.in.keys()) applyScreenVolume(id);
+  mixer.deafen(voice.deafened); // refaz os volumes: a Líder também cala, mesmo fora da voz
   renderMusicTiles();
   renderNavMusic();
   renderJanelaMusica();
 }
 // Religou o fone por outro caminho, parou a música ou saiu da sala: acaba
 function conferirSoMusica() {
-  if (!soMusica || ((!soMusica.fone || voice.deafened) && listenedMusic())) return;
+  if (!soMusica) return;
+  const entrou = !!voice.session && !soMusica.naVoz;
+  soMusica.naVoz = !!voice.session;
+  if (!voice.session) soMusica.fone = false; // sair da voz já religa o fone
+  if (entrou && !voice.deafened && listenedMusic()) { soMusica.fone = true; voice.deafen(); return; }
+  if (listenedMusic() && (!voice.session || voice.deafened)) return;
   alternarSoMusica();
 }
 function botaoSoMusica() {
