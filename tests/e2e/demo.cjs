@@ -1,8 +1,8 @@
 // Demo para testar a interface sozinho: abre o app (janela visível) numa sala com gente falsa na voz e amigos com
-// conversas. Nada sai do PC: o processo principal não roda (os pedidos ao main são respostas fixas daqui).
+// conversas, playlists e música. Só a busca e o player de música usam a internet (YouTube); o resto são respostas fixas daqui.
 // Limite: mandar mensagem, ligar e silenciar não chegam a ninguém; serve para ver e clicar nos botões.
 // Roda com: npm run demo
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, session } = require('electron');
 const os = require('node:os');
 const path = require('node:path');
 const APP = path.resolve(__dirname, '..', '..');
@@ -13,6 +13,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 app.whenReady().then(async () => {
   for (const [c, v] of Object.entries({ 'get-ips': [], 'razze-pending-invite': '', 'get-version': 'demo', 'github-check': { ok: false }, 'set-priority': true,
     'stats-start': true, 'stats-stop': true, 'stop-app-audio': true, 'stop-server': true, 'room-keys': true, 'sessoes-observar': true, 'capture-exclude': true, 'get-shortcuts': {} })) ipcMain.handle(c, () => v);
+  const { previaYoutube } = require(path.join(APP, 'main/youtube-previa')), { buscarYoutube } = require(path.join(APP, 'main/comando-voz-ia'));
+  ipcMain.handle('youtube-previa', (_e, id) => previaYoutube(id));
+  ipcMain.handle('voz-cmd-youtube', (_e, busca) => buscarYoutube(busca));
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/embed/*'] }, (d, cb) => cb({ requestHeaders: { ...d.requestHeaders, Referer: 'https://com.telap2p.app/' } }));
   const win = new BrowserWindow({ width: 1280, height: 800, webPreferences: { preload: path.join(APP, 'preload.js') } });
   const run = (c) => win.webContents.executeJavaScript(c);
   await win.loadFile(path.join(APP, 'index.html'));
@@ -26,6 +30,8 @@ app.whenReady().then(async () => {
     const g = voice.members.get.bind(voice.members);
     voice.members.get = (k) => (k === '2' || k === '3') ? { ...(g(k) || {}), session: 'demo' } : g(k);
     state.muteRoomOn = true; for (const m of state.members.values()) m.muteRoom = true;
+    voice.update('2', 's2', false, false, '', 1000); voice.update('3', 's3', false, false, '', 1000);
+    state.musicaOn = state.filaOn = true;
     renderVoice();
     // Amigos e conversas falsos (mensagens.js)
     dm.account = 'eu';
@@ -36,7 +42,10 @@ app.whenReady().then(async () => {
     dmConv('c3').loaded = true;
     dmPutInBar('a1', false); dmPutInBar('b2', false);
     renderDm();
-    toast('Demo: Ana e Beto estão na voz e são seus amigos. Nada sai do PC.');
+    receberPlaylists('2', { playlists: [{ name: 'Rock da Ana', songs: ['fJ9rUzIMcZQ', 'hTWKbfoikeg'].map((videoId, i) => ({ videoId, title: ['Queen – Bohemian Rhapsody', 'Nirvana - Smells Like Teen Spirit'][i] })) }] });
+    if (!pls.minhas.length) criarPlaylist('Minha primeira', [{ video: 'dQw4w9WgXcQ', titulo: 'Rick Astley - Never Gonna Give You Up' }, { video: 'kJQP7kiw5Fk', titulo: 'Luis Fonsi - Despacito' }]);
+    setMusicas([{ ch: '', videoId: '9bZkp7q19f0', title: 'PSY - GANGNAM STYLE', by: '2', playing: true, pos: 0, at: Date.now(), fila: [] }], Date.now());
+    toast('Demo: Ana e Beto estão na voz e são seus amigos. Nada que você fizer aqui chega a alguém.');
   })(); 1`);
 });
 app.on('window-all-closed', () => app.quit());

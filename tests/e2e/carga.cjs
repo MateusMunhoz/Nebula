@@ -15,7 +15,7 @@ setTimeout(() => { console.log('TEMPO ESGOTADO'); app.exit(1); }, 30000);
 
 // Tudo que os testes de ponta a ponta e os scripts separados chamam pelo nome
 const GLOBALS = [
-  '$', 'state', 'update', 'QUALITY', 'chat', 'voice', 'mixer', 'once', 'onceSupportCache', 'speaking', 'speakTimer', 'volumes',
+  'abrirJanelaMusica', 'criarPlaylist', 'lerListaDoYoutube', 'entrarNaRadio', 'alternarSoMusica', 'renderCoresMini', 'abrirMenuConversa', '$', 'state', 'update', 'QUALITY', 'chat', 'voice', 'mixer', 'once', 'onceSupportCache', 'speaking', 'speakTimer', 'volumes',
   'voiceCfg', 'perf', 'overlay', 'THEME', 'ICON', 'VoiceChat', 'watch', 'watchSelf', 'stopWatching', 'togglePip', 'closePip',
   'setVol', 'sendChat', 'attachFiles', 'startSharing', 'stopSharing', 'switchSource', 'openShareDialog', 'closeShareDialog',
   'setPanelOpen', 'setPeopleOpen', 'setStatsTab', 'openStats', 'closeStats', 'showSettingsTab', 'settingsOpenOn', 'voiceSettingsOpen', 'enterRoom', 'leaveRoom', 'nameOf', 'setRadio',

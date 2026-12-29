@@ -21,6 +21,7 @@ const chat = {
   downloads: new Map(),   // id -> { from, file, chunks, got, bytes, card }
   cards: new Map(),       // id do arquivo -> partes do cartão na tela
   urls: [],               // blob: criados, para liberar ao sair
+  espera: [],             // { text, li } escrito com a conexão caída (mandarTextoNoChat)
   staged: [],             // { file, url } esperando o Enviar (a bandeja em cima do campo de mensagem)
 };
 
@@ -78,6 +79,7 @@ function resetChat(welcome) {
   chat.sending.clear();
   chat.unread = 0;
   chat.lastMsg = null;
+  chat.espera = []; // era da sala anterior
   chat.divider = null;
   chat.supported = !!welcome && Array.isArray(welcome.features) && welcome.features.includes('chat');
   chat.log = ((welcome && welcome.chat) || []).slice(-100);
@@ -467,14 +469,39 @@ document.addEventListener('keydown', (e) => {
 }, true);
 
 // Enviar: primeiro os arquivos da bandeja, depois o texto (que vira a legenda deles)
+// Com a conexão da sala caída, o texto espera aqui e vai, na ordem, quando ela voltar (rejoin, em sala.js).
+// Arquivo não espera: quem baixa pega dele direto do seu PC, então a pessoa anexa de novo.
+function mandarTextoNoChat(text) {
+  if (state.ws?.readyState === WebSocket.OPEN && !state.migrating) return send({ type: 'chat', text });
+  const li = document.createElement('li');
+  li.className = 'msg mine dm-esperando';
+  const line = document.createElement('p');
+  line.className = 'msg-line msg-text';
+  line.textContent = text;
+  const nota = document.createElement('p');
+  nota.className = 'dm-espera';
+  nota.innerHTML = ICON.clock;
+  nota.append('Vai quando a conexão com a sala voltar');
+  const corpo = document.createElement('div');
+  corpo.className = 'msg-body';
+  corpo.append(line, nota);
+  li.append(corpo);
+  $('chatList').append(li);
+  chat.espera.push({ text, li });
+  scrollChatToEnd();
+}
+function mandarEsperaDoChat() {
+  for (const { text, li } of chat.espera.splice(0)) { li.remove(); send({ type: 'chat', text }); }
+}
+
 function sendChat() {
   const input = $('chatInput');
   const text = input.value.trim();
   if ((!text && !chat.staged.length) || !chat.supported) return;
   const files = chat.staged.map((s) => s.file);
   clearStaged();
-  if (files.length) attachFiles(files).then(() => { if (text) send({ type: 'chat', text }); });
-  else send({ type: 'chat', text });
+  if (files.length) attachFiles(files).then(() => { if (text) mandarTextoNoChat(text); });
+  else mandarTextoNoChat(text);
   input.value = '';
   fitChatInput();
 }

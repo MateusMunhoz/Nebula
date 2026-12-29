@@ -87,6 +87,10 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | 22 | `subsalas.js` | Subsalas de voz: criar e apagar (Subsala_1, Subsala_2…), entrar numa subsala e a lista por canal no painel de voz |
 | 23 | `membros.js` | Painel da sala: endereço e lista de pessoas |
 | — | `musica.js`, `musica-fila.js`, `youtube-escolher.js` | Música junto (YouTube): a tela da música, a pílula do canal e o balão de colar; o painel da fila (`#filaPop`, `porNaFila`); o escolhedor do YouTube dentro do app (modos pôr, trocar e fila) ([spec](spec/musica-youtube-e-fila.md)) |
+| — | `playlists-modelo.js`, `playlists.js`, `musica-janela.js` | Playlists: as regras e a validação do que vem de outros PCs (com teste); guardar, mostrar para a sala e trazer do YouTube; a janela Música, a rádio do canal e ouvir só a música |
+| — | `status.js`, `menu-pessoa.js`, `amigo-prova.js` | O status e o que ele cala; o menu do botão direito na pessoa; a prova de que a pessoa da sala é mesmo a conta do amigo |
+| — | `mensagens-conversa.js` | Mensagens privadas: a fila sem internet, silenciar, apagar deste PC e o menu da conversa |
+| — | `cores-miniatura.js` | A miniatura clicável de Configurações › Cores, com Desfazer e o aviso de contraste |
 | 23b | `perfil-fixo.js` (depois do `ceu-voz.js`) | Coluna do perfil: entre as telas e o painel, o perfil de uma pessoa sempre à vista (`renderSkyPage` no modo `fixo`, com `dadosDoPerfil` do `ceu-voz.js`), a lista "Na voz" no pé e o recolher (`perfilFixo.v1`). Pega os cliques em pessoas (`openSkyProfile` e `[data-profile]`) quando a janela tem 1160 px ou mais |
 | 24 | `clipe-mp4.js`, `clipes.js` | Clipe dos últimos segundos com som: buffer dos pedaços H.264 (do modo "uma vez só", ou recodificados no "uma por pessoa"), som em AAC/Opus, MP4 com o `mp4-muxer` de `vendor/`, duração, atalho, tesoura e aviso ([spec](spec/clipes.md)) |
 | 25 | `assistir.js` | Quadros de vídeo, ver a própria transmissão, destaque, tela cheia |
@@ -132,7 +136,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 | `bandeja.js` | Ícone na bandeja e o menu dele; o X minimiza (padrão) ou esconde na bandeja se a pessoa escolheu, por `acaoDoFechar` e `setFecharNaBandeja` (sair de verdade marca `setQuitting`). Mute e ensurdecer mandam as mesmas mensagens dos atalhos; "Procurar atualização" manda `tray-update` |
 | `sessoes.js` | Anúncio e busca das sessões abertas (UDP na rede da Radmin) |
 | `mensagens.js` | Histórico local das mensagens diretas: um arquivo por amigo em `%APPDATA%\Tela P2P\mensagens\<conta>`, cifrado com o safeStorage; prazo (para sempre ou 30 dias), imagens recebidas em `anexos/` e exportar/juntar para o backup no celular |
-| `mensagens-cripto.js` | Mensagens diretas criptografadas de ponta a ponta (X25519 + AES-256-GCM): a chave privada só aqui; cifra no envio e decifra na busca, entre o IPC e a RazzeAPI ([spec](spec/mensagens-criptografadas.md)); também os sinais da conexão direta |
+| `mensagens-cripto.js` | Mensagens diretas criptografadas de ponta a ponta (X25519 + AES-256-GCM): a chave privada só aqui; cifra no envio (`e2e2`, para todos os aparelhos; `e2e1` para app antigo) e decifra na busca, entre o IPC e a RazzeAPI ([spec](spec/mensagens-criptografadas.md)); também os sinais da conexão direta |
 | `celular.js` | Configurações no celular: servidor HTTP na rede local só enquanto o QR está aberto (chave de uso único, 5 min, até 4 MB); serve a página do celular. Só módulos do Node (testado sem o Electron) |
 
 `janela-flutuante.js`, `chat-jogo.js` e `atalhos.js` usam uns aos outros. Cada um faz o

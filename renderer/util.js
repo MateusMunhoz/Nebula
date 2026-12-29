@@ -195,6 +195,14 @@ const ICON = {
   envelope: svg('M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3 7l9 6 9-6'), // carta: convite para a sala
   userPlus: svg('M15 20a6 6 0 0 0-12 0M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M16 11h6'),
   userMinus: svg('M15 20a6 6 0 0 0-12 0M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM16 11h6'),
+  users: svg('M15 20a6 6 0 0 0-12 0M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M21 20a6 6 0 0 0-4-5.6M15.5 3.5a4 4 0 0 1 0 7.3'),
+  copy: svg('M9 9h11v11H9zM5 15H4V4h11v1'),
+  salvar: svg('M6 3h12v18l-6-4-6 4z'),
+  radio: svg('M12 13v8M12 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4M7.8 15.2a6 6 0 0 1 0-8.4M16.2 6.8a6 6 0 0 1 0 8.4M5 18a10 10 0 0 1 0-14M19 4a10 10 0 0 1 0 14'),
+  soMusica: svg('M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1zM10.5 16V10l3-1v5.5'),
+  sino: svg('M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0'),
+  sinoOff: svg('M3 3l18 18M8 4.6A6 6 0 0 1 18 9c0 2.4.3 4 .8 5.2M16 16H4s2-1 2-7c0-.5 0-1 .2-1.5M10 20a2 2 0 0 0 4 0'),
+  lixo: svg('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5'),
   mencao: svg('M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'),
   more: svg('M5 12h.01M12 12h.01M19 12h.01'), // "⋯": três pontos (traço redondo)
   userCheck: svg('M15 20a6 6 0 0 0-12 0M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM16 11l2 2 4-4'),

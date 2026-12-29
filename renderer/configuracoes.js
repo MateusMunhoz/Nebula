@@ -144,6 +144,7 @@ function saveAppPreferences() {
     $('settingsSaveStatus').textContent = ''; // salvar é o normal: a linha só fala quando algo dá errado
   } catch { $('settingsSaveStatus').textContent = 'Não foi possível salvar neste dispositivo. As alterações valem apenas nesta sessão.'; }
   applyAppTheme();
+  if (typeof coresMudaram === 'function') coresMudaram(); // a miniatura e o Desfazer (cores-miniatura.js)
   for (const p of state.pips.values()) if (!p.win.closed) applyAppTheme(p.win.document);
   if (overlay.p && !overlay.p.win.closed) applyAppTheme(overlay.p.win.document);
 }

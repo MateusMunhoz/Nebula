@@ -235,17 +235,13 @@ function diretoTexto(p, c, text) {
 // A cópia direta dá lugar à do servidor (que também volta na busca, com a id dela)
 async function diretoPeloServidor(id, m) {
   if (!m.text || !dm.account) return;
-  const c = dmConv(id);
-  try {
-    const res = await window.api.razzeSendMessage(id, m.text);
-    c.messages = c.messages.filter((x) => x.id !== m.id);
-    if (res?.message) dmAdd(c, res.message);
-    c.shown = -1;
-    dmSaveConv(c);
-  } catch (error) {
-    if (c.el) c.el.status.textContent = 'Uma mensagem pode não ter chegado: ' + String(error?.message || 'erro desconhecido').replace(/^.*RazzeApiError: /, '');
-  }
-  renderDm();
+  const c = dmConv(id), minha = c.messages.find((x) => x.id === m.id);
+  if (!minha) return; // apagada enquanto isso
+  minha.seq = DM_ESPERA; // entra na fila (mensagens-conversa.js): sem internet, espera
+  delete minha.direto;
+  dmSaveConv(c);
+  dmGuardarEspera();
+  await dmMandarFila(c);
 }
 
 function diretoArquivoValido(f) {
@@ -274,7 +270,7 @@ async function diretoMensagem(p, data) {
     await dmLoadConv(c);
     if (!dmAdd(c, { id: fid, from: p.id, text, createdAt, e2e: true, direto: true, ...(file ? { file } : {}) })) return;
     if (!dmIsOpen(p.id)) { c.unread++; dmPutInBar(p.id, false); }
-    void appSounds.play('dm');
+    if (!dmMuda(p.id)) void appSounds.play('dm');
     dmSaveConv(c);
     dmSaveBar();
     renderDm();
@@ -524,6 +520,7 @@ function diretoModo(id) {
 function renderDiretoJanela(c) {
   const el = c.el;
   if (!el?.modo) return;
+  if (dmEhVoce(c.id)) { el.sub.textContent = 'Anotações só neste PC'; el.modo.textContent = ''; el.attach.hidden = true; return; }
   const modo = diretoModo(c.id);
   const nome = friendName(c.id);
   el.modo.dataset.modo = modo;

@@ -23,6 +23,7 @@ function ytEscPosicionar() {
 const ytEscVaiPraFila = () => ytEsc?.modo === 'fila' || (ytEsc?.modo === 'por' && state.filaOn && state.musicas.has(myVoiceChannel()));
 function ytEscFrase() {
   if (!ytEsc) return '';
+  if (ytEsc.modo === 'playlist') return `Cada vídeo que você clicar entra em ${playlistMinha(ytEsc.playlist)?.nome || 'sua playlist'}`;
   if (ytEsc.modo === 'trocar') return `Clique num vídeo para trocar a música de ${channelName(ytEsc.ch)}`;
   if (ytEsc.modo === 'fila') return `Clique num vídeo para pôr na fila de ${channelName(ytEsc.ch)}`;
   // Alguém pôs música no seu canal enquanto você procurava: a frase diz antes do clique
@@ -33,9 +34,9 @@ function ytEscFrase() {
 }
 function ytEscRender() {
   if (!ytEsc) return;
-  const rotulo = ytEsc.modo === 'trocar' ? 'Trocar' : ytEscVaiPraFila() ? 'Fila' : 'Tocar';
+  const rotulo = ytEsc.modo === 'playlist' ? 'Playlist' : ytEsc.modo === 'trocar' ? 'Trocar' : ytEscVaiPraFila() ? 'Fila' : 'Tocar';
   $('ytEscolherModo').textContent = rotulo;
-  $('ytEscolherIr').textContent = rotulo === 'Fila' ? 'Pôr na fila' : rotulo;
+  $('ytEscolherIr').textContent = rotulo === 'Fila' ? 'Pôr na fila' : rotulo === 'Playlist' ? 'Salvar' : rotulo;
   if (!ytEscAviso) $('ytEscolherFrase').textContent = ytEscFrase();
 }
 // Um aviso no lugar da frase, por alguns segundos (ok: a confirmação de que entrou na fila, sem a cor de cuidado)
@@ -47,12 +48,12 @@ function ytEscAvisar(texto, ms = 4000, ok = false) {
 }
 
 // Pôr música (mode 'por'), Trocar ('trocar') e Procurar da fila ('fila'): o escolhedor; sem ele, o balão de colar o link
-async function escolherMusica(ch, anchor, mode) {
-  if (!window.api?.ytEscolherAbrir) return openMusicPop(ch, anchor, mode);
+async function escolherMusica(ch, anchor, mode, playlist = '') {
+  if (!window.api?.ytEscolherAbrir) return mode === 'playlist' ? toast('Cole o link da música no campo de cima.') : openMusicPop(ch, anchor, mode);
   if (ytEsc) return;
   closeMusicPop();
   if (typeof fecharFila === 'function') fecharFila(false); // o painel da fila ficaria por cima do cabeçalho do quadro
-  ytEsc = { ch, modo: ['trocar', 'fila'].includes(mode) ? mode : 'por', anchor, erro: false };
+  ytEsc = { ch, modo: ['trocar', 'fila', 'playlist'].includes(mode) ? mode : 'por', anchor, playlist, erro: false };
   $('ytEscolherLink').hidden = true;
   $('ytEscolherColar').hidden = false;
   $('ytEscolherErro').hidden = true;
@@ -61,7 +62,7 @@ async function escolherMusica(ch, anchor, mode) {
   ytEscRender();
   const r = await window.api.ytEscolherAbrir(ytEscRect()).catch(() => null);
   if (!ytEsc) return window.api.ytEscolherFechar();
-  if (!r?.ok) { fecharEscolhedor(false); return openMusicPop(ch, anchor, mode); }
+  if (!r?.ok) { fecharEscolhedor(false); if (mode === 'playlist') return toast('O YouTube não abriu. Tente de novo.', 'error'); return openMusicPop(ch, anchor, mode); }
   ytEscObserver?.observe($('ytEscolherArea'));
   window.api.ytEscolherFocar();
 }
@@ -81,6 +82,13 @@ function fecharEscolhedor(focar = true) {
 // Escolheu (clique no YouTube ou link colado): entra como o balão faria. O canal é o da hora do clique
 async function ytEscEscolheu(videoId, title = '') {
   if (!ytEsc || !/^[\w-]{11}$/.test(String(videoId))) return;
+  // Numa playlist: também fica aberto, para juntar várias
+  if (ytEsc.modo === 'playlist') {
+    const p = playlistMinha(ytEsc.playlist);
+    if (!p) return fecharEscolhedor();
+    $('ytEscolherUrl').value = '';
+    return ytEscAvisar(`${porNaPlaylist(p, { video: videoId, titulo: title })} ${quantasMusicas(p.musicas.length)}.`, 4000, true);
+  }
   // Na fila: o quadro fica aberto para escolher mais, com "Na fila: … (3ª)" no lugar da frase
   if (ytEscVaiPraFila()) {
     const atual = ytEsc, r = await porNaFila(ytEsc.modo === 'fila' ? ytEsc.ch : myVoiceChannel(), videoId, title);

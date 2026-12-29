@@ -1,6 +1,6 @@
 # Mensagens criptografadas em vários aparelhos
 
-Status: Em andamento. Etapa 1 (RazzeAPI) e etapa 2 (PC nativo, `nativo/crates/nebula-conta`) e etapa 4 (Android, repositório `nebula_app_android`) feitas em 18/12/2026; falta o app antigo (Electron). Vetores de teste do formato: `tests/fixtures/e2e2-vetores.json`. Proposta de 07/10/2026. Mexe na RazzeAPI, em `main/mensagens-cripto.js` e no IPC: precisa de plano aprovado
+Status: Em andamento. Etapa 1 (RazzeAPI) e etapa 2 (PC nativo, `nativo/crates/nebula-conta`) e etapa 4 (Android, repositório `nebula_app_android`) feitas em 18/12/2026; no app antigo (Electron), em 28/12/2026, só registrar o aparelho, mandar e abrir `e2e2` e avisar aparelho novo do amigo (faltam a lista de aparelhos e a conexão direta por aparelho). Vetores de teste do formato: `tests/fixtures/e2e2-vetores.json`. Proposta de 07/10/2026. Mexe na RazzeAPI, em `main/mensagens-cripto.js` e no IPC: precisa de plano aprovado
 (`AGENTS.md`). Base: [mensagens-criptografadas.md](mensagens-criptografadas.md) e
 [mensagens-conexao-direta.md](mensagens-conexao-direta.md). Motivo imediato: o app de Android (repositório
 `nebula_app_android`, `docs/spec/00-proposta.md`).
@@ -125,6 +125,8 @@ e2e2: + base64url(
 | Amigo tem `dmKeys` | Amigo só tem `dmKey` | Amigo sem nenhum |
 |---|---|---|
 | `e2e2` para todos os aparelhos dele e os meus | `e2e1` para o `dmKey` (como hoje), só daqui | Não manda; pede para ele atualizar (como hoje) |
+
+No Electron, amigo com `dmKeys` mas cuja `dmKey` não está entre eles abriu por último um app antigo: vai em `e2e1` para a `dmKey`.
 
 Abrir `e2e1` continua para sempre (histórico e amigos antigos).
 

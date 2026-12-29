@@ -13,6 +13,9 @@
 // - Chave do amigo fixada na primeira vez (TOFU): se mudar (PC novo, reinstalou ou um servidor trocando chaves),
 //   a mensagem vem com keyChanged e a conversa avisa.
 // - Amigo sem chave (app antigo): a mensagem não sai; o erro pede para ele atualizar.
+// - Vários aparelhos (docs/spec/mensagens-varios-aparelhos.md): este PC se registra como um aparelho da conta e a mensagem sai em
+//   "e2e2:", com a chave dela embrulhada para cada aparelho do amigo e meu. É o formato do app nativo e do Android.
+//   Aparelho do amigo que este PC não conhecia: a mensagem vem com aparelhoNovo e a conversa avisa.
 // - Sinais da conexão direta (oferta e resposta WebRTC, renderer/mensagens-direto.js): o mesmo formato, com outro
 //   "info" (telap2p-dm-sinal-v1), por POST/GET /v1/signals. Como a impressão digital DTLS vai dentro do sinal
 //   cifrado, só o amigo dono da chave fecha a conexão. Sinal de uma chave diferente da fixada é descartado.
@@ -22,7 +25,9 @@ const path = require('node:path');
 const { RazzeApiError } = require('./razze-api-client');
 
 const ID = /^[a-f0-9]{32}$/;
-const PREFIX = 'e2e1:';
+const PREFIX = 'e2e1:', PREFIX2 = 'e2e2:';
+const CIFRADA = /^e2e\d+:/; // de um formato que este app ainda não conhece: fica trancada, nunca vira texto na tela
+const DEVICE = /^[a-f0-9]{16}$/;
 const KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
 const SPKI = Buffer.from('302a300506032b656e032100', 'hex'); // cabeçalho DER de uma pública X25519
 const HEAD = 1 + 32 + 32 + 16 + 12;
@@ -67,6 +72,53 @@ function open({ privateKey, myRaw, me, from, to, payload, kind }) {
   } catch { return { locked: true, senderRaw }; }
 }
 
+// Formato e2e2: [versão 2][pública de quem manda 32][sal 16][iv 12][n 1] n × ([impressão 8][iv 12][chave embrulhada 32 + tag 16])
+// [texto cifrado][tag 16]. O cabeçalho até o fim da lista vai como dado autenticado
+const HEAD2 = 1 + 32 + 16 + 12 + 1, WRAP = 8 + 12 + 32 + 16, DESTINOS_MAX = 20;
+const impressao = (raw) => crypto.createHash('sha256').update(raw).digest().subarray(0, 8);
+function wrapKey(privateKey, peerRaw, salt, from, to, marca) {
+  const shared = crypto.diffieHellman({ privateKey, publicKey: rawToPublic(peerRaw) });
+  return Buffer.from(crypto.hkdfSync('sha256', shared, salt, `telap2p-dm-v2|${from}|${to}|${marca.toString('hex')}`, 32));
+}
+function gcm(key, iv, text, aad) {
+  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
+  if (aad) c.setAAD(aad);
+  return Buffer.concat([c.update(text), c.final(), c.getAuthTag()]);
+}
+function ungcm(key, iv, data, aad) {
+  const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  if (aad) d.setAAD(aad);
+  d.setAuthTag(data.subarray(data.length - 16));
+  return Buffer.concat([d.update(data.subarray(0, data.length - 16)), d.final()]);
+}
+// destinos: públicas (32 bytes) dos aparelhos do amigo e dos meus. random só muda no teste dos vetores
+function seal2({ privateKey, myRaw, destinos, from, to, text, random = crypto.randomBytes }) {
+  const unicos = [...new Map(destinos.map((d) => [d.toString('hex'), d])).values()];
+  if (!unicos.length || unicos.length > DESTINOS_MAX) throw new RazzeApiError(0, 'too_many_devices', 'Aparelhos demais nesta conversa.');
+  const key = random(32), salt = random(16), iv = random(12);
+  const lista = unicos.map((d) => {
+    const marca = impressao(d), ivDele = random(12);
+    return Buffer.concat([marca, ivDele, gcm(wrapKey(privateKey, d, salt, from, to, marca), ivDele, key)]);
+  });
+  const head = Buffer.concat([Buffer.from([2]), myRaw, salt, iv, Buffer.from([unicos.length]), ...lista]);
+  return PREFIX2 + Buffer.concat([head, gcm(key, iv, Buffer.from(String(text), 'utf8'), head)]).toString('base64url');
+}
+// null: não foi para este aparelho, foi mexida ou veio quebrada
+function open2({ privateKey, myRaw, from, to, payload }) {
+  const buf = Buffer.from(String(payload).slice(PREFIX2.length), 'base64url');
+  const n = buf[HEAD2 - 1], fim = HEAD2 + n * WRAP;
+  if (buf[0] !== 2 || !(n >= 1 && n <= DESTINOS_MAX) || buf.length < fim + 16) return null;
+  const senderRaw = buf.subarray(1, 33), salt = buf.subarray(33, 49), iv = buf.subarray(49, 61), marca = impressao(myRaw);
+  for (let i = HEAD2; i < fim; i += WRAP) {
+    if (!buf.subarray(i, i + 8).equals(marca)) continue;
+    try {
+      const key = ungcm(wrapKey(privateKey, senderRaw, salt, from, to, marca), buf.subarray(i + 8, i + 20), buf.subarray(i + 20, i + WRAP));
+      return { text: ungcm(key, iv, buf.subarray(fim), buf.subarray(0, fim)).toString('utf8'), senderRaw };
+    } catch { return null; }
+  }
+  return null;
+}
+
 // O par de chaves de uma conta neste PC, e as chaves fixadas dos amigos
 function createKeyStore(baseDir, storage) {
   const cache = new Map();
@@ -80,7 +132,7 @@ function createKeyStore(baseDir, storage) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const pkcs8 = entry.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
     const sealed = sealedOk();
-    const data = { publicKey: entry.myRaw.toString('base64'), sealed, privateKey: sealed ? storage.encryptString(pkcs8).toString('base64') : pkcs8, amigos: entry.amigos };
+    const data = { publicKey: entry.myRaw.toString('base64'), sealed, privateKey: sealed ? storage.encryptString(pkcs8).toString('base64') : pkcs8, amigos: entry.amigos, aparelho: entry.aparelho, aparelhos: entry.aparelhos };
     const tmp = file + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
     fs.renameSync(tmp, file);
@@ -93,11 +145,16 @@ function createKeyStore(baseDir, storage) {
       const pkcs8 = data.sealed ? storage.decryptString(Buffer.from(data.privateKey, 'base64')) : data.privateKey;
       const privateKey = crypto.createPrivateKey({ key: Buffer.from(pkcs8, 'base64'), format: 'der', type: 'pkcs8' });
       const amigos = data.amigos && typeof data.amigos === 'object' ? Object.fromEntries(Object.entries(data.amigos).filter(([k, v]) => ID.test(k) && KEY_RE.test(String(v)))) : {};
-      entry = { privateKey, myRaw: publicToRaw(crypto.createPublicKey(privateKey)), amigos };
+      const aparelhos = data.aparelhos && typeof data.aparelhos === 'object' ? Object.fromEntries(Object.entries(data.aparelhos).filter(([k, v]) => ID.test(k) && Array.isArray(v?.chaves))
+        .map(([k, v]) => [k, { visto: v.visto === true, chaves: v.chaves.filter((c) => KEY_RE.test(String(c))).slice(0, DESTINOS_MAX) }])) : {};
+      entry = { privateKey, myRaw: publicToRaw(crypto.createPublicKey(privateKey)), amigos, aparelhos, aparelho: DEVICE.test(String(data.aparelho)) ? data.aparelho : '' };
     } catch {}
     if (!entry) { // primeira vez (ou o arquivo não abre mais neste usuário do Windows): chave nova
       const { privateKey } = crypto.generateKeyPairSync('x25519');
-      entry = { privateKey, myRaw: publicToRaw(crypto.createPublicKey(privateKey)), amigos: {} };
+      entry = { privateKey, myRaw: publicToRaw(crypto.createPublicKey(privateKey)), amigos: {}, aparelhos: {}, aparelho: '' };
+    }
+    if (!entry.aparelho) { // a chave de antes continua a mesma: os amigos não veem "chave trocada"
+      entry.aparelho = crypto.randomBytes(8).toString('hex');
       write(account, entry);
     }
     cache.set(account, entry);
@@ -113,12 +170,25 @@ function createKeyStore(baseDir, storage) {
     write(account, entry);
     return !!before;
   }
-  return { get, pin, pinned };
+  const known = (account, friend, keyB64) => pinned(account, friend) === keyB64 || !!get(account).aparelhos[friend]?.chaves.includes(keyB64);
+  // Conhece os aparelhos do amigo; true se apareceu um novo. A primeira lista entra sem aviso. lista: veio do servidor inteira
+  // (quem saiu dela deixa de ser conhecido e, se voltar, avisa); sem ela, é só quem mandou uma mensagem que abriu
+  function learn(account, friend, chaves, lista) {
+    const entry = get(account), antes = entry.aparelhos[friend] || { visto: false, chaves: [] };
+    const novas = chaves.filter((c) => !antes.chaves.includes(c));
+    const depois = { visto: antes.visto || !!lista, chaves: (lista ? chaves : [...antes.chaves, ...novas]).slice(-DESTINOS_MAX) };
+    if (JSON.stringify(antes) !== JSON.stringify(depois)) {
+      entry.aparelhos[friend] = depois;
+      write(account, entry);
+    }
+    return antes.visto && novas.length > 0;
+  }
+  return { get, pin, pinned, known, learn };
 }
 
 function createDmE2E({ baseDir, storage, service }) {
   const keys = createKeyStore(baseDir, storage);
-  let account = '', published = '', serverOld = false;
+  let account = '', published = '', serverOld = false, semAparelhos = false;
 
   async function me() {
     if (account) return account;
@@ -136,6 +206,16 @@ function createDmE2E({ baseDir, storage, service }) {
     if (published === tag) return { acct, k };
     try { await service.api().setDmKey(k.myRaw.toString('base64')); serverOld = false; }
     catch (e) { if (e.status === 404) serverOld = true; else throw e; }
+    // Este PC como um aparelho da conta: sem isto, o app nativo e o Android não cifram para ele
+    semAparelhos = serverOld;
+    if (!serverOld) {
+      try { await service.api().setDmDevice(k.aparelho, { publicKey: k.myRaw.toString('base64'), nome: 'Nebula no PC', plataforma: process.platform === 'win32' ? 'windows' : 'linux' }); }
+      catch (e) {
+        if (e.status === 404) semAparelhos = true; // servidor antigo: tudo em e2e1, como antes
+        else if (e.status === 409) console.warn('Mensagens: este PC não entrou nos aparelhos da conta:', e.message); // já são 10
+        else throw e;
+      }
+    }
     published = tag;
     return { acct, k };
   }
@@ -145,6 +225,8 @@ function createDmE2E({ baseDir, storage, service }) {
     return (res.friends || []).find((f) => f.id === id) || null;
   }
 
+  const chavesDe = (lista) => [...new Set((Array.isArray(lista) ? lista : []).map((d) => String(d?.publicKey || '')).filter((c) => KEY_RE.test(c)))].slice(0, 10);
+
   async function send(to, text) {
     const { acct, k } = await ensurePublished();
     const f = await friendInfo(to);
@@ -153,19 +235,33 @@ function createDmE2E({ baseDir, storage, service }) {
         ? 'O servidor Razze ainda não tem mensagens criptografadas. Peça para quem cuida dele atualizar.'
         : `${f?.displayName || 'Esse amigo'} precisa atualizar o Nebula para receber mensagens criptografadas.`);
     }
-    const keyChanged = keys.pin(acct, to, f.dmKey);
-    const payload = seal({ privateKey: k.privateKey, myRaw: k.myRaw, toRaw: Buffer.from(f.dmKey, 'base64'), from: acct, to, text });
+    // A dmKey é do último app que o amigo abriu. Fora da lista de aparelhos, é um app antigo, que só lê e2e1
+    const dele = semAparelhos ? [] : chavesDe(f.dmKeys), paraTodos = dele.includes(f.dmKey);
+    const aparelhoNovo = dele.length > 0 && keys.learn(acct, to, dele, true);
+    const conhecida = keys.known(acct, to, f.dmKey);
+    const keyChanged = keys.pin(acct, to, f.dmKey) && !conhecida; // passou de um aparelho para outro dele: não é "chave trocada"
+    const base = { privateKey: k.privateKey, myRaw: k.myRaw, from: acct, to, text };
+    const payload = paraTodos
+      ? seal2({ ...base, destinos: [...dele, ...chavesDe((await service.api().dmDevices()).devices)].map((c) => Buffer.from(c, 'base64')).concat(k.myRaw) })
+      : seal({ ...base, toRaw: Buffer.from(f.dmKey, 'base64') });
     const res = await service.sendMessage(to, payload);
-    return { ...res, message: res?.message ? { ...res.message, text, e2e: true, ...(keyChanged ? { keyChanged: true } : {}) } : res?.message };
+    return { ...res, message: res?.message ? { ...res.message, text, e2e: true, ...(keyChanged ? { keyChanged: true } : {}), ...(aparelhoNovo ? { aparelhoNovo: true } : {}) } : res?.message };
   }
 
   function decode(acct, k, m) {
     if (!m || typeof m.text !== 'string') return m;
-    if (!m.text.startsWith(PREFIX)) return { ...m, plain: true };
+    if (m.text.startsWith(PREFIX2)) {
+      const r = open2({ privateKey: k.privateKey, myRaw: k.myRaw, from: m.from, to: m.to, payload: m.text });
+      if (!r) return { ...m, text: '', locked: true };
+      const aparelhoNovo = m.from !== acct && ID.test(String(m.from)) && keys.learn(acct, m.from, [Buffer.from(r.senderRaw).toString('base64')]);
+      return { ...m, text: r.text, e2e: true, ...(aparelhoNovo ? { aparelhoNovo: true } : {}) };
+    }
+    if (!m.text.startsWith(PREFIX)) return CIFRADA.test(m.text) ? { ...m, text: '', locked: true } : { ...m, plain: true };
     const r = open({ privateKey: k.privateKey, myRaw: k.myRaw, me: acct, from: m.from, to: m.to, payload: m.text });
     if (!r || r.locked) return { ...m, text: '', locked: true };
     // Só fixa a chave de quem mandou depois de abrir (antes disso, o cabeçalho não está autenticado)
-    const keyChanged = m.from !== acct && ID.test(String(m.from)) && keys.pin(acct, m.from, Buffer.from(r.senderRaw).toString('base64'));
+    const senderKey = Buffer.from(r.senderRaw).toString('base64'), conhecida = keys.known(acct, m.from, senderKey);
+    const keyChanged = m.from !== acct && ID.test(String(m.from)) && keys.pin(acct, m.from, senderKey) && !conhecida;
     return { ...m, text: r.text, e2e: true, ...(keyChanged ? { keyChanged: true } : {}) };
   }
 
@@ -184,16 +280,16 @@ function createDmE2E({ baseDir, storage, service }) {
     const f = await friendInfo(to);
     if (!f?.dmKey || !KEY_RE.test(f.dmKey)) throw new RazzeApiError(0, 'no_dm_key', 'Esse amigo ainda não tem a conexão direta.');
     const fixed = keys.pinned(acct, to);
-    if (fixed && fixed !== f.dmKey) throw new RazzeApiError(0, 'key_changed', 'A chave desse amigo mudou: a conexão direta espera uma mensagem dele.');
+    if (fixed && !keys.known(acct, to, f.dmKey)) throw new RazzeApiError(0, 'key_changed', 'A chave desse amigo mudou: a conexão direta espera uma mensagem dele.');
     if (!fixed) keys.pin(acct, to, f.dmKey);
     const payload = seal({ privateKey: k.privateKey, myRaw: k.myRaw, toRaw: Buffer.from(f.dmKey, 'base64'), from: acct, to, text, kind: 'sinal' });
-    await service.api().sendSignal(to, payload);
+    await service.api().sendSignal(to, payload, semAparelhos ? '' : k.aparelho);
     return { ok: true };
   }
   // Os sinais que chegaram (cada um vem uma vez só). Os que não abrem, velhos ou de outra chave ficam de fora
   async function signals() {
     const { acct, k } = await ensurePublished();
-    const res = await service.api().signals();
+    const res = await service.api().signals(semAparelhos ? '' : k.aparelho); // os do meu outro aparelho ficam na fila dele
     const out = [];
     for (const m of res?.signals || []) {
       if (!m || !ID.test(String(m.from)) || m.from === acct || typeof m.text !== 'string') continue;
@@ -202,7 +298,7 @@ function createDmE2E({ baseDir, storage, service }) {
       if (!r || r.locked || r.text.length > SIGNAL_MAX) continue;
       const senderKey = Buffer.from(r.senderRaw).toString('base64');
       const fixed = keys.pinned(acct, m.from);
-      if (fixed && fixed !== senderKey) continue;
+      if (fixed && !keys.known(acct, m.from, senderKey)) continue;
       if (!fixed) keys.pin(acct, m.from, senderKey);
       out.push({ from: m.from, text: r.text, createdAt: Number(m.createdAt) || 0 });
     }
@@ -210,9 +306,9 @@ function createDmE2E({ baseDir, storage, service }) {
   }
 
   // Trocou de conta ou de servidor: esquece quem sou
-  function reset() { account = ''; published = ''; serverOld = false; }
+  function reset() { account = ''; published = ''; serverOld = false; semAparelhos = false; }
 
   return { send, messages, sendSignal, signals, reset, ensurePublished };
 }
 
-module.exports = { createDmE2E, seal, open, createKeyStore };
+module.exports = { createDmE2E, seal, open, seal2, open2, createKeyStore };

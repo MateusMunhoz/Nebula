@@ -369,7 +369,7 @@ async function loadRazzeState() {
     $('razzeAuth').hidden = on;
     $('razzeAccount').hidden = !on;
     $('razzeStepNetworks').hidden = !on;
-    if (!on) { setFriendsData({}); dmStop(); razzeUser = null; anunciarContaNaSala(); if (typeof renderSeguranca === 'function') renderSeguranca(); }
+    if (!on) { save('ultimaConta', ''); setFriendsData({}); dmStop(); razzeUser = null; anunciarContaNaSala(); if (typeof renderSeguranca === 'function') renderSeguranca(); }
   };
   account(state.authenticated);
   $('profileAccountHint').textContent = state.authenticated ? '' : state.configured ? 'Entre na sua conta para ter amigos, mensagens privadas e ver as salas deles.' : 'O servidor da conta não está configurado. Confira em Configurações › Rede.';
@@ -392,6 +392,7 @@ async function loadRazzeState() {
     if (typeof syncBioComConta === 'function') syncBioComConta(user); // a frase do perfil (renderer/conta.js)
     if (typeof avisarIdentificador === 'function') avisarIdentificador(); // conta de antes do identificador: avisa uma vez
     if (typeof renderSeguranca === 'function') renderSeguranca();
+    if (user?.id) save('ultimaConta', user.id);
     if (user?.id) void dmStart(user.id); // mensagens diretas desta conta (renderer/mensagens.js)
     $('razzeAccountName').textContent = user?.displayName || user?.email || 'Sua conta';
     // O identificador (nome#1234) na frente do e-mail: é o que os amigos usam para adicionar
@@ -406,6 +407,7 @@ async function loadRazzeState() {
     setRazzeStatus(error.message);
     const current = await window.api.razzeState().catch(() => ({ authenticated: false }));
     account(current.authenticated);
+    if (current.authenticated && !razzeUser) void dmStart(load('ultimaConta')); // sem internet: o histórico deste PC abre assim mesmo
   }
 }
 

@@ -20,6 +20,7 @@ const dm = {
   account: '', convs: new Map(), bar: [], cursor: 0, timer: null, polling: false,
   unsupported: false, error: '', filter: '',
   tela: false, // Mensagens em tela inteira (renderDmTela)
+  mudas: new Set(), // conversas silenciadas (mensagens-conversa.js)
 };
 let dmPanelTab = 'convs'; // o painel do envelope: convs (as conversas) | friends (Adicionar amigo por cima delas)
 
@@ -31,10 +32,11 @@ function dmSaveBar() {
   save(dmKey('dmUnread'), JSON.stringify(Object.fromEntries([...dm.convs].filter(([, c]) => c.unread).map(([id, c]) => [id, c.unread]))));
 }
 function friendName(id) {
+  if (dmEhVoce(id)) return 'Você';
   return friendsData.friends.find((f) => f.id === id)?.displayName || dm.convs.get(id)?.name || 'Amigo';
 }
 function friendOnline(id) { return !friendsData.error && !!friendsData.friends.find((f) => f.id === id)?.online; }
-function dmUnreadTotal() { let n = 0; for (const c of dm.convs.values()) n += c.unread; return n; }
+function dmUnreadTotal() { let n = 0; for (const c of dm.convs.values()) if (!dmMuda(c.id)) n += c.unread; return n; }
 function dmConv(id) {
   let c = dm.convs.get(id);
   if (!c) { c = { id, name: '', messages: [], loaded: false, unread: 0, last: null, el: null, shown: 0 }; dm.convs.set(id, c); }
@@ -58,7 +60,7 @@ function dmSaveConv(c) {
 function dmAdd(c, m) {
   if (c.messages.some((x) => x.id === m.id)) return false;
   c.messages.push({ id: m.id, seq: m.seq || 0, from: m.from, text: m.text, createdAt: m.createdAt,
-    ...(m.e2e ? { e2e: true } : {}), ...(m.plain ? { plain: true } : {}), ...(m.locked ? { locked: true } : {}), ...(m.keyChanged ? { keyChanged: true } : {}),
+    ...(m.e2e ? { e2e: true } : {}), ...(m.plain ? { plain: true } : {}), ...(m.locked ? { locked: true } : {}), ...(m.keyChanged ? { keyChanged: true } : {}), ...(m.aparelhoNovo ? { aparelhoNovo: true } : {}),
     ...(m.direto ? { direto: true } : {}), ...(m.file ? { file: m.file } : {}) });
   c.messages.sort((a, b) => a.createdAt - b.createdAt || a.seq - b.seq);
   c.last = c.messages.at(-1);
@@ -71,6 +73,7 @@ async function dmStart(account) {
   dmStop();
   dm.account = account;
   dm.cursor = Number(load(dmKey('dmCursor'), '0')) || 0;
+  dm.mudas = dmLerMudas();
   let bar = [], unread = {};
   try { bar = JSON.parse(load(dmKey('dmBar'), '[]')); } catch {}
   try { unread = JSON.parse(load(dmKey('dmUnread'), '{}')); } catch {}
@@ -83,6 +86,8 @@ async function dmStart(account) {
   let aberta = false; // uma janela aberta por vez (de antes podiam ser várias): fica a primeira
   for (const b of dm.bar) { if (b.open && aberta) b.open = false; aberta ||= b.open; }
   for (const b of dm.bar) { const c = dmConv(b.id); if (b.open) await dmLoadConv(c); }
+  await dmCarregarEspera();
+  if (dm.account !== account) return;
   renderDm();
   window.api.dmRetencao(dmRetencaoDias(), account).catch(() => {});
   void dmPoll();
@@ -115,9 +120,10 @@ async function dmPoll() {
         const mine = m.from === account;
         const c = dmConv(mine ? m.to : m.from);
         await dmLoadConv(c);
+        if (mine) dmTirarDaFila(c, m);
         if (!dmAdd(c, m)) continue;
         changed.add(c);
-        if (!mine && !dmIsOpen(c.id)) { c.unread++; dmPutInBar(c.id, false); incoming = true; }
+        if (!mine && !dmIsOpen(c.id)) { c.unread++; dmPutInBar(c.id, false); incoming ||= !dmMuda(c.id); }
         const cv = !mine && conviteDaMensagem(m);
         if (cv?.chamada && Date.now() - m.createdAt < CHAMADA_AVISO_MS) ligando = { cv, quem: friendName(c.id) };
       }
@@ -128,7 +134,7 @@ async function dmPoll() {
   } catch (error) {
     // Servidor Razze antigo, sem mensagens diretas: para de perguntar e avisa na aba
     if (error?.message?.includes('Endpoint não encontrado')) dm.unsupported = true;
-    dm.error = error?.message || 'Não foi possível buscar as mensagens.';
+    dm.error = dmErroDeRede(error) ? 'Sem conexão. O que você escrever vai quando ela voltar.' : dmTextoDoErro(error);
   } finally {
     dm.polling = false;
   }
@@ -136,6 +142,10 @@ async function dmPoll() {
   if (ligando) avisarChamada(ligando.cv, ligando.quem);
   else if (incoming) void appSounds.play('dm');
   if (changed.size || incoming) dmSaveBar();
+  if (!dm.error) { // a conexão está de pé
+    dmMandarFilas();
+    if (!razzeUser) void refreshRazzeState(); // abriu sem internet: agora carrega a conta e os amigos
+  }
   renderDm();
 }
 
@@ -144,21 +154,22 @@ async function dmSend(c) {
   const text = input.value.trim();
   if (!text) return;
   c.el.status.textContent = '';
-  // O campo nunca é desativado (isso tiraria o foco): limpa na hora e, se não for, devolve o texto
+  // O campo nunca é desativado (isso tiraria o foco). A mensagem entra na conversa na hora: sem internet, espera nela
   input.value = '';
   fitDmInput(input);
+  if (dmEhVoce(c.id)) {
+    dmAdd(c, { id: diretoNovaId(), from: dm.account, text, createdAt: Date.now() });
+    dmSaveConv(c);
+    renderDm();
+    return dmScrollEnd(c, true);
+  }
   const p = diretoAberto(c.id);
   if (p) { diretoTexto(p, c, text); renderDm(); dmScrollEnd(c, true); return; }
   diretoGarantir(c.id);
-  try {
-    const res = await window.api.razzeSendMessage(c.id, text);
-    if (res?.message) { dmAdd(c, res.message); dmSaveConv(c); }
-  } catch (error) {
-    c.el.status.textContent = 'Não foi enviada: ' + String(error?.message || 'erro desconhecido').replace(/^.*RazzeApiError: /, '');
-    if (!input.value) { input.value = text; fitDmInput(input); }
-  } finally {
-    renderDm();
-  }
+  dmPorNaFila(c, text);
+  renderDm();
+  dmScrollEnd(c, true);
+  await dmMandarFila(c);
 }
 
 // ---------- Barra de conversas ----------
@@ -208,7 +219,7 @@ function toggleDmPin(id) {
 // Clique fora de uma janela aberta (e do chip dela) minimiza, menos as travadas. Diálogos, balões de dica e
 // avisos não contam como "fora" (podem ter sido abertos por algo dentro da janela, como o Entrar de um convite).
 function minimizeDmOutside(target) {
-  if (dm.tela || target.closest?.('dialog, .dialog, #tipBubble, .toast')) return; // a tela inteira só fecha pelos botões dela ou Esc
+  if (dm.tela || target.closest?.('dialog, .dialog, #tipBubble, .toast, #menuSolto')) return; // a tela inteira só fecha pelos botões dela ou Esc
   // Num chip de outra conversa (ou no "+N"), quem troca é o clique, que abre a outra no lugar (openDm). Minimizar já
   // aqui, no pointerdown, tirava a janela, as fotos andavam para a esquerda e o clique caía fora do chip
   if (target.closest?.('.dm-chip, #dmMoreMenu, #dmTrilho')) return;
@@ -307,6 +318,7 @@ function dmElements(c) {
   win.append(empty, list, status, modo, form);
   const chip = document.createElement('div');
   chip.className = 'dm-chip';
+  chip.dataset.id = c.id;
   chip.tabIndex = 0;
   chip.setAttribute('role', 'button');
   // Aberta, o chip é o topo da janela: clicar nele (na pessoa) não fecha, só leva ao campo; quem minimiza é o "—"
@@ -338,9 +350,11 @@ function dmElements(c) {
   const pin = dmIconButton('dm-chip-btn dm-pin', ICON.pin, 'Travar aberta', () => toggleDmPin(c.id));
   const min = dmIconButton('dm-chip-btn dm-min', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg>', 'Minimizar', () => minimizeDm(c.id));
   const close = dmIconButton('dm-chip-btn', ICON.close, 'Fechar a conversa (o histórico fica salvo neste PC)', () => closeDm(c.id));
+  const mais = dmIconButton('dm-chip-btn dm-mais', ICON.more, 'Opções: silenciar, apagar deste PC', () => abrirMenuConversa(c.id, mais, true));
+  if (dmEhVoce(c.id)) call.hidden = true;
   const extra = document.createElement('span');
   extra.className = 'dm-chip-extra';
-  extra.append(nomeBox, call, telaBtn, pin, min, close);
+  extra.append(nomeBox, call, telaBtn, mais, pin, min, close);
   chip.append(av, extra);
   slot.append(win, chip);
   c.el = { slot, win, list, empty, status, input, chip, av, dot, name, sub, badge, pin, min, telaBtn, modo, attach };
@@ -382,8 +396,8 @@ function dmMessageEl(c, m, prev) {
   const convite = conviteDaMensagem(m); // convite para uma sala: vira um cartão com Entrar (salas-amigos.js)
   if (m.locked) {
     text.classList.add('dm-locked');
-    text.textContent = 'Mensagem criptografada para outro PC: não dá para abrir aqui.';
-    text.title = 'Ela foi cifrada para a chave de outro PC desta conta (ou de antes de trocar de PC).';
+    text.textContent = 'Mensagem criptografada para outro aparelho seu: não dá para abrir aqui.';
+    text.title = 'Ela foi cifrada para outro PC, celular ou app do Nebula desta conta, ou é de antes de trocar de PC. Abra por lá.';
   } else if (!convite) textWithLinks(text, m.text);
   // O nome sai da linha do texto e vai para o cabeçalho do bloco, junto com a hora
   const head = document.createElement('p');
@@ -406,12 +420,43 @@ function dmMessageEl(c, m, prev) {
     note.textContent = `A chave de segurança de ${friendName(c.id)} mudou. Acontece quando a pessoa troca de PC ou reinstala o app; se não foi isso, confirme com ela por outro meio.`;
     body.append(note);
   }
+  if (m.aparelhoNovo) {
+    const note = document.createElement('p');
+    note.className = 'dm-aparelho-novo';
+    note.textContent = `${friendName(c.id)} entrou num aparelho novo, que também recebe esta conversa. Se estranhar, confirme com a pessoa por outro meio.`;
+    body.append(note);
+  }
   body.append(head);
   if (line.childNodes.length) body.append(line);
   if (convite) body.append(cartaoConvite(convite, mine, friendName(c.id), m.createdAt));
   if (m.file) body.append(diretoCartao(c, m));
-  li.append(when, body);
+  // Esperando a internet, ou recusada pelo servidor (mensagens-conversa.js)
+  if (m.seq === DM_RECUSADA || (m.seq === DM_ESPERA && c.semRede)) {
+    li.classList.add('dm-esperando');
+    const nota = document.createElement('p');
+    nota.className = 'dm-espera' + (m.seq === DM_RECUSADA ? ' recusada' : '');
+    nota.innerHTML = ICON[m.seq === DM_RECUSADA ? 'warn' : 'clock'];
+    nota.append(m.seq === DM_RECUSADA ? 'Não foi enviada' : 'Vai quando a internet voltar');
+    body.append(nota);
+  }
+  const mais = dmIconButton('dm-chip-btn dm-msg-mais', ICON.more, 'Copiar ou apagar', () => abrirMenuSolto(mais, itensDaMensagem(c, m), { rotulo: 'Opções da mensagem', teclado: true }));
+  li.oncontextmenu = (e) => {
+    if (e.target.closest('img, a') || String(getSelection())) return; // imagem, link e texto selecionado têm o menu deles
+    e.preventDefault();
+    abrirMenuSolto({ x: e.clientX, y: e.clientY }, itensDaMensagem(c, m), { rotulo: 'Opções da mensagem' });
+  };
+  li.append(when, body, mais);
   return li;
+}
+
+// A foto da conversa: a inicial do amigo com o status, ou o lápis das suas anotações
+function dmFoto(id) {
+  if (!dmEhVoce(id)) return hubAvatar(friendName(id), friendOnline(id), statusDoAmigo(id));
+  const f = document.createElement('span');
+  f.className = 'avatar dm-foto-voce';
+  f.innerHTML = ICON.edit;
+  f.setAttribute('aria-hidden', 'true');
+  return f;
 }
 
 function renderDmWindow(c, open) {
@@ -423,13 +468,14 @@ function renderDmWindow(c, open) {
   el.chip.setAttribute('aria-expanded', String(open));
   el.dot.classList.toggle('on', online);
   el.dot.title = online ? STATUS[statusDoAmigo(c.id)].rotulo.replace('Disponível', 'Online') : 'Offline';
-  el.chip.classList.toggle('offline', !online);
+  el.chip.classList.toggle('offline', !online && !dmEhVoce(c.id));
+  el.chip.classList.toggle('muda', dmMuda(c.id));
   el.chip.setAttribute('aria-label', `${friendName(c.id)}, ${online ? 'online' : 'offline'}${c.unread ? `, ${c.unread} não ${c.unread === 1 ? 'lida' : 'lidas'}` : ''}`);
   el.name.textContent = friendName(c.id);
   if (el.av.dataset.name !== friendName(c.id)) { // a foto (a inicial na cor da pessoa) só muda junto com o nome
     el.av.dataset.name = friendName(c.id);
     el.av.querySelector('.avatar')?.remove();
-    el.av.prepend(hubAvatar(friendName(c.id)));
+    el.av.prepend(dmFoto(c.id));
   }
   el.badge.hidden = !c.unread;
   el.badge.textContent = c.unread > 99 ? '99+' : String(c.unread);
@@ -454,7 +500,8 @@ function renderDmWindow(c, open) {
     if (atEnd || !el.list.dataset.scrolled) { el.list.scrollTop = el.list.scrollHeight; el.list.dataset.scrolled = '1'; }
   }
   el.empty.hidden = c.messages.length > 0;
-  el.empty.textContent = `Comece a conversa com ${friendName(c.id)}. As mensagens são criptografadas de ponta a ponta: só vocês dois leem. Com os dois online, vão direto de PC para PC (e dá para mandar imagens e arquivos); senão, pelo servidor, que guarda por 30 dias. Ficam salvas, protegidas, neste PC.`;
+  if (dmEhVoce(c.id)) el.empty.textContent = 'Escreva aqui o que quiser lembrar: um link, uma senha de sala, uma ideia. Só você vê, e fica só neste PC.' + (dmRetencaoDias() ? ' Com o histórico em 30 dias, as anotações também somem depois disso.' : '');
+  else el.empty.textContent = `Comece a conversa com ${friendName(c.id)}. As mensagens são criptografadas de ponta a ponta: só vocês dois leem. Com os dois online, vão direto de PC para PC (e dá para mandar imagens e arquivos); senão, pelo servidor, que guarda por 30 dias. Ficam salvas, protegidas, neste PC.`;
 }
 
 function renderDmBar() {
@@ -500,7 +547,7 @@ function renderDmTrilho() {
     bt.title = nome;
     bt.setAttribute('aria-label', `${nome}${online ? ', online' : ''}${c.unread ? `, ${c.unread} não ${c.unread === 1 ? 'lida' : 'lidas'}` : ''}`);
     if (b.id === aberta.id) bt.setAttribute('aria-current', 'true');
-    bt.append(hubAvatar(nome, online, statusDoAmigo(c.id)));
+    bt.append(dmFoto(c.id));
     if (c.unread) { const n = document.createElement('span'); n.className = 'hub-badge'; n.textContent = c.unread > 99 ? '99+' : String(c.unread); bt.append(n); }
     // Na pessoa da conversa aberta, o clique não fecha: só volta ao campo de escrever
     bt.onclick = () => { if (b.id === aberta.id) c.el.input.focus(); else void openDm(b.id); };
@@ -532,7 +579,7 @@ function renderDmTrilho() {
 // O nome é com quem é a conversa (bolinha verde se está online); a última mensagem sendo sua, a linha fica apagada
 function renderDmBarHint() {
   const hint = $('dmBarHint');
-  const ultima = [...dm.convs.values()].filter((c) => c.last).sort((a, b) => (b.last.createdAt || 0) - (a.last.createdAt || 0))[0];
+  const ultima = [...dm.convs.values()].filter((c) => c.last && !dmEhVoce(c.id)).sort((a, b) => (b.last.createdAt || 0) - (a.last.createdAt || 0))[0];
   hint.textContent = '';
   hint.classList.toggle('minha', !!ultima && ultima.last.from === dm.account);
   if (!ultima) {
@@ -698,16 +745,17 @@ function fillDmList(prefix = 'dmPanel') {
   const focoId = box.contains(document.activeElement) ? document.activeElement.dataset.id : ''; // a lista é refeita a cada busca
   $(prefix + 'Unsupported').hidden = !dm.unsupported;
   $(prefix + 'Error').textContent = !dm.unsupported && dm.error ? dm.error : '';
-  const ids = new Set([...friendsData.friends.map((f) => f.id), ...[...dm.convs.values()].filter((c) => c.last).map((c) => c.id)]);
+  const ids = new Set([dm.account, ...friendsData.friends.map((f) => f.id), ...[...dm.convs.values()].filter((c) => c.last).map((c) => c.id)]);
   const needle = semAcento(dm.filter.trim());
   const rows = [...ids].map((id) => ({ id, c: dm.convs.get(id), name: friendName(id) }))
     .filter((r) => !needle || semAcento(r.name).includes(needle))
-    .sort((a, b) => (b.c?.last?.createdAt || 0) - (a.c?.last?.createdAt || 0) || a.name.localeCompare(b.name, 'pt-BR'));
+    .sort((a, b) => dmEhVoce(b.id) - dmEhVoce(a.id) || (b.c?.last?.createdAt || 0) - (a.c?.last?.createdAt || 0) || a.name.localeCompare(b.name, 'pt-BR'));
   const itens = [];
   let grupoAntes = '';
   for (const { id, c, name } of rows) {
     const last = c?.last;
-    const grupo = dmGrupo(last?.createdAt);
+    const voce = dmEhVoce(id); // as suas anotações ficam sempre no alto, fora dos grupos
+    const grupo = voce ? '' : dmGrupo(last?.createdAt);
     // O título do grupo entra antes da primeira conversa dele (na busca, sem títulos)
     if (!needle && grupo !== grupoAntes) {
       const h = document.createElement('li');
@@ -723,25 +771,28 @@ function fillDmList(prefix = 'dmPanel') {
     li.dataset.id = id;
     li.setAttribute('role', 'button');
     li.onclick = () => void openDm(id);
-    li.onkeydown = (e) => { if (e.key === 'Enter') void openDm(id); };
+    li.onkeydown = (e) => { if (e.key === 'Enter') void openDm(id); if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { e.preventDefault(); abrirMenuConversa(id, li, true); } };
     // Sem mensagem: só o nome, sem linha embaixo
     const info = hubInfo(name, '');
     const meta = info.querySelector('.hub-room-meta');
-    if (!last) meta.remove();
+    if (voce && !last) meta.textContent = 'Suas anotações, só neste PC';
+    else if (!last) meta.remove();
     else {
       // "você:" mais apagado; a mensagem que não deu para abrir vira o cadeado e "mensagem"
-      if (last.from === dm.account) { const v = document.createElement('span'); v.className = 'dm-voce'; v.textContent = 'você:'; meta.append(v); }
+      if (last.from === dm.account && !voce) { const v = document.createElement('span'); v.className = 'dm-voce'; v.textContent = 'você:'; meta.append(v); }
       if (last.locked) { meta.insertAdjacentHTML('beforeend', ICON.lock); meta.append('mensagem'); }
       else meta.append(dmPreview({ ...last, from: '' }));
     }
-    li.append(hubAvatar(name, friendOnline(id), statusDoAmigo(id)), info);
+    if (dmMuda(id)) { const s = document.createElement('span'); s.className = 'dm-mudo'; s.innerHTML = ICON.sinoOff; s.title = 'Silenciada'; s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'Silenciada'); info.querySelector('strong').append(s); }
+    li.classList.toggle('muda', dmMuda(id));
+    li.append(dmFoto(id), info);
     if (last || c?.unread) {
       const lado = document.createElement('span');
       lado.className = 'dm-conv-lado';
       if (last) {
         const t = document.createElement('time');
         t.className = 'hub-conv-time';
-        t.textContent = dmHora(last.createdAt, grupo);
+        t.textContent = dmHora(last.createdAt, voce ? dmGrupo(last.createdAt) : grupo);
         lado.append(t);
       }
       if (c?.unread) { const n = document.createElement('span'); n.className = 'hub-badge'; n.textContent = String(c.unread); lado.append(n); }
@@ -767,6 +818,7 @@ function fillDmOnline(needle) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'dm-online-person';
+    b.dataset.id = f.id;
     const atv = dmAtividade(f);
     if (atv) b.classList.add('ativo');
     else b.title = `Conversar com ${f.displayName}`;
@@ -913,18 +965,18 @@ function renderDmTela() {
   }
   if (!on) return;
   $('dmTelaVazia').hidden = !!c;
-  $('dmTelaLigar').hidden = $('dmTelaJanela').hidden = !c;
+  $('dmTelaMais').hidden = $('dmTelaJanela').hidden = !c;
+  $('dmTelaLigar').hidden = !c || dmEhVoce(c.id);
   $('dmTelaNome').textContent = c ? friendName(c.id) : '';
   $('dmTelaSub').textContent = c ? c.el.sub.textContent : '';
-  const av = $('dmTelaAv'), chave = c ? `${c.id}|${friendOnline(c.id)}` : '';
+  const av = $('dmTelaAv'), chave = c ? `${c.id}|${friendOnline(c.id)}|${statusDoAmigo(c.id)}` : '';
   if (av.dataset.chave !== chave) { // a foto só muda com a pessoa ou o online (isto roda a cada busca)
     av.dataset.chave = chave;
-    av.replaceChildren(...(c ? [hubAvatar(friendName(c.id), friendOnline(c.id), statusDoAmigo(c.id))] : []));
+    av.replaceChildren(...(c ? [dmFoto(c.id)] : []));
   }
   fillDmList('dmTela');
   // A conversa aberta fica marcada na lista
-  const nome = c ? friendName(c.id) : null;
-  for (const li of $('dmTelaConvList').querySelectorAll('.hub-conv')) li.classList.toggle('atual', !!nome && li.querySelector('strong')?.textContent === nome);
+  for (const li of $('dmTelaConvList').querySelectorAll('.hub-conv')) li.classList.toggle('atual', !!c && li.dataset.id === c.id);
 }
 
 // ---------- Configurações › Mensagens privadas ----------
@@ -954,6 +1006,8 @@ function setupDm() {
   $('dmBackup').onchange = () => { appPreferences.mensagens = { ...appPreferences.mensagens, backup: $('dmBackup').checked }; saveAppPreferences(); renderDmConfig(); };
   renderDmConfig();
   $('dmBarLabel').onclick = () => setDmPanel($('dmPanel').hidden);
+  setIcon($('dmTelaMais'), 'more', 'Opções: silenciar, apagar deste PC');
+  $('dmTelaMais').onclick = () => { const b = dm.bar.find((x) => x.open); if (b) abrirMenuConversa(b.id, $('dmTelaMais'), true); };
   $('dmPanelClose').onclick = () => { setDmPanel(false); $('dmBarLabel').focus(); };
   // Adicionar amigo: com pedido recebido abre em Recebidos; fechar volta para as conversas
   $('dmAddOpen').onclick = () => {

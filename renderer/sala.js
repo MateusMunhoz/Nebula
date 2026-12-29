@@ -300,6 +300,7 @@ function enterRoom(welcome, owner, host, port, cloud = null) {
   resetBiosDaSala();
   resetAtvDaSala();
   resetStatusDaSala();
+  resetPlaylistsDaSala();
   esquecerProvas();
   resetProfileBgs(); // os ids são da sala: o que sabia do fundo de cada um não vale na próxima (fundo-perfil.js)
   for (const m of welcome.members) state.members.set(m.id, { name: m.name, sharing: m.sharing, version: m.version, addrs: m.addrs || [], shareInfo: m.shareInfo || null, avatar: m.avatar || '', avatarFull: m.avatarFull || '', nameFont: AppPreferences.cleanNameFont(m.nameFont), razze: limparContaSala(m.razze), lider: m.lider === true, muteRoom: m.muteRoom === true });
@@ -336,6 +337,8 @@ function enterRoom(welcome, owner, host, port, cloud = null) {
   checkUpdates();
   void appSounds.play('enter'); // você entrou
   mandarStatusNaSala();
+  mandarPlaylistsNaSala();
+  pedirPlaylistsDaSala();
   pedirProvas();
   registrarPasseSala();
   publicarSalaInternet();
@@ -566,6 +569,7 @@ async function rejoin(host, timeoutMs) {
   renderShareBox();
   updateStage();
   mandarStatusNaSala();
+  mandarEsperaDoChat(); // o que você escreveu com a conexão caída (chat.js)
   publicarSalaInternet(); // o host ou o passe da sala podem ter mudado enquanto a conexão estava fora
   toast(sameHost ? 'Conexão com a sala de volta.' : state.isOwner ? 'Você agora é o host da sala.' : `${nameOf(state.hostId)} agora é o host da sala.`);
   return true;
@@ -590,6 +594,7 @@ function onRoomMessage(m) {
       if (!back && !m.resumed && appPreferences.sounds.salaGente) void appSounds.play('join'); // só entrou na sala: som só se a pessoa pediu
       if (!back) toast(`${m.name} entrou na sala`);
       mandarStatusNaSala(m.id);
+      mandarPlaylistsNaSala(m.id);
       pedirProvas();
       checkUpdates();
       publicarSalaInternet();
@@ -602,6 +607,7 @@ function onRoomMessage(m) {
       state.order = state.order.filter((id) => id !== m.id);
       voice.remove(m.id);
       statusDaSala.delete(m.id);
+      esquecerPlaylistsDe(m.id);
       esquecerProvas(m.id);
       if (update.busy?.from === m.id) cancelDownload();
       chatMemberLeft(m.id);
@@ -669,6 +675,7 @@ function onRoomMessage(m) {
       setMusicas(m.list, m.now);
       break;
     case 'musica-erro':
+      if (pls.tocando?.esperando) { pls.tocando.recusou(); break; } // a playlist tenta de novo quando abrir vaga
       toast(m.text, 'error');
       break;
     case 'signal':
@@ -702,6 +709,7 @@ function onRoomMessage(m) {
 function handleSignal(from, data) {
   if (data.side === 'voice') return voice.receive(from, data);
   if (data.side === 'lider') return lider.receive(from, data); // a voz da subsala Líder (voice.js)
+  if (data.side === 'pl') return receberPlaylists(from, data);
   if (data.side === 'viewer') {
     // Mensagem de alguém que assiste (ou quer assistir) a minha tela
     if (data.subscribe) return addWatcher(from, data.once === true, data.cam === true);

@@ -111,3 +111,26 @@ test('backup no celular: exporta o texto das conversas e, ao importar, junta pel
   assert.equal(outro.importAll(A, [{ friend: '../x', messages: [] }, null]), 0);
   assert.throws(() => outro.importAll('../conta', exportado));
 });
+
+test('A fila de envio sobrevive a fechar o app: seq -1 (esperando) e -2 (recusada) voltam do arquivo', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dm-fila-'));
+  const conta = 'a'.repeat(32), amigo = 'b'.repeat(32);
+  const novo = () => createDmStore(dir);
+  novo().save(conta, amigo, { name: 'Ana', messages: [-1, -2].map((seq, i) => ({ id: `m${i}`, seq, from: conta, text: 'oi', createdAt: 1 + i })) });
+  assert.deepEqual(novo().load(conta, amigo).messages.map((m) => m.seq), [-1, -2]);
+  novo().save(conta, conta, { name: 'Você', messages: [{ id: 'n', from: conta, text: 'lembrar', createdAt: 5 }] });
+  assert.deepEqual(novo().list(conta).map((c) => c.friend).sort(), [conta, amigo]);
+  novo().save(conta, amigo, { name: 'Ana', messages: [] });
+  assert.deepEqual(novo().list(conta).map((c) => c.friend), [conta]); // apagada, some da lista
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('mensagem cifrada que uma versão antiga gravou como texto aparece trancada', (t) => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dm-e2e2-'));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const eu = 'a'.repeat(32), amigo = 'b'.repeat(32);
+  fs.mkdirSync(path.join(d, eu));
+  fs.writeFileSync(path.join(d, eu, amigo + '.json'), JSON.stringify({ name: 'Bia', messages: [{ id: 'x', from: amigo, text: 'e2e2:AbC', createdAt: 1, plain: true }] }));
+  const [m] = createDmStore(d).load(eu, amigo).messages;
+  assert.deepEqual([m.text, m.locked, m.plain], ['', true, undefined]);
+});

@@ -149,6 +149,7 @@ function renderFila() {
         filaBotao('chevronUp', 'Subir (Alt+↑)', () => filaMover(e, f, i - 1), i === 0),
         filaBotao('chevronDown', 'Descer (Alt+↓)', () => filaMover(e, f, i + 1), i === n - 1));
     }
+    acoes.append(filaBotao('salvar', 'Salvar numa playlist', () => menuSalvarNaPlaylist({ video: f.videoId, titulo: f.title }, li)));
     if (can || meu) acoes.append(filaBotao('close', 'Tirar da fila', () => filaTirar(e, f, i), false, 'fila-tirar'));
     li.append(puxador, num, info, acoes);
     if (can) {
@@ -222,7 +223,7 @@ function setupFila() {
   $('filaPopLista').ondragleave = (ev) => { if (!$('filaPopLista').contains(ev.relatedTarget)) for (const x of $('filaPopLista').children) x.classList.remove('soltar-cima', 'soltar-baixo'); };
   $('filaPop').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fecharFila(true); } });
   document.addEventListener('pointerdown', (e) => {
-    if (filaPop && !e.target.closest?.('#filaPop, .music-fila-btn, #navMusicMenu, #musicPop, #ytEscolher, .modal')) fecharFila(false);
+    if (filaPop && !e.target.closest?.('#filaPop, .music-fila-btn, #navMusicMenu, #musicPop, #ytEscolher, #menuSolto, .modal')) fecharFila(false);
   });
   addEventListener('resize', () => { if (filaPop) posicionarFila(); });
 }

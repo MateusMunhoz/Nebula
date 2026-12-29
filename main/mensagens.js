@@ -43,8 +43,9 @@ function createDmStore(baseDir, { storage = null, now = () => Date.now() } = {})
   const clean = (m) => {
     if (!m || typeof m.id !== 'string' || typeof m.text !== 'string' || !ID.test(String(m.from))) return null;
     const file = m.file ? cleanFile(m.file) : null;
+    if (m.plain && /^e2e\d+:/.test(m.text)) m = { ...m, text: '', plain: false, locked: true }; // cifrada que uma versão antiga gravou como texto
     return { id: m.id.slice(0, 64), seq: Number(m.seq) || 0, from: String(m.from), text: m.text.slice(0, 2000), createdAt: Number(m.createdAt) || 0,
-      ...(m.e2e ? { e2e: true } : {}), ...(m.plain ? { plain: true } : {}), ...(m.locked ? { locked: true } : {}), ...(m.keyChanged ? { keyChanged: true } : {}),
+      ...(m.e2e ? { e2e: true } : {}), ...(m.plain ? { plain: true } : {}), ...(m.locked ? { locked: true } : {}), ...(m.keyChanged ? { keyChanged: true } : {}), ...(m.aparelhoNovo ? { aparelhoNovo: true } : {}),
       ...(m.direto ? { direto: true } : {}), ...(file ? { file } : {}) };
   };
   const fresh = (m) => !cutoff() || m.createdAt >= cutoff();

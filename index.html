@@ -315,6 +315,27 @@
     </form>
   </div>
   <!-- A fila de músicas do canal (renderer/musica-fila.js): preso ao botão Fila da tela da música ou à pílula do canal -->
+  <!-- A janela Música: o que toca, um campo só, as playlists e a aberta (renderer/musica-janela.js) -->
+  <div id="musicaJanela" class="modal global mj" hidden>
+    <div class="dialog mj-caixa" role="dialog" aria-modal="true" aria-labelledby="mjTitulo">
+      <h2 id="mjTitulo" class="mj-titulo">Música</h2>
+      <div class="mj-topo-barra"><section id="mjAgora" class="mj-agora" aria-label="Tocando agora"></section><button id="mjFechar" type="button" class="btn icon"></button></div>
+      <form id="mjForm" class="mj-form">
+        <input id="mjCampo" type="text" maxlength="500" autocomplete="off" spellcheck="false" placeholder="Nome da música, ou link do YouTube" aria-label="Nome da música, link de um vídeo ou de uma playlist do YouTube">
+        <button id="mjIr" type="submit" class="btn primary"></button>
+      </form>
+      <div id="mjAchado" class="mj-achado" role="status" hidden></div>
+      <div class="mj-corpo">
+        <nav class="mj-lado" aria-label="Playlists">
+          <div class="mj-lado-titulo"><h3>Suas playlists</h3><button id="mjNova" type="button" class="btn icon"></button></div>
+          <ul id="mjMinhas"></ul>
+          <div id="mjDaSalaTitulo" class="mj-lado-titulo" hidden><h3>De quem está na sala</h3></div>
+          <ul id="mjDaSala"></ul>
+        </nav>
+        <div id="mjCentro" class="mj-centro"></div>
+      </div>
+    </div>
+  </div>
   <div id="filaPop" class="music-fila-pop" role="dialog" aria-labelledby="filaPopTitulo" hidden>
     <div class="fila-head"><strong id="filaPopTitulo">Fila</strong><button id="filaPopFechar" type="button" class="btn icon"></button></div>
     <p id="filaPopTocando" class="fila-tocando"><span class="song-eq" aria-hidden="true"><span></span><span></span><span></span></span><span></span></p>
@@ -368,6 +389,7 @@
         <span id="dmTelaAv" class="dm-tela-av"></span>
         <span class="dm-nome-box"><strong id="dmTelaNome"></strong><span id="dmTelaSub" class="dm-sub"></span></span>
         <button id="dmTelaLigar" type="button" class="dm-chip-btn" title="Ligar (cria uma sala só para vocês e entra na voz)" aria-label="Ligar"></button>
+        <button id="dmTelaMais" type="button" class="dm-chip-btn" aria-haspopup="menu"></button>
         <button id="dmTelaJanela" type="button" class="dm-chip-btn" title="Voltar para a janelinha" aria-label="Voltar para a janelinha"></button>
         <button id="dmTelaFechar" type="button" class="dm-chip-btn" title="Fechar (Esc)" aria-label="Fechar as mensagens"></button>
       </header>
@@ -1208,6 +1230,9 @@
         <section id="settingsPanel-colors" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-colors" hidden>
           <div class="settings-row"><span id="themesLabel" class="settings-label">Temas prontos</span><div id="themeList" class="theme-list" role="radiogroup" aria-labelledby="themesLabel"></div><small id="themeHint" class="hint"></small></div>
           <h3 id="colorsTitle">Cores do layout<button type="button" class="tip" data-tip="Um código como #3366FF ou a amostra. Muda na hora." aria-label="Um código como #3366FF ou a amostra. Muda na hora."></button></h3>
+          <div id="coresMini" class="cm" role="group" aria-label="Miniatura do app: clique numa parte para mudar a cor dela"></div>
+          <div class="cm-barra"><strong id="coresParte" role="status"></strong><button id="coresVoltar" class="btn small" type="button" hidden>Voltar esta cor</button><button id="coresDesfazer" class="btn small" type="button">Desfazer</button></div>
+          <p id="coresAviso" class="cm-aviso-texto" role="status" hidden></p>
           <div class="settings-colors"><div class="settings-color"><label for="hex-main">Principal<small>Fundo do aplicativo</small></label><div class="settings-color-input"><input type="color" id="color-main" aria-label="Escolher cor: Principal"><input type="text" id="hex-main" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="error-main"></div><small id="error-main" class="color-error" hidden>Use 3 ou 6 dígitos hexadecimais.</small></div><div class="settings-color"><label for="hex-secondary">Secundária<small>Painéis e cartões</small></label><div class="settings-color-input"><input type="color" id="color-secondary" aria-label="Escolher cor: Secundária"><input type="text" id="hex-secondary" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="error-secondary"></div><small id="error-secondary" class="color-error" hidden>Use 3 ou 6 dígitos hexadecimais.</small></div><div class="settings-color"><label for="hex-detail1">Detalhes 1<small>Botões e destaques</small></label><div class="settings-color-input"><input type="color" id="color-detail1" aria-label="Escolher cor: Detalhes 1"><input type="text" id="hex-detail1" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="error-detail1"></div><small id="error-detail1" class="color-error" hidden>Use 3 ou 6 dígitos hexadecimais.</small></div><div class="settings-color"><label for="hex-detail2">Detalhes 2<small>Indicadores e avisos</small></label><div class="settings-color-input"><input type="color" id="color-detail2" aria-label="Escolher cor: Detalhes 2"><input type="text" id="hex-detail2" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="error-detail2"></div><small id="error-detail2" class="color-error" hidden>Use 3 ou 6 dígitos hexadecimais.</small></div><p class="settings-colors-sub"><strong>Cores de detalhe</strong><small>Em cinza: calculada a partir das cores principais. Escolha uma cor para usar a sua; apague o código para voltar ao automático.</small></p><div class="settings-color"><label for="hex-text">Texto<small>Letras do app</small></label><div class="settings-color-input"><input type="color" id="color-text" aria-label="Escolher cor: Texto"><input type="text" id="hex-text" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="error-text"></div><small id="error-text" class="color-error" hidden>Use 3 ou 6 dígitos hexadecimais.</small></div><div class="settings-color"><label for="hex-live">Ao vivo<small>Quem transmite e o botão Transmitir</small></label><div class="settings-color-input"><input type="color" id="color-live" aria-label="Escolher cor: Ao vivo"><input type="text" id="hex-live" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="error-live"></div><small id="error-live" class="color-error" hidden>Use 3 ou 6 dígitos hexadecimais.</small></div><div class="settings-color"><label for="hex-speaking">Quem fala<small>Borda e barrinhas de quem fala</small></label><div class="settings-color-input"><input type="color" id="color-speaking" aria-label="Escolher cor: Quem fala"><input type="text" id="hex-speaking" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="error-speaking"></div><small id="error-speaking" class="color-error" hidden>Use 3 ou 6 dígitos hexadecimais.</small></div><div class="settings-color"><label for="hex-warn">Avisos<small>Erros e alertas</small></label><div class="settings-color-input"><input type="color" id="color-warn" aria-label="Escolher cor: Avisos"><input type="text" id="hex-warn" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="error-warn"></div><small id="error-warn" class="color-error" hidden>Use 3 ou 6 dígitos hexadecimais.</small></div><div class="settings-color"><label for="hex-line">Bordas<small>Linhas dos painéis e campos</small></label><div class="settings-color-input"><input type="color" id="color-line" aria-label="Escolher cor: Bordas"><input type="text" id="hex-line" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="error-line"></div><small id="error-line" class="color-error" hidden>Use 3 ou 6 dígitos hexadecimais.</small></div></div>
           <button id="resetColors" class="btn small" type="button">Restaurar cores padrão</button>
         </section>
@@ -1795,6 +1820,7 @@
   <script src="renderer/icone-app.js"></script>
   <script src="renderer/status.js"></script>
   <script src="renderer/configuracoes.js"></script>
+  <script src="renderer/cores-miniatura.js"></script>
   <script src="renderer/modo-gamer.js"></script>
   <script src="renderer/qr.js"></script>
   <script src="renderer/celular-modelo.js"></script>
@@ -1811,6 +1837,9 @@
   <script src="renderer/ceu-voz.js"></script>
   <script src="renderer/perfil-fixo.js"></script>
   <script src="renderer/musica.js"></script>
+  <script src="renderer/playlists-modelo.js"></script>
+  <script src="renderer/playlists.js"></script>
+  <script src="renderer/musica-janela.js"></script>
   <script src="renderer/musica-fila.js"></script>
   <script src="renderer/youtube-escolher.js"></script>
   <script src="vendor/mp4-muxer/mp4-muxer.js"></script>
@@ -1834,6 +1863,7 @@
   <script src="renderer/comando-voz.js"></script>
   <script src="renderer/mapa-conexoes.js"></script>
   <script src="renderer/hub.js"></script>
+  <script src="renderer/mensagens-conversa.js"></script>
   <script src="renderer/mensagens.js"></script>
   <script src="renderer/mensagens-direto.js"></script>
   <script src="renderer/primeira-entrada.js"></script>

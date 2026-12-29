@@ -76,7 +76,7 @@ const CelularModelo = (() => {
     if (!objeto(m) || !MSG_ID.test(String(m.id)) || !CONTA.test(String(m.from)) || typeof m.text !== 'string' || m.text.length > 2000 || !Number.isFinite(m.createdAt)) return null;
     const file = m.file ? anexo(m.file) : null;
     return { id: m.id, seq: Number.isFinite(m.seq) ? m.seq : 0, from: m.from, text: m.text, createdAt: m.createdAt,
-      ...['e2e', 'plain', 'locked', 'keyChanged', 'direto'].reduce((o, k) => (m[k] === true ? { ...o, [k]: true } : o), {}), ...(file ? { file } : {}) };
+      ...['e2e', 'plain', 'locked', 'keyChanged', 'aparelhoNovo', 'direto'].reduce((o, k) => (m[k] === true ? { ...o, [k]: true } : o), {}), ...(file ? { file } : {}) };
   };
   const mensagens = (o) => {
     if (!objeto(o) || !CONTA.test(String(o.conta)) || !Array.isArray(o.conversas)) return null;

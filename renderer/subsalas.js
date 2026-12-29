@@ -24,6 +24,7 @@ function setSubsalas(list) {
   const wait = subsalaJoinNext, made = wait && (state.subsalas || []).find((s) => !wait.known.has(s.id));
   if (wait && (made || Date.now() - wait.at > 5000)) subsalaJoinNext = null;
   if (made && Date.now() - wait.at <= 5000 && voice.supported) voice.setChannel(made.id);
+  limparRadios();
   renderVoice();
 }
 

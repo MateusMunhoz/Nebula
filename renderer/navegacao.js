@@ -690,6 +690,7 @@ function itensDoMais() {
   const itens = [
     { rotulo: 'Ir para o Início', icone: 'prev', detalhe: 'Sem sair da sala', acao: () => $('dockHome').click() },
   ];
+  if (state.musicaOn) itens.push({ rotulo: 'Música e playlists', icone: 'music', acao: () => abrirJanelaMusica($('salaMais')) });
   itens.push(
     { rotulo: 'Chat por cima do jogo', icone: 'overlay', marcado: $('overlayToggle').getAttribute('aria-pressed') === 'true', acao: () => $('overlayToggle').click() },
     { rotulo: 'Modo gamer', icone: 'game', marcado: $('navGamer').getAttribute('aria-pressed') === 'true', acao: () => $('navGamer').click() },

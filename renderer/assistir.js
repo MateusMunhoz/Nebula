@@ -488,7 +488,9 @@ function stopWatching(id, notify = true) {
   if (link.music) {
     renderNavMusic();
     send({ type: 'musica-ouvindo', ch: id.slice('musica:'.length), on: false }); // parou de ouvir: o botão de música da barrinha some
-    if (!musica.fimSozinho) musica.radio.delete(id.slice('musica:'.length)); // você fechou: sai do modo rádio (musica.js)
+    if (!musica.fimSozinho) musica.radio.delete(id.slice('musica:'.length)); // você fechou: sai da rádio (musica.js)
+    conferirSoMusica();
+    renderJanelaMusica();
   }
   if (state.focus === id) state.focus = null; // quem estava em destaque saiu: as outras voltam
   if (!telasNoPalco()) state.minimizado = false;

@@ -116,7 +116,7 @@ function applyScreenVolume(id) {
   const v = volOf(id);
   t.video.volume = (v.screen / 100) * duck.factor;
   t.vol.value = String(v.screen / 100);
-  const muted = v.muted || t.userMuted; // "Silenciar para mim" ou o alto-falante da própria tela
+  const muted = v.muted || t.userMuted || !!soMusica; // "Só a música" (musica-janela.js), "Silenciar para mim" ou o alto-falante da própria tela
   if (!t.paused) t.video.muted = muted;
   else t.mutedBefore = muted;
   t.syncMute();
@@ -331,7 +331,7 @@ function acoesSilencioSala(id) {
 const inVoice = (id) => (id === state.myId ? !!voice.session : !!voice.members.get(id)?.session);
 
 // Entrar e sair da voz: o som toca para você mesmo; dos outros, só com a opção ligada (Configurações › Sons) e você na voz
-const voice = new VoiceChat({ send, changed: () => { lider.sync(); liderPedirPendente(); conferirMeuSilencio(); renderVoice(); }, error: message => toast(message, 'error'), mixer,
+const voice = new VoiceChat({ send, changed: () => { lider.sync(); liderPedirPendente(); conferirMeuSilencio(); conferirSoMusica(); renderVoice(); renderJanelaMusica(); }, error: message => toast(message, 'error'), mixer,
   activity: (event, id) => { if (id === voice.id || (voice.session && appPreferences.sounds.vozGente)) void appSounds.play(event); } });
 // A voz da subsala Líder para a sala toda (voice.js › LiderAudio; o canal dela vem de setSubsalas, em subsalas.js)
 const lider = new LiderAudio({ voice, send, mixer, changed: () => scheduleVoiceLists() });

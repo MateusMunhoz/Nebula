@@ -12,6 +12,7 @@ function itensDaPessoa(id) {
     const fb = friendButton(id, nome);
     if (fb.getAttribute('aria-disabled') !== 'true') itens.push({ rotulo: fb.classList.contains('accent') ? 'Aceitar amizade' : 'Adicionar como amigo', icone: 'userPlus', acao: () => fb.onclick() });
   }
+  if (pls.sala.has(id)) itens.push({ rotulo: 'Ver playlists', icone: 'music', acao: () => abrirJanelaMusica(null, { de: id, i: 0 }) });
   if (chat.supported) itens.push({ rotulo: 'Mencionar no chat', icone: 'mencao', acao: () => mencionarNoChat(nome) });
   if (sharing) {
     const vendo = state.in.has(id);

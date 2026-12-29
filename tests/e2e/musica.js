@@ -36,6 +36,8 @@ run('Música junto (YouTube)', 180000, async () => {
   // Ana põe a música: o botão fica no cabeçalho do canal dela
   check('"Pôr música" só no canal em que você está', await A.eval(`!!document.querySelector('.voice-channel[data-channel="1"] .voice-channel-music') && !document.querySelector('.voice-channel[data-channel=""] .voice-channel-music')`));
   await clickAt(A, await centerOf(A, '.voice-channel[data-channel="1"] .voice-channel-music'));
+  check('"Pôr música" abre a janela Música', await A.eval(`!$('musicaJanela').hidden`));
+  await A.eval(`fecharJanelaMusica(); openMusicPop('1', document.querySelector('.voice-channel[data-channel="1"] .voice-channel-music'))`);
   check('Abre o balão de colar o link', await A.eval(`!$('musicPop').hidden && document.activeElement === $('musicUrl')`));
   await A.eval(`$('musicUrl').value = 'isso não é link'; $('musicPopGo').click()`);
   check('Link que não é do YouTube: avisa e não manda', await A.eval(`$('musicPopError').textContent.includes('Não reconheci') && state.musicas.size === 0`));

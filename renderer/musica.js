@@ -19,15 +19,14 @@ const musica = {
   duracoes: new Map(), // videoId -> segundos, das músicas que este PC já tocou (o palco vazio mostra o total)
   historico: new Map(), // canal -> [{ videoId, title }]: as que já tocaram desde que você entrou (o "anterior")
   voltando: null, // { ch, videoId }: você voltou para a anterior; essa troca não entra no histórico
-  // Modo rádio: a música acabou (sem fila, a sala tira ela) com você ouvindo. Você continua na escuta do canal: a
-  // próxima que alguém puser abre sozinha, como você deixou (grande ou minimizada). Sai fechando a música (X, Sair da
-  // música), saindo da sala, ou depois de RADIO_MS sem música no canal
-  radio: new Map(), // canal -> { ate, grande }
+  // Rádio: você está na escuta do canal, com ou sem música. A próxima que alguém puser abre sozinha, como você deixou
+  // (grande ou no player). Ouvir uma música já entra. Só sai com Sair da rádio, fechando a música, saindo da sala ou se
+  // a subsala for apagada
+  radio: new Map(), // canal -> { grande }
   canto: ['tl', 'tr', 'bl', 'br'].includes(load('musicaCanto', 'br')) ? load('musicaCanto', 'br') : 'br', // o canto do player flutuante
   compacto: load('musicaCompacto', '0') === '1', // o player flutuante na barra fina: só a miniatura do vídeo, o título e os botões
   fimSozinho: false, // a tela está fechando porque a música saiu da sala (não foi você): o rádio fica
 };
-const RADIO_MS = 15 * 60 * 1000;
 const musicKey = (ch) => `musica:${ch}`;
 const myVoiceChannel = () => (voice.session ? voice.channel : '');
 const canControlMusic = (e) => !!e && (e.by === state.myId || myVoiceChannel() === e.ch);
@@ -84,26 +83,26 @@ function setMusicas(list, serverNow, quiet = false) {
     if (musica.wantOpen === ch && e.by === state.myId) { musica.wantOpen = null; listenMusic(ch); }
     // Modo rádio: chegou música nova no canal em que você estava ouvindo
     const radio = musica.radio.get(ch);
-    if (radio && !old && !state.in.has(musicKey(ch))) {
-      musica.radio.delete(ch);
-      if (Date.now() < radio.ate) {
-        listenMusic(ch, radio.grande); // como estava: no player flutuante ou grande no palco
-      }
-    }
+    if (radio && !state.in.has(musicKey(ch))) listenMusic(ch, radio.grande); // como estava: no player flutuante ou grande no palco
   }
   for (const ch of before.keys()) {
     if (next.has(ch) || !state.in.has(musicKey(ch))) continue;
-    musica.radio.set(ch, { ate: Date.now() + RADIO_MS, grande: !state.in.get(musicKey(ch)).flutuante });
+    musica.radio.set(ch, { grande: !state.in.get(musicKey(ch)).flutuante });
     musica.fimSozinho = true;
     try { stopWatching(musicKey(ch), false); } finally { musica.fimSozinho = false; }
   }
-  for (const [ch, r] of musica.radio) if (Date.now() >= r.ate) musica.radio.delete(ch);
+  limparRadios();
   for (const ch of before.keys()) if (!next.has(ch)) musica.historico.delete(ch); // a música parou: o histórico do canal recomeça
   renderVoice();
   renderNavMusic(); // tocando ou pausada: o botão e o menu da barrinha acompanham
   if (typeof ytEscRender === 'function') ytEscRender(); // o escolhedor do YouTube aberto diz se alguém pôs música (youtube-escolher.js)
   if (typeof renderFila === 'function') renderFila(); // o painel da fila aberto (musica-fila.js)
+  alimentarFila(); // a playlist tocando põe a próxima (playlists.js)
+  conferirSoMusica();
+  renderJanelaMusica();
 }
+// A subsala foi apagada: a rádio dela acaba (chamado também por setSubsalas)
+function limparRadios() { for (const ch of musica.radio.keys()) if (ch && !state.subsalas?.some((s) => s.id === ch)) musica.radio.delete(ch); }
 // Para a troca de host: o servidor novo continua com as músicas, do ponto em que estão agora, e com as filas
 function musicSeed() {
   return [...state.musicas.values()].filter((e) => !e.ch || state.subsalas?.some((s) => s.id === e.ch))
@@ -117,6 +116,8 @@ function clearMusicas() {
   musica.radio.clear(); // saiu da sala: o modo rádio acaba
   musica.voltando = null;
   musica.wantOpen = null;
+  conferirSoMusica();
+  fecharJanelaMusica();
   closeMusicPop();
   if (typeof fecharFila === 'function') fecharFila(false);
   if (typeof fecharEscolhedor === 'function') fecharEscolhedor(false);
@@ -207,6 +208,7 @@ function listenMusic(ch, grande = false) {
   state.in.set(key, { self: true, music: tile.music, pc: SELF_PC, tile, videoOn: true, tracks: [], once: null, lastBytes: 0, lastTs: 0, flutuante: false });
   send({ type: 'musica-ouvindo', ch, on: true }); // ouvindo conta como gente: a música não é tirada por falta de ouvinte
   musicaPorFlutuante(key, !grande);
+  musica.radio.set(ch, { grande }); // ouvir é entrar na rádio do canal
   if (grande) { state.minimizado = false; state.main = key; } // com as telas minimizadas, elas voltam (assistir.js: setMinimizado)
   renderNavMusic();
   renderFocus();
@@ -452,7 +454,12 @@ function createMusicTile(ch, entry) {
   compactoX.className = 'btn icon music-compacto-x';
   setIcon(compactoX, 'close', 'Parar de ouvir (a música continua para os outros)');
   compactoX.onclick = (ev) => { ev.stopPropagation(); stopWatching(key, false); };
-  controls.append(prevBtn, playBtn, nextBtn, time, seek, liveChip, filaBtn, swap, stopAll, tamBtn, compactoX);
+  // Só a música (musica-janela.js): corta vozes e transmissões
+  const soBtn = document.createElement('button');
+  soBtn.type = 'button';
+  soBtn.className = 'btn icon music-so';
+  soBtn.onclick = (ev) => { ev.stopPropagation(); alternarSoMusica(); };
+  controls.append(prevBtn, playBtn, nextBtn, time, seek, liveChip, soBtn, filaBtn, swap, stopAll, tamBtn, compactoX);
   const pipNote = document.createElement('div'); // à vista enquanto o player está na janela flutuante
   pipNote.className = 'tile-pip-note';
   pipNote.hidden = true;
@@ -747,6 +754,8 @@ function createMusicTile(ch, entry) {
     nextBtn.disabled = !can || !fila.length;
     setIcon(nextBtn, 'proxima', dica.proxima);
     setIcon(filaBtn, 'fila', fila.length ? `Fila (${fila.length})` : 'Fila');
+    setIcon(soBtn, 'soMusica', soMusica ? 'Voltar a ouvir as vozes e as transmissões' : 'Só a música: corta as vozes e as transmissões (só para você)');
+    soBtn.setAttribute('aria-pressed', String(!!soMusica));
     filaNum.textContent = fila.length ? String(fila.length) : '';
     filaBtn.append(filaNum);
     filaBtn.setAttribute('aria-expanded', String(filaAberta(ch)));
@@ -853,6 +862,8 @@ function abrirMenuMusica(key, x, y) {
     menu.append(b);
   };
   if (state.filaOn) item('fila', e.fila.length ? `Fila (${e.fila.length})` : 'Fila', () => abrirFila(ch, t.el.querySelector('.music-fila-btn')));
+  item('soMusica', soMusica ? 'Voltar a ouvir todos' : 'Só a música, sem as vozes', alternarSoMusica);
+  item('salvar', 'Salvar numa playlist', () => menuSalvarNaPlaylist({ video: e.videoId, titulo: e.title || '' }, { x, y }));
   item('link', 'Copiar o link do vídeo', async () => {
     try { await copiar(`https://www.youtube.com/watch?v=${e.videoId}`); toast('Link do vídeo copiado.'); } catch { toast('Não foi possível copiar.', 'error'); }
   });
@@ -959,12 +970,17 @@ function musicHeadButton(ch) {
     };
     return b;
   }
-  if (!state.musicaOn || ch !== myVoiceChannel()) return null;
-  b.className = 'voice-channel-music';
-  b.innerHTML = ICON.music;
-  b.append('Pôr música');
-  b.title = `Pôr uma música do YouTube em ${channelName(ch)} (todos ouvem junto)`;
-  b.onclick = (ev) => { ev.stopPropagation(); musicPopFor?.ch === ch ? closeMusicPop() : escolherMusica(ch, b, 'por'); };
+  const meu = ch === myVoiceChannel(), radio = musica.radio.has(ch);
+  if (!state.musicaOn || (!meu && !radio)) return null;
+  b.className = 'voice-channel-music' + (radio ? ' na-radio' : '');
+  b.innerHTML = ICON[radio ? 'radio' : 'music'];
+  b.append(radio ? 'Rádio ligada' : 'Pôr música');
+  b.title = radio ? 'Esperando a próxima música: ela abre sozinha' : `Pôr uma música em ${channelName(ch)} (todos ouvem junto)`;
+  b.onclick = (ev) => {
+    ev.stopPropagation();
+    if (meu) return abrirJanelaMusica(b); // o campo, as playlists e a rádio num lugar só (musica-janela.js)
+    abrirMenuSolto(b, [{ rotulo: 'Sair da rádio', detalhe: channelName(ch), icone: 'radio', acao: () => sairDaRadio(ch) }], { rotulo: 'Rádio', teclado: true });
+  };
   return b;
 }
 
@@ -1029,7 +1045,9 @@ function buildNavMusic() {
       () => { const anchor = navMusicFrom?.anchor; closeNavMusic(); abrirFila(m.ch, anchor); }),
     item('music', 'Pôr outra música na fila', 'Escolher no YouTube (ou colar o link): entra depois das que já estão na fila',
       () => { const anchor = navMusicFrom?.anchor; closeNavMusic(); escolherMusica(m.ch, anchor, 'fila'); })] : []),
-    item('leave', 'Sair da música', 'Para de ouvir (a música continua para os outros)', () => { closeNavMusic(); stopWatching(m.key, false); }));
+    item('soMusica', soMusica ? 'Voltar a ouvir todos' : 'Só a música', 'Corta as vozes e as transmissões. A música continua', alternarSoMusica),
+    item('music', 'Música e playlists', 'Procurar, tocar e arrumar as suas playlists', () => { const anchor = navMusicFrom?.anchor; closeNavMusic(); abrirJanelaMusica(anchor); }),
+    item('leave', 'Sair da rádio', 'Para de ouvir (a música continua para os outros)', () => { closeNavMusic(); stopWatching(m.key, false); }));
 }
 // Embaixo da pílula (ou em cima, sem espaço), alinhado à direita dela; "fixed" conta a partir do body, como o musicPop
 function openNavMusic(anchor, ch) {
