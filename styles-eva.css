@@ -157,7 +157,7 @@
 }
 :root[data-skin="eva"] .chat-list { font-family: var(--eva-mono); color: var(--eva-amber); }
 :root[data-skin="eva"] .msg { font-size: 13px; line-height: 1.55; }
-:root[data-skin="eva"] .msg-time { color: var(--eva-purple-hi); width: 50px; }
+:root[data-skin="eva"] .msg-time { color: var(--eva-purple-hi); width: calc(50px * var(--texto, 1)); }
 :root[data-skin="eva"] .msg-time::before { content: "["; }
 :root[data-skin="eva"] .msg-time::after { content: "]"; }
 :root[data-skin="eva"] .msg-line .avatar { display: none; }

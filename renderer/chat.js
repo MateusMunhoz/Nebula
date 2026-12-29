@@ -682,7 +682,7 @@ function onChatPaste(e) {
 function fitChatInput() {
   const t = $('chatInput');
   t.style.height = 'auto';
-  t.style.height = `${Math.min(t.scrollHeight, 120)}px`;
+  t.style.height = `${Math.min(t.scrollHeight + t.offsetHeight - t.clientHeight, 120)}px`; // com a borda: sem ela sobra uma barra de rolagem
   // Enviar só acende com algo escrito ou arquivo na bandeja
   $('chatSend').disabled = !chat.supported || (!t.value.trim() && !chat.staged.length);
 }

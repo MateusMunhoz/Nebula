@@ -67,8 +67,25 @@ function applyPaneWidth(px) {
   if (px > 0) root.style.setProperty('--workspace-width', `min(${px}px, 55vw)`);
   else root.style.removeProperty('--workspace-width');
 }
+// Tamanho do texto: as letras dos .css estão em px e só elas crescem (não a tela toda, que não caberia na janela mínima).
+// Na primeira vez que alguém aumenta, cada letra vira "px × --texto"; daí em diante basta mudar --texto.
+// Título de 24 px ou mais já é grande e fica como está
+let letrasProntas = false;
+function prepararLetras() {
+  if (letrasProntas) return;
+  letrasProntas = true;
+  const ver = (regras) => { for (const r of regras) {
+    const px = /^([\d.]+)px$/.exec(r.style?.fontSize || '')?.[1];
+    if (px > 0 && px < 24) r.style.setProperty('font-size', `calc(${px}px * var(--texto, 1))`, r.style.getPropertyPriority('font-size'));
+    if (r.cssRules) ver(r.cssRules);
+  } };
+  for (const folha of document.styleSheets) ver(folha.cssRules);
+}
 function applyAppTheme(d = document) {
   const root = d.documentElement;
+  if (appPreferences.texto !== 'normal') prepararLetras();
+  root.dataset.texto = appPreferences.texto;
+  root.style.setProperty('--texto', AppPreferences.textSizes[appPreferences.texto]);
   // As cenas do Hook trocam as cores do tema com !important (styles-hook.css); a que a pessoa mudou precisa vencer a cena
   const doHook = appSkin === 'hook' && AppPreferences.applyTheme(null, 'hook').colors;
   const pintar = (vars, doTema) => { for (const [key, value] of Object.entries(vars || {})) root.style.setProperty(key, value, doTema && doTema[key] !== value ? 'important' : ''); };
@@ -350,6 +367,7 @@ function renderAppearance() {
   renderSkins();
   renderThemes();
   const a = appPreferences.appearance;
+  for (const input of document.querySelectorAll('input[name=texto]')) input.checked = input.value === appPreferences.texto;
   for (const input of document.querySelectorAll('input[name=glass]')) input.checked = input.value === a.glass;
   $('glassLevelRow').hidden = a.glass === 'opaque';
   $('glassLevel').value = a.level;
@@ -363,6 +381,12 @@ function renderAppearance() {
   renderFontPreview();
 }
 function setupAppearance() {
+  for (const input of document.querySelectorAll('input[name=texto]')) input.onchange = () => {
+    if (!input.checked) return;
+    appPreferences.texto = input.value;
+    saveAppPreferences();
+    fitChatInput(); // o campo do chat tem a altura medida pela letra
+  };
   for (const input of document.querySelectorAll('input[name=glass]')) input.onchange = () => {
     if (!input.checked) return;
     appPreferences.appearance = { ...appPreferences.appearance, glass: input.value, level: AppPreferences.glassLevel[input.value] ?? appPreferences.appearance.level };

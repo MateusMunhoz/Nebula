@@ -19,6 +19,14 @@ test('Cores escolhidas permanecem exatas e textos se adaptam a fundos opostos', 
   assert.equal(palette['--primary'], colors.detail1); assert.equal(palette['--ok'],colors.detail2);
   assert.equal(palette['--text'],'#000000'); assert.equal(palette['--surface-text'],'#FFFFFF');
 });
+test('Tamanho do texto: três escolhas, o normal por padrão, e trocar de tema não muda', () => {
+  assert.equal(P.normalize(null).texto, 'normal');
+  for (const v of ['normal', 'grande', 'maior']) assert.equal(P.normalize({ texto: v }).texto, v);
+  for (const v of ['enorme', 3, null, 'constructor']) assert.equal(P.normalize({ texto: v }).texto, 'normal', String(v));
+  assert.equal(P.textSizes.normal, 1);
+  assert.ok(P.textSizes.grande > 1 && P.textSizes.maior > P.textSizes.grande);
+  for (const t of ['neon', 'eva']) assert.equal(P.applyTheme({ texto: 'maior' }, t).texto, 'maior', t);
+});
 test('Texto sobre uma cor: preto ou branco, o de maior contraste', () => {
   const base={main:'#22271E',secondary:'#2D3327',detail1:'#D6C45C',detail2:'#A6D089'};
   const on=(field,c)=>P.palette({...base,[field]:c});

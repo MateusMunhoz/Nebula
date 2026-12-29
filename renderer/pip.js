@@ -49,7 +49,7 @@ function pipButton(d, text, onClick, primary) {
   b.type = 'button';
   b.textContent = text;
   Object.assign(b.style, {
-    font: 'inherit', fontSize: '12px', fontWeight: '600', height: '28px', padding: '0 10px', borderRadius: '6px', cursor: 'pointer',
+    font: 'inherit', fontSize: THEME.letra(12), fontWeight: '600', height: '28px', padding: '0 10px', borderRadius: '6px', cursor: 'pointer',
     border: '1px solid ' + (primary ? THEME.primary : THEME.line), background: primary ? THEME.primary : THEME.card, color: primary ? THEME.onPrimary : THEME.text,
   });
   b.style.setProperty('-webkit-app-region', 'no-drag');
@@ -93,14 +93,14 @@ function buildPip(win, id) {
   const edit = d.createElement('div');
   Object.assign(edit.style, {
     position: 'fixed', inset: '0', boxSizing: 'border-box', border: `2px solid ${THEME.accent}`,
-    display: 'flex', flexDirection: 'column', justifyContent: 'space-between', fontSize: '12px', cursor: 'move',
+    display: 'flex', flexDirection: 'column', justifyContent: 'space-between', fontSize: THEME.letra(12), cursor: 'move',
   });
   edit.style.setProperty('-webkit-app-region', 'drag');
   const noDrag = (el) => { el.style.setProperty('-webkit-app-region', 'no-drag'); return el; };
   const name = d.createElement('span');
   Object.assign(name.style, {
     alignSelf: 'flex-start', margin: '8px', padding: '3px 8px', borderRadius: '5px', background: THEME.glass, boxSizing: 'border-box',
-    maxWidth: 'calc(100% - 16px)', fontSize: '12px', fontWeight: '600', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+    maxWidth: 'calc(100% - 16px)', fontSize: THEME.letra(12), fontWeight: '600', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
   });
   const winId = pipWinId(id);
   // Caixinha de opções lado a lado (tamanhos; com 2 ou mais janelas, fila e canto)
@@ -191,14 +191,14 @@ function buildPip(win, id) {
   // Travada: só uma etiqueta pequena com o nome; ao travar, um aviso rápido
   const lockTag = d.createElement('span');
   Object.assign(lockTag.style, {
-    position: 'fixed', top: '8px', left: '8px', display: 'none', alignItems: 'center', gap: '5px', fontSize: '11px', fontWeight: '600',
+    position: 'fixed', top: '8px', left: '8px', display: 'none', alignItems: 'center', gap: '5px', fontSize: THEME.letra(11), fontWeight: '600',
     padding: '3px 7px', borderRadius: '5px', background: 'rgba(0, 0, 0, .55)', color: 'rgba(237, 237, 237, .85)',
   });
   const notice = d.createElement('span');
   notice.textContent = 'Janela travada: o clique vai para o jogo' + (atalhoDe('edit') ? ` · ${atalhoDe('edit')} para ajustar` : '');
   Object.assign(notice.style, {
     position: 'fixed', left: '50%', bottom: '10px', transform: 'translateX(-50%)', display: 'none', whiteSpace: 'nowrap',
-    fontSize: '12px', padding: '6px 10px', borderRadius: '8px', background: THEME.glass, border: `1px solid ${THEME.line}`,
+    fontSize: THEME.letra(12), padding: '6px 10px', borderRadius: '8px', background: THEME.glass, border: `1px solid ${THEME.line}`,
   });
   // Borda verde quando a pessoa desta janela fala; embaixo, quem mais está falando na voz
   const speakRing = d.createElement('div');

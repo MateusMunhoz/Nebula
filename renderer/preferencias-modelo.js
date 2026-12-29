@@ -110,7 +110,9 @@ const AppPreferences = (() => {
   }
   // mirror: pessoas e chat na esquerda (o padrão) ou na direita. Fica fora de appearance: é a marca de que a pessoa já passou
   // para o painel na esquerda (o appearance.mirror de antes não vale mais) e não muda ao trocar de tema
-  const defaults = { mirror: true, colors: { main: '#0B0D10', secondary: '#13161B', detail1: '#7FA3C7', detail2: '#39FF9F', text: '#D7DCE3', live: '', speaking: '', warn: '#D9A66C', line: '#232932' },
+  // texto: tamanho das letras do app (Configurações › Aparência); também não muda ao trocar de tema
+  const textSizes = { normal: 1, grande: 1.15, maior: 1.3 };
+  const defaults = { mirror: true, texto: 'normal', colors: { main: '#0B0D10', secondary: '#13161B', detail1: '#7FA3C7', detail2: '#39FF9F', text: '#D7DCE3', live: '', speaking: '', warn: '#D9A66C', line: '#232932' },
     appearance: { glass: 'opaque', level: glassLevel.clear, border: 'solid', ambient: true, voiceSky: false, paneWidth: 0 },
     font: { family: 'system', custom: '', chat: false }, nameFont: '',
     // Sons fixos, iguais para todos: normalize() devolve sempre estes. salaGente: alguém entrou ou saiu só da sala;
@@ -209,7 +211,7 @@ const AppPreferences = (() => {
   function normalize(raw) {
     // Sem cores salvas: o tema padrão inteiro. Com cores, a opcional que faltar fica no automático ('').
     const base = raw?.colors ? { ...defaults.colors, ...Object.fromEntries(optionalColors.map(k => [k, ''])) } : defaults.colors;
-    const result = { mirror: typeof raw?.mirror === 'boolean' ? raw.mirror : defaults.mirror, colors: { ...base }, appearance: { ...defaults.appearance }, font: { ...defaults.font },
+    const result = { mirror: typeof raw?.mirror === 'boolean' ? raw.mirror : defaults.mirror, texto: Object.hasOwn(textSizes, raw?.texto) ? raw.texto : defaults.texto, colors: { ...base }, appearance: { ...defaults.appearance }, font: { ...defaults.font },
       nameFont: cleanNameFont(raw?.nameFont), sounds: { ...defaults.sounds, levels: { ...defaults.sounds.levels } }, mensagens: { ...defaults.mensagens }, chat: { ...defaults.chat } };
     if (['sempre', '30'].includes(raw?.mensagens?.retencao)) result.mensagens.retencao = raw.mensagens.retencao;
     if (typeof raw?.mensagens?.backup === 'boolean') result.mensagens.backup = raw.mensagens.backup;
@@ -244,9 +246,9 @@ const AppPreferences = (() => {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
   function contraste(a, b) { const x = luz(a), y = luz(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
-  // Texto preto ou branco sobre uma cor: o de maior contraste. Um dos dois sempre passa de 4,5
   // Cada pessoa tem uma cor (renderer/tema.js › personColor): longe do destaque (você) e do verde (quem fala)
   const PESSOAS = ['#E3A76F', '#8FC1E3', '#D59BD0', '#7FD1C1', '#B9C7F2', '#E6C3A0'];
+  // Texto preto ou branco sobre uma cor: o de maior contraste. Um dos dois sempre passa de 4,5
   const ink = c => contraste('#000000', c) > contraste('#FFFFFF', c) ? '#000000' : '#FFFFFF';
   // A cor, puxada para o destino só até alcançar o mínimo em todos os fundos. Sem jeito (fundos opostos), null
   function legivel(cor, fundos, destino, min = 4.5) {
@@ -375,6 +377,6 @@ const AppPreferences = (() => {
     stopAll() { for (const event of [...this.players.keys()]) this.stop(event); }
   }
   return { key, mudaDeLado, sounds, events, statusIds, cleanStatus, dosOutros, defaults, optionalColors, glassModes, glassLevel, borderModes, fonts,
-    fontName, fontStacks, cleanNameFont, nameFontStack, borders, paneLimits, paneWidth, themes, skins, cleanSkin, applyTheme, currentTheme, hex, normalize, read, write, palette, glass, SoundPlayer };
+    textSizes, fontName, fontStacks, cleanNameFont, nameFontStack, borders, paneLimits, paneWidth, themes, skins, cleanSkin, applyTheme, currentTheme, hex, normalize, read, write, palette, glass, SoundPlayer };
 })();
 if (typeof module !== 'undefined') module.exports = AppPreferences;
