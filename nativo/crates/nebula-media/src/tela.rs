@@ -508,7 +508,7 @@ impl Tela {
         // O som do PC, sem os filtros da voz (é música e jogo, não fala). Se o capturador não abrir, a tela vai sem som e avisa
         let som = som.and_then(|ignorar| {
             let opcoes = AudioSourceOptions { echo_cancellation: false, noise_suppression: false, auto_gain_control: false };
-            let fonte_do_som = NativeAudioSource::new(opcoes, 48_000, 2, 100);
+            let fonte_do_som = NativeAudioSource::new(opcoes, 48_000, 2, crate::som::SEM_FILA);
             // No NVENC, o clipe da minha tela leva esse som também
             let clipe = nvenc.then(|| crate::codificador::GravadorDeSom::novo(crate::clipe::MINHA.to_owned(), self.espelho.ajustes.clone()));
             match crate::som_do_pc::SomDoPc::iniciar(&ignorar, fonte_do_som.clone(), clipe) {

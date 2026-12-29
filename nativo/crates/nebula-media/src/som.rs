@@ -25,6 +25,11 @@ pub(crate) const TAXA: u32 = 48_000;
 const QUADRO: usize = 480;
 /// Quanto cada pessoa pode acumular antes de perder o mais velho: mais que isso vira atraso na conversa
 const MAX_FILA: usize = 9_600;
+/// A fila que o libwebrtc põe na frente de cada fonte de som anda sempre a 10 ms por 10 ms: o que atrasa numa travada do PC (um
+/// jogo pesado) nunca mais é recuperado, e cada travada soma. Sem ela, o som sai na hora em que fica pronto
+pub(crate) const SEM_FILA: u32 = 0;
+/// O microfone que ficou esperando mais que isso perde o mais velho: melhor faltar um pedaço que falar atrasado
+const MAX_ESPERA: usize = TAXA as usize / 5;
 /// O que junta antes de começar a tocar, para o som não picotar com a rede oscilando
 const FOLGA: usize = 1_440;
 /// O atraso do alto-falante até o microfone que o cancelamento de eco supõe
@@ -75,6 +80,8 @@ impl Default for AjustesDeVoz {
 struct Entrada {
     fila: VecDeque<(f32, f32)>,
     tocando: bool,
+    /// O menor tamanho da fila neste segundo, e quantas amostras dele já tocaram
+    folga: (usize, u32),
     /// O pico do que se ouve dela (depois do volume e do teto), caindo devagar: o medidor atrás do volume
     pico: f32,
     /// Igualar o volume: o bloco de 10 ms sendo medido (soma dos quadrados e quantas amostras)
@@ -98,6 +105,19 @@ const QUEDA_DO_PICO: f32 = 0.999_952;
 const AMOSTRAS_DO_BLOCO: u32 = TAXA / 100;
 
 impl Entrada {
+    /// Depois de uma travada, a fila enche e fica cheia, porque entra e sai no mesmo ritmo. Se em um segundo inteiro ela nunca
+    /// baixou do dobro da folga, o que sobra é só atraso: joga fora
+    fn soltar_o_atraso(&mut self) {
+        let menor = if self.folga.1 == 0 { self.fila.len() } else { self.folga.0.min(self.fila.len()) };
+        self.folga = (menor, self.folga.1 + 1);
+        if self.folga.1 >= TAXA {
+            if menor > FOLGA * 2 {
+                self.fila.drain(..menor - FOLGA);
+            }
+            self.folga = (0, 0);
+        }
+    }
+
     /// Mede a amostra (antes de qualquer volume) e, no fim de cada bloco de 10 ms com som, anda a média e a correção
     fn medir(&mut self, amostra: f32) {
         self.bloco.0 += amostra * amostra;
@@ -169,8 +189,10 @@ impl Mistura {
             }
             let Some((e, d)) = entrada.fila.pop_front() else {
                 entrada.tocando = false;
+                entrada.folga = (0, 0);
                 continue;
             };
+            entrada.soltar_o_atraso();
             // Quem testa o microfone se ouve sem nenhum volume. As telas começam em zero, e as vozes em 100%
             let tela = id.starts_with(TELA);
             let mut ganho = if id == TESTE {
@@ -410,6 +432,24 @@ fn derruba(erro: &cpal::Error) -> bool {
     !matches!(erro.kind(), cpal::ErrorKind::Xrun | cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied)
 }
 
+/// Põe a thread do som na frente das do jogo, como o Windows recomenda para áudio. Só para threads curtas, que fazem 10 ms de som
+/// e esperam: a prioridade do app inteiro continua a escolhida (no modo gamer, a normal)
+pub(crate) fn antes_do_jogo() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
+    // Segurança: só muda a prioridade desta thread
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
+}
+
+/// Junta tudo que o microfone já entregou e tira o que passou de `MAX_ESPERA`
+fn juntar(acumulado: &mut VecDeque<f32>, pedaco: Vec<f32>, recebe: &Receiver<Vec<f32>>) {
+    acumulado.extend(pedaco);
+    for mais in recebe.try_iter() {
+        acumulado.extend(mais);
+    }
+    let velho = acumulado.len().saturating_sub(MAX_ESPERA);
+    acumulado.drain(..velho);
+}
+
 fn fluxo_de_entrada<T>(dispositivo: &Device, config: StreamConfig, envia: Sender<Vec<f32>>, erro: Arc<dyn Fn() + Send + Sync>) -> Result<Stream, cpal::Error>
 where
     T: SizedSample,
@@ -418,9 +458,13 @@ where
     let canais = usize::from(config.channels).max(1);
     let passo = f64::from(config.sample_rate) / f64::from(TAXA);
     let (mut anterior, mut posicao) = (0f32, 1f64);
+    let mut na_frente = false;
     dispositivo.build_input_stream::<T, _, _>(
         config,
         move |dados: &[T], _| {
+            if !std::mem::replace(&mut na_frente, true) {
+                antes_do_jogo();
+            }
             let mut saida = Vec::with_capacity(dados.len() / canais + 1);
             for quadro in dados.chunks_exact(canais) {
                 let mono = quadro.iter().map(|a| a.to_sample::<f32>()).sum::<f32>() / canais as f32;
@@ -449,9 +493,13 @@ where
     let canais = usize::from(config.channels).max(1);
     let passo = f64::from(TAXA) / f64::from(config.sample_rate);
     let (mut anterior, mut proxima, mut posicao) = ((0f32, 0f32), (0f32, 0f32), 0f64);
+    let mut na_frente = false;
     dispositivo.build_output_stream::<T, _, _>(
         config,
         move |dados: &mut [T], _| {
+            if !std::mem::replace(&mut na_frente, true) {
+                antes_do_jogo();
+            }
             let Ok(mut mistura) = mistura.lock() else { return };
             for quadro in dados.chunks_exact_mut(canais) {
                 while posicao >= 1.0 {
@@ -966,6 +1014,7 @@ impl Tarefa {
         let mut versao = self.versao.load(Ordering::Relaxed);
         let mut processador = Processador::com_ruido(&ajustes, &self.ruidos.lock().unwrap());
         let Ok(relogio) = tokio::runtime::Builder::new_current_thread().enable_time().build() else { return };
+        antes_do_jogo();
         let mut acumulado: VecDeque<f32> = VecDeque::with_capacity(QUADRO * 4);
         let mut falando = false;
         let mut falando_no_mudo = false;
@@ -975,7 +1024,7 @@ impl Tarefa {
 
         while !self.parar.load(Ordering::Relaxed) {
             let Ok(pedaco) = self.recebe.recv_timeout(Duration::from_millis(100)) else { continue };
-            acumulado.extend(pedaco);
+            juntar(&mut acumulado, pedaco, &self.recebe);
             while acumulado.len() >= QUADRO {
                 let agora = self.versao.load(Ordering::Relaxed);
                 if agora != versao {
@@ -1063,6 +1112,61 @@ mod testes {
             s1 = s;
         }
         (s1 * s1 + s2 * s2 - k * s1 * s2).max(0.0).sqrt() * 2.0 / pcm.len() as f32
+    }
+
+    /// Quanto uma fonte de som leva para entregar 1 s de voz que ficou para trás
+    fn entregar_um_segundo(fila_ms: u32) -> Duration {
+        let fonte = NativeAudioSource::new(Default::default(), TAXA, 1, fila_ms);
+        let relogio = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        let inicio = Instant::now();
+        for _ in 0..100 {
+            relogio.block_on(fonte.capture_frame(&AudioFrame::new(TAXA, 1, QUADRO as u32))).unwrap();
+        }
+        inicio.elapsed()
+    }
+
+    #[test]
+    fn a_voz_que_atrasou_numa_travada_sai_na_hora() {
+        let (antes, agora) = (entregar_um_segundo(50), entregar_um_segundo(SEM_FILA));
+        // Com a fila, 1 s de voz atrasada leva quase 1 s para sair: o atraso nunca diminui
+        assert!(antes > Duration::from_millis(700), "{antes:?}");
+        assert!(agora < Duration::from_millis(100), "{agora:?}");
+    }
+
+    #[test]
+    fn o_microfone_parado_perde_o_mais_velho() {
+        let (envia, recebe) = channel();
+        // 1 s esperando, em pedaços de 10 ms numerados
+        for i in 1..100 {
+            envia.send(vec![i as f32; QUADRO]).unwrap();
+        }
+        let mut acumulado = VecDeque::new();
+        juntar(&mut acumulado, vec![0.0; QUADRO], &recebe);
+        assert_eq!((acumulado.len(), acumulado[0], *acumulado.back().unwrap()), (MAX_ESPERA, 80.0, 99.0));
+        // No ritmo normal, nada se perde
+        acumulado.clear();
+        juntar(&mut acumulado, vec![0.5; QUADRO], &recebe);
+        assert_eq!(acumulado.len(), QUADRO);
+    }
+
+    #[test]
+    fn a_voz_dos_outros_volta_ao_normal_depois_da_travada() {
+        let mut m = Mistura::default();
+        let rodar = |m: &mut Mistura, quadros: usize| {
+            for _ in 0..quadros {
+                m.empurrar("a", std::iter::repeat_n(0.4, QUADRO));
+                for _ in 0..QUADRO {
+                    m.proxima();
+                }
+            }
+            m.entradas["a"].fila.len()
+        };
+        m.empurrar("a", std::iter::repeat_n(0.4, FOLGA));
+        let normal = rodar(&mut m, 250);
+        assert_eq!(normal, FOLGA, "sem travada, nada é cortado");
+        m.empurrar("a", std::iter::repeat_n(0.4, MAX_FILA));
+        assert!(rodar(&mut m, 10) > FOLGA * 5, "logo depois da travada, a fila está cheia");
+        assert!(rodar(&mut m, 250) <= FOLGA * 2, "e em até 2 s volta");
     }
 
     #[test]

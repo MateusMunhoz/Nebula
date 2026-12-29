@@ -143,6 +143,7 @@ impl Drop for SomDoPc {
 /// Lê o PCM em blocos de 10 ms e entrega à fonte, até o ajudante fechar
 fn passar_o_som(mut saida: impl Read, fonte: NativeAudioSource, clipe: Option<crate::codificador::GravadorDeSom>) {
     let Ok(relogio) = tokio::runtime::Builder::new_current_thread().enable_time().build() else { return };
+    crate::som::antes_do_jogo();
     let mut bloco = [0u8; BYTES_DO_BLOCO];
     while saida.read_exact(&mut bloco).is_ok() {
         let mut quadro = AudioFrame::new(TAXA, 2, POR_BLOCO as u32);

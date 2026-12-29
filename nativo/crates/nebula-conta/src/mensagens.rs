@@ -566,6 +566,11 @@ pub struct MensagemDireta {
 }
 
 impl MensagemDireta {
+    /// Tem um texto à vista. O convite para a sala aparece como cartão, e a trancada não abre neste PC
+    pub fn da_para_copiar(&self) -> bool {
+        !self.trancada && !self.texto.trim().is_empty() && (self.arquivo.is_some() || !self.texto.contains("telap2p://sala?d="))
+    }
+
     fn em_json(&self) -> Value {
         let mut v = json!({ "id": self.id, "seq": self.seq, "de": self.de, "texto": self.texto, "quando": self.quando, "trancada": self.trancada, "semCriptografia": self.sem_criptografia, "chaveMudou": self.chave_mudou });
         if self.aparelho_novo {

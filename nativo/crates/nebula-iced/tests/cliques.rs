@@ -1620,6 +1620,46 @@ fn os_controles_da_tela_ficam_embaixo_dela() {
 }
 
 #[test]
+fn na_tela_cheia_a_barra_aparece_com_o_mouse() {
+    let mut app = no_layout_normal();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    aplicar(&mut app, vec![Mensagem::AlternarTelaCheia]);
+    let (l, a) = (app.tamanho.width, app.tamanho.height);
+    assert!(app.barra_da_cheia().is_none(), "com o mouse parado, só o vídeo");
+    // O mouse andou em qualquer lugar: a barra aparece embaixo, com os botões de sempre
+    let meio = iced::Point::new(l / 2.0, a / 2.0);
+    aplicar(&mut app, vec![Mensagem::MouseNaCheia(Some(meio))]);
+    assert!(ve(&app, "Mateus"));
+    let m = clicar_em(&app, l - 24.0, a - 23.0);
+    assert!(matches!(&m[..], [Mensagem::PararDeAssistir(id)] if id == "2"), "{m:?}");
+    let m = clicar_em(&app, l - 104.0, a - 23.0);
+    assert!(matches!(m[..], [Mensagem::MinimizarTelas]), "{m:?}");
+    // Parado fora da barra, ela some; a posição repetida não a segura
+    let faz_tempo = std::time::Instant::now() - nebula_iced::app::BARRA_DA_CHEIA_DURA;
+    app.mouse_na_cheia = Some((meio, faz_tempo));
+    aplicar(&mut app, vec![Mensagem::MouseNaCheia(Some(meio)), Mensagem::ConferirBarraDaCheia]);
+    assert!(app.barra_da_cheia().is_none());
+    // Em cima dela, fica
+    app.mouse_na_cheia = Some((iced::Point::new(l / 2.0, a - 10.0), faz_tempo));
+    aplicar(&mut app, vec![Mensagem::ConferirBarraDaCheia]);
+    assert!(app.barra_da_cheia().is_some());
+    // O mouse saiu da janela: some
+    aplicar(&mut app, vec![Mensagem::MouseNaCheia(None)]);
+    assert!(app.barra_da_cheia().is_none());
+    // O botão da tela cheia volta para a tela normal
+    aplicar(&mut app, vec![Mensagem::MouseNaCheia(Some(meio))]);
+    let m = clicar_em(&app, l - 64.0, a - 23.0);
+    assert!(matches!(m[..], [Mensagem::AlternarTelaCheia]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.tela_cheia && app.barra_da_cheia().is_none());
+    // Minimizar também sai dela
+    aplicar(&mut app, vec![Mensagem::AlternarTelaCheia, Mensagem::MinimizarTelas]);
+    assert!(!app.tela_cheia && app.telas_minimizadas);
+}
+
+#[test]
 fn a_barra_da_chamada_fica_so_com_icones_quando_os_nomes_nao_cabem() {
     let mut app = no_layout_normal();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
@@ -2116,6 +2156,30 @@ fn o_passo_a_passo_com_conta_usa_o_convite_e_a_sala_de_verdade() {
     let p = app.passo_a_passo.as_ref().unwrap();
     assert_eq!(app.passos(Roteiro::Criar)[p.i].alvo, Some(alvos::CONVIDAR), "convidou: segue para o Convidar de cima");
     assert!(!app.amigos_aberto);
+}
+
+/// O Convidar fica no meio da altura da linha do amigo, entre o nome e a mensagem, sem nenhum dos dois passar por baixo
+#[test]
+fn o_convidar_do_amigo_fica_no_meio_da_linha() {
+    use nebula_iced::passo_a_passo::alvos;
+    let (mut app, _, beto, _) = com_dois_amigos();
+    aplicar(&mut app, vec![conversa_chegou(&beto, "1", &beto, "oi", 1000), Mensagem::Sala(Evento::Entrou(sala_cheia()))]);
+    if !app.amigos_aberto {
+        aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+    }
+    let (nome, embaixo, b) = (onde_esta_o_texto(&app, "Beto"), onde_esta_o_texto(&app, "oi"), onde_esta(&app, alvos::CONVIDAR_AMIGO));
+    assert!((b.center_y() - (nome.center_y() + embaixo.center_y()) / 2.0).abs() <= 1.0, "{b:?} {nome:?} {embaixo:?}");
+    assert!(embaixo.x + embaixo.width <= b.x && nome.x + nome.width <= b.x, "{b:?} {nome:?} {embaixo:?}");
+    assert!(matches!(&clicar_em(&app, b.center_x(), b.center_y())[..], [Mensagem::ConvidarAmigo(id)] if *id == beto));
+    // A hora fica logo depois do nome, e aparece inteira também com um nome comprido, que encurta
+    let hora = chrono::DateTime::from_timestamp_millis(app.conversas[&beto][0].quando).unwrap().with_timezone(&chrono::Local).format("hoje %H:%M").to_string();
+    let h = onde_esta_o_texto(&app, &hora);
+    assert!((h.x - nome.x - nome.width - 8.0).abs() <= 1.0, "{nome:?} {h:?}");
+    let mut conta = app.conta.clone();
+    conta.amigos[0].nome = "Um nome bem comprido que não cabe na linha do amigo".into();
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(conta))]);
+    let comprido = onde_esta_o_texto(&app, &hora);
+    assert!(comprido.x > h.x && (comprido.width - h.width).abs() < 0.5 && comprido.x + comprido.width <= b.x, "{comprido:?} {b:?} antes {h:?} {nome:?}");
 }
 
 /// O cartão só abre no clique (passar o mouse não abre), à esquerda da linha da pessoa, com o topo nela, e cresce da foto
@@ -3174,12 +3238,14 @@ fn o_entrar_do_amigo_abre_com_o_mouse_e_volta_quando_ele_sai() {
     let ontem = (chrono::Local::now() - chrono::Duration::days(1)).timestamp_millis();
     aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mensagem { amigo: beto.clone(), mensagem: MensagemDireta { id: "1".into(), seq: 1, de: beto.clone(), texto: "bora".into(), quando: ontem, trancada: false, ..Default::default() } }), Mensagem::AlternarAmigos]);
     assert!(ve(&app, &chrono::DateTime::from_timestamp_millis(ontem).unwrap().with_timezone(&chrono::Local).format("ontem %H:%M").to_string()), "a hora diz o dia");
-    // A porta fica na altura da hora
+    // A porta fica no meio da linha, entre a hora e a mensagem
     let hora = chrono::DateTime::from_timestamp_millis(ontem).unwrap().with_timezone(&chrono::Local).format("ontem %H:%M").to_string();
     let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
     let hora = tela.find(hora.as_str()).expect("a hora").bounds();
+    let embaixo = tela.find("bora").expect("a mensagem").bounds();
     drop(tela);
-    assert!((hora.center_y() - onde_esta(&app, "amigos-entrar").center_y()).abs() < 1.0, "{hora:?}");
+    let porta = onde_esta(&app, "amigos-entrar");
+    assert!(((hora.center_y() + embaixo.center_y()) / 2.0 - porta.center_y()).abs() <= 1.0 && hora.x + hora.width <= porta.x, "{hora:?} {embaixo:?} {porta:?}");
     // Fechado, a porta já entra na sala
     assert!(clicar_id(&app, "amigos-entrar").iter().any(|m| matches!(m, Mensagem::EntrarNaSalaDoAmigo(0))));
     // Sem animação, abre e volta na hora
@@ -3334,6 +3400,79 @@ fn o_foco_do_mosaico_escurece_os_outros_e_volta() {
 }
 
 #[test]
+fn o_topo_do_cartao_tem_a_foto_no_meio() {
+    let mut app = no_layout_normal();
+    app.reduzir_movimento = true;
+    let mut sala = sala_cheia();
+    sala.membros[1].conta = Some(nebula_core::protocolo::ContaNaSala { id: "0123456789abcdef0123456789abcdef".into(), nome: "Mateus Conta".into() });
+    app.conta.usuario = Some(Usuario { id: "f".repeat(32), nome: "Cristian".into(), ..Usuario::default() });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::AbrirVolume("2".into()), Mensagem::SinalDeFrase("2".into(), serde_json::json!({ "side": "bio", "text": "só mais uma música" }))]);
+    let onde = |app: &App, id: &'static str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new(id)).unwrap().bounds();
+    let cartao = onde(&app, "cartao-inteiro");
+    let meio = cartao.center_x();
+    // O canal e a amizade ficam um de cada lado da foto (78 de largura), na mesma linha, sem encostar nela
+    let (canal, amigo) = (onde(&app, "cartao-canal"), onde(&app, SELO_DE_AMIGO));
+    assert!(canal.x == cartao.x + 15.0 && canal.x + canal.width <= meio - 39.0, "{canal:?} {cartao:?}");
+    assert!(amigo.x >= meio + 39.0 && amigo.x + amigo.width == cartao.x + cartao.width - 15.0, "{amigo:?}");
+    assert!(canal.y == amigo.y && canal.height == 34.0 && amigo.height == 34.0, "{canal:?} {amigo:?}");
+    // As duas abas, com o nome escrito, no meio e embaixo
+    let (atividade, voz) = (onde(&app, ABA_ATIVIDADE), onde(&app, ABA_VOZ));
+    assert!(((atividade.x + voz.x + voz.width) / 2.0 - meio).abs() < 1.0 && atividade.y == voz.y && atividade.y > canal.y + canal.height, "{atividade:?} {voz:?}");
+    assert!(ve(&app, "Atividade") && atividade.x + atividade.width < voz.x);
+    // O balão da frase fica ao lado, com 12 de vão
+    let balao = onde(&app, "cartao-frase");
+    assert_eq!((balao.x + balao.width, balao.y), (cartao.x - 12.0, cartao.y + 44.0));
+}
+
+#[test]
+fn os_status_no_painel_e_no_cartao() {
+    use nebula_iced::preferencias::Preferencias;
+    let mut app = no_layout_normal();
+    app.reduzir_movimento = true;
+    let usuario = Usuario { id: "a".repeat(32), nome: "Ana".into(), identificador: "ana#0001".into(), ..Usuario::default() };
+    aplicar(&mut app, vec![Mensagem::Conta(EventoConta::Mudou(EstadoDaConta { usuario: Some(usuario), ..EstadoDaConta::default() }))]);
+    app.prefs.status.clear();
+    app.conta_aberta = true;
+    assert!(ve(&app, "0 de 3"));
+    // Três entram; o quarto não, e o painel pede para tirar um. Clicar num marcado tira
+    for id in ["conta-status-duo", "conta-status-pc", "conta-status-competitivo", "conta-status-madrugada"] {
+        let m = clicar_id(&app, id);
+        assert!(matches!(m[..], [Mensagem::AlternarStatus(_)]), "{m:?}");
+        aplicar(&mut app, m);
+    }
+    assert!(app.prefs.status == ["duo", "pc", "competitivo"] && ve(&app, "Já são 3: tire um"));
+    assert_eq!(Preferencias::de_json(&app.prefs.em_json()).status, app.prefs.status, "fica guardado");
+    let m = clicar_id(&app, "conta-status-competitivo");
+    aplicar(&mut app, m);
+    assert!(app.prefs.status == ["duo", "pc"] && ve(&app, "2 de 3"));
+    app.conta_aberta = false;
+
+    // No cartão de outra pessoa: só de quem perguntei, só os da lista e até três. Sem status, sem a linha
+    let bio = |s: serde_json::Value| Mensagem::SinalDeFrase("2".into(), serde_json::json!({ "side": "bio", "text": "", "status": s }));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala_cheia())), bio(serde_json::json!(["pc"]))]);
+    assert!(app.status_de("2").is_empty(), "não perguntei");
+    aplicar(&mut app, vec![Mensagem::AbrirVolume("2".into())]);
+    assert!(!ve_id(&app, "cartao-status"));
+    let onde = |app: &App, id: &'static str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new(id)).unwrap().bounds();
+    let antes = onde(&app, ABA_VOZ).y - onde(&app, "cartao-inteiro").y;
+    aplicar(&mut app, vec![bio(serde_json::json!(["competitivo", "<b>", "duo", "duo", "madrugada", "pc"]))]);
+    assert_eq!(app.status_de("2"), ["competitivo", "duo", "madrugada"]);
+    assert!(ve(&app, "Competitivo") && ve(&app, "Busco duo") && ve(&app, "Madrugada"));
+    // Os três mais compridos cabem na largura do cartão, entre o nome e as abas
+    let (linha, cartao, aba) = (onde(&app, "cartao-status"), onde(&app, "cartao-inteiro"), onde(&app, ABA_VOZ));
+    assert!(linha.width <= 310.0 && (linha.center_x() - cartao.center_x()).abs() < 1.0 && linha.y + linha.height <= aba.y, "{linha:?} {aba:?}");
+    assert_eq!(aba.y - cartao.y, antes + 22.0);
+    // O app antigo responde sem os status
+    aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), serde_json::json!({ "side": "bio", "text": "oi" }))]);
+    assert!(app.status_de("2").is_empty() && app.frase_de("2") == "oi");
+    // No meu cartão, os meus. Saiu da sala, esquece os dos outros
+    aplicar(&mut app, vec![bio(serde_json::json!(["pc"])), Mensagem::FecharVolume, Mensagem::AbrirVolume("1".into())]);
+    assert!(ve_id(&app, "cartao-status") && ve(&app, "Busco duo"));
+    aplicar(&mut app, vec![Mensagem::FecharVolume, Mensagem::Sala(Evento::Terminou(String::new()))]);
+    assert!(app.atividade.status.is_empty());
+}
+
+#[test]
 fn a_frase_do_perfil_no_balao_do_cartao() {
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
     app.reduzir_movimento = true; // o balão abre e fecha na hora
@@ -3347,15 +3486,15 @@ fn a_frase_do_perfil_no_balao_do_cartao() {
     aplicar(&mut app, vec![Mensagem::SinalDeFrase("9".into(), frase("de fora")), Mensagem::SinalDeFrase("2".into(), frase("  só mais\numa   música\u{7} "))]);
     assert_eq!(app.atividade.frases.len(), 1);
     assert_eq!(app.frase_de("2"), "só mais uma música");
-    assert!(ve_id(&app, "cartao-frase") && ve(&app, "música"));
+    assert!(ve_id(&app, "cartao-frase") && ve(&app, "só mais uma música"));
     aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase(&"a".repeat(500)))]);
     assert_eq!(app.frase_de("2").chars().count(), 128);
 
-    // À esquerda do cartão, a frase longa aparece inteira, num balão mais alto que largo que não encosta no nome
+    // À esquerda do cartão, a frase longa aparece inteira, num balão que não encosta nele
     aplicar(&mut app, vec![Mensagem::SinalDeFrase("2".into(), frase("\"Then I heard the voice of the Lord saying, 'Whom shall I send? And who will go for us?' And I said, 'Here am I. Send me!'\""))]);
     let onde = |app: &App, id: &'static str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::new(id)).unwrap().bounds();
     let (balao, cartao) = (onde(&app, "cartao-frase"), (app.tamanho.width - 340.0) / 2.0);
-    assert!(balao.height > balao.width && balao.width <= 142.0 && balao.x + balao.width < cartao, "{balao:?}");
+    assert!(balao.width <= 220.0 && balao.x >= 8.0 && balao.x + balao.width < cartao, "{balao:?}");
     // Clicar nele não fecha o cartão
     assert!(clicar_em(&app, balao.center_x(), balao.center_y()).is_empty());
     // Ao abrir, espera um pouco; aí o balão se desenha inteiro, e só depois as linhas chegam
@@ -4793,16 +4932,24 @@ fn montar_e_tocar_uma_playlist_na_janela_da_musica() {
     assert!(!ve(&app, "Salvar") && !ve(&app, "Cancelar"));
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Nome("Para a call".into()))]);
     // Vários links colados de uma vez, com lixo no meio. Mexer em outra coisa guarda o nome
-    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Adicionar("https://www.youtube.com/watch?v=dQw4w9WgXcQ\nnada https://youtu.be/9bZkp7q19f0".into()))]);
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Procura("https://www.youtube.com/watch?v=dQw4w9WgXcQ\nnada https://youtu.be/9bZkp7q19f0".into()))]);
     assert!(app.playlists.renomeando.is_none() && app.playlists.lista[0].nome == "Para a call");
-    let m = clicar(&app, "Adicionar");
+    let m = clicar(&app, "Guardar aqui");
     aplicar(&mut app, m);
     let videos = |app: &App| app.playlists.lista[0].musicas.iter().map(|m| m.video.clone()).collect::<Vec<_>>();
     assert_eq!(videos(&app), ["dQw4w9WgXcQ", "9bZkp7q19f0"]);
-    assert!(app.playlists.adicionar.is_empty() && ve(&app, "youtu.be/9bZkp7q19f0"));
+    assert!(app.playlists.procura.is_empty() && ve(&app, "youtu.be/9bZkp7q19f0"));
     // Os títulos chegam do YouTube
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Titulos(vec![("9bZkp7q19f0".into(), "Segunda\u{0}música".into()), ("dQw4w9WgXcQ".into(), "Primeira".into())]))]);
     assert_eq!(app.playlists.lista[0].musicas[1].titulo, "Segunda música");
+    // Clicar no nome ou na capa toca a música, sem fechar a janela
+    let m = clicar(&app, "Segunda música");
+    assert!(m.iter().any(|m| matches!(m, Mensagem::Playlist(MsgPlaylist::TocarUma(1)))), "{m:?}");
+    let nome = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Segunda música").map(|t| t.bounds()).unwrap();
+    let na_capa = clicar_em(&app, nome.x - 35.0, nome.center_y());
+    assert!(na_capa.iter().any(|m| matches!(m, Mensagem::Playlist(MsgPlaylist::TocarUma(1)))), "{na_capa:?}");
+    aplicar(&mut app, m);
+    assert!(app.playlists.aberta);
     // Tirar e desfazer: volta ao mesmo lugar
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Tirar(0))]);
     assert_eq!(videos(&app), ["9bZkp7q19f0"]);
@@ -4833,11 +4980,11 @@ fn montar_e_tocar_uma_playlist_na_janela_da_musica() {
     sala.musicas[0].fila.push(ItemDaFila { id: 1, video: "dQw4w9WgXcQ".into(), titulo: String::new(), por: "1".into() });
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
     assert!(app.playlists.alimentador.is_none(), "acabou a playlist");
-    // A música aparece como um cartão na direita, como uma transmissão; clicar nele ouve
-    assert!(ve(&app, "TOCANDO") && ve(&app, "1 na fila"));
+    // A música aparece como um cartão na direita, como uma transmissão; clicar no título abre a janela Música, e o botão dela sai
+    assert!(ve(&app, "Tocando") && ve(&app, "1 na fila"));
     // No meio do cartão: o selo fica na ponta, onde a perspectiva do 3D desloca o desenho
     let m = clicar_em(&app, 1115.0, 313.0);
-    assert!(matches!(&m[..], [Mensagem::Ouvir(c)] if c.is_empty()), "{m:?}");
+    assert!(matches!(&m[..], [Mensagem::Playlist(MsgPlaylist::Abrir)]) && !ve(&app, "Música"), "{m:?}");
     // Apagar fica no menu e pede confirmação; mexer em outra coisa desiste
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Abrir), Mensagem::Playlist(MsgPlaylist::Opcoes)]);
     let m = clicar(&app, "Apagar");
@@ -4853,8 +5000,96 @@ fn montar_e_tocar_uma_playlist_na_janela_da_musica() {
 }
 
 #[test]
-fn a_radio_continua_sem_musica_ate_a_pessoa_sair() {
+fn a_borda_do_eclipse_leva_a_musica_para_outro_ponto() {
+    use nebula_iced::app::MsgPlaylist;
     let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let mut sala = sala_cheia();
+    let nome = sala.membros.iter().find(|m| m.id == "2").unwrap().nome.clone();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    sala.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Uma boa".into(), tocando: false, pos: 10.0, at: 0.0, duracao: 200.0, por: "2".into(), fila: Vec::new() }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::EstadoDeVoz(true, false, false), Mensagem::Playlist(MsgPlaylist::Abrir)]);
+    // Da linha embaixo do disco para cima, até a borda dele: ali é a metade da música
+    let quem_pos = format!("Pausada · pôs {nome}");
+    let aperta_embaixo = |app: &App| {
+        let linha = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(quem_pos.as_str()).map(|t| t.bounds()).unwrap();
+        (0..20).map(|i| clicar_em(app, linha.center_x(), linha.center_y() - i as f32 * 6.0)).find(|m| m.iter().any(|m| matches!(m, Mensagem::ArrastarMusica(_))))
+    };
+    let m = aperta_embaixo(&app).expect("a borda pega o clique");
+    assert!(m.iter().any(|m| matches!(m, Mensagem::ArrastarMusica(s) if (s - 100.0).abs() < 3.0)) && m.iter().any(|m| matches!(m, Mensagem::SoltarMusica)), "{m:?}");
+    // Sem a duração (nenhum player contou ainda), a borda não faz nada
+    app.musicas[0].duracao = 0.0;
+    assert!(aperta_embaixo(&app).is_none());
+    // Fechar no meio do arrasto não deixa a música presa no ponto escolhido
+    aplicar(&mut app, vec![Mensagem::ArrastarMusica(50.0), Mensagem::Playlist(MsgPlaylist::Fechar)]);
+    assert!(app.arrastando.is_none());
+}
+
+#[test]
+fn no_painel_a_borda_do_eclipse_tambem_leva_a_musica_e_a_coroa_so_reage_em_foco() {
+    use nebula_iced::app::MsgPlaylist;
+    let mut app = no_layout_normal();
+    app.tamanho = iced::Size::new(1480.0, 900.0);
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    sala.musicas = vec![Musica { canal: String::new(), video: "aaaaaaaaaaa".into(), titulo: "Uma boa".into(), tocando: true, pos: 10.0, at: 0.0, duracao: 200.0, por: "2".into(), fila: Vec::new() }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::EstadoDeVoz(true, false, false)]);
+    let titulo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find("Uma boa").map(|t| t.bounds()).unwrap();
+    // Do título para a esquerda, na altura do meio do cartão: primeiro a borda, depois o miolo do disco, que abre a música
+    let toques: Vec<Vec<Mensagem>> = (0..16).map(|i| clicar_em(&app, titulo.x - 12.0 - i as f32 * 5.0, titulo.y + 32.0)).collect();
+    let na_borda = toques.iter().position(|m| m.iter().any(|m| matches!(m, Mensagem::ArrastarMusica(s) if (30.0..70.0).contains(s)))).unwrap_or_else(|| panic!("{toques:?}"));
+    assert!(!toques[na_borda].iter().any(|m| matches!(m, Mensagem::Ouvir(_))), "na borda não abre a música: {:?}", toques[na_borda]);
+    assert!(toques[na_borda..].iter().any(|m| m.iter().any(|m| matches!(m, Mensagem::Ouvir(_)))), "o miolo abre: {toques:?}");
+
+    // O título abre a janela Música, e o botão dela só volta quando a música acaba
+    assert!(matches!(&clicar(&app, "Uma boa")[..], [Mensagem::Playlist(MsgPlaylist::Abrir)]) && !ve(&app, "Música"));
+    let tocando = std::mem::take(&mut app.musicas);
+    assert!(ve(&app, "Música"));
+    app.musicas = tocando;
+
+    // Quem não ouve a música não tem som para mostrar
+    assert!(!app.coroa_reage("", false));
+    app.ouvindo = true;
+    // Os controles, da esquerda para a direita, na linha deles
+    let linha: Vec<Mensagem> = [17.0, 51.0, 89.0, 121.0, 153.0].iter().flat_map(|x| clicar_em(&app, titulo.x + x, titulo.y + 58.0)).collect();
+    assert!(matches!(linha[..], [Mensagem::TocarOuPausar, Mensagem::Proxima, Mensagem::MinimizarMusica, Mensagem::AlternarMusicaNoSurdo, Mensagem::PararDeOuvir]), "{linha:?}");
+    assert!(app.coroa_reage("", false) && !app.coroa_reage("", true) && !app.coroa_reage("outro", false));
+    // No painel, só em foco; com a janela Música aberta, é a dela que reage, até fora de foco
+    app.em_foco = false;
+    assert!(!app.coroa_reage("", false));
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Abrir)]);
+    // Sem janela não há player, e o app desiste de ouvir a cada mensagem
+    app.ouvindo = true;
+    assert!(app.coroa_reage("", true) && !app.coroa_reage("", false));
+    app.em_foco = true;
+    assert!(app.coroa_reage("", true) && !app.coroa_reage("", false));
+    app.prefs.modo_gamer = true;
+    assert!(!app.coroa_reage("", true));
+}
+
+#[test]
+fn a_janela_da_musica_pequena_mostra_a_radio_e_guarda_sem_perder_o_que_foi_escrito() {
+    use nebula_iced::app::MsgPlaylist;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(820.0, 560.0);
+    let mut sala = sala_cheia();
+    sala.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
+    sala.musicas.clear();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::EstadoDeVoz(true, false, false), Mensagem::Playlist(MsgPlaylist::Abrir)]);
+    // Sem playlist aberta, o campo só tem a rádio como destino
+    assert!(ve(&app, "Sem música agora") && ve(&app, "Pôr na rádio") && !ve(&app, "Guardar aqui"));
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Procura("https://youtu.be/9bZkp7q19f0".into())), Mensagem::Playlist(MsgPlaylist::Nova)]);
+    assert_eq!(app.playlists.procura, "https://youtu.be/9bZkp7q19f0");
+    let m = clicar(&app, "Guardar aqui");
+    assert!(matches!(&m[..], [Mensagem::Playlist(MsgPlaylist::GuardarAqui)]), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.playlists.procura.is_empty() && app.playlists.lista[0].musicas.len() == 1);
+}
+
+#[test]
+fn a_radio_continua_sem_musica_ate_a_pessoa_sair() {
+    // No 3D a lateral vai inclinada, e o clique no lugar reto do texto erra o botão, que fica na ponta
+    let mut app = no_layout_normal();
     app.tamanho = iced::Size::new(1480.0, 900.0);
     let mut calada = sala_cheia();
     calada.recursos.extend(["musica".to_owned(), "fila".to_owned()]);
@@ -4872,14 +5107,48 @@ fn a_radio_continua_sem_musica_ate_a_pessoa_sair() {
     assert!(!app.ouvindo && ve(&app, "Esperando a próxima música"));
     // Sair sem música: a próxima não toca
     let m = clicar(&app, "Sair da rádio");
+    assert!(matches!(&m[..], [Mensagem::PararDeOuvir]), "{m:?}");
     aplicar(&mut app, m);
     assert!(app.radio.is_none() && ve(&app, "Sem música agora"));
+    // Uns minutos depois da última música, a rádio parada sai do painel; tocando de novo, volta
+    let velha = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(181)).unwrap();
+    app.musica_saiu.insert(String::new(), velha);
+    assert!(!ve(&app, "Sem música agora") && !ve(&app, "Entrar na rádio"));
+    aplicar(&mut app, vec![Mensagem::RadioEsfriou]);
+    assert!(app.musica_saiu.is_empty());
+    // Quem está dentro continua vendo: é ali que se sai
+    aplicar(&mut app, vec![Mensagem::EntrarNaRadio(String::new())]);
+    assert!(ve(&app, "Esperando a próxima música") && ve(&app, "Sair da rádio"));
+    // A linha abre a janela Música; o botão dela só sai
+    for nome in ["Rádio ligada", "Esperando a próxima música"] {
+        assert!(matches!(&clicar(&app, nome)[..], [Mensagem::Playlist(nebula_iced::app::MsgPlaylist::Abrir)]), "{nome}");
+    }
+    assert!(matches!(&clicar(&app, "Sair da rádio")[..], [Mensagem::PararDeOuvir]));
+    aplicar(&mut app, vec![Mensagem::PararDeOuvir, mudou(&tocando)]);
+    assert!(ve(&app, "Primeira"));
+    aplicar(&mut app, vec![mudou(&calada)]);
+    assert!(ve(&app, "Sem música agora"));
     // Subsala apagada: a rádio dela acaba
     aplicar(&mut app, vec![Mensagem::EntrarNaRadio("99".into()), mudou(&calada)]);
     assert!(app.radio.is_none());
     // Sair da sala tira da rádio
     aplicar(&mut app, vec![Mensagem::EntrarNaRadio(String::new()), Mensagem::Sala(Evento::Terminou(String::new()))]);
     assert!(app.radio.is_none());
+}
+
+#[test]
+fn o_alto_falante_silencia_a_musica_e_devolve_o_volume() {
+    let mut app = no_layout_normal();
+    let volume = |app: &App| app.prefs.volume_da_musica;
+    aplicar(&mut app, vec![Mensagem::VolumeDaMusica(35.0), Mensagem::AlternarSomDaMusica]);
+    assert_eq!((volume(&app), app.volume_do_player()), (0, 0));
+    aplicar(&mut app, vec![Mensagem::AlternarSomDaMusica]);
+    assert_eq!(volume(&app), 35);
+    // Arrastando até o zero, volta ao de antes do arrasto, e não ao último antes do zero
+    aplicar(&mut app, vec![Mensagem::VolumeDaMusica(20.0), Mensagem::VolumeDaMusica(3.0), Mensagem::VolumeDaMusica(0.0)]);
+    assert_eq!(volume(&app), 0);
+    aplicar(&mut app, vec![Mensagem::AlternarSomDaMusica]);
+    assert_eq!(volume(&app), 35);
 }
 
 #[test]
@@ -4942,7 +5211,7 @@ fn com_musica_no_canal_tocar_agora_avisa_e_por_na_fila_diz_que_foi_para_a_fila()
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Procurar)]);
     assert!(app.playlists.procura.is_empty() && app.playlists.alimentador.as_ref().unwrap().restantes.len() == 3);
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Procura("Radioactive".into()))]);
-    assert!(ve(&app, "Buscar no YouTube"));
+    assert!(ve(&app, "Pôr na rádio") && !ve(&app, "Trazer playlist"));
     // Mostrar na sala não pede conta
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Opcoes)]);
     let m = clicar(&app, "Mostrar para quem está na sala");
@@ -4970,8 +5239,8 @@ fn o_link_de_uma_playlist_do_youtube_traz_as_musicas_dela() {
     assert!(app.playlists.importando.is_none());
     assert_eq!((app.playlists.lista[0].nome.as_str(), app.playlists.lista[0].musicas.len()), ("Festa boa", 120));
     // No campo da playlist aberta: entram nela, sem repetir, até o limite
-    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Adicionar(link.into()))]);
-    let m = clicar(&app, "Adicionar");
+    aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Procura(link.into()))]);
+    let m = clicar(&app, "Guardar aqui");
     aplicar(&mut app, m);
     aplicar(&mut app, vec![Mensagem::Playlist(MsgPlaylist::Importada(2, videos(100, 300), "Festa".into()))]);
     assert_eq!((app.playlists.lista.len(), app.playlists.lista[0].musicas.len()), (1, 200));
@@ -5097,10 +5366,10 @@ fn o_centro_da_sala_mostra_o_mapa_ou_os_cartoes() {
     app.tamanho = iced::Size::new(1400.0, 900.0);
     let mut sala = sala_cheia();
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::EstadoDeVoz(true, false, false)]);
-    assert!(!app.centro_livre(), "alguém transmite: o centro é das telas");
+    assert!(app.cabe_o_mapa_no_centro() && !app.mapa_no_centro_agora(), "alguém transmite: o centro abre nas telas, e o mapa está a um clique");
     sala.membros[1].transmitindo = false;
     aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
-    assert!(app.centro_livre() && app.prefs.mapa_no_centro);
+    assert!(app.mapa_no_centro_agora());
     // Varre o centro: dá para entrar na subsala, e clicar numa pessoa abre o cartão dela
     let varrer = |app: &App| {
         let (x0, largo) = (app.x_do_palco(), app.largura_do_palco());
@@ -5124,7 +5393,59 @@ fn o_centro_da_sala_mostra_o_mapa_ou_os_cartoes() {
     // No modo gamer, sem mapa (direto no ajuste: a mensagem troca as cores, que os testes em paralelo dividem)
     aplicar(&mut app, vec![Mensagem::MapaNoCentro(true)]);
     app.prefs.modo_gamer = true;
-    assert!(!app.centro_livre());
+    assert!(!app.cabe_o_mapa_no_centro() && !app.mapa_no_centro_agora());
+}
+
+#[test]
+fn o_mapa_no_centro_aparece_mesmo_com_transmissao() {
+    let mut app = no_layout_normal();
+    app.tamanho = iced::Size::new(1400.0, 900.0);
+    let mut sala = sala_cheia();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone())), Mensagem::EstadoDeVoz(true, false, false)]);
+    // Os dois ícones no alto à esquerda do palco (telas.rs): o mapa e as telas
+    let (mapa, telas) = ((app.x_do_palco() + 32.0, 60.0), (app.x_do_palco() + 62.0, 60.0));
+    let m = clicar_em(&app, mapa.0, mapa.1);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::CentroNoMapa(true))), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.mapa_no_centro_agora() && !app.cartoes_de_tela_a_vista());
+    // As telas de volta. A escolha guardada, de quando ninguém transmite, não muda
+    let m = clicar_em(&app, telas.0, telas.1);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::CentroNoMapa(false))), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(!app.mapa_no_centro_agora() && app.cartoes_de_tela_a_vista() && app.prefs.mapa_no_centro);
+    // Assistindo: o vídeo minimiza, e a pílula traz de volta
+    app.videos.push(nebula_iced::app::Video { id: "2".into(), nome: "Mateus".into(), estado: String::new(), tem_quadro: true, tem_som: true, vendo: 1 });
+    app.destaque = Some("2".into());
+    assert!(app.lugares()[0].y > mapa.1 + 16.0, "o vídeo, que é outra janela, não cobre os ícones");
+    let m = clicar_em(&app, mapa.0, mapa.1);
+    aplicar(&mut app, m);
+    assert!(app.telas_minimizadas && app.videos.len() == 1 && app.mapa_no_centro_agora());
+    let m = clicar_em(&app, telas.0, telas.1);
+    aplicar(&mut app, m);
+    assert!(!app.telas_minimizadas && !app.mapa_no_centro_agora(), "o vídeo volta para o palco");
+    // O que a pessoa minimizou continua minimizado na volta
+    aplicar(&mut app, vec![Mensagem::MinimizarTelas, Mensagem::CentroNoMapa(true), Mensagem::CentroNoMapa(false)]);
+    assert!(app.telas_minimizadas);
+    // No modo 3D, os ícones ficam na barra do título
+    app.prefs.modo_3d = true;
+    app.videos.clear();
+    app.telas_minimizadas = false;
+    let mut tela = Simulator::with_size(Settings::default(), app.tamanho, app.view());
+    for i in 0..100 {
+        tela.point_at(Point::new(app.tamanho.width - 10.0 * i as f32, 16.0));
+        let _ = tela.simulate(iced_test::simulator::click());
+    }
+    let m: Vec<Mensagem> = tela.into_messages().collect();
+    assert!([true, false].iter().all(|sim| m.iter().any(|m| matches!(m, Mensagem::CentroNoMapa(s) if s == sim))), "{m:?}");
+    app.prefs.modo_3d = false;
+    // As transmissões acabam: a próxima abre o centro nas telas de novo
+    app.videos.clear();
+    sala.membros[1].transmitindo = false;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala.clone()))]);
+    assert!(app.mapa_no_centro_agora() && !app.mapa_ao_vivo);
+    sala.membros[1].transmitindo = true;
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala))]);
+    assert!(!app.mapa_no_centro_agora());
 }
 
 #[test]
@@ -5398,6 +5719,53 @@ fn o_texto_do_chat_da_sala_se_marca_e_se_copia() {
 }
 
 #[test]
+fn o_texto_da_conversa_se_marca_e_se_copia() {
+    use iced::keyboard::{Event as Tecla, Key, Location, Modifiers, key};
+    use iced::mouse::{Button, Event as Mouse};
+    let (mut app, eu, beto, _) = com_dois_amigos();
+    let (link, comprida) = ("https://exemplo.com/a", "uma mensagem bem comprida ".repeat(8));
+    let comprida = comprida.trim();
+    aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone()), conversa_chegou(&beto, "1", &beto, "bora jogar hoje", 4000), conversa_chegou(&beto, "2", &eu, "eu mesmo escrevi", 3000), conversa_chegou(&beto, "3", &beto, link, 2000), conversa_chegou(&beto, "4", &beto, comprida, 1000)]);
+    let aperta = || iced::Event::Mouse(Mouse::ButtonPressed(Button::Left));
+    let solta = || iced::Event::Mouse(Mouse::ButtonReleased(Button::Left));
+    let ctrl_c = || iced::Event::Keyboard(Tecla::KeyPressed { key: Key::Character("c".into()), modified_key: Key::Character("c".into()), physical_key: key::Physical::Code(key::Code::KeyC), location: Location::Standard, modifiers: Modifiers::CTRL, text: None, repeat: false });
+    let copiou = |m: &[Mensagem]| m.iter().find_map(|m| if let Mensagem::CopiarTrecho(t) = m { Some(t.clone()) } else { None });
+
+    // Na janela solta e ao lado da lista de amigos
+    for no_painel in [false, true] {
+        if no_painel {
+            aplicar(&mut app, vec![Mensagem::AlternarAmigos]);
+            assert!(app.amigos_aberto);
+            if app.conversa.is_none() {
+                aplicar(&mut app, vec![Mensagem::AbrirConversa(beto.clone())]);
+            }
+        }
+        for texto in ["bora jogar hoje", "eu mesmo escrevi", link] {
+            let m = no_texto(&app, texto, |a, b| vec![(a, aperta()), (b, solta()), (b, ctrl_c())]);
+            assert!(copiou(&m).as_deref() == Some(texto) && !m.iter().any(|m| matches!(m, Mensagem::AbrirLink(_))), "{m:?}");
+        }
+        // O link continua abrindo com um clique
+        let m = no_texto(&app, link, |a, _| vec![(a + iced::Vector::new(20.0, 0.0), aperta()), (a + iced::Vector::new(20.0, 0.0), solta())]);
+        assert!(m.iter().any(|m| matches!(m, Mensagem::AbrirLink(l) if l == link)), "{m:?}");
+        // O Copiar no canto, na mensagem de uma linha e na comprida, sem ficar por cima do texto
+        for (id, texto) in [("1", "bora jogar hoje"), ("4", comprida)] {
+            let b = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).unwrap().bounds();
+            let m = clicar_em(&app, b.x + b.width + 15.0, b.y + 8.0);
+            assert!(matches!(&m[..], [Mensagem::CopiarDaConversa(a, i)] if *a == beto && i == id), "{m:?}");
+        }
+    }
+    // O botão direito em cima do trecho marcado oferece o trecho
+    let m = no_texto(&app, "bora jogar hoje", |a, _| vec![(a, aperta()), (a, solta()), (a, aperta()), (a, solta()), (a, iced::Event::Mouse(Mouse::ButtonPressed(Button::Right)))]);
+    aplicar(&mut app, m.into_iter().filter(|m| matches!(m, Mensagem::AbrirMenuDaMensagem(..) | Mensagem::TrechoNoMenu(_))).collect());
+    assert!(matches!(&clicar(&app, "Copiar o trecho")[..], [Mensagem::CopiarTrecho(t)] if t == "bora"));
+    aplicar(&mut app, vec![Mensagem::FecharMenuDaMensagem, Mensagem::CopiarDaConversa(beto, "1".into())]);
+    assert_eq!(app.aviso.as_deref(), Some("Mensagem copiada."));
+    // Convite e mensagem trancada não têm texto para copiar
+    let m = |texto: &str, trancada| MensagemDireta { texto: texto.into(), trancada, ..Default::default() };
+    assert!(m("oi", false).da_para_copiar() && !m("", true).da_para_copiar() && !m("entra telap2p://sala?d=abc", false).da_para_copiar());
+}
+
+#[test]
 fn o_desenho_do_chat_da_sala() {
     let mut app = no_layout_normal();
     app.reduzir_movimento = true;
@@ -5481,6 +5849,124 @@ fn o_texto_do_chat_se_marca_na_lateral_inclinada() {
     }
     let m: Vec<Mensagem> = tela.into_messages().collect();
     assert!(m.iter().any(|m| matches!(m, Mensagem::CopiarTrecho(t) if t == texto)), "{m:?}");
+}
+
+#[test]
+fn arrastar_a_partir_do_chat_nao_troca_de_painel() {
+    use nebula_iced::tres_d::Painel;
+    let (mut app, _) = App::nova(Opcoes { sem_som: true, roteiro: None });
+    app.tamanho = iced::Size::new(1400.0, 900.0);
+    app.prefs.modo_3d = true;
+    app.reduzir_movimento = true;
+    let mut sala = sala_cheia();
+    let texto = "uma mensagem comprida o bastante para marcar";
+    sala.chat = vec![nebula_core::LinhaChat { id: "m1".into(), de: "2".into(), nome: "Mateus".into(), texto: texto.into(), quando: nebula_iced::app::agora_ms(), arquivo: None, sistema: false }];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala)), Mensagem::Zoom3D(Painel::Chat)]);
+    for no_3d in [true, false] {
+        if !no_3d {
+            app.prefs.modo_3d = false;
+            (app.painel_aberto, app.aba_chat, app.aba_voz) = (true, true, false);
+        }
+        assert!(app.chat_aberto());
+        let b = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).unwrap().bounds();
+        // Do texto, e também de um pouco antes da primeira letra, para os dois lados
+        for (de, ate) in [(2.0, 220.0), (220.0, 2.0), (-4.0, 220.0)] {
+            let m = arrastar(&app, Point::new(b.x + de, b.y + 9.0), Point::new(b.x + ate, b.y + 9.0));
+            assert!(!m.iter().any(|m| matches!(m, Mensagem::ArrastouParaOLado(_))), "{no_3d} {de}: {m:?}");
+        }
+        // De qualquer altura do chat (cabeçalho, vazio, campo), soltando fora dele
+        let direita = app.tamanho.width - 60.0;
+        for y in [60.0, 100.0, 300.0, 600.0, 870.0] {
+            for (de, ate) in [(direita, 300.0), (direita - 200.0, 300.0)] {
+                let m = arrastar(&app, Point::new(de, y), Point::new(ate, y));
+                assert!(!m.iter().any(|m| matches!(m, Mensagem::ArrastouParaOLado(_))), "{no_3d} {de} {y}: {m:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn responder_uma_mensagem_da_sala() {
+    let mut app = no_layout_normal();
+    app.reduzir_movimento = true;
+    let mut sala = sala_cheia();
+    let eu = sala.eu.clone();
+    let meu_nome = sala.membros.iter().find(|m| m.id == eu).unwrap().nome.clone();
+    let linha = |id: &str, texto: &str, de: &str| nebula_core::LinhaChat { id: id.into(), de: de.into(), nome: "Mateus".into(), texto: texto.into(), quando: nebula_iced::app::agora_ms(), arquivo: None, sistema: false };
+    sala.chat = vec![linha("m1", "bora jogar", "2"), linha("m2", "que horas", "2")];
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    if !app.chat_aberto() {
+        aplicar(&mut app, vec![Mensagem::Aba("chat")]);
+    }
+    if app.aba_voz {
+        aplicar(&mut app, vec![Mensagem::Aba("voz")]);
+    }
+    let lugar = |app: &App, texto: &str| Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(texto).unwrap().bounds();
+    // O botão no canto da mensagem, ao lado do Copiar
+    let campo = Simulator::with_size(Settings::default(), app.tamanho, app.view()).find(iced::widget::Id::from(nebula_iced::app::CAMPO_DO_CHAT)).unwrap().bounds();
+    let m = clicar_em(&app, app_direita(&app, campo) - 43.0, lugar(&app, "que horas").y + 10.0);
+    assert!(m.iter().any(|m| matches!(m, Mensagem::ResponderNoChat(id) if id == "m2")), "{m:?}");
+    // E o menu do botão direito
+    aplicar(&mut app, vec![Mensagem::AbrirMenuDaMensagem(None, "m1".into(), Point::new(500.0, 300.0))]);
+    let m = clicar(&app, "Responder");
+    assert!(matches!(&m[..], [Mensagem::ResponderNoChat(id)] if id == "m1"), "{m:?}");
+    aplicar(&mut app, m);
+    assert!(app.menu_da_mensagem.is_none());
+    let c = app.respondendo.clone().unwrap();
+    assert_eq!((c.nome.as_str(), c.trecho.as_str()), ("Mateus", "bora jogar"));
+    // Esc e o X desistem, e o que foi escrito fica
+    app.chat_texto = iced::widget::text_editor::Content::with_text("vamos");
+    aplicar(&mut app, vec![Mensagem::SairDaTelaCheia]);
+    assert!(app.respondendo.is_none() && app.chat_texto.text().trim() == "vamos");
+    aplicar(&mut app, vec![Mensagem::ResponderNoChat("m1".into()), Mensagem::CancelarResposta]);
+    assert!(app.respondendo.is_none() && app.chat_texto.text().trim() == "vamos");
+    // Comprida demais para ir com a citação: avisa e não perde nada
+    aplicar(&mut app, vec![Mensagem::ResponderNoChat("m1".into())]);
+    app.chat_texto = iced::widget::text_editor::Content::with_text(&"a".repeat(1995));
+    aplicar(&mut app, vec![Mensagem::EnviarChat]);
+    assert!(app.respondendo.is_some() && app.chat_texto.text().trim().len() == 1995 && app.aviso.is_some());
+    // Enviar leva a citação e limpa a escolha (com a conexão caída, o que ia aparece esperando)
+    app.chat_texto = iced::widget::text_editor::Content::with_text("vamos");
+    app.sala_caiu = true;
+    aplicar(&mut app, vec![Mensagem::EnviarChat]);
+    assert!(app.respondendo.is_none());
+    assert_eq!(app.esperando_a_sala, ["↪ Mateus: bora jogar\nvamos"]);
+    // Quem recebe vê a citação separada do texto, com o nome de quem respondeu; responder a mim me chama
+    sala.chat.push(linha("m3", &format!("↪ {meu_nome}: cheguei\nboa"), "2"));
+    sala.chat.push(linha("m4", "↪ Fulano: @todos oi\nfoi", "2"));
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala))]);
+    let [.., a, b] = &app.chat[..] else { panic!() };
+    assert!(a.me_chamou && !a.agrupada && nebula_iced::app::texto_dos_trechos(&a.trechos) == "boa");
+    assert!(!b.me_chamou, "o @ citado não chama de novo");
+    assert!(ve(&app, "cheguei") && ve(&app, "boa"));
+    // Está escrito que é uma resposta, e a quem, na cor dessa pessoa
+    assert!(ve(&app, "Resposta a") && ve(&app, "você") && ve(&app, "Fulano"));
+    assert!(a.respondeu_voce && !b.respondeu_voce && a.cor_do_citado != b.cor_do_citado);
+    // De cima para baixo, sem um por cima do outro: a quem, o que ela disse, a resposta
+    let (quem, disse, resposta) = (lugar(&app, "você"), lugar(&app, "cheguei"), lugar(&app, "boa"));
+    assert!(quem.y + quem.height <= disse.y && disse.y + disse.height < resposta.y && disse.x > resposta.x, "{quem:?} {disse:?} {resposta:?}");
+    aplicar(&mut app, vec![Mensagem::ResponderNoChat("m1".into())]);
+    assert!(ve(&app, "Respondendo a"));
+}
+
+#[test]
+fn a_mencao_nao_diferencia_maiusculas() {
+    let mut app = no_layout_normal();
+    let mut sala = sala_cheia();
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Entrou(sala.clone()))]);
+    for escrito in ["oi @ma", "oi @MA", "oi @mateus", "oi @MATEUS"] {
+        app.chat_texto = iced::widget::text_editor::Content::with_text(escrito);
+        assert_eq!(app.sugestoes_de_mencao(), ["Mateus"], "{escrito}");
+        aplicar(&mut app, vec![Mensagem::Mencionar("Mateus".into())]);
+        assert_eq!(app.chat_texto.text().trim_end(), "oi @Mateus");
+    }
+    app.chat_texto = iced::widget::text_editor::Content::with_text("oi @Mateus");
+    assert!(app.sugestoes_de_mencao().is_empty(), "já está completo: o Enter manda");
+    // Quem mandou em minúsculas mesmo assim: a menção vale para quem recebe
+    let meu_nome = sala.membros.iter().find(|m| m.id == sala.eu).unwrap().nome.to_lowercase();
+    sala.chat.push(nebula_core::LinhaChat { id: "minuscula".into(), de: "2".into(), nome: "Mateus".into(), texto: format!("oi @{meu_nome}"), quando: nebula_iced::app::agora_ms(), arquivo: None, sistema: false });
+    aplicar(&mut app, vec![Mensagem::Sala(Evento::Mudou(sala))]);
+    assert!(app.chat.last().unwrap().me_chamou);
 }
 
 /// Põe o cursor em todo campo de texto grande da árvore e diz quantos estão com ele, como o app guarda de um quadro para o outro

@@ -80,6 +80,8 @@ pub struct Atividades {
     /// A frase do perfil de quem está na sala (só de quem eu perguntei, ao abrir o cartão)
     pub frases: HashMap<String, String>,
     frases_pedidas: HashMap<String, Instant>,
+    /// Os status de quem está na sala, que vêm com a frase
+    pub status: HashMap<String, Vec<&'static str>>,
     /// Os jogos novos da Steam que esperam escolha e ainda não foram vistos: a bolinha nas Configurações
     pub steam_pendentes: Vec<String>,
     procurando_novos: bool,
@@ -169,6 +171,7 @@ impl Atividades {
             historicos_respondidos: HashMap::new(),
             frases: HashMap::new(),
             frases_pedidas: HashMap::new(),
+            status: HashMap::new(),
             steam_pendentes: Vec::new(),
             procurando_novos: false,
         }
@@ -213,6 +216,7 @@ impl Atividades {
         self.historicos_respondidos.clear();
         self.frases.clear();
         self.frases_pedidas.clear();
+        self.status.clear();
     }
 }
 
@@ -403,6 +407,7 @@ impl App {
         self.atividade.historicos_respondidos.retain(|id, _| presentes.contains(id.as_str()));
         self.atividade.frases.retain(|id, _| presentes.contains(id.as_str()));
         self.atividade.frases_pedidas.retain(|id, _| presentes.contains(id.as_str()));
+        self.atividade.status.retain(|id, _| presentes.contains(id.as_str()));
         let novos: Vec<String> = sala.membros.iter().filter(|m| m.id != sala.eu && !self.atividade.pedidas.contains(&m.id)).map(|m| m.id.clone()).collect();
         for id in novos {
             self.atividade.pedidas.insert(id.clone());
@@ -699,7 +704,30 @@ impl App {
         self.atividade.frases.get(id).map_or("", String::as_str)
     }
 
-    /// Abriu o cartão de alguém: pergunta pela frase dele, como `pedirBio` (não de novo antes de 3 s)
+    /// Os status do perfil de alguém da sala (os meus, das preferências)
+    pub fn status_de(&self, id: &str) -> &[&'static str] {
+        if self.sala.as_ref().is_none_or(|s| s.eu == id) {
+            return &self.prefs.status;
+        }
+        self.atividade.status.get(id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Marca ou desmarca um dos meus status. Com o limite cheio, não entra: o painel pede para tirar um
+    pub(super) fn alternar_status(&mut self, id: &'static str) {
+        let meus = &mut self.prefs.status;
+        self.status_cheio = !meus.contains(&id) && meus.len() >= crate::status::MAXIMO;
+        if self.status_cheio {
+            return;
+        }
+        if meus.contains(&id) {
+            meus.retain(|s| *s != id);
+        } else {
+            meus.push(id);
+        }
+        self.salvar_voz();
+    }
+
+    /// Abriu o cartão de alguém: pergunta pela frase (e pelos status) dele, como `pedirBio` (não de novo antes de 3 s)
     pub(super) fn pedir_frase(&mut self, id: &str) {
         let Some(sala) = &self.sala else { return };
         if id == sala.eu || !sala.membros.iter().any(|m| m.id == id) || self.atividade.frases_pedidas.get(id).is_some_and(|t| t.elapsed() < Duration::from_secs(3)) {
@@ -718,10 +746,12 @@ impl App {
         }
         if dados["want"] == true {
             let texto = self.conta.usuario.as_ref().map_or("", |u| u.frase.as_str());
-            self.partes.enviar(Comando::Sinal { para: de, dados: json!({ "side": "bio", "text": texto }) });
+            self.partes.enviar(Comando::Sinal { para: de, dados: json!({ "side": "bio", "text": texto, "status": self.prefs.status }) });
             return;
         }
         let Some(texto) = dados["text"].as_str().filter(|_| self.atividade.frases_pedidas.contains_key(&de)) else { return };
+        // App antigo não manda os status: fica sem
+        self.atividade.status.insert(de.clone(), crate::status::limpar(&dados["status"]));
         let frase = limpar_frase(texto);
         if frase.is_empty() {
             self.atividade.frases.remove(&de);

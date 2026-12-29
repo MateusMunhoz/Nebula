@@ -8,7 +8,7 @@ use std::sync::Arc;
 use iced::widget::{operation, text_editor};
 use iced::{Point, Rectangle, Task};
 use nebula_conta::mensagens::{self, Envio, MensagemDireta, lugar_na_conversa};
-use nebula_core::chat::Trecho;
+use nebula_core::chat::{Citacao, Trecho};
 use nebula_core::{Comando, protocolo};
 use serde_json::json;
 
@@ -238,14 +238,38 @@ impl App {
 
     // ---------- Escrever ----------
 
+    /// Quanto cabe no campo da sala: a citação de uma resposta vai junto no texto e ocupa um pouco
+    pub(super) fn limite_do_chat(&self) -> usize {
+        protocolo::MAX_TEXTO_CHAT.saturating_sub(self.respondendo.as_ref().map_or(0, |c| em_utf16(&c.com_resposta(""))))
+    }
+
+    /// O texto do campo passa do que cabe: já estava comprido quando a pessoa escolheu a mensagem para responder
+    pub(super) fn chat_passou_do_limite(&self) -> bool {
+        em_utf16(self.chat_texto.text().trim()) > self.limite_do_chat()
+    }
+
+    /// Escolhe a mensagem da sala que o próximo envio responde, e põe o cursor no campo
+    pub(super) fn responder_no_chat(&mut self, id: &str) -> Task<Mensagem> {
+        if self.menu_da_mensagem.take().is_some() {
+            self.atualizar_janelas();
+        }
+        let Some(l) = self.chat.iter().find(|l| l.id == id && !l.sistema) else { return Task::none() };
+        let texto = texto_dos_trechos(&l.trechos);
+        let texto = if texto.trim().is_empty() { l.arquivo.as_ref().map_or("mensagem", |a| a.nome.as_str()) } else { texto.as_str() };
+        self.respondendo = Some(Citacao::nova(&l.nome, texto));
+        self.quem_respondo = Some((l.de == self.eu_na_sala(), l.cor));
+        iced::widget::operation::focus(CAMPO_DO_CHAT)
+    }
+
     pub(super) fn editar_chat(&mut self, acao: text_editor::Action) -> Task<Mensagem> {
         if matches!(acao, text_editor::Action::Edit(_)) {
             self.mencao = 0;
             self.mencao_fechada = false;
         }
         let colou = matches!(acao, text_editor::Action::Edit(text_editor::Edit::Paste(_)));
-        let cortou = editar_ate(&mut self.chat_texto, acao, protocolo::MAX_TEXTO_CHAT, em_utf16);
-        if cortou && colou { self.avisar(format!("Só cabem {} letras por mensagem: o fim do texto ficou de fora.", protocolo::MAX_TEXTO_CHAT)) } else { Task::none() }
+        let max = self.limite_do_chat();
+        let cortou = editar_ate(&mut self.chat_texto, acao, max, em_utf16);
+        if cortou && colou { self.avisar(format!("Só cabem {max} letras por mensagem: o fim do texto ficou de fora.")) } else { Task::none() }
     }
 
     pub(super) fn editar_conversa(&mut self, acao: text_editor::Action) {
@@ -258,7 +282,7 @@ impl App {
 
     /// Quantas letras já foram, quando está perto do limite: (escritas, o limite)
     pub fn perto_do_limite(&self, da_conversa: bool) -> Option<(usize, usize)> {
-        let (n, max) = if da_conversa { (letras(&self.texto_da_conversa()), mensagens::MAX_TEXTO) } else { (em_utf16(self.chat_texto.text().trim_end_matches('\n')), protocolo::MAX_TEXTO_CHAT) };
+        let (n, max) = if da_conversa { (letras(&self.texto_da_conversa()), mensagens::MAX_TEXTO) } else { (em_utf16(self.chat_texto.text().trim_end_matches('\n')), self.limite_do_chat()) };
         (n + 200 >= max).then_some((n, max))
     }
 
@@ -461,6 +485,13 @@ impl App {
 
     pub(super) fn copiar_do_chat(&mut self, id: &str) -> Task<Mensagem> {
         match self.chat.iter().find(|l| l.id == id).map(|l| texto_dos_trechos(&l.trechos)) {
+            Some(texto) => Task::batch([iced::clipboard::write(texto), self.avisar("Mensagem copiada.")]),
+            None => Task::none(),
+        }
+    }
+
+    pub(super) fn copiar_da_conversa(&mut self, amigo: &str, id: &str) -> Task<Mensagem> {
+        match self.conversas.get(amigo).and_then(|c| c.iter().find(|m| m.id == id)).map(|m| m.texto.clone()) {
             Some(texto) => Task::batch([iced::clipboard::write(texto), self.avisar("Mensagem copiada.")]),
             None => Task::none(),
         }

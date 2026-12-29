@@ -30,7 +30,7 @@ mod atraso;
 mod lider;
 
 use crate::avisos::{Avisos, EventoDeSom};
-use crate::som::{Som, TAXA};
+use crate::som::{SEM_FILA, Som, TAXA};
 use crate::{Avisar, EventoMidia, MAX_PENDENTES, Pedido, configuracao, ler_candidato, ler_sdp};
 
 /// Nem conectou nesse tempo (a oferta pode ter se perdido com a sala reconectando): tenta de novo
@@ -144,7 +144,7 @@ impl Voz {
             FonteVoz::Microfone => {
                 // Os filtros ficam em som.rs: a fonte só leva o que já foi tratado
                 let opcoes = AudioSourceOptions { echo_cancellation: false, noise_suppression: false, auto_gain_control: false };
-                let fonte = NativeAudioSource::new(opcoes, TAXA, 1, 50);
+                let fonte = NativeAudioSource::new(opcoes, TAXA, 1, SEM_FILA);
                 let faixa = self.fabrica.create_audio_track("voz", fonte.clone());
                 self.som.abrir(Some(fonte))?;
                 self.som.mudo(false);
@@ -152,7 +152,7 @@ impl Voz {
                 Ok((faixa, None))
             }
             FonteVoz::Tom => {
-                let fonte = NativeAudioSource::new(AudioSourceOptions::default(), TAXA, 1, 100);
+                let fonte = NativeAudioSource::new(AudioSourceOptions::default(), TAXA, 1, SEM_FILA);
                 let faixa = self.fabrica.create_audio_track("voz", fonte.clone());
                 let tarefa = tokio::spawn(async move {
                     let mut relogio = tokio::time::interval(Duration::from_millis(10));
