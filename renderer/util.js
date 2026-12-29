@@ -61,6 +61,43 @@ function toastComAcao(text, kind, acoes) {
   toastAcaoArmar(15000);
 }
 
+// Aviso que fica: um problema de microfone, voz ou som, com o botão que resolve. Só some quando a pessoa age, no X ou em
+// fecharAvisoFixo (o problema acabou). Um por assunto (chave): repetir troca o de antes, sem empilhar.
+// acoes: [{ label, run, fica }]; fica: o aviso continua à vista depois do clique (o resultado troca ou fecha ele)
+function avisoFixo(chave, texto, acoes = []) {
+  const antes = $('avisoFixo-' + chave), comFoco = !!antes?.contains(document.activeElement);
+  const t = document.createElement('div');
+  t.id = 'avisoFixo-' + chave;
+  t.className = 'toast show error has-action aviso-fixo';
+  t.setAttribute('role', 'alert');
+  const p = document.createElement('span');
+  p.className = 'toast-texto';
+  p.textContent = texto;
+  const x = document.createElement('button');
+  x.type = 'button';
+  x.className = 'btn icon small toast-fechar';
+  setIcon(x, 'close', 'Fechar aviso');
+  x.onclick = () => fecharAvisoFixo(chave);
+  t.append(p, x);
+  if (acoes.length) {
+    const linha = document.createElement('div');
+    linha.className = 'aviso-acoes';
+    for (const a of acoes) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn small' + (a === acoes[0] ? ' primary' : '');
+      b.textContent = a.label;
+      b.onclick = () => { if (!a.fica) fecharAvisoFixo(chave); a.run(); };
+      linha.append(b);
+    }
+    t.append(linha);
+  }
+  antes?.remove();
+  document.querySelector('.toasts').prepend(t);
+  if (comFoco) t.querySelector('.aviso-acoes button, button').focus();
+}
+function fecharAvisoFixo(chave) { $('avisoFixo-' + chave)?.remove(); }
+
 function save(key, val) { try { localStorage.setItem(key, val); } catch {} }
 function load(key, def = '') { try { return localStorage.getItem(key) ?? def; } catch { return def; } }
 // Um item de menu (o formato está em ligarMenu, logo abaixo). desligado e dica: item que não dá para usar agora, e por quê

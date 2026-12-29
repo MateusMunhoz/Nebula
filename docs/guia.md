@@ -445,8 +445,13 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
 - **Sons da voz:** dois tons subindo quando alguém entra na voz (ou você), descendo quando sai, e um toque curto quando você muta ou desmuta o microfone. Os de quem entra e sai só tocam enquanto você está na voz; quem muta do outro lado e o apertar para falar não tocam. Os sons são os mesmos para todo mundo: veja **Status e sons**.
 - **Sons da sala:** um toque quando você entra numa sala e outro quando sai. Quem só entra ou sai da sala, sem entrar na voz, não faz som (para não virar barulho).
 - **Fone ou microfone desconectado:** você continua na chamada. O app passa para outro microfone (o padrão do Windows)
-  e avisa; sem nenhum microfone, você segue ouvindo e volta a falar sozinho quando conectar um.
-- **Microfone negado:** se o Windows negar o microfone, permita o acesso para aplicativos de desktop nas configurações de privacidade.
+  e avisa; sem nenhum microfone, você fica **só ouvindo** até conectar um.
+- **Sem microfone, só para ouvir:** sem microfone (ou com o Windows ou outro programa segurando ele), você entra na voz do
+  mesmo jeito e ouve todo mundo. Os outros veem o seu microfone desligado, o botão do microfone vira **Só ouvindo** e um
+  aviso fica na tela com o motivo e **Tentar de novo** (e **Escolher outro microfone**, quando ajuda). Conectou um
+  microfone, ou clicou no botão: você passa a falar sem sair da voz, e o app avisa que os outros já ouvem você. Quem estava
+  no mudo por escolha continua no mudo. Sem microfone não dá para pedir a palavra no Modo Líder.
+- **Microfone negado:** se o Windows negar o microfone, permita o acesso para aplicativos de desktop nas configurações de privacidade e clique em **Tentar de novo**.
 - **Voz e transmissão juntas:** se a captura que exclui o som do app falhar durante a conversa, a tela é transmitida sem áudio do PC, para não retransmitir as vozes. Se uma transmissão já estiver capturando todo o som do PC, pare, entre na voz e recomece a transmissão.
 - **Como funciona:** a voz usa WebRTC direto entre os PCs, uma conexão por par de pessoas, sem servidor. Usa o microfone padrão.
 

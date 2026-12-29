@@ -1200,6 +1200,10 @@ fieldset.group > legend { margin-bottom: 6px; }
 .toast-texto { flex: 1; min-width: 0; }
 .toast-action { flex: none; }
 .toast-fechar { flex: none; margin-left: -2px; }
+/* Aviso que fica até resolver (util.js: avisoFixo): o texto e o X em cima, os botões embaixo */
+.toast.aviso-fixo.show { flex-wrap: wrap; row-gap: 8px; width: 380px; max-width: 100%; box-sizing: border-box; }
+.aviso-fixo .toast-texto { flex: 1 1 0; }
+.aviso-acoes { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 2px; }
 
 @media (max-width: 700px) {
   .stat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }

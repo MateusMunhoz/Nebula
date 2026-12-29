@@ -4,6 +4,8 @@
 
 voice.media = { getUserMedia: () => openMic() };
 voice.recuperarMic = recuperarMicrofone; // fone desconectado: continua na chamada (renderer/microfone.js)
+voice.fluxoMudo = fluxoMudo; // sem microfone, entra só para ouvir
+voice.pedirMic = tentarMicrofone; // e o botão do microfone tenta abrir um
 document.addEventListener('mousedown', (e) => {
   const card = $('personCard');
   if (!card.hidden && !card.contains(e.target) && !e.target.closest('.vs-row, [data-profile], #imageViewer, #menuSolto')) closePersonCard();
@@ -95,7 +97,7 @@ $('micSelect').onchange = () => {
 };
 navigator.mediaDevices.addEventListener('devicechange', () => {
   if (voiceSettingsOpen()) renderMicList();
-  if (micPerdido.ativo && voice.session === micPerdido.sessao) recuperarMicrofone(); // conectou um microfone
+  if (voice.semMic || micPerdido.tentando) void recuperarMicrofone(); // conectou um microfone
 });
 $('echoOn').onchange = () => { voiceCfg.echo = $('echoOn').checked; saveVoiceCfg(); restartMic(); };
 document.querySelectorAll('input[name="talkMode"]').forEach((r) => {

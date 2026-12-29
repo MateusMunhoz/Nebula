@@ -337,6 +337,11 @@ async function executarComandoVoz(c, texto) {
     case 'mic-on': {
       if (!voice.session) return avisoComandoVoz('Você não está na voz.', 'recusa');
       const desligar = c.acao === 'mic-off';
+      if (voice.semMic) { // só ouvindo: ligar tenta abrir o microfone; desligar vale para quando houver um
+        if (desligar) voice.mudoAntes = true;
+        else await tentarMicrofone();
+        return avisoComandoVoz(voice.semMic ? semMicTexto() : 'Microfone ligado.', voice.semMic ? 'recusa' : 'ok');
+      }
       if (voice.muted !== desligar) voice.mute();
       return avisoComandoVoz(desligar ? 'Microfone desligado.' : 'Microfone ligado.');
     }

@@ -144,16 +144,22 @@ function liderPedirPendente() {
   if (!liderPedirAoEntrar || voice.pending) return;
   if (!voice.session) { liderPedirAoEntrar = false; return; } // desistiu ou deu erro ao abrir o microfone
   liderPedirAoEntrar = false;
+  if (voice.semMic) return avisoLiderSemMic();
   if (liderChannel() && voice.channel !== liderChannel() && !meuPedido() && !minhaPalavra()) send({ type: 'lider-pedir' });
 }
 // O botão de pedir (no cartão e na barrinha): pedir, cancelar o pedido ou devolver a palavra
 function liderMao() {
   if (minhaPalavra()) return send({ type: 'lider-devolver' });
   if (meuPedido()) return send({ type: 'lider-cancelar' });
+  if (voice.semMic) return avisoLiderSemMic();
   if (voice.session) return send({ type: 'lider-pedir' });
   if (!voice.supported || voice.pending) return;
   liderPedirAoEntrar = true;
   voice.join('');
+}
+// Só ouvindo, sem microfone: a palavra não serviria para nada
+function avisoLiderSemMic() {
+  toast(`Para pedir a palavra você precisa de um microfone: ${motivoSemMic(voice.semMic, window.api.platform)}.`, 'error', { label: 'Tentar de novo', run: tentarMicrofone });
 }
 function liderResponder(id, ok) { send({ type: 'lider-responder', id, ok }); }
 function liderTirar(id) { send({ type: 'lider-tirar', id }); }
@@ -171,7 +177,8 @@ function renderLiderLinha() {
   }
   const dentro = !!voice.session && voice.channel === ch, ouvindo = lider.souOuvinte(), palavra = minhaPalavra() && !!voice.session;
   $('ssLiderIcone').innerHTML = palavra ? ICON.mao : ICON.megafone;
-  $('ssLiderTexto').textContent = dentro ? 'Você fala para a sala toda'
+  $('ssLiderTexto').textContent = (dentro || palavra) && voice.semMic ? 'Sem microfone: ninguém ouve você'
+    : dentro ? 'Você fala para a sala toda'
     : palavra ? (voice.muted ? 'Ligue o microfone para falar' : 'Você está falando para a sala toda')
       : meuPedido() ? 'Pedido enviado' : `${ouvindo ? 'Ouvindo a Líder' : 'Líder na sala'} · ${channelName(ch)}`;
   row.classList.toggle('ouvindo', ouvindo || dentro);

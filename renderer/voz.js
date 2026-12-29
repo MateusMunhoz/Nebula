@@ -259,6 +259,7 @@ const silOf = (id) => silencioDe(id || state.myId);
 function micOffIcon(id) { return silOf(id) ? 'micLock' : 'micOff'; }
 function foneOffIcon(id) { return silOf(id)?.surdo ? 'headphonesLock' : 'headphonesOff'; }
 function micOffLabel(id, base = 'Microfone desligado', meu = false) {
+  if (meu && voice.semMic) return `${semMicTexto()} Clique para tentar ligar o microfone`;
   const s = silOf(id);
   if (!s) return base;
   const quem = `${s.surdo ? 'Ensurdecido' : 'Silenciado'} para a sala por ${s.por || 'alguém'}`;
@@ -279,7 +280,8 @@ function setSilencio(lista) {
     // Outra pessoa liberou (quem se libera sozinho já ligou o microfone): volta como estava antes do silêncio
     const fone = silencioDesligou.fone && voice.deafened, mic = silencioDesligou.mic;
     if (fone) voice.deafen();
-    if (mic && voice.muted) voice.mute();
+    if (mic && voice.semMic) voice.mudoAntes = false; // sem microfone agora: liga quando houver um
+    else if (mic && voice.muted) voice.mute();
     if (fone || (mic && !voice.muted)) toast(fone ? 'Liberaram o seu áudio: você voltou a ouvir.' : 'Liberaram o seu microfone: ele voltou a ligar.');
     voice.announce(); // liberado: os outros voltam a ver o meu estado de verdade
   }
@@ -378,6 +380,7 @@ function renderVoice() {
   applyMicGate();
   syncPtt();
   renderVoiceMe();
+  renderSemMic(); // na voz sem microfone: o aviso com o motivo e os botões (microfone.js)
   syncMicTest();
   if (voiceSettingsOpen()) renderVoiceDialog();
   scheduleVoiceLists();

@@ -37,6 +37,14 @@ function medidaDaVoz(stats, antes = null) {
   return { atraso: { ms: buffer + Math.round((rtt || 0) / 2), buffer, rtt, perda, relay: local?.candidateType === 'relay' }, base };
 }
 
+// Por que a pessoa está sem microfone, em palavras da tela (nome: o err.name do getUserMedia)
+function motivoSemMic(nome, plataforma = 'win32') {
+  if (nome === 'NotFoundError' || nome === 'OverconstrainedError') return 'nenhum microfone encontrado';
+  if (nome === 'NotAllowedError') return `o ${plataforma === 'win32' ? 'Windows' : 'sistema'} não deixou usar o microfone`;
+  if (nome === 'NotReadableError' || nome === 'AbortError') return 'outro programa pode estar usando o microfone';
+  return 'o microfone não abriu';
+}
+
 // Uma conexão bidirecional por par, independente das conexões das telas.
 // Canal: '' é a Voz geral; um número é uma subsala. Só quem está no mesmo canal se conecta (e se ouve).
 class VoiceChat {
@@ -56,6 +64,8 @@ class VoiceChat {
     this.pending = false;
     this.muted = false;
     this.deafened = false;
+    this.semMic = '';       // na voz sem microfone, só ouvindo: o nome do erro ('' = com microfone)
+    this.mudoAntes = false; // estava no mudo por escolha antes de ficar sem microfone: não desmuta sozinho
   }
   reset(welcome) {
     this.leave(false);
@@ -71,9 +81,16 @@ class VoiceChat {
     this.pending = true;
     this.changed();
     try {
+      // Sem microfone, com fluxoMudo (renderer/microfone.js), entra só para ouvir: uma faixa silenciosa ocupa o lugar do
+      // microfone, para os outros apps não verem diferença, e é trocada quando houver um (comMicrofone)
+      let semMic = '';
       const stream = await this.media.getUserMedia({ video: false, audio: {
         echoCancellation: true, noiseSuppression: true, autoGainControl: true,
-      } });
+      } }).catch((err) => {
+        if (!this.fluxoMudo) throw err;
+        semMic = err.name || 'Error';
+        return this.fluxoMudo();
+      });
       if (epoch !== this.epoch) {
         stream.getTracks().forEach(t => t.stop());
         // No app, o microfone de verdade fica atrás da cadeia de filtros e só o mixer o fecha. O leave() rodou antes
@@ -85,7 +102,9 @@ class VoiceChat {
       this.stream = stream;
       this.mixer?.local(stream);
       this.session = this.token();
-      this.muted = false;
+      this.semMic = semMic;
+      this.mudoAntes = false;
+      this.muted = !!semMic;
       for (const track of stream.getAudioTracks()) track.onended = () => this.micLost();
       this.announce(); // Espera a confirmação do servidor antes de iniciar ofertas.
       clearInterval(this.medidor);
@@ -108,6 +127,30 @@ class VoiceChat {
     if (this.recuperarMic) return void this.recuperarMic();
     this.leave();
     this.error('O microfone foi desconectado. Conecte-o e entre na voz novamente.');
+  }
+  // Ficou sem microfone na voz (o fluxo já foi trocado pela faixa muda): os outros veem o microfone desligado
+  semMicrofone(motivo) {
+    if (!this.session) return;
+    if (!this.semMic) this.mudoAntes = this.deafened ? !!this.mutedBeforeDeafen : this.muted;
+    this.semMic = motivo || 'Error';
+    this.muted = true;
+    if (this.deafened) this.mutedBeforeDeafen = true;
+    this.announce();
+    this.changed();
+  }
+  // O microfone chegou (o fluxo já foi trocado). ligar: a pessoa pediu pelo botão; sozinho, respeita o mudo de antes
+  comMicrofone(ligar = false) {
+    if (!this.semMic) return;
+    const mudo = !ligar && this.mudoAntes;
+    this.semMic = '';
+    this.mudoAntes = false;
+    if (this.deafened) {
+      this.mutedBeforeDeafen = mudo;
+      if (ligar) return this.deafen(); // volta a ouvir com o microfone ligado (e avisa a sala)
+    } else this.muted = mudo;
+    this.stream.getAudioTracks().forEach(t => { t.enabled = !this.muted; });
+    this.announce();
+    this.changed();
   }
   announce() { this.send({ type: 'voice-state', session: this.session, channel: this.session ? this.channel : '', muted: this.muted, deafened: this.deafened }); }
   // Ir para outro canal (Voz geral ou uma subsala). Fora da voz, entra direto nele.
@@ -137,6 +180,8 @@ class VoiceChat {
     this.mixer?.local(null);
     for (const id of [...this.peers.keys()]) this.close(id);
     this.muted = false;
+    this.semMic = '';
+    this.mudoAntes = false;
     this.deafened = false;
     this.mixer?.deafen(false);
     if (notify && wasActive) { this.announce(); this.activity('voiceLeave', this.id); }
@@ -144,6 +189,7 @@ class VoiceChat {
   }
   mute() {
     if (!this.session) return;
+    if (this.semMic) return void this.pedirMic?.(); // só ouvindo: tenta abrir o microfone (renderer/microfone.js)
     // Ligar o microfone com o fone silenciado liga o fone também (falar sem ouvir não faz sentido)
     if (this.muted && this.deafened) { this.mutedBeforeDeafen = false; return this.deafen(); } // e o microfone fica ligado
     this.muted = !this.muted;
@@ -493,4 +539,4 @@ class LiderAudio {
   // Sem mixer (testes), o fone silenciado cala as vozes da Líder também
   deafen(on) { if (!this.mixer) for (const p of this.ouve.values()) p.audio.muted = !!on; }
 }
-if (typeof module !== 'undefined') module.exports = { VoiceChat, LiderAudio, formatarTempoCall, medidaDaVoz, ATRASO_MAX_MS };
+if (typeof module !== 'undefined') module.exports = { VoiceChat, LiderAudio, motivoSemMic, formatarTempoCall, medidaDaVoz, ATRASO_MAX_MS };

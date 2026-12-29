@@ -440,7 +440,7 @@ function renderCallbar() {
   cbRotulo($('cbVoz'), voice.pending ? 'Cancelar' : 'Entrar na voz');
   $('cbVoz').disabled = !voice.supported;
   setIcon($('cbMic'), voice.muted ? micOffIcon() : 'mic', voice.muted ? micOffLabel(null, 'Ligar o microfone', true) : 'Desligar o microfone');
-  cbRotulo($('cbMic'), voice.muted ? 'Mudo' : 'Microfone');
+  cbRotulo($('cbMic'), voice.semMic ? 'Só ouvindo' : voice.muted ? 'Mudo' : 'Microfone');
   $('cbMic').setAttribute('aria-pressed', String(voice.muted));
   $('cbMic').classList.toggle('off', voice.muted);
   setIcon($('cbDeafen'), voice.deafened ? foneOffIcon() : 'headphones', voice.deafened ? 'Ouvir as vozes' : 'Silenciar as vozes');
@@ -718,7 +718,7 @@ function medirVolumeMic() {
     const ativo = !!voice.session && !!micNow;
     m.style.width = `${ativo ? dbToPct(micNow.level) : 0}%`;
     m.classList.toggle('falando', ativo && micNow.gateOpen && !voice.muted);
-    $('vpMicEstado').textContent = !voice.session ? 'Entre na voz para ver o seu microfone.' : voice.muted ? 'Microfone desligado.' : 'Ao vivo';
+    $('vpMicEstado').textContent = !voice.session ? 'Entre na voz para ver o seu microfone.' : voice.semMic ? semMicTexto() : voice.muted ? 'Microfone desligado.' : 'Ao vivo';
   }
   volumeMeter.raf = requestAnimationFrame(medirVolumeMic);
 }
@@ -850,7 +850,7 @@ function renderHomeCall() {
   const people = state.members.size + 1;
   const sharing = [...state.members.values()].filter((m) => m.sharing).length + (state.sharing ? 1 : 0);
   const where = voice.session && voice.channel ? `você em ${channelName(voice.channel)}` : 'você na voz';
-  $('homeCallSub').textContent = [people === 1 ? 'só você' : `${people} pessoas`, voice.session ? (voice.muted ? `${where}, microfone desligado` : where) : 'fora da voz',
+  $('homeCallSub').textContent = [people === 1 ? 'só você' : `${people} pessoas`, voice.session ? (voice.semMic ? `${where}, só ouvindo` : voice.muted ? `${where}, microfone desligado` : where) : 'fora da voz',
     sharing ? (sharing === 1 ? '1 transmitindo' : `${sharing} transmitindo`) : ''].filter(Boolean).join(' · ');
   // No saguão a barra flutuante não aparece: aqui ficam microfone, fone e sair da voz (sair da sala é pela barrinha)
   $('homeCallMute').hidden = $('homeCallDeafen').hidden = $('homeCallLeave').hidden = !voice.session;

@@ -151,6 +151,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 | `npm run test:settings` | Configurações em janelas invisíveis e a persistência entre dois processos | Não |
 | `npm run test:razze-api` | Só os testes `razze-*` (já incluídos no `npm test`) | Não |
 | `npm run test:rtc` | Áudio WebRTC de verdade entre duas janelas ocultas, sem o seu microfone | Não |
+| `npx electron tests/e2e/so-ouvir.cjs` | Voz sem microfone: dois apps em janelas invisíveis (`dois-apps.cjs`), cada erro do microfone, ouvir, ganhar e perder o microfone na mesma conexão | Não |
 | `npm run test:clipe` | Clipe com H.264 e som de verdade (WebCodecs): monta o MP4 e abre num `<video>`; depois o modo "uma por pessoa" com uma faixa ao vivo dentro do app (uns 25 s) | Não |
 | `npm run test:e2e` | Tudo de ponta a ponta (uns 10 minutos) | Sim |
 | `npx electron tests/e2e/carga.cjs` | Se o app abre sem erro e os nomes globais existem (5 s) | Não |

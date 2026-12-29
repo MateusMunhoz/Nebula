@@ -163,52 +163,126 @@ function closeMic(mic) {
 }
 
 // Trocar o filtro no meio da conversa: abre o microfone de novo e troca a faixa em cada conexão, sem cair
-// Devolve true se trocou o microfone. silencioso: sem o aviso de erro (quem chama avisa).
-async function restartMic(silencioso = false) {
+// Devolve true se trocou o microfone. silencioso: sem o aviso de erro (quem chama avisa). ligar: a pessoa pediu o
+// microfone pelo botão (só ouvindo, ele liga mesmo que ela estivesse no mudo). Um de cada vez: dois pedidos juntos
+// (o botão e o microfone que acabou de ser conectado) deixariam um microfone aberto sem dono.
+let reabrindoMic = Promise.resolve();
+function restartMic(silencioso = false, ligar = false) {
+  return (reabrindoMic = reabrindoMic.then(() => reabrirMic(silencioso, ligar)).catch((err) => { console.warn(err); return false; }));
+}
+async function reabrirMic(silencioso, ligar) {
   if (!voice.session || !voice.stream) { refreshMicTest(); return false; }
-  const old = micNow;
-  const oldTrack = voice.stream.getAudioTracks()[0];
+  const old = micNow, sessao = voice.session;
   let stream;
-  try { stream = await openMic(); } catch (err) { if (!silencioso) toast(`Não foi possível reabrir o microfone: ${err.message}`, 'error'); return false; }
-  if (!voice.session) { closeMic(micNow); return false; }
-  const track = stream.getAudioTracks()[0];
-  track.onended = oldTrack ? oldTrack.onended : null;
-  if (oldTrack) oldTrack.onended = null;
-  for (const p of [...voice.peers.values(), ...lider.fala.values()]) { // o canal e quem ouve você da subsala Líder
-    const sender = p.pc.getSenders().find((s) => s.track && s.track.kind === 'audio');
-    if (sender) await sender.replaceTrack(track).catch(() => {});
+  try { stream = await openMic(); } catch (err) {
+    micPerdido.motivo = err.name || 'Error';
+    if (!silencioso && voice.session === sessao) avisarErroMic(micPerdido.motivo);
+    return false;
   }
-  voice.stream = stream;
-  mixer.local(stream, true);
+  if (voice.session !== sessao) { closeMic(micNow?.out === stream ? micNow : null); return false; }
+  await trocarFluxo(stream);
   closeMic(old);
+  if (voice.semMic) chegouMicrofone(ligar);
   applyMicGate();
   syncMicTest();
   return true;
 }
+// A faixa que vai para os outros, em cada conexão, sem cair. Quem se conectar no meio da troca já pega a nova
+async function trocarFluxo(stream) {
+  const antigo = voice.stream, oldTrack = antigo.getAudioTracks()[0];
+  const track = stream.getAudioTracks()[0];
+  track.onended = oldTrack ? oldTrack.onended : null;
+  if (oldTrack) oldTrack.onended = null;
+  voice.stream = stream;
+  mixer.local(stream, true);
+  for (const p of [...voice.peers.values(), ...lider.fala.values()]) { // o canal e quem ouve você da subsala Líder
+    const sender = p.pc.getSenders().find((s) => s.track && s.track.kind === 'audio');
+    if (sender) await sender.replaceTrack(track).catch(() => {});
+  }
+  antigo.getTracks().forEach((t) => t.stop());
+}
 
 // Microfone desconectado no meio da conversa (o fone saiu do PC): a pessoa continua na chamada. O Windows leva um
-// instante para trocar o microfone padrão, então tenta algumas vezes. Sem nenhum microfone, segue ouvindo e tenta de
-// novo quando um microfone for conectado (devicechange em renderer/inicio.js).
-// ativo: está sem microfone nesta entrada na voz (sessao), à espera de um novo
-const micPerdido = { ativo: false, sessao: '', tentando: false };
+// instante para trocar o microfone padrão, então tenta algumas vezes. Sem nenhum, fica só ouvindo (voice.semMic) e tenta
+// de novo quando um microfone for conectado (devicechange em renderer/inicio.js).
+// denovo: conectaram algo enquanto tentava. motivo: o último erro ao abrir
+const micPerdido = { tentando: false, denovo: false, motivo: '' };
 async function recuperarMicrofone() {
-  if (micPerdido.tentando || !voice.session) return;
+  if (micPerdido.tentando) { micPerdido.denovo = true; return; }
+  if (!voice.session) return;
   micPerdido.tentando = true;
-  const avisar = !micPerdido.ativo || micPerdido.sessao !== voice.session;
-  micPerdido.ativo = true;
-  micPerdido.sessao = voice.session;
+  micPerdido.denovo = false;
+  const sessao = voice.session, jaSem = !!voice.semMic;
   try {
     for (const espera of [300, 1000, 2500]) {
       await new Promise((r) => setTimeout(r, espera));
-      if (!voice.session) { micPerdido.ativo = false; return; }
+      if (voice.session !== sessao || (jaSem && !voice.semMic)) return;
       if (await restartMic(true)) {
-        micPerdido.ativo = false;
-        toast(avisar ? 'O microfone foi desconectado. Usando outro microfone.' : 'Microfone conectado de novo.');
+        if (!jaSem) toast('O microfone foi desconectado. Usando outro microfone.');
         return;
       }
     }
-    if (avisar) toast('O microfone foi desconectado. Você continua na chamada ouvindo; conecte um microfone para falar.', 'error');
-  } finally { micPerdido.tentando = false; }
+    if (voice.session === sessao && !jaSem) await ficarSemMic(micPerdido.motivo);
+  } finally {
+    micPerdido.tentando = false;
+    if (micPerdido.denovo && voice.semMic) void recuperarMicrofone();
+  }
+}
+
+// ---------- Na voz sem microfone, só ouvindo (voice.semMic) ----------
+// O lugar do microfone nas conexões: silêncio. Trocar de faixa depois (trocarFluxo) não refaz conexão nenhuma
+const fluxoMudo = () => mixer.ensure().createMediaStreamDestination().stream;
+async function ficarSemMic(motivo) {
+  const old = micNow;
+  await trocarFluxo(fluxoMudo());
+  closeMic(old);
+  voice.semMicrofone(motivo);
+  if (meuPedido()) send({ type: 'lider-cancelar' }); // pedir a palavra sem microfone não faz sentido
+}
+// O microfone voltou (ou apareceu). Diz o que aconteceu: os outros já ouvem, ou a pessoa segue no mudo que escolheu
+function chegouMicrofone(ligar) {
+  if (!ligar && silencioDe(state.myId) && !voice.mudoAntes) { // silenciado para a sala: não se libera sozinho
+    silencioDesligou.mic = true;
+    voice.mudoAntes = true;
+  }
+  voice.comMicrofone(ligar);
+  if (voice.muted) toast('Microfone conectado. Você continua no mudo.', 'info', { label: 'Ligar microfone', run: () => { if (voice.muted) voice.mute(); } });
+  else if (voiceCfg.mode === 'ptt') toast(`Microfone conectado. Para falar, segure ${voiceCfg.pttLabel || 'a tecla escolhida'}.`);
+  else toast('Microfone ligado: agora os outros ouvem você.', 'info', { label: 'Ficar no mudo', run: () => { if (!voice.muted) voice.mute(); } });
+}
+// O botão do microfone (e o Tentar de novo) enquanto a pessoa só ouve
+async function tentarMicrofone() {
+  if (!voice.semMic) return void (voice.session && restartMic());
+  if (await restartMic(true, true) || !voice.semMic) return;
+  voice.semMic = micPerdido.motivo;
+  renderSemMic(true);
+  renderVoice();
+}
+function escolherMicrofone() {
+  openVoiceDialog();
+  $('micSelect').scrollIntoView({ block: 'center' });
+  $('micSelect').focus();
+}
+// Os botões que resolvem cada erro de microfone. Botão novo (abrir o Windows, por exemplo): mais um item aqui
+function acoesDoMic(motivo, tentar) {
+  const acoes = [{ label: 'Tentar de novo', run: tentar, fica: true }];
+  if (!['NotFoundError', 'NotAllowedError'].includes(motivo)) acoes.push({ label: 'Escolher outro microfone', run: escolherMicrofone, fica: true });
+  return acoes;
+}
+const semMicTexto = () => `Você está só ouvindo: ${motivoSemMic(voice.semMic, window.api.platform)}.`;
+// Aparece uma vez por motivo em cada entrada na voz; fechado no X, o botão do microfone continua dizendo
+let semMicMostrado = '';
+function renderSemMic(denovo = false) {
+  const chave = voice.semMic ? `${voice.session}|${voice.semMic}` : '';
+  if (chave === semMicMostrado && !denovo) return;
+  semMicMostrado = chave;
+  if (!chave) return fecharAvisoFixo('semmic');
+  avisoFixo('semmic', semMicTexto(), acoesDoMic(voice.semMic, tentarMicrofone));
+}
+// Não deu para abrir outro microfone (ou o mesmo, com outro filtro)
+function avisarErroMic(motivo) {
+  if (voice.semMic) { voice.semMic = motivo; renderSemMic(true); return renderVoice(); }
+  toast(`Não deu para trocar de microfone: ${motivoSemMic(motivo, window.api.platform)}.`, 'error');
 }
 
 // ---------- Ouvir a própria voz (testar o microfone) ----------
@@ -274,7 +348,7 @@ async function attachMicTest() {
 // Entrou ou saiu da voz, ou o microfone da voz foi reaberto: troca para o microfone certo
 function syncMicTest() {
   if (!micTest.on || micTest.busy) return;
-  const want = voice.session ? micNow : micTest.own;
+  const want = (voice.session && micNow) || micTest.own; // só ouvindo, não há microfone da voz
   if (!want || micTest.mic !== want) attachMicTest();
 }
 // Trocou o filtro fora da voz: abre o microfone do teste de novo, com o filtro novo
@@ -327,10 +401,10 @@ function onPttKey(down) {
 function renderVoiceMe() {
   const label = $('voiceMeText');
   if (!label) return;
-  label.textContent = voiceCfg.mode === 'ptt'
+  label.textContent = voice.semMic ? 'Só ouvindo' : voiceCfg.mode === 'ptt'
     ? (voiceCfg.pttVk ? `Segure ${voiceCfg.pttLabel}` : 'Escolha a tecla') // apertada, só as barrinhas acendem
     : typeof channelName === 'function' ? channelName(voice.channel || '') : 'Na voz'; // o canal em que você está (subsalas.js)
-  $('voiceMe').classList.toggle('ptt-open', voiceCfg.mode === 'ptt' && ptt.down);
+  $('voiceMe').classList.toggle('ptt-open', voiceCfg.mode === 'ptt' && ptt.down && !voice.semMic);
 }
 
 // ---------- Janela "Voz e atalhos" ----------
