@@ -365,6 +365,7 @@ function leaveRoom(reason, kind = 'info', endRoom = false) {
   }
   stopSharing();
   for (const k of ['voz', 'transmitir']) fecharAvisoFixo(k); // o que eles tentariam de novo era nesta sala
+  fecharCerto();
   for (const id of [...state.in.keys()]) stopWatching(id, false);
   clearMusicas();
   stopStats();
@@ -711,6 +712,7 @@ function onRoomMessage(m) {
 function handleSignal(from, data) {
   if (data.side === 'voice') return voice.receive(from, data);
   if (data.side === 'lider') return lider.receive(from, data); // a voz da subsala Líder (voice.js)
+  if (data.side === 'certo') return receberCerto(from, data); // "Está tudo certo?" (certo.js)
   if (data.side === 'pl') return receberPlaylists(from, data);
   if (data.side === 'viewer') {
     // Mensagem de alguém que assiste (ou quer assistir) a minha tela

@@ -24,6 +24,7 @@ function itensDaPessoa(id, noPerfil = false) {
     const outros = ['', ...state.subsalas.map((s) => s.id)].filter((ch) => ch !== aqui);
     if (outros.length) itens.push('-', ...outros.map((ch) => ({ rotulo: `Mover para ${channelName(ch)}`, icone: 'moveTo', acao: () => moveVoiceTo(id, ch) })));
   }
+  if (voice.supported) itens.push('-', { rotulo: `Por que ${nome} não me ouve?`, icone: 'info', acao: () => abrirCerto(id) });
   const sala = acoesSilencioSala(id);
   if (sala.length) itens.push('-', ...sala.map(([icone, rotulo, acao, { disabled, title }]) => ({ rotulo, icone, acao, perigo: true, desligado: disabled, dica: title })));
   if (itens[0] === '-') itens.shift();

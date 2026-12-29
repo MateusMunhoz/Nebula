@@ -13,14 +13,16 @@ function decidirSaida(escolhida, presentes, sumida) {
 }
 
 // id e nome: a escolha, guardada neste PC; uso: por onde o som sai agora ('' = o padrão do Windows)
-const saida = { id: '', nome: '', uso: '', sumiu: false };
+// erro: o Windows não deixou tocar na saída em uso
+const saida = { id: '', nome: '', uso: '', sumiu: false, erro: false };
 const saidaTem = () => 'setSinkId' in AudioContext.prototype && 'setSinkId' in HTMLMediaElement.prototype;
 
 // alvo: AudioContext, <audio> ou <video>
 async function usarSaida(alvo) {
   if (!alvo?.setSinkId || alvo.state === 'closed' || alvo.sinkId === saida.uso) return;
-  try { await alvo.setSinkId(saida.uso); } catch (err) {
+  try { await alvo.setSinkId(saida.uso); saida.erro = false; } catch (err) {
     if (err.name === 'AbortError' || alvo.state === 'closed') return; // trocou de novo no meio, ou já acabou de tocar
+    saida.erro = true;
     console.warn('Não deu para trocar a saída de som:', err);
     avisoFixo('saida', `Não deu para tocar o som em ${saida.nome || 'Padrão do Windows'}.`, [
       { label: 'Tentar de novo', run: () => void conferirSaida(true) },

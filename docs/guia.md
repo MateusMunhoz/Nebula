@@ -161,7 +161,7 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   medidor ao vivo na voz e **Testar e ajustar** (Configurações › Áudio). Em cada linha, clicar no alto-falante
   silencia (fica **Mudo**, em laranja) e clicar de novo volta ao volume de antes. A roda do mouse em cima do controle
   muda de 5 em 5%. Com as vozes em 0, o botão da barra mostra o alto-falante cortado. Esc ou clicar fora fecha.
-- **Topo das telas:** **Ocultar painel** / **Mostrar painel** e **Mais**. Com uma tela aberta, ficam só com o ícone, na
+- **Topo das telas:** **Está tudo certo?**, **Ocultar painel** / **Mostrar painel** e **Mais**. Com uma tela aberta, ficam só com o ícone, na
   mesma linha dos botões da tela (janela flutuante, tela cheia e o X), que ficam na faixa do nome, à direita: uma fileira
   só, sem botão em cima de botão. **Convidar** saiu do topo: fica no menu da sala (o nome da sala, em cima), com o código
   e o **Copiar** e, logado, a lista **Convidar amigos** (online primeiro), que manda o convite direto nas mensagens do
@@ -454,6 +454,11 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
 - **Avisos que ficam:** quando o microfone, a voz, o som ou a transmissão dão erro, o aviso não some sozinho: ele fica no canto
   das telas com o botão que resolve (**Tentar de novo**, **Escolher outro microfone**…), até você agir, fechar no **×** ou o
   problema acabar.
+- **Está tudo certo?** (no topo das telas): um quadro que diz, em frases, se o seu microfone está ligado e captando, onde o
+  som sai (com som de teste) e, para cada pessoa da voz, se ela ouve você ou por que não: microfone desligado, canais
+  diferentes, o som dela desligado, a conexão que caiu, a internet ruim, ou o seu volume em zero no PC dela. O que dá para
+  resolver daqui tem um botão. Para perguntar de uma pessoa só: botão direito nela › **Por que Fulano não me ouve?** Se o
+  app dela é antigo, ou ela não respondeu em 3 segundos, o quadro diz que não deu para conferir.
 - **Microfone negado:** se o Windows negar o microfone, permita o acesso para aplicativos de desktop nas configurações de privacidade e clique em **Tentar de novo**.
 - **Voz e transmissão juntas:** se a captura que exclui o som do app falhar durante a conversa, a tela é transmitida sem áudio do PC, para não retransmitir as vozes. Se uma transmissão já estiver capturando todo o som do PC, pare, entre na voz e recomece a transmissão.
 - **Como funciona:** a voz usa WebRTC direto entre os PCs, uma conexão por par de pessoas, sem servidor. Usa o microfone padrão.

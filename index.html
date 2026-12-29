@@ -806,6 +806,7 @@
             <div id="telaMenu" class="menu-pop tela-menu" role="menu" aria-label="Tela" hidden></div>
             <!-- Topo da sala: esconder ou mostrar o painel e o "Mais" . O Convidar fica no menu da sala -->
             <div id="salaTopo" class="sala-topo" role="group" aria-label="Sala">
+              <button id="salaCerto" type="button" class="btn sala-topo-btn" aria-haspopup="dialog"></button>
               <button id="salaPainel" type="button" class="btn sala-topo-btn"></button>
               <span class="cb-pop-wrap">
                 <button id="salaMais" type="button" class="btn sala-topo-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="salaMaisMenu"></button>
@@ -1659,6 +1660,17 @@
     </div>
   </div>
 
+  <!-- "Está tudo certo?" (renderer/certo.js): por que alguém não ouve você, em frases, com o botão que resolve -->
+  <div id="certoDialog" class="modal global utility-popup" hidden>
+    <div class="dialog certo-dialog" role="dialog" aria-modal="true" aria-labelledby="certoTitulo" aria-describedby="certoResumo">
+      <div class="dialog-head">
+        <div><h2 id="certoTitulo"></h2><p class="hint" id="certoResumo" role="status"></p></div>
+        <button id="certoFechar" class="btn icon" type="button"></button>
+      </div>
+      <div id="certoCorpo" class="certo-corpo"></div>
+    </div>
+  </div>
+
   <!-- Apoiar com Pix (renderer/apoio.js): QR, Pix copia e cola e a chave. Nada passa pelo app -->
   <div id="apoioDialog" class="modal global utility-popup" hidden>
     <div class="dialog apoio-dialog" role="dialog" aria-modal="true" aria-labelledby="apoioTitle" aria-describedby="apoioSub">
@@ -1843,6 +1855,8 @@
   <script src="renderer/subsalas.js"></script>
   <script src="renderer/amigo-prova.js"></script>
   <script src="renderer/menu-pessoa.js"></script>
+  <script src="renderer/certo-modelo.js"></script>
+  <script src="renderer/certo.js"></script>
   <script src="renderer/membros.js"></script>
   <script src="renderer/ceu-voz.js"></script>
   <script src="renderer/perfil-fixo.js"></script>

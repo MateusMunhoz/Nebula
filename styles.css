@@ -1202,6 +1202,19 @@ fieldset.group > legend { margin-bottom: 6px; }
 .toast-fechar { flex: none; margin-left: -2px; }
 /* Aviso que fica até resolver (util.js: avisoFixo): o texto e o X em cima, os botões embaixo */
 .toast.aviso-fixo.show { flex-wrap: wrap; row-gap: 8px; width: 380px; max-width: 100%; box-sizing: border-box; }
+/* "Está tudo certo?" (certo.js) */
+.certo-dialog { width: min(560px, 100%); gap: 14px; }
+.certo-dialog .dialog-head { align-items: flex-start; }
+.certo-dialog .dialog-head .hint { margin: 4px 0 0; font-size: 14px; }
+.certo-corpo { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; min-height: 0; }
+.certo-bloco h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+.certo-linha { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.certo-linha p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.certo-linha .btn { flex: none; }
+.certo-icone { flex: none; display: flex; color: var(--muted); }
+.certo-icone svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.certo-linha.ok .certo-icone { color: var(--ok); }
+.certo-linha.problema .certo-icone, .certo-linha.atencao .certo-icone { color: var(--warn); }
 .toasts.por-cima { z-index: 31; } /* aberto com uma janela na frente: por cima dela (.utility-popup é 30) */
 .aviso-fixo .toast-texto { flex: 1 1 0; }
 .aviso-acoes { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 2px; }
