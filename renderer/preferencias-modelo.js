@@ -308,8 +308,9 @@ const AppPreferences = (() => {
     };
   }
   // Toca um som "Suave" pelo Web Audio; devolve um objeto com pause() para o stop() funcionar igual
-  function synthTone(notes, volume) {
+  function synthTone(notes, volume, saida) {
     const ctx = synthTone.ctx || (synthTone.ctx = new AudioContext());
+    saida(ctx);
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     const t0 = ctx.currentTime + 0.02;
     const nodes = [];
@@ -327,8 +328,9 @@ const AppPreferences = (() => {
     return { pause() { for (const o of nodes) try { o.stop(); } catch {} }, currentTime: 0 };
   }
   class SoundPlayer {
-    constructor({ settings, calado = () => false, createAudio = url => new Audio(url), synth = synthTone, now = () => Date.now() }) {
-      Object.assign(this, { settings, calado, createAudio, synth, now }); this.players = new Map(); this.last = new Map();
+    // saida: põe o som na saída escolhida em "Ouvir em" (saida-som.js)
+    constructor({ settings, calado = () => false, saida = () => {}, createAudio = url => new Audio(url), synth = synthTone, now = () => Date.now() }) {
+      Object.assign(this, { settings, calado, saida, createAudio, synth, now }); this.players = new Map(); this.last = new Map();
     }
     stop(event) {
       const player = this.players.get(event);
@@ -345,11 +347,13 @@ const AppPreferences = (() => {
       this.stop(event);
       let player;
       try {
-        if (sound.synth) { this.players.set(event, this.synth(sound.synth, volume)); return true; }
+        if (sound.synth) { this.players.set(event, this.synth(sound.synth, volume, this.saida)); return true; }
         player = this.createAudio('assets/audio/' + sound.file);
         player.volume = volume;
         this.players.set(event, player);
         player.onended = () => { if (this.players.get(event) === player) this.players.delete(event); };
+        await this.saida(player);
+        if (this.players.get(event) !== player) return false; // pararam (stop) enquanto trocava a saída
         await player.play(); return true;
       } catch { if (this.players.get(event) === player) this.stop(event); return false; }
     }

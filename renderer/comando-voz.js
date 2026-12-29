@@ -113,6 +113,7 @@ function tocarComandoVoz(nome) {
   if (!som) return;
   try {
     const ctx = new AudioContext();
+    void usarSaida(ctx);
     let fim = 0;
     for (const [freq, ini, dur] of som.notas) {
       const o = ctx.createOscillator(), g = ctx.createGain();

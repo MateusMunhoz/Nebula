@@ -95,6 +95,7 @@ $('micSelect').onchange = () => {
   saveVoiceCfg();
   restartMic();
 };
+setupSaida(); // "Ouvir em" (renderer/saida-som.js)
 navigator.mediaDevices.addEventListener('devicechange', () => {
   if (voiceSettingsOpen()) renderMicList();
   if (voice.semMic || micPerdido.tentando) void recuperarMicrofone(); // conectou um microfone

@@ -823,7 +823,7 @@ No app nativo, um som avisa quando **alguém entra na sua transmissão** e outro
 
 Ao salvar um arquivo recebido, o app nativo marca que ele veio da internet, e o Windows avisa antes de abrir um programa. Prints colados, recebidos não salvos e imagens abertas das conversas saem do PC quando o app fecha.
 
-Seis botões na esquerda: **Áudio** (microfone, volume das vozes, como falar e ruído), **Vídeo e
+Seis botões na esquerda: **Áudio** (microfone, por onde ouvir, volume das vozes, como falar e ruído), **Vídeo e
 transmissão** (clipes), **Privacidade e backup** (quem vê o quê e o backup no celular), **Aparência** (tema, janela e
 cores), **Ajuda** (dicas e passo a passo) e, separado, **Avançado**: Atalhos, Rede, Recursos extras, Desempenho (com a
 **Prioridade do app**) e Números da transmissão. No que é técnico aparece o aviso **Você não precisa mexer aqui**. Abre em Áudio na primeira vez; depois, na última aba usada.
@@ -833,6 +833,10 @@ cores), **Ajuda** (dicas e passo a passo) e, separado, **Avançado**: Atalhos, R
 Ficam nas **Configurações** (a engrenagem), nos grupos **Áudio** e **Transmissão e atalhos** (aba **Atalhos**). O botão de ajustes no **Seu sinal** abre a **Voz**. 
 
 - **Testar o microfone:** **Ouvir minha voz** toca no seu fone o som do seu microfone, do jeito que a sala ouve: depois da supressão de ruído e da sensibilidade. Funciona fora da voz (abre o microfone só para o teste) e dentro dela; na voz, desligue o microfone para testar sem os outros ouvirem. Dá para mexer nos filtros enquanto ouve. Use fone de ouvido: com caixa de som, o microfone pega o próprio som e apita. O teste para ao fechar a janela.
+- **Ouvir em:** por onde sai o som das vozes, das telas e dos avisos: o **Padrão do Windows** ou um aparelho só para o Nebula
+  (o fone, por exemplo). **Tocar som de teste** toca um aviso do app nele. A escolha fica neste PC. Se o aparelho for
+  desconectado, o som passa para o padrão do Windows, com um aviso, e volta sozinho quando ele reaparecer. O YouTube e a voz
+  falada do comando de voz saem sempre no padrão do Windows.
 - **Supressão de ruído:**
   - **Avançado** (padrão): passa sua voz pelo [RNNoise](https://github.com/xiph/rnnoise), uma IA que roda no seu PC e tira teclado, ventilador, barulho da rua e respiração.
   - **Básica:** o filtro do Chrome, só para chiado constante.

@@ -1108,6 +1108,16 @@
               <p class="hint vd-ambient" id="micAmbient" aria-live="off"></p>
             </div>
           </section>
+          <!-- Por onde o som sai (renderer/saida-som.js); some onde o sistema não deixa escolher -->
+          <section class="vd-section" id="saidaBox" hidden>
+            <h3><label for="saidaSelect">Ouvir em</label></h3>
+            <select id="saidaSelect" class="vd-select"></select>
+            <div class="vd-row">
+              <span id="saidaTesteLabel">Testar o som</span>
+              <button class="btn small" id="saidaTeste" type="button" aria-labelledby="saidaTesteLabel saidaTeste">Tocar som de teste</button>
+            </div>
+            <p class="hint">Vale para as vozes, as telas e os avisos. O YouTube e a voz falada do comando de voz saem sempre no padrão do Windows.</p>
+          </section>
           <section class="vd-section">
             <h3 id="vozesLabel">Volume das vozes<button type="button" class="tip" data-tip="Aumenta ou abaixa todas as vozes de uma vez, junto com o volume de cada pessoa. Clique duplo volta para 100%." aria-label="Aumenta ou abaixa todas as vozes de uma vez, junto com o volume de cada pessoa. Clique duplo volta para 100%."></button></h3>
             <div class="vd-slider">
@@ -1826,6 +1836,7 @@
   <script src="renderer/celular.js"></script>
   <script src="renderer/conectividade.js"></script>
   <script src="renderer/sala.js"></script>
+  <script src="renderer/saida-som.js"></script>
   <script src="renderer/voz.js"></script>
   <script src="renderer/porta-microfone.js"></script>
   <script src="renderer/microfone.js"></script>

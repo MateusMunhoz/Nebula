@@ -80,6 +80,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | 16 | `celular.js` | Configurações › Backup no celular: guardar e trazer, com QR e senha ([spec](spec/config-no-celular.md)) |
 | 17 | `conectividade.js` | Rede: Radmin ou rede local, VPN Razze (WireGuard) ou modo Internet (VPS) |
 | 18 | `sala.js` | Criar, entrar e sair, mensagens do servidor, sinalização, troca de host |
+| — | `saida-som.js` | "Ouvir em": a saída de som escolhida (`usarSaida(alvo)` em tudo que toca som), a que sumiu e voltou, o som de teste. Som novo no app? Passe por `usarSaida` |
 | 19 | `voz.js` | Volume por pessoa, mixer, quem fala, atenuação, barra da voz, cartão da pessoa (cria o `voice`) |
 | 20 | `porta-microfone.js` | Sensibilidade sem Web Audio (`MicGate`): ruído de fundo pelo percentil 10 dos últimos ~4 s, barulho constante, calibração, histerese, chance de voz (VAD) do RNNoise. Também roda em `require` nos testes |
 | — | `rnnoise-vad-worklet.js` | Roda no AudioWorklet antes de `vendor/noise/rnnoiseWorklet.js`: embrulha o wasm para pegar a chance de voz e registra o processador `…/rnnoise#vad`, que a manda pelo `port` |

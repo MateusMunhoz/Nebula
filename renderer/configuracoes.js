@@ -2,7 +2,7 @@
 // Preferências deste PC. Só a fonte do nome (nameFont) vai para a sala, pelo perfil (navegacao.js).
 let appPreferences = AppPreferences.read(localStorage);
 let appSkin = AppPreferences.cleanSkin(load('tema', '')); // Configurações > Tema ('' = padrão)
-const appSounds = new AppPreferences.SoundPlayer({ settings: () => appPreferences, calado: (evento) => ocupadoAgora() && AppPreferences.dosOutros.includes(evento) }); // status.js
+const appSounds = new AppPreferences.SoundPlayer({ settings: () => appPreferences, saida: (alvo) => usarSaida(alvo), calado: (evento) => ocupadoAgora() && AppPreferences.dosOutros.includes(evento) }); // status.js
 let settingsReturnFocus = null;
 
 // Modo gamer (renderer/modo-gamer.js): marcado já aqui, antes do primeiro applyAppTheme, para a janela não abrir

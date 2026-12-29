@@ -14,6 +14,7 @@ function createTile(id, name) {
   const video = document.createElement('video');
   video.autoplay = true;
   video.playsInline = true;
+  void usarSaida(video); // "Ouvir em" (saida-som.js)
   const overlay = document.createElement('div');
   overlay.className = 'tile-overlay';
   overlay.textContent = 'Conectando…';

@@ -129,7 +129,7 @@ const mixer = {
   localNode: null,    // meu microfone: só o medidor
   deafened: false,
   ensure() {
-    if (!this.ctx) this.ctx = new AudioContext();
+    if (!this.ctx) { this.ctx = new AudioContext(); void usarSaida(this.ctx); }
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     return this.ctx;
   },

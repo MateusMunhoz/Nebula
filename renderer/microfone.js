@@ -258,10 +258,16 @@ async function tentarMicrofone() {
   renderSemMic(true);
   renderVoice();
 }
-function escolherMicrofone() {
+async function escolherMicrofone() {
   openVoiceDialog();
-  $('micSelect').scrollIntoView({ block: 'center' });
-  $('micSelect').focus();
+  await renderMicList();
+  abrirListaDe($('micSelect'));
+}
+// Leva até uma lista de Configurações › Áudio e já abre (o <select> de verdade fica escondido atrás do botão: lista.js)
+function abrirListaDe(select) {
+  select._listButton.scrollIntoView({ block: 'center' });
+  select._listButton.focus();
+  setTimeout(() => openListFor(select), 60); // a rolagem fecharia a lista (lista.js)
 }
 // Os botões que resolvem cada erro de microfone. Botão novo (abrir o Windows, por exemplo): mais um item aqui
 function acoesDoMic(motivo, tentar) {
@@ -335,6 +341,7 @@ async function attachMicTest() {
   micTest.busy = false;
   if (!micTest.on) { detachMicTest(); return; } // parou enquanto o microfone abria
   if (micTest.again) { micTest.again = false; return attachMicTest(); } // o filtro mudou enquanto abria
+  void usarSaida(mic.ctx); // "Ouvir em" (saida-som.js)
   const tap = mic.ctx.createGain();
   mic.gate.connect(tap);
   tap.connect(mic.ctx.destination);
@@ -470,6 +477,7 @@ function closeVoiceDialog() { if (voiceSettingsOpen()) closeGeneralSettings(); }
 function enterVoiceSettings() {
   renderVoiceDialog();
   renderMicList();
+  renderSaidaList(); // "Ouvir em" (saida-som.js)
   meterLoop();
 }
 function enterShortcutSettings() {
@@ -509,21 +517,22 @@ function renderVoiceDialog() {
   $('duckSelf').disabled = !voiceCfg.duck;
 }
 
-// Lista de microfones: o padrão do Windows (com o nome de qual é agora) e cada microfone ligado ao PC.
-// O escolhido que foi desconectado continua na lista, marcado, até escolherem outro.
-async function renderMicList() {
-  let mics = [];
-  try { mics = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput'); } catch {}
-  const real = mics.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications');
-  const def = mics.find((d) => d.deviceId === 'default');
+// Lista de microfones ou de saídas (saida-som.js): o padrão do Windows (com o nome de qual é agora) e cada aparelho
+// ligado ao PC. O escolhido que foi desconectado continua na lista, marcado, até escolherem outro.
+const renderMicList = () => listaDeAparelhos('audioinput', $('micSelect'), voiceCfg.micId, voiceCfg.micLabel, 'Microfone');
+async function listaDeAparelhos(tipo, select, escolhido, nome, generico) {
+  let todos = [];
+  try { todos = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === tipo); } catch {}
+  const real = todos.filter((d) => d.deviceId !== 'default' && d.deviceId !== 'communications');
+  const def = todos.find((d) => d.deviceId === 'default');
   const defName = def && (real.find((d) => d.groupId === def.groupId)?.label || def.label.replace(/^[^-]+ - /, ''));
   const opts = [['', defName ? `Padrão do Windows (${defName})` : 'Padrão do Windows']];
-  for (const d of real) opts.push([d.deviceId, d.label || 'Microfone sem nome']);
-  if (voiceCfg.micId && !real.some((d) => d.deviceId === voiceCfg.micId)) {
-    opts.push([voiceCfg.micId, `${voiceCfg.micLabel || 'Microfone'} (desconectado, usando o padrão)`]);
+  for (const d of real) opts.push([d.deviceId, d.label || `${generico} sem nome`]);
+  if (escolhido && !real.some((d) => d.deviceId === escolhido)) {
+    opts.push([escolhido, `${nome || generico} (desconectado, usando o padrão)`]);
   }
-  $('micSelect').replaceChildren(...opts.map(([value, textContent]) => Object.assign(document.createElement('option'), { value, textContent })));
-  $('micSelect').value = voiceCfg.micId;
+  select.replaceChildren(...opts.map(([value, textContent]) => Object.assign(document.createElement('option'), { value, textContent })));
+  select.value = escolhido;
 }
 
 function renderShortcutRows() {
