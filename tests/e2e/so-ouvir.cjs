@@ -12,6 +12,9 @@ doisApps('Voz sem microfone, só para ouvir', 18871, async ({ ana, bia, check, s
   for (const [erro, texto] of [['NotAllowedError', 'não deixou'], ['NotReadableError', 'outro programa'], ['NotFoundError', 'nenhum microfone']]) {
     await ana.run(`window.erroMic = '${erro}'; $('voiceJoin').click()`);
     check(`${erro}: entra na voz e o aviso diz o motivo`, await ana.until(`voice.session && voice.semMic === '${erro}' && $('avisoFixo-semmic').textContent.includes('${texto}') && $('voiceMeText').textContent === 'Só ouvindo'`));
+    // Só confere que o botão está lá: clicar abriria as Configurações deste PC
+    const doWindows = await ana.run(`window.api.platform !== 'win32' ? null : [...$('avisoFixo-semmic').querySelectorAll('.aviso-acoes button')].map((b) => b.textContent).indexOf('Abrir configuração do Windows')`);
+    check(`${erro}: botão do Windows só quando ele resolve`, doWindows === null || doWindows === { NotAllowedError: 0, NotReadableError: -1, NotFoundError: 1 }[erro], doWindows);
     if (erro !== 'NotFoundError') { await ana.run('voice.leave()'); check('Saiu da voz: o aviso some', await ana.run(`!$('avisoFixo-semmic')`)); await sleep(600); }
   }
   check('Sem microfone, a Ana ouve a Bia', await ana.until(`${nivel(bia.id)} > 0.05`, 20000), await ana.run(nivel(bia.id)));

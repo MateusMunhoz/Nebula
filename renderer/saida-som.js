@@ -26,7 +26,7 @@ async function usarSaida(alvo) {
     console.warn('Não deu para trocar a saída de som:', err);
     avisoFixo('saida', `Não deu para tocar o som em ${saida.nome || 'Padrão do Windows'}.`, [
       { label: 'Tentar de novo', run: () => void conferirSaida(true) },
-      { label: 'Escolher outra saída', run: escolherSaida },
+      { label: 'Escolher outra saída', run: escolherSaida }, ...acaoDoWindows('som'),
     ]);
   }
 }
@@ -61,7 +61,7 @@ async function tocarTesteDeSom() {
   await conferirSaida(false, true);
   if (await appSounds.play('voiceJoin')) return fecharAvisoFixo('teste-som');
   avisoFixo('teste-som', 'Não deu para tocar o som de teste.', [
-    { label: 'Tentar de novo', run: tocarTesteDeSom, fica: true }, { label: 'Escolher outra saída', run: escolherSaida },
+    { label: 'Tentar de novo', run: tocarTesteDeSom, fica: true }, { label: 'Escolher outra saída', run: escolherSaida }, ...acaoDoWindows('som'),
   ]);
 }
 function setupSaida() {

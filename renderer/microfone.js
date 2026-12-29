@@ -270,10 +270,12 @@ function abrirListaDe(select) {
   select._listButton.focus();
   setTimeout(() => openListFor(select), 60); // a rolagem fecharia a lista (lista.js)
 }
-// Os botões que resolvem cada erro de microfone. Botão novo (abrir o Windows, por exemplo): mais um item aqui
+// Os botões que resolvem cada erro de microfone, o mais provável primeiro
 function acoesDoMic(motivo, tentar) {
   const acoes = [{ label: 'Tentar de novo', run: tentar, fica: true }];
-  if (!['NotFoundError', 'NotAllowedError'].includes(motivo)) acoes.push({ label: 'Escolher outro microfone', run: escolherMicrofone, fica: true });
+  if (motivo === 'NotAllowedError') return [...acaoDoWindows('microfone'), ...acoes];
+  if (motivo === 'NotFoundError') acoes.push(...acaoDoWindows('som'));
+  else acoes.push({ label: 'Escolher outro microfone', run: escolherMicrofone, fica: true });
   return acoes;
 }
 const semMicTexto = () => `Você está só ouvindo: ${motivoSemMic(voice.semMic, window.api.platform)}.`;

@@ -105,6 +105,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | 31 | `estatisticas.js` | Desempenho, aba Transmissão, codificador em uso |
 | 32 | `novidades.js`, `atualizacao.js` | `NOVIDADES` (gerada pelo `publicar.js` com os commits); atualização pela sala, pelo GitHub, o aviso e o cartão Novidades do Início |
 | 33 | `sessoes.js`, `salas-amigos.js`, `chamada.js` | Sessões abertas na rede (a lista da tela inicial); no modo Internet, as salas dos amigos do Razze, com o passe de convite, e o convite para a sala pelas mensagens diretas ([spec](spec/salas-dos-amigos.md)); ligar para um amigo pela mensagem privada e a senha da sala no Painel: ver, copiar, mudar ([spec](spec/chamada.md)) |
+| — | `apontar-modelo.js`, `apontar.js` | "Me ajuda aqui": quem transmite a tela inteira deixa alguém que assiste apontar nela. O modelo (sem interface, testado em Node e usado também por `main/apontar.js`) tem as contas da imagem, a validação, quem pode e o ritmo. Pela sala, em `{ side: 'apontar' }`: `{ pode }` de quem transmite e `{ x, y }` (0 a 1) de quem aponta; que o app sabe apontar vem no `subscribe` (`apontar: true`) |
 | 34 | `transmitir.js` | Escolher a fonte, som, iniciar, trocar e parar, quem assiste, transmissão aberta ou só para o seu canal |
 | 35 | `comando-voz-regras.js`, `comando-voz-acoes.js`, `comando-voz.js` | Comando de voz (recurso extra): as regras que transformam o texto num comando e a lista única de ações para os pedidos livres (os dois sem DOM, testados no `node:test`); gravar enquanto a tecla está apertada, executar e a aba Recursos extras ([spec](spec/comando-de-voz.md)) |
 | 36 | `mapa-conexoes.js` | O Mapa de conexões, em Configurações › Rede: grafo em pé, atualiza a cada 5 s só com o grupo à vista |
@@ -128,6 +129,8 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 |---------|-----------|
 | `contexto.js` | O que as janelas dividem (`janelas.main`, `janelas.chat`, modo de ajuste, modo de escrever) e o `sendMain` |
 | `nativos.js` | Prioridade, medidas das Estatísticas, NVENC direto (`videocap.exe`), som sem o próprio app (`audiocap.exe`) |
+| `config-windows.js` | Abre uma página das Configurações do Windows (`window.api.abrirConfigWindows('microfone' \| 'som')`): lista fixa, a página nunca manda endereço |
+| `apontar.js`, `apontar-janela.*` | A janela transparente do "Me ajuda aqui": cobre o monitor transmitido, o clique atravessa, sem foco, sem Node e sem script na página; confere e limita de novo cada ponto (`{ x, y, nome, cor }`) e só desenha, nunca mexe no mouse nem no teclado. Existe só enquanto alguém pode apontar. Entra na captura de propósito. Testes: `npx electron tests/e2e/apontar-janela.cjs` (fora da tela) e `npm run test:e2e -- apontar`; `TELA_APONTAR_ESCONDIDA=1` não a mostra |
 | `janela-flutuante.js` | Vagas, fila, transparência e modo de ajuste das janelas flutuantes |
 | `chat-jogo.js` | A janela do chat por cima do jogo e o modo de escrever (Ctrl+Enter) |
 | `atalhos.js` | Atalhos globais e o apertar para falar (`teclas.exe`) |

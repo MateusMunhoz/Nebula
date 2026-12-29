@@ -716,7 +716,7 @@ function handleSignal(from, data) {
   if (data.side === 'pl') return receberPlaylists(from, data);
   if (data.side === 'viewer') {
     // Mensagem de alguém que assiste (ou quer assistir) a minha tela
-    if (data.subscribe) return addWatcher(from, data.once === true, data.cam === true);
+    if (data.subscribe) { addWatcher(from, data.once === true, data.cam === true); return ajudaPodeApontar(from, data.apontar === true); }
     if (data.unsubscribe) { closeOut(from); espectadorSaiu(from); return; }
     const link = state.out.get(from);
     if (!link) return;
@@ -747,6 +747,8 @@ function handleSignal(from, data) {
     else void receberMiniatura(from, data);
   } else if (data.side === 'fundo') {
     onProfileBgSignal(from, data).catch(console.error);
+  } else if (data.side === 'apontar') {
+    receberApontar(from, data); // "Me ajuda aqui" (apontar.js)
   } else if (data.side === 'bio') {
     onBioSignal(from, data);
   } else if (data.side === 'prova') {

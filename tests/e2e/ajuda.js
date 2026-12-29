@@ -15,7 +15,7 @@ const ELECTRON = path.join(APP, 'node_modules', 'electron', 'dist', process.plat
 const FAKE = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'];
 // Os apps de teste não tocam nada nas caixas de som: o som segue até a saída (o WebRTC mede o nível e quanto tocou),
 // só a saída fica muda
-const MUTE = ['--mute-audio'];
+const MUTE = ['--mute-audio', '--disable-backgrounding-occluded-windows']; // coberta por outra janela, a cópia de teste continua desenhando
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- Placar ----------

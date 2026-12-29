@@ -99,6 +99,13 @@ function avisoFixo(chave, texto, acoes = []) {
   if (document.querySelector('.modal.global:not([hidden])')) pilha.classList.add('por-cima');
   if (comFoco) t.querySelector('.aviso-acoes button, button').focus();
 }
+// O item que leva à tela certa do Windows ('microfone' ou 'som'), para somar às acoes. Nos outros sistemas, nada
+function acaoDoWindows(qual) {
+  if (window.api.platform !== 'win32') return [];
+  return [{ label: 'Abrir configuração do Windows', fica: true, run: async () => {
+    if (!await window.api.abrirConfigWindows(qual).catch(() => false)) toast('Não deu para abrir. No Windows, procure por "Configurações" no menu Iniciar.', 'error');
+  } }];
+}
 function fecharAvisoFixo(chave) {
   $('avisoFixo-' + chave)?.remove();
   if (!document.querySelector('.aviso-fixo')) document.querySelector('.toasts').classList.remove('por-cima');
@@ -229,6 +236,7 @@ const ICON = {
   volume: svg('M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14'),
   muted: svg('M11 5 6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6'),
   close: svg('M18 6 6 18M6 6l12 12'),
+  apontar: svg('M5 3.5l14.5 7-6.2 2.1-2.4 6.4z'), // o cursor: apontar na tela de alguém (apontar.js)
   responder: svg('M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6v1'), // seta curva: responder à mensagem
   crown: svg('M12 6l4 6 5-4-2 10H5L3 8l5 4z'), // host da sala
   prev: svg('M15 18l-6-6 6-6'),
