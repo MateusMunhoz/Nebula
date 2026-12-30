@@ -43,7 +43,7 @@ async function dmMandarFila(c) {
         m.seq = DM_RECUSADA;
         if (c.el) c.el.status.textContent = 'Não foi enviada: ' + dmTextoDoErro(error);
       }
-      c.last = c.messages.at(-1) || null;
+      c.last = dmUltima(c);
       dmSaveConv(c);
       c.shown = -1;
       renderDm();
@@ -87,7 +87,8 @@ function dmApagarMensagem(c, m) {
   const account = dm.account;
   c.messages = c.messages.filter((x) => x !== m);
   if (c.resposta?.id === m.id) dmResponder(c, null);
-  const refazer = () => { c.last = c.messages.at(-1) || null; c.shown = -1; dmSaveConv(c); dmGuardarEspera(); renderDm(); };
+  if (c.editando?.id === m.id) dmEditar(c, null);
+  const refazer = () => { c.last = dmUltima(c); c.shown = -1; dmSaveConv(c); dmGuardarEspera(); renderDm(); };
   refazer();
   const limpar = setTimeout(() => { if (dm.account === account && !c.messages.includes(m)) dmLimparAnexos([m]); }, 12000);
   toast('Mensagem apagada deste PC.', 'info', { label: 'Desfazer', run: () => {
@@ -130,10 +131,12 @@ function itensDaConversa(id) {
 const abrirMenuConversa = (id, onde, teclado = false) => abrirMenuSolto(onde, itensDaConversa(id), { rotulo: `Opções de ${friendName(id)}`, teclado });
 function itensDaMensagem(c, m) {
   const itens = [], corpo = RespostaModelo.corpo(m.text);
-  if (dmDefinitiva(c, m)) itens.push({ rotulo: 'Responder', icone: 'responder', acao: () => dmResponder(c, m) });
+  if (!m.apagada && dmDefinitiva(c, m)) itens.push({ rotulo: 'Responder', icone: 'responder', acao: () => dmResponder(c, m) });
+  if (dmPodeEditar(c, m)) itens.push({ rotulo: 'Editar', icone: 'edit', acao: () => dmEditar(c, m) }); // mensagens-acoes.js
   if (corpo && !m.locked) itens.push({ rotulo: 'Copiar texto', icone: 'doc', acao: () => void copiar(corpo).then(() => toast('Texto copiado.')) });
   if (m.seq === DM_RECUSADA) itens.push({ rotulo: 'Tentar de novo', icone: 'refresh', acao: () => { m.seq = DM_ESPERA; c.shown = -1; if (c.el) c.el.status.textContent = ''; dmSaveConv(c); void dmMandarFila(c); } });
   itens.push({ rotulo: 'Apagar deste PC', icone: 'lixo', perigo: true, acao: () => dmApagarMensagem(c, m) });
+  if (dmPodeMudar(c, m) && !dmEhVoce(c.id)) itens.push({ rotulo: 'Apagar para todos', icone: 'lixo', perigo: true, acao: () => void dmApagarParaTodos(c, m) });
   return itens;
 }
 // Botão direito numa conversa da lista, na foto da barra ou no topo da janela

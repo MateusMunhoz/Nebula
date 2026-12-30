@@ -806,6 +806,8 @@ O **telefone** no chip da conversa (ou ao lado do nome, na aba **Amigos** de **A
   quando a internet voltar" e vai sozinho, mesmo se você fechar o app antes.
 - **Rascunho (app nativo):** o que ficou escrito para um amigo continua lá quando você troca de conversa ou minimiza, até fechar o app.
 - **Botão direito numa mensagem** (no app antigo, também o **⋯**): copia o texto ou o link, ou apaga a mensagem **deste PC** (o amigo continua com a dele).
+- **Reagir, editar e apagar para todos (app antigo):** no botão direito ou no **⋯** da mensagem privada. Reagir: um emoji por pessoa; clicar de novo tira. Editar e apagar para todos: só nas suas, por 30 dias; aparece **(editada)** ou **Mensagem apagada**. Não tocam som nem contam como não lida.
+  Quem usa uma versão anterior ou o app nativo continua vendo a mensagem original, com uma linha dizendo o que mudou. Quem já leu ou copiou também continua com o texto.
 - **Mensagens antigas (app nativo):** a janela mostra as últimas 300; **Carregar mensagens antigas**, no topo, traz mais.
 - **Mais de um aparelho (app nativo):** se você ou o amigo usam mais de um, os textos vão sempre pelo servidor, para chegar em todos.
 - **Prazo do histórico** (Configurações › **Privacidade**): **Guardar para sempre** (padrão) ou **Apagar depois de 30 dias**. Vale só para este PC; com 30 dias, o que passou do prazo (mensagens e imagens guardadas) sai na hora.

@@ -43,7 +43,7 @@ function citacaoEl(alvo, ir) {
   b.onclick = (e) => { if (!ir(e.detail === 0)) toast('A mensagem original não está mais nesta conversa.'); };
   return b;
 }
-function pintarPrevia(caixa, alvo, cancelar) {
+function pintarPrevia(caixa, alvo, cancelar, titulo = `Respondendo a ${alvo?.nome}`, rotuloX = 'Cancelar a resposta') {
   caixa.hidden = !alvo;
   caixa.replaceChildren();
   if (!alvo) return;
@@ -51,9 +51,9 @@ function pintarPrevia(caixa, alvo, cancelar) {
   const x = document.createElement('button');
   x.type = 'button';
   x.className = 'btn icon small';
-  setIcon(x, 'close', 'Cancelar a resposta');
+  setIcon(x, 'close', rotuloX);
   x.onclick = cancelar;
-  caixa.append(...mioloDaCitacao({ ...alvo, nome: `Respondendo a ${alvo.nome}` }), x);
+  caixa.append(...mioloDaCitacao({ ...alvo, nome: titulo }), x);
 }
 // Rola até a mensagem e a destaca por instantes. teclado: o foco vai junto
 function destacarMensagem(li, teclado) {

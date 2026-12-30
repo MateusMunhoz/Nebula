@@ -103,6 +103,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | 27 | `pip.js` | Janelas flutuantes |
 | 28 | `overlay.js` | Chat por cima do jogo |
 | 29 | `metadados.js` | Tira localização, autor, datas e outros metadados dos arquivos (fotos, vídeos, PDF, Office) antes de irem para o chat |
+| — | `acao-modelo.js`, `mensagens-acoes.js` | Editar, apagar para todos e reagir nas mensagens privadas: o pedido viaja e fica guardado como mensagem comum, escondida na conversa e aplicada na original (`docs/spec/editar-apagar-reagir.md`) |
 | — | `resposta-modelo.js`, `resposta.js` | Responder (sala e mensagens privadas): o formato da citação, que viaja na 1ª linha do texto (`↪ Nome: trecho` + o id da original em caracteres invisíveis, igual ao do app nativo; testado em Node), e a setinha, a prévia e o pulo até a original |
 | 30 | `chat.js` | Mensagens, arquivos, não lidas |
 | 31 | `estatisticas.js` | Desempenho, aba Transmissão, codificador em uso |
@@ -165,6 +166,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 | `npm run test:clipe` | Clipe com H.264 e som de verdade (WebCodecs): monta o MP4 e abre num `<video>`; depois o modo "uma por pessoa" com uma faixa ao vivo dentro do app (uns 25 s) | Não |
 | `npm run test:e2e` | Tudo de ponta a ponta (uns 10 minutos) | Sim |
 | `npx electron tests/e2e/carga.cjs` | Se o app abre sem erro e os nomes globais existem (5 s) | Não |
+| `npx electron tests/e2e/mensagens-acoes.cjs` | Editar, apagar para todos e reagir nas mensagens privadas: pelo servidor (de mentira), pela conexão direta, sem internet e reabrindo o app (5 s) | Não |
 | `npx electron tests/e2e/avisos.cjs` | O aviso do Windows para mensagem privada (com a notificação trocada por uma de mentira) e os de internet ruim, assistindo e transmitindo (10 s) | Não |
 | `npx electron tests/e2e/aviso-janela.cjs` | Clicar no aviso (mensagem privada e menção) traz o app de volta, minimizado ou na bandeja, com o `main.js` de verdade (5 s) | Sim |
 | `npx electron tests/e2e/chamada.cjs` | Ligar e atender com dois apps (modo Internet com o servidor de verdade em 127.0.0.1 e modo Radmin), a voz dos dois e mudar a senha (~30 s). Sem internet | Não |

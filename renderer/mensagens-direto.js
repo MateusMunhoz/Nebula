@@ -294,6 +294,7 @@ async function diretoMensagem(p, data) {
     const c = dmConv(p.id);
     await dmLoadConv(c);
     if (!dmAdd(c, { id: fid, from: p.id, text, createdAt, e2e: true, direto: true, ...(file ? { file } : {}) })) return;
+    if (dmAcao({ text })) { dmSaveConv(c); renderDm(); return; } // edição, exclusão ou reação: não avisa nem conta
     receberDigitando(p.id, false);
     if (!dmAVista(p.id)) { c.unread++; dmPutInBar(p.id, false); }
     if (!dmMuda(p.id)) void appSounds.play('dm');

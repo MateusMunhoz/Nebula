@@ -4735,6 +4735,16 @@ details.sound-group > .sound-row + .sound-row { margin-top: 4px; }
 .dm-espera.recusada { color: var(--warn-text); }
 .dm-espera svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .dm-esperando .msg-text { opacity: .65; }
+/* Editar, apagar para todos e reagir (renderer/mensagens-acoes.js) */
+.dm-apagada { color: var(--muted); font-style: italic; }
+.dm-editada { margin-left: 6px; font-size: 11px; color: var(--muted); }
+.dm-reacoes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.dm-reacoes button { padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); color: var(--text); font: inherit; font-size: 13px; line-height: 1.4; cursor: pointer; }
+.dm-reacoes button[aria-pressed="true"] { border-color: var(--accent); }
+.dm-reagir { display: flex; justify-content: space-between; padding: 2px 4px 6px; }
+.dm-reagir button { width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; }
+.dm-reagir button:hover, .dm-reagir button[aria-pressed="true"], .dm-reacoes button:hover { background: var(--panel-3); }
+.dm-reagir button:focus-visible, .dm-reacoes button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .dm-window .dm-msg > .dm-msg-mais { position: absolute; right: 0; bottom: 0; background: var(--panel-2); opacity: 0; }
 .dm-window .dm-msg:hover > .dm-msg-mais, .dm-msg-mais:focus-visible { opacity: 1; }
 .dm-window .dm-msg > .msg-responder { right: 27px; top: auto; bottom: 1px; }

@@ -1,6 +1,6 @@
 # Editar, apagar para todos e reagir (mensagens privadas)
 
-Estado: **esperando aprovação** · nada implementado
+Estado: **implementado** no app Electron (`renderer/acao-modelo.js`, `renderer/mensagens-acoes.js`)
 
 ## Objetivo
 Corrigir ou tirar uma mensagem privada já mandada e responder com um emoji, sem mudar o servidor.
@@ -22,7 +22,10 @@ de `renderer/resposta-modelo.js`: uma linha legível e o id da original em carac
 
 - Quem recebe confere: editar e apagar só valem se o autor do pedido é o autor da mensagem original.
 - O id muda quando a mensagem direta cai para o servidor: o pedido espera a confirmação da original antes de sair.
-- Pedido que chega antes da original fica guardado e é aplicado quando ela chegar.
+- O pedido fica no histórico como mensagem comum, escondida. Se chega antes da original, é aplicado quando ela chegar.
+- Sem internet, o pedido aparece como uma linha "Vai quando a internet voltar" e só muda a original quando sai.
+- Apagar tira do histórico deste PC o texto, o arquivo e as edições e reações que guardavam um trecho dele. A citação em
+  respostas antigas e a cópia cifrada no servidor (30 dias) continuam.
 
 ## Restrições
 - **Versão antiga e app nativo:** não aplicam. Mostram uma linha de texto ("✎ Editou: …", "✕ Apagou uma mensagem",
@@ -30,14 +33,13 @@ de `renderer/resposta-modelo.js`: uma linha legível e o id da original em carac
 - **Apagar não é garantia:** quem já leu, copiou ou está numa versão antiga continua com o texto. A confirmação diz isso.
 
 ## Dependências
-`renderer/` (modelo novo, menu e desenho da mensagem) e `main/mensagens.js` (guardar editada, apagada e reações no histórico
-deste PC, com limite e validação). Sem mudança em `razze-api/` nem na VM.
+Só `renderer/`. Sem mudança em `main/`, `razze-api/` nem na VM.
 
 ## Critérios de aceitação
-- [ ] Os três funcionam pela conexão direta, pelo servidor e com o amigo offline.
-- [ ] Um amigo não consegue editar nem apagar a mensagem do outro.
-- [ ] Reabrir o app mantém o resultado.
+- [x] Os três funcionam pela conexão direta, pelo servidor e com o amigo offline.
+- [x] Um amigo não consegue editar nem apagar a mensagem do outro.
+- [x] Reabrir o app mantém o resultado.
 
 ## Testes
-- Automáticos: modelo (formato, autoria, ordem trocada) em `tests/`; `tests/e2e/mensagens-direto.js` nos dois caminhos.
+- Automáticos: modelo (formato, autoria, ordem trocada) em `tests/`; `tests/e2e/mensagens-acoes.cjs` nos dois caminhos.
 - Manual: dois PCs, um deles na versão antiga.

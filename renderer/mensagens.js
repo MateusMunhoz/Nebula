@@ -50,7 +50,8 @@ async function dmLoadConv(c) {
   for (const m of c.messages) byId.set(m.id, m); // o que chegou antes de o arquivo carregar
   c.messages = [...byId.values()].sort((a, b) => a.createdAt - b.createdAt || a.seq - b.seq);
   c.name = c.name || data.name;
-  c.last = c.messages.at(-1) || c.last;
+  dmAplicarAcoes(c); // mensagens-acoes.js
+  c.last = dmUltima(c) || (dmAcao(c.last) ? null : c.last);
   c.loaded = true;
 }
 function dmSaveConv(c) {
@@ -64,7 +65,8 @@ function dmAdd(c, m) {
     ...(m.e2e ? { e2e: true } : {}), ...(m.plain ? { plain: true } : {}), ...(m.locked ? { locked: true } : {}), ...(m.keyChanged ? { keyChanged: true } : {}), ...(m.aparelhoNovo ? { aparelhoNovo: true } : {}),
     ...(m.direto ? { direto: true } : {}), ...(m.file ? { file: m.file } : {}) });
   c.messages.sort((a, b) => a.createdAt - b.createdAt || a.seq - b.seq);
-  c.last = c.messages.at(-1);
+  dmAplicarAcoes(c);
+  c.last = dmUltima(c);
   return true;
 }
 
@@ -81,6 +83,7 @@ async function dmStart(account) {
   for (const s of await window.api.dmList(account).catch(() => [])) {
     const c = dmConv(s.friend);
     c.name = s.name; c.last = s.last;
+    if (dmAcao(c.last)) await dmLoadConv(c); // a última é uma edição ou reação: acha a mensagem de verdade
   }
   for (const [id, n] of Object.entries(unread)) if (/^[a-f0-9]{32}$/.test(id)) dmConv(id).unread = Math.max(0, Number(n) || 0);
   dm.bar = (Array.isArray(bar) ? bar : []).filter((b) => /^[a-f0-9]{32}$/.test(String(b?.id))).map((b) => ({ id: b.id, open: !!b.open, pinned: !!b.pinned }));
@@ -126,6 +129,7 @@ async function dmPoll() {
         if (mine && !c.messages.some((x) => x.id === m.id)) dmTirarDaFila(c, m);
         if (!dmAdd(c, m)) continue;
         changed.add(c);
+        if (dmAcao(m)) continue; // edição, exclusão ou reação: não avisa nem conta
         if (!mine) receberDigitando(c.id, false); // mensagens-direto.js
         if (!mine && !m.locked && dm.emDia) avisar.set(c, m);
         if (!mine && !dmAVista(c.id)) { c.unread++; dmPutInBar(c.id, false); incoming ||= !dmMuda(c.id); }
@@ -193,6 +197,7 @@ const dmAlvo = (c, m) => ({ id: m.id, nome: dmNomeDe(c, m), trecho: RespostaMode
   mini: m.file && CHAT_IMAGE_TYPES.includes(m.file.mime) ? diretoImagemGuardada(m.file) : null });
 // A resposta em andamento é da conversa: trocar de janela não a leva para outra pessoa
 function dmResponder(c, m) {
+  if (m && c.editando) dmEditar(c, null);
   c.resposta = m ? dmAlvo(c, m) : null;
   if (!c.el) return;
   pintarPrevia(c.el.resposta, c.resposta, () => { dmResponder(c, null); c.el.input.focus(); });
@@ -213,6 +218,7 @@ async function dmSend(c) {
   const input = c.el.input;
   const escrito = input.value.trim();
   if (!escrito) return;
+  if (c.editando) return dmSalvarEdicao(c, escrito); // mensagens-acoes.js
   const text = c.resposta ? RespostaModelo.montar(c.resposta, escrito) : escrito;
   if (text.length > 2000) { c.el.status.textContent = `Com a citação, a mensagem passa do limite. Tire ${text.length - 2000} letras.`; return; }
   c.el.status.textContent = '';
@@ -221,18 +227,22 @@ async function dmSend(c) {
   // O campo nunca é desativado (isso tiraria o foco). A mensagem entra na conversa na hora: sem internet, espera nela
   input.value = '';
   fitDmInput(input);
+  await dmMandar(c, text, true);
+}
+// Pela conexão direta ou pela fila do servidor. fim: rola até a mensagem nova
+async function dmMandar(c, text, fim = false) {
   if (dmEhVoce(c.id)) {
     dmAdd(c, { id: diretoNovaId(), from: dm.account, text, createdAt: Date.now() });
     dmSaveConv(c);
     renderDm();
-    return dmScrollEnd(c, true);
+    return dmScrollEnd(c, fim);
   }
   const p = diretoAberto(c.id);
-  if (p) { diretoTexto(p, c, text); renderDm(); dmScrollEnd(c, true); return; }
+  if (p) { diretoTexto(p, c, text); renderDm(); dmScrollEnd(c, fim); return; }
   diretoGarantir(c.id);
   dmPorNaFila(c, text);
   renderDm();
-  dmScrollEnd(c, true);
+  dmScrollEnd(c, fim);
   // Sem rede na última: a anterior pode ter chegado. A busca confere primeiro e depois manda a fila
   await (c.semRede ? dmPoll() : dmMandarFila(c));
 }
@@ -244,7 +254,7 @@ const dmAVista = (id) => dmIsOpen(id) && document.hasFocus() && !document.hidden
 // Leu a conversa: zera as não lidas e marca a primeira delas, onde entra a linha "Novas mensagens"
 function dmLer(c) {
   let i = c.messages.length;
-  for (let n = c.unread; n > 0 && i > 0;) if (c.messages[--i].from !== dm.account) n--;
+  for (let n = c.unread; n > 0 && i > 0;) if (c.messages[--i].from !== dm.account && !dmAcao(c.messages[i])) n--;
   c.novasDe = c.unread ? c.messages[i]?.id : '';
   c.unread = 0;
   c.shown = -1; // redesenha a lista com a linha (ou sem ela)
@@ -382,12 +392,12 @@ function dmElements(c) {
   input.setAttribute('aria-label', 'Mensagem');
   input.addEventListener('input', () => { fitDmInput(input); if (input.value.trim()) avisarDigitando(c); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void dmSend(c); } if (e.key === 'Escape') { e.preventDefault(); if (dm.tela) fecharDmTela(true); else minimizeDm(c.id); } });
-  // Antes do Esc que minimiza a conversa: com uma resposta em andamento, ele só desiste dela
+  // Antes do Esc que minimiza a conversa: com uma resposta ou edição em andamento, ele só desiste dela
   win.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !c.resposta) return;
+    if (e.key !== 'Escape' || !(c.resposta || c.editando)) return;
     e.preventDefault();
     e.stopPropagation();
-    dmResponder(c, null);
+    if (c.editando) dmEditar(c, null); else dmResponder(c, null);
     input.focus();
   }, true);
   const sendBtn = document.createElement('button');
@@ -510,7 +520,10 @@ function dmMessageEl(c, m, prev) {
   const text = document.createElement('span');
   text.className = 'msg-text';
   const convite = conviteDaMensagem(m); // convite para uma sala: vira um cartão com Entrar (salas-amigos.js)
-  if (m.locked) {
+  if (m.apagada) {
+    text.classList.add('dm-apagada');
+    text.textContent = 'Mensagem apagada';
+  } else if (m.locked) {
     text.classList.add('dm-locked');
     text.textContent = 'Mensagem criptografada para outro aparelho seu: não dá para abrir aqui.';
     text.title = 'Ela foi cifrada para outro PC, celular ou app do Nebula desta conta, ou é de antes de trocar de PC. Abra por lá.';
@@ -521,6 +534,12 @@ function dmMessageEl(c, m, prev) {
   const whenHead = when.cloneNode(true);
   head.append(who, whenHead);
   if (!(convite || (m.file && !corpo))) line.append(text);
+  if (m.editada) {
+    const tag = document.createElement('span');
+    tag.className = 'dm-editada';
+    tag.textContent = '(editada)';
+    line.append(tag);
+  }
   if (m.plain) {
     const tag = document.createElement('span');
     tag.className = 'dm-plain';
@@ -547,6 +566,8 @@ function dmMessageEl(c, m, prev) {
   if (line.childNodes.length) body.append(line);
   if (convite) body.append(cartaoConvite(convite, mine, friendName(c.id), m.createdAt));
   if (m.file) body.append(diretoCartao(c, m));
+  const reacoes = dmReacoesEl(c, m);
+  if (reacoes) body.append(reacoes);
   // Esperando a internet, ou recusada pelo servidor (mensagens-conversa.js)
   if (m.seq === DM_RECUSADA || (m.seq === DM_ESPERA && c.semRede)) {
     li.classList.add('dm-esperando');
@@ -556,13 +577,13 @@ function dmMessageEl(c, m, prev) {
     nota.append(m.seq === DM_RECUSADA ? 'Não foi enviada' : 'Vai quando a internet voltar');
     body.append(nota);
   }
-  const mais = dmIconButton('dm-chip-btn dm-msg-mais', ICON.more, 'Responder, copiar ou apagar', () => abrirMenuSolto(mais, itensDaMensagem(c, m), { rotulo: 'Opções da mensagem', teclado: true }));
+  const mais = dmIconButton('dm-chip-btn dm-msg-mais', ICON.more, 'Responder, reagir, copiar ou apagar', () => abrirMenuMensagem(c, m, mais, true));
   li.oncontextmenu = (e) => {
     e.preventDefault();
-    abrirMenuSolto({ x: e.clientX, y: e.clientY }, itensDaMensagem(c, m), { rotulo: 'Opções da mensagem' });
+    abrirMenuMensagem(c, m, { x: e.clientX, y: e.clientY });
   };
   const responder = botaoResponder(who.textContent, () => dmResponder(c, m));
-  responder.hidden = !dmDefinitiva(c, m);
+  responder.hidden = m.apagada || !dmDefinitiva(c, m);
   li.append(when, body, responder, mais);
   return li;
 }
@@ -609,8 +630,8 @@ function renderDmWindow(c, open) {
   queueMicrotask(() => diretoGarantir(c.id));
   if (c.shown !== c.messages.length) {
     const atEnd = el.list.scrollHeight - el.list.scrollTop - el.list.clientHeight < 80;
-    el.list.replaceChildren(...c.messages.flatMap((m, i) => {
-      const prev = c.messages[i - 1];
+    el.list.replaceChildren(...c.messages.filter((m) => !dmOculta(c, m)).flatMap((m, i, vistas) => {
+      const prev = vistas[i - 1];
       const novoDia = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
       const novas = m.id === c.novasDe;
       return [novoDia && dmDiaEl(m.createdAt), novas && dmNovasEl(), dmMessageEl(c, m, novas ? null : prev)].filter(Boolean);
@@ -619,7 +640,7 @@ function renderDmWindow(c, open) {
     c.shown = c.messages.length;
     if (atEnd || !el.list.dataset.scrolled) { el.list.scrollTop = el.list.scrollHeight; el.list.dataset.scrolled = '1'; }
   }
-  el.empty.hidden = c.messages.length > 0;
+  el.empty.hidden = c.messages.some((m) => !dmOculta(c, m));
   if (dmEhVoce(c.id)) el.empty.textContent = 'Escreva aqui o que quiser lembrar: um link, uma senha de sala, uma ideia. Só você vê, e fica só neste PC.' + (dmRetencaoDias() ? ' Com o histórico em 30 dias, as anotações também somem depois disso.' : '');
   else el.empty.textContent = `Comece a conversa com ${friendName(c.id)}. As mensagens são criptografadas de ponta a ponta: só vocês dois leem. Com os dois online, vão direto de PC para PC (e dá para mandar imagens e arquivos); senão, pelo servidor, que guarda por 30 dias. Ficam salvas, protegidas, neste PC.`;
 }
@@ -844,7 +865,7 @@ function dmDraggable(slot, chip, id) {
 // Uma linha sobre a última mensagem: o texto, ou o que ela é (imagem, arquivo, convite, chamada)
 function dmPreview(last) {
   const corpo = RespostaModelo.corpo(last.text);
-  return `${last.from === dm.account ? 'você: ' : ''}${last.locked ? 'Mensagem criptografada' : last.file && !corpo ? (CHAT_IMAGE_TYPES.includes(last.file.mime) ? 'Imagem' : `Arquivo: ${last.file.name}`) : conviteDaMensagem(last) ? (conviteDaMensagem(last).chamada ? 'Chamada' : 'Convite para a sala') : corpo.replace(/\s+/g, ' ')}`;
+  return `${last.from === dm.account ? 'você: ' : ''}${last.apagada ? 'Mensagem apagada' : last.locked ? 'Mensagem criptografada' : last.file && !corpo ? (CHAT_IMAGE_TYPES.includes(last.file.mime) ? 'Imagem' : `Arquivo: ${last.file.name}`) : conviteDaMensagem(last) ? (conviteDaMensagem(last).chamada ? 'Chamada' : 'Convite para a sala') : corpo.replace(/\s+/g, ' ')}`;
 }
 // O grupo de uma conversa pela data da última mensagem: Hoje, Ontem, Esta semana, Antes (sem mensagem: Amigos)
 function dmGrupo(t, agora = new Date()) {
