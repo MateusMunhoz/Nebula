@@ -3,6 +3,20 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.33",
+    "date": "2026-12-30",
+    "items": [
+      "fix: no Mac, transmitir vai sem o som do sistema, e a falta de permissão da tela ou da câmera é explicada com botão para os Ajustes",
+      "test: os testes com janela esperam a abertura sair antes de clicar",
+      "fix: fechar a conversa desiste da edição, e apagar também para o download e tira as edições guardadas",
+      "feat: editar, apagar para todos e reagir nas mensagens privadas",
+      "feat: número de não lidas e status no ícone, abrir com o Windows, linha de novas mensagens, emoji e digitando",
+      "docs: plano de editar, apagar para todos e reagir nas mensagens privadas",
+      "feat: clicar no aviso de mensagem traz o Nebula de volta, mesmo minimizado ou na bandeja",
+      "fix: no mapa da voz, o planeta que muda de canal voa do lugar certo; testes de voz e subsalas em dia"
+    ]
+  },
+  {
     "version": "1.20.32",
     "date": "2026-12-29",
     "items": [
@@ -346,18 +360,6 @@ const NOVIDADES = [
     "date": "2026-11-21",
     "items": [
       "Teste da migração do endereço: WireGuard falso, como os outros testes do serviço"
-    ]
-  },
-  {
-    "version": "1.20.23",
-    "date": "2026-11-21",
-    "items": [
-      "Janela flutuante: barra só embaixo e sem sair da tela",
-      "feat(sala): senha opcional também no modo Internet",
-      "fix(voz): microfone desconectado não tira mais da chamada",
-      "Docs: servidores no Google Cloud e checklist de saída da Hostinger",
-      "Servidor das salas: TURN da Cloudflare, com o coturn de reserva",
-      "Migra os servidores padrão da Hostinger para a VM do Google"
     ]
   }
 ];
