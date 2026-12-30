@@ -168,7 +168,7 @@ function avisarDm(c, m) {
     const n = new Notification(comTexto ? nome : state.sharing ? 'Mensagem nova' : `Mensagem nova de ${nome}`, { tag: 'dm-' + c.id, silent: true, // o som é o do app
       ...(comTexto ? { body: dmTrecho(m).slice(0, 140) } : {}) });
     n.onclick = () => {
-      window.focus();
+      void window.api.mostrarJanela();
       if (dm.account !== conta) return;
       if (!$('generalSettingsDialog').hidden) closeGeneralSettings(); // cobriria a conversa
       closeProfilePopup();

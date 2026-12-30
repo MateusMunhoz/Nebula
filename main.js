@@ -624,6 +624,7 @@ if (hasSingleInstance) app.whenReady().then(() => {
   ipcMain.handle('window-material', (_e, mode, color) => setWindowMaterial(mode, color));
   ipcMain.handle('window-titlebar', (_e, color, symbolColor) => setTitleBar(color, symbolColor));
   ipcMain.handle('window-icon', (_e, png) => setWindowIcon(png));
+  ipcMain.handle('mostrar-janela', () => showMainWindow());
   ipcMain.handle('capture-region', (_e, x, y, w, h) => captureRegion(Number(x) || 0, Number(y) || 0, Number(w) || 0, Number(h) || 0));
   ipcMain.handle('get-own-pack', () => updater.readCurrentPack());
   ipcMain.handle('install-update', (_e, pack, sig) => DEV_LOCAL ? { ok: false, error: 'modo dev (--local)' } : updater.install(pack, sig));

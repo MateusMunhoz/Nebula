@@ -22,6 +22,7 @@ app.whenReady().then(async () => {
     'get-ips': [], 'razze-pending-invite': '', 'razze-presence-state': { friends: [], networks: [], rooms: [], error: '' }, 'get-version': '1.9.2', 'github-check': { ok: false }, 'set-priority': true,
     'get-shortcuts': {}, 'videocap-probe': { nvenc: false }, 'select-source': true, 'stop-app-audio': true, 'razze-internet-room': true, 'stats-start': true, 'stats-stop': true, 'atividade-steam-jogos': [], 'dm-list': [], 'dm-load': { name: '', messages: [] }, 'dm-save': true, 'dm-retencao': true, 'dm-signals': [], 'dm-signal-send': {},
   })) ipcMain.handle(canal, () => valor);
+  let trazida = 0; ipcMain.handle('mostrar-janela', () => { trazida++; });
   ipcMain.handle('razze-messages', () => ({ messages: fila.splice(0), more: false }));
   const win = new BrowserWindow({ show: false, width: 1200, height: 780, webPreferences: { backgroundThrottling: false, preload: path.join(APP, 'preload.js') } });
   const run = (c) => win.webContents.executeJavaScript(c);
@@ -71,6 +72,7 @@ app.whenReady().then(async () => {
     check('Com o app em foco e a conversa fechada, avisa', a.length === 1, a);
     await run(`openGeneralSettings('activity'); window.__foco = false; window.__ultimo.onclick(); new Promise((r) => setTimeout(() => r(1), 200))`);
     check('Clicar no aviso abre a conversa, sem as Configurações por cima', await run(`dmIsOpen('${ANA}') && $('generalSettingsDialog').hidden`));
+    check('Clicar no aviso pede a janela de volta', trazida === 1, trazida);
     a = await servidor(msg('aberta, sem foco'));
     check('Conversa aberta com o app sem foco, avisa', a.length === 1, a);
     await run('window.__foco = true; 1');

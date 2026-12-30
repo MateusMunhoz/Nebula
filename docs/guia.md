@@ -813,7 +813,7 @@ O **telefone** no chip da conversa (ou ao lado do nome, na aba **Amigos** de **A
 - **Mensagem nova:** a conversa aparece na barra, minimizada, com o número de mensagens não lidas. O total aparece no envelope da barra.
   **Silenciar** um amigo e **Apagar deste PC** ficam no **⋯** da conversa, ou no botão direito nela.
   Com o Nebula fora de foco, ou com a conversa fechada, aparece também um aviso do Windows com o nome e o começo da mensagem;
-  clicar nele abre a conversa. Várias seguidas da mesma pessoa ficam num aviso só. Conversa silenciada e status **Ocupado** não
+  clicar nele abre a conversa, mesmo com o Nebula minimizado ou na bandeja. Várias seguidas da mesma pessoa ficam num aviso só. Conversa silenciada e status **Ocupado** não
   avisam. Para não mostrar o texto: **Configurações › Privacidade › Mostrar o texto da mensagem no aviso**. Enquanto você
   transmite pelo Nebula, o aviso não mostra nem o texto nem o nome.
   No app nativo, com ele fora de foco, toca o som e aparece uma notificação do Windows, mesmo com a conversa aberta. Enquanto você

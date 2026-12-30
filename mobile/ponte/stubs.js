@@ -47,6 +47,7 @@ export const STUBS = {
   windowMaterial: v(undefined),
   setTitleBar: v(undefined),
   setWindowIcon: v(undefined),
+  mostrarJanela: v(undefined),
   captureRegion: v(null),
   setPriority: v(undefined),
   statsStart: v(undefined),

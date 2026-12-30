@@ -833,7 +833,7 @@ function notifyMention(m) {
   try {
     const n = new Notification(`${m.name} mencionou você`, { body, silent: true }); // o som é o do app
     n.onclick = () => {
-      window.focus();
+      void window.api.mostrarJanela();
       if (!state.myId) return;
       if ($('room').hidden) backToRoom();
       setPanelOpen(true);
