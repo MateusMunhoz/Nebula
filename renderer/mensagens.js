@@ -100,6 +100,7 @@ async function dmStart(account) {
   diretoAgendarSinais();
 }
 function dmStop() {
+  statusEnviado.clear(); // a próxima conta se apresenta aos amigos dela (status.js)
   clearInterval(dm.timer);
   diretoParar();
   dm.timer = null;
@@ -593,7 +594,7 @@ function dmMessageEl(c, m, prev) {
 
 // A foto da conversa: a inicial do amigo com o status, ou o lápis das suas anotações
 function dmFoto(id) {
-  if (!dmEhVoce(id)) return hubAvatar(friendName(id), friendOnline(id), statusDoAmigo(id));
+  if (!dmEhVoce(id)) return hubAvatar(friendName(id), friendOnline(id), statusDoAmigo(id), id);
   const f = document.createElement('span');
   f.className = 'avatar dm-foto-voce';
   f.innerHTML = ICON.edit;
@@ -970,7 +971,7 @@ function fillDmOnline(needle) {
     b.setAttribute('aria-label', atv ? `${f.displayName}, ${atv.jogo ? 'jogando' : 'ouvindo'} ${atv.nome}` : `Conversar com ${f.displayName}`);
     const name = document.createElement('span');
     name.textContent = f.displayName;
-    b.append(hubAvatar(f.displayName, true, statusDoAmigo(f.id)), name);
+    b.append(hubAvatar(f.displayName, true, statusDoAmigo(f.id), f.id), name);
     b.onclick = () => void openDm(f.id);
     if (atv) {
       b.onmouseenter = b.onfocus = () => dmOnlineCartao(b, atv);

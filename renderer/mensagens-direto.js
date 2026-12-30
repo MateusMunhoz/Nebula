@@ -135,6 +135,7 @@ function diretoSinal(s) {
   if (!m || typeof m.t !== 'string') return;
   if (m.t === 'prova') return responderProva(id, m); // amigo-prova.js
   if (m.t === 'status') return receberStatusDoAmigo(id, m); // status.js
+  if (m.t === 'foto') return void receberFotoDoAmigo(id, m); // fotos-amigos.js
   if (m.t === 'digitando') {
     // O sinal pode chegar depois da mensagem que ele anunciava (as horas dos dois são do servidor)
     if (dm.convs.get(id)?.messages.some((x) => x.from === id && !x.direto && x.createdAt >= s.createdAt)) return;

@@ -490,7 +490,7 @@ function renderHomeAmigos() {
     const sub = document.createElement('small');
     sub.className = 'home-amigo-sub' + (naSala ? ' na-sala' : '');
     sub.textContent = fazendo || textoStatusDoAmigo(f);
-    b.append(hubAvatar(f.displayName, true, statusDoAmigo(f.id)), nome, sub);
+    b.append(hubAvatar(f.displayName, true, statusDoAmigo(f.id), f.id), nome, sub);
     b.setAttribute('aria-label', `${f.displayName}, ${fazendo || 'online'}. Abrir as ações`);
     b.title = [f.displayName, typeof textoSalaDoAmigo === 'function' ? textoSalaDoAmigo(f) : '', f.activity?.game].filter(Boolean).join(' · ');
     b.onclick = () => abrirMenuAmigo(f, b);

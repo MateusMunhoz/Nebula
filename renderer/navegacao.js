@@ -271,7 +271,7 @@ function renderRoomConvidar() {
       b.textContent = ok ? 'Enviado' : 'Convidar';
       b.disabled = ok;
     };
-    li.append(hubAvatar(f.displayName), info, b); // a foto dos amigos fora da sala o app não tem: a inicial na cor da pessoa, como em Amigos
+    li.append(hubAvatar(f.displayName, undefined, 'on', f.id), info, b);
     return li;
   }));
 }

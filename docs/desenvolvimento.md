@@ -91,6 +91,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | — | `musica.js`, `musica-fila.js`, `youtube-escolher.js` | Música junto (YouTube): a tela da música, a pílula do canal e o balão de colar; o painel da fila (`#filaPop`, `porNaFila`); o escolhedor do YouTube dentro do app (modos pôr, trocar e fila) ([spec](spec/musica-youtube-e-fila.md)) |
 | — | `playlists-modelo.js`, `playlists.js`, `musica-janela.js` | Playlists: as regras e a validação do que vem de outros PCs (com teste); guardar, mostrar para a sala e trazer do YouTube; a janela Música, a rádio do canal e ouvir só a música |
 | — | `selo-icone.js` | A bolinha no ícone da barra de tarefas (só Windows): o número de privadas não lidas ou, sem nenhuma, o status. O `main.js` só põe a imagem no ícone (`selo-icone`) |
+| — | `fotos-amigos.js` | A foto dos amigos fora da sala: o hash vai no aviso de status; quem não tem pede e recebe uma cópia de 96x96 num aviso cifrado só; guardada por conta do amigo |
 | — | `status.js`, `menu-pessoa.js`, `amigo-prova.js` | O status e o que ele cala; o menu do botão direito na pessoa; a prova de que a pessoa da sala é mesmo a conta do amigo |
 | — | `mensagens-conversa.js` | Mensagens privadas: a fila sem internet, silenciar, apagar deste PC e o menu da conversa |
 | — | `preferencias-modelo.js` › `palette` | As cores do tema. Letra em cima de uma cor cheia usa a tinta dela (`--primary-ink`, `--accent-ink`, `--live-ink`, `--warn-ink`, `--ok-ink`); destaque **escrito** usa `--accent-text`, `--live-text`, `--warn-text`, `--ok-text`, nunca a cor pura. `tests/contraste.test.js` mede todos os temas (4,5 no texto, 3 no contorno dos campos) |
@@ -167,6 +168,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 | `npm run test:e2e` | Tudo de ponta a ponta (uns 10 minutos) | Sim |
 | `npx electron tests/e2e/carga.cjs` | Se o app abre sem erro e os nomes globais existem (5 s) | Não |
 | `npx electron tests/e2e/mensagens-acoes.cjs` | Editar, apagar para todos e reagir nas mensagens privadas: pelo servidor (de mentira), pela conexão direta, sem internet e reabrindo o app (5 s) | Não |
+| `npx electron tests/e2e/fotos-amigos.cjs` | A foto dos amigos fora da sala, entre dois apps com os avisos por uma ponte: chegar, trocar, perder no caminho, tirar, reabrir, recusar o que não foi pedido (20 s) | Não |
 | `npx electron tests/e2e/mac-transmitir.cjs` | Transmitir no Mac, com a página achando que está no macOS e permissões de mentira: sem som, avisos de tela e câmera, prévia e câmera transmitindo (5 s) | Não |
 | `npx electron tests/e2e/avisos.cjs` | O aviso do Windows para mensagem privada (com a notificação trocada por uma de mentira) e os de internet ruim, assistindo e transmitindo (10 s) | Não |
 | `npx electron tests/e2e/aviso-janela.cjs` | Clicar no aviso (mensagem privada e menção) traz o app de volta, minimizado ou na bandeja, com o `main.js` de verdade (5 s) | Sim |

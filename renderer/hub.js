@@ -44,12 +44,14 @@ function renderAmigos() {
   if (typeof renderDmPanel === 'function') renderDmPanel();
 }
 
-function hubAvatar(name, online, status = 'on') {
+// conta: a do amigo, para a foto dele (fotos-amigos.js); sem ela, ou sem foto, a inicial
+function hubAvatar(name, online, status = 'on', conta = '') {
   const dot = document.createElement('span');
   dot.className = 'avatar';
   dot.textContent = (String(name).trim()[0] || '?').toUpperCase();
   dot.style.setProperty('--person', personColor(name));
   dot.setAttribute('aria-hidden', 'true');
+  if (conta) pintarAmigo(dot, conta);
   if (online === undefined) return dot;
   const wrap = document.createElement('span');
   wrap.className = 'hub-avatar' + (online ? ' on' : '');
@@ -246,7 +248,7 @@ function friendRow(f, isOnline) {
   const extra = document.createElement('span');
   extra.className = 'hub-extra';
   extra.append(hubIconButton(ICON.phone, `Ligar para ${f.displayName} (cria uma sala só para vocês e entra na voz)`, () => void ligarPara(f.id), 'hub-talk hub-call', 'call:' + f.id));
-  li.append(hubAvatar(f.displayName, isOnline, statusDoAmigo(f.id)), info, extra);
+  li.append(hubAvatar(f.displayName, isOnline, statusDoAmigo(f.id), f.id), info, extra);
   if (isOnline) {
     // A sala pela internet em que o amigo está e que ele deixa entrar: Entrar, sem código nem senha (salas-amigos.js)
     const salaDele = typeof salaDoAmigo === 'function' ? salaDoAmigo(f) : null;
