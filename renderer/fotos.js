@@ -278,6 +278,7 @@ function fullPhotoOf(id) {
   });
 }
 function removeMyPhoto() {
+  save('fotoTirada', '1'); // os amigos também tiram (fotos-amigos.js)
   fotos.mine = null;
   fotos.mineFull = null;
   save('fotoPerfil', 'null');
@@ -287,6 +288,7 @@ function removeMyPhoto() {
   renderMyPhoto();
 }
 function renderMyPhoto() {
+  void atualizarFotoParaAmigos(); // fotos-amigos.js
   repaintAllAvatars();
   $('profilePhotoRemove').hidden = !fotos.mine;
   $('profilePhotoFit').hidden = true; // o enquadramento agora é feito no editor de recorte (renderer/recorte.js)

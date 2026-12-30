@@ -25,13 +25,9 @@ Andrick antes do merge.
 
 ## O que fazer, na ordem sugerida
 
-### 1. Foto de verdade na lista de amigos
-Hoje a foto só passa de PC para PC dentro da sala, ligada a quem está nela (`renderer/fotos.js`, `photoHashOf`). Na lista de
-amigos, sem sala, sobra a inicial.
-- Caminho sugerido: mandar a foto pela conexão das mensagens privadas (`renderer/mensagens-direto.js`), guardar no PC por conta e
-  mostrar em toda a lista, nas conversas e no Início. Não deve precisar do servidor; confirmar no plano.
-- Limite: a foto chega na primeira vez que os dois estiverem online na versão nova. Depois fica guardada, mesmo com o amigo offline.
-- Para aparecer sempre, até de quem nunca ficou online junto, o servidor teria de guardar fotos (muda a VM).
+### 1. Foto de verdade na lista de amigos (feita, branch `feat/foto-dos-amigos`)
+Sem mexer na VM (`renderer/fotos-amigos.js`). Conferir entre dois PCs com a versão nova: a foto chega em até um minuto com os dois
+online e fica guardada, mesmo com o amigo offline.
 
 ### 2. Atividade: detectar tudo, com tempo, e retrospectiva
 Pedido: mostrar qualquer programa aberto (jogo, Spotify, o que for), há quanto tempo, e guardar as horas para uma retrospectiva
@@ -77,5 +73,4 @@ Layout no Mac (depende dos prints), buscar na conversa e histórico do chat da s
 1. **Atividade:** o app reconhece tudo, mas os outros veem tudo? Sugestão: contar todos os programas só no PC da pessoa e perguntar
    uma vez por programa novo antes de mostrar aos amigos, como já é com os jogos da Steam. Senão, banco, trabalho ou algo pessoal
    aparece sem querer.
-2. **Fotos:** basta aparecer depois que os dois ficarem online juntos uma vez (sem mexer na VM)?
-3. **Painel e Configurações:** quais telas mais incomodam?
+2. **Painel e Configurações:** quais telas mais incomodam?
