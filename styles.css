@@ -1081,6 +1081,8 @@ html .chat-form #chatSend:disabled { opacity: 1; background: transparent; border
 .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .seg .count { font-weight: 400; color: var(--muted); }
 .sources { display: grid; gap: 14px; align-content: start; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sources-mac { grid-column: 1 / -1; } /* sem permissão no macOS: a explicação e o botão, antes das telas */
+.sources-mac .btn { margin-top: 10px; }
 .sources:has(> .source:only-child) { grid-template-columns: minmax(0, 1fr); } /* uma tela só: a miniatura grande */
 .source {
   position: relative; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; cursor: pointer; font: inherit;

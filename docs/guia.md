@@ -288,6 +288,12 @@ Se o host sai, ou se o app dele fecha ou trava, a sala não acaba.
 - **Câmera no canto:** para aparecer junto com a tela, escolha a câmera em **Sua câmera no canto** antes de começar (em **Mais opções**) ou clique no botão da câmera ao lado de "Ao vivo" durante a transmissão (ele liga e desliga). Quem assiste vê você num quadrinho no canto de baixo da sua tela. Ela começa sempre desligada. Só aparece para quem assiste pelo app nesta versão ou mais nova: no navegador, no celular, na janela flutuante e nos clipes fica só a tela. Clique no quadrinho para trocar: a câmera fica grande e a tela vai para o canto (só para você; outro clique desfaz).
 - **Firewall:** na primeira vez, o Windows pergunta se o app pode acessar a rede. Marque **redes privadas e públicas**.
 
+### No Mac: permissões e som
+
+- **Tela e câmera precisam de permissão do macOS.** Na primeira vez, o sistema pergunta. Se a permissão faltar, o Nebula explica e mostra **Abrir os Ajustes do Mac**: em **Privacidade e Segurança**, ligue o Nebula em **Gravação de Tela** ou **Câmera**, feche o app com **Cmd+Q** e abra de novo.
+- **Já está ligado e não funciona?** Isso pode acontecer depois de instalar uma versão nova: tire o Nebula da lista, abra o app e ligue outra vez.
+- **Sem o som do computador:** no Mac, a transmissão leva só a imagem, e o **Som do PC** fica desligado. A voz da sala funciona normalmente.
+
 ### Áudio e apps ignorados
 
 - **Todo o som do PC:** o app captura tudo, mesmo se você escolher só uma janela. O som das telas que você está assistindo no app nunca vai para a sua transmissão, então ninguém se ouve de volta.

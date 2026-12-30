@@ -134,7 +134,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 | `contexto.js` | O que as janelas dividem (`janelas.main`, `janelas.chat`, modo de ajuste, modo de escrever) e o `sendMain` |
 | `nativos.js` | Prioridade, medidas das Estatísticas, NVENC direto (`videocap.exe`), som sem o próprio app (`audiocap.exe`) |
 | `iniciar-windows.js` | Abrir junto com o Windows, minimizado (`--minimizado`): quem guarda a escolha é o próprio Windows; só no app instalado ou portátil |
-| `config-windows.js` | Abre uma página das Configurações do Windows (`window.api.abrirConfigWindows('microfone' \| 'som')`): lista fixa, a página nunca manda endereço |
+| `config-windows.js` | Abre uma página das Configurações do Windows (`window.api.abrirConfigWindows('microfone' \| 'som')`) ou dos Ajustes do macOS (`'microfone' \| 'camera' \| 'tela'`): lista fixa, a página nunca manda endereço. Também diz se o macOS deixa usar a tela ou a câmera (`window.api.permissaoMac`) |
 | `apontar.js`, `apontar-janela.*` | A janela transparente do "Me ajuda aqui": cobre o monitor transmitido, o clique atravessa, sem foco, sem Node e sem script na página; confere e limita de novo cada ponto (`{ x, y, nome, cor }`) e só desenha, nunca mexe no mouse nem no teclado. Existe só enquanto alguém pode apontar. Entra na captura de propósito. Testes: `npx electron tests/e2e/apontar-janela.cjs` (fora da tela) e `npm run test:e2e -- apontar`; `TELA_APONTAR_ESCONDIDA=1` não a mostra |
 | `janela-flutuante.js` | Vagas, fila, transparência e modo de ajuste das janelas flutuantes |
 | `chat-jogo.js` | A janela do chat por cima do jogo e o modo de escrever (Ctrl+Enter) |
@@ -167,6 +167,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 | `npm run test:e2e` | Tudo de ponta a ponta (uns 10 minutos) | Sim |
 | `npx electron tests/e2e/carga.cjs` | Se o app abre sem erro e os nomes globais existem (5 s) | Não |
 | `npx electron tests/e2e/mensagens-acoes.cjs` | Editar, apagar para todos e reagir nas mensagens privadas: pelo servidor (de mentira), pela conexão direta, sem internet e reabrindo o app (5 s) | Não |
+| `npx electron tests/e2e/mac-transmitir.cjs` | Transmitir no Mac, com a página achando que está no macOS e permissões de mentira: sem som, avisos de tela e câmera, prévia e câmera transmitindo (5 s) | Não |
 | `npx electron tests/e2e/avisos.cjs` | O aviso do Windows para mensagem privada (com a notificação trocada por uma de mentira) e os de internet ruim, assistindo e transmitindo (10 s) | Não |
 | `npx electron tests/e2e/aviso-janela.cjs` | Clicar no aviso (mensagem privada e menção) traz o app de volta, minimizado ou na bandeja, com o `main.js` de verdade (5 s) | Sim |
 | `npx electron tests/e2e/chamada.cjs` | Ligar e atender com dois apps (modo Internet com o servidor de verdade em 127.0.0.1 e modo Radmin), a voz dos dois e mudar a senha (~30 s). Sem internet | Não |

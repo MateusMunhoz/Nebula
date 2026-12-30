@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, ipcMain, desktopCapturer, session, globalShortcut, shell, clipboard, nativeImage, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, desktopCapturer, session, globalShortcut, shell, clipboard, nativeImage, safeStorage, screen, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -28,7 +28,7 @@ let apontar = null;
 let vozCmd = null; // comando de voz: Whisper baixado só por quem liga (criado quando o app fica pronto)
 const sessoes = require('./main/sessoes');
 const celular = require('./main/celular');
-const { abrirConfigWindows } = require('./main/config-windows');
+const { abrirConfigWindows, permissaoMac } = require('./main/config-windows');
 const { criarIniciarWindows, MINIMIZADO } = require('./main/iniciar-windows');
 const { criarApontar } = require('./main/apontar');
 const { dedupeWindows, thumbSignature } = require('./main/fontes');
@@ -421,8 +421,9 @@ if (hasSingleInstance) app.whenReady().then(() => {
   else app.setAsDefaultProtocolClient('telap2p');
   // Quando a página pede getDisplayMedia, entregamos a tela escolhida + áudio do sistema
   session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
-    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
+    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] }).catch(() => []);
     const source = sources.find((s) => s.id === selectedSourceId) || sources[0];
+    if (!source) return callback(null); // sem permissão no macOS: a página recebe o erro em vez de esperar para sempre
     callback(captureSystemAudio ? { video: source, audio: 'loopback' } : { video: source });
   });
   // Música junto (renderer/musica.js): o player oficial do YouTube embutido. A página é um arquivo local, sem
@@ -717,6 +718,7 @@ if (hasSingleInstance) app.whenReady().then(() => {
     if (typeof url === 'string' && /^https?:\/\/[^\s]+$/i.test(url)) shell.openExternal(url);
   });
   ipcMain.handle('abrir-config-windows', (_e, qual) => abrirConfigWindows(qual, { abrir: (url) => shell.openExternal(url) }));
+  ipcMain.handle('permissao-mac', (_e, qual) => permissaoMac(qual, { preferencias: systemPreferences }));
   apontar = criarApontar({
     BrowserWindow, screen, desktopCapturer, mostrar: process.env.TELA_APONTAR_ESCONDIDA !== '1',
     aoPerder: () => { const w = janelas.main; if (w && !w.isDestroyed()) w.webContents.send('apontar-fechou'); },

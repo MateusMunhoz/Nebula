@@ -180,6 +180,8 @@ const savedQuality = load('quality', '1080p30');
 setRadio('quality', savedQuality === '720p30' ? '720p60' : savedQuality);
 if (!radioValue('quality')) setRadio('quality', '1080p30');
 $('soundOn').checked = load('audioMode', 'all') !== 'none'; // "exclude" da versão antiga conta como com som
+// O Electron só capta o som do sistema no Windows (e no Linux): no Mac, pedir o som derruba a transmissão inteira
+if (window.api.platform === 'darwin') { $('soundOn').checked = false; $('soundOn').disabled = true; $('soundMac').hidden = false; }
 // "Uma vez só" é o padrão (dá clipe sem recodificar e pesa menos com várias pessoas). A chave mudou de nome para
 // quem tinha "uma por pessoa" salvo só por ser o padrão antigo começar no novo; quem não tem o modo cai em "uma por pessoa"
 // sozinho (transmitir.js › checkEncodeOnce).

@@ -125,11 +125,35 @@ function closeShareDialog() {
   $('shareDialog').classList.remove('switching');
 }
 
+// macOS: por que a tela ou a câmera não abre, e o que fazer. A permissão nova só vale depois de reabrir o app, e a de uma
+// versão antiga do Nebula continua aparecendo ligada sem valer
+const MAC_SEM_PERMISSAO = {
+  tela: 'O macOS não deixou o Nebula ver a tela. Ligue o Nebula em Ajustes do Sistema › Privacidade e Segurança › Gravação de Tela, feche o app com Cmd+Q e abra de novo. Se ele já estiver ligado, tire da lista e ligue outra vez.',
+  camera: 'O macOS não deixou o Nebula usar a câmera. Ligue o Nebula em Ajustes do Sistema › Privacidade e Segurança › Câmera, feche o app com Cmd+Q e abra de novo.',
+};
+let telaSemPermissao = false;
+function avisoTelaMac() {
+  const p = document.createElement('p');
+  p.className = 'hint';
+  p.textContent = MAC_SEM_PERMISSAO.tela;
+  const [acao] = acaoDoWindows('tela');
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn small';
+  b.textContent = acao.label;
+  b.onclick = acao.run;
+  const box = document.createElement('div');
+  box.className = 'sources-mac';
+  box.append(p, b);
+  return box;
+}
+
 async function loadSources() {
   $('sources').innerHTML = '<p class="hint">Carregando telas e janelas…</p>';
   let sources = [];
   try { sources = await window.api.getSources(); } catch (e) { console.error(e); }
   const cams = await listCameras();
+  telaSemPermissao = !await window.api.permissaoMac('tela').catch(() => true); // depois do getSources: é ele que mostra o pedido do macOS
   state.sources = [...sources, ...cams];
   renderCamCorner(cams);
   const sel = state.sources.find((s) => s.id === state.selectedSource);
@@ -164,7 +188,12 @@ async function previewCamera(id) {
   if (!isCamera(id) || $('shareDialog').hidden || !box()) return;
   camPrev.id = id;
   let stream = null;
-  try { stream = await cameraVideo(id, { w: 640, h: 360, fps: 15 }); } catch (e) { console.warn(e); }
+  try { stream = await cameraVideo(id, { w: 640, h: 360, fps: 15 }); }
+  catch (e) {
+    console.warn(e);
+    // Escolheu outra fonte ou fechou a janela enquanto o macOS perguntava: não avisa
+    if (window.api.platform === 'darwin' && camPrev.id === id) void avisoTransmitir(e, 'a câmera', () => void previewCamera(id));
+  }
   if (!stream) return;
   const alvo = box();
   if (camPrev.id !== id || camPrev.stream || $('shareDialog').hidden || !alvo) return stream.getTracks().forEach((t) => t.stop()); // mudou enquanto a câmera abria
@@ -193,7 +222,8 @@ function renderSources() {
 
   stopCamPreview(); // os cartões são refeitos: a prévia só volta com um clique na câmera
   grid.innerHTML = '';
-  if (!shown.length) {
+  if (telaSemPermissao && state.sourceTab !== 'cameras') grid.append(avisoTelaMac());
+  else if (!shown.length) {
     grid.innerHTML = state.sourceTab === 'cameras'
       ? '<p class="hint">Nenhuma câmera encontrada. Conecte uma e clique em atualizar.</p>'
       : state.sources.length
@@ -328,7 +358,8 @@ async function listCameras() {
     .map((d, i) => ({ id: CAM_PREFIX + d.deviceId, name: d.label || `Câmera ${i + 1}`, thumbnail: '' }));
 }
 
-function cameraVideo(id, size) {
+async function cameraVideo(id, size) {
+  if (!await window.api.permissaoMac('camera').catch(() => true)) throw new DOMException('O macOS não deixou usar a câmera', 'NotAllowedError');
   const deviceId = id.slice(CAM_PREFIX.length);
   return navigator.mediaDevices.getUserMedia({
     video: { ...(deviceId && { deviceId: { exact: deviceId } }), width: { ideal: size.w }, height: { ideal: size.h }, frameRate: { ideal: size.fps, max: size.fps } },
@@ -368,7 +399,10 @@ async function setCam(on, id = load('camCorner', CAM_PREFIX)) {
     let track = null;
     const transmissao = state.stream; // parou e começou outra enquanto a câmera abria: esta câmera não é dela
     try { track = (await cameraVideo(id, CAM_CORNER)).getVideoTracks()[0]; }
-    catch (err) { toast(`Não foi possível ligar a câmera: ${err.message}`, 'error'); }
+    catch (err) {
+      if (window.api.platform === 'darwin') void avisoTransmitir(err, 'a câmera', () => void setCam(true, id));
+      else toast(`Não foi possível ligar a câmera: ${err.message}`, 'error');
+    }
     cam.busy = false;
     if (!track) return;
     if (!state.sharing || state.stream !== transmissao || isCamera(state.sharingSource)) return track.stop(); // parou enquanto a câmera abria
@@ -583,8 +617,10 @@ async function toggleCamera(id) {
 }
 
 // A captura não abriu: o aviso fica até tentar de novo, desistir (fechar a janela) ou dar certo (closeShareDialog)
-function avisoTransmitir(err, oque, tentar) {
+async function avisoTransmitir(err, oque, tentar) {
   console.warn('Captura:', err);
+  const qual = oque === 'a câmera' ? 'camera' : 'tela';
+  if (!await window.api.permissaoMac(qual).catch(() => true)) return avisoFixo('transmitir', MAC_SEM_PERMISSAO[qual], acaoDoWindows(qual));
   avisoFixo('transmitir', `Não deu para abrir ${oque}. ${oque === 'a câmera' ? 'Outro programa pode estar usando ela.' : 'Se for uma janela, veja se ela ainda está aberta, ou escolha outra.'}`,
     [{ label: 'Tentar de novo', run: tentar }]);
 }
@@ -604,7 +640,7 @@ async function startSharing(soCamera = false) {
   state.shareOpen = $('shareOpenOn').checked; // o começo de cada transmissão; a barra Ao vivo muda só esta
   const excluded = audioMode === 'none' ? [] : appsLoaded() ? checkedApps() : savedExcludes();
   save('quality', state.quality);
-  if (!soCamera) save('audioMode', audioMode);
+  if (!soCamera && window.api.platform !== 'darwin') save('audioMode', audioMode); // no Mac é sempre sem som; a escolha pode ir para um Windows (celular-modelo.js)
   if (audioMode !== 'none') save('excludeApps', JSON.stringify(excluded));
 
   // O som vem do capturador próprio, que sempre deixa de fora o som deste app (as telas que você
@@ -734,6 +770,7 @@ function stopSharing(reason) {
   void appSounds.play('shareStop');
   state.sharingSource = null;
   if (state.shareSwitching) closeShareDialog();
+  fecharAvisoFixo('transmitir'); // o da câmera no canto: sem transmissão, Tentar de novo não faria nada
   stopWatching(state.myId, false);
   stopOnceEncoder();
   stopOutStats();

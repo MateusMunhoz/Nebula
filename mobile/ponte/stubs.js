@@ -49,6 +49,7 @@ export const STUBS = {
   setWindowIcon: v(undefined),
   mostrarJanela: v(undefined),
   seloIcone: v(false),
+  permissaoMac: v(true),
   iniciarWindows: v({ suportado: false, ligado: false }),
   iniciarWindowsDefinir: v({ suportado: false, ligado: false }),
   painelEmoji: v(false),

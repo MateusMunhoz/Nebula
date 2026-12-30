@@ -99,8 +99,12 @@ function avisoFixo(chave, texto, acoes = []) {
   if (document.querySelector('.modal.global:not([hidden])')) pilha.classList.add('por-cima');
   if (comFoco) t.querySelector('.aviso-acoes button, button').focus();
 }
-// O item que leva à tela certa do Windows ('microfone' ou 'som'), para somar às acoes. Nos outros sistemas, nada
+// O item que leva à tela certa do Windows ('microfone' ou 'som') ou do macOS ('microfone', 'camera' ou 'tela'), para somar
+// às acoes. Onde não há essa tela, nada
 function acaoDoWindows(qual) {
+  if (window.api.platform === 'darwin' && qual !== 'som') return [{ label: 'Abrir os Ajustes do Mac', fica: true, run: async () => {
+    if (!await window.api.abrirConfigWindows(qual).catch(() => false)) toast('Não deu para abrir. No Mac, abra Ajustes do Sistema › Privacidade e Segurança.', 'error');
+  } }];
   if (window.api.platform !== 'win32') return [];
   return [{ label: 'Abrir configuração do Windows', fica: true, run: async () => {
     if (!await window.api.abrirConfigWindows(qual).catch(() => false)) toast('Não deu para abrir. No Windows, procure por "Configurações" no menu Iniciar.', 'error');

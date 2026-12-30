@@ -19,8 +19,11 @@ contextBridge.exposeInMainWorld('api', {
   ptt: (vk) => ipcRenderer.invoke('ptt', Number(vk) || 0),
   noiseWasm: (simd) => ipcRenderer.invoke('noise-wasm', !!simd),
   chatCompose: (on, opening = false) => ipcRenderer.invoke('chat-compose', !!on, !!opening),
-  // Uma página das Configurações do Windows: 'microfone' ou 'som' (main/config-windows.js). Devolve true se abriu
+  // Uma página das Configurações do Windows ('microfone' ou 'som') ou dos Ajustes do macOS ('microfone', 'camera' ou 'tela'):
+  // main/config-windows.js. Devolve true se abriu
   abrirConfigWindows: (qual) => ipcRenderer.invoke('abrir-config-windows', String(qual || '')),
+  // O macOS deixa usar a 'tela' ou a 'camera'? Pede a câmera se ainda não pediu; nos outros sistemas, sempre true
+  permissaoMac: (qual) => ipcRenderer.invoke('permissao-mac', String(qual || '')),
   // "Me ajuda aqui" (main/apontar.js): o círculo sobre a tela transmitida. Só desenha; nada clica nem digita no PC
   apontarAbrir: (fonte) => ipcRenderer.invoke('apontar-abrir', String(fonte || '')),
   apontarPonto: (p) => ipcRenderer.invoke('apontar-ponto', { x: p?.x, y: p?.y, nome: p?.nome, cor: p?.cor }),
