@@ -1,6 +1,6 @@
 {
   "name": "tela-p2p",
-  "version": "1.20.33",
+  "version": "1.20.34",
   "description": "Configurações e Personalização de Layout",
   "main": "boot.js",
   "scripts": {

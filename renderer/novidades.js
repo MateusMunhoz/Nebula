@@ -3,6 +3,14 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.34",
+    "date": "2026-12-30",
+    "items": [
+      "feat: a foto de perfil dos amigos aparece na lista, nas conversas e no Início, mesmo fora de sala",
+      "docs: próximos passos, o que testar no Mac e no PC e as perguntas em aberto"
+    ]
+  },
+  {
     "version": "1.20.33",
     "date": "2026-12-30",
     "items": [
@@ -353,13 +361,6 @@ const NOVIDADES = [
       "Conta: servidor fora do ar não aparece mais como \"a RazzeAPI recusou a requisição\"",
       "Docs: VM travou por falta de memória; swap de 2 GB e sem o Ops Agent",
       "Docs: operação dos servidores no Google Cloud, acessos e o que fazer quando quebra"
-    ]
-  },
-  {
-    "version": "1.20.24",
-    "date": "2026-11-21",
-    "items": [
-      "Teste da migração do endereço: WireGuard falso, como os outros testes do serviço"
     ]
   }
 ];
