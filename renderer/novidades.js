@@ -3,9 +3,35 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.32",
+    "date": "2026-12-29",
+    "items": [
+      "feat: o ícone do Nebula vira uma nebulosa azul, roxa e vermelha em fundo escuro, com o N em branco",
+      "test: o teste de voz procura o nome atual do botão de silenciar",
+      "fix: convite cancelado mostra o campo da senha; o aviso de internet não fica embaixo do Apontar; transmitindo, o aviso de mensagem não mostra o nome",
+      "feat: Tamanho do texto em Aparência (Normal, Grande, Maior), no app todo, no chat por cima do jogo e nas janelas flutuantes",
+      "feat: Me ajuda aqui: quem assiste aponta na sua tela inteira com um círculo, sem controlar o PC, só quem você deixar",
+      "feat: \"Está tudo certo?\" explica em frases por que alguém não ouve você, com o botão que resolve",
+      "feat: o app já sabe abrir as Configurações do Windows no microfone e no som",
+      "feat: quem recebe o convite entra pelo navegador, sem instalar e sem senha, e sem microfone entra só para ouvir",
+      "feat: erros de microfone, voz e transmissão ficam na tela com o botão que resolve, em vez de sumir em 5 segundos",
+      "fix: a letra dos botões, links, avisos e nomes fica fácil de ler em todos os temas e em qualquer cor escolhida",
+      "feat: escolha onde ouvir o Nebula (Ouvir em), com som de teste; se o fone sair, o som passa para o padrão e volta sozinho",
+      "feat: internet ruim aparece sobre a tela que você assiste, dizendo de quem parece ser, e quem transmite ganha um aviso com Baixar a qualidade",
+      "feat: sem microfone, você entra na voz só para ouvir, e o app diz o motivo e liga o microfone assim que houver um",
+      "feat: mensagem privada avisa no Windows com o nome e o começo do texto, e dá para esconder o texto em Privacidade",
+      "fix: o X das Configurações e Restaurar cores padrão voltam a funcionar",
+      "feat: o ícone do Nebula ganha fundo magenta com o N em branco, na barra de tarefas, na bandeja, no instalador e no app",
+      "fix: clicar numa parte da miniatura em Cores abre a cor dela ali mesmo, e a cor escolhida vale também nas cenas do Hook",
+      "feat: os sons do app são fixos e iguais para todos, e a aba Sons sai das Configurações",
+      "feat: responder a uma mensagem na sala e nas conversas privadas, com a citação que leva até a original"
+    ]
+  },
+  {
     "version": "1.20.31",
     "date": "2026-12-29",
     "items": [
+      "feat: interface mais simples, com pessoas e chat à esquerda, perfil com respiro, transmitir em poucos passos e volumes fáceis",
       "feat: Copiar convite leva um link que dá para clicar, com página para abrir ou baixar o Nebula",
       "docs: plano da página do convite de sala",
       "feat: link de convite de sala abre o app e pergunta antes de entrar",
@@ -332,16 +358,6 @@ const NOVIDADES = [
       "Docs: servidores no Google Cloud e checklist de saída da Hostinger",
       "Servidor das salas: TURN da Cloudflare, com o coturn de reserva",
       "Migra os servidores padrão da Hostinger para a VM do Google"
-    ]
-  },
-  {
-    "version": "1.20.22",
-    "date": "2026-11-15",
-    "items": [
-      "feat(camera): miniatura Você, escolha da câmera e tela junto da câmera",
-      "feat(camera): prévia na aba Câmera, botão na barra da chamada e quem transmite já se vê",
-      "fix(voz): sair durante a abertura do microfone fecha o microfone de verdade",
-      "fix(ui): volume da transmissão não some ao sair 1 px do quadro"
     ]
   }
 ];
