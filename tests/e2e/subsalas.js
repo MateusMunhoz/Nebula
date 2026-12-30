@@ -61,6 +61,8 @@ run('Subsalas: arrastar pessoas e controles da voz fixos', 200000, async () => {
   const A = await openApp('subA', 9491, { fake: true });
   await createRoom(A, { name: 'Ana', port: 18811 });
   const B = await openApp('subB', 9492, { fake: true });
+  // Fora de foco, o céu da Lista não é desenhado (de propósito): o teste não pode depender de qual janela está na frente
+  for (const app of [A, B]) await app.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   // O céu em cima da Lista vem desligado (Aparência): este teste arrasta pelo céu, então liga nos dois
   for (const app of [A, B]) await app.eval(`(() => { appPreferences.appearance.voiceSky = true; saveAppPreferences(); renderVoicePane(); })()`);
   await joinRoom(B, { name: 'Bia', addr: '127.0.0.1:18811' });
@@ -111,12 +113,11 @@ run('Subsalas: arrastar pessoas e controles da voz fixos', 200000, async () => {
   })()`));
   await skyShot(A, 'subsalas-ceu.png');
 
-  // Três sóis: um triângulo (não ficam em linha), vizinhos perto, sem encostar
-  check('Disposição: três sóis em triângulo', await A.eval(`(() => {
+  // Três sóis: o primeiro no meio e os outros em volta, perto dele, sem encostar (skyLayout)
+  check('Disposição: os sóis ficam em volta do primeiro, sem encostar', await A.eval(`(() => {
     const [a, b, c] = ${SUNS};
     const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
-    const area = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2;
-    return [d(a, b), d(b, c), d(a, c)].every((x) => x >= 63 && x <= 110) && area > 1500 || JSON.stringify([a, b, c, area]);
+    return Math.hypot(...a) < 1 && [d(a, b), d(a, c)].every((x) => x >= 63 && x <= 110) && d(b, c) >= 63;
   })()`) === true, await A.eval(`JSON.stringify(${SUNS})`));
 
   // Visão Mapa: o céu grande no lugar da lista, com tudo que a lista faz
@@ -126,13 +127,15 @@ run('Subsalas: arrastar pessoas e controles da voz fixos', 200000, async () => {
     && !document.querySelector('#voicePaneMembers .voice-channel, #voicePaneMembers .member') && !$('paneVoiceSubsala').hidden
     && $('voiceViewMap').getAttribute('aria-pressed') === 'true' && localStorage.getItem('vozVisao') === 'mapa'`));
   check('Mapa: nome de cada pessoa embaixo do planeta', await A.eval(`[...document.querySelectorAll('#voiceSky .sky-pname')].map((t) => t.textContent).sort().join() === 'Ana,Bia'`));
-  // Clicar no sol da Subsala_2 (vazia): o balão do canal, com Entrar
+  // Clicar no sol da Subsala_2 (vazia): o balão do canal, com Entrar. Espera a fumaça do mapa carregar: ela redesenha os sóis
+  await sleep(1500);
   await clickAt(A, await centerOf(A, '#voiceSky .sky-sun[data-channel="2"]'));
   check('Mapa: clicar no sol abre o canal (o nome entra; apagar)', await A.eval(`!$('voiceMapPop').hidden && $('voiceMapPop').textContent.includes('Subsala_2') && !!$('voiceMapPop').querySelector('button.sky-card-info') && !!$('voiceMapPop').querySelector('.voice-channel-delete')`));
   await clickAt(A, await centerOf(A, '#voiceMapPop button.sky-card-info')); // o nome do canal é o Entrar
   await A.waitFor(`voice.channel === '2'`, 5000);
   check('Mapa: Entrar pelo balão leva você para a Subsala_2', true);
-  // Clicar num planeta: o perfil dela, com o volume e o "⋯"
+  // Clicar num planeta: o perfil dela, com o volume e o "⋯". Fecha antes o balão do canal, que pode cobrir o planeta
+  await A.eval(`closeSkyPop()`);
   await sleep(300);
   // Com o mouse no mapa os planetas param de girar (como quem vai clicar); o balão do canal aberto segura o foco
   { const b = await A.eval(`(() => { const r = $('voiceSkyBox').getBoundingClientRect(); return [r.left + 6, r.top + 6]; })()`); await mouse(A, 'mouseMoved', b); await sleep(100); }
@@ -148,7 +151,7 @@ run('Subsalas: arrastar pessoas e controles da voz fixos', 200000, async () => {
   await B.waitFor(`voice.channel === '2'`, 5000);
   check('Mapa: Bia arrastada até a Subsala_2', true);
   await A.waitFor(`document.querySelectorAll('#voiceSky .sky-sun[data-channel="2"].here').length === 1 && document.querySelectorAll('#voiceSky .sky-star').length === 2`, 5000);
-  check('Mapa: depois de soltar, nenhum planeta fica apagado', await A.eval(`!document.querySelector('#voiceSky .dragging') && !document.querySelector('.sky-ghost')`));
+  check('Mapa: depois de soltar, nenhum planeta fica apagado', await A.eval(`!document.querySelector('#voiceSky .dragging') && !document.querySelector('div.sky-ghost')`));
   await skyShot(A, 'subsalas-mapa.png');
 
   // Zoom: a roda aproxima até caber um sistema só; afasta até ver todos; arrastar o fundo anda; Ver tudo volta

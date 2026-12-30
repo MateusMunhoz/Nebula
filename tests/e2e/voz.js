@@ -106,8 +106,8 @@ run('Voz, volume e chat por cima do jogo', 150000, async () => {
   check('Clicar em "na voz" abre a lista para cima, com a Ana', await B.eval(`!!$('voiceStackPop') && $('voiceStackPop').querySelectorAll('.vs-row').length === 1`));
   await B.eval(`$('voiceStackPop').querySelector('.vs-row').click()`);
   await sleep(200);
-  check('Clicar na Ana da lista abre o perfil dela na lista', await B.eval(`skyFocusId === '${anaId}' && skyFocusFrom === 'pilula' && !$('skyFocus').hidden`));
-  await B.eval(`closeSkyProfile(); [...$('voiceStackPop').querySelectorAll('button')].find((b) => b.textContent === 'Abrir o painel da voz').click()`);
+  check('Clicar na Ana da lista abre a miniatura do perfil dela', await B.eval(`!$('perfilFixo').hidden && perfilFixo.escolhido === '${anaId}'`));
+  await B.eval(`fecharPerfilFixo(); [...$('voiceStackPop').querySelectorAll('button')].find((b) => b.textContent === 'Abrir o painel da voz').click()`);
   await sleep(200);
   check('"Abrir o painel da voz" abre a aba Voz e fecha a lista', await B.eval(`workspaceViews.voice && painelSala.aba === 'voz' && !$('voiceStackPop')`));
   check('Fechar a lista com o perfil aberto nela não some com o perfil (os outros continuam abrindo)', await B.eval(`!!$('skyFocus') && document.body.contains($('skyFocus'))`));
