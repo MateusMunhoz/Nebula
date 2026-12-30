@@ -150,7 +150,10 @@ async function dmPoll() {
     dm.polling = false;
   }
   for (const c of changed) dmSaveConv(c);
-  for (const [c, m] of avisar) avisarDm(c, m);
+  for (const [c, m] of avisar) {
+    const agora = c.messages.find((x) => x.id === m.id) || m; // editada ou apagada nesta mesma busca
+    if (!agora.apagada) avisarDm(c, agora);
+  }
   if (ligando) avisarChamada(ligando.cv, ligando.quem);
   else if (incoming) void appSounds.play('dm');
   if (changed.size || incoming) dmSaveBar();
@@ -341,7 +344,7 @@ function closeDm(id) {
   dm.bar = dm.bar.filter((b) => b.id !== id);
   diretoFechar(id);
   const c = dm.convs.get(id);
-  if (c) { c.unread = 0; c.resposta = null; c.el?.slot.remove(); c.el?.win.remove(); c.el = null; c.shown = 0; }
+  if (c) { c.unread = 0; c.resposta = c.editando = null; c.el?.slot.remove(); c.el?.win.remove(); c.el = null; c.shown = 0; }
   dmSaveBar();
   renderDm();
 }
@@ -1140,7 +1143,11 @@ async function setDmRetencao(valor) {
   if (!dm.account) return;
   await window.api.dmRetencao(dmRetencaoDias(), dm.account).catch(() => {});
   for (const c of dm.convs.values()) { c.loaded = false; c.messages = []; c.shown = -1; c.last = null; }
-  for (const s of await window.api.dmList(dm.account).catch(() => [])) dmConv(s.friend).last = s.last;
+  for (const s of await window.api.dmList(dm.account).catch(() => [])) {
+    const c = dmConv(s.friend);
+    c.last = s.last;
+    if (dmAcao(c.last)) await dmLoadConv(c);
+  }
   for (const b of dm.bar) if (b.open) await dmLoadConv(dmConv(b.id));
   renderDm();
 }

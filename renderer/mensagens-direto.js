@@ -264,6 +264,7 @@ async function diretoPeloServidor(id, m) {
   if (!minha) return; // apagada enquanto isso
   minha.seq = DM_ESPERA; // entra na fila (mensagens-conversa.js): sem internet, espera
   delete minha.direto;
+  minha.eraDireta = true; // o amigo pode ter recebido e só a confirmação ter se perdido
   dmSaveConv(c);
   dmGuardarEspera();
   await dmMandarFila(c);

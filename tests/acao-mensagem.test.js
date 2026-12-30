@@ -35,7 +35,7 @@ test('apagar: some o texto, o arquivo e o que guardava o texto; só do autor', (
   const m = msg(ANA, 'segredo', { file }), outra = msg(EU, 'minha');
   A.aplicar([m, msg(ANA, A.editar(m.id, 'segredo 1'))]);
   m.editada = true; // já tinha sido editada antes
-  const lista = [m, outra, msg(ANA, A.editar(m.id, 'segredo 2')), msg(EU, A.reagir(m.id, '👍', 'segredo')), msg(ANA, A.apagar(m.id)), msg(ANA, A.apagar(outra.id))];
+  const lista = [m, outra, msg(ANA, A.editar(m.id, 'segredo 2')), msg(EU, A.reagir(m.id, '👍', 'segredo')), msg(ANA, A.editar(m.id, 'segredo recusado'), { seq: -2 }), msg(ANA, A.apagar(m.id)), msg(ANA, A.apagar(outra.id))];
   assert.deepStrictEqual(A.aplicar(lista), [file]);
   assert.ok(m.apagada && !m.editada && !m.file && m.text === '');
   assert.ok(!JSON.stringify(lista).includes('segredo'));
@@ -50,6 +50,11 @@ test('reagir: uma por pessoa, troca e tira', () => {
   lista.push(msg(EU, A.reagir(m.id, '')));
   A.aplicar(lista);
   assert.deepStrictEqual(m.reacoes, { [ANA]: '😂' });
+});
+test('linha forjada para travar a leitura não custa nada', () => {
+  const forjada = 'Reagiu com 👍' + ' a: '.repeat(480) + '\u2060', t0 = performance.now();
+  for (let i = 0; i < 5000; i++) A.ler(forjada);
+  assert.ok(performance.now() - t0 < 1000);
 });
 test('o pedido espera a original chegar, e o que ainda não saiu não vale', () => {
   const m = msg(ANA, 'oi'), pedido = msg(ANA, A.apagar(m.id));

@@ -35,7 +35,10 @@ async function dmMandarFila(c) {
         const res = await window.api.razzeSendMessage(c.id, m.text);
         if (dm.account !== account) return;
         c.messages = c.messages.filter((x) => x.id !== m.id);
-        if (res?.message) dmAdd(c, res.message);
+        if (res?.message) {
+          dmAdd(c, res.message);
+          if (m.eraDireta) c.messages.find((x) => x.id === res.message.id).idDireta = m.id; // mensagens-acoes.js
+        }
         c.semRede = false;
       } catch (error) {
         if (dm.account !== account) return;
@@ -85,7 +88,9 @@ function dmLimparAnexos(mensagens) {
 }
 function dmApagarMensagem(c, m) {
   const account = dm.account;
-  c.messages = c.messages.filter((x) => x !== m);
+  // Com ela vão os pedidos que a miram: a edição guarda o texto inteiro e a reação, um trecho
+  const sai = (x) => x === m || dmAcao(x)?.id === m.id, tirados = c.messages.filter(sai);
+  c.messages = c.messages.filter((x) => !sai(x));
   if (c.resposta?.id === m.id) dmResponder(c, null);
   if (c.editando?.id === m.id) dmEditar(c, null);
   const refazer = () => { c.last = dmUltima(c); c.shown = -1; dmSaveConv(c); dmGuardarEspera(); renderDm(); };
@@ -94,7 +99,7 @@ function dmApagarMensagem(c, m) {
   toast('Mensagem apagada deste PC.', 'info', { label: 'Desfazer', run: () => {
     if (dm.account !== account) return;
     clearTimeout(limpar);
-    c.messages.push(m);
+    c.messages.push(...tirados);
     c.messages.sort((a, b) => a.createdAt - b.createdAt);
     refazer();
   } });

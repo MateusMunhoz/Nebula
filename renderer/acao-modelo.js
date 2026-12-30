@@ -10,7 +10,7 @@ const AcaoModelo = (() => {
   const MARCA = '\\u2060([\\uFE00-\\uFE0F]{1,32})';
   const EDITAR = new RegExp(`^✎ Editou:${MARCA}\\n([\\s\\S]+)$`);
   const APAGAR = new RegExp(`^✕ Apagou uma mensagem${MARCA}$`);
-  const REAGIR = new RegExp(`^Reagiu com (.+?) a: .*${MARCA}$`);
+  const REAGIR = new RegExp(`^Reagiu com (.{1,4}?) a: .{0,170}${MARCA}$`);
   const TIRAR = new RegExp(`^Tirou a reação${MARCA}$`);
   const marca = (id) => '\u2060' + [...id].map((d) => String.fromCharCode(0xFE00 + parseInt(d, 16))).join('');
   const daMarca = (t) => [...t].map((c) => (c.charCodeAt(0) - 0xFE00).toString(16)).join('');
@@ -39,10 +39,10 @@ const AcaoModelo = (() => {
   function aplicar(mensagens) {
     const pedidos = new Map(); // id da original -> [{ de, ...pedido, msg }]
     for (const msg of mensagens) {
-      const p = msg.seq >= 0 && !msg.locked && ler(msg.text);
+      const p = !msg.locked && ler(msg.text);
       if (!p) continue;
       if (!pedidos.has(p.id)) pedidos.set(p.id, []);
-      pedidos.get(p.id).push({ ...p, de: msg.from, msg });
+      pedidos.get(p.id).push({ ...p, de: msg.from, saiu: msg.seq >= 0, msg });
     }
     if (!pedidos.size) return [];
     const arquivos = [], sobra = new Set();
@@ -50,16 +50,17 @@ const AcaoModelo = (() => {
       const ps = pedidos.get(m.id);
       if (!ps || ler(m.text)) continue;
       m.reacoes = {};
-      if (ps.some((p) => p.tipo === 'apagar' && p.de === m.from)) {
+      if (ps.some((p) => p.saiu && p.tipo === 'apagar' && p.de === m.from)) {
         if (m.file) arquivos.push(m.file);
         delete m.file;
         delete m.editada;
         m.text = '';
         m.apagada = true;
-        for (const p of ps) if (p.tipo !== 'apagar') sobra.add(p.msg); // a edição e o trecho da reação guardavam o texto
+        for (const p of ps) if (p.tipo !== 'apagar') sobra.add(p.msg); // a edição e o trecho da reação guardavam o texto, mesmo os que não saíram
         continue;
       }
       for (const p of ps) {
+        if (!p.saiu) continue;
         if (p.tipo === 'editar' && p.de === m.from && !m.file && !m.locked) { m.text = p.texto; m.editada = true; }
         if (p.tipo === 'reagir') { if (p.emoji) m.reacoes[p.de] = p.emoji; else delete m.reacoes[p.de]; }
       }

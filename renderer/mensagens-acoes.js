@@ -9,7 +9,13 @@ const dmOculta = (c, m) => !!dmAcao(m) && m.seq !== DM_RECUSADA && !(m.seq === D
 const dmUltima = (c) => c.messages.findLast((m) => !dmAcao(m)) || null;
 function dmAplicarAcoes(c) {
   const arquivos = AcaoModelo.aplicar(c.messages);
-  for (const f of arquivos) direto.arquivos.delete(f.id); // a que eu mandei não pode mais ser baixada
+  for (const { id } of arquivos) {
+    diretoCancelar(id); // o que estava chegando gravaria o arquivo de novo
+    direto.arquivos.delete(id); // o que eu mandei não pode mais ser baixado
+    for (const p of direto.peers.values()) p.enviando.delete(id);
+    if (direto.prontos.has(id)) URL.revokeObjectURL(direto.prontos.get(id));
+    direto.prontos.delete(id);
+  }
   if (arquivos.length) dmLimparAnexos(arquivos.map((file) => ({ file })));
   c.shown = -1;
 }
@@ -18,6 +24,14 @@ const dmPodeAgir = (c, m) => !m.apagada && !m.locked && /^[0-9a-f]{1,32}$/.test(
 const dmPodeMudar = (c, m) => dmPodeAgir(c, m) && m.from === dm.account && Date.now() - m.createdAt < ACAO_PRAZO;
 const dmPodeEditar = (c, m) => dmPodeMudar(c, m) && !m.file && !conviteDaMensagem(m);
 const dmPodeReagir = (c, m) => dmPodeAgir(c, m) && !dmEhVoce(c.id);
+
+// A direta sem confirmação foi de novo pelo servidor, com outro id: se o amigo ficou com as duas, o pedido vale nas duas
+// shortcut: o id antigo não fica no arquivo; depois de reabrir o app, só a do servidor muda. Guardar em main/mensagens.js se incomodar
+async function dmMandarPedido(c, m, montar) {
+  const antiga = m.idDireta;
+  await dmMandar(c, montar(m.id));
+  if (antiga) await dmMandar(c, montar(antiga));
+}
 
 // ---------- Editar ----------
 // O texto vai para o campo de escrever; o que estava lá volta no fim
@@ -34,12 +48,12 @@ function dmEditar(c, m) {
 }
 async function dmSalvarEdicao(c, escrito) {
   const m = c.messages.find((x) => x.id === c.editando.id);
-  if (!m || !dmPodeEditar(c, m)) { dmEditar(c, null); return toast('Essa mensagem não pode mais ser editada.'); }
+  if (!m || !dmPodeEditar(c, m)) { c.editando.rascunho = escrito; dmEditar(c, null); return toast('Essa mensagem não pode mais ser editada.'); }
   if (escrito === RespostaModelo.corpo(m.text)) return dmEditar(c, null);
-  const text = AcaoModelo.editar(m.id, AcaoModelo.comCitacao(m.text, escrito));
+  const novo = AcaoModelo.comCitacao(m.text, escrito), text = AcaoModelo.editar(m.id, novo);
   if (text.length > 2000) { c.el.status.textContent = `A edição passa do limite. Tire ${text.length - 2000} letras.`; return; }
   dmEditar(c, null);
-  await dmMandar(c, text);
+  await dmMandarPedido(c, m, (id) => AcaoModelo.editar(id, novo));
 }
 
 // ---------- Apagar para todos ----------
@@ -50,7 +64,7 @@ async function dmApagarParaTodos(c, m) {
   if (dm.account !== conta || !dmPodeMudar(c, m)) return;
   if (c.editando?.id === m.id) dmEditar(c, null);
   if (c.resposta?.id === m.id) dmResponder(c, null);
-  await dmMandar(c, AcaoModelo.apagar(m.id));
+  await dmMandarPedido(c, m, AcaoModelo.apagar);
 }
 
 // ---------- Reagir ----------
