@@ -184,6 +184,12 @@ contextBridge.exposeInMainWorld('api', {
   setWindowIcon: (png) => ipcRenderer.invoke('window-icon', String(png || '')),
   // Clicou num aviso do Windows: traz o app de volta (minimizado ou na bandeja). O window.focus() não desfaz o minimizar
   mostrarJanela: () => ipcRenderer.invoke('mostrar-janela'),
+  // A bolinha no ícone da barra de tarefas: um PNG pequeno ('' tira) e o texto para leitor de tela
+  seloIcone: (png, texto) => ipcRenderer.invoke('selo-icone', String(png || ''), String(texto || '')),
+  // Abrir junto com o Windows: { suportado, ligado }
+  iniciarWindows: () => ipcRenderer.invoke('iniciar-windows'),
+  iniciarWindowsDefinir: (on) => ipcRenderer.invoke('iniciar-windows-definir', on === true),
+  painelEmoji: () => ipcRenderer.invoke('painel-emoji'),
   // Luz ambiente da música: as cores (PNG de 32 x 18) de um retângulo da janela do app
   captureRegion: (x, y, w, h) => ipcRenderer.invoke('capture-region', Number(x) || 0, Number(y) || 0, Number(w) || 0, Number(h) || 0),
   setPriority: (level) => ipcRenderer.invoke('set-priority', level),

@@ -271,6 +271,7 @@ const ICON = {
   check: svg('M20 6 9 17l-5-5'),
   warn: svg('M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'),
   attach: svg('M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48'),
+  emoji: svg('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.01M15 9.5v.01'),
   send: svg('M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z'),
   stats: svg('M22 12h-4l-3 9L9 3l-3 9H2'),                 // pulso: estatísticas
   focus: svg('M3 5h18v14H3zM7 9h10v6H7z'),
@@ -331,6 +332,12 @@ const ICON = {
 };
 
 // Botão só com ícone: a dica (title) e o nome lido pelo leitor de tela são o mesmo texto
+// Botão de emoji de um campo: abre o painel do sistema, que escreve onde está o foco
+function ligarEmoji(btn, campo) {
+  setIcon(btn, 'emoji', window.api.platform === 'win32' ? 'Emoji (Win + .)' : 'Emoji');
+  btn.hidden = !['win32', 'darwin'].includes(window.api.platform);
+  btn.onclick = () => { campo.focus(); void window.api.painelEmoji(); };
+}
 function setIcon(btn, icon, label) {
   btn.innerHTML = ICON[icon];
   btn.title = label;

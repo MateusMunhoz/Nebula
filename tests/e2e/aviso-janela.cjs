@@ -1,6 +1,7 @@
 // Clicar no aviso do Windows traz o app de volta, com o processo principal de verdade (main.js): minimizado e escondido
 // na bandeja. A classe Notification é trocada por uma de mentira (nada aparece no Windows). Abre uma janela por instantes.
 // Roda com: npx electron tests/e2e/aviso-janela.cjs --local
+// Com --minimizado, começa como quando abre junto com o Windows (main/iniciar-windows.js) e confere isso também.
 process.env.TELA_RAZZE_API = ''; // não fala com o servidor de verdade
 if (!process.argv.includes('--local')) process.argv.push('--local'); // o código desta pasta, não uma atualização baixada
 const { app, BrowserWindow } = require('electron');
@@ -24,6 +25,15 @@ app.whenReady().then(async () => {
     const run = (c) => win.webContents.executeJavaScript(c);
     await ate(() => run(`typeof notifyMention === 'function' && typeof avisarDm === 'function' && document.readyState === 'complete'`).catch(() => false));
     await run(`window.Notification = class { constructor() { window.__aviso = this; } }; document.hasFocus = () => false; 1`);
+    if (process.argv.includes('--minimizado')) {
+      check('abre minimizado, com o botão na barra de tarefas', await ate(() => win.isMinimized()));
+      win.restore();
+      check('clicar no botão mostra a janela', await ate(() => !win.isMinimized() && win.isVisible()));
+    } else check('sem --minimizado, abre à mostra', win.isVisible() && !win.isMinimized());
+    const bolinha = "SeloIcone.desenhar({ numero: '9+' })";
+    check('a bolinha do ícone é aceita', await run(`window.api.seloIcone(${bolinha}, 'teste')`) === true);
+    check('imagem que não é PNG pequeno é recusada', await run("window.api.seloIcone('data:image/svg+xml;base64,AAAA', 'x')") === false);
+    check('sem bolinha', await run("window.api.seloIcone('', '')") === true);
     const avisos = {
       'mensagem privada': `avisarDm({ id: '${'a'.repeat(32)}' }, { text: 'oi' }); __aviso.onclick(); 1`,
       'menção': `notifyMention({ name: 'Ana', text: 'oi' }); __aviso.onclick(); 1`,

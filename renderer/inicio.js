@@ -193,6 +193,11 @@ $('tipsOn').onchange = () => { save('dicas', $('tipsOn').checked ? '1' : '0'); d
 $('fecharNaBandeja').checked = load('fecharNaBandeja', '0') === '1';
 window.api.fecharNaBandeja($('fecharNaBandeja').checked).catch(() => {});
 $('fecharNaBandeja').onchange = () => { save('fecharNaBandeja', $('fecharNaBandeja').checked ? '1' : '0'); window.api.fecharNaBandeja($('fecharNaBandeja').checked).catch(() => {}); };
+// Abrir junto com o Windows: a escolha fica no Windows (main/iniciar-windows.js), então mostra o que ele diz
+const mostrarIniciarWindows = (r) => { $('iniciarWindowsBox').hidden = !r.suportado; $('iniciarWindows').checked = r.ligado; };
+window.api.iniciarWindows().then(mostrarIniciarWindows).catch(() => {});
+$('iniciarWindows').onchange = () => window.api.iniciarWindowsDefinir($('iniciarWindows').checked).then(mostrarIniciarWindows)
+  .catch(() => { $('iniciarWindows').checked = !$('iniciarWindows').checked; toast('O Windows não deixou mudar. Tente de novo.', 'error'); });
 // Prioridade vale para o app inteiro e já na abertura, não só durante a transmissão
 setRadio('priority', load('priority', 'above'));
 if (!radioValue('priority')) setRadio('priority', 'above');
@@ -524,6 +529,7 @@ $('overlayToggle').onclick = toggleChatOverlay;
 $('pipChipClose').onclick = () => { for (const id of [...state.pips.keys()]) closePip(id); };
 setIcon($('chatAttach'), 'attach', 'Mandar arquivo (até 200 MB)');
 setIcon($('chatSend'), 'send', 'Enviar');
+ligarEmoji($('chatEmoji'), $('chatInput'));
 $('chatForm').onsubmit = (e) => { e.preventDefault(); sendChat(); };
 // Clicar na área vazia da linha de escrever (em volta do campo) põe o cursor no campo
 $('chatForm').addEventListener('mousedown', (e) => { if (e.target === e.currentTarget) { e.preventDefault(); $('chatInput').focus(); } });

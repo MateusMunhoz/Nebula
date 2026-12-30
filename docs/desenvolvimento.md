@@ -90,6 +90,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | 23 | `membros.js` | Painel da sala: endereço e lista de pessoas |
 | — | `musica.js`, `musica-fila.js`, `youtube-escolher.js` | Música junto (YouTube): a tela da música, a pílula do canal e o balão de colar; o painel da fila (`#filaPop`, `porNaFila`); o escolhedor do YouTube dentro do app (modos pôr, trocar e fila) ([spec](spec/musica-youtube-e-fila.md)) |
 | — | `playlists-modelo.js`, `playlists.js`, `musica-janela.js` | Playlists: as regras e a validação do que vem de outros PCs (com teste); guardar, mostrar para a sala e trazer do YouTube; a janela Música, a rádio do canal e ouvir só a música |
+| — | `selo-icone.js` | A bolinha no ícone da barra de tarefas (só Windows): o número de privadas não lidas ou, sem nenhuma, o status. O `main.js` só põe a imagem no ícone (`selo-icone`) |
 | — | `status.js`, `menu-pessoa.js`, `amigo-prova.js` | O status e o que ele cala; o menu do botão direito na pessoa; a prova de que a pessoa da sala é mesmo a conta do amigo |
 | — | `mensagens-conversa.js` | Mensagens privadas: a fila sem internet, silenciar, apagar deste PC e o menu da conversa |
 | — | `preferencias-modelo.js` › `palette` | As cores do tema. Letra em cima de uma cor cheia usa a tinta dela (`--primary-ink`, `--accent-ink`, `--live-ink`, `--warn-ink`, `--ok-ink`); destaque **escrito** usa `--accent-text`, `--live-text`, `--warn-text`, `--ok-text`, nunca a cor pura. `tests/contraste.test.js` mede todos os temas (4,5 no texto, 3 no contorno dos campos) |
@@ -131,6 +132,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 |---------|-----------|
 | `contexto.js` | O que as janelas dividem (`janelas.main`, `janelas.chat`, modo de ajuste, modo de escrever) e o `sendMain` |
 | `nativos.js` | Prioridade, medidas das Estatísticas, NVENC direto (`videocap.exe`), som sem o próprio app (`audiocap.exe`) |
+| `iniciar-windows.js` | Abrir junto com o Windows, minimizado (`--minimizado`): quem guarda a escolha é o próprio Windows; só no app instalado ou portátil |
 | `config-windows.js` | Abre uma página das Configurações do Windows (`window.api.abrirConfigWindows('microfone' \| 'som')`): lista fixa, a página nunca manda endereço |
 | `apontar.js`, `apontar-janela.*` | A janela transparente do "Me ajuda aqui": cobre o monitor transmitido, o clique atravessa, sem foco, sem Node e sem script na página; confere e limita de novo cada ponto (`{ x, y, nome, cor }`) e só desenha, nunca mexe no mouse nem no teclado. Existe só enquanto alguém pode apontar. Entra na captura de propósito. Testes: `npx electron tests/e2e/apontar-janela.cjs` (fora da tela) e `npm run test:e2e -- apontar`; `TELA_APONTAR_ESCONDIDA=1` não a mostra |
 | `janela-flutuante.js` | Vagas, fila, transparência e modo de ajuste das janelas flutuantes |

@@ -2573,8 +2573,8 @@ input[type="search"]::-webkit-search-cancel-button:hover { background: var(--tex
   font-size: 13px; line-height: 18px; color: var(--text); background: transparent; border: 0; border-radius: 0; }
 .dm-form textarea:focus { outline: none; }
 .dm-form .btn.icon { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; box-shadow: none; }
-.dm-form .dm-attach { background: transparent; color: var(--muted); }
-.dm-form .dm-attach:hover:not(:disabled) { background: var(--panel-3); color: var(--text); }
+.dm-form :is(.dm-attach, .btn-emoji) { background: transparent; color: var(--muted); }
+.dm-form :is(.dm-attach, .btn-emoji):hover:not(:disabled) { background: var(--panel-3); color: var(--text); }
 .dm-form:has(textarea:placeholder-shown) .dm-send { background: var(--panel-2); color: var(--muted); }
 /* Conexão direta (renderer/mensagens-direto.js): o modo em cima do campo e o clipe, que só acende com ela */
 /* Trilho: com uma conversa aberta, a coluna do envelope vira um trilho em pé colado na janela, da mesma altura (do topo
@@ -2644,6 +2644,8 @@ input[type="search"]::-webkit-search-cancel-button:hover { background: var(--tex
 .dm-window .dm-msg:hover .msg-line { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .dm-dia { display: flex; align-items: center; gap: 8px; margin: 14px 0 2px; font-size: 12px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); list-style: none; }
 .dm-dia:first-child { margin-top: 4px; }
+.dm-novas { color: var(--warn-text); }
+.dm-novas::before, .dm-novas::after { background: currentColor; opacity: .5; }
 .dm-dia::before, .dm-dia::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 @media (prefers-reduced-motion: reduce) { .dm-window .dm-msg > .msg-time, .dm-window .dm-msg .msg-line, .dm-form { transition: none; } }
 .dm-form .dm-attach:disabled { opacity: .45; cursor: not-allowed; }

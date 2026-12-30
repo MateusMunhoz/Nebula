@@ -1006,6 +1006,7 @@
             <form id="chatForm" class="chat-form">
               <button type="button" class="btn icon" id="chatAttach"></button>
               <textarea id="chatInput" rows="1" maxlength="2000" placeholder="Mensagem para a sala" aria-label="Mensagem"></textarea>
+              <button type="button" class="btn icon btn-emoji" id="chatEmoji"></button>
               <button type="submit" class="btn primary icon" id="chatSend"></button>
               <input type="file" id="chatFile" multiple hidden>
             </form>
@@ -1254,6 +1255,10 @@
           <p class="hint" id="fontStatus" role="status"></p>
           <h4>Fechar a janela</h4>
           <label class="vd-check"><input type="checkbox" id="fecharNaBandeja"> Ao clicar no X, esconder o Nebula na bandeja (perto do relógio) em vez de minimizar</label>
+          <div id="iniciarWindowsBox" hidden>
+            <h4>Ligar o PC</h4>
+            <label class="vd-check"><input type="checkbox" id="iniciarWindows"> Abrir o Nebula junto com o Windows, minimizado</label>
+          </div>
         </section>
         <section id="settingsPanel-colors" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-colors" hidden>
           <div class="settings-row"><span id="themesLabel" class="settings-label">Temas prontos</span><div id="themeList" class="theme-list" role="radiogroup" aria-labelledby="themesLabel"></div><small id="themeHint" class="hint"></small></div>
@@ -1919,6 +1924,7 @@
   <script src="renderer/mensagens-conversa.js"></script>
   <script src="renderer/mensagens.js"></script>
   <script src="renderer/mensagens-direto.js"></script>
+  <script src="renderer/selo-icone.js"></script>
   <script src="renderer/primeira-entrada.js"></script>
   <script src="renderer/conta.js"></script>
   <script src="renderer/conta-seguranca.js"></script>

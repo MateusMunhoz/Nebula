@@ -810,7 +810,10 @@ O **telefone** no chip da conversa (ou ao lado do nome, na aba **Amigos** de **A
 - **Mais de um aparelho (app nativo):** se você ou o amigo usam mais de um, os textos vão sempre pelo servidor, para chegar em todos.
 - **Prazo do histórico** (Configurações › **Privacidade**): **Guardar para sempre** (padrão) ou **Apagar depois de 30 dias**. Vale só para este PC; com 30 dias, o que passou do prazo (mensagens e imagens guardadas) sai na hora.
 - **Backup no celular:** em Configurações › **Backup no celular**, **Levar as mensagens privadas no backup** (desligado por padrão). Ligado, o **Guardar no celular** leva o texto das conversas da conta, cifrado com a senha do backup (imagens e arquivos não vão). Ao trazer, se for a mesma conta, junta com o histórico deste PC sem apagar nada. O arquivo tem até 16 MB: passando disso, vão as mensagens mais novas e o app avisa.
-- **Mensagem nova:** a conversa aparece na barra, minimizada, com o número de mensagens não lidas. O total aparece no envelope da barra.
+- **Mensagem nova:** a conversa aparece na barra, minimizada, com o número de mensagens não lidas. O total aparece no envelope da barra e numa bolinha vermelha no ícone do Nebula na barra de tarefas do Windows (de 10 em diante, **9+**; conversa silenciada não entra). Com a conversa aberta mas o Nebula atrás de outro programa, a mensagem também conta como não lida.
+- **Novas mensagens:** ao abrir a conversa (ou voltar para o Nebula), uma linha marca onde você parou. Some quando você responde ou abre de novo.
+- **Digitando:** embaixo do nome aparece **digitando…** enquanto o amigo escreve. Quem está com **Aparecer offline** não avisa. Os dois precisam desta versão.
+- **Emoji:** o botão ao lado do campo, aqui e no chat da sala, abre o painel de emoji do Windows (o mesmo do **Win + .**).
   **Silenciar** um amigo e **Apagar deste PC** ficam no **⋯** da conversa, ou no botão direito nela.
   Com o Nebula fora de foco, ou com a conversa fechada, aparece também um aviso do Windows com o nome e o começo da mensagem;
   clicar nele abre a conversa, mesmo com o Nebula minimizado ou na bandeja. Várias seguidas da mesma pessoa ficam num aviso só. Conversa silenciada e status **Ocupado** não
@@ -829,6 +832,7 @@ Clique na sua foto para escolher o status:
 - **Ocupado:** nenhum som de menção, de mensagem ou de quem assiste, e nenhum aviso do Windows. Os números de não lidas continuam.
 - **Aparecer offline:** os amigos veem você offline e não veem em que sala está. Quem está na mesma sala continua vendo você, e amigo
   numa versão antiga do app ainda vê online.
+- **No ícone da barra de tarefas (Windows):** sem mensagem privada não lida, a bolinha do ícone mostra o seu status: verde, lua, traço vermelho ou anel cinza. Com não lidas, dá lugar ao número.
 
 **Os sons são fixos, iguais para todo mundo:** não há o que escolher nem uma aba para eles. Tocam quando você entra ou sai da sala,
 quando alguém entra ou sai da voz com você nela, ao ligar e desligar o microfone, o fone e a transmissão, quando alguém marca você com
@@ -1062,6 +1066,7 @@ no celular, e nada passa pela internet: o celular precisa estar no mesmo Wi-Fi d
 O Nebula fica com um ícone na bandeja do Windows (perto do relógio): o N branco sobre um fundo escuro com azul, roxo e vermelho, o mesmo da barra de tarefas, em qualquer tema.
 
 - **O X da janela minimiza, não fecha:** o botão continua na barra de tarefas e a call, a transmissão e as janelas flutuantes seguem. Quem prefere o jeito do Discord liga, em **Configurações › Aparência**, **Ao clicar no X, esconder o Nebula na bandeja**: aí o X tira o botão da barra de tarefas e deixa só o ícone perto do relógio (no Windows 11 ele pode ficar escondido na seta **^**; arraste-o para a barra para fixar). Na primeira vez, um aviso lembra onde o app ficou. Sem ícone na bandeja (alguns Linux), o X fecha o app.
+- **Abrir junto com o Windows:** em **Configurações › Aparência**, no aplicativo instalado ou portátil. Vem desligado; ligado, o Nebula abre minimizado quando você entra no Windows.
 - **Clique no ícone:** abre a janela de novo.
 - **Botão direito no ícone:** **Abrir o Nebula**, **Procurar atualização…**, **Mutar / desmutar microfone** e **Ensurdecer / voltar a ouvir** (só na sala), **Reiniciar o Nebula** e **Sair do Nebula**, que fecha de vez.
 

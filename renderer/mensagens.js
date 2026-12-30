@@ -90,6 +90,7 @@ async function dmStart(account) {
   await dmCarregarEspera();
   if (dm.account !== account) return;
   renderDm();
+  dmLerAberta();
   window.api.dmRetencao(dmRetencaoDias(), account).catch(() => {});
   void dmPoll();
   dm.timer = setInterval(dmPoll, DM_POLL_MS);
@@ -125,8 +126,9 @@ async function dmPoll() {
         if (mine && !c.messages.some((x) => x.id === m.id)) dmTirarDaFila(c, m);
         if (!dmAdd(c, m)) continue;
         changed.add(c);
+        if (!mine) receberDigitando(c.id, false); // mensagens-direto.js
         if (!mine && !m.locked && dm.emDia) avisar.set(c, m);
-        if (!mine && !dmIsOpen(c.id)) { c.unread++; dmPutInBar(c.id, false); incoming ||= !dmMuda(c.id); }
+        if (!mine && !dmAVista(c.id)) { c.unread++; dmPutInBar(c.id, false); incoming ||= !dmMuda(c.id); }
         const cv = !mine && conviteDaMensagem(m);
         if (cv?.chamada && Date.now() - m.createdAt < CHAMADA_AVISO_MS) ligando = { cv, quem: friendName(c.id) };
       }
@@ -157,7 +159,7 @@ async function dmPoll() {
 
 // Aviso do Windows. A tag junta as seguidas da mesma pessoa num aviso só. A conversa à vista, com o app em foco, não avisa
 function avisarDm(c, m) {
-  if (dmMuda(c.id) || ocupadoAgora() || (document.hasFocus() && !document.hidden && dmIsOpen(c.id))) return;
+  if (dmMuda(c.id) || ocupadoAgora() || dmAVista(c.id)) return;
   // A direta sem confirmação volta pelo servidor com outra id (diretoPeloServidor): é a mesma mensagem
   const antes = c.avisada;
   if (!m.direto && antes?.direto && antes.text === m.text && Date.now() - antes.em < 60000) return;
@@ -214,6 +216,7 @@ async function dmSend(c) {
   const text = c.resposta ? RespostaModelo.montar(c.resposta, escrito) : escrito;
   if (text.length > 2000) { c.el.status.textContent = `Com a citação, a mensagem passa do limite. Tire ${text.length - 2000} letras.`; return; }
   c.el.status.textContent = '';
+  c.novasDe = ''; // respondeu: já leu
   dmResponder(c, null);
   // O campo nunca é desativado (isso tiraria o foco). A mensagem entra na conversa na hora: sem internet, espera nela
   input.value = '';
@@ -236,6 +239,32 @@ async function dmSend(c) {
 
 // ---------- Barra de conversas ----------
 const dmIsOpen = (id) => !!dm.bar.find((b) => b.id === id)?.open;
+// Aberta e com o app na frente: só assim a mensagem que chega já conta como lida
+const dmAVista = (id) => dmIsOpen(id) && document.hasFocus() && !document.hidden;
+// Leu a conversa: zera as não lidas e marca a primeira delas, onde entra a linha "Novas mensagens"
+function dmLer(c) {
+  let i = c.messages.length;
+  for (let n = c.unread; n > 0 && i > 0;) if (c.messages[--i].from !== dm.account) n--;
+  c.novasDe = c.unread ? c.messages[i]?.id : '';
+  c.unread = 0;
+  c.shown = -1; // redesenha a lista com a linha (ou sem ela)
+}
+// O que chegou com a conversa aberta e o app atrás (ou antes de reabrir o app)
+function dmLerAberta() {
+  const c = dm.convs.get(dm.bar.find((b) => b.open)?.id);
+  if (!c?.unread || !dmAVista(c.id)) return;
+  dmLer(c);
+  dmSaveBar();
+  renderDm();
+  dmScrollNovas(c);
+}
+function dmNovasEl() {
+  const li = document.createElement('li');
+  li.className = 'dm-dia dm-novas';
+  li.setAttribute('role', 'separator');
+  li.textContent = 'Novas mensagens';
+  return li;
+}
 function dmPutInBar(id, open) {
   let b = dm.bar.find((x) => x.id === id);
   if (!b) { b = { id, open }; dm.bar.push(b); }
@@ -248,10 +277,10 @@ async function openDm(id) {
   if (!dm.account) return;
   const c = dmConv(id);
   await dmLoadConv(c);
-  const trocou = dm.bar.some((b) => b.open && b.id !== id);
+  const trocou = dm.bar.some((b) => b.open && b.id !== id), jaAberta = dmIsOpen(id);
   dmPutInBar(id, true);
   dmBringIntoView(id);
-  c.unread = 0;
+  if (c.unread || !jaAberta) dmLer(c);
   dmSaveBar();
   diretoGarantir(id);
   setDmPanel(false);
@@ -263,7 +292,7 @@ async function openDm(id) {
     c.el.slot.addEventListener('animationend', () => c.el.slot.classList.remove('dm-trocou'), { once: true });
   }
   c.el?.input.focus();
-  dmScrollEnd(c, true);
+  dmScrollNovas(c);
 }
 function minimizeDm(id) {
   const b = dm.bar.find((x) => x.id === id);
@@ -323,6 +352,13 @@ function dmScrollEnd(c, force = false) {
   if (force || list.scrollHeight - list.scrollTop - list.clientHeight < 80) list.scrollTop = list.scrollHeight;
 }
 
+// No fim; com muitas novas, para na linha delas, para você ler de onde parou
+function dmScrollNovas(c) {
+  dmScrollEnd(c, true);
+  const linha = c.el?.list.querySelector('.dm-novas');
+  if (linha) c.el.list.scrollTop -= Math.max(0, c.el.list.getBoundingClientRect().top - linha.getBoundingClientRect().top + 8);
+}
+
 // Os elementos de cada conversa são criados uma vez (o rascunho e a rolagem não se perdem a cada atualização)
 function dmElements(c) {
   if (c.el) return c.el;
@@ -344,7 +380,7 @@ function dmElements(c) {
   input.rows = 1;
   input.maxLength = 2000;
   input.setAttribute('aria-label', 'Mensagem');
-  input.addEventListener('input', () => fitDmInput(input));
+  input.addEventListener('input', () => { fitDmInput(input); if (input.value.trim()) avisarDigitando(c); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void dmSend(c); } if (e.key === 'Escape') { e.preventDefault(); if (dm.tela) fecharDmTela(true); else minimizeDm(c.id); } });
   // Antes do Esc que minimiza a conversa: com uma resposta em andamento, ele só desiste dela
   win.addEventListener('keydown', (e) => {
@@ -382,7 +418,11 @@ function dmElements(c) {
     e.preventDefault();
     void diretoAnexar(c, files);
   });
-  form.append(attach, picker, input, sendBtn);
+  const emoji = document.createElement('button');
+  emoji.type = 'button';
+  emoji.className = 'btn icon btn-emoji';
+  ligarEmoji(emoji, input);
+  form.append(attach, picker, input, emoji, sendBtn);
   const modo = document.createElement('p');
   modo.className = 'dm-modo';
   const resposta = document.createElement('div'); // a mensagem que você está respondendo
@@ -572,7 +612,8 @@ function renderDmWindow(c, open) {
     el.list.replaceChildren(...c.messages.flatMap((m, i) => {
       const prev = c.messages[i - 1];
       const novoDia = !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
-      return novoDia ? [dmDiaEl(m.createdAt), dmMessageEl(c, m, prev)] : [dmMessageEl(c, m, prev)];
+      const novas = m.id === c.novasDe;
+      return [novoDia && dmDiaEl(m.createdAt), novas && dmNovasEl(), dmMessageEl(c, m, novas ? null : prev)].filter(Boolean);
     }));
     umTabPorLista(el.list);
     c.shown = c.messages.length;
@@ -588,7 +629,7 @@ function renderDmBar() {
   const on = !!dm.account;
   bar.hidden = !on;
   document.body.classList.toggle('has-dm-bar', on);
-  if (!on) return;
+  if (!on) return renderSeloIcone(); // saiu da conta: tira a bolinha do ícone
   renderDmBadge();
   const slots = $('dmSlots');
   // Na ordem da barra, mexendo só no que está fora do lugar: mover um elemento (mesmo para o mesmo lugar) tira o
@@ -976,6 +1017,7 @@ function renderDmBadge() {
   $('dmBarBadge').textContent = total > 99 ? '99+' : String(total);
   const partes = [unread && `${unread} ${unread === 1 ? 'mensagem nova' : 'mensagens novas'}`, pedidos && `${pedidos} ${pedidos === 1 ? 'pedido' : 'pedidos'} de amizade`].filter(Boolean);
   $('dmBarLabel').title = 'Mensagens e amigos' + (partes.length ? ': ' + partes.join(', ') : '');
+  renderSeloIcone();
 }
 
 // ---------- Painel da barra: o envelope abre para cima as conversas; Adicionar amigo sobe por cima delas ----------
@@ -1148,5 +1190,8 @@ function setupDm() {
     if (!$('dmMoreMenu').hidden && !e.target.closest?.('#dmMoreMenu, #dmMore')) setDmMore(false);
   });
   // Voltando para o app: busca na hora (sem esperar os 4 s)
-  window.addEventListener('focus', () => void dmPoll());
+  window.addEventListener('focus', () => {
+    dmLerAberta();
+    void dmPoll();
+  });
 }

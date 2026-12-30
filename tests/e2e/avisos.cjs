@@ -22,6 +22,8 @@ app.whenReady().then(async () => {
     'get-ips': [], 'razze-pending-invite': '', 'razze-presence-state': { friends: [], networks: [], rooms: [], error: '' }, 'get-version': '1.9.2', 'github-check': { ok: false }, 'set-priority': true,
     'get-shortcuts': {}, 'videocap-probe': { nvenc: false }, 'select-source': true, 'stop-app-audio': true, 'razze-internet-room': true, 'stats-start': true, 'stats-stop': true, 'atividade-steam-jogos': [], 'dm-list': [], 'dm-load': { name: '', messages: [] }, 'dm-save': true, 'dm-retencao': true, 'dm-signals': [], 'dm-signal-send': {},
   })) ipcMain.handle(canal, () => valor);
+  let selo = null, sinais = []; ipcMain.handle('selo-icone', (_e, png, texto) => { selo = { png: png.length, texto }; return true; });
+  ipcMain.removeHandler('dm-signal-send'); ipcMain.handle('dm-signal-send', (_e, para, t) => { sinais.push(JSON.parse(t)); return true; });
   let trazida = 0; ipcMain.handle('mostrar-janela', () => { trazida++; });
   ipcMain.handle('razze-messages', () => ({ messages: fila.splice(0), more: false }));
   const win = new BrowserWindow({ show: false, width: 1200, height: 780, webPreferences: { backgroundThrottling: false, preload: path.join(APP, 'preload.js') } });
@@ -73,8 +75,37 @@ app.whenReady().then(async () => {
     await run(`openGeneralSettings('activity'); window.__foco = false; window.__ultimo.onclick(); new Promise((r) => setTimeout(() => r(1), 200))`);
     check('Clicar no aviso abre a conversa, sem as Configurações por cima', await run(`dmIsOpen('${ANA}') && $('generalSettingsDialog').hidden`));
     check('Clicar no aviso pede a janela de volta', trazida === 1, trazida);
+    await run(`dmConv('${BIA}').unread = 0; renderDm(); 1`); // a que chegou dela lá em cima: o ícone soma todas
     a = await servidor(msg('aberta, sem foco'));
     check('Conversa aberta com o app sem foco, avisa', a.length === 1, a);
+    check('Aberta com o app atrás conta como não lida, no ícone também', await run(`dmConv('${ANA}').unread === 1`) && selo?.texto === '1 mensagem privada não lida' && selo.png > 0, selo);
+    await run(`window.__foco = true; dispatchEvent(new Event('focus')); new Promise((r) => setTimeout(() => r(1), 200))`);
+    const novas = () => run(`(() => { const l = dmConv('${ANA}').el.list.querySelectorAll('.dm-novas'); return [l.length, l[0]?.nextElementSibling?.textContent.includes('aberta, sem foco') || false]; })()`);
+    a = await novas();
+    check('Voltar para o app lê a conversa: a linha "Novas mensagens" entra antes da primeira nova, e o ícone volta ao status', a[0] === 1 && a[1] && selo.texto === 'Disponível' && await run(`dmConv('${ANA}').unread === 0`), [a, selo]);
+    await run(`setMeuStatus('ausente'); 1`);
+    check('Sem não lidas, o ícone mostra o status', selo.texto === 'Ausente', selo);
+    await run(`setMeuStatus('on'); 1`);
+    await run(`minimizeDm('${ANA}'); 1`);
+    for (let i = 0; i < 12; i++) await servidor(msg('monte ' + i));
+    check('Doze não lidas: o texto diz 12', selo.texto === '12 mensagens privadas não lidas', selo);
+    await run(`openDm('${ANA}').then(() => 1)`);
+    check('Abrir a conversa: a linha fica antes das doze', await run(`(() => { const l = dmConv('${ANA}').el.list.querySelector('.dm-novas'); let n = 0; for (let e = l?.nextElementSibling; e; e = e.nextElementSibling) n += e.matches('.dm-msg'); return n; })()`) === 12);
+    await run(`minimizeDm('${ANA}'); openDm('${ANA}').then(() => 1)`);
+    check('Abrir de novo sem nada novo: sem a linha', (await novas())[0] === 0);
+    // "digitando…": manda no máximo um a cada 4 s, nunca com "Aparecer offline"; mostra no topo da conversa e some com a mensagem
+    const digita = () => run(`(() => { const i = dmConv('${ANA}').el.input; i.value = 'oi'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('input')); i.value = ''; return 1; })()`);
+    sinais = []; await run(`meuStatus = 'offline'; 1`); await digita();
+    check('Aparecendo offline, não conta que está digitando', !sinais.some((s) => s.t === 'digitando'), sinais);
+    await run(`meuStatus = 'on'; 1`); await digita();
+    check('Digitando: um aviso só para várias letras', sinais.filter((s) => s.t === 'digitando').length === 1, sinais);
+    const topo = () => run(`dmConv('${ANA}').el.sub.textContent`);
+    await run(`diretoSinal({ from: '${ANA}', createdAt: 1, text: '{"t":"digitando"}' }); 1`);
+    check('Sinal mais velho que a última mensagem não vira "digitando…"', await topo() !== 'digitando…');
+    await run(`diretoSinal({ from: '${ANA}', createdAt: Date.now() + 60000, text: '{"t":"digitando"}' }); 1`);
+    a = await topo();
+    await servidor(msg('chegou'));
+    check('A Ana digitando aparece no topo, e some quando a mensagem chega', a === 'digitando…' && await topo() !== 'digitando…', a);
     await run('window.__foco = true; 1');
     a = [...await servidor(msg('à vista')), ...await direta('à vista 2')];
     check('Conversa à vista com o app em foco não avisa', a.length === 0, a);
@@ -129,6 +160,11 @@ app.whenReady().then(async () => {
       check(`Transmitindo (${modo}): avisa uma vez e Baixar a qualidade troca sem parar`, r.texto === 'Sua tela chega instável: pode ser a sua internet ou a de Ana.' && r.umaVez && r.quality === '1080p30' && r.altura === 1080 && r.fps === 30 && r.sharing && r.info === '1080p30'
         && r.guardada === '1080p60' && (modo === 'per' ? !r.motor : r.motor === 'webcodecs') && r.toast.startsWith('Qualidade baixada para 1080p a 30 fps'), r);
     }
+    // Fechou o app com não lidas numa conversa aberta: ao reabrir com ele na frente, ela conta como lida
+    await run(`(async () => { window.__foco = true; const c = dmConv('${ANA}'); dmPutInBar(c.id, true); c.unread = 2; dmSaveBar(); await dmStart('${BIA}'); await dmStart('${EU}'); clearInterval(dm.timer); return 1; })()`);
+    check('Reabrir com a conversa aberta e não lidas: zera', await run(`dmIsOpen('${ANA}') && dmConv('${ANA}').unread === 0`));
+    await run(`dmConv('${ANA}').unread = 3; renderDm(); dmStop(); 1`);
+    check('Sair da conta tira a bolinha do ícone', selo.png === 0 && selo.texto === '', selo);
   } catch (e) { check('Sem exceção', false, e.message); }
   console.log(`${ok} ok, ${bad} falhas`);
   app.exit(bad ? 1 : 0);

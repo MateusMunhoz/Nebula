@@ -107,4 +107,5 @@ function renderMeuStatus() {
   for (const el of document.querySelectorAll('[data-meu-status]')) { el.dataset.s = meuStatus; el.title = STATUS[meuStatus].rotulo; }
   $('profileStatusNome').textContent = STATUS[meuStatus].rotulo;
   $('navProfile').title = `Seu perfil · ${STATUS[meuStatus].rotulo}`;
+  renderSeloIcone();
 }

@@ -29,6 +29,7 @@ let vozCmd = null; // comando de voz: Whisper baixado só por quem liga (criado 
 const sessoes = require('./main/sessoes');
 const celular = require('./main/celular');
 const { abrirConfigWindows } = require('./main/config-windows');
+const { criarIniciarWindows, MINIMIZADO } = require('./main/iniciar-windows');
 const { criarApontar } = require('./main/apontar');
 const { dedupeWindows, thumbSignature } = require('./main/fontes');
 const { createRazzeService } = require('./main/razze-service');
@@ -179,7 +180,7 @@ function relaunch() {
   }
   const exe = process.env.PORTABLE_EXECUTABLE_FILE;
   if (!exe) {
-    app.relaunch();
+    app.relaunch({ args: process.argv.slice(1).filter((a) => a !== MINIMIZADO) }); // reabrir é para ver o app, mesmo se ele começou com o Windows
     app.exit(0);
     return;
   }
@@ -212,6 +213,26 @@ function setWindowIcon(png) {
   // Com a janela ativa (é quando se troca o tema) o Windows não redesenha o botão da barra de tarefas: recria o botão
   if (process.platform === 'win32' && win.isVisible() && !win.isMinimized()) { win.setSkipTaskbar(true); win.setSkipTaskbar(false); }
   bandeja.setTrayIcon(img);
+  aplicarSelo(); // o botão recriado nasce sem a bolinha
+  return true;
+}
+// A bolinha no canto do ícone na barra de tarefas (renderer/selo-icone.js). Só o Windows tem
+const selo = { img: null, texto: '' };
+function aplicarSelo() {
+  const win = janelas.main;
+  if (process.platform === 'win32' && win && !win.isDestroyed()) win.setOverlayIcon(selo.img, selo.texto);
+}
+function setSelo(png, texto) {
+  if (typeof png !== 'string' || typeof texto !== 'string') return false;
+  let img = null;
+  if (png) {
+    if (!png.startsWith('data:image/png;base64,') || png.length > 16 * 1024) return false;
+    img = nativeImage.createFromDataURL(png);
+    if (img.isEmpty()) return false;
+  }
+  selo.img = img;
+  selo.texto = texto.slice(0, 80);
+  aplicarSelo();
   return true;
 }
 // Luz ambiente da música (renderer/musica.js): o player do YouTube é de outro site e a página não lê os pixels dele.
@@ -304,7 +325,9 @@ function lembrarTamanhoDaJanela(win) {
 
 function createWindow() {
   const inicial = tamanhoInicialDaJanela();
+  const minimizado = process.argv.includes(MINIMIZADO); // aberto junto com o Windows (main/iniciar-windows.js)
   const win = new BrowserWindow({
+    show: !minimizado,
     width: inicial.width,
     height: inicial.height,
     minWidth: JANELA_MIN.width,
@@ -372,7 +395,11 @@ function createWindow() {
     protectFromCapture(child);
   });
   bandeja.hideOnClose(win);
-  if (inicial.maximizada) win.maximize();
+  win.on('show', aplicarSelo); // voltando da bandeja, o botão da barra de tarefas é outro
+  if (minimizado) {
+    win.minimize();
+    if (inicial.maximizada) win.once('restore', () => win.maximize());
+  } else if (inicial.maximizada) win.maximize();
   lembrarTamanhoDaJanela(win);
   // A página do app recarregou: o escolhedor do YouTube (que é dela) fecha junto
   win.webContents.on('did-navigate', () => { escolhedorYt.fechar(); apontar.fechar(); });
@@ -625,6 +652,12 @@ if (hasSingleInstance) app.whenReady().then(() => {
   ipcMain.handle('window-titlebar', (_e, color, symbolColor) => setTitleBar(color, symbolColor));
   ipcMain.handle('window-icon', (_e, png) => setWindowIcon(png));
   ipcMain.handle('mostrar-janela', () => showMainWindow());
+  ipcMain.handle('selo-icone', (_e, png, texto) => setSelo(png, texto));
+  const iniciarWindows = criarIniciarWindows({ app });
+  ipcMain.handle('iniciar-windows', () => iniciarWindows.estado());
+  ipcMain.handle('iniciar-windows-definir', (_e, on) => iniciarWindows.definir(on === true));
+  // O painel de emoji do próprio sistema (no Windows, o do Win + .): escreve no campo com o foco
+  ipcMain.handle('painel-emoji', () => { if (!app.isEmojiPanelSupported()) return false; app.showEmojiPanel(); return true; });
   ipcMain.handle('capture-region', (_e, x, y, w, h) => captureRegion(Number(x) || 0, Number(y) || 0, Number(w) || 0, Number(h) || 0));
   ipcMain.handle('get-own-pack', () => updater.readCurrentPack());
   ipcMain.handle('install-update', (_e, pack, sig) => DEV_LOCAL ? { ok: false, error: 'modo dev (--local)' } : updater.install(pack, sig));

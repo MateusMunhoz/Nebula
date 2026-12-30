@@ -135,6 +135,11 @@ function diretoSinal(s) {
   if (!m || typeof m.t !== 'string') return;
   if (m.t === 'prova') return responderProva(id, m); // amigo-prova.js
   if (m.t === 'status') return receberStatusDoAmigo(id, m); // status.js
+  if (m.t === 'digitando') {
+    // O sinal pode chegar depois da mensagem que ele anunciava (as horas dos dois são do servidor)
+    if (dm.convs.get(id)?.messages.some((x) => x.from === id && !x.direto && x.createdAt >= s.createdAt)) return;
+    return receberDigitando(id);
+  }
   const sdpOk = typeof m.sdp === 'string' && m.sdp.length <= DIRETO_SDP_MAX && typeof m.s === 'string' && DIRETO_ID.test(m.s);
   const p = direto.peers.get(id);
   if (m.t === 'pedir' && diretoOferece(id)) {
@@ -222,6 +227,26 @@ function diretoParar() {
 }
 const diretoEnviar = (p, obj) => p.ch.send(JSON.stringify(obj));
 
+// ---------- "digitando…" ----------
+// Um aviso a cada 4 s enquanto a pessoa escreve; some 9 s depois do último (os sinais são buscados a cada 3 s) ou quando a
+// mensagem chega. Pela conexão direta, senão pelo sinal cifrado. App antigo ignora os dois
+const DIGITANDO_CADA = 4000, DIGITANDO_DURA = 9000;
+function avisarDigitando(c) {
+  if (dmEhVoce(c.id) || !friendOnline(c.id) || meuStatus === 'offline' || Date.now() - (c.digitei || 0) < DIGITANDO_CADA) return; // "Aparecer offline" não se entrega
+  c.digitei = Date.now();
+  const p = diretoAberto(c.id);
+  if (p) diretoEnviar(p, { t: 'digitando', id: diretoNovaId() });
+  else if (!direto.unsupported) window.api.dmSignalSend(c.id, JSON.stringify({ t: 'digitando' })).catch(() => {});
+}
+function receberDigitando(id, sim = true) {
+  const c = dm.convs.get(id); // sem conversa neste PC, não há onde mostrar
+  if (!c || (!sim && !c.digitando)) return;
+  clearTimeout(c.digitando);
+  c.digitando = sim ? setTimeout(() => receberDigitando(id, false), DIGITANDO_DURA) : 0;
+  if (dmIsOpen(id)) renderDiretoJanela(c);
+  if (dm.tela) renderDmTela(); // o topo da tela inteira copia o da janela
+}
+
 // ---------- Mensagens ----------
 // Texto pela conexão direta; sem confirmação em 5 s, vai pelo servidor
 function diretoTexto(p, c, text) {
@@ -269,13 +294,16 @@ async function diretoMensagem(p, data) {
     const c = dmConv(p.id);
     await dmLoadConv(c);
     if (!dmAdd(c, { id: fid, from: p.id, text, createdAt, e2e: true, direto: true, ...(file ? { file } : {}) })) return;
-    if (!dmIsOpen(p.id)) { c.unread++; dmPutInBar(p.id, false); }
+    receberDigitando(p.id, false);
+    if (!dmAVista(p.id)) { c.unread++; dmPutInBar(p.id, false); }
     if (!dmMuda(p.id)) void appSounds.play('dm');
     avisarDm(c, { from: p.id, text, file, direto: true });
     dmSaveConv(c);
     dmSaveBar();
     renderDm();
     if (file && CHAT_IMAGE_TYPES.includes(file.mime) && file.size <= DIRETO_AUTO_IMAGEM) diretoPedir(p.id, file);
+  } else if (m.t === 'digitando') {
+    receberDigitando(p.id);
   } else if (m.t === 'ack') {
     const a = p.acks.get(fid);
     if (a) { clearTimeout(a.timer); p.acks.delete(fid); dmConfirmada(p.id, fid); }
@@ -536,6 +564,7 @@ function renderDiretoJanela(c) {
     el.sub.append(modo === 'direto' ? 'conexão direta' : modo === 'conectando' ? 'conectando…' : 'pelo servidor');
     el.sub.title = `Criptografada de ponta a ponta. ${modo === 'direto' ? `Conexão direta com ${nome}: texto e arquivos vão direto, sem passar pelo servidor.` : 'Pelo servidor, que guarda por 30 dias.'}`;
   }
+  if (c.digitando && el.sub) el.sub.textContent = 'digitando…';
   // O aviso embaixo só quando muda algo para quem usa: arquivos que não vão agora
   el.modo.textContent = modo === 'direto' || modo === 'conectando' ? ''
     : direto.unsupported ? 'O servidor ainda não tem a conexão direta: arquivos não vão.'

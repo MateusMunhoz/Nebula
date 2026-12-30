@@ -205,15 +205,15 @@
 @keyframes ak-block { 0%, 49% { background-size: 8px 14px; } 50%, 100% { background-size: 0 14px; } }
 @media (prefers-reduced-motion: reduce) { :root[data-skin="arasaka"] #chatForm textarea:placeholder-shown:not(:focus) { animation: none; background-size: 8px 14px; } }
 :root[data-skin="arasaka"] #chatForm #chatSend { display: none; }
-:root[data-skin="arasaka"] #chatForm #chatAttach { order: 2; width: 20px; height: 20px; border: 0; background: transparent; color: var(--muted); opacity: .6; }
-:root[data-skin="arasaka"] #chatForm #chatAttach:hover, :root[data-skin="arasaka"] #chatForm #chatAttach:focus-visible { opacity: 1; color: var(--accent-text); background: transparent; }
-:root[data-skin="arasaka"] #chatForm #chatAttach svg { width: 14px; height: 14px; }
+:root[data-skin="arasaka"] #chatForm :is(#chatAttach, #chatEmoji) { order: 2; width: 20px; height: 20px; border: 0; background: transparent; color: var(--muted); opacity: .6; }
+:root[data-skin="arasaka"] #chatForm :is(#chatAttach, #chatEmoji):is(:hover, :focus-visible) { opacity: 1; color: var(--accent-text); background: transparent; }
+:root[data-skin="arasaka"] #chatForm :is(#chatAttach, #chatEmoji) svg { width: 14px; height: 14px; }
 /* Mensagens diretas: a caixa de escrever continua como um prompt dentro de uma caixa ("›" na frente) */
 :root[data-skin="arasaka"] .dm-form { align-items: center; gap: 0; padding: 0 0 0 0; border: 1px solid var(--line); border-radius: 0; background: var(--ak-term-bg); }
 /* Reta, com os botões quadrados; o "›" vem logo depois do clipe e pisca como o cursor do chat da sala (ak-block) */
 :root[data-skin="arasaka"] .dm-form .btn.icon { border-radius: 0; }
 :root[data-skin="arasaka"] .dm-form .dm-attach { order: 0; }
-:root[data-skin="arasaka"] .dm-form textarea { order: 2; }
+:root[data-skin="arasaka"] .dm-form :is(textarea, .btn-emoji) { order: 2; }
 :root[data-skin="arasaka"] .dm-form .dm-send { order: 3; }
 :root[data-skin="arasaka"] .dm-form::before { content: "›"; order: 1; flex: none; padding: 0 2px 0 4px; font: 600 15px/1 var(--ak-mono); color: var(--accent-text); text-shadow: 0 0 8px currentColor;
   animation: ak-prompt 1.1s steps(1) infinite; }
