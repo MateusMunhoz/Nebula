@@ -1,6 +1,6 @@
 # Próximos passos (anotado em 30/12/2026)
 
-Versão publicada: **1.20.33**. Nada abaixo começou a ser implementado. Cada item ganha branch próprio e aprovação do
+Versão publicada: **1.20.34**. Dos itens abaixo, o 1 foi publicado e o 3 está feito. Cada item ganha branch próprio e aprovação do
 Andrick antes do merge.
 
 ## Manhã, no Mac
@@ -25,7 +25,7 @@ Andrick antes do merge.
 
 ## O que fazer, na ordem sugerida
 
-### 1. Foto de verdade na lista de amigos (feita, branch `feat/foto-dos-amigos`)
+### 1. Foto de verdade na lista de amigos (publicada na 1.20.34)
 Sem mexer na VM (`renderer/fotos-amigos.js`). Conferir entre dois PCs com a versão nova: a foto chega em até um minuto com os dois
 online e fica guardada, mesmo com o amigo offline.
 
@@ -45,9 +45,9 @@ Proposta:
 - fazer cedo: as horas só contam a partir da versão que tiver isso, e com o Nebula aberto. Não dá para recuperar 2026;
 - o Mac fica para depois: a leitura da atividade hoje só existe no Windows.
 
-### 3. Barra de ações na segunda tela
-A tela pequena esconde os botões (`styles.css`, `.tile.small .tile-topo` e `.tile-bar`). Mostrar mudo, janela flutuante e **X** com o
-mouse em cima e pelo teclado, sem trocar o destaque. Até lá: botão direito › **Sair da transmissão**.
+### 3. Barra de ações na segunda tela (feita, branch `feat/barra-na-segunda-tela`)
+A tela pequena mostra mudo, janela flutuante e **X** com o mouse em cima e pelo teclado, sem trocar o destaque
+(`styles.css`, `.tile.small :is(.tile-topo, .tile-bar)`). Falta conferir numa call de verdade.
 
 ### 4. Painel do administrador (plano e desenho antes do código)
 Hoje são 6 abas, com 13 ou mais números soltos e um gráfico de 14 dias (`renderer/admin.js`, `razze-api/control.js` › `analytics`).

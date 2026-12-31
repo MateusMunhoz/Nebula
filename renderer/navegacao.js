@@ -777,9 +777,12 @@ function marcarTelasSobTopo() {
   const a = area.getBoundingClientRect(), topoW = topo.offsetWidth;
   const minimizado = $('tiles').classList.contains('minimizado');
   let linha = null;
+  const pequenas = [];
   for (const el of $('tiles').querySelectorAll(':scope > .tile')) {
     const r = el.getBoundingClientRect();
     const grande = !minimizado && !el.hidden && !el.classList.contains('small') && !el.classList.contains('flutuante') && r.width > 0;
+    el.style.removeProperty('--pequena-cima');
+    if (!minimizado && !el.hidden && el.classList.contains('small')) pequenas.push([el, r]);
     if (!grande) { el.classList.remove('sob-topo'); el.style.removeProperty('--topo-direita'); el.style.removeProperty('--reserva-topo'); continue; }
     const sob = topoW > 0 && document.fullscreenElement !== el && a.right - r.right < 48 && r.top - a.top < 72;
     el.classList.toggle('sob-topo', sob);
@@ -791,6 +794,11 @@ function marcarTelasSobTopo() {
   }
   if (linha) topo.style.setProperty('--sala-topo-cima', `${Math.max(4, Math.round(linha.top - a.top) + 4)}px`);
   else topo.style.removeProperty('--sala-topo-cima');
+  // Tela pequena embaixo do topo da sala: os botões dela descem para logo depois dele
+  const s = topo.getBoundingClientRect();
+  for (const [el, r] of pequenas) {
+    if (s.width && r.right > s.left && r.left < s.right && r.top < s.bottom && r.top + 28 > s.top) el.style.setProperty('--pequena-cima', `${Math.ceil(s.bottom - r.top) + 4}px`);
+  }
 }
 document.addEventListener('fullscreenchange', () => requestAnimationFrame(marcarTelasSobTopo));
 
