@@ -1082,20 +1082,25 @@
       <div class="dialog-head"><h2 id="generalSettingsTitle">Configurações</h2><button id="closeGeneralSettings" class="btn icon" type="button"></button></div>
       <div class="settings-layout">
         <nav class="settings-nav" aria-label="Grupos das configurações">
-          <!-- Redesenho simples (docs/spec/redesenho-simples.md): o que se usa no dia a dia em cima; o resto em Avançado -->
-          <button type="button" data-group="voz">Áudio<small>Microfone · Vozes</small></button>
-          <button type="button" data-group="transmissao">Vídeo e transmissão<small>Clipes</small></button>
-          <button type="button" data-group="privacidade">Privacidade e backup<small>Quem vê o quê · Celular</small></button>
-          <button type="button" data-group="aparencia">Aparência<small>Tema · Janela · Cores</small></button>
-          <button type="button" data-group="ajuda">Ajuda<small>Dicas · Passo a passo</small></button>
-          <button type="button" data-group="avancado" class="settings-nav-avancado">Avançado<small>Atalhos · Desempenho</small></button>
+          <!-- O que se usa no dia a dia em cima, um nome por linha; o que é técnico em Avançado. A busca acha qualquer opção pelo nome -->
+          <input id="settingsBusca" class="settings-busca" type="search" placeholder="Buscar opção" aria-label="Buscar uma opção das configurações" autocomplete="off" spellcheck="false">
+          <div id="settingsAchados" class="settings-achados" role="group" aria-label="Opções encontradas" hidden></div>
+          <button type="button" data-group="geral" data-icone="settings">Geral</button>
+          <button type="button" data-group="voz" data-icone="mic">Áudio</button>
+          <button type="button" data-group="transmissao" data-icone="monitor">Transmissão</button>
+          <button type="button" data-group="privacidade" data-icone="lock">Privacidade</button>
+          <button type="button" data-group="aparencia" data-icone="sparkle">Aparência</button>
+          <button type="button" data-group="atalhos" data-icone="overlay">Atalhos</button>
+          <button type="button" data-group="ajuda" data-icone="info">Ajuda</button>
+          <button type="button" data-group="avancado" data-icone="sliders" class="settings-nav-avancado">Avançado</button>
         </nav>
         <div class="settings-main">
         <p class="hint" id="settingsSaveStatus" role="status"></p>
-        <!-- Só no que é técnico: em Avançado, menos Atalhos -->
+        <!-- Só no que é técnico: em Avançado -->
         <p id="settingsAvancadoAviso" class="settings-aviso" hidden><strong>Você não precisa mexer aqui.</strong> O Nebula já se ajusta sozinho; estas opções são para quem quer ir além.</p>
         <div class="settings-tabs" role="tablist" aria-label="Seções do grupo">
           <button id="settingsTab-voice" type="button" role="tab" data-group="voz" data-tab="voice" aria-controls="settingsPanel-voice">Microfone e vozes</button>
+          <button id="settingsTab-general" type="button" role="tab" data-group="geral" data-tab="general" aria-controls="settingsPanel-general">Geral</button>
           <button id="settingsTab-skin" type="button" role="tab" data-group="aparencia" data-tab="skin" aria-controls="settingsPanel-skin">Tema</button>
           <button id="settingsTab-appearance" type="button" role="tab" data-group="aparencia" data-tab="appearance" aria-controls="settingsPanel-appearance">Janela e fonte</button>
           <button id="settingsTab-colors" type="button" role="tab" data-group="aparencia" data-tab="colors" aria-controls="settingsPanel-colors">Cores</button>
@@ -1205,7 +1210,7 @@
              codificação) ficam na janela Transmitir -->
         <section id="settingsPanel-transmissao" class="settings-section voice-dialog" role="tabpanel" aria-labelledby="settingsTab-transmissao" hidden>
           <section class="vd-section">
-            <h3 id="clipSecondsLabel">Clipe<button type="button" class="tip" data-tip="O atalho do clipe (ou a tesoura na transmissão) salva os últimos segundos, com o som da transmissão, em Vídeos › Tela P2P › Clipes." aria-label="O atalho do clipe (ou a tesoura na transmissão) salva os últimos segundos, com o som da transmissão, em Vídeos › Tela P2P › Clipes."></button></h3>
+            <h3 id="clipSecondsLabel">Duração do clipe<button type="button" class="tip" data-tip="O atalho do clipe (ou a tesoura na transmissão) salva os últimos segundos, com o som da transmissão, em Vídeos › Tela P2P › Clipes." aria-label="O atalho do clipe (ou a tesoura na transmissão) salva os últimos segundos, com o som da transmissão, em Vídeos › Tela P2P › Clipes."></button></h3>
             <div class="seg" role="radiogroup" aria-labelledby="clipSecondsLabel">
               <label><input type="radio" name="clipSeconds" value="15"><span>15 s</span></label>
               <label><input type="radio" name="clipSeconds" value="30"><span>30 s</span></label>
@@ -1213,15 +1218,27 @@
               <label><input type="radio" name="clipSeconds" value="120"><span>2 min</span></label>
             </div>
             <p class="hint">Mais tempo usa mais memória: 2 min de uma transmissão em 1080p ficam em uns 100 a 200 MB.</p>
-            <label class="check-line"><input type="checkbox" id="clipVoice"><span>Gravar a voz da call nos clipes<small class="hint">O que você ouve na voz e o seu microfone. Avise quem está na call. Fica desligado no modo gamer.</small></span></label>
+            <div class="extra-card">
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="clipVoiceLabel">Gravar a voz da call nos clipes</span><span class="hint" id="clipVoiceHint">O que você ouve na voz e o seu microfone. Avise quem está na call. Fica desligado no modo gamer.</span></span>
+              <label class="switch"><input type="checkbox" id="clipVoice" role="switch" aria-labelledby="clipVoiceLabel" aria-describedby="clipVoiceHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+            </div>
+          </section>
+          <section class="vd-section">
+            <h3>Antes de assistirem</h3>
+            <!-- A prévia da sua tela na grade do palco de quem não assiste (transmitir.js: responderMiniatura) -->
+            <div class="extra-card">
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="previaTelaLabel">Prévia da minha tela</span><span class="hint" id="previaTelaHint">Quem está na sala vê uma imagem pequena antes de clicar em assistir. Desligado, vê só a sua foto e o AO VIVO.</span></span>
+              <label class="switch"><input type="checkbox" id="previaTela" role="switch" aria-labelledby="previaTelaLabel" aria-describedby="previaTelaHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+            </div>
           </section>
         </section>
-        <section id="settingsPanel-skin" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-skin" hidden>
-          <h3 id="skinTitle">Tema<button type="button" class="tip" data-tip="Muda o desenho do app inteiro, não só as cores. Voltar ao Padrão devolve as suas cores." aria-label="Muda o desenho do app inteiro, não só as cores. Voltar ao Padrão devolve as suas cores."></button></h3>
-          <div id="skinList" class="skin-list" role="radiogroup" aria-labelledby="skinTitle"></div>
-        </section>
-        <section id="settingsPanel-appearance" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-appearance" hidden>
-          <h3 id="appearanceTitle">Aparência</h3>
+        <!-- Geral: o que não é de nenhum outro grupo e qualquer pessoa procura -->
+        <section id="settingsPanel-general" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-general" hidden>
+          <h3>Leitura</h3>
           <div class="settings-row"><span id="textoLabel" class="settings-label">Tamanho do texto</span>
             <div class="seg" role="radiogroup" aria-labelledby="textoLabel">
               <label><input type="radio" name="texto" value="normal"><span>Normal</span></label>
@@ -1229,7 +1246,31 @@
               <label><input type="radio" name="texto" value="maior"><span>Maior</span></label>
             </div>
           </div>
-          <p class="hint" id="glassLabel">Material das janelas</p>
+          <div class="extra-card">
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="tipsOnLabel">Mostrar as dicas</span><span class="hint" id="tipsOnHint">O ícone <span class="tip-sample" aria-hidden="true">i</span> que explica ao passar o mouse</span></span>
+              <label class="switch"><input type="checkbox" id="tipsOn" role="switch" aria-labelledby="tipsOnLabel" aria-describedby="tipsOnHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+          </div>
+          <h3>O Nebula no seu PC</h3>
+          <div class="extra-card">
+            <div class="switch-linha" id="iniciarWindowsBox" hidden>
+              <span class="switch-linha-texto"><span id="iniciarWindowsLabel">Abrir junto com o Windows</span><span class="hint" id="iniciarWindowsHint">Abre minimizado quando você liga o PC</span></span>
+              <label class="switch"><input type="checkbox" id="iniciarWindows" role="switch" aria-labelledby="iniciarWindowsLabel" aria-describedby="iniciarWindowsHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="fecharNaBandejaLabel">Continuar aberto ao clicar no X</span><span class="hint" id="fecharNaBandejaHint">Fica escondido perto do relógio. Desligado, o X minimiza</span></span>
+              <label class="switch"><input type="checkbox" id="fecharNaBandeja" role="switch" aria-labelledby="fecharNaBandejaLabel" aria-describedby="fecharNaBandejaHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+          </div>
+        </section>
+        <section id="settingsPanel-skin" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-skin" hidden>
+          <h3 id="skinTitle">Tema<button type="button" class="tip" data-tip="Muda o desenho do app inteiro, não só as cores. Voltar ao Padrão devolve as suas cores." aria-label="Muda o desenho do app inteiro, não só as cores. Voltar ao Padrão devolve as suas cores."></button></h3>
+          <div id="skinList" class="skin-list" role="radiogroup" aria-labelledby="skinTitle"></div>
+        </section>
+        <section id="settingsPanel-appearance" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-appearance" hidden>
+          <h3 id="appearanceTitle">Aparência</h3>
+          <h4 id="glassLabel">Fundo das janelas</h4>
           <div class="seg glass-seg" role="radiogroup" aria-labelledby="glassLabel">
             <label><input type="radio" name="glass" value="opaque"><span class="glass-swatch" data-glass-swatch="opaque" aria-hidden="true"></span><span>Opaco</span></label>
             <label><input type="radio" name="glass" value="clear"><span class="glass-swatch" data-glass-swatch="clear" aria-hidden="true"></span><span>Transparente</span></label>
@@ -1237,6 +1278,23 @@
           </div>
           <p class="hint" id="glassHint"></p>
           <div id="glassLevelRow" class="settings-row" hidden><label for="glassLevel">Transparência</label><div class="vd-slider"><input type="range" id="glassLevel" min="0" max="100" step="1"><output id="glassLevelValue" for="glassLevel"></output></div></div>
+          <h4>Na sala</h4>
+          <div class="extra-card">
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="mirrorOnLabel">Pessoas e chat na esquerda</span><span class="hint" id="mirrorOnHint">Desligado, ficam na direita das telas</span></span>
+              <label class="switch"><input type="checkbox" id="mirrorOn" role="switch" aria-labelledby="mirrorOnLabel" aria-describedby="mirrorOnHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="ambientLightLabel">Luz ambiente nos vídeos</span><span class="hint" id="ambientLightHint">As barras pretas pegam as cores da transmissão e da música</span></span>
+              <label class="switch"><input type="checkbox" id="ambientLight" role="switch" aria-labelledby="ambientLightLabel" aria-describedby="ambientLightHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="voiceSkyOnLabel">Céu da voz em cima da lista</span><span class="hint" id="voiceSkyOnHint">Os canais como sóis e quem está neles como planetas</span></span>
+              <label class="switch"><input type="checkbox" id="voiceSkyOn" role="switch" aria-labelledby="voiceSkyOnLabel" aria-describedby="voiceSkyOnHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+          </div>
+          <details class="stat-more settings-mais">
+            <summary>Fonte e bordas</summary>
           <div class="settings-row"><span id="borderLabel" class="settings-label">Bordas</span>
             <div class="seg glass-seg" role="radiogroup" aria-labelledby="borderLabel">
               <label><input type="radio" name="border" value="solid"><span class="glass-swatch" data-border-swatch="solid" aria-hidden="true"></span><span>Normal</span></label>
@@ -1244,9 +1302,6 @@
               <label><input type="radio" name="border" value="liquid"><span class="glass-swatch" data-border-swatch="liquid" aria-hidden="true"></span><span>Líquido</span></label>
             </div>
           </div>
-          <label class="vd-check"><input type="checkbox" id="ambientLight"> Luz ambiente nos vídeos: as barras pretas pegam as cores da transmissão e da música</label>
-          <label class="vd-check"><input type="checkbox" id="voiceSkyOn"> Céu da voz em cima da lista: canais como sóis e quem está neles como planetas</label>
-          <label class="vd-check"><input type="checkbox" id="mirrorOn"> Pessoas e chat na esquerda, telas na direita</label>
           <div class="settings-row"><label for="fontFamily">Fonte</label>
             <div class="font-pick"><select id="fontFamily"></select><button id="loadLocalFonts" class="btn small" type="button">Fontes deste PC</button></div>
           </div>
@@ -1254,12 +1309,7 @@
           <p id="fontPreview" class="font-preview" aria-live="polite"><strong>Nebula · Transmitindo ao vivo</strong><span>Ação, coração, pão e ânimo · 0123456789</span><span id="fontPreviewScript" hidden></span></p>
           <label class="vd-check"><input type="checkbox" id="fontChat"> Usar também no chat (o padrão é a letra de console, Tahoma)</label>
           <p class="hint" id="fontStatus" role="status"></p>
-          <h4>Fechar a janela</h4>
-          <label class="vd-check"><input type="checkbox" id="fecharNaBandeja"> Ao clicar no X, esconder o Nebula na bandeja (perto do relógio) em vez de minimizar</label>
-          <div id="iniciarWindowsBox" hidden>
-            <h4>Ligar o PC</h4>
-            <label class="vd-check"><input type="checkbox" id="iniciarWindows"> Abrir o Nebula junto com o Windows, minimizado</label>
-          </div>
+          </details>
         </section>
         <section id="settingsPanel-colors" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-colors" hidden>
           <div class="settings-row"><span id="themesLabel" class="settings-label">Temas prontos</span><div id="themeList" class="theme-list" role="radiogroup" aria-labelledby="themesLabel"></div><small id="themeHint" class="hint"></small></div>
@@ -1429,8 +1479,8 @@
         <!-- Privacidade: o que aparece no seu perfil (jogo, música, em que sala está), os jogos da Steam que podem aparecer
              (renderer/conta.js; main/atividade.js) e o histórico das mensagens privadas neste PC -->
         <section id="settingsPanel-activity" class="settings-section activity-panel" role="tabpanel" aria-labelledby="settingsTab-activity" hidden>
-          <h3>O que os amigos veem</h3>
-          <p class="hint">O que aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta).</p>
+          <h3>O que os amigos veem<button type="button" class="tip" data-tip="Aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta). Vai só o nome do jogo e a imagem dele, e a faixa com a capa: nenhum outro programa é lido, nem o que toca no navegador. Vale no Windows." aria-label="Aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta). Vai só o nome do jogo e a imagem dele, e a faixa com a capa: nenhum outro programa é lido, nem o que toca no navegador. Vale no Windows."></button></h3>
+          <p id="atvPreview" class="hint atv-agora" role="status" aria-live="polite"></p>
           <div class="extra-card">
             <div class="switch-linha">
               <span class="switch-linha-texto"><span id="atvJogoLabel">Jogo que estou jogando</span></span>
@@ -1441,24 +1491,17 @@
               <label class="switch"><input type="checkbox" id="atvMusica" role="switch" aria-labelledby="atvMusicaLabel" aria-describedby="atvMusicaHint"><span class="track" aria-hidden="true"></span></label>
             </div>
             <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="atvTarefaLabel">O que estou fazendo no PC</span><span class="hint" id="atvTarefaHint">Codando, desenhando, editando vídeo… pelo programa da frente; nunca o arquivo nem o projeto</span></span>
+              <span class="switch-linha-texto"><span id="atvTarefaLabel">O que estou fazendo no PC</span><span class="hint" id="atvTarefaHint">Codando, desenhando, editando vídeo… nunca o arquivo nem o projeto</span></span>
               <label class="switch"><input type="checkbox" id="atvTarefa" role="switch" aria-labelledby="atvTarefaLabel" aria-describedby="atvTarefaHint"><span class="track" aria-hidden="true"></span></label>
-            </div>
-            <!-- A prévia da sua tela na grade do palco de quem não assiste (transmitir.js: responderMiniatura) -->
-            <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="previaTelaLabel">Prévia da minha tela enquanto transmito</span><span class="hint" id="previaTelaHint">Quem está na sala vê uma imagem pequena da sua tela antes de clicar em assistir. Desligado, vê só a sua foto e o AO VIVO.</span></span>
-              <label class="switch"><input type="checkbox" id="previaTela" role="switch" aria-labelledby="previaTelaLabel" aria-describedby="previaTelaHint"><span class="track" aria-hidden="true"></span></label>
             </div>
             <div class="switch-linha">
               <span class="switch-linha-texto"><span id="atvHistLabel">Últimos 3 jogos e 3 músicas no perfil</span><span class="hint" id="atvHistHint">Desligar apaga o que está guardado.</span></span>
               <label class="switch"><input type="checkbox" id="atvHist" role="switch" aria-labelledby="atvHistLabel" aria-describedby="atvHistHint"><span class="track" aria-hidden="true"></span></label>
             </div>
-            <p id="atvPreview" class="hint" role="status" aria-live="polite"></p>
-            <p class="hint">Ligado por padrão. Vai só o nome do jogo e a imagem dele, e a faixa com a capa: nenhum outro programa é lido, nem o que toca no navegador. Vale no Windows.</p>
           </div>
-          <div class="extra-card">
+          <details id="steamDetalhes" class="stat-more settings-mais">
+            <summary id="steamTitle">Escolher os jogos da Steam</summary>
             <div class="group-head">
-              <span class="group-title" id="steamTitle">Jogos da Steam</span>
               <button id="steamProcurar" class="btn small" type="button">Procurar de novo</button>
             </div>
             <p class="hint">Só aparece o jogo que você marcar, quando aberto pela Steam, com a imagem da sua biblioteca. Os jogos mais conhecidos (Valorant, LoL, Minecraft…) aparecem sem precisar marcar.</p>
@@ -1480,28 +1523,27 @@
                 <button id="steamSeusNenhum" class="btn small" type="button">Desmarcar todos</button>
               </div>
             </div>
-          </div>
+          </details>
           <!-- Sua sala (renderer/salas-amigos.js, docs/spec/sala-do-amigo.md e entrar-pelos-amigos.md): ligados por padrão -->
           <h3>Sua sala</h3>
           <div class="extra-card">
             <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="atvSalaLabel">Mostrar aos amigos em que sala estou</span><span class="hint" id="atvSalaHint">Vai só o nome de quem hospeda a sala, quantas pessoas e se você está na voz: nenhum endereço. Salas escondidas e chamadas não aparecem.</span></span>
+              <span class="switch-linha-texto"><span id="atvSalaLabel">Mostrar aos amigos em que sala estou</span><span class="hint" id="atvSalaHint">Só o nome de quem hospeda e quantas pessoas. Salas escondidas e chamadas não aparecem.</span></span>
               <label class="switch"><input type="checkbox" id="atvSala" role="switch" aria-labelledby="atvSalaLabel" aria-describedby="atvSalaHint"><span class="track" aria-hidden="true"></span></label>
             </div>
             <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="atvSalaEntrarLabel">Deixar meus amigos entrarem</span><span class="hint" id="atvSalaEntrarHint">Nas salas pela internet, os amigos veem um Entrar e entram sem senha (se quem hospeda deixar). Desligado, eles continuam vendo em que sala você está, sem o Entrar.</span></span>
+              <span class="switch-linha-texto"><span id="atvSalaEntrarLabel">Deixar meus amigos entrarem</span><span class="hint" id="atvSalaEntrarHint">Nas salas pela internet, entram sem senha, se quem hospeda deixar.</span></span>
               <label class="switch"><input type="checkbox" id="atvSalaEntrar" role="switch" aria-labelledby="atvSalaEntrarLabel" aria-describedby="atvSalaEntrarHint"><span class="track" aria-hidden="true"></span></label>
             </div>
           </div>
           <h3>Chat da sala</h3>
           <div class="extra-card">
             <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="chatPreviaYoutubeLabel">Prévia dos vídeos do YouTube</span><span class="hint" id="chatPreviaYoutubeHint">A capa, o título e o canal embaixo do link. Para isso, o app pede ao YouTube só o vídeo do link.</span></span>
+              <span class="switch-linha-texto"><span id="chatPreviaYoutubeLabel">Prévia dos vídeos do YouTube</span><span class="hint" id="chatPreviaYoutubeHint">A capa e o título embaixo do link, pedidos ao YouTube.</span></span>
               <label class="switch"><input type="checkbox" id="chatPreviaYoutube" role="switch" aria-labelledby="chatPreviaYoutubeLabel" aria-describedby="chatPreviaYoutubeHint"><span class="track" aria-hidden="true"></span></label>
             </div>
           </div>
-          <h3>Mensagens privadas</h3>
-          <p class="hint">Vale só para este PC. O servidor guarda o texto por 30 dias de qualquer jeito, para chegar a quem está offline; imagens e arquivos nunca passam por ele.</p>
+          <h3>Mensagens privadas<button type="button" class="tip" data-tip="Vale só para este PC. O servidor guarda o texto por 30 dias de qualquer jeito, para chegar a quem está offline; imagens e arquivos nunca passam por ele." aria-label="Vale só para este PC. O servidor guarda o texto por 30 dias de qualquer jeito, para chegar a quem está offline; imagens e arquivos nunca passam por ele."></button></h3>
           <div class="settings-row"><span class="settings-label" id="dmRetencaoLabel">Histórico neste PC</span>
             <div class="seg" role="radiogroup" aria-labelledby="dmRetencaoLabel" aria-describedby="dmRetencaoHint">
               <label><input type="radio" name="dmRetencao" value="sempre"><span>Guardar para sempre</span></label>
@@ -1511,15 +1553,13 @@
           <p id="dmRetencaoHint" class="hint"></p>
           <div class="extra-card">
             <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="dmAvisoTextoLabel">Mostrar o texto da mensagem no aviso</span><span class="hint" id="dmAvisoTextoHint">Desligado, o aviso do Windows diz só quem mandou. Enquanto você transmite pelo Nebula, não mostra nem o nome. O Windows pode guardar o aviso na central de notificações.</span></span>
+              <span class="switch-linha-texto"><span id="dmAvisoTextoLabel">Mostrar o texto da mensagem no aviso</span><span class="hint" id="dmAvisoTextoHint">Desligado, diz só quem mandou. Transmitindo, não mostra nem o nome. O Windows pode guardar o aviso.</span></span>
               <label class="switch"><input type="checkbox" id="dmAvisoTexto" role="switch" aria-labelledby="dmAvisoTextoLabel" aria-describedby="dmAvisoTextoHint"><span class="track" aria-hidden="true"></span></label>
             </div>
           </div>
         </section>
         <!-- Ajuda: os roteiros do passo a passo guiado (renderer/tour.js), os mesmos do "Como entrar numa sala?" do Início -->
         <section id="settingsPanel-help" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-help" hidden>
-          <h3>Dicas</h3>
-          <label class="vd-check"><input type="checkbox" id="tipsOn"> Mostrar as dicas (o ícone <span class="tip-sample" aria-hidden="true">i</span> que explica ao passar o mouse)</label>
           <h3>Passo a passo</h3>
           <p class="hint">O app te guia na própria tela: acende o botão certo e segue quando você clica. Esc ou Sair do passo a passo para a qualquer hora.</p>
           <div id="tourListaAjuda" class="tour-lista-ajuda" role="group" aria-label="Roteiros do passo a passo"></div>

@@ -2376,7 +2376,7 @@ input[type="search"]::-webkit-search-cancel-button:hover { background: var(--tex
 .dm-online-person .hub-avatar::after { width: 12px; height: 12px; right: -1px; bottom: -1px; box-shadow: 0 0 0 3px var(--panel); }
 .dm-online-person.ativo .avatar { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
 .dm-online-person:hover .avatar, .dm-online-person:focus-visible .avatar { transform: translateY(-2px); }
-.dm-online-person:hover span, .dm-online-person:focus-visible span { color: var(--text); }
+.dm-online-person:is(:hover, :focus-visible) > span:not(.hub-avatar, .avatar) { color: var(--text); }
 .dm-online-person:focus-visible { outline: none; }
 .dm-online-person:focus-visible .avatar { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
 /* O cartão da atividade: desce da pessoa, por cima das conversas */
@@ -4912,3 +4912,62 @@ ul + .mj-lado-titulo { margin-top: 14px; }
 /* Ao vivo, o nome do Volume sai antes (o alto-falante se explica) para este caber na janela normal */
 @container palco (max-width: 960px) { .callbar:has(.cb-tela.ao-vivo) #cbVolume .cb-rotulo { display: none; } }
 @container palco (max-width: 790px) { .callbar #cbAjuda .cb-rotulo { display: none; } }
+
+/* ---------- Configurações: um ícone e um nome por linha, busca e opções raras recolhidas ---------- */
+.general-settings .settings-nav button[data-group] { flex-direction: row; align-items: center; gap: 10px; min-height: 38px; padding: 8px 12px; }
+.settings-nav button[data-group] svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+.settings-nav button[aria-current="true"] svg { color: var(--accent-text); }
+.general-settings .settings-busca { width: 100%; min-height: 36px; flex: none; box-sizing: border-box; margin-bottom: 6px; padding: 0 12px; border: 1px solid var(--field-line); border-radius: 999px;
+  background: var(--sunken); color: var(--surface-text); font: inherit; font-size: 13px; }
+.settings-busca::placeholder { color: var(--muted); opacity: 1; }
+.settings-busca:focus { border-color: var(--accent); outline: none; }
+.settings-busca::-webkit-search-cancel-button { display: none; }
+.settings-nav.buscando > button { display: none; }
+.settings-achados { display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
+.settings-achados[hidden], .switch-linha[hidden] { display: none; }
+.general-settings .settings-nav .settings-achados button { padding: 8px 12px; border-radius: 10px; font-size: 13px; }
+.switch-linha[hidden] + .switch-linha { padding-top: 0; border-top: 0; }
+.settings-mais { padding-top: 12px; border-top: 1px solid var(--line); }
+.settings-mais > summary { font-size: 14px; font-weight: 600; }
+.atv-agora { padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); color: var(--text); }
+.atv-agora:empty { display: none; }
+/* A opção achada pela busca acende uma vez e apaga */
+.opcao-achada { border-radius: 8px; animation: opcao-achada 1.4s ease-out; }
+@keyframes opcao-achada { 0%, 40% { background: var(--accent-soft); box-shadow: 0 0 0 6px var(--accent-soft); } }
+@media (prefers-reduced-motion: reduce) { .opcao-achada { animation: none; } }
+
+/* ---------- Movimento com o mouse em cima ----------
+   Só resposta ao mouse ou ao teclado, curta, com scale e translate (não refaz o layout). Fora do modo gamer e de "reduzir
+   movimento" nada disto existe. Duas ideias só:
+   1. Fileira de ícones ou fotos: a escolhida cresce e as vizinhas acompanham, como a dock do Mac.
+   2. O ícone faz um gesto do que o botão faz: Transmitir sobe, Sair vai para a porta, a engrenagem gira. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-gamer="on"]) {
+    & :is(.callbar .cb svg, .dm-online-list .hub-avatar, .dm-bar .dm-av, .settings-nav button[data-group] svg, .dm-bar-label svg, .sala-topo-btn svg, :is(.dm-panel, .dm-tela) .hub-conv .hub-avatar, .home-friend .hub-avatar, .home-acao-btn svg, .member .avatar) {
+      transition: scale .2s cubic-bezier(.2, .9, .3, 1.3), translate .2s cubic-bezier(.2, .9, .3, 1.3), rotate .3s cubic-bezier(.2, .8, .2, 1); }
+    /* 1. Dock */
+    & :is(.dm-online-list .hub-avatar, .dm-bar .dm-av) { transform-origin: 50% 100%; }
+    & .callbar .cb:is(:hover, :focus-visible) svg { scale: 1.25; }
+    & .callbar .cb:is(:has(+ .cb:hover), .cb:hover + .cb) svg { scale: 1.1; }
+    & .dm-online-list li:is(:hover, :focus-within) .hub-avatar { scale: 1.14; }
+    & .dm-online-person:is(:hover, :focus-visible) .avatar { transform: none; } /* cresce em vez de subir: os dois juntos cortavam a foto no alto */
+    & .dm-online-list li:is(:has(+ li:hover), li:hover + li) .hub-avatar { scale: 1.06; }
+    & .dm-bar .dm-slot:not(.open, .dragging):is(:hover, :focus-within) .dm-av { scale: 1.2; }
+    & .dm-bar .dm-slot:not(.open, .dragging):is(:has(+ .dm-slot:hover), .dm-slot:hover + .dm-slot) .dm-av { scale: 1.08; }
+    & :is(.hub-conv, .home-friend):hover .hub-avatar { scale: 1.08; }
+    & .member:hover .avatar { scale: 1.12; }
+    & .home-acao-btn:hover svg { scale: 1.12; }
+    /* 2. Gestos */
+    & .callbar #cbShare:hover svg { translate: 0 -2px; }
+    & .callbar :is(#cbSair, #cbLeave):hover svg { translate: 2px 0; }
+    & .dm-bar-label:hover svg { translate: 0 -2px; }
+    & #salaPainel:hover svg { translate: -2px 0; }
+    & .settings-nav button[data-group]:hover svg { scale: 1.15; }
+    & .settings-nav button[data-group="geral"]:hover svg { rotate: 60deg; }
+    /* Apertar afunda um pouco: o clique foi sentido */
+    & .callbar .cb:active svg { scale: .92; }
+    /* Trocar de aba nas Configurações: o conteúdo novo sobe de leve */
+    & .settings-main > .settings-section:not([hidden]) { animation: aba-entra .18s ease-out; }
+  }
+}
+@keyframes aba-entra { from { opacity: 0; translate: 0 6px; } }

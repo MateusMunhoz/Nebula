@@ -192,7 +192,7 @@ async function atvTick(forcar = false) {
   const tocando = faixa && !faixa.pausada ? faixa : null; // os amigos (e a prévia) só veem a que está tocando
   const texto = atvTexto(jogo, tocando, atv.tarefa);
   $('atvPreview').textContent = !jogos && !musica && !tarefa ? 'Nada aparece no seu perfil.'
-    : texto ? 'Aparece agora: ' + texto : 'Agora não há nada para mostrar (jogo não reconhecido, música pausada ou nenhum editor em uso).';
+    : texto ? 'Aparece agora: ' + texto : 'Agora não aparece nada. Abra um jogo ou toque uma música para ver aqui.';
   atvMudou(limparAtividade({ jogo, jogoImagem: atv.jogoImagem, jogoDesde: atv.jogoDesde, tarefa: atv.tarefa, tarefaDesde: atv.tarefaDesde, artista: faixa ? faixa.artista : '', faixa: faixa ? faixa.faixa : '', album: faixa?.album, capa: faixa?.capa, pausada: faixa?.pausada, spotify: faixa?.spotify }));
   if (!logado) return;
   const payload = { game: jogo, artist: tocando ? tocando.artista : '', title: tocando ? tocando.faixa : '' };
@@ -294,6 +294,7 @@ async function renderSteamJogos(recarregar = false) {
   $('steamStatus').textContent = !steamUi.jogos.length ? 'Nenhum jogo da Steam encontrado neste PC.'
     : novos.length ? `${novos.length === 1 ? '1 jogo novo' : novos.length + ' jogos novos'} para escolher.` : '';
   $('steamNovosBox').hidden = !novos.length;
+  if (novos.length) $('steamDetalhes').open = true; // tem jogo esperando escolha: não fica escondido
   $('steamNovos').replaceChildren(...novos.map((j) => steamLinha(j, steamUi.novosMarcados.has(j.id), (on) => {
     if (on) steamUi.novosMarcados.add(j.id); else steamUi.novosMarcados.delete(j.id);
   })));
@@ -411,6 +412,7 @@ function atvMudou(nova) {
 // A música mudou agora (main/atividade.js pelo midia.exe): a sala vê na hora; os amigos da conta, na próxima leitura
 function atvMusicaChegou(m) {
   if (!atvLigada('Musica')) return;
+  if (!m) return void atvTick(); // nada nos controles do Windows: a leitura completa ainda olha o título do Spotify
   atvMudou(limparAtividade({ jogo: atvLigada('Jogo') ? atv.jogo : '', jogoImagem: atvLigada('Jogo') ? atv.jogoImagem : '', jogoDesde: atvLigada('Jogo') ? atv.jogoDesde : 0, tarefa: atvLigada('Tarefa') ? atv.tarefa : '', tarefaDesde: atvLigada('Tarefa') ? atv.tarefaDesde : 0, artista: m?.artista, faixa: m?.faixa, album: m?.album, capa: m?.capa, pausada: m?.pausada, spotify: m?.spotify }));
 }
 function pedirAtv(id) {
