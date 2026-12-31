@@ -1,4 +1,4 @@
-p// audiocap.exe - captura o som do Windows ignorando um ou mais aplicativos.
+// audiocap.exe - captura o som do Windows ignorando um ou mais aplicativos.
 // Usa a API "process loopback" do Windows 10 2004+ / Windows 11.
 //
 //   audiocap.exe --list                          lista os apps que estão usando áudio, um por linha:
@@ -696,6 +696,27 @@ static std::string jsonEngines(const std::map<std::string, double> &m) {
   return s + "}";
 }
 
+// pid -> memória só dele, em bytes: a coluna "Memória" do Gerenciador de Tarefas. O conjunto de trabalho inteiro conta de
+// novo, em cada processo, o que eles dividem (as DLLs do Chromium), e a soma do app dava quase o triplo
+static std::map<DWORD, ULONGLONG> memoriaPrivada() {
+  struct Proc { ULONG proximo, threads; LARGE_INTEGER privada; BYTE resto[40]; USHORT nome[8]; LONG prioridade; HANDLE pid; };
+  static_assert(offsetof(Proc, pid) == 80);
+  using Fn = LONG(WINAPI *)(ULONG, PVOID, ULONG, PULONG);
+  static auto consulta = (Fn)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySystemInformation");
+  static std::vector<BYTE> buf(1 << 20);
+  std::map<DWORD, ULONGLONG> r;
+  LONG st = -1;
+  ULONG precisa = 0;
+  for (int i = 0; consulta && i < 4 && (st = consulta(5 /* SystemProcessInformation */, buf.data(), (ULONG)buf.size(), &precisa)) == (LONG)0xC0000004; i++) buf.resize(precisa + (1 << 16));
+  if (st < 0) return r;
+  for (BYTE *p = buf.data();;) {
+    auto *q = (Proc *)p;
+    r[(DWORD)(ULONG_PTR)q->pid] = (ULONGLONG)q->privada.QuadPart;
+    if (!q->proximo) return r;
+    p += q->proximo;
+  }
+}
+
 static int stats(DWORD root) {
   HMODULE pdh = LoadLibraryW(L"pdh.dll");
   auto open = pdh ? (PdhOpenQueryFn)GetProcAddress(pdh, "PdhOpenQueryW") : nullptr;
@@ -756,7 +777,7 @@ static int stats(DWORD root) {
     }
 
     std::string procs;
-    std::map<DWORD, ULONGLONG> seen;
+    std::map<DWORD, ULONGLONG> seen, ram = memoriaPrivada();
     for (DWORD pid : tree) {
       double cpu = 0;
       if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
@@ -769,9 +790,9 @@ static int stats(DWORD root) {
         }
         CloseHandle(h);
       }
-      char head[160];
-      snprintf(head, sizeof(head), "{\"pid\":%lu,\"name\":\"%s\",\"cpu\":%.1f,\"gpuMemMB\":%.0f,\"gpu\":",
-               pid, utf8(t.get(pid)->name).c_str(), cpu, memByPid[pid] / (1024.0 * 1024.0));
+      char head[200];
+      snprintf(head, sizeof(head), "{\"pid\":%lu,\"name\":\"%s\",\"cpu\":%.1f,\"ramMB\":%.0f,\"gpuMemMB\":%.0f,\"gpu\":",
+               pid, utf8(t.get(pid)->name).c_str(), cpu, ram[pid] / (1024.0 * 1024.0), memByPid[pid] / (1024.0 * 1024.0));
       if (!procs.empty()) procs += ",";
       procs += head + jsonEngines(gpuByPid[pid]) + "}";
     }

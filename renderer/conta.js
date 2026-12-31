@@ -159,7 +159,10 @@ const ATV_CADA_MS = 30 * 1000;
 const ATV_RENOVAR_MS = 60 * 1000;
 const atv = { leitura: 0, amigos: 0, ultimo: '', enviadoEm: 0, jogo: '', jogoImagem: '', jogoDesde: 0, tarefa: '', tarefaDesde: 0 };
 // Jogo e música: ligados por padrão (quem nunca mexeu); desligar fica salvo como '0'. O que estou fazendo (Tarefa): desligado por padrão
-const atvLigada = (k) => load('atividade' + k, k === 'Tarefa' ? '0' : '1') === '1';
+const atvEscolhida = (k) => load('atividade' + k, k === 'Tarefa' ? '0' : '1') === '1'; // em "Escolher o que aparece"
+// A chave geral, "Mostrar minha atividade". Quem já tinha desligado as três a encontra desligada
+const atvMostra = () => load('atividade', ['Jogo', 'Musica', 'Tarefa'].some(atvEscolhida) ? '1' : '0') === '1';
+const atvLigada = (k) => atvMostra() && atvEscolhida(k);
 
 function atvTexto(jogo, musica, tarefa = '') {
   const p = [];
@@ -586,11 +589,26 @@ function syncBioComConta(user) {
 }
 
 function setupConta() {
-  $('atvJogo').checked = atvLigada('Jogo');
-  $('atvMusica').checked = atvLigada('Musica');
-  $('atvTarefa').checked = atvLigada('Tarefa');
-  for (const [id, k] of [['atvJogo', 'Jogo'], ['atvMusica', 'Musica'], ['atvTarefa', 'Tarefa']]) {
-    $(id).onchange = () => { save('atividade' + k, $(id).checked ? '1' : '0'); atvAgendar(); if (k === 'Jogo') atvAgendarProcura(); atvRedesenhar(null); };
+  const partes = [['atvJogo', 'Jogo'], ['atvMusica', 'Musica'], ['atvTarefa', 'Tarefa']];
+  const mostrarChaves = () => {
+    $('atvTudo').checked = atvMostra();
+    $('atvDetalhes').hidden = !atvMostra();
+    for (const [id, k] of partes) $(id).checked = atvEscolhida(k);
+  };
+  const mudou = () => { mostrarChaves(); atvAgendar(); atvAgendarProcura(); atvRedesenhar(null); };
+  mostrarChaves();
+  $('atvTudo').onchange = () => {
+    save('atividade', $('atvTudo').checked ? '1' : '0');
+    if ($('atvTudo').checked && !partes.some(([, k]) => atvEscolhida(k))) { save('atividadeJogo', '1'); save('atividadeMusica', '1'); } // ligar sem nada escolhido não mostraria nada
+    mudou();
+  };
+  for (const [id, k] of partes) {
+    $(id).onchange = () => {
+      save('atividade' + k, $(id).checked ? '1' : '0');
+      if (!partes.some(([, x]) => atvEscolhida(x))) save('atividade', '0'); // desligou a última: a geral acompanha
+      mudou();
+      if (!atvMostra()) $('atvTudo').focus(); // a lista com esta chave acabou de fechar
+    };
   }
   $('previaTela').checked = PREVIA_DA_TELA; // a prévia da sua tela (transmitir.js)
   $('previaTela').onchange = () => setPreviaDaTela($('previaTela').checked);
@@ -638,4 +656,4 @@ function setupConta() {
   renderBio();
 }
 
-if (typeof module !== 'undefined') module.exports = { limparBio, atvTexto, limparAtividade, atvHa, atvLigada, limparHist, atvQuando };
+if (typeof module !== 'undefined') module.exports = { limparBio, atvTexto, limparAtividade, atvHa, atvLigada, atvMostra, limparHist, atvQuando };

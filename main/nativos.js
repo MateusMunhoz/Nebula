@@ -81,9 +81,7 @@ function startStats(sender) {
       const labels = processLabels();
       s.procs = s.procs.filter((p) => p.name.toLowerCase() !== 'conhost.exe'); // console do Windows dos ajudantes
       for (const p of s.procs) p.label = labels.get(p.pid) || (p.name === 'audiocap.exe' ? 'Ajudante (som, prioridade, estatísticas)' : p.name);
-      // A memória (RAM) de cada processo do app vem do Electron; o ajudante não está na lista dele (fica sem)
-      const mem = new Map(app.getAppMetrics().map((m) => [m.pid, Math.round((m.memory?.workingSetSize || 0) / 1024)]));
-      for (const p of s.procs) p.memMB = mem.get(p.pid) ?? null;
+      for (const p of s.procs) p.memMB = p.ramMB || null; // só a memória do processo, como no Gerenciador de Tarefas
       if (!sender.isDestroyed()) sender.send('stats', s);
     }
   });

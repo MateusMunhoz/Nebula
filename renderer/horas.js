@@ -23,8 +23,8 @@ function horasBarras(porDia) {
 async function horasPulso() {
   if (!horasLigadas() || !window.api?.horasMedir) return;
   try {
-    const jogo = atv.jogo;
-    const r = await window.api.horasMedir({ voz: !!voice.session, tela: !!state.sharing, musica: atvLigada('Musica'), jogo });
+    const jogo = atv.jogo; // a música conta mesmo com "Mostrar minha atividade" desligada: as horas são só suas
+    const r = await window.api.horasMedir({ voz: !!voice.session, tela: !!state.sharing, musica: atvEscolhida('Musica'), jogo });
     horas.jogo = jogo;
     horas.jogoTotal = Number(r?.jogoTotal) || 0;
   } catch { /* tenta no próximo */ }
@@ -52,8 +52,9 @@ async function renderHoras() {
   $('horasDados').hidden = vazio;
   $('horasApagar').hidden = vazio && horas.periodo === 0; // vazio num período curto ainda pode ter horas antigas
   if (vazio) return;
-  $('horasTotais').replaceChildren(...[['Jogando', t.jogo], ['Em programas', t.app], ['Ouvindo música', t.musica], ['Na voz', t.voz], ['Transmitindo', t.tela]]
-    .filter(([, seg]) => seg >= 60).map(([nome, seg]) => { const d = el('div', 'horas-total'); d.append(el('dt', '', nome), el('dd', '', horasTexto(seg))); return d; }));
+  $('horasTotais').replaceChildren(...[['Jogando', t.jogo], ['Em programas', t.app], ['Ouvindo música', t.musica], ['Na voz', t.voz], ['Ao vivo', t.tela]]
+    .filter(([nome, seg]) => seg >= 60 || nome === 'Ao vivo') // o tempo transmitindo fica sempre à vista
+    .map(([nome, seg]) => { const d = el('div', 'horas-total'); d.append(el('dt', '', nome), el('dd', '', horasTexto(seg || 0))); return d; }));
   // Barras: uma cor só; o valor de cada uma na dica do mouse e para o leitor de tela
   const barras = horasBarras(r.porDia), max = Math.max(...barras.map((b) => b.seg), 1);
   $('horasGrafico').hidden = barras.length < 2;

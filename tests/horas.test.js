@@ -84,6 +84,7 @@ test('o que está na frente: jogo da lista, da Steam ou de outra loja; programa 
   assert.deepEqual(q(f('EpicGamesLauncher.exe', 'Epic Games Launcher', 'C:\\Program Files\\Epic Games\\Launcher\\e.exe')), { tipo: 'app', nome: 'Epic Games Launcher' });
   assert.deepEqual(q(f('chrome.exe', 'Google Chrome', 'C:\\c.exe')), { tipo: 'app', nome: 'Google Chrome' });
   assert.deepEqual(q(f('foo.exe', '', 'C:\\foo.exe')), { tipo: 'app', nome: 'foo' });
+  assert.deepEqual(q(f('Nebula.exe', 'Electron', 'C:\\Programs\\Nebula\\Nebula.exe')), { tipo: 'app', nome: 'Nebula' });
   assert.equal(q(f('explorer.exe', 'Windows Explorer', 'C:\\Windows\\explorer.exe')), null);
   assert.equal(q(null), null);
 });
@@ -115,4 +116,10 @@ test('editor da Epic é programa e a moldura dos apps da loja não conta', () =>
   const f = (exe, caminho) => ({ exe, ociosoMs: 0, nome: 'X', caminho });
   assert.equal(oQueEstaNaFrente(f('unrealeditor.exe', 'C:\\Program Files\\Epic Games\\UE_5.4\\Engine\\UnrealEditor.exe')).tipo, 'app');
   assert.equal(oQueEstaNaFrente(f('applicationframehost.exe', 'C:\\Windows\\System32\\ApplicationFrameHost.exe')), null);
+});
+
+test('as horas que a 1.20.35 guardou como "Electron" viram Nebula, somadas às que já têm o nome', (t) => {
+  const { arquivo, abrir } = novo(t);
+  fs.writeFileSync(arquivo, JSON.stringify({ '2026-12-30': { app: { Electron: 600, Nebula: 60 } } }));
+  assert.deepEqual(abrir().resumo(1).itens, [{ tipo: 'app', nome: 'Nebula', seg: 660 }]);
 });
