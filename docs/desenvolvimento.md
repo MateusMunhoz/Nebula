@@ -81,6 +81,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | 17 | `conectividade.js` | Rede: Radmin ou rede local, VPN Razze (WireGuard) ou modo Internet (VPS) |
 | 18 | `sala.js` | Criar, entrar e sair, mensagens do servidor, sinalização, troca de host |
 | — | `certo-modelo.js`, `certo.js` | "Está tudo certo?": o primeiro transforma o que o app sabe em frases (sem interface, testado em `certo-modelo.test.js`); o segundo junta os dados, desenha e pergunta ao PC da outra pessoa por `signal` com `side: 'certo'` (`p` = pedido, `r` = resposta com `z` volume em zero, `m` sem microfone, `e` erro na saída; uma resposta por pessoa a cada 2 s, só na voz). App antigo não responde: "não deu para conferir" |
+| — | `testar.js` | "Testar o Nebula" (Configurações › Ajuda): internet, microfone, som e tela deste PC, sem sala; as frases (`TesteModelo`) são testadas em `testar.test.js` |
 | — | `saida-som.js` | "Ouvir em": a saída de som escolhida (`usarSaida(alvo)` em tudo que toca som), a que sumiu e voltou, o som de teste. Som novo no app? Passe por `usarSaida` |
 | 19 | `voz.js` | Volume por pessoa, mixer, quem fala, atenuação, barra da voz, cartão da pessoa (cria o `voice`) |
 | 20 | `porta-microfone.js` | Sensibilidade sem Web Audio (`MicGate`): ruído de fundo pelo percentil 10 dos últimos ~4 s, barulho constante, calibração, histerese, chance de voz (VAD) do RNNoise. Também roda em `require` nos testes |
@@ -167,6 +168,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 | `npm run test:rtc` | Áudio WebRTC de verdade entre duas janelas ocultas, sem o seu microfone | Não |
 | `npx electron tests/e2e/so-ouvir.cjs` | Voz sem microfone: dois apps em janelas invisíveis (`dois-apps.cjs`), cada erro do microfone, ouvir, ganhar e perder o microfone na mesma conexão | Não |
 | `npx electron tests/e2e/tudo-certo.cjs` | "Está tudo certo?": o quadro com dois apps em janelas invisíveis, os botões, o app antigo que não responde e as mensagens inválidas | Não |
+| `npx electron tests/e2e/testar-nebula.cjs` | "Testar o Nebula" numa janela invisível, com a captura de tela de verdade e microfone falso (`REAL=1` usa o servidor padrão) | Não |
 | `npm run test:clipe` | Clipe com H.264 e som de verdade (WebCodecs): monta o MP4 e abre num `<video>`; depois o modo "uma por pessoa" com uma faixa ao vivo dentro do app (uns 25 s) | Não |
 | `npm run test:e2e` | Tudo de ponta a ponta (uns 10 minutos) | Sim |
 | `npx electron tests/e2e/carga.cjs` | Se o app abre sem erro e os nomes globais existem (5 s) | Não |

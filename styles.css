@@ -1227,6 +1227,14 @@ fieldset.group > legend { margin-bottom: 6px; }
 .certo-linha .btn { flex: none; }
 .certo-icone { flex: none; display: flex; color: var(--muted); }
 .certo-icone svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.teste-topo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 10px 0 4px; }
+.teste-topo .hint { margin: 0; }
+#testeBtn[aria-disabled=true] { opacity: .6; cursor: default; }
+.teste-lista { list-style: none; margin: 0 0 20px; padding: 0; }
+.teste-lista .certo-linha { flex-wrap: wrap; }
+.teste-lista .certo-linha p { flex: 1 1 260px; }
+.teste-acoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.teste-lista .certo-linha strong { display: block; font-weight: 600; }
 .certo-linha.ok .certo-icone { color: var(--ok-text); }
 .certo-linha.problema .certo-icone, .certo-linha.atencao .certo-icone { color: var(--warn-text); }
 .toasts.por-cima { z-index: 31; } /* aberto com uma janela na frente: por cima dela (.utility-popup é 30) */
