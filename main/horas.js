@@ -24,8 +24,10 @@ function limparDias(dados) {
     if (!DIA.test(dia) || !tipos || typeof tipos !== 'object') continue;
     dias[dia] = Object.create(null);
     for (const t of TIPOS) for (const [n, s] of Object.entries(tipos[t] || {}).slice(0, NOMES_MAX)) {
-      const nome = limparNome(n);
-      if (nome && Number.isFinite(s) && s > 0) (dias[dia][t] ||= Object.create(null))[nome] = Math.min(s, 86400);
+      const nome = t === 'app' && n === 'Electron' ? 'Nebula' : limparNome(n); // a 1.20.35 contava o próprio Nebula como "Electron"
+      if (!nome || !Number.isFinite(s) || s <= 0) continue;
+      const lista = (dias[dia][t] ||= Object.create(null));
+      lista[nome] = Math.min((lista[nome] || 0) + s, 86400);
     }
   }
   return dias;

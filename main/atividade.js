@@ -468,7 +468,8 @@ function oQueEstaNaFrente(foco, steam = []) {
   const caminho = (foco.caminho || '').toLowerCase();
   const daSteam = steam.find((j) => j.pasta && caminho.startsWith(j.pasta.toLowerCase() + '\\'));
   if (daSteam) return { tipo: 'jogo', nome: daSteam.nome };
-  const nome = foco.nome || foco.exe.replace(/\.exe$/, '');
+  // "Electron": app feito com ele que não trocou a descrição do .exe (o próprio Nebula até a 1.20.35): vale o nome do arquivo
+  const nome = foco.nome && foco.nome !== 'Electron' ? foco.nome : path.win32.basename(foco.caminho || foco.exe).replace(/\.exe$/i, '');
   const pasta = PASTA_DE_LOJA.exec(foco.caminho || '')?.[1];
   return { tipo: pasta && !PROGRAMAS[foco.exe] && !/^UE_|launcher|client|redist/i.test(pasta + ' ' + foco.exe) ? 'jogo' : 'app', nome };
 }

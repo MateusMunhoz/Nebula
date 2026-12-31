@@ -2319,7 +2319,7 @@ input[type="search"]::-webkit-search-cancel-button:hover { background: var(--tex
 /* Mensagens diretas (renderer/mensagens.js). Barra de conversas: uma faixa fina embaixo, até a barrinha. O envelope
    abre o painel com quem está online e as conversas; Adicionar amigo sobe por cima.
    Cada conversa é um chip; aberta, o chip vira o rodapé de uma janela que sobe por cima do conteúdo */
-:root { --dm-h: 34px; }
+:root { --dm-h: 44px; }
 .has-dm-bar main { height: calc(100% - var(--dm-h)); }
 .has-dm-bar #workspacePanes { bottom: calc(16px + var(--dm-h)); }
 .has-dm-bar.workspace-wide #workspacePanes { bottom: calc(116px + var(--dm-h)); }
@@ -2511,7 +2511,8 @@ input[type="search"]::-webkit-search-cancel-button:hover { background: var(--tex
 /* Cada conversa fechada é só a foto (34 px). Só uma abre por vez, presa ao envelope (44 px): a janela desce até o pé
    da barra, com o nome e os botões no topo; a vaga dela some e as outras fotos vão para depois da janela */
 .dm-slots { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
-.dm-slot { position: relative; flex: 0 0 34px; display: flex; }
+.dm-slot { position: relative; flex: 0 0 38px; display: flex; }
+.dm-slot.larga:not(.open) { flex-basis: 168px; }
 .dm-bar { --dm-win-h: min(460px, calc(100vh - 180px)); }
 .dm-slots:has(> .dm-slot.open:not([hidden])) { padding-left: 334px; } /* 340 da janela, menos o vão de 6 depois do envelope */
 .dm-slot.open { position: static; flex: 0 0 0; margin-right: -6px; }
@@ -2526,7 +2527,19 @@ input[type="search"]::-webkit-search-cancel-button:hover { background: var(--tex
 .dm-slot.open .dm-name { font-weight: 600; }
 .dm-chip:hover .dm-av .avatar, .dm-chip:focus-visible .dm-av .avatar { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--line-strong); }
 .dm-slot.open .dm-chip .dm-av .avatar { box-shadow: none; }
-.dm-chip.offline .dm-av .avatar { background-color: var(--panel-3); color: var(--muted); }
+.dm-slot:not(.open) .dm-av .avatar { width: 30px; height: 30px; font-size: 12px; }
+/* Offline: a foto apagada, sem bolinha; a letra guarda um pouco da cor da pessoa. Assim quem está online salta à vista */
+.dm-chip.offline .dm-av .avatar { background-color: color-mix(in srgb, var(--person, var(--primary)) 28%, var(--panel-3)); color: var(--text); }
+.dm-slot:not(.open) .dm-chip.offline:not(:hover, :focus-visible, .has-unread) .dm-av .avatar { opacity: .6; }
+.dm-av .hub-avatar:not(.on)::after, .dm-foto-voce ~ .dm-dot { display: none; } /* nem offline nem as suas anotações têm bolinha */
+.dm-quem { display: none; }
+.dm-slot.larga:not(.open) .dm-quem { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
+.dm-quem > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.dm-quem strong { font-weight: 650; color: var(--text); }
+.dm-quem small { color: var(--muted); }
+.dm-slot.larga:not(.open) .dm-chip { justify-content: flex-start; margin: 3px 0; padding: 0 10px 0 6px; border-radius: 10px; background: var(--panel-2); }
+.dm-slot.larga:not(.open) .dm-chip:is(:hover, :focus-visible) { background: var(--panel-3); }
+.dm-slot.larga:not(.open) .dm-chip:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .dm-dot { position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 2px var(--panel); }
 .dm-dot.on { background: var(--ok); }
 .dm-chip.offline .dm-dot { display: none; }

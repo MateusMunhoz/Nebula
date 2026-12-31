@@ -460,6 +460,10 @@ function dmElements(c) {
   // o mouse em cima. Aberta, a foto, o nome e os botões viram a barra do topo da janela (CSS: .dm-slot.open .dm-chip)
   const av = document.createElement('span');
   av.className = 'dm-av';
+  const quem = document.createElement('span'); // na barra, quem está online: o nome e o que está fazendo (dmFazendo)
+  quem.className = 'dm-quem';
+  quem.setAttribute('aria-hidden', 'true'); // o chip já diz isso no aria-label
+  quem.append(document.createElement('strong'), document.createElement('small'));
   const dot = document.createElement('span');
   dot.className = 'dm-dot';
   const badge = document.createElement('span');
@@ -483,9 +487,9 @@ function dmElements(c) {
   const extra = document.createElement('span');
   extra.className = 'dm-chip-extra';
   extra.append(nomeBox, call, telaBtn, mais, pin, min, close);
-  chip.append(av, extra);
+  chip.append(av, quem, extra);
   slot.append(win, chip);
-  c.el = { slot, win, list, empty, status, input, chip, av, dot, name, sub, badge, pin, min, telaBtn, modo, resposta, attach };
+  c.el = { slot, win, list, empty, status, input, chip, av, quem, dot, name, sub, badge, pin, min, telaBtn, modo, resposta, attach };
   return c.el;
 }
 
@@ -613,8 +617,12 @@ function renderDmWindow(c, open) {
   el.dot.title = online ? STATUS[statusDoAmigo(c.id)].rotulo.replace('Disponível', 'Online') : 'Offline';
   el.chip.classList.toggle('offline', !online && !dmEhVoce(c.id));
   el.chip.classList.toggle('muda', dmMuda(c.id));
-  el.chip.setAttribute('aria-label', `${friendName(c.id)}, ${online ? 'online' : 'offline'}${c.unread ? `, ${c.unread} não ${c.unread === 1 ? 'lida' : 'lidas'}` : ''}`);
+  el.chip.setAttribute('aria-label', `${friendName(c.id)}, ${online ? dmFazendo(c.id) : 'offline'}${c.unread ? `, ${c.unread} não ${c.unread === 1 ? 'lida' : 'lidas'}` : ''}`);
   el.name.textContent = friendName(c.id);
+  const fazendo = online ? dmFazendo(c.id) : '';
+  el.quem.firstChild.textContent = friendName(c.id);
+  el.quem.lastChild.textContent = fazendo;
+  if (online && !open) el.chip.title += ` · ${fazendo}`; // cortado com "…" quando não cabe
   if (el.av.dataset.name !== friendName(c.id)) { // a foto (a inicial na cor da pessoa) só muda junto com o nome
     el.av.dataset.name = friendName(c.id);
     el.av.querySelector('.avatar')?.remove();
@@ -647,6 +655,12 @@ function renderDmWindow(c, open) {
   el.empty.hidden = c.messages.some((m) => !dmOculta(c, m));
   if (dmEhVoce(c.id)) el.empty.textContent = 'Escreva aqui o que quiser lembrar: um link, uma senha de sala, uma ideia. Só você vê, e fica só neste PC.' + (dmRetencaoDias() ? ' Com o histórico em 30 dias, as anotações também somem depois disso.' : '');
   else el.empty.textContent = `Comece a conversa com ${friendName(c.id)}. As mensagens são criptografadas de ponta a ponta: só vocês dois leem. Com os dois online, vão direto de PC para PC (e dá para mandar imagens e arquivos); senão, pelo servidor, que guarda por 30 dias. Ficam salvas, protegidas, neste PC.`;
+}
+
+// O que o amigo online está fazendo, para a barra: a sala, o jogo ou a música; senão, o status
+function dmFazendo(id) {
+  const f = friendsData.friends.find((x) => x.id === id), atv = f && dmAtividade(f);
+  return textoSalaDoAmigo(f) || (atv ? `${atv.jogo ? 'Jogando' : 'Ouvindo'} ${atv.nome}` : STATUS[statusDoAmigo(id)].rotulo.replace('Disponível', 'Online'));
 }
 
 function renderDmBar() {
@@ -763,11 +777,17 @@ function renderDmBarHint() {
 }
 
 // ---------- Largura: o que não cabe vai para o "+N" ----------
-// Aberta, a conversa ocupa 340px logo depois do envelope; minimizada, 34px (as larguras do CSS de .dm-slot)
-const DM_W_OPEN = 340, DM_W_CHIP = 34, DM_GAP = 6, DM_W_MORE = 44;
+// Aberta, a conversa ocupa 340px logo depois do envelope; minimizada, só a foto; quem está online, a foto com o nome e o
+// que está fazendo, se couber todo mundo assim (as larguras do CSS de .dm-slot)
+const DM_W_OPEN = 340, DM_W_CHIP = 38, DM_W_LARGA = 168, DM_GAP = 6, DM_W_MORE = 44;
+const dmLarga = (b) => !b.open && !dmEhVoce(b.id) && friendOnline(b.id);
+let dmComNomes = true;
 function dmVisibleCount() {
   const avail = $('dmBar').clientWidth - $('dmBarLabel').offsetWidth - 10 - DM_GAP;
-  const widths = dm.bar.map((b) => (b.open ? DM_W_OPEN : DM_W_CHIP) + DM_GAP);
+  const largura = (b) => (b.open ? DM_W_OPEN : dmComNomes && dmLarga(b) ? DM_W_LARGA : DM_W_CHIP) + DM_GAP;
+  dmComNomes = true;
+  dmComNomes = dm.bar.reduce((a, b) => a + largura(b), 0) <= avail;
+  const widths = dm.bar.map(largura);
   if (widths.reduce((a, w) => a + w, 0) <= avail) return dm.bar.length;
   let used = DM_W_MORE + DM_GAP, n = 0;
   while (n < widths.length && used + widths[n] <= avail) used += widths[n++];
@@ -775,7 +795,7 @@ function dmVisibleCount() {
 }
 function fitDmBar() {
   const shown = dmVisibleCount();
-  dm.bar.forEach((b, i) => { const el = dm.convs.get(b.id)?.el; if (el) el.slot.hidden = i >= shown; });
+  dm.bar.forEach((b, i) => { const el = dm.convs.get(b.id)?.el; if (el) { el.slot.hidden = i >= shown; el.slot.classList.toggle('larga', dmComNomes && dmLarga(b)); } });
   const hidden = dm.bar.slice(shown);
   const more = $('dmMore');
   more.hidden = !hidden.length;
