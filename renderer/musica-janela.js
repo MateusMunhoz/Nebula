@@ -346,6 +346,7 @@ function alternarSoMusica() {
     if (fone && voice.deafened) voice.deafen();
   } else {
     soMusica = { fone: !!voice.session && !voice.deafened, naVoz: !!voice.session };
+    conferirTts();
     if (soMusica.fone) voice.deafen();
     toast('Só a música: vozes e transmissões ficam mudas, e o seu microfone desliga.', 'info', { label: 'Voltar a ouvir todos', run: () => { if (soMusica) alternarSoMusica(); } });
   }

@@ -29,6 +29,7 @@ function setVol(id, patch) {
   else volumes[key] = v;
   save('volumes', JSON.stringify(volumes));
   mixer.apply(id);
+  conferirTts();
   applyScreenVolume(id);
   renderMembers();
   renderVoiceAvatars();
@@ -190,6 +191,7 @@ const mixer = {
   },
   deafen(on) {
     this.deafened = !!on;
+    conferirTts();
     for (const id of this.nodes.keys()) this.apply(id);
   },
   apply(id) {
@@ -272,6 +274,7 @@ function setSilencio(lista) {
   const antes = silencioDe(state.myId);
   state.silencio = (Array.isArray(lista) ? lista : []).slice(0, 100).filter((e) => e && typeof e.chave === 'string')
     .map((e) => ({ chave: e.chave.slice(0, 66), ids: (Array.isArray(e.ids) ? e.ids : []).slice(0, 50).filter((x) => typeof x === 'string' && /^\d{1,6}$/.test(x)), por: String(e.por || '').slice(0, 32), surdo: e.surdo === true }));
+  conferirTts();
   const agora = silencioDe(state.myId);
   if (!agora) silencioAplicado = '';
   else if (!antes || antes.surdo !== agora.surdo) silencioAplicado = ''; // silêncio novo (ou virou ensurdecer): aplica de novo
