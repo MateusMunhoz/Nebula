@@ -300,3 +300,19 @@ test('tarefa: desligada por padrão; jogo e música continuam ligados por padrã
     assert.equal(atvLigada('Musica'), true);
   } finally { global.load = antes; }
 });
+
+test('a chave geral manda em todas; quem já tinha desligado as três a encontra desligada', () => {
+  const antes = global.load, guardado = {};
+  global.load = (k, padrao) => guardado[k] ?? padrao;
+  try {
+    const { atvLigada, atvMostra } = require('../renderer/conta');
+    assert.equal(atvMostra(), true);
+    guardado.atividade = '0';
+    assert.equal(atvLigada('Musica'), false);
+    delete guardado.atividade;
+    Object.assign(guardado, { atividadeJogo: '0', atividadeMusica: '0', atividadeTarefa: '0' });
+    assert.equal(atvMostra(), false);
+    guardado.atividadeTarefa = '1';
+    assert.deepEqual(['Jogo', 'Musica', 'Tarefa'].map(atvLigada), [false, false, true]);
+  } finally { global.load = antes; }
+});

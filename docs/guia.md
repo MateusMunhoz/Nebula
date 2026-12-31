@@ -467,7 +467,7 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
 - **Avisos que ficam:** quando o microfone, a voz, o som ou a transmissão dão erro, o aviso não some sozinho: ele fica no canto
   das telas com o botão que resolve (**Tentar de novo**, **Escolher outro microfone**…), até você agir, fechar no **×** ou o
   problema acabar.
-- **Está tudo certo?** (no topo das telas): um quadro que diz, em frases, se o seu microfone está ligado e captando, onde o
+- **Está tudo certo?** (no topo das telas): serve para descobrir por que alguém não ouve você. Um quadro diz, em frases, se o seu microfone está ligado e captando, onde o
   som sai (com som de teste) e, para cada pessoa da voz, se ela ouve você ou por que não: microfone desligado, canais
   diferentes, o som dela desligado, a conexão que caiu, a internet ruim, ou o seu volume em zero no PC dela. O que dá para
   resolver daqui tem um botão. Para perguntar de uma pessoa só: botão direito nela › **Por que Fulano não me ouve?** Se o
@@ -674,7 +674,10 @@ No rodapé, **Enviar dados técnicos** (marcado) manda a versão do app, o siste
 
 Em **Configurações › Privacidade** (a aba **Perfil** do seu perfil tem um link para lá), cada coisa que aparece no seu perfil é
 uma escolha sua. O jogo e a música vêm **ligados por padrão** (dá para desligar já na primeira entrada, no passo **Quem é você?**,
-ou aqui a qualquer hora); os jogos da Steam só aparecem depois que você marca cada um:
+ou aqui a qualquer hora); os jogos da Steam só aparecem depois que você marca cada um.
+
+**Mostrar minha atividade** liga ou desliga tudo de uma vez; desligada, nada aparece. Em **Escolher o que aparece**, cada coisa
+tem a sua chave (as escolhas ficam guardadas quando você desliga a geral):
 
 - **Mostrar o jogo que estou jogando:** o app reconhece o jogo pelo nome do programa aberto, numa lista de jogos conhecidos (Valorant,
   Counter-Strike 2, League of Legends, Fortnite, GTA V e outros; a lista está em `main/atividade.js`). Programa que não está
@@ -706,7 +709,7 @@ Embaixo das caixinhas, o app mostra **o que os amigos veem agora**. Só os amigo
 amigos precisa de conta; sem conta nada vai ao servidor. Vale no Windows.
 
 Numa sala, quem está nela também vê (com ou sem conta): no seu perfil aparece, numa linha compacta cada (o tipo vira um ícone pequeno à direita, com o nome na dica), **Ouvindo agora** (a capa, com um disco de vinil saindo dela e girando, a faixa, o artista e o álbum; pausou, o disco volta para dentro da capa, as barrinhas param, a dica diz **Pausada** e a linha some depois de 3 minutos; no modo gamer e com "reduzir movimento" do Windows o disco fica parado; com o mouse em cima aparece o nome inteiro, e clicar abre a música no Spotify, pelo navegador) e
-**Jogando** (o nome do jogo, há quanto tempo você joga e o ícone do próprio programa do jogo, nítido e sem recorte), e na sua linha da lista vem a música (o símbolo do Spotify, de qualquer player, e só o artista; a faixa aparece com o mouse em cima) ou o jogo embaixo do nome; com os dois, a linha mostra a música
+**Jogando** (o nome do jogo, há quanto tempo você joga e o ícone do próprio programa do jogo, nítido e sem recorte), e na sua linha da lista vem a música (o símbolo do Spotify, de qualquer player, a faixa e o artista; inteiros com o mouse em cima) ou o jogo embaixo do nome; com os dois, a linha mostra a música
 e um controle azul, junto dos ícones de microfone e fone, avisa que você está jogando (o nome do jogo aparece com o mouse em cima). Passa direto de PC para PC, não fica guardado e atualiza em até 30 s.
 
 Embaixo, o perfil mostra **Atividade**: um mosaico com os últimos jogos e músicas (até 5, dos 3 jogos e 3 músicas guardados), do mais novo ao mais velho. O mais novo fica no bloco grande, com o nome e "hoje", "ontem" ou "há 3 dias"; nos outros, o nome aparece com o mouse em cima. Clicar numa música abre no Spotify. Não repete o que está tocando ou jogando agora. A lista fica guardada no seu PC (uns 30 KB, não cresce, só dos últimos 30 dias) e vai só para quem abre o seu perfil. Segue as caixinhas de jogo e de música; em **Configurações › Atividade**, **Mostrar os últimos 3 jogos e 3 músicas no perfil** desliga só essa parte e apaga o que estava guardado.
@@ -916,7 +919,7 @@ Tem duas abas: **Desempenho** e **Transmissão**.
 ### Desempenho
 
 - **Cada cartão** mostra o número de agora, a **média dos últimos 30 s** com mínimo e pico, e um **gráfico dos últimos 10 minutos**. A faixa no fim do gráfico marca os 30 s da média.
-- **À vista:** quanto o app usa do **processador**, da **memória (RAM)** e da **placa de vídeo**, e quanto está **enviando** e **recebendo** pela rede (Mbps). São os mesmos números do Gerenciador de Tarefas. No Mac e no Linux, processador e memória vêm do próprio app (a placa de vídeo não dá para medir lá); antes, no Mac, esta aba ficava vazia.
+- **À vista:** quanto o app usa do **processador**, da **memória (RAM)** e da **placa de vídeo**, e quanto está **enviando** e **recebendo** pela rede (Mbps). São os mesmos números do Gerenciador de Tarefas (a memória, no Windows, é a de cada processo, sem contar de novo o que eles dividem). No Mac e no Linux, processador e memória vêm do próprio app (a placa de vídeo não dá para medir lá); antes, no Mac, esta aba ficava vazia.
 - **Mais detalhes** (fechado, clique para abrir): codificação e decodificação de vídeo (com a média do PC inteiro, que inclui o jogo), quadros capturados e enviados, o codificador de verdade (por exemplo, "H.264 com OpenH264 (processador)"; para quem só assiste, o Chromium não diz qual é o decodificador) e cada processo do app com a memória de vídeo.
   - Se "capturados" cai durante o jogo, a placa de vídeo estava ocupada.
   - Se "enviados" cai e "capturados" não, o problema é a internet ou a codificação.
@@ -937,11 +940,12 @@ A configuração de outra pessoa só aparece se ela e o host estiverem na versã
 
 ### Suas horas
 
-Em **Seu perfil › Horas**: quanto tempo você jogou, usou cada programa, ouviu música, ficou na voz e transmitiu, em **Hoje**, **7 dias**,
+Em **Seu perfil › Horas**: quanto tempo você jogou, usou cada programa, ouviu música, ficou na voz e transmitiu (**Ao vivo**), em **Hoje**, **7 dias**,
 **30 dias** ou **Tudo**. Só você vê.
 
 - **O que conta:** o jogo ou programa que está na frente. Programa para de contar depois de 5 minutos sem teclado nem mouse; jogo, depois
-  de 30, porque o Windows não percebe o controle. Só com o Nebula aberto; jogos, programas e música, só no Windows.
+  de 30, porque o Windows não percebe o controle. Só com o Nebula aberto; jogos, programas e música, só no Windows. A
+  música conta com **Música que estou ouvindo** ligada, mesmo sem **Mostrar minha atividade**.
 - **Onde fica:** cifrado neste PC, em totais por dia. Nunca o nome do arquivo, da página ou o horário.
 - **Apagar:** a lixeira de cada linha, ou **Apagar tudo**. Desligar **Contar minhas horas** para a contagem e mantém o que já tem.
 - No seu perfil, o jogo aberto mostra também o total, a partir de 1 hora ("62 h no total").

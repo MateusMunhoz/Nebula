@@ -343,24 +343,18 @@ async function jogoDaSteamAberto(permitidos) {
 
 // ---------- O ícone do jogo (perfil) ----------
 // O ícone do próprio .exe que está aberto, 48x48 (o "grande" do Windows), em PNG para manter o fundo transparente:
-// nítido no tamanho em que aparece e sem recorte. O caminho do .exe vem do PowerShell (Get-Process), uma vez por jogo:
+// nítido no tamanho em que aparece e sem recorte. O caminho do .exe vem do foco.exe --onde, uma vez por jogo (o
+// PowerShell não vê o caminho dos jogos com anticheat, como o Tarkov):
 // pelo nome do executável (lista JOGOS) ou, na Steam, o maior processo aberto de dentro da pasta do jogo.
 const ICONE_MAX = 20000;
 const icones = new Map(); // nome do jogo -> { url, em } (sem ícone tenta de novo depois de 1 min)
-const caminhoDoProcesso = (script) => new Promise((resolve) => {
-  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 8000, encoding: 'utf8' },
-    (erro, saida) => { const p = erro ? '' : String(saida || '').trim().split(/\r?\n/)[0].trim(); resolve(/^[a-z]:\\.+\.exe$/i.test(p) ? p : ''); });
-});
-const aspasPs = (s) => "'" + String(s).replace(/'/g, "''") + "'";
-async function exeDoJogo({ exe, pasta }) {
-  if (exe && /^[\w .-]+\.exe$/i.test(exe)) {
-    return caminhoDoProcesso(`(Get-Process -Name ${aspasPs(exe.replace(/\.exe$/i, ''))} -ErrorAction SilentlyContinue | Where-Object Path | Select-Object -First 1).Path`);
-  }
-  if (pasta) {
-    const raiz = pasta.replace(/\\?$/, '\\');
-    return caminhoDoProcesso(`(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith(${aspasPs(raiz)}, [StringComparison]::OrdinalIgnoreCase) } | Sort-Object WorkingSet64 -Descending | Select-Object -First 1).Path`);
-  }
-  return '';
+function exeDoJogo({ exe, pasta }) {
+  const alvo = exe && /^[\w .-]+\.exe$/i.test(exe) ? exe : pasta;
+  if (!alvo) return Promise.resolve('');
+  return new Promise((resolve) => {
+    execFile(caminhoFoco(), ['--onde', path.normalize(alvo).replace(/\\$/, '')], { windowsHide: true, timeout: 8000, encoding: 'utf8' },
+      (erro, saida) => { const p = erro ? '' : String(saida || '').trim(); resolve(/^[a-z]:\\.+\.exe$/i.test(p) ? p : ''); });
+  });
 }
 async function iconeDoJogo(nome, onde) {
   const visto = icones.get(nome);

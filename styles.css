@@ -4427,7 +4427,8 @@ body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e
 .settings-aviso[hidden] { display: none; }
 .settings-aviso strong { color: var(--text); }
 .dialog.general-settings { border-radius: 24px; }
-.general-settings .settings-tabs [role=tab] { border-radius: 999px; }
+.general-settings .settings-tabs [role=tab] { border-radius: 8px 8px 0 0; } /* redonda embaixo, a linha da aba aberta virava uma curva */
+.general-settings .settings-tabs [role=tab]:focus-visible { outline-offset: -2px; }
 /* Alvos de 32 px (deslizante: 24) e as partes recolhidas (Ajustes finos, sons menos usados) */
 #generalSettingsDialog input[type=range] { height: 24px; margin: 0; }
 #generalSettingsDialog .vd-check { min-height: 32px; }

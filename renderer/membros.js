@@ -91,14 +91,14 @@ function memberRow(id, name, sharing) {
   if (atv) {
     const linha = document.createElement('span');
     linha.className = 'matv';
-    // Música: sempre o símbolo do Spotify (marca "está ouvindo", de qualquer player) e só o artista; a faixa fica na
-    // dica e no perfil
+    // Música: sempre o símbolo do Spotify (marca "está ouvindo", de qualquer player), a faixa e o artista. Sem espaço,
+    // quem corta é o artista; inteiro na dica
     const icone = document.createElement('span');
     icone.className = 'matv-icon' + (atv.artista ? ' spotify' : ' jogo');
     icone.innerHTML = atv.artista ? ICON.spotify : atv.jogo ? ICON.game : /^(Codando|Criando)/.test(atv.tarefa) ? ICON.code : ICON.monitor;
     const texto = document.createElement('span');
     texto.className = 'matv-text';
-    texto.textContent = atv.artista || (atv.jogo ? `Jogando ${atv.jogo}` : atv.tarefa);
+    texto.textContent = [atv.faixa, atv.artista].filter(Boolean).join(' — ') || (atv.jogo ? `Jogando ${atv.jogo}` : atv.tarefa);
     if (atv.artista) linha.title = (atv.faixa ? `${atv.faixa} — ${atv.artista}` : atv.artista) + (atv.spotify ? ' · Spotify' : '');
     linha.append(icone, texto);
     info.append(linha);

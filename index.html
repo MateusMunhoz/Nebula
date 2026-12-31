@@ -1513,6 +1513,18 @@
           <p id="atvPreview" class="hint atv-agora" role="status" aria-live="polite"></p>
           <div class="extra-card">
             <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="atvTudoLabel">Mostrar minha atividade</span><span class="hint" id="atvTudoHint">O jogo e a música de agora, no seu perfil</span></span>
+              <label class="switch"><input type="checkbox" id="atvTudo" role="switch" aria-labelledby="atvTudoLabel" aria-describedby="atvTudoHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="atvHistLabel">Últimos 3 jogos e 3 músicas no perfil</span><span class="hint" id="atvHistHint">Desligar apaga o que está guardado.</span></span>
+              <label class="switch"><input type="checkbox" id="atvHist" role="switch" aria-labelledby="atvHistLabel" aria-describedby="atvHistHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+          </div>
+          <details id="atvDetalhes" class="stat-more settings-mais">
+            <summary>Escolher o que aparece</summary>
+          <div class="extra-card">
+            <div class="switch-linha">
               <span class="switch-linha-texto"><span id="atvJogoLabel">Jogo que estou jogando</span></span>
               <label class="switch"><input type="checkbox" id="atvJogo" role="switch" aria-labelledby="atvJogoLabel"><span class="track" aria-hidden="true"></span></label>
             </div>
@@ -1524,11 +1536,8 @@
               <span class="switch-linha-texto"><span id="atvTarefaLabel">O que estou fazendo no PC</span><span class="hint" id="atvTarefaHint">Codando, desenhando, editando vídeo… nunca o arquivo nem o projeto</span></span>
               <label class="switch"><input type="checkbox" id="atvTarefa" role="switch" aria-labelledby="atvTarefaLabel" aria-describedby="atvTarefaHint"><span class="track" aria-hidden="true"></span></label>
             </div>
-            <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="atvHistLabel">Últimos 3 jogos e 3 músicas no perfil</span><span class="hint" id="atvHistHint">Desligar apaga o que está guardado.</span></span>
-              <label class="switch"><input type="checkbox" id="atvHist" role="switch" aria-labelledby="atvHistLabel" aria-describedby="atvHistHint"><span class="track" aria-hidden="true"></span></label>
-            </div>
           </div>
+          </details>
           <details id="steamDetalhes" class="stat-more settings-mais">
             <summary id="steamTitle">Escolher os jogos da Steam</summary>
             <div class="group-head">
@@ -1767,6 +1776,7 @@
         <div><h2 id="certoTitulo"></h2><p class="hint" id="certoResumo" role="status"></p></div>
         <button id="certoFechar" class="btn icon" type="button"></button>
       </div>
+      <p class="hint certo-explica">Serve para descobrir por que alguém não ouve você: confere seu microfone, seu som e a conexão com cada pessoa da voz. Onde dá para resolver, aparece um botão.</p>
       <div id="certoCorpo" class="certo-corpo"></div>
     </div>
   </div>

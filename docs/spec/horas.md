@@ -7,7 +7,7 @@
 |---|---|
 | Jogo | Na frente. Sem teclado nem mouse, segue por até 30 min (o Windows não conta o controle como uso) |
 | Programa | Na frente e em uso; para depois de 5 min parado |
-| Música | Tocando, por artista, em paralelo; só com **Música que estou ouvindo** ligada |
+| Música | Tocando, por artista, em paralelo; só com **Música que estou ouvindo** ligada (a chave geral **Mostrar minha atividade** não importa) |
 | Nebula | Tempo na voz e transmitindo, em paralelo |
 
 Jogo é o da lista `JOGOS`, o que está na pasta de um jogo da Steam ou na pasta de outra loja (Epic, EA, GOG, Xbox, Riot, Battlestate,
