@@ -32,7 +32,10 @@ online e fica guardada, mesmo com o amigo offline.
 ### 2. Atividade: detectar tudo, com tempo, e retrospectiva
 Pedido: mostrar qualquer programa aberto (jogo, Spotify, o que for), há quanto tempo, e guardar as horas para uma retrospectiva
 no fim do ano.
-Por que hoje parece parado (`main/atividade.js`, `renderer/conta.js`):
+Feito no branch `feat/atividade-e-interface`: cliente do LoL, TFT, Tarkov Arena, o jogo da frente vale quando há dois abertos, e o
+Spotify pelo título da janela quando os controles do Windows não trazem nada. O resto deste item segue sem aprovação.
+
+Por que ainda parece parado (`main/atividade.js`, `renderer/conta.js`):
 - só reconhece listas fixas de jogos e programas, e o primeiro jogo da lista que estiver aberto ganha, mesmo em segundo plano;
 - "O que estou fazendo no PC" vem desligado e só aparece para quem está na mesma sala;
 - o tempo conta só a sessão atual. O histórico guarda os últimos 3 jogos e 3 músicas, sem horas.
@@ -45,7 +48,7 @@ Proposta:
 - fazer cedo: as horas só contam a partir da versão que tiver isso, e com o Nebula aberto. Não dá para recuperar 2026;
 - o Mac fica para depois: a leitura da atividade hoje só existe no Windows.
 
-### 3. Barra de ações na segunda tela (feita, branch `feat/barra-na-segunda-tela`)
+### 3. Barra de ações na segunda tela (feita, já na `main`)
 A tela pequena mostra mudo, janela flutuante e **X** com o mouse em cima e pelo teclado, sem trocar o destaque
 (`styles.css`, `.tile.small :is(.tile-topo, .tile-bar)`). Falta conferir numa call de verdade.
 
@@ -59,7 +62,7 @@ Hoje são 6 abas, com 13 ou mais números soltos e um gráfico de 14 dias (`rend
 - **Servidor**: memória e erros ao longo do tempo.
 - Mexe no servidor: exige atualizar a VM antes de publicar o app.
 
-### 5. Configurações (plano e desenho antes do código)
+### 5. Configurações (feita no branch `feat/atividade-e-interface`: Geral, Atalhos próprio, busca, opções raras recolhidas)
 Reclamação: partes parecem mal feitas e sem novidade.
 - Fotografar todas as abas (skill `ver-tela`) e revisar uma a uma (skill `revisar-ui`).
 - Ideias: busca que leva direto à opção, prévia ao vivo ao mudar algo, as opções mais usadas no alto e menos texto por tela.

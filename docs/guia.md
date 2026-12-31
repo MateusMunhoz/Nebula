@@ -863,14 +863,14 @@ No app nativo, um som avisa quando **alguém entra na sua transmissão** e outro
 
 Ao salvar um arquivo recebido, o app nativo marca que ele veio da internet, e o Windows avisa antes de abrir um programa. Prints colados, recebidos não salvos e imagens abertas das conversas saem do PC quando o app fecha.
 
-Seis botões na esquerda: **Áudio** (microfone, por onde ouvir, volume das vozes, como falar e ruído), **Vídeo e
-transmissão** (clipes), **Privacidade e backup** (quem vê o quê e o backup no celular), **Aparência** (tema, janela e
-cores), **Ajuda** (dicas e passo a passo) e, separado, **Avançado**: Atalhos, Rede, Recursos extras, Desempenho (com a
-**Prioridade do app**) e Números da transmissão. No que é técnico aparece o aviso **Você não precisa mexer aqui**. Abre em Áudio na primeira vez; depois, na última aba usada.
+Na esquerda, a busca e oito grupos: **Geral**, **Áudio**, **Transmissão**, **Privacidade**, **Aparência**, **Atalhos**, **Ajuda** e,
+separado, **Avançado** (Recursos extras, Desempenho, com a **Prioridade do app**, Números da transmissão e, para administradores, Rede).
+O que tem em cada um está em [Tema](#tema). Em Avançado aparece o aviso **Você não precisa mexer aqui**. Abre em Geral na primeira vez;
+depois, na última aba usada.
 
 ## Voz e atalhos
 
-Ficam nas **Configurações** (a engrenagem), nos grupos **Áudio** e **Transmissão e atalhos** (aba **Atalhos**). O botão de ajustes no **Seu sinal** abre a **Voz**. 
+Ficam nas **Configurações** (a engrenagem), nos grupos **Áudio** e **Atalhos**. O botão de ajustes no **Seu sinal** abre a **Voz**. 
 
 - **Testar o microfone:** **Ouvir minha voz** toca no seu fone o som do seu microfone, do jeito que a sala ouve: depois da supressão de ruído e da sensibilidade. Funciona fora da voz (abre o microfone só para o teste) e dentro dela; na voz, desligue o microfone para testar sem os outros ouvirem. Dá para mexer nos filtros enquanto ouve. Use fone de ouvido: com caixa de som, o microfone pega o próprio som e apita. O teste para ao fechar a janela.
 - **Ouvir em:** por onde sai o som das vozes, das telas e dos avisos: o **Padrão do Windows** ou um aparelho só para o Nebula
@@ -892,7 +892,7 @@ Ficam nas **Configurações** (a engrenagem), nos grupos **Áudio** e **Transmis
   - **Detecção de voz:** o microfone fica aberto.
   - **Apertar para falar:** o microfone só manda som enquanto você segura a tecla escolhida, de qualquer lugar, até de dentro do jogo. Vale tecla ou botão do mouse (meio, Mouse 4, Mouse 5). Ao soltar, fica aberto mais 200 ms, para não cortar a última palavra.
 - **Atalhos:** todos começam **desligados**: nenhuma tecla fica presa para o Nebula até você escolher. Em
-  **Configurações › Avançado › Atalhos**, **Trocar** e aperte a tecla ou a combinação que quiser (vale qualquer uma;
+  **Configurações › Atalhos**, **Trocar** e aperte a tecla ou a combinação que quiser (vale qualquer uma;
   uma tecla sozinha ganha um aviso, porque fica só para o Nebula enquanto você está numa sala). **Usar os atalhos
   sugeridos** liga todos de uma vez:
 
@@ -908,7 +908,7 @@ Ficam nas **Configurações** (a engrenagem), nos grupos **Áudio** e **Transmis
 
 ## Diagnóstico
 
-Fica nas **Configurações**, no grupo **Rede e diagnóstico** (abas **Desempenho** e **Transmissão**). Os números só são medidos com uma dessas abas à vista.
+Fica nas **Configurações**, no grupo **Avançado** (abas **Desempenho** e **Números da transmissão**). Os números só são medidos com uma dessas abas à vista.
 
 - **Medição:** enquanto você está numa sala, o app mede tudo uma vez por segundo, com a janela aberta ou não, e guarda os últimos 10 minutos. Dá para jogar e abrir depois para ver como foi.
 Tem duas abas: **Desempenho** e **Transmissão**.
@@ -937,13 +937,22 @@ A configuração de outra pessoa só aparece se ela e o host estiverem na versã
 
 ## Tema
 
-Abra **Configurações** pelo **Mais** (na sala) ou pelo menu da sua conta (no Início). Fecha com o **X**, Esc ou um clique fora da janela (no app nativo também). À esquerda da janela ficam os grupos, em blocos: **Uso diário** (**Áudio**, **Transmissão e atalhos**), **Personalizar** (**Aparência**), **Você e seus dados** (**Privacidade e backup**, **Rede e diagnóstico**) e **Mais** (**Recursos extras**, **Ajuda**: passo a passo e as dicas). **Sons**, **Atalhos**, **Backup no celular** e o diagnóstico (**Desempenho** e **Transmissão**) são abas desses grupos; em cima, as abas do grupo escolhido, quando ele tem mais de uma. Tema, **Janela e fonte** (transparência, efeitos e fonte) e **Cores** (os temas prontos de cores e as cores de cada parte) ficam juntos em **Aparência**. Cada grupo lembra a última aba aberta.
+Abra **Configurações** pelo **Mais** (na sala) ou pelo menu da sua conta (no Início). Fecha com o **X**, Esc ou um clique fora da janela (no app nativo também). À esquerda ficam a busca e os grupos:
+
+- **Buscar opção:** escreva uma palavra ("fonte", "ruído", "clipe"), com ou sem acento, e clique no resultado: a opção certa abre e acende por um instante. Esc limpa a busca.
+- **Geral:** tamanho do texto, dicas, **Abrir junto com o Windows**, **Continuar aberto ao clicar no X** e a aba **Backup no celular**.
+- **Áudio**, **Transmissão** (clipe e **Prévia da minha tela**), **Privacidade**, **Aparência** (**Tema**, **Janela e fonte** e **Cores**), **Atalhos** e **Ajuda**.
+- **Avançado:** **Recursos extras**, **Desempenho**, **Números da transmissão** e, para administradores, **Rede**. Você não precisa mexer aí.
+
+O que se usa pouco fica recolhido: **Ajustes finos** (Áudio), **Escolher os jogos da Steam** (Privacidade) e **Fonte e bordas** (Aparência). Cada grupo lembra a última aba aberta.
 
 No app nativo, a janela abre do tamanho e no lugar em que você a deixou, até maximizada. Se o monitor não estiver mais lá, ela aparece no que sobrou. Para abrir sempre no tamanho padrão, desligue **Configurações › Aparência › Lembrar o tamanho e o lugar da janela**.
 
 No app nativo, a sala abre no **Modo 3D**: o chat, as telas e as pessoas lado a lado; o ícone no alto do chat ou das pessoas mostra só aquele painel, e de novo volta aos três. Para voltar ao layout normal, use **Mais › Modo 3D** na sala ou a chave em **Configurações › Aparência › Cores › Layout da sala**; a escolha fica salva. A **ordem dos painéis** fica junto dessa chave e só pode ser mudada com o Modo 3D ligado; no layout normal, arrastar o fundo da sala para o lado (ou Shift+roda) troca de painel na ordem que ficou salva (arrastar a partir do chat não troca). Com a janela mais estreita que 1100 px, vale o layout normal. Em janela pequena, o convite e os enfeites do tema encolhem para caber; em monitor grande, o Início e o mapa dos canais crescem. Em todos os temas, os avisos (como o microfone desligado) têm uma cor diferente da de quem está falando.
 
-**Letra pequena demais?** Em **Configurações › Aparência › Janela e fonte › Tamanho do texto**, escolha **Normal**, **Grande** ou **Maior**. Vale na hora, no app todo, no chat por cima do jogo e nas janelas flutuantes, e fica salvo mesmo trocando de tema. Só a letra cresce: botões e vídeos continuam do mesmo tamanho, e o que não couber quebra a linha ou rola.
+**Movimento:** com o mouse em cima, os ícones da barra da chamada e as fotos dos amigos crescem um pouco e os vizinhos acompanham. Nada se mexe sozinho. O **Modo gamer** e a opção de reduzir movimento do Windows desligam tudo.
+
+**Letra pequena demais?** Em **Configurações › Geral › Tamanho do texto**, escolha **Normal**, **Grande** ou **Maior**. Vale na hora, no app todo, no chat por cima do jogo e nas janelas flutuantes, e fica salvo mesmo trocando de tema. Só a letra cresce: botões e vídeos continuam do mesmo tamanho, e o que não couber quebra a linha ou rola.
 
 Na sala, as pessoas e o chat ficam na esquerda e as telas na direita. Prefere o contrário? Desmarque **Pessoas e chat na esquerda, telas na direita** em **Configurações › Aparência › Janela e fonte**. A escolha fica salva (trocar de tema não desfaz). Quem já usava o app com o painel na direita passa uma vez para a esquerda, com um aviso.
 
@@ -1082,8 +1091,8 @@ no celular, e nada passa pela internet: o celular precisa estar no mesmo Wi-Fi d
 
 O Nebula fica com um ícone na bandeja do Windows (perto do relógio): o N branco sobre um fundo escuro com azul, roxo e vermelho, o mesmo da barra de tarefas, em qualquer tema.
 
-- **O X da janela minimiza, não fecha:** o botão continua na barra de tarefas e a call, a transmissão e as janelas flutuantes seguem. Quem prefere o jeito do Discord liga, em **Configurações › Aparência**, **Ao clicar no X, esconder o Nebula na bandeja**: aí o X tira o botão da barra de tarefas e deixa só o ícone perto do relógio (no Windows 11 ele pode ficar escondido na seta **^**; arraste-o para a barra para fixar). Na primeira vez, um aviso lembra onde o app ficou. Sem ícone na bandeja (alguns Linux), o X fecha o app.
-- **Abrir junto com o Windows:** em **Configurações › Aparência**, no aplicativo instalado ou portátil. Vem desligado; ligado, o Nebula abre minimizado quando você entra no Windows.
+- **O X da janela minimiza, não fecha:** o botão continua na barra de tarefas e a call, a transmissão e as janelas flutuantes seguem. Quem prefere o jeito do Discord liga, em **Configurações › Geral**, **Continuar aberto ao clicar no X**: aí o X tira o botão da barra de tarefas e deixa só o ícone perto do relógio (no Windows 11 ele pode ficar escondido na seta **^**; arraste-o para a barra para fixar). Na primeira vez, um aviso lembra onde o app ficou. Sem ícone na bandeja (alguns Linux), o X fecha o app.
+- **Abrir junto com o Windows:** em **Configurações › Geral**, no aplicativo instalado ou portátil. Vem desligado; ligado, o Nebula abre minimizado quando você entra no Windows.
 - **Clique no ícone:** abre a janela de novo.
 - **Botão direito no ícone:** **Abrir o Nebula**, **Procurar atualização…**, **Mutar / desmutar microfone** e **Ensurdecer / voltar a ouvir** (só na sala), **Reiniciar o Nebula** e **Sair do Nebula**, que fecha de vez.
 

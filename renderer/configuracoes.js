@@ -171,14 +171,14 @@ function renderGeneralSettings() {
   }
   renderAppearance();
 }
-// tab: a aba que abre (voice, transmissao, shortcuts, skin, appearance, colors, activity, phone, network, extras, perf, stream, help); sem ela, a última
+// tab: a aba que abre (general, voice, transmissao, shortcuts, skin, appearance, colors, activity, phone, network, extras, perf, stream, help); sem ela, a última
 function openGeneralSettings(tab) {
   if (typeof tab !== 'string') tab = null; // pelo onclick chega o evento
   if (!$('profilePane').hidden) closeProfilePopup();
   settingsReturnFocus = document.activeElement;
   renderGeneralSettings();
   $('generalSettingsDialog').hidden = false;
-  const name = tab || settingsTabNow || load('settingsTab') || 'voice';
+  const name = tab || settingsTabNow || load('settingsTab') || 'general';
   settingsTabNow = null; // o grupo entra de novo (liga o medidor do microfone ou os números das estatísticas)
   showSettingsTab(name);
   syncWorkspace();
@@ -188,6 +188,8 @@ function openGeneralSettings(tab) {
 function closeGeneralSettings() {
   settingsGroupChanged(settingsGroupOf(settingsTabNow), null);
   $('generalSettingsDialog').hidden = true;
+  $('settingsBusca').value = '';
+  $('settingsBusca').oninput(); // reabre com os grupos à vista
   syncConnectionMap();
   if (phone.modo) cancelPhone(); // o servidor da rede local do Celular não fica aberto com as configurações fechadas
   syncWorkspace();
@@ -446,8 +448,8 @@ const settingsGroupOf = (name) => settingsTabs().find((t) => t.dataset.tab === n
 const settingsOpenOn = (group) => !$('generalSettingsDialog').hidden && settingsGroupOf(settingsTabNow) === group;
 // Grupos que dividem um botão da esquerda com outro (menos botões na barra): as abas dos dois aparecem juntas no topo.
 // O data-group das abas continua o de antes: é ele que liga e desliga o que só corre com o grupo à vista
-// Redesenho simples: Rede, Desempenho, Atalhos e Recursos extras dividem o botão Avançado
-const SETTINGS_NAV = { backup: 'privacidade', atalhos: 'avancado', stats: 'avancado', rede: 'avancado', extras: 'avancado' };
+// Rede, Desempenho e Recursos extras dividem o botão Avançado; o Backup no celular fica em Geral
+const SETTINGS_NAV = { backup: 'geral', stats: 'avancado', rede: 'avancado', extras: 'avancado' };
 const settingsNavOf = (group) => SETTINGS_NAV[group] || group;
 // Rede (servidor, endereços, mapa de conexões) é coisa de administrador: o Nebula se conecta sozinho. Fica à vista
 // para a conta com papel de administrador e quando o servidor da conta não está configurado (para configurá-lo)
@@ -469,7 +471,7 @@ function showSettingsTab(name, focus = false) {
   }
   for (const id of new Set(tabs.map(panel))) $('settingsPanel-' + id).hidden = id !== panel(tab);
   document.querySelector('.settings-tabs').hidden = tabs.filter((t) => !t.hidden).length < 2;
-  $('settingsAvancadoAviso').hidden = nav !== 'avancado' || group === 'atalhos'; // atalho é de todo mundo
+  $('settingsAvancadoAviso').hidden = nav !== 'avancado';
   for (const b of document.querySelectorAll('.settings-nav [data-group]')) {
     if (b.dataset.group === nav) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
   }
@@ -518,7 +520,68 @@ function setupSettingsTabs() {
       groups[(next + groups.length) % groups.length].focus();
     };
   }
-  showSettingsTab(load('settingsTab') || 'voice');
+  for (const b of groups) b.insertAdjacentHTML('afterbegin', ICON[b.dataset.icone]);
+  setupSettingsBusca();
+  showSettingsTab(load('settingsTab') || 'general');
+}
+// Busca: acha uma opção pelo nome (ou pela explicação), sem ligar para acento, e leva até ela. Lê o que está na tela agora,
+// então opção nova entra sozinha; o que está escondido (não vale neste PC ou nesta conta) não aparece
+const SETTINGS_OPCOES = '.switch-linha-texto > span:first-child, h3, h4, .settings-label, .settings-row > label, .vd-row > span:first-child, .vd-check, .group-title, summary';
+function buscarOpcoes(texto) {
+  const termo = semAcento(texto.trim()), achados = [], vistos = new Set();
+  if (termo.length < 2) return achados;
+  for (const tab of settingsTabs().filter(settingsTabVisivel)) {
+    const painel = $('settingsPanel-' + (tab.dataset.panel || tab.dataset.tab));
+    for (const alvo of painel.querySelectorAll(SETTINGS_OPCOES)) {
+      const nome = alvo.textContent.trim(), escondido = alvo.closest('[hidden]');
+      const sub = alvo.closest('.stats-panel'); // Desempenho e Números da transmissão dividem um painel: cada metade é de uma aba
+      if (sub && sub.id !== (tab.dataset.tab === 'perf' ? 'statsPerf' : 'statsStream')) continue;
+      if (!nome || vistos.has(alvo) || (escondido && escondido !== painel && escondido !== sub)) continue;
+      vistos.add(alvo);
+      const dica = alvo.parentElement.matches('.switch-linha-texto') ? alvo.parentElement.textContent : nome;
+      if (semAcento(dica + ' ' + tab.textContent).includes(termo)) achados.push({ nome, alvo, tab, peso: semAcento(nome).includes(termo) ? 0 : 1 });
+    }
+  }
+  return achados.sort((a, b) => a.peso - b.peso).slice(0, 8);
+}
+function irParaOpcao({ alvo, tab }) {
+  showSettingsTab(tab.dataset.tab);
+  for (let d = alvo.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+  const linha = alvo.closest('.switch-linha, .settings-row, .vd-row') || alvo;
+  linha.scrollIntoView({ block: 'center' });
+  linha.classList.remove('opcao-achada');
+  void linha.offsetWidth; // recomeça o destaque ao escolher a mesma opção de novo
+  linha.classList.add('opcao-achada');
+  linha.addEventListener('animationend', () => linha.classList.remove('opcao-achada'), { once: true });
+  const controle = linha.querySelector('input, select, button:not(.tip)');
+  if (!controle && alvo.tagName !== 'SUMMARY') alvo.tabIndex = -1; // título: recebe o foco para ele não sair da janela
+  (controle || alvo).focus({ preventScroll: true });
+}
+function setupSettingsBusca() {
+  const campo = $('settingsBusca'), lista = $('settingsAchados');
+  const mostrar = () => {
+    const buscando = campo.value.trim().length > 1, achados = buscarOpcoes(campo.value);
+    lista.hidden = !buscando;
+    campo.parentElement.classList.toggle('buscando', buscando);
+    lista.replaceChildren(...achados.map((a) => {
+      const b = document.createElement('button'), onde = document.createElement('small');
+      b.type = 'button';
+      onde.textContent = document.querySelector(`.settings-nav [data-group="${settingsNavOf(a.tab.dataset.group)}"]`).textContent.trim();
+      b.append(a.nome, onde);
+      b.onclick = () => { campo.value = ''; mostrar(); irParaOpcao(a); };
+      return b;
+    }));
+    if (buscando && !achados.length) lista.textContent = 'Nada com esse nome.';
+  };
+  campo.oninput = mostrar;
+  campo.onkeydown = (e) => {
+    if (e.key === 'Enter') lista.querySelector('button')?.click();
+    if (e.key !== 'Escape' || !campo.value) return;
+    e.preventDefault(); // o Esc limpa a busca antes de fechar a janela
+    e.stopPropagation();
+    campo.value = '';
+    mostrar();
+  };
 }
 // O leitor de tela fala o mesmo valor que está escrito ao lado de cada deslizante ("Sem som", "-50 dB"), venha de onde vier
 function setupValoresFalados() {
