@@ -10,7 +10,8 @@ const {
   videoCapCommand, startAppAudio, stopAppAudio,
 } = require('./main/nativos');
 const { janelas } = require('./main/contexto');
-const { lerAtividade, pararMidia, aoMudarMusica, jogosDaSteam, limparIdsSteam } = require('./main/atividade');
+const { lerAtividade, pararMidia, aoMudarMusica, jogosDaSteam, limparIdsSteam, mesmoJogo, usoAgora } = require('./main/atividade');
+const { criarHoras } = require('./main/horas');
 const { pips, livePip, freeSlot, pipBounds, setPipSize, setPipGroup, setPipOpacity, setPipEdit, setupPip } = require('./main/janela-flutuante');
 const { chatBounds, setupChatOverlay, chatComposeRequest } = require('./main/chat-jogo');
 const { keys, setShortcut, setRoomKeys, setPtt, setVoiceCmdKey } = require('./main/atalhos');
@@ -594,6 +595,17 @@ if (hasSingleInstance) app.whenReady().then(() => {
   ipcMain.handle('atividade-ler', (_e, opcoes) => lerAtividade({ jogos: !!opcoes?.jogos, musica: !!opcoes?.musica, tarefa: !!opcoes?.tarefa, steam: limparIdsSteam(opcoes?.steam) }));
   // Configurações › Atividade: os jogos instalados na Steam, com nome e imagem (lidos dos arquivos da Steam neste PC)
   ipcMain.handle('atividade-steam-jogos', (_e, recarregar) => jogosDaSteam({ recarregar: !!recarregar }));
+  // Suas horas (main/horas.js): a página chama a cada 30 s com a contagem ligada; tudo fica neste PC
+  horas = criarHoras(path.join(app.getPath('userData'), 'horas.json'), { storage: safeStorage });
+  const nomeNasHoras = new Map(); // o perfil pode chamar o jogo por outro nome (o da lista, não o da Steam)
+  ipcMain.handle('horas-medir', async (_e, o) => {
+    const uso = await usoAgora({ musica: !!o?.musica }), jogo = String(o?.jogo || '').slice(0, 200);
+    if (jogo && uso.tipo === 'jogo' && mesmoJogo(uso.nome, jogo)) nomeNasHoras.set(jogo, uso.nome);
+    horas.medir({ ...uso, voz: !!o?.voz, tela: !!o?.tela });
+    return { jogoTotal: horas.totalDoJogo(nomeNasHoras.get(jogo) || jogo) };
+  });
+  ipcMain.handle('horas-resumo', (_e, dias) => horas.resumo([1, 7, 30].includes(dias) ? dias : 0));
+  ipcMain.handle('horas-apagar', (_e, item) => horas.apagar(item ? { tipo: String(item.tipo || ''), nome: String(item.nome || '').slice(0, 200) } : null));
   // A música mudou (midia.exe): avisa a página na hora, sem esperar a próxima leitura
   aoMudarMusica((m) => { if (janelas.main && !janelas.main.isDestroyed()) janelas.main.webContents.send('atividade-musica', m); });
   ipcMain.handle('razze-set-activity', (_e, a) => razze.setActivity({ game: String(a?.game || '').slice(0, 200), artist: String(a?.artist || '').slice(0, 200), title: String(a?.title || '').slice(0, 200) }));
@@ -749,10 +761,12 @@ if (hasSingleInstance) app.whenReady().then(() => {
 
   razzePresence.start();
   createWindow();
+  janelas.main.on('session-end', () => horas.salvar()); // Windows desligando: não passa pelo will-quit
   bandeja.createTray({ restart: restartApp });
 });
 
 function restartApp() {
+  horas?.salvar(); // reabrir sai sem passar pelo will-quit
   endSession(false);
   stopServer();
   stopAppAudio();
@@ -761,6 +775,7 @@ function restartApp() {
   relaunch();
 }
 
+let horas = null; // Suas horas (main/horas.js), criado com o app pronto
 let presenceQuit = false;
 app.on('before-quit', (event) => {
   bandeja.setQuitting(); // saindo de verdade: o X da janela fecha em vez de esconder na bandeja
@@ -769,7 +784,7 @@ app.on('before-quit', (event) => {
   Promise.race([razzePresence.stop().catch(() => {}), new Promise(resolve => setTimeout(resolve, 1500))]).finally(() => app.quit());
 });
 
-app.on('will-quit', () => { globalShortcut.unregisterAll(); setPtt(0); pararMidia(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); setPtt(0); pararMidia(); horas?.salvar(); });
 
 app.on('window-all-closed', () => {
   celular.fechar();

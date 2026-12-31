@@ -46,7 +46,7 @@ let profileReturnFocus = null;
 function setUtilityBackground(inert) {
   for (const el of [document.querySelector('main'), document.querySelector('.workspace-header'), $('workspacePanes')]) el.inert = inert;
 }
-// aba: 'perfil' ou 'conta'; sem ela, a Conta quando falta algo nela (e-mail, identificador), senão a última usada
+// aba: 'perfil', 'horas' ou 'conta'; sem ela, a Conta quando falta algo nela (e-mail, identificador), senão a última usada
 function openProfilePopup(aba) {
   renderConnectivitySettings();
   if (!$('generalSettingsDialog').hidden) closeGeneralSettings();
@@ -59,14 +59,15 @@ function openProfilePopup(aba) {
   $('profilePane').querySelector('.profile-dialog').focus(); // o próprio painel (sem acender o anel no X)
 }
 function setProfileTab(aba) {
-  const conta = aba === 'conta';
-  $('profilePanelPerfil').hidden = conta;
-  $('profilePanelConta').hidden = !conta;
-  $('profileTabPerfil').setAttribute('aria-current', String(!conta));
-  $('profileTabConta').setAttribute('aria-current', String(conta));
+  if (!['horas', 'conta'].includes(aba)) aba = 'perfil';
+  for (const [nome, sufixo] of [['perfil', 'Perfil'], ['horas', 'Horas'], ['conta', 'Conta']]) {
+    $('profilePanel' + sufixo).hidden = nome !== aba;
+    $('profileTab' + sufixo).setAttribute('aria-current', String(nome === aba));
+  }
   $('profilePane').querySelector('.profile-main').scrollTop = 0;
-  save('perfilAba', conta ? 'conta' : 'perfil');
-  if (conta && typeof atualizarAbaConta === 'function') void atualizarAbaConta();
+  save('perfilAba', aba);
+  if (aba === 'horas') void renderHoras();
+  if (aba === 'conta' && typeof atualizarAbaConta === 'function') void atualizarAbaConta();
 }
 // Nome e frase se editam no próprio cartão: o lápis abre o campo, e sair dele (Enter, Esc, clicar fora) fecha
 function setupEdicaoNoCartao() {
@@ -89,6 +90,7 @@ function setupEdicaoNoCartao() {
     });
   }
   $('profileTabPerfil').onclick = () => setProfileTab('perfil');
+  $('profileTabHoras').onclick = () => setProfileTab('horas');
   $('profileTabConta').onclick = () => setProfileTab('conta');
 }
 function closeProfilePopup() {

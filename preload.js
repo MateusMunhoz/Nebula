@@ -142,6 +142,9 @@ contextBridge.exposeInMainWorld('api', {
   razze2faRecovery: (c) => ipcRenderer.invoke('razze-2fa-recovery', { currentPassword: String(c?.currentPassword || ''), code2fa: String(c?.code2fa || '') }),
   razzeResetPassword: (email, code, password) => ipcRenderer.invoke('razze-reset-password', String(email || ''), String(code || ''), String(password || '')),
   atividadeLer: (opcoes) => ipcRenderer.invoke('atividade-ler', { jogos: !!opcoes?.jogos, musica: !!opcoes?.musica, tarefa: !!opcoes?.tarefa, steam: Array.isArray(opcoes?.steam) ? opcoes.steam.slice(0, 500).map(String) : [] }),
+  horasMedir: (o) => ipcRenderer.invoke('horas-medir', { voz: !!o?.voz, tela: !!o?.tela, musica: !!o?.musica, jogo: String(o?.jogo || '') }),
+  horasResumo: (dias) => ipcRenderer.invoke('horas-resumo', Number(dias) || 0),
+  horasApagar: (item) => ipcRenderer.invoke('horas-apagar', item ? { tipo: String(item.tipo || ''), nome: String(item.nome || '') } : null),
   atividadeSteamJogos: (recarregar) => ipcRenderer.invoke('atividade-steam-jogos', !!recarregar),
   aoMudarMusica: (cb) => ipcRenderer.on('atividade-musica', (_e, m) => cb(m)), // só recebe: a música nova (ou null)
   razzeSetActivity: (activity) => ipcRenderer.invoke('razze-set-activity', { game: String(activity?.game || ''), artist: String(activity?.artist || ''), title: String(activity?.title || '') }),

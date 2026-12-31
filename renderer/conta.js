@@ -176,7 +176,7 @@ async function atvTick(forcar = false) {
   const logado = typeof razzeUser !== 'undefined' && !!razzeUser;
   if (!forcar && !logado && !state.myId) return;
   let r = { jogo: '', jogoImagem: '', musica: null };
-  if ((jogos || musica || tarefa) && window.api?.atividadeLer) { try { r = await window.api.atividadeLer({ jogos, musica, tarefa, steam: steamMarcados() }); } catch { /* sem leitura: manda vazio */ } }
+  if ((jogos || musica || tarefa || forcar) && window.api?.atividadeLer) { try { r = await window.api.atividadeLer({ jogos, musica, tarefa, steam: steamMarcados() }); } catch { /* sem leitura: manda vazio */ } }
   const jogo = jogos ? r.jogo || '' : '';
   if (jogo !== atv.jogo) {
     // Últimos jogos: entra ao abrir e a hora é acertada ao fechar (se o app fechar no meio, fica a hora em que abriu)

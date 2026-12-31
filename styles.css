@@ -4971,3 +4971,27 @@ ul + .mj-lado-titulo { margin-top: 14px; }
   }
 }
 @keyframes aba-entra { from { opacity: 0; translate: 0 6px; } }
+
+/* ---------- Suas horas (aba Horas do perfil, renderer/horas.js) ---------- */
+.horas-dados { display: grid; gap: 16px; }
+:is(.horas-dados, #horasVazio, #horasGrafico)[hidden] { display: none; }
+.horas-dados h3 { margin: 0; font-size: 15px; }
+.horas-totais { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; }
+.horas-total dt { font-size: 12px; color: var(--muted); }
+.horas-total dd { margin: 2px 0 0; font-size: 18px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+.horas-grafico { margin: 0; display: grid; gap: 6px; }
+.horas-grafico figcaption, .horas-eixo { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); }
+.horas-barras { list-style: none; margin: 0; padding: 0; height: 96px; display: flex; align-items: stretch; gap: 2px; border-bottom: 1px solid var(--line); }
+.horas-barra { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; border-radius: 4px 4px 0 0; } /* a coluna inteira responde ao mouse */
+.horas-barra:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.horas-barra-cor { width: 100%; max-width: 28px; border-radius: 4px 4px 0 0; background: var(--accent); }
+.horas-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.horas-item { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.horas-item-ic svg { display: block; width: 17px; height: 17px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.horas-item-meio { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.horas-item-meio strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.horas-item-trilho { height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
+.horas-item-trilho > span { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.horas-item-seg { flex: none; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.horas-tirar { flex: none; width: 32px; height: 32px; border-color: transparent; background: none; box-shadow: none; color: var(--muted); }
+.horas-tirar:hover:not(:disabled) { color: var(--text); background: var(--panel-3); }

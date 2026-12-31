@@ -391,6 +391,7 @@ for (const ev of ['focus', 'pointerdown', 'keydown']) window.addEventListener(ev
 
 $('goCreate').onclick = () => foraDaSala('criar outra sala', () => show('create-room'));
 setupRecorte(); // editor de recorte da foto e do fundo (renderer/recorte.js)
+setupHoras(); // Suas horas, no perfil (renderer/horas.js)
 setupConta(); // senha e frase do perfil (renderer/conta.js)
 setupContaSeguranca(); // identificador, e-mail, Google e dois fatores (renderer/conta-seguranca.js)
 setupAdmin(); // administração, só para administradores (renderer/admin.js)
