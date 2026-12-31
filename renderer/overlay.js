@@ -113,7 +113,10 @@ function buildChatOverlay(win) {
     e.preventDefault();
     const text = input.value.trim();
     if (!text || !chat.supported) return;
+    const naoPode = TtsModelo.recusa(text, performance.now() - tts.enviado);
+    if (naoPode) { overlay.p.hint.textContent = naoPode; return; } // o texto fica para arrumar
     send({ type: 'chat', text });
+    if (TtsModelo.ler(text)) tts.enviado = performance.now();
     input.value = '';
     endCompose();
   };

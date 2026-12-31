@@ -242,6 +242,8 @@ test('mensagens privadas: prazo do histórico e backup no celular, com padrão s
 test('chat: prévia do YouTube ligada por padrão, só booleano, e mantida ao trocar de tema', () => {
   assert.equal(P.normalize(null).chat.previaYoutube, true);
   assert.equal(P.normalize({ chat: { previaYoutube: false } }).chat.previaYoutube, false);
+  assert.deepEqual(P.normalize({ chat: { tts: false } }).chat, { previaYoutube: true, tts: false });
+  assert.equal(P.normalize({ chat: { tts: 'não' } }).chat.tts, true);
   assert.equal(P.normalize({ chat: { previaYoutube: 'não' } }).chat.previaYoutube, true);
   assert.equal(P.applyTheme({ chat: { previaYoutube: false } }, 'neon').chat.previaYoutube, false);
 });

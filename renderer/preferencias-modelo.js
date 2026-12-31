@@ -124,8 +124,8 @@ const AppPreferences = (() => {
     // Mensagens privadas: histórico neste PC para sempre ou por 30 dias; levar o histórico no backup do celular; o texto
     // no aviso do Windows
     mensagens: { retencao: 'sempre', backup: false, avisoTexto: true },
-    // Chat da sala: prévia (capa, título e canal) dos links do YouTube, buscada pelo processo principal
-    chat: { previaYoutube: true } };
+    // Chat da sala: prévia (capa, título e canal) dos links do YouTube, buscada pelo processo principal; ouvir os /tts
+    chat: { previaYoutube: true, tts: true } };
   // Temas prontos (Aparência > Temas): cores e material de uma vez. As cores de detalhe que não aparecem aqui
   // voltam ao automático. Mantêm a leitura do app: destaque = você/ao vivo, detalhe 2 = quem fala.
   const themes = [
@@ -216,7 +216,7 @@ const AppPreferences = (() => {
     if (['sempre', '30'].includes(raw?.mensagens?.retencao)) result.mensagens.retencao = raw.mensagens.retencao;
     if (typeof raw?.mensagens?.backup === 'boolean') result.mensagens.backup = raw.mensagens.backup;
     if (typeof raw?.mensagens?.avisoTexto === 'boolean') result.mensagens.avisoTexto = raw.mensagens.avisoTexto;
-    if (typeof raw?.chat?.previaYoutube === 'boolean') result.chat.previaYoutube = raw.chat.previaYoutube;
+    for (const k of ['previaYoutube', 'tts']) if (typeof raw?.chat?.[k] === 'boolean') result.chat[k] = raw.chat[k];
     if (borderModes.includes(raw?.appearance?.border)) result.appearance.border = raw.appearance.border;
     if (glassModes.includes(raw?.appearance?.glass)) result.appearance.glass = raw.appearance.glass;
     const level = raw?.appearance?.level;

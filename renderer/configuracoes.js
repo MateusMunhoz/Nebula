@@ -357,7 +357,13 @@ function setupAmbient() {
   $('chatPreviaYoutube').onchange = () => {
     appPreferences.chat = { ...appPreferences.chat, previaYoutube: $('chatPreviaYoutube').checked };
     saveAppPreferences();
-  };}
+  };
+  $('chatTts').onchange = () => { // renderer/tts.js
+    appPreferences.chat = { ...appPreferences.chat, tts: $('chatTts').checked };
+    saveAppPreferences();
+    conferirTts();
+  };
+}
 // Céu da voz na visão Lista (o Mapa não depende disso), em Aparência
 function setVoiceSkyOn(on) {
   appPreferences.appearance = { ...appPreferences.appearance, voiceSky: !!on };
@@ -379,7 +385,9 @@ function renderAppearance() {
   $('ambientLight').checked = appPreferences.appearance.ambient;
   $('voiceSkyOn').checked = appPreferences.appearance.voiceSky;
   $('mirrorOn').checked = appPreferences.mirror;
-  $('chatPreviaYoutube').checked = appPreferences.chat.previaYoutube;  if (!$('fontFamily').options.length) renderFontOptions();
+  $('chatPreviaYoutube').checked = appPreferences.chat.previaYoutube;
+  $('chatTts').checked = appPreferences.chat.tts;
+  if (!$('fontFamily').options.length) renderFontOptions();
   renderFontPreview();
 }
 function setupAppearance() {

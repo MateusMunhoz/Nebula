@@ -520,9 +520,9 @@ body:not(.workspace-in-room) #workspaceNav .rail-overlay { display: none; }
 .mention-pop { flex: none; display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; padding: 4px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-2); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 .mention-pop[hidden] { display: none; }
 /* Comandos do chat: a lista ao digitar "/" e a prévia do vídeo do /musica, logo acima do campo */
-.chat-cmd { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-2); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+.chat-cmd { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-2); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 .chat-cmd[hidden] { display: none; }
-.chat-cmd-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--accent-soft); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.chat-cmd-item { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: 4px 8px; border: 0; border-radius: 6px; background: var(--accent-soft); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .chat-cmd-item strong { font-family: var(--font-console); font-size: 13px; }
 .chat-cmd-item span { font-size: 12px; color: var(--muted); }
 .chat-cmd-preview { display: block; width: 100%; max-width: 360px; aspect-ratio: 16 / 9; border: 0; border-radius: 6px; background: var(--sunken); pointer-events: none; }
@@ -826,6 +826,7 @@ kbd { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); bo
 .msg-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .msg-body .file-card { margin: 4px 0 2px; }
 .msg-text { white-space: pre-wrap; }
+.msg-tts svg { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .msg-text a { color: var(--accent-text); cursor: pointer; }
 .new-divider { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; font-size: 12px; font-weight: 600; color: var(--accent-text); }
 .new-divider::before, .new-divider::after { content: ""; flex: 1; height: 1px; background: var(--accent); opacity: .5; }

@@ -1581,6 +1581,10 @@
               <span class="switch-linha-texto"><span id="chatPreviaYoutubeLabel">Prévia dos vídeos do YouTube</span><span class="hint" id="chatPreviaYoutubeHint">A capa e o título embaixo do link, pedidos ao YouTube.</span></span>
               <label class="switch"><input type="checkbox" id="chatPreviaYoutube" role="switch" aria-labelledby="chatPreviaYoutubeLabel" aria-describedby="chatPreviaYoutubeHint"><span class="track" aria-hidden="true"></span></label>
             </div>
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="chatTtsLabel">Ouvir as mensagens em voz alta</span><span class="hint" id="chatTtsHint">Quando alguém manda /tts, o Nebula lê a mensagem. Desligado, você só vê o texto.</span></span>
+              <label class="switch"><input type="checkbox" id="chatTts" role="switch" aria-labelledby="chatTtsLabel" aria-describedby="chatTtsHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
           </div>
           <h3>Mensagens privadas<button type="button" class="tip" data-tip="Vale só para este PC. O servidor guarda o texto por 30 dias de qualquer jeito, para chegar a quem está offline; imagens e arquivos nunca passam por ele." aria-label="Vale só para este PC. O servidor guarda o texto por 30 dias de qualquer jeito, para chegar a quem está offline; imagens e arquivos nunca passam por ele."></button></h3>
           <div class="settings-row"><span class="settings-label" id="dmRetencaoLabel">Histórico neste PC</span>
@@ -1988,6 +1992,7 @@
   <script src="renderer/resposta-modelo.js"></script>
   <script src="renderer/acao-modelo.js"></script>
   <script src="renderer/resposta.js"></script>
+  <script src="renderer/tts.js"></script>
   <script src="renderer/chat.js"></script>
   <script src="renderer/rede-modelo.js"></script>
   <script src="renderer/estatisticas.js"></script>

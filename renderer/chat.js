@@ -72,6 +72,8 @@ function renderUnread() {
 }
 
 function resetChat(welcome) {
+  pararTts();
+  window.speechSynthesis?.getVoices(); // a lista chega depois do primeiro pedido: pronta para o primeiro /tts
   resetChatOverlayMessages();
   for (const u of chat.urls) URL.revokeObjectURL(u);
   chat.urls = [];
@@ -102,6 +104,7 @@ function onChatMessage(m) {
   if (m.id && chat.log.some(entry => entry.id === m.id)) return;
   const calledMe = m.from !== state.myId && mentionsMe(RespostaModelo.corpo(m.text)); // só na resposta, não no trecho citado
   void appSounds.play(calledMe ? 'mention' : 'chat'); // menção tem som próprio
+  lerTts(m);
   // Cópia da conversa: se eu virar o host, o novo servidor continua daqui
   const { type, ...entry } = m;
   chat.log.push(entry);
@@ -132,8 +135,9 @@ function onChatMessage(m) {
 
 // ---------- Responder (renderer/resposta.js) ----------
 // O que a mensagem diz, sem a citação que veio com ela: para os avisos e o chat por cima do jogo
-const resumoDoChat = (m) => RespostaModelo.corpo(m.text) || (m.file ? `mandou ${m.file.name}` : 'respondeu a uma mensagem');
-const trechoDoChat = (m) => RespostaModelo.corpo(m.text) || (m.file ? (CHAT_IMAGE_TYPES.includes(m.file.mime) ? 'Imagem' : `Arquivo: ${m.file.name}`) : 'Mensagem');
+const corpoDoChat = (m) => { const c = RespostaModelo.corpo(m.text); return TtsModelo.ler(c) || c; }; // sem o "/tts" na frente
+const resumoDoChat = (m) => corpoDoChat(m) || (m.file ? `mandou ${m.file.name}` : 'respondeu a uma mensagem');
+const trechoDoChat = (m) => corpoDoChat(m) || (m.file ? (CHAT_IMAGE_TYPES.includes(m.file.mime) ? 'Imagem' : `Arquivo: ${m.file.name}`) : 'Mensagem');
 const alvoDoChat = (m) => ({ id: m.id, nome: m.name, trecho: RespostaModelo.trecho(trechoDoChat(m)) || 'Mensagem', cor: personColor(m.from),
   mini: m.file && chat.cards.get(m.file.id)?.card.querySelector('img.chat-image')?.src });
 function responderNoChat(m) {
@@ -186,7 +190,7 @@ function appendMessage(m, live) {
     return;
   }
   const mine = m.from === state.myId;
-  const { citacao, corpo } = RespostaModelo.ler(m.text);
+  const { citacao } = RespostaModelo.ler(m.text), corpo = corpoDoChat(m);
   const prev = chat.lastMsg;
   const grouped = !!prev && prev.from === m.from && m.ts - prev.ts < 5 * 60 * 1000;
   const li = document.createElement('li');
@@ -210,6 +214,15 @@ function appendMessage(m, live) {
   // Com foto de perfil, ela vem antes do nome (quem não tem continua só com o nome colorido)
   if (photoHashOf(m.from)) line.append(mine ? avatar(m.name, m.from) : markProfile(avatar(m.name, m.from), m.from, name));
   line.append(who, sep);
+  if (TtsModelo.ler(RespostaModelo.corpo(m.text))) {
+    const lida = document.createElement('span');
+    lida.className = 'msg-tts';
+    lida.innerHTML = ICON.volume;
+    lida.title = 'Mensagem em voz alta (/tts)';
+    lida.setAttribute('role', 'img');
+    lida.setAttribute('aria-label', lida.title);
+    line.append(lida);
+  }
   if (corpo) {
     const text = document.createElement('span');
     text.className = 'msg-text';
@@ -540,6 +553,8 @@ function sendChat() {
   const input = $('chatInput');
   const text = input.value.trim();
   if ((!text && !chat.staged.length) || !chat.supported) return;
+  const naoPode = TtsModelo.recusa(text, performance.now() - tts.enviado);
+  if (naoPode) return toast(naoPode, 'error');
   const files = chat.staged.map((s) => s.file);
   const alvo = chat.resposta?.alvo;
   const comCitacao = alvo ? RespostaModelo.montar(alvo, text) : text;
@@ -550,8 +565,10 @@ function sendChat() {
   // Com arquivo, a citação vai no primeiro (e no texto, se nenhum arquivo pôde ir)
   if (files.length) attachFiles(files, alvo && RespostaModelo.montar(alvo, '')).then((foi) => { if (text) mandarTextoNoChat(foi ? text : comCitacao); });
   else mandarTextoNoChat(comCitacao);
+  if (TtsModelo.ler(text)) tts.enviado = performance.now();
   input.value = '';
   fitChatInput();
+  renderChatCommand(); // o Enviar com um /tts escrito: fecha a dica
 }
 
 // ---------- Bandeja: arquivos esperando o Enviar ----------
@@ -827,7 +844,7 @@ function appendMentions(p, text) {
   p.append(text.slice(at));
 }
 function notifyMention(m) {
-  const body = RespostaModelo.corpo(m.text).slice(0, 140);
+  const body = corpoDoChat(m).slice(0, 140);
   toast(`${m.name} mencionou você: ${body}`, 'mention');
   if (ocupadoAgora() || (document.hasFocus() && !document.hidden)) return; // ocupado: sem aviso do Windows (status.js)
   try {
@@ -917,7 +934,8 @@ $('chatInput').addEventListener('keydown', (e) => {
 // player do YouTube, parado: capa e título), o link para copiar, o Escolher no YouTube e onde vai tocar; Enter põe
 // (ou troca, ou põe na fila) a música do seu canal, como o botão do painel de voz. Playlist: só colando o link.
 // Só "/" mostra os comandos. Texto que começa com "/" sem ser comando vai como mensagem normal.
-const CHAT_COMMANDS = [{ name: 'musica', aliases: ['música', 'tocar'], usage: '/musica <nome ou link>', about: 'Busca no YouTube e toca no seu canal de voz, todos ouvem junto' }];
+const CHAT_COMMANDS = [{ name: 'musica', aliases: ['música', 'tocar'], usage: '/musica <nome ou link>', about: 'Toca do YouTube no seu canal de voz' },
+  { name: 'tts', aliases: [], usage: '/tts <mensagem>', about: 'Todos na sala ouvem a mensagem' }];
 const chatCmd = { videoId: '', ready: null, complete: null, busca: '', achado: null, procurando: false, timer: 0, enterNaChegada: false };
 const CHAT_BUSCA_MS = 450; // espera parar de digitar antes de buscar
 const chatBuscas = new Map(); // busca -> { videoId, title } ou { erro }: digitar de novo a mesma não busca outra vez
@@ -961,7 +979,10 @@ function renderChatCommand() {
   const videoId = parseYouTube(c.arg);
   const fail = (text, cls) => { box.replaceChildren(line(text, cls)); chatCmd.videoId = ''; };
   const pareceLink = /^(https?:\/\/|www\.|m\.|music\.|youtu)/i.test(c.arg) || /youtube\.com|youtu\.be/i.test(c.arg);
-  if (!state.musicaOn) fail('Esta sala não tem música: quem criou precisa atualizar o app.', 'warn');
+  if (c.cmd.name === 'tts') {
+    const naoPode = c.arg && TtsModelo.recusa(`/tts ${c.arg}`, Infinity);
+    fail(naoPode || (c.arg ? 'Enter para todo mundo na sala ouvir' : 'Escreva o que é para ler em voz alta depois do comando.'), naoPode ? 'warn' : c.arg ? 'go' : '');
+  } else if (!state.musicaOn) fail('Esta sala não tem música: quem criou precisa atualizar o app.', 'warn');
   else if (!c.arg) fail('Escreva o nome da música (ou cole o link do YouTube) depois do comando.');
   else if (!videoId && pareceLink) fail('Não reconheci esse link do YouTube.', 'warn');
   else if (!videoId) return renderChatBusca(c.arg, box, line, ch, playing);
@@ -1069,6 +1090,7 @@ function completeChatCommand(o) {
   renderChatCommand();
 }
 function runChatCommand() {
+  if (chatCommandOf($('chatInput').value).cmd.name === 'tts') return sendChat(); // vai como mensagem (tts.js)
   const r = chatCmd.ready;
   // Ainda buscando o nome: toca quando o resultado chegar
   if (!r) { if (chatCmd.busca) chatCmd.enterNaChegada = true; return; }
