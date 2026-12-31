@@ -93,6 +93,7 @@
       <div class="settings-layout profile-layout">
       <nav class="settings-nav" aria-label="Partes do perfil">
         <button id="profileTabPerfil" type="button" aria-current="true" aria-controls="profilePanelPerfil">Perfil<small>Foto · Nome · Frase</small></button>
+        <button id="profileTabHoras" type="button" aria-current="false" aria-controls="profilePanelHoras">Horas<small>Só você vê</small></button>
         <button id="profileTabConta" type="button" aria-current="false" aria-controls="profilePanelConta"><span class="profile-nav-titulo">Conta<span id="profileTabDot" class="profile-tab-dot" role="img" aria-label="falta algo" hidden></span></span><small id="profileTabContaSub">Identificador · E-mail · Segurança</small></button>
       </nav>
       <div class="settings-main profile-main">
@@ -140,6 +141,35 @@
       </div>
       <!-- Conta Razze: entrar ou criar conta, ou quem está conectado (renderer/conectividade.js) e, embaixo, o que era a
            janela Conta e segurança (renderer/conta-seguranca.js). As redes ficam em Configurações › Rede; os amigos, no envelope -->
+      <!-- Suas horas (renderer/horas.js, main/horas.js): contadas e guardadas só neste PC -->
+      <div id="profilePanelHoras" class="profile-panel horas" role="region" aria-labelledby="profileTabHoras" hidden>
+        <div class="seg" role="radiogroup" aria-label="Período">
+          <label><input type="radio" name="horasPeriodo" value="1"><span>Hoje</span></label>
+          <label><input type="radio" name="horasPeriodo" value="7"><span>7 dias</span></label>
+          <label><input type="radio" name="horasPeriodo" value="30"><span>30 dias</span></label>
+          <label><input type="radio" name="horasPeriodo" value="0"><span>Tudo</span></label>
+        </div>
+        <p id="horasVazio" class="hint" role="status" hidden></p>
+        <div id="horasDados" class="horas-dados" hidden>
+          <dl id="horasTotais" class="horas-totais"></dl>
+          <figure id="horasGrafico" class="horas-grafico">
+            <figcaption>Tempo em jogos e programas<span id="horasMax"></span></figcaption>
+            <ul id="horasBarras" class="horas-barras"></ul>
+            <div class="horas-eixo" aria-hidden="true"><span id="horasDe"></span><span id="horasAte"></span></div>
+          </figure>
+          <h3>Mais usados</h3>
+          <ul id="horasLista" class="horas-lista"></ul>
+          <h3>Artistas mais ouvidos</h3>
+          <ul id="horasArtistas" class="horas-lista"></ul>
+        </div>
+        <div class="extra-card">
+          <div class="switch-linha">
+            <span class="switch-linha-texto"><span id="horasOnLabel">Contar minhas horas</span><span class="hint" id="horasOnHint">Só com o Nebula aberto. Fica cifrado neste PC: ninguém mais vê, e nunca guarda o nome do arquivo ou da página.</span></span>
+            <label class="switch"><input type="checkbox" id="horasOn" role="switch" aria-labelledby="horasOnLabel" aria-describedby="horasOnHint"><span class="track" aria-hidden="true"></span></label>
+          </div>
+          <button id="horasApagar" class="btn small" type="button">Apagar tudo</button>
+        </div>
+      </div>
       <div id="profilePanelConta" class="profile-panel" role="region" aria-labelledby="profileTabConta" hidden>
       <div id="profileAccount" class="profile-account" role="group" aria-label="Sua conta">
         <p id="razzeAccountStatus" class="razze-status" role="status" aria-live="polite"></p>
@@ -1971,6 +2001,7 @@
   <script src="renderer/selo-icone.js"></script>
   <script src="renderer/primeira-entrada.js"></script>
   <script src="renderer/conta.js"></script>
+  <script src="renderer/horas.js"></script>
   <script src="renderer/conta-seguranca.js"></script>
   <script src="renderer/admin.js"></script>
   <script src="renderer/feedback.js"></script>

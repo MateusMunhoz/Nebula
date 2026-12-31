@@ -1443,6 +1443,8 @@ function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, her
         txt.append(sub);
         atvHaRelogio();
       }
+      const total = (pid === 'me' || pid === state.myId) && horasNoTotal(atv.jogo); // as horas são suas: só no seu perfil
+      if (total) txt.append(el('span', 'atv-sub', total));
     }
     if (atv.tarefa) { // "Codando no VS Code", "Desenhando no Figma" (conta.js; o jogo tem prioridade)
       const txt = item(/^(Codando|Criando)/.test(atv.tarefa) ? 'code' : 'monitor', 'Fazendo agora', atv.tarefa, 'jogo tarefa');

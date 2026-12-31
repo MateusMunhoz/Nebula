@@ -395,7 +395,8 @@ async function capaNaSteam(nome) {
 
 // ---------- O que estou fazendo (docs/spec/tarefa.md) ----------
 // O bin/foco.exe (native/foco.cs) diz o .exe em primeiro plano e há quanto tempo o teclado e o mouse estão parados;
-// roda uma vez por leitura e fecha. Nunca lê o título da janela. Só o que está em PROGRAMAS sai do PC, já como a frase.
+// roda uma vez por leitura e fecha. Nunca lê o título da janela. Só o que está em PROGRAMAS sai do PC, já como a frase;
+// o nome e a pasta do programa servem só às horas deste PC (main/horas.js).
 // categoria -> { executável (minúsculas) -> onde }. Quem quiser incluir um programa acrescenta uma linha aqui.
 const CATEGORIAS = {
   Codando: {
@@ -427,10 +428,11 @@ const PROGRAMAS = Object.assign(Object.create(null), ...Object.entries(CATEGORIA
 const TERMINAIS = ['windowsterminal.exe', 'cmd.exe', 'powershell.exe', 'pwsh.exe', 'wezterm-gui.exe', 'alacritty.exe'];
 const TAREFA_FOLGA_MS = 5 * 60 * 1000; // sem uso do programa por mais que isso: some, e a próxima vez é sessão nova
 
-// "code.exe\t1234" -> { exe, ociosoMs } (null se a linha não é essa)
+// "code.exe\t1234[\tVisual Studio Code\tC:\\...\\Code.exe]" -> { exe, ociosoMs[, nome, caminho] } (null se a linha não é essa)
 function focoDoAjudante(saida) {
-  const m = /^([^\t\r\n]+)\t(\d+)\s*$/.exec(String(saida || ''));
-  return m ? { exe: m[1].toLowerCase(), ociosoMs: Number(m[2]) } : null;
+  const m = /^([^\t\r\n]+)\t(\d+)(?:\t([^\t\r\n]*)\t([^\t\r\n]*))?\s*$/.exec(String(saida || ''));
+  if (!m) return null;
+  return { exe: m[1].toLowerCase(), ociosoMs: Number(m[2]), ...(m[4] === undefined ? {} : { nome: m[3].trim(), caminho: m[4].trim() }) };
 }
 
 // estado: { texto, desde, ultimo } guardado entre leituras. foco: { exe, ociosoMs, claudeAberto } ou null
@@ -460,6 +462,38 @@ function lerFoco() {
 }
 const tarefa = {};
 
+// ---------- Suas horas (main/horas.js) ----------
+// O que não é um programa em uso: a área de trabalho, a tela de bloqueio, o menu Iniciar e a moldura dos apps da loja do
+// Windows (Calculadora, Fotos), que não diz qual deles é
+const NAO_CONTA = new Set(['explorer.exe', 'applicationframehost.exe', 'lockapp.exe', 'logonui.exe', 'searchhost.exe', 'searchapp.exe', 'startmenuexperiencehost.exe', 'shellexperiencehost.exe', 'shellhost.exe', 'textinputhost.exe']);
+const PASTA_DE_LOJA = /\\(?:epic games|ea games|gog galaxy\\games|xboxgames|riot games|battlestate games|ubisoft game launcher\\games)\\([^\\]+)\\/i;
+// O programa da frente como jogo ou programa, com o nome para mostrar (null: não conta). steam: [{ nome, pasta }]
+function oQueEstaNaFrente(foco, steam = []) {
+  if (!foco || NAO_CONTA.has(foco.exe)) return null;
+  if (JOGOS[foco.exe]) return { tipo: 'jogo', nome: JOGOS[foco.exe] };
+  const caminho = (foco.caminho || '').toLowerCase();
+  const daSteam = steam.find((j) => j.pasta && caminho.startsWith(j.pasta.toLowerCase() + '\\'));
+  if (daSteam) return { tipo: 'jogo', nome: daSteam.nome };
+  const nome = foco.nome || foco.exe.replace(/\.exe$/, '');
+  const pasta = PASTA_DE_LOJA.exec(foco.caminho || '')?.[1];
+  return { tipo: pasta && !PROGRAMAS[foco.exe] && !/^UE_|launcher|client|redist/i.test(pasta + ' ' + foco.exe) ? 'jogo' : 'app', nome };
+}
+const tituloDoSpotify = async () => musicaDoSpotify(await rodar('tasklist /v /fo csv /nh /fi "IMAGENAME eq Spotify.exe"'));
+let musicaDoTitulo = { artista: '', em: 0 }; // a última lida do título do Spotify (lerAtividade), para não ler duas vezes
+// Para o contador: { tipo, nome, ociosoMs, musica }. Não depende da leitura do perfil, que para sem conta e fora da sala.
+// musica: "Música que estou ouvindo" está ligada; desligada, o midia.exe fecha
+async function usoAgora({ musica = false } = {}) {
+  if (process.platform !== 'win32') return {};
+  const foco = await lerFoco();
+  const steam = /\\steamapps\\common\\/i.test(foco?.caminho || '') ? await jogosDaSteam() : [];
+  if (!musica) pararMidia();
+  const windows = musica ? await musicaPeloWindows() : { ok: false };
+  const lida = Date.now() - musicaDoTitulo.em < 75 * 1000;
+  const m = musica ? await escolherMusica(windows, true, async () => (lida ? musicaDoTitulo : tituloDoSpotify())) : null;
+  return { ...oQueEstaNaFrente(foco, steam), ociosoMs: foco ? foco.ociosoMs : Infinity,
+    musica: m && !m.pausada ? m.artista : '' };
+}
+
 // opcoes: { jogos, musica, tarefa: boolean, steam: ids marcados }. Só lê o que foi pedido.
 async function lerAtividade(opcoes = {}) {
   const vazio = { jogo: '', jogoImagem: '', musica: null, tarefa: '', tarefaDesde: 0 };
@@ -482,13 +516,14 @@ async function lerAtividade(opcoes = {}) {
   // A capa da biblioteca da Steam (192x192, nítida no bloco grande do perfil), também para jogo achado pelo .exe que
   // está instalado na Steam (Deadlock fora da lista marcada); sem capa, o ícone do .exe
   if (r.jogo) r.jogoImagem = daSteam?.imagem || await capaNaSteam(r.jogo) || await iconeDoJogo(r.jogo, daSteam ? { pasta: daSteam.pasta } : { exe });
-  if (opcoes.musica) r.musica = await escolherMusica(windows, lista.has('spotify.exe'), async () => musicaDoSpotify(await rodar('tasklist /v /fo csv /nh /fi "IMAGENAME eq Spotify.exe"')));
+  if (opcoes.musica) r.musica = await escolherMusica(windows, lista.has('spotify.exe'), tituloDoSpotify);
+  if (opcoes.musica) musicaDoTitulo = { artista: (!windows.musica && r.musica?.artista) || '', em: Date.now() };
   if (r.jogo) { r.tarefa = ''; r.tarefaDesde = 0; } // jogo tem prioridade
   return r;
 }
 
 module.exports = {
-  focoDoAjudante, tarefaAgora, PROGRAMAS, TERMINAIS,
+  usoAgora, oQueEstaNaFrente, focoDoAjudante, tarefaAgora, PROGRAMAS, TERMINAIS,
   lerAtividade, pararMidia, aoMudarMusica, jogosDaSteam, limparIdsSteam, lerVdf, registroSteam, naoEJogo, mesmoJogo,
   camposCsv, nomesDeProcessos, jogoAberto, musicaDoSpotify, escolherMusica, musicaDoMidia, limparCapa, JOGOS,
 };

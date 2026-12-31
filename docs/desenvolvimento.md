@@ -46,7 +46,7 @@ Para gerar um `.exe` portátil sem publicar: `npm run dist`. O arquivo aparece e
   | `servidor-internet/web/` | A página `/ver` (`ver.html`, `ver.js`, `ver.css`) e `voz.js` (a voz do convidado, o mesmo protocolo de `voice.js`): assistir e conversar pelo navegador do celular, sem instalar nada. Só roda na VPS; não entra no `.exe` (fora de `PACK_FILES`). Specs: [assistir-no-navegador](spec/assistir-no-navegador.md) e [convidado-web](spec/convidado-web.md). |
   | `publicar.js` | Assina, gera o `.exe` portátil e o instalador e publica. |
   | `native/` | Código dos ajudantes nativos em C++. |
-  | `bin/` | Os ajudantes compilados: `audiocap.exe` (som), `videocap.exe` (captura e NVENC), `teclas.exe` (apertar para falar), `foco.exe` (o .exe em primeiro plano e o tempo sem teclado nem mouse, para "O que estou fazendo" da atividade; roda uma vez por leitura e fecha; nunca lê o título da janela), `midia.exe` (o que está tocando, com a capa, para a atividade do perfil; sem nada tocando, a primeira música pausada, com `"pausada":true`, que `main/atividade.js` mostra por 3 min). |
+  | `bin/` | Os ajudantes compilados: `audiocap.exe` (som), `videocap.exe` (captura e NVENC), `teclas.exe` (apertar para falar), `foco.exe` (o .exe em primeiro plano, o nome e a pasta dele, e o tempo sem teclado nem mouse, para "O que estou fazendo" da atividade; roda uma vez por leitura e fecha; nunca lê o título da janela), `midia.exe` (o que está tocando, com a capa, para a atividade do perfil; sem nada tocando, a primeira música pausada, com `"pausada":true`, que `main/atividade.js` mostra por 3 min). |
   | `vendor/` | Arquivos de terceiros usados pelo app: a IA de ruído (RNNoise). |
 
 ### A página (`renderer/`)
@@ -97,6 +97,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | — | `preferencias-modelo.js` › `palette` | As cores do tema. Letra em cima de uma cor cheia usa a tinta dela (`--primary-ink`, `--accent-ink`, `--live-ink`, `--warn-ink`, `--ok-ink`); destaque **escrito** usa `--accent-text`, `--live-text`, `--warn-text`, `--ok-text`, nunca a cor pura. `tests/contraste.test.js` mede todos os temas (4,5 no texto, 3 no contorno dos campos) |
 | — | `configuracoes.js` › `prepararLetras` | Tamanho do texto: os .css continuam em px; com Grande ou Maior, as letras de menos de 24 px viram `px × --texto` ao abrir. Largura fixa que guarda texto usa `calc(… * var(--texto, 1))`; nas janelas montadas por código, `THEME.letra(px)` |
 | — | `cores-miniatura.js` | A miniatura clicável de Configurações › Cores, com Desfazer e o aviso de contraste |
+| — | `horas.js` | Suas horas: a aba Horas do perfil e o pulso de 30 s que faz o `main/horas.js` contar ([spec](spec/horas.md)) |
 | 23b | `perfil-fixo.js` (depois do `ceu-voz.js`) | Perfil num cartão que flutua ao lado de onde abriu (`renderSkyPage` no modo `fixo`, com `dadosDoPerfil` do `ceu-voz.js`); abre por `openSkyProfile` e leva o foco para dentro, devolvendo ao fechar |
 | 24 | `clipe-mp4.js`, `clipes.js` | Clipe dos últimos segundos com som: buffer dos pedaços H.264 (do modo "uma vez só", ou recodificados no "uma por pessoa"), som em AAC/Opus, MP4 com o `mp4-muxer` de `vendor/`, duração, atalho, tesoura e aviso ([spec](spec/clipes.md)) |
 | 25 | `assistir.js` | Quadros de vídeo, ver a própria transmissão, destaque, tela cheia |
@@ -150,6 +151,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 | `mensagens.js` | Histórico local das mensagens diretas: um arquivo por amigo em `%APPDATA%\Tela P2P\mensagens\<conta>`, cifrado com o safeStorage; prazo (para sempre ou 30 dias), imagens recebidas em `anexos/` e exportar/juntar para o backup no celular |
 | `mensagens-cripto.js` | Mensagens diretas criptografadas de ponta a ponta (X25519 + AES-256-GCM): a chave privada só aqui; cifra no envio (`e2e2`, para todos os aparelhos; `e2e1` para app antigo) e decifra na busca, entre o IPC e a RazzeAPI ([spec](spec/mensagens-criptografadas.md)); também os sinais da conexão direta |
 | `celular.js` | Configurações no celular: servidor HTTP na rede local só enquanto o QR está aberto (chave de uso único, 5 min, até 4 MB); serve a página do celular. Só módulos do Node (testado sem o Electron) |
+| `horas.js` | Suas horas: soma o tempo de jogos, programas, música, voz e transmissão por dia, num arquivo cifrado deste PC ([spec](spec/horas.md)) |
 
 `janela-flutuante.js`, `chat-jogo.js` e `atalhos.js` usam uns aos outros. Cada um faz o
 `module.exports` antes dos `require` dos outros, senão o Node entrega um objeto vazio no ciclo.
