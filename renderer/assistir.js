@@ -102,7 +102,7 @@ function createTile(id, name) {
   setIcon(clipBtn, 'scissors', 'Salvar clipe');
   clipBtn.onclick = () => saveClip(id);
   const fs = document.createElement('button');
-  fs.className = 'btn icon';
+  fs.className = 'btn icon tile-fs';
   setFsIcon(fs, false);
   fs.onclick = () => toggleFullscreen(el);
   // Minimizar: as telas saem da frente e o palco volta a mostrar quem está na sala; o som e a conexão continuam
@@ -236,7 +236,8 @@ function createTile(id, name) {
   // aqui, antes do botão direito geral das pessoas (adicionar amigo, conectividade.js)
   el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); abrirMenuTela(id, e.clientX, e.clientY); });
   // Na coluna ao lado, clicar (ou Enter) numa tela pequena põe ela em destaque
-  el.addEventListener('click', () => { if (el.classList.contains('small') && !palco.justDragged) setMain(id); });
+  // (menos nos botões dela; composedPath porque o mudo troca o ícone clicado antes de o clique chegar aqui)
+  el.addEventListener('click', (e) => { if (el.classList.contains('small') && !palco.justDragged && !e.composedPath().some((x) => x === bar || x === topo)) setMain(id); });
   el.addEventListener('keydown', (e) => {
     if (el.classList.contains('small') && e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setMain(id); }
   });

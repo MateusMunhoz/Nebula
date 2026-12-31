@@ -356,7 +356,7 @@ function createMusicTile(ch, entry) {
   focusBtn.hidden = true;
   focusBtn.onclick = () => setFocus(state.focus === key ? null : key);
   const fs = document.createElement('button');
-  fs.className = 'btn icon';
+  fs.className = 'btn icon tile-fs';
   setFsIcon(fs, false);
   fs.onclick = () => toggleFullscreen(el);
   const close = document.createElement('button');
@@ -531,7 +531,8 @@ function createMusicTile(ch, entry) {
   // Botão direito: o menu da música (volume, anterior, tocar, próxima, legendas, flutuante, minimizar, link, parar)
   el.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); abrirMenuMusica(key, ev.clientX, ev.clientY); });
   // Na coluna ao lado (Destaque, com 2 ou mais telas), clicar (ou Enter) na música põe ela em destaque, como nas telas
-  el.addEventListener('click', (ev) => { if (el.classList.contains('small') && !palco.justDragged && !bar.contains(ev.target)) setMain(key); });
+  // (menos nos botões dela; composedPath porque o mudo troca o ícone clicado antes de o clique chegar aqui)
+  el.addEventListener('click', (ev) => { if (el.classList.contains('small') && !palco.justDragged && !ev.composedPath().some((x) => x === bar || x === topo)) setMain(key); });
   el.addEventListener('keydown', (ev) => {
     if (el.classList.contains('small') && ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); setMain(key); }
   });
