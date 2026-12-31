@@ -1603,6 +1603,11 @@
         </section>
         <!-- Ajuda: os roteiros do passo a passo guiado (renderer/tour.js), os mesmos do "Como entrar numa sala?" do Início -->
         <section id="settingsPanel-help" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-help" hidden>
+          <!-- renderer/testar.js -->
+          <h3>Testar o Nebula</h3>
+          <p class="hint">Confere sua internet, seu microfone, seu som e a transmissão, mesmo fora de uma sala. Leva uns 10 segundos. Nada é gravado nem enviado a ninguém.</p>
+          <div class="teste-topo"><button id="testeBtn" class="btn primary" type="button">Testar agora</button><span id="testeResumo" class="hint" role="status"></span></div>
+          <ul id="testeLista" class="teste-lista" hidden></ul>
           <h3>Passo a passo</h3>
           <p class="hint">O app te guia na própria tela: acende o botão certo e segue quando você clica. Esc ou Sair do passo a passo para a qualquer hora.</p>
           <div id="tourListaAjuda" class="tour-lista-ajuda" role="group" aria-label="Roteiros do passo a passo"></div>
@@ -1972,6 +1977,7 @@
   <script src="renderer/menu-pessoa.js"></script>
   <script src="renderer/certo-modelo.js"></script>
   <script src="renderer/certo.js"></script>
+  <script src="renderer/testar.js"></script>
   <script src="renderer/membros.js"></script>
   <script src="renderer/ceu-voz.js"></script>
   <script src="renderer/perfil-fixo.js"></script>

@@ -468,6 +468,7 @@ Clique em **Entrar na voz**, na barra de baixo, para ligar o microfone padrão d
 - **Avisos que ficam:** quando o microfone, a voz, o som ou a transmissão dão erro, o aviso não some sozinho: ele fica no canto
   das telas com o botão que resolve (**Tentar de novo**, **Escolher outro microfone**…), até você agir, fechar no **×** ou o
   problema acabar.
+- **Testar o Nebula** (**Configurações › Ajuda**): confere este PC em uns 10 segundos, mesmo fora de uma sala. Diz se o servidor responde e se a sua rede deixa passar voz e telas, se o microfone capta som (fale quando ele pedir), se o som de teste sai (você responde **Ouvi** ou **Não ouvi**) e se a tela pode ser capturada. O que precisa de atenção vem com o botão que ajuda. O microfone e a tela fecham no fim do teste, ou na hora se você sair de Ajuda; nada é gravado nem enviado. Para saber por que uma pessoa da sala não ouve você, use o **Está tudo certo?**, logo abaixo.
 - **Está tudo certo?** (no topo das telas): serve para descobrir por que alguém não ouve você. Um quadro diz, em frases, se o seu microfone está ligado e captando, onde o
   som sai (com som de teste) e, para cada pessoa da voz, se ela ouve você ou por que não: microfone desligado, canais
   diferentes, o som dela desligado, a conexão que caiu, a internet ruim, ou o seu volume em zero no PC dela. O que dá para

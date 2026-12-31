@@ -179,6 +179,7 @@ function openGeneralSettings(tab) {
   renderGeneralSettings();
   $('generalSettingsDialog').hidden = false;
   const name = tab || settingsTabNow || load('settingsTab') || 'general';
+  pararTeste(); // já aberta em Ajuda, vai para outro grupo sem avisar (testar.js)
   settingsTabNow = null; // o grupo entra de novo (liga o medidor do microfone ou os números das estatísticas)
   showSettingsTab(name);
   syncWorkspace();
@@ -495,6 +496,7 @@ function settingsGroupChanged(before, now) {
   if (before === now) return;
   if (before === 'voz') leaveVoiceSettings();
   if (before === 'stats') leaveStats();
+  if (before === 'ajuda') pararTeste(); // o microfone do teste não fica aberto (testar.js)
   if (now === 'voz') enterVoiceSettings();
   if (now === 'atalhos') enterShortcutSettings();
   if (now === 'stats') enterStats();
