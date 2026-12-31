@@ -204,7 +204,7 @@ $('iniciarWindows').onchange = () => window.api.iniciarWindowsDefinir($('iniciar
 setRadio('priority', load('priority', 'above'));
 if (!radioValue('priority')) setRadio('priority', 'above');
 window.api.setPriority(radioValue('priority'));
-$('settingsPanel-transmissao').addEventListener('change', (e) => {
+$('settingsPanel-stats').addEventListener('change', (e) => {
   if (e.target.name !== 'priority') return;
   save('priority', e.target.value);
   window.api.setPriority(gamerOn() ? 'normal' : e.target.value); // no modo gamer fica normal até desligar (modo-gamer.js)
