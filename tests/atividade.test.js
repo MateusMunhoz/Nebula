@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { camposCsv, nomesDeProcessos, jogoAberto, musicaDoSpotify, musicaDoMidia, limparCapa, JOGOS, lerVdf, registroSteam, limparIdsSteam, naoEJogo } = require('../main/atividade');
-const { mesmoJogo } = require('../main/atividade');
+const { mesmoJogo, escolherMusica } = require('../main/atividade');
 global.load = () => '';
 const { atvTexto, limparAtividade, atvHa } = require('../renderer/conta');
 
@@ -21,6 +21,26 @@ test('lê o CSV do tasklist e acha o jogo da lista, sem ligar para a caixa das l
   assert.equal(jogoAberto(nomes), 'Valorant');
   assert.equal(jogoAberto(nomesDeProcessos('"chrome.exe","1","Console","1","1 K"')), ''); // programa comum não aparece
   assert.equal(jogoAberto(nomesDeProcessos('"r5apex_dx12.exe","1","Console","1","1 K"')), 'Apex Legends'); // o Apex em DirectX 12
+});
+
+test('jogos fora da Steam: cliente do LoL, TFT e Tarkov Arena aparecem; com dois abertos, vale o que está na frente', () => {
+  const abertos = (...exes) => new Set(exes);
+  assert.equal(jogoAberto(abertos('leagueclientux.exe')), 'League of Legends');
+  assert.equal(jogoAberto(abertos('tftclient.exe')), 'Teamfight Tactics');
+  assert.equal(jogoAberto(abertos('escapefromtarkovarena.exe')), 'Escape from Tarkov: Arena');
+  assert.equal(jogoAberto(abertos('riotclientservices.exe', 'bsglauncher.exe')), ''); // só o iniciador não é jogar
+  assert.equal(jogoAberto(abertos('leagueclientux.exe', 'escapefromtarkov.exe')), 'Escape from Tarkov'); // o cliente parado perde
+  assert.equal(jogoAberto(abertos('valorant-win64-shipping.exe', 'escapefromtarkov.exe'), 'escapefromtarkov.exe'), 'Escape from Tarkov');
+  assert.equal(jogoAberto(abertos('escapefromtarkov.exe'), 'chrome.exe'), 'Escape from Tarkov');
+});
+
+test('Spotify sem os controles de mídia do Windows: vale o título da janela', async () => {
+  const titulo = async () => ({ artista: 'Metallica', faixa: 'One', spotify: true });
+  const doWindows = { artista: 'A', faixa: 'B' };
+  assert.deepEqual(await escolherMusica({ ok: true, musica: null }, true, titulo), await titulo());
+  assert.deepEqual(await escolherMusica({ ok: false }, true, titulo), await titulo());
+  assert.equal(await escolherMusica({ ok: true, musica: doWindows }, true, titulo), doWindows);
+  assert.equal(await escolherMusica({ ok: true, musica: null }, false, titulo), null);
 });
 
 test('só os jogos da lista aparecem; a lista tem nome para cada executável', () => {

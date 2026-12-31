@@ -32,6 +32,11 @@ const JOGOS = {
   'marvel-win64-shipping.exe': 'Marvel Rivals', 'deltaforceclient-win64-shipping.exe': 'Delta Force', 'warframe.x64.exe': 'Warframe',
   'brawlhalla.exe': 'Brawlhalla', 'tekken8.exe': 'Tekken 8', 'hogwartslegacy.exe': 'Hogwarts Legacy', 'rdr2.exe': 'Red Dead Redemption 2',
   'tlou-i.exe': 'The Last of Us Part I', 'spider-man.exe': "Marvel's Spider-Man", 'nms.exe': "No Man's Sky", 'subnautica.exe': 'Subnautica',
+  'escapefromtarkovarena.exe': 'Escape from Tarkov: Arena', 'tftclient.exe': 'Teamfight Tactics', 'dcs.exe': 'DCS World',
+  'hearthstone.exe': 'Hearthstone', 'diablo iv.exe': 'Diablo IV', 'sc2_x64.exe': 'StarCraft II', 'heroesofthestorm_x64.exe': 'Heroes of the Storm',
+  'osu!.exe': 'osu!', 'starcitizen.exe': 'Star Citizen', 'aces.exe': 'War Thunder', 'worldoftanks.exe': 'World of Tanks', 'ts4_x64.exe': 'The Sims 4',
+  // O cliente do LoL (saguão, fila, escolha de campeão). Por último: aberto e parado, perde para qualquer outro jogo
+  'leagueclientux.exe': 'League of Legends',
 };
 
 // Linha CSV do tasklist -> campos. As aspas duplas envolvem cada campo.
@@ -53,16 +58,14 @@ function nomesDeProcessos(saida) {
   return nomes;
 }
 
-// O primeiro jogo conhecido que está aberto ('' se nenhum)
-function jogoAberto(nomes) {
-  for (const exe of Object.keys(JOGOS)) if (nomes.has(exe)) return JOGOS[exe];
-  return '';
+// Os executáveis da lista que estão abertos, na ordem dela
+const exesAbertos = (nomes) => Object.keys(JOGOS).filter((exe) => nomes.has(exe));
+// O que vale: o que está na frente (naFrente: o .exe em primeiro plano); senão, o primeiro da lista ('' se nenhum)
+function exeAberto(nomes, naFrente = '') {
+  const abertos = exesAbertos(nomes);
+  return abertos.includes(naFrente) ? naFrente : abertos[0] || '';
 }
-// O executável da lista que está aberto ('' se nenhum): para achar o ícone dele
-function exeAberto(nomes) {
-  for (const exe of Object.keys(JOGOS)) if (nomes.has(exe)) return exe;
-  return '';
-}
+const jogoAberto = (nomes, naFrente) => JOGOS[exeAberto(nomes, naFrente)] || '';
 
 // Saída de `tasklist /v /fo csv /nh` do Spotify: o título da janela é a 9ª coluna. Tocando, é "Artista - Faixa";
 // pausado ou parado, é só "Spotify" (ou "Spotify Free/Premium"). Devolve { artista, faixa } ou null.
@@ -179,6 +182,12 @@ async function musicaPeloWindows() {
   iniciarMidia();
   if (midia.proc && !midia.pronto) await new Promise((resolve) => { midia.esperando.push(resolve); setTimeout(resolve, 2000); });
   return midia.proc && midia.pronto ? { ok: true, musica: musicaAgora() } : { ok: false };
+}
+
+// A música: a dos controles de mídia do Windows; sem nenhuma lá (o Spotify pode estar com eles desligados), a do título da
+// janela do Spotify, se ele estiver aberto. Pausado, o título não traz faixa: não aparece nada
+async function escolherMusica(windows, spotifyAberto, lerTitulo) {
+  return (windows.ok && windows.musica) || (spotifyAberto ? await lerTitulo() : null);
 }
 
 // ---------- Jogos da Steam ----------
@@ -460,16 +469,20 @@ async function lerAtividade(opcoes = {}) {
   const windows = opcoes.musica ? await musicaPeloWindows() : { ok: false };
   const daSteam = opcoes.jogos ? await jogoDaSteamAberto(limparIdsSteam(opcoes.steam)) : null;
   if (daSteam) r.jogo = daSteam.nome;
-  const foco = opcoes.tarefa ? await lerFoco() : null;
-  const precisaLista = (opcoes.jogos && !daSteam) || (opcoes.musica && !windows.ok) || TERMINAIS.includes(foco?.exe);
+  let foco = opcoes.tarefa ? await lerFoco() : null;
+  const precisaLista = (opcoes.jogos && !daSteam) || (opcoes.musica && !windows.musica) || TERMINAIS.includes(foco?.exe);
   const lista = precisaLista ? nomesDeProcessos(await rodar('tasklist /fo csv /nh')) : new Set();
   if (opcoes.tarefa) Object.assign(r, tarefaAgora(tarefa, foco && { ...foco, claudeAberto: lista.has('claude.exe') }));
-  if (opcoes.jogos && !daSteam) r.jogo = jogoAberto(lista);
+  let exe = '';
+  if (opcoes.jogos && !daSteam) {
+    if (!foco && exesAbertos(lista).length > 1) foco = await lerFoco(); // só com dois jogos abertos importa qual está na frente
+    exe = exeAberto(lista, foco?.exe);
+    r.jogo = JOGOS[exe] || '';
+  }
   // A capa da biblioteca da Steam (192x192, nítida no bloco grande do perfil), também para jogo achado pelo .exe que
   // está instalado na Steam (Deadlock fora da lista marcada); sem capa, o ícone do .exe
-  if (r.jogo) r.jogoImagem = daSteam?.imagem || await capaNaSteam(r.jogo) || await iconeDoJogo(r.jogo, daSteam ? { pasta: daSteam.pasta } : { exe: exeAberto(lista) });
-  if (windows.ok) r.musica = windows.musica;
-  else if (opcoes.musica && lista.has('spotify.exe')) r.musica = musicaDoSpotify(await rodar('tasklist /v /fo csv /nh /fi "IMAGENAME eq Spotify.exe"'));
+  if (r.jogo) r.jogoImagem = daSteam?.imagem || await capaNaSteam(r.jogo) || await iconeDoJogo(r.jogo, daSteam ? { pasta: daSteam.pasta } : { exe });
+  if (opcoes.musica) r.musica = await escolherMusica(windows, lista.has('spotify.exe'), async () => musicaDoSpotify(await rodar('tasklist /v /fo csv /nh /fi "IMAGENAME eq Spotify.exe"')));
   if (r.jogo) { r.tarefa = ''; r.tarefaDesde = 0; } // jogo tem prioridade
   return r;
 }
@@ -477,5 +490,5 @@ async function lerAtividade(opcoes = {}) {
 module.exports = {
   focoDoAjudante, tarefaAgora, PROGRAMAS, TERMINAIS,
   lerAtividade, pararMidia, aoMudarMusica, jogosDaSteam, limparIdsSteam, lerVdf, registroSteam, naoEJogo, mesmoJogo,
-  camposCsv, nomesDeProcessos, jogoAberto, musicaDoSpotify, musicaDoMidia, limparCapa, JOGOS,
+  camposCsv, nomesDeProcessos, jogoAberto, musicaDoSpotify, escolherMusica, musicaDoMidia, limparCapa, JOGOS,
 };

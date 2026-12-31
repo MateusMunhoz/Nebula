@@ -678,7 +678,8 @@ ou aqui a qualquer hora); os jogos da Steam só aparecem depois que você marca 
 
 - **Mostrar o jogo que estou jogando:** o app reconhece o jogo pelo nome do programa aberto, numa lista de jogos conhecidos (Valorant,
   Counter-Strike 2, League of Legends, Fortnite, GTA V e outros; a lista está em `main/atividade.js`). Programa que não está
-  na lista não aparece, e nenhum outro nome de programa sai do PC.
+  na lista não aparece, e nenhum outro nome de programa sai do PC. O League of Legends aparece desde o cliente (saguão e fila), e
+  o Teamfight Tactics e o Escape from Tarkov: Arena também. Com dois jogos abertos, vale o que está na frente.
 - **Jogos da Steam:** o app lê os jogos instalados na sua Steam e mostra cada um com a imagem da sua biblioteca. Você marca quais
   podem aparecer, vários de uma vez (**Marcar todos**, **Mostrar os marcados**, **Não mostrar nenhum**), e muda quando quiser em
   **Seus jogos**. Jogo que você desmarcou não aparece, nem se estiver na lista de conhecidos, e sai dos últimos jogos do perfil. Quando o app acha um jogo novo, a engrenagem da barrinha e a aba
@@ -690,6 +691,7 @@ ou aqui a qualquer hora); os jogos da Steam só aparecem depois que você marca 
   mesmos da tela de volume), com a capa do álbum, só quando está tocando. Vale para Spotify, Apple Music, Deezer, TIDAL, Amazon
   Music, foobar2000, MusicBee, AIMP e outros players de música; o que toca no navegador e no Media Player do Windows não
   aparece. Só conta música com artista e faixa (nos players de arquivos, também com álbum): gravação e áudio do PC ficam no PC.
+  Se o Spotify não aparecer nos controles do Windows, vale o título da janela dele (artista e faixa, sem a capa).
 - **O que estou fazendo no PC** (desligado por padrão): pelo programa que está na frente, numa lista por categoria
   (a lista está em `main/atividade.js`), aparece a frase e há quanto tempo: "Codando no VS Code" (Cursor, Visual Studio,
   IntelliJ, Android Studio…), "Criando jogo no Unity", "Desenhando no Figma" (Photoshop, Krita…), "Editando vídeo no
