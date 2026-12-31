@@ -3,6 +3,14 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.36",
+    "date": "2026-12-31",
+    "items": [
+      "feat: a barra de amigos mostra o nome e o que cada um online está fazendo; o Nebula deixa de aparecer como Electron",
+      "feat: ícone de jogo com anticheat, RAM certa, uma chave só de atividade e a música na lista da sala"
+    ]
+  },
+  {
     "version": "1.20.35",
     "date": "2026-12-31",
     "items": [
@@ -350,17 +358,6 @@ const NOVIDADES = [
       "UX: visitante só com código, Rede só para admin, atalhos desligados, sons novos e da sala, Sair da voz/Fechar tela e controles que somem de verdade",
       "UI: controles somem em 3 s, sala começa na Lista e voz em cima do chat quando os dois abrem",
       "UI: assistir com X e menu do botão direito, Volume em ordem com mudo, painel Pessoas/Chat e controles que somem"
-    ]
-  },
-  {
-    "version": "1.20.26",
-    "date": "2026-12-14",
-    "items": [
-      "UI: Início no formato do redesenho também logado",
-      "UI: Início mais limpo (amigos em fileira, Como entrar numa sala em cartões)",
-      "UI: redesenho simples (Stitch) com a arte de sempre",
-      "UI: tira Radmin e Razze da tela, só Internet; novidades sem itens da equipe; atalho Entrar na conta",
-      "README: destaques técnicos, stack, equipe e link de download do Nebula"
     ]
   }
 ];
