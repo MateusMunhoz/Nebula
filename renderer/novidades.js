@@ -3,6 +3,18 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.35",
+    "date": "2026-12-31",
+    "items": [
+      "docs: as horas já estão na main",
+      "feat: Suas horas, no perfil: quanto você jogou, usou cada programa, ouviu música, ficou na voz e transmitiu",
+      "feat: Configurações com Geral, busca e menos texto; ícones e fotos respondem ao mouse como a dock do Mac",
+      "fix: mudar a Prioridade do app em Configurações volta a valer e fica salvo",
+      "fix: o perfil reconhece o cliente do LoL, o TFT, o Tarkov Arena e o Spotify sem os controles de mídia do Windows",
+      "feat: a tela pequena ganha mudo, janela flutuante e X com o mouse em cima ou pelo teclado, sem trocar o destaque"
+    ]
+  },
+  {
     "version": "1.20.34",
     "date": "2026-12-30",
     "items": [
@@ -349,18 +361,6 @@ const NOVIDADES = [
       "UI: redesenho simples (Stitch) com a arte de sempre",
       "UI: tira Radmin e Razze da tela, só Internet; novidades sem itens da equipe; atalho Entrar na conta",
       "README: destaques técnicos, stack, equipe e link de download do Nebula"
-    ]
-  },
-  {
-    "version": "1.20.25",
-    "date": "2026-11-22",
-    "items": [
-      "Docs: entrada de quem chega (modo Internet, quem é quem, servidor no fluxo)",
-      "Página /ver com HTTPS de volta: site extra no Caddy da RazzeAPI",
-      "Docs: token do DuckDNS trocado",
-      "Conta: servidor fora do ar não aparece mais como \"a RazzeAPI recusou a requisição\"",
-      "Docs: VM travou por falta de memória; swap de 2 GB e sem o Ops Agent",
-      "Docs: operação dos servidores no Google Cloud, acessos e o que fazer quando quebra"
     ]
   }
 ];
