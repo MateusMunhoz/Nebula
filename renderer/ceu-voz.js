@@ -1511,6 +1511,12 @@ Abrir no Spotify`;
       s.append(grade);
       box.append(s);
     }
+    if (hist.horas?.length) { // os totais que a pessoa liberou (horas.js)
+      const s = el('section', 'sky-page-hist'), ul = el('ul', 'horas-lista');
+      ul.append(...hist.horas.map((h) => horasLinha(h, hist.horas[0].seg, el, true)));
+      s.append(el('h4', 'sky-page-hist-t', 'Horas em 7 dias'), ul);
+      box.append(s);
+    }
   }
   if (liveOther) {
     const watching = state.in.has(id);

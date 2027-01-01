@@ -1,8 +1,8 @@
 // Suas horas (docs/spec/horas.md): a aba Horas do perfil e o pulso de 30 s que faz o processo principal contar
-// (main/horas.js). Tudo fica neste PC: nada daqui vai para a sala nem para o servidor.
+// (main/horas.js). Nada vai para o servidor. Para a sala vai só o que a pessoa liberou (Horas na sala, no fim do arquivo).
 // Script clássico: só declara; quem liga é renderer/inicio.js (setupHoras).
 const HORAS_CADA_MS = 30 * 1000;
-const horas = { timer: 0, periodo: 7, jogo: '', jogoTotal: 0, pedido: 0 };
+const horas = { timer: 0, periodo: 7, jogo: '', jogoTotal: 0, pedido: 0, semana: [], avisar: 0 };
 const horasLigadas = () => load('horas', '1') === '1';
 
 // "menos de 1 min", "40 min", "1 h 20 min", "62 h"
@@ -27,6 +27,7 @@ async function horasPulso() {
     const r = await window.api.horasMedir({ voz: !!voice.session, tela: !!state.sharing, musica: atvEscolhida('Musica'), jogo });
     horas.jogo = jogo;
     horas.jogoTotal = Number(r?.jogoTotal) || 0;
+    if (horasSalaLigada()) { await horasLerSemana(); horasPerguntar(); }
   } catch { /* tenta no próximo */ }
 }
 // O total do jogo de agora, para o seu perfil ('' abaixo de 1 h: ainda é o mesmo que o "há 40 min")
@@ -77,7 +78,7 @@ async function renderHoras() {
   lista('horasLista', itens.filter((i) => i.tipo !== 'musica'));
   lista('horasArtistas', itens.filter((i) => i.tipo === 'musica'));
 }
-function horasLinha(i, maior, el) {
+function horasLinha(i, maior, el, soVer = false) {
   const li = el('li', 'horas-item'), [icone, tipo] = HORAS_TIPOS[i.tipo], ic = el('span', 'horas-item-ic'), meio = el('span', 'horas-item-meio'), trilho = el('span', 'horas-item-trilho'), cor = el('span', '');
   ic.innerHTML = ICON[icone];
   ic.title = tipo;
@@ -86,26 +87,123 @@ function horasLinha(i, maior, el) {
   const nome = el('strong', '', i.nome);
   nome.title = i.nome;
   meio.append(nome, trilho);
+  li.append(ic, meio, el('span', 'horas-item-seg', horasTexto(i.seg)));
+  if (soVer) return li; // no perfil, para a sala
   const tirar = el('button', 'btn icon horas-tirar');
   tirar.type = 'button';
   setIcon(tirar, 'lixo', `Apagar as horas de ${i.nome}`);
   tirar.onclick = async () => {
     if (await appConfirm(`Apagar todas as horas de ${i.nome}, de todos os dias? Não dá para desfazer.`, { title: 'Apagar horas', ok: 'Apagar', danger: true, focoCancelar: true })) await horasApagar({ tipo: i.tipo, nome: i.nome });
   };
-  li.append(ic, meio, el('span', 'horas-item-seg', horasTexto(i.seg)), tirar);
+  li.append(tirar);
   return li;
 }
 async function horasApagar(item) {
   let ok = false;
   try { ok = await window.api.horasApagar(item); } catch { /* avisa abaixo */ }
   if (!ok) toast('Não deu para apagar agora. Tente de novo.', 'error');
+  else { // o nome some também das escolhas da sala
+    const e = horasEscolhas();
+    if (item) delete e[horasChave(item)];
+    horasGuardarEscolhas(item ? e : {});
+    await horasLerSemana();
+    horasSalaMudou();
+  }
   void horasPulso();
   await renderHoras();
 }
 
+// ---------- Horas na sala (docs/spec/horas.md, etapa 2) ----------
+// Desligado por padrão. Quem abre o seu perfil na sala recebe, junto com os últimos jogos (conta.js › atvhMinha), o total
+// dos últimos 7 dias dos jogos e programas liberados: sem dia nem horário. Cada um só aparece depois do "Mostrar".
+// horasSalaItens = { "jogo:<nome>" | "app:<nome>": true (mostrar) | false (não mostrar) | null (perguntado, sem resposta) }
+const HORAS_SALA_MAX = 5;
+const HORAS_SALA_MIN = 600; // menos de 10 min na semana: não aparece nem pergunta
+const horasSalaLigada = () => load('horasSala', '0') === '1';
+const horasChave = (i) => `${i.tipo}:${i.nome}`;
+function horasLimparEscolhas(json) {
+  let o;
+  try { o = JSON.parse(json); } catch { o = null; }
+  return Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => /^(jogo|app):./.test(k) && (v === null || typeof v === 'boolean')));
+}
+const horasEscolhas = () => horasLimparEscolhas(load('horasSalaItens', '{}'));
+const horasGuardarEscolhas = (e) => save('horasSalaItens', JSON.stringify(Object.fromEntries(Object.entries(e).slice(-500))));
+const horasCandidatas = (itens) => itens.filter((i) => (i.tipo === 'jogo' || i.tipo === 'app') && i.seg >= HORAS_SALA_MIN);
+const horasLiberadas = (itens, e) => horasCandidatas(itens).filter((i) => e[horasChave(i)] === true).slice(0, HORAS_SALA_MAX).map(({ tipo, nome, seg }) => ({ tipo, nome, seg }));
+// Os ainda não perguntados que entrariam no perfil se liberados
+const horasParaEscolher = (itens, e) => horasCandidatas(itens).filter((i) => e[horasChave(i)] !== false && e[horasChave(i)] !== null).slice(0, HORAS_SALA_MAX).filter((i) => !(horasChave(i) in e));
+// O que a sala vê das suas. A contagem ou a chave geral da atividade desligada também esconde
+const horasMinhas = () => (horasSalaLigada() && horasLigadas() && atvMostra() ? horasLiberadas(horas.semana, horasEscolhas()) : []);
+
+async function horasLerSemana() {
+  if (!window.api?.horasResumo) return;
+  try { horas.semana = (await window.api.horasResumo(7))?.itens || []; } catch { /* fica a de antes */ }
+}
+function horasMarcarPerguntadas(itens) {
+  const e = horasEscolhas(), novas = itens.filter((i) => !(horasChave(i) in e));
+  if (!novas.length) return;
+  for (const i of novas) e[horasChave(i)] = null;
+  horasGuardarEscolhas(e);
+}
+function horasEscolher(i, mostrar) {
+  horasGuardarEscolhas({ ...horasEscolhas(), [horasChave(i)]: mostrar });
+  horasSalaMudou();
+}
+// Uma vez por jogo ou programa, com o Nebula na frente (senão o aviso some sem ser visto); fora da sala, para não interromper a conversa, e sem passar por cima de outro aviso
+function horasPerguntar() {
+  if (state.myId || !document.hasFocus() || !horasLigadas() || !atvMostra() || $('toastAcao').classList.contains('show')) return;
+  if (!$('generalSettingsDialog').hidden && !$('settingsPanel-activity').hidden) return; // a lista já está na tela
+  const novas = horasParaEscolher(horas.semana, horasEscolhas());
+  if (!novas.length) return;
+  horasMarcarPerguntadas(novas);
+  if (novas.length === 1) {
+    toast(`Mostrar suas horas em ${novas[0].nome} para quem está na sala?`, 'info', [{ label: 'Mostrar', run: () => horasEscolher(novas[0], true) },
+      { label: 'Não mostrar', secundario: true, run: () => horasEscolher(novas[0], false) }]);
+  } else {
+    toast(`${novas[0].nome} e mais ${novas.length - 1} são novos nas suas horas. Escolha quais mostrar na sala.`, 'info',
+      [{ label: 'Escolher', run: () => { openGeneralSettings('activity'); $('horasSalaBox').scrollIntoView({ block: 'nearest' }); } }, { label: 'Agora não', secundario: true }]);
+  }
+}
+// Escolheu, ligou ou desligou: o seu perfil redesenha e quem já abriu ele nesta sala recebe o novo na hora
+function horasSalaMudou() {
+  renderHorasSala();
+  atvRedesenhar(null);
+  perfilFixoMudou('me');
+  clearTimeout(horas.avisar);
+  horas.avisar = setTimeout(() => atvhReenviar(), 500); // vários cliques seguidos: manda uma vez
+}
+// Em Configurações › Privacidade: os da semana e os liberados antes, para dar para esconder
+function renderHorasSala() {
+  const ligada = horasSalaLigada();
+  $('horasSala').checked = ligada;
+  $('horasSalaBox').hidden = !ligada;
+  if (!ligada) return;
+  const e = horasEscolhas(), itens = horasCandidatas(horas.semana), tem = new Set(itens.map(horasChave));
+  for (const [k, v] of Object.entries(e)) if (v && !tem.has(k)) itens.push({ tipo: k.slice(0, k.indexOf(':')), nome: k.slice(k.indexOf(':') + 1), seg: 0 });
+  $('horasSalaStatus').textContent = !horasLigadas() ? 'Nada aparece: Contar minhas horas está desligado, em Seu perfil › Horas.'
+    : !atvMostra() ? 'Nada aparece: Mostrar minha atividade está desligado.'
+    : itens.length ? 'Marque o que pode aparecer. Os 5 mais usados dos marcados vão para o perfil.' : 'Ainda não há jogo nem programa com 10 minutos ou mais nos últimos 7 dias.';
+  const foco = document.activeElement?.closest?.('#horasSalaLista') ? document.activeElement.dataset.chave : null;
+  $('horasSalaLista').replaceChildren(...itens.map((i) => {
+    const li = steamLinha({ nome: i.seg ? `${i.nome} · ${horasTexto(i.seg)}` : i.nome, icone: HORAS_TIPOS[i.tipo][0] }, e[horasChave(i)] === true, (on) => horasEscolher(i, on));
+    li.title = i.nome;
+    li.querySelector('input').dataset.chave = horasChave(i);
+    return li;
+  }));
+  if (foco) [...$('horasSalaLista').querySelectorAll('input')].find((cb) => cb.dataset.chave === foco)?.focus();
+  if (!$('generalSettingsDialog').hidden && !$('settingsPanel-activity').hidden) horasMarcarPerguntadas(itens); // viu na lista: não pergunta de novo
+}
+async function abrirHorasSala() { if (horasSalaLigada()) await horasLerSemana(); renderHorasSala(); }
+
 function setupHoras() {
+  renderHorasSala();
+  $('horasSala').onchange = async () => {
+    save('horasSala', $('horasSala').checked ? '1' : '0');
+    if (horasSalaLigada()) await horasLerSemana();
+    horasSalaMudou();
+  };
   $('horasOn').checked = horasLigadas();
-  $('horasOn').onchange = () => { save('horas', $('horasOn').checked ? '1' : '0'); horasAgendar(); void renderHoras(); };
+  $('horasOn').onchange = () => { save('horas', $('horasOn').checked ? '1' : '0'); horasAgendar(); void renderHoras(); horasSalaMudou(); };
   for (const r of document.querySelectorAll('input[name=horasPeriodo]')) {
     r.checked = Number(r.value) === horas.periodo;
     r.onchange = () => { horas.periodo = Number(r.value); void renderHoras(); };
@@ -115,4 +213,4 @@ function setupHoras() {
   };
   horasAgendar();
 }
-if (typeof module !== 'undefined') module.exports = { horasTexto, horasBarras };
+if (typeof module !== 'undefined') module.exports = { horasTexto, horasBarras, horasLimparEscolhas, horasLiberadas, horasParaEscolher, horasApagar };

@@ -98,7 +98,7 @@ isso (chamam `watch`, `state`, `speaking`... direto na página).
 | — | `preferencias-modelo.js` › `palette` | As cores do tema. Letra em cima de uma cor cheia usa a tinta dela (`--primary-ink`, `--accent-ink`, `--live-ink`, `--warn-ink`, `--ok-ink`); destaque **escrito** usa `--accent-text`, `--live-text`, `--warn-text`, `--ok-text`, nunca a cor pura. `tests/contraste.test.js` mede todos os temas (4,5 no texto, 3 no contorno dos campos) |
 | — | `configuracoes.js` › `prepararLetras` | Tamanho do texto: os .css continuam em px; com Grande ou Maior, as letras de menos de 24 px viram `px × --texto` ao abrir. Largura fixa que guarda texto usa `calc(… * var(--texto, 1))`; nas janelas montadas por código, `THEME.letra(px)` |
 | — | `cores-miniatura.js` | A miniatura clicável de Configurações › Cores, com Desfazer e o aviso de contraste |
-| — | `horas.js` | Suas horas: a aba Horas do perfil e o pulso de 30 s que faz o `main/horas.js` contar ([spec](spec/horas.md)) |
+| — | `horas.js` | Suas horas: a aba Horas do perfil e o pulso de 30 s que faz o `main/horas.js` contar e o que a sala pode ver ([spec](spec/horas.md)) |
 | 23b | `perfil-fixo.js` (depois do `ceu-voz.js`) | Perfil num cartão que flutua ao lado de onde abriu (`renderSkyPage` no modo `fixo`, com `dadosDoPerfil` do `ceu-voz.js`); abre por `openSkyProfile` e leva o foco para dentro, devolvendo ao fechar |
 | 24 | `clipe-mp4.js`, `clipes.js` | Clipe dos últimos segundos com som: buffer dos pedaços H.264 (do modo "uma vez só", ou recodificados no "uma por pessoa"), som em AAC/Opus, MP4 com o `mp4-muxer` de `vendor/`, duração, atalho, tesoura e aviso ([spec](spec/clipes.md)) |
 | 25 | `assistir.js` | Quadros de vídeo, ver a própria transmissão, destaque, tela cheia |

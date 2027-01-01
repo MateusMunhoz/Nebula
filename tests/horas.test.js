@@ -123,3 +123,40 @@ test('as horas que a 1.20.35 guardou como "Electron" viram Nebula, somadas às q
   fs.writeFileSync(arquivo, JSON.stringify({ '2026-12-30': { app: { Electron: 600, Nebula: 60 } } }));
   assert.deepEqual(abrir().resumo(1).itens, [{ tipo: 'app', nome: 'Nebula', seg: 660 }]);
 });
+
+test('horas na sala: só o que a pessoa liberou, no máximo 5, sem música e sem contar o que está escondido', () => {
+  const { horasLimparEscolhas, horasLiberadas, horasParaEscolher } = require('../renderer/horas');
+  const item = (nome, seg, tipo = 'app') => ({ tipo, nome, seg });
+  const itens = [item('Tarkov', 9000, 'jogo'), item('Banco', 8000), item('Artista', 7000, 'musica'), item('Code', 6000), item('Novo', 5000), item('Rápido', 599)];
+  const escolhas = horasLimparEscolhas(JSON.stringify({ 'jogo:Tarkov': true, 'app:Banco': false, 'app:Code': null, 'musica:Artista': true, 'app:Rápido': true, lixo: true, 'app:X': 'sim' }));
+  assert.deepEqual({ ...escolhas }, { 'jogo:Tarkov': true, 'app:Banco': false, 'app:Code': null, 'app:Rápido': true });
+  assert.deepEqual(horasLiberadas(itens, escolhas), [item('Tarkov', 9000, 'jogo')]); // perguntado sem resposta (null) fica escondido
+  assert.deepEqual(horasParaEscolher(itens, escolhas).map((i) => i.nome), ['Novo']); // pergunta uma vez: Code já foi perguntado
+  const muitos = Array.from({ length: 9 }, (_, i) => item('P' + i, 9000 - i));
+  const todos = horasLimparEscolhas(JSON.stringify(Object.fromEntries(muitos.map((i) => ['app:' + i.nome, true]))));
+  assert.equal(horasLiberadas(muitos, todos).length, 5);
+  assert.deepEqual(horasParaEscolher([...muitos, item('Fora dos 5', 700)], todos), []); // não entraria no perfil: não pergunta
+  for (const ruim of ['', '[]', 'null', '{', '3']) assert.deepEqual({ ...horasLimparEscolhas(ruim) }, {});
+});
+
+test('apagar as horas de um programa tira também o nome das escolhas da sala; apagar tudo, todos', async (t) => {
+  const { horasApagar } = require('../renderer/horas');
+  const guardado = { horasSalaItens: JSON.stringify({ 'app:Banco': false, 'jogo:Tarkov': true }) };
+  let deu = true, reenvios = 0;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const nada = () => {}, el = { classList: { contains: () => false }, replaceChildren: nada };
+  const globais = { window: { api: { horasApagar: async () => deu, horasResumo: async () => ({ itens: [] }) } }, $: () => el, toast: nada, atvRedesenhar: nada, perfilFixoMudou: nada, atvhReenviar: () => { reenvios++; },
+    load: (k, padrao) => guardado[k] ?? padrao, save: (k, v) => { guardado[k] = v; }, atv: {}, voice: {}, state: {}, atvEscolhida: () => false };
+  Object.assign(globalThis, globais);
+  t.after(() => { for (const k of Object.keys(globais)) delete globalThis[k]; });
+  deu = false;
+  await horasApagar({ tipo: 'app', nome: 'Banco' });
+  assert.match(guardado.horasSalaItens, /Banco/); // não apagou: a escolha fica
+  deu = true;
+  await horasApagar({ tipo: 'app', nome: 'Banco' });
+  assert.equal(guardado.horasSalaItens, '{"jogo:Tarkov":true}');
+  await horasApagar(null);
+  assert.equal(guardado.horasSalaItens, '{}');
+  t.mock.timers.tick(500);
+  assert.equal(reenvios, 1); // duas mudanças seguidas: a sala recebe uma vez
+});

@@ -141,7 +141,7 @@
       </div>
       <!-- Conta Razze: entrar ou criar conta, ou quem está conectado (renderer/conectividade.js) e, embaixo, o que era a
            janela Conta e segurança (renderer/conta-seguranca.js). As redes ficam em Configurações › Rede; os amigos, no envelope -->
-      <!-- Suas horas (renderer/horas.js, main/horas.js): contadas e guardadas só neste PC -->
+      <!-- Suas horas (renderer/horas.js, main/horas.js): contadas e guardadas neste PC -->
       <div id="profilePanelHoras" class="profile-panel horas" role="region" aria-labelledby="profileTabHoras" hidden>
         <div class="seg" role="radiogroup" aria-label="Período">
           <label><input type="radio" name="horasPeriodo" value="1"><span>Hoje</span></label>
@@ -164,7 +164,7 @@
         </div>
         <div class="extra-card">
           <div class="switch-linha">
-            <span class="switch-linha-texto"><span id="horasOnLabel">Contar minhas horas</span><span class="hint" id="horasOnHint">Só com o Nebula aberto. Fica cifrado neste PC: ninguém mais vê, e nunca guarda o nome do arquivo ou da página.</span></span>
+            <span class="switch-linha-texto"><span id="horasOnLabel">Contar minhas horas</span><span class="hint" id="horasOnHint">Só com o Nebula aberto. Fica cifrado neste PC e nunca guarda o nome do arquivo ou da página. Para mostrar na sala: Configurações › Privacidade.</span></span>
             <label class="switch"><input type="checkbox" id="horasOn" role="switch" aria-labelledby="horasOnLabel" aria-describedby="horasOnHint"><span class="track" aria-hidden="true"></span></label>
           </div>
           <button id="horasApagar" class="btn small" type="button">Apagar tudo</button>
@@ -1509,7 +1509,7 @@
         <!-- Privacidade: o que aparece no seu perfil (jogo, música, em que sala está), os jogos da Steam que podem aparecer
              (renderer/conta.js; main/atividade.js) e o histórico das mensagens privadas neste PC -->
         <section id="settingsPanel-activity" class="settings-section activity-panel" role="tabpanel" aria-labelledby="settingsTab-activity" hidden>
-          <h3>O que os amigos veem<button type="button" class="tip" data-tip="Aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta). Vai só o nome do jogo e a imagem dele, e a faixa com a capa: nenhum outro programa é lido, nem o que toca no navegador. Vale no Windows." aria-label="Aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta). Vai só o nome do jogo e a imagem dele, e a faixa com a capa: nenhum outro programa é lido, nem o que toca no navegador. Vale no Windows."></button></h3>
+          <h3>O que os amigos veem<button type="button" class="tip" data-tip="Aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta). Vai só o nome do jogo e a imagem dele, e a faixa com a capa: nenhum outro programa aparece sem você marcar, nem o que toca no navegador. Vale no Windows." aria-label="Aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta). Vai só o nome do jogo e a imagem dele, e a faixa com a capa: nenhum outro programa aparece sem você marcar, nem o que toca no navegador. Vale no Windows."></button></h3>
           <p id="atvPreview" class="hint atv-agora" role="status" aria-live="polite"></p>
           <div class="extra-card">
             <div class="switch-linha">
@@ -1519,6 +1519,14 @@
             <div class="switch-linha">
               <span class="switch-linha-texto"><span id="atvHistLabel">Últimos 3 jogos e 3 músicas no perfil</span><span class="hint" id="atvHistHint">Desligar apaga o que está guardado.</span></span>
               <label class="switch"><input type="checkbox" id="atvHist" role="switch" aria-labelledby="atvHistLabel" aria-describedby="atvHistHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="horasSalaLabel">Minhas horas, para quem está na sala</span><span class="hint" id="horasSalaHint">O total dos últimos 7 dias, sem dia nem horário. Só o que você marcar.</span></span>
+              <label class="switch"><input type="checkbox" id="horasSala" role="switch" aria-labelledby="horasSalaLabel" aria-describedby="horasSalaHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+            <div id="horasSalaBox" class="steam-box" hidden>
+              <p id="horasSalaStatus" class="hint" role="status"></p>
+              <ul id="horasSalaLista" class="steam-list" aria-labelledby="horasSalaLabel"></ul>
             </div>
           </div>
           <details id="atvDetalhes" class="stat-more settings-mais">

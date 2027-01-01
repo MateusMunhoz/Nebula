@@ -316,3 +316,13 @@ test('a chave geral manda em todas; quem já tinha desligado as três a encontra
     assert.deepEqual(['Jogo', 'Musica', 'Tarefa'].map(atvLigada), [false, false, true]);
   } finally { global.load = antes; }
 });
+
+test('as horas que chegam de outro PC: no máximo 5, só jogo e programa, tempo dentro de 7 dias', () => {
+  const { limparHorasDaSala } = require('../renderer/conta');
+  assert.deepEqual(limparHorasDaSala([{ tipo: 'jogo', nome: 'a\u0000b', seg: 3600, dia: '2026-12-30' }]), [{ tipo: 'jogo', nome: 'a b', seg: 3600 }]);
+  for (const seg of [0, -1, 1.5, '60', NaN, 7 * 86400 + 1]) assert.deepEqual(limparHorasDaSala([{ tipo: 'app', nome: 'X', seg }]), []);
+  assert.deepEqual(limparHorasDaSala([{ tipo: 'musica', nome: 'X', seg: 60 }, { tipo: 'app', nome: '', seg: 60 }, null]), []);
+  assert.equal(limparHorasDaSala(Array(10000).fill({ tipo: 'app', nome: 'x'.repeat(500), seg: 60 })).length, 5);
+  assert.equal(limparHorasDaSala([{ tipo: 'app', nome: 'x'.repeat(500), seg: 60 }])[0].nome.length, 80);
+  for (const ruim of [undefined, null, 'lixo', {}]) assert.deepEqual(limparHorasDaSala(ruim), []); // versão antiga não manda
+});
