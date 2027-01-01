@@ -220,7 +220,7 @@ h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px;
 .home-card { width: 100%; display: flex; flex-direction: column; gap: 20px; }
 /* O Início é feito de painéis em lista (ações, salas, amigos), sem cartão em volta: nem o vidro nem os temas desenham
    o .home-card aqui */
-#home .home-card { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; backdrop-filter: none; clip-path: none; }
+#home #homeCard { padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; backdrop-filter: none; clip-path: none; }
 #home .home-card::before, #home .home-card::after { content: none; }
 .btn.big { height: 52px; font-size: 16px; border-radius: 10px; }
 .btn.big:not(.primary) { background: var(--panel-2); }
@@ -955,7 +955,7 @@ kbd { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); bo
 .iv-stage.photo img { width: min(100%, 72vh); height: auto; }
 .iv-stage.actual { overflow: auto; place-items: start center; }
 .iv-stage.actual img { max-width: none; max-height: none; cursor: zoom-out; }
-.btn.icon.iv-nav { grid-row: 2; align-self: center; justify-self: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, .1); border-color: transparent; color: #fff; }
+.btn.icon.iv-nav { grid-row: 2; align-self: center; justify-self: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, .1); border-color: transparent; box-shadow: none; color: #fff; }
 .iv-nav:hover:not(:disabled) { background: rgba(255, 255, 255, .2); }
 .iv-nav[hidden] { display: none; }
 .iv-prev { grid-column: 1; } .iv-next { grid-column: 3; }
@@ -1847,6 +1847,13 @@ html[data-glass=clear], html[data-glass=liquid] {
 :is(html[data-glass=clear], html[data-glass=liquid]) :is(.dialog, .utility-popup .dialog, .select-pop, .person-card, .people-pop, .toast, .update-banner) {
   background-color: var(--panel-strong);
 }
+/* O que abre por cima de texto e de botões: cor sólida. Muitos ficam dentro de um painel que já desfoca, onde o desfoque
+   deles não pega. Trocar as variáveis, e não o fundo, vale também para os temas que desenham o fundo com --panel */
+:is(html[data-glass=clear], html[data-glass=liquid]) :is(.room-menu, .dm-panel, .dm-window, .dm-online-pop, .menu-pop, .home-pop, .hub-menu, .share-open-menu, .music-pop, .voice-stack-pop, .volume-painel, .perfil-fixo, .mutado-aviso) {
+  --panel: rgb(from var(--panel-strong) r g b / 1);
+  --panel-2: color-mix(in srgb, rgb(from var(--panel-strong) r g b / 1) 93%, var(--surface-text));
+  --panel-3: color-mix(in srgb, rgb(from var(--panel-strong) r g b / 1) 87%, var(--surface-text));
+}
 /* Transparente: um reflexo leve no alto dos painéis, para o vidro não parecer só um recorte */
 html[data-glass=clear] :is(.home-card, .seu-sinal, .panel, .workspace-pane, #workspaceNav, .dialog, .stream-card, .join-panel) {
   background-image: linear-gradient(180deg, var(--glass-sheen), transparent 40%);
@@ -1859,9 +1866,12 @@ html[data-glass=clear] :is(.home-card, .seu-sinal, .panel, .workspace-pane, #wor
 :is(html[data-border=clear], html[data-border=liquid]) :is(.home-card, .seu-sinal, .panel, .workspace-pane, #workspaceNav, .dialog, .person-card, .people-pop, .update-banner, .toast, .stat-card, .stream-card, .join-panel, .session) {
   border-color: var(--line-strong);
 }
-html[data-border=liquid] :is(.home-card, .seu-sinal, .panel, .workspace-pane, #workspaceNav, .dialog, .person-card, .people-pop, .update-banner, .toast, .stat-card, .stream-card, .join-panel, .session, .btn:not(.primary):not(.live):not(.danger), input, select, textarea) {
+html[data-border=liquid] :is(.home-card, .seu-sinal, .panel, .workspace-pane, #workspaceNav, .dialog, .person-card, .people-pop, .update-banner, .toast, .stat-card, .stream-card, .join-panel, .session, input, select, textarea) {
   border-top-color: var(--edge-sheen);
 }
+/* Botões: com :where, a regra perde para qualquer botão que escolhe a própria borda. Num botão sem borda (X, lápis,
+   .ghost) a luz virava um risquinho solto em cima dele */
+:where(html[data-border=liquid]) .btn:where(:not(.primary, .live, .danger, .vol-btn)) { border-top-color: var(--edge-sheen); }
 /* Vídeo nunca fica transparente */
 :is(html[data-glass=clear], html[data-glass=liquid]) .tile video { background: #000; }
 
@@ -1881,7 +1891,7 @@ html[data-glass=liquid] .dialog { border-radius: 24px; }
 html[data-glass=liquid] :is(.btn, .workspace-tab, .seg, .seg button, .seg label) { border-radius: 999px; }
 html[data-glass=liquid] :is(.btn, .workspace-tab, .seg label, .seg button) { transition: transform .35s cubic-bezier(.34, 1.56, .64, 1), background-color .2s, box-shadow .2s; }
 html[data-glass=liquid] :is(.btn, .workspace-tab, .seg label, .seg button):active:not(:disabled) { transform: scale(.95); }
-html[data-glass=liquid] .btn:not(.primary):not(.live):not(.danger) { box-shadow: inset 0 1px 0 var(--glass-sheen), inset 0 -1px 0 rgba(0, 0, 0, .15); }
+:where(html[data-glass=liquid]) .btn:where(:not(.primary, .live, .danger, .vol-btn)) { box-shadow: inset 0 1px 0 var(--glass-sheen), inset 0 -1px 0 rgba(0, 0, 0, .15); }
 html[data-glass=liquid] .btn.primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -2px 4px rgba(0, 0, 0, .18), 0 4px 14px color-mix(in srgb, var(--primary) 35%, transparent); }
 @media (prefers-reduced-motion: reduce) {
   html[data-glass=liquid] :is(.btn, .workspace-tab, .seg label, .seg button) { transition: none; }
