@@ -72,9 +72,9 @@ Reclamação: partes parecem mal feitas e sem novidade.
 ### 6. Depois
 Layout no Mac (depende dos prints), buscar na conversa e histórico do chat da sala.
 
-### 7. Design, privacidade e consumo (pedido do Andrick em 01/01/2027; nada implementado)
+### 7. Design, privacidade e consumo (pedido do Andrick em 01/01/2027)
 Da mais difícil para a mais fácil. Cada tarefa ganha branch próprio; as marcadas com **decidir** esperam resposta dele.
-Ordem sugerida de execução: T9, T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
+Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
 
 - [ ] **T1. Redesenho geral dos componentes.** Moderno, responsivo e com animações fora do modo gamer; no modo gamer, tudo
   simples e leve. Botões, campos, listas, janelas e menus com um desenho só, em todos os temas e nas três janelas (Opaco,
@@ -104,7 +104,7 @@ Ordem sugerida de execução: T9, T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
   Nomes e atividade cortados ("mateu…", "Jogando Leagu" sem reticências). Conferir por que "William Garcia" aparece duas vezes.
 - [ ] **T8. Horas sem os artistas.** Tirar "Artistas mais ouvidos" e parar de contar música por artista (`renderer/horas.js`, `main/horas.js`).
   Decidir se o total "Ouvindo música" fica.
-- [ ] **T9. Vazamentos e sobras com a janela transparente ou líquida.** Causas achadas no código:
+- [x] **T9. Vazamentos e sobras com a janela transparente ou líquida** (feita em 01/01/2027). Causas achadas no código:
   - **Menu "Sua sala", painel de mensagens e Adicionar amigo:** `.room-menu`, `.dm-panel` e `.dm-add-sheet` usam `--panel`/`--panel-2`, que ficam
     translúcidos, e não estão na lista que recebe `--panel-strong` (`styles.css`, "Leitura"). Só desfocar pode não bastar dentro de outro
     painel com desfoque: usar fundo quase opaco. Conferir os outros menus que abrem por cima.
