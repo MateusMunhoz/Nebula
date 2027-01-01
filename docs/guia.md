@@ -944,13 +944,16 @@ A configuração de outra pessoa só aparece se ela e o host estiverem na versã
 ### Suas horas
 
 Em **Seu perfil › Horas**: quanto tempo você jogou, usou cada programa, ouviu música, ficou na voz e transmitiu (**Ao vivo**), em **Hoje**, **7 dias**,
-**30 dias** ou **Tudo**. Só você vê.
+**30 dias** ou **Tudo**. Só você vê, a não ser que libere na sala (abaixo).
 
 - **O que conta:** o jogo ou programa que está na frente. Programa para de contar depois de 5 minutos sem teclado nem mouse; jogo, depois
   de 30, porque o Windows não percebe o controle. Só com o Nebula aberto; jogos, programas e música, só no Windows. A
   música conta com **Música que estou ouvindo** ligada, mesmo sem **Mostrar minha atividade**.
 - **Onde fica:** cifrado neste PC, em totais por dia. Nunca o nome do arquivo, da página ou o horário.
 - **Apagar:** a lixeira de cada linha, ou **Apagar tudo**. Desligar **Contar minhas horas** para a contagem e mantém o que já tem.
+- **Mostrar na sala:** em **Configurações › Privacidade**, ligue **Minhas horas, para quem está na sala** e marque os jogos e programas que podem
+  aparecer. Quem abrir seu perfil na sala vê o total dos últimos 7 dias dos 5 mais usados entre eles, sem dia nem horário. Vem desligado. Um jogo ou
+  programa novo, com 10 minutos ou mais, gera uma pergunta só, fora da sala; sem resposta, fica escondido. Os dois precisam da versão nova.
 - No seu perfil, o jogo aberto mostra também o total, a partir de 1 hora ("62 h no total").
 
 ## Tema

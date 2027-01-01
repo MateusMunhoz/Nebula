@@ -1,6 +1,6 @@
 # Suas horas
 
-**Estado:** etapa 1 feita (31/12/2026). Só a própria pessoa vê.
+**Estado:** etapas 1 (31/12/2026) e 2 (01/01/2027) feitas. Por padrão, só a própria pessoa vê.
 
 ## O que conta
 | O quê | Quando |
@@ -23,8 +23,17 @@ contam. Limites: os apps da loja do Windows (Calculadora, Fotos) também não, e
 - Ligada por padrão; desligar para de medir e mantém o que já existe. Dá para apagar um item ou tudo.
 - Só Windows para jogo, programa e música; voz e transmissão contam em todos.
 
+## Na sala (etapa 2)
+- **Minhas horas, para quem está na sala** (Configurações › Privacidade), desligada por padrão. Mostra no perfil o total dos últimos
+  7 dias dos 5 jogos e programas mais usados entre os marcados. Sem dia nem horário; música, voz e transmissão ficam de fora.
+- Cada jogo ou programa só aparece depois do **Mostrar**. O app pergunta uma vez, fora da sala, quando ele passa de 10 min na semana
+  e entraria nos 5. Sem resposta, fica escondido; a lista em Privacidade muda a escolha.
+- Vai de PC para PC na resposta `atvh` (`renderer/conta.js`), no campo `horas`: `[{ tipo, nome, seg }]`, validado por
+  `limparHorasDaSala`. Versão antiga ignora o campo. Esconder ou desligar manda de novo a quem já pediu nesta sala.
+- **Contar minhas horas** ou **Mostrar minha atividade** desligada também esconde. Apagar as horas de um item apaga a escolha dele.
+- Limite: as escolhas (`horasSalaItens`, com o nome dos programas perguntados) ficam nas preferências do app, sem a cifra do `horas.json`.
+
 ## Depois (cada etapa com aprovação)
-2. Mostrar para quem está na sala, perguntando uma vez por programa novo.
 3. Amigos fora da sala: exige atualizar a VM.
 
 Ideia guardada: retrospectiva, com os mesmos totais por dia.

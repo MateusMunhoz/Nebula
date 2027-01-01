@@ -566,6 +566,7 @@ async function rejoin(host, timeoutMs) {
     }
   }, 20000);
   resendIncomingVideo(); // quem já voltou recebe agora; quem ainda está voltando, no member-joined
+  atvhReenviar(); // idem: horas escondidas com a conexão caída (conta.js)
   renderLeaveBtn();
   renderRoomAddress();
   renderMembers();
@@ -591,6 +592,7 @@ function onRoomMessage(m) {
       const caiu = state.rewatch.get(m.id);
       state.rewatch.delete(m.id);
       if (caiu && m.sharing && Date.now() - caiu < 60000 && !state.in.has(m.id)) setTimeout(() => watch(m.id), 300);
+      if (back) atvhReenviar(m.id);
       if (back) resendIncomingVideo(m.id); // voltou à sala: o aviso de vídeo pode ter se perdido enquanto ela estava fora
       renderMembers();
       updateStage();

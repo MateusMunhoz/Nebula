@@ -34,7 +34,7 @@ Pedido: mostrar qualquer programa aberto (jogo, Spotify, o que for), há quanto 
 no fim do ano.
 Já na `main`: cliente do LoL, TFT, Tarkov Arena, o jogo da frente vale quando há dois abertos, e o
 Spotify pelo título da janela quando os controles do Windows não trazem nada. As horas (etapa 1, só para você) já estão na
-`main` ([spec](spec/horas.md)); mostrar aos outros espera aprovação. A retrospectiva ficou como ideia.
+`main` ([spec](spec/horas.md)); mostrar na sala (etapa 2) está feito; aos amigos fora da sala espera aprovação. A retrospectiva ficou como ideia.
 
 Por que ainda parece parado (`main/atividade.js`, `renderer/conta.js`):
 - só reconhece listas fixas de jogos e programas, e o primeiro jogo da lista que estiver aberto ganha, mesmo em segundo plano;

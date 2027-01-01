@@ -5015,6 +5015,8 @@ ul + .mj-lado-titulo { margin-top: 14px; }
 .horas-item-meio strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .horas-item-trilho { height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
 .horas-item-trilho > span { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.sky-page-hist .horas-item { min-height: 36px; }
+.sky-page-hist .horas-item-seg { min-width: 76px; text-align: right; } /* trilhos do mesmo tamanho */
 .horas-item-seg { flex: none; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .horas-tirar { flex: none; width: 32px; height: 32px; border-color: transparent; background: none; box-shadow: none; color: var(--muted); }
 .horas-tirar:hover:not(:disabled) { color: var(--text); background: var(--panel-3); }

@@ -275,7 +275,7 @@ function steamLinha(j, marcado, onchange) {
   cb.onchange = () => onchange(cb.checked);
   const img = document.createElement(j.imagem ? 'img' : 'span');
   img.className = 'steam-img';
-  if (j.imagem) { img.src = j.imagem; img.alt = ''; } else img.innerHTML = ICON.game;
+  if (j.imagem) { img.src = j.imagem; img.alt = ''; } else img.innerHTML = ICON[j.icone || 'game'];
   const nome = document.createElement('span');
   nome.className = 'steam-nome';
   nome.textContent = j.nome;
@@ -437,10 +437,11 @@ function resetAtvDaSala() { atvDaSala.clear(); atvPedidas.clear(); atvhDaSala.cl
 // Os últimos 3 jogos e as últimas 3 músicas ficam neste PC (atividadeHist: uns 30 KB com as imagens, e não cresce) e vão
 // só para quem abre o seu perfil ({ side: 'atvh', want: true } -> { side: 'atvh', jogos, musicas }), como a frase. Segue as
 // caixinhas de jogo e música e a do histórico (Configurações › Privacidade); desligar o histórico apaga o guardado.
+// Vão junto as horas que a pessoa liberou (horas: horas.js › horasMinhas), que não dependem do histórico ligado.
 // Nada muda no protocolo da sala. A resposta tem no máximo 6 imagens de 28 KB: cabe nos 256 KB de uma mensagem.
 const ATVH_MAX = 3;
 const ATVH_DIAS = 30;
-const atvhDaSala = new Map(); // id -> { jogos, musicas } (só na memória, só desta sala)
+const atvhDaSala = new Map(); // id -> { jogos, musicas, horas } (só na memória, só desta sala)
 const atvhPedidas = new Map(); // id -> quando pedi (não pede de novo antes de 3 s)
 const atvhRespostas = new Map(); // id -> quando respondi (não manda de novo antes de 3 s)
 const atvhLigado = () => load('atividadeHistorico', '1') === '1';
@@ -459,6 +460,11 @@ function limparHist(d, agora = Date.now()) {
       return artista && faixa && em ? { artista, faixa, capa: atvLimparImagem(m?.capa), em } : null;
     }),
   };
+}
+// As horas de outro PC: até 5 jogos e programas, com o total dos últimos 7 dias
+function limparHorasDaSala(v) {
+  return (Array.isArray(v) ? v.slice(0, 5) : []).map((h) => ({ tipo: h?.tipo, nome: atvLimparTexto(h?.nome), seg: h?.seg }))
+    .filter((h) => (h.tipo === 'jogo' || h.tipo === 'app') && h.nome && Number.isInteger(h.seg) && h.seg > 0 && h.seg <= 7 * 86400);
 }
 let atvHist = null; // lido do disco na primeira vez que precisa (atvhGuardado)
 function atvhGuardado() {
@@ -505,9 +511,10 @@ function atvhMusica(m) {
 }
 // O que os outros veem do seu: só o que as caixinhas deixam
 function atvhMinha() {
-  if (!atvhLigado()) return { jogos: [], musicas: [] };
+  const horas = horasMinhas();
+  if (!atvhLigado()) return { jogos: [], musicas: [], horas };
   const h = atvhGuardado();
-  return { jogos: atvLigada('Jogo') ? h.jogos : [], musicas: atvLigada('Musica') ? h.musicas : [] };
+  return { jogos: atvLigada('Jogo') ? h.jogos : [], musicas: atvLigada('Musica') ? h.musicas : [], horas };
 }
 function atvhDe(id) {
   if (!id || id === 'me' || id === state.myId) return atvhMinha();
@@ -520,6 +527,8 @@ function pedirAtvh(id) {
   atvhPedidas.set(id, Date.now());
   sendSignal(id, { side: 'atvh', want: true });
 }
+// Mudou o que as horas mostram, ou a conexão voltou: manda de novo a quem já pediu nesta sala (so: só a esta pessoa)
+function atvhReenviar(so) { for (const id of atvhRespostas.keys()) if (state.members.has(id) && (!so || id === so)) sendSignal(id, { side: 'atvh', ...atvhMinha() }); }
 function onAtvhSignal(from, data) {
   if (!state.members.has(from)) return; // só quem está na sala
   if (data.want === true) {
@@ -529,7 +538,7 @@ function onAtvhSignal(from, data) {
     return sendSignal(from, { side: 'atvh', ...atvhMinha() });
   }
   if (!atvhPedidas.has(from)) return; // só aceita resposta de quem eu perguntei
-  const h = limparHist(data);
+  const h = { ...limparHist(data), horas: limparHorasDaSala(data.horas) };
   const antes = JSON.stringify(atvhDaSala.get(from) || null);
   atvhDaSala.set(from, h);
   if (JSON.stringify(h) !== antes && typeof skyFocusId !== 'undefined' && skyFocusId === from) { skyFocusKey = ''; renderSkyProfile(); }
@@ -595,7 +604,7 @@ function setupConta() {
     $('atvDetalhes').hidden = !atvMostra();
     for (const [id, k] of partes) $(id).checked = atvEscolhida(k);
   };
-  const mudou = () => { mostrarChaves(); atvAgendar(); atvAgendarProcura(); atvRedesenhar(null); };
+  const mudou = () => { mostrarChaves(); atvAgendar(); atvAgendarProcura(); atvRedesenhar(null); horasSalaMudou(); };
   mostrarChaves();
   $('atvTudo').onchange = () => {
     save('atividade', $('atvTudo').checked ? '1' : '0');
@@ -656,4 +665,4 @@ function setupConta() {
   renderBio();
 }
 
-if (typeof module !== 'undefined') module.exports = { limparBio, atvTexto, limparAtividade, atvHa, atvLigada, atvMostra, limparHist, atvQuando };
+if (typeof module !== 'undefined') module.exports = { limparBio, atvTexto, limparAtividade, atvHa, atvLigada, atvMostra, limparHist, limparHorasDaSala, atvQuando };
