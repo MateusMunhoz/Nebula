@@ -474,7 +474,7 @@ function oQueEstaNaFrente(foco, steam = []) {
   return { tipo: pasta && !PROGRAMAS[foco.exe] && !/^UE_|launcher|client|redist/i.test(pasta + ' ' + foco.exe) ? 'jogo' : 'app', nome };
 }
 const tituloDoSpotify = async () => musicaDoSpotify(await rodar('tasklist /v /fo csv /nh /fi "IMAGENAME eq Spotify.exe"'));
-let musicaDoTitulo = { artista: '', em: 0 }; // a última lida do título do Spotify (lerAtividade), para não ler duas vezes
+let musicaDoTitulo = { tocando: false, em: 0 }; // a última lida do título do Spotify (lerAtividade), para não ler duas vezes
 // Para o contador: { tipo, nome, ociosoMs, musica }. Não depende da leitura do perfil, que para sem conta e fora da sala.
 // musica: "Música que estou ouvindo" está ligada; desligada, o midia.exe fecha
 async function usoAgora({ musica = false } = {}) {
@@ -484,9 +484,9 @@ async function usoAgora({ musica = false } = {}) {
   if (!musica) pararMidia();
   const windows = musica ? await musicaPeloWindows() : { ok: false };
   const lida = Date.now() - musicaDoTitulo.em < 75 * 1000;
-  const m = musica ? await escolherMusica(windows, true, async () => (lida ? musicaDoTitulo : tituloDoSpotify())) : null;
+  const m = musica ? await escolherMusica(windows, true, async () => (lida ? musicaDoTitulo.tocando && {} : tituloDoSpotify())) : null;
   return { ...oQueEstaNaFrente(foco, steam), ociosoMs: foco ? foco.ociosoMs : Infinity,
-    musica: m && !m.pausada ? m.artista : '' };
+    musica: !!m && !m.pausada };
 }
 
 // opcoes: { jogos, musica, tarefa: boolean, steam: ids marcados }. Só lê o que foi pedido.
@@ -512,7 +512,7 @@ async function lerAtividade(opcoes = {}) {
   // está instalado na Steam (Deadlock fora da lista marcada); sem capa, o ícone do .exe
   if (r.jogo) r.jogoImagem = daSteam?.imagem || await capaNaSteam(r.jogo) || await iconeDoJogo(r.jogo, daSteam ? { pasta: daSteam.pasta } : { exe });
   if (opcoes.musica) r.musica = await escolherMusica(windows, lista.has('spotify.exe'), tituloDoSpotify);
-  if (opcoes.musica) musicaDoTitulo = { artista: (!windows.musica && r.musica?.artista) || '', em: Date.now() };
+  if (opcoes.musica) musicaDoTitulo = { tocando: !windows.musica && !!r.musica, em: Date.now() };
   if (r.jogo) { r.tarefa = ''; r.tarefaDesde = 0; } // jogo tem prioridade
   return r;
 }

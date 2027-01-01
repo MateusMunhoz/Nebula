@@ -7,7 +7,7 @@
 |---|---|
 | Jogo | Na frente. Sem teclado nem mouse, segue por até 30 min (o Windows não conta o controle como uso) |
 | Programa | Na frente e em uso; para depois de 5 min parado |
-| Música | Tocando, por artista, em paralelo; só com **Música que estou ouvindo** ligada (a chave geral **Mostrar minha atividade** não importa) |
+| Música | Tocando, só o total (sem artista nem faixa), em paralelo; só com **Música que estou ouvindo** ligada (a chave geral **Mostrar minha atividade** não importa) |
 | Nebula | Tempo na voz e transmitindo, em paralelo |
 
 Jogo é o da lista `JOGOS`, o que está na pasta de um jogo da Steam ou na pasta de outra loja (Epic, EA, GOG, Xbox, Riot, Battlestate,
@@ -17,6 +17,7 @@ contam. Limites: os apps da loja do Windows (Calculadora, Fotos) também não, e
 ## Como
 - A página chama `horasMedir` a cada 30 s (`renderer/horas.js`); `main/horas.js` soma o tempo desde a última medida. Vão maior que
   90 s (PC suspenso) não soma.
+- Até a 1.20.37 a música era contada por artista. Ao abrir, os artistas viram o total do dia e os nomes saem do arquivo na próxima gravação.
 - Totais por dia em `horas.json`, na pasta de dados do app, cifrado com `safeStorage`. Nunca guarda horário, título de janela nem
   arquivo aberto. Grava a cada 5 min, ao fechar, ao reabrir e ao
   desligar o Windows. Arquivo preso não é gravado por cima. Arquivo que não abre é copiado para `horas.json.ilegivel`.

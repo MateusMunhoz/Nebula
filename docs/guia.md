@@ -948,7 +948,7 @@ Em **Seu perfil › Horas**: quanto tempo você jogou, usou cada programa, ouviu
 
 - **O que conta:** o jogo ou programa que está na frente. Programa para de contar depois de 5 minutos sem teclado nem mouse; jogo, depois
   de 30, porque o Windows não percebe o controle. Só com o Nebula aberto; jogos, programas e música, só no Windows. A
-  música conta com **Música que estou ouvindo** ligada, mesmo sem **Mostrar minha atividade**.
+  música conta com **Música que estou ouvindo** ligada, mesmo sem **Mostrar minha atividade**, e é só o total: o app não guarda o que tocou.
 - **Onde fica:** cifrado neste PC, em totais por dia. Nunca o nome do arquivo, da página ou o horário.
 - **Apagar:** a lixeira de cada linha, ou **Apagar tudo**. Desligar **Contar minhas horas** para a contagem e mantém o que já tem.
 - **Mostrar na sala:** em **Configurações › Privacidade**, ligue **Minhas horas, para quem está na sala** e marque os jogos e programas que podem

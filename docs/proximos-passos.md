@@ -102,8 +102,7 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
   tem problema de conexão precisa disso para pedir ajuda.
 - [ ] **T7. Painel de mensagens e amigos maior.** Hoje 380 x 520 px no máximo (`.dm-panel`). Crescer com a janela e deixar esticar.
   Nomes e atividade cortados ("mateu…", "Jogando Leagu" sem reticências). Conferir por que "William Garcia" aparece duas vezes.
-- [ ] **T8. Horas sem os artistas.** Tirar "Artistas mais ouvidos" e parar de contar música por artista (`renderer/horas.js`, `main/horas.js`).
-  Decidir se o total "Ouvindo música" fica.
+- [x] **T8. Horas sem os artistas** (feita em 01/01/2027). O total "Ouvindo música" fica, por decisão do Andrick. As horas antigas viram o total do dia.
 - [x] **T9. Vazamentos e sobras com a janela transparente ou líquida** (feita em 01/01/2027). Causas achadas no código:
   - **Menu "Sua sala", painel de mensagens e Adicionar amigo:** `.room-menu`, `.dm-panel` e `.dm-add-sheet` usam `--panel`/`--panel-2`, que ficam
     translúcidos, e não estão na lista que recebe `--panel-strong` (`styles.css`, "Leitura"). Só desfocar pode não bastar dentro de outro

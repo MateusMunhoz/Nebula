@@ -38,7 +38,7 @@ function horasAgendar() {
   void horasPulso();
 }
 
-const HORAS_TIPOS = { jogo: ['game', 'Jogo'], app: ['monitor', 'Programa'], musica: ['music', 'Artista'] };
+const HORAS_TIPOS = { jogo: ['game', 'Jogo'], app: ['monitor', 'Programa'] };
 async function renderHoras() {
   if (!window.api?.horasResumo) return;
   const pedido = ++horas.pedido;
@@ -47,7 +47,7 @@ async function renderHoras() {
   if (pedido !== horas.pedido) return; // trocou de período no meio
   const el = (tag, classe, texto) => { const e = document.createElement(tag); e.className = classe; if (texto !== undefined) e.textContent = texto; return e; };
   const t = r?.totais || {}, itens = r?.itens || [];
-  const vazio = !itens.length && !t.voz && !t.tela;
+  const vazio = !itens.length && !t.musica && !t.voz && !t.tela;
   $('horasVazio').hidden = !vazio;
   $('horasVazio').textContent = !r ? 'Não deu para ler as horas agora.' : !horasLigadas() ? 'A contagem está desligada.' : 'Ainda não há horas aqui. O Nebula conta enquanto está aberto.';
   $('horasDados').hidden = vazio;
@@ -70,13 +70,8 @@ async function renderHoras() {
   $('horasMax').textContent = `Maior: ${horasTexto(max)}`;
   $('horasDe').textContent = barras[0]?.rotulo || '';
   $('horasAte').textContent = barras.at(-1)?.rotulo || '';
-  const lista = (id, quais) => {
-    const maior = quais[0]?.seg || 1;
-    $(id).previousElementSibling.hidden = !quais.length;
-    $(id).replaceChildren(...quais.map((i) => horasLinha(i, maior, el)));
-  };
-  lista('horasLista', itens.filter((i) => i.tipo !== 'musica'));
-  lista('horasArtistas', itens.filter((i) => i.tipo === 'musica'));
+  $('horasLista').previousElementSibling.hidden = !itens.length;
+  $('horasLista').replaceChildren(...itens.map((i) => horasLinha(i, itens[0].seg, el)));
 }
 function horasLinha(i, maior, el, soVer = false) {
   const li = el('li', 'horas-item'), [icone, tipo] = HORAS_TIPOS[i.tipo], ic = el('span', 'horas-item-ic'), meio = el('span', 'horas-item-meio'), trilho = el('span', 'horas-item-trilho'), cor = el('span', '');
