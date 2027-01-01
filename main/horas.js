@@ -1,12 +1,12 @@
 'use strict';
 // Suas horas (docs/spec/horas.md): quanto tempo cada jogo e programa ficou em uso, a música tocando e o tempo na voz e
 // transmitindo. Fica só neste PC, num arquivo cifrado (safeStorage), em totais por dia: { "2026-12-31": { jogo: { nome:
-// segundos }, app, musica, nebula: { voz, tela } } }. Nunca guarda horário, título de janela nem arquivo aberto.
+// segundos }, app, nebula: { voz, tela, musica } } }. Nunca guarda horário, título de janela, arquivo aberto nem o que tocou.
 // A página chama medir() a cada 30 s com a contagem ligada; desligada, nada é lido.
 const fs = require('node:fs');
 const path = require('node:path');
 
-const TIPOS = ['jogo', 'app', 'musica', 'nebula'];
+const TIPOS = ['jogo', 'app', 'nebula'];
 const VAO_MAX_MS = 90 * 1000; // sem medir por mais que isso (PC suspenso, contagem desligada): o vão não soma
 const PARADO_APP_MS = 5 * 60 * 1000;
 const PARADO_JOGO_MS = 30 * 60 * 1000; // maior: o Windows não conta o controle como uso
@@ -29,6 +29,9 @@ function limparDias(dados) {
       const lista = (dias[dia][t] ||= Object.create(null));
       lista[nome] = Math.min((lista[nome] || 0) + s, 86400);
     }
+    // Até a 1.20.37 a música era contada por artista: vira só o total
+    const musica = Object.values(tipos.musica || {}).reduce((t, s) => t + (Number.isFinite(s) && s > 0 ? s : 0), 0);
+    if (musica) { const n = (dias[dia].nebula ||= Object.create(null)); n.musica = Math.min((n.musica || 0) + musica, 86400); }
   }
   return dias;
 }
@@ -49,7 +52,9 @@ function criarHoras(arquivo, { storage = null, agora = () => Date.now() } = {}) 
     }
     try {
       const d = JSON.parse(cru);
-      dias = limparDias(d.v === 2 ? JSON.parse(storage.decryptString(Buffer.from(String(d.sealed), 'base64'))) : d);
+      const lido = d.v === 2 ? JSON.parse(storage.decryptString(Buffer.from(String(d.sealed), 'base64'))) : d;
+      dias = limparDias(lido);
+      if (Object.values(lido || {}).some((x) => x?.musica)) mudou = true; // os artistas saem do arquivo na próxima gravação
     } catch { try { fs.copyFileSync(arquivo, arquivo + '.ilegivel'); } catch { return naoLeu(); } } // guarda o original: a próxima gravação ficaria por cima
     return dias;
   }
@@ -72,14 +77,14 @@ function criarHoras(arquivo, { storage = null, agora = () => Date.now() } = {}) 
     lista[nome] = Math.min((lista[nome] || 0) + seg, 86400);
     mudou = true;
   }
-  // uso: { tipo: 'jogo' | 'app', nome, ociosoMs, musica (artista), voz, tela }: o que valeu desde a última medida
+  // uso: { tipo: 'jogo' | 'app', nome, ociosoMs, musica (tocando), voz, tela }: o que valeu desde a última medida
   function medir(uso) {
     const t = agora(), vao = t - ultimo;
     ultimo = t;
     if (vao <= 0 || vao > VAO_MAX_MS) return;
     const seg = Math.round(vao / 1000);
     if ((uso.tipo === 'jogo' || uso.tipo === 'app') && uso.ociosoMs <= (uso.tipo === 'jogo' ? PARADO_JOGO_MS : PARADO_APP_MS)) somar(uso.tipo, uso.nome, seg);
-    if (uso.musica) somar('musica', uso.musica, seg);
+    if (uso.musica) somar('nebula', 'musica', seg);
     if (uso.voz) somar('nebula', 'voz', seg);
     if (uso.tela) somar('nebula', 'tela', seg);
     if (t - salvoEm >= SALVAR_MS) salvar();
@@ -94,7 +99,7 @@ function criarHoras(arquivo, { storage = null, agora = () => Date.now() } = {}) 
       for (const t of TIPOS) for (const [nome, seg] of Object.entries(todos[dia]?.[t] || {})) {
         if (t === 'nebula') { if (nome in totais) totais[nome] += seg; continue; }
         totais[t] += seg;
-        if (t !== 'musica') uso += seg;
+        uso += seg;
         const k = t + '\n' + nome, item = itens.get(k) || { tipo: t, nome, seg: 0 };
         item.seg += seg;
         itens.set(k, item);
@@ -111,7 +116,7 @@ function criarHoras(arquivo, { storage = null, agora = () => Date.now() } = {}) 
   function apagar(item) {
     const d = abrir();
     if (!item) dias = limparDias(null);
-    else if (['jogo', 'app', 'musica'].includes(item.tipo)) for (const x of Object.values(d)) if (x[item.tipo]) delete x[item.tipo][limparNome(item.nome)];
+    else if (['jogo', 'app'].includes(item.tipo)) for (const x of Object.values(d)) if (x[item.tipo]) delete x[item.tipo][limparNome(item.nome)];
     mudou = true;
     salvar();
     if (!item) { try { fs.rmSync(arquivo + '.ilegivel', { force: true }); } catch { /* preso */ } }

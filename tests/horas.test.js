@@ -44,11 +44,25 @@ test('PC suspenso e relógio para trás não somam', (t) => {
 
 test('música, voz e transmissão contam em paralelo e não entram no tempo de uso do dia', (t) => {
   const { h, passar } = novo(t);
-  passar({ ...jogo('A'), musica: 'Metallica', voz: true, tela: true }, 2);
+  passar({ ...jogo('A'), musica: true, voz: true, tela: true }, 2);
   const r = h.resumo(7);
   assert.deepEqual(r.totais, { jogo: 60, app: 0, musica: 60, voz: 60, tela: 60 });
   assert.equal(r.porDia.length, 7);
   assert.equal(r.porDia.at(-1).seg, 60);
+  assert.deepEqual(r.itens.map((i) => i.nome), ['A']); // a música é só o total
+});
+
+test('horas de antes, por artista: o total fica e os nomes saem do arquivo', (t) => {
+  const { arquivo, abrir } = novo(t);
+  const selar = (d) => fs.writeFileSync(arquivo, JSON.stringify({ v: 2, sealed: cofre.encryptString(JSON.stringify(d)).toString('base64') }));
+  selar({ '2026-12-30': { musica: { Metallica: 600, Kavinsky: 300, Ruim: -5 }, nebula: { voz: 60, musica: 100 } } });
+  const h = abrir(), r = h.resumo(1);
+  assert.deepEqual(r.totais, { jogo: 0, app: 0, musica: 1000, voz: 60, tela: 0 });
+  assert.deepEqual(r.itens, []);
+  h.salvar(); // sem nada novo contado
+  const salvo = cofre.decryptString(Buffer.from(JSON.parse(fs.readFileSync(arquivo, 'utf8')).sealed, 'base64'));
+  assert.ok(!salvo.includes('Metallica'));
+  assert.equal(abrir().resumo(1).totais.musica, 1000);
 });
 
 test('separa os dias, grava cifrado, reabre e apaga um item ou tudo', (t) => {
