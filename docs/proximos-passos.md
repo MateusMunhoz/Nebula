@@ -72,6 +72,56 @@ Reclamação: partes parecem mal feitas e sem novidade.
 ### 6. Depois
 Layout no Mac (depende dos prints), buscar na conversa e histórico do chat da sala.
 
+### 7. Design, privacidade e consumo (pedido do Andrick em 01/01/2027)
+Da mais difícil para a mais fácil. Cada tarefa ganha branch próprio; as marcadas com **decidir** esperam resposta dele.
+Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
+
+- [ ] **T1. Redesenho geral dos componentes.** Moderno, responsivo e com animações fora do modo gamer; no modo gamer, tudo
+  simples e leve. Botões, campos, listas, janelas e menus com um desenho só, em todos os temas e nas três janelas (Opaco,
+  Transparente, Líquido). Desenho aprovado antes do código. Só transições curtas em resposta a uma ação: animação contínua
+  contraria a regra do projeto e o pedido de consumir menos.
+- [ ] **T2. Consumo.** Medido em 01/01/2027, 60 s, versão instalada, 16 núcleos, sem saber o que estava aberto na tela: a soma do
+  Nebula deu uns 30% de **um** núcleo (uns 2% do processador) e uns 820 MB de memória privada. A página é a maior parte do
+  processador (17%); a placa de vídeo, da memória (342 MB).
+  - Medir de novo por cenário: Início parado, na voz, assistindo, minimizado, modo gamer; e Opaco contra Transparente.
+  - Suspeitos, ainda sem prova: desfoque dos painéis, céu da voz e animações contínuas (`styles-estelar.css`), bolinha da faixa
+    "Sua sala" (`home-call-pulse`), medidor do microfone a cada 20 ms e de quem fala a cada 100 ms.
+  - Gravar um perfil de desempenho da página antes de mudar qualquer coisa.
+- [ ] **T3. Início reorganizado.** Saudação, criar/entrar, salas, amigos e novidades com hierarquia clara e boa em qualquer largura.
+  Já na sala, **Criar sala** não deve competir com **Voltar para a sala**. Desenho antes do código.
+- [ ] **T4. Privacidade com uma opção só (decidir).** "Mostrar minha atividade" passa a valer por jogo, música, o que estou fazendo,
+  últimos 3 e jogos da Steam, sem lista para marcar. Hoje são 6 chaves mais as listas.
+  - Proposta: esconder um jogo ou programa específico direto no perfil ("Não mostrar este").
+  - Cuidado: "O que estou fazendo" vem desligado e a Steam só mostra o marcado. Quem desligou algo não pode passar a mostrar sem saber.
+  - "Minhas horas, para quem está na sala" e "Sua sala" são outro assunto: decidir se entram na mesma chave.
+- [ ] **T5. Barra da chamada recolhível (decidir).** Continua sempre à vista por padrão. Uma setinha, com o mouse perto, recolhe para uma
+  pílula que ainda mostra se o microfone está ligado; clicar abre de novo e a escolha fica salva. Não some sozinha: sem ela não dá
+  para saber se o microfone está aberto. `renderer/navegacao.js` (`callbar`).
+- [ ] **T6. Recursos técnicos fora da vista do usuário comum (decidir a lista).** Levantar o que é técnico (Desempenho no menu da sala,
+  Mapa de conexões, outras redes) e propor o que só o administrador vê. Alternativa: deixar num "Avançado" recolhido, porque quem
+  tem problema de conexão precisa disso para pedir ajuda.
+- [ ] **T7. Painel de mensagens e amigos maior.** Hoje 380 x 520 px no máximo (`.dm-panel`). Crescer com a janela e deixar esticar.
+  Nomes e atividade cortados ("mateu…", "Jogando Leagu" sem reticências). Conferir por que "William Garcia" aparece duas vezes.
+- [ ] **T8. Horas sem os artistas.** Tirar "Artistas mais ouvidos" e parar de contar música por artista (`renderer/horas.js`, `main/horas.js`).
+  Decidir se o total "Ouvindo música" fica.
+- [x] **T9. Vazamentos e sobras com a janela transparente ou líquida** (feita em 01/01/2027). Causas achadas no código:
+  - **Menu "Sua sala", painel de mensagens e Adicionar amigo:** `.room-menu`, `.dm-panel` e `.dm-add-sheet` usam `--panel`/`--panel-2`, que ficam
+    translúcidos, e não estão na lista que recebe `--panel-strong` (`styles.css`, "Leitura"). Só desfocar pode não bastar dentro de outro
+    painel com desfoque: usar fundo quase opaco. Conferir os outros menus que abrem por cima.
+  - **Retângulo atrás da saudação do Início:** `#home .home-card` zera o fundo, mas a regra do vidro tem `#workspaceNav` dentro do `:is()`,
+    o que a deixa mais forte. Ela repõe o brilho, a sombra e o desfoque.
+  - **Risquinho em cima dos botões redondos** (X, lápis, conversa): `border-top-color: var(--edge-sheen)` da borda Líquido pega também
+    os botões sem borda.
+  - **Aviso "Você está falando no mudo":** `.mutado-aviso` também usa `--panel` translúcido e fica por cima do nome da pessoa.
+- [ ] **T10. N da logo nas cores do tema.** Parte já existe: só o tema Padrão usa o N branco sobre a nebulosa, e alguns temas só trocam as cores
+  na abertura (`styles-abertura.css`). Falta a barra de título e a primeira entrada em todos. O ícone do `.exe` não muda.
+
+Ideias para depois, só com aprovação:
+- **Esconder do perfil com um clique**, no lugar das listas (entra na T4).
+- **Modo gamer sozinho** quando um jogo abre, com aviso e opção de desligar.
+- **Qualidade da conexão em palavras** ("Boa", "Instável") ao lado da pessoa, no lugar de números.
+- **Retrospectiva** das horas (já anotada no item 2) e **buscar na conversa** (item 6).
+
 ## Perguntas para o Andrick
 
 1. **Atividade:** o app reconhece tudo, mas os outros veem tudo? Sugestão: contar todos os programas só no PC da pessoa e perguntar
