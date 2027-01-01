@@ -1007,7 +1007,7 @@ O tema **Top Gun** é a cabine de um caça: cada painel vira um MFD, com fósfor
 
 O tema **Cloud** é uma noite preta com nuvens vermelhas de contorno claro ao fundo (somem dentro da sala), cantos retos, um fio vermelho no alto de cada painel, letreiros em caixa alta e enfeites em japonês (o kanji de nuvem em pé no Início e "雲隠れ" na barra de título).
 
-Ao abrir, o Nebula mostra a logo num card enquanto carrega (no mínimo 2 segundos): as três estrelas do N acendem e um rastro de luz corre pelos pontos. Com os efeitos de animação do Windows desligados, a logo aparece parada.
+Ao abrir, o Nebula mostra a logo num card enquanto carrega (no mínimo 2 segundos): as três estrelas do N acendem e um rastro de luz corre pelos pontos. Com os efeitos de animação do Windows desligados, a logo aparece parada. Nos temas com desenho próprio (Arasaka, Cloud, Hook e os outros), o N usa as cores do tema aqui, na barra de título e na tela de boas-vindas.
 
 No tema Padrão, a tela inicial tem um céu ao fundo; de vez em quando (a cada 20 a 90 segundos, ao acaso) uma estrela cadente cruza esse céu. Ela só aparece com a janela do app em foco e não aparece se o Windows estiver com os efeitos de animação desligados.
 

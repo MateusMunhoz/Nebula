@@ -181,10 +181,11 @@
 :root[data-skin="eva"] ::-webkit-scrollbar-thumb { background-color: rgba(255, 138, 31, .5) !important; border-radius: 0 !important; }
 
 /* ---------- Barra de título e logo: o rosto do EVA-01 e as leituras do plug ---------- */
-:root[data-skin="eva"] .titlebar svg, :root[data-skin="eva"] .brand-mark svg { display: none; }
-:root[data-skin="eva"] :is(.titlebar, .brand-mark) .brand-n { position: static; width: auto; height: auto; overflow: visible; clip-path: none; } /* sem o N de constelação: o N em texto */
-:root[data-skin="eva"] :is(.titlebar, .brand-mark) .brand-name { font-family: inherit; margin-left: 0; transform: none; }
-:root[data-skin="eva"] .titlebar::before, :root[data-skin="eva"] .brand-mark::before {
+:root[data-skin="eva"] { --logo-1: #A3F43C; --logo-2: #8A55D6; --logo-3: #FF8A1F; }
+:root[data-skin="eva"] .brand-mark svg { display: none; }
+:root[data-skin="eva"] .brand-mark .brand-n { position: static; width: auto; height: auto; overflow: visible; clip-path: none; } /* sem o N de constelação: o N em texto */
+:root[data-skin="eva"] .brand-mark .brand-name { font-family: inherit; margin-left: 0; transform: none; }
+:root[data-skin="eva"] .brand-mark::before {
   content: ""; flex: none; width: 18px; height: 18px; background: var(--eva-head) center / contain no-repeat;
 }
 :root[data-skin="eva"] .brand-mark::before { width: 34px; height: 34px; }
