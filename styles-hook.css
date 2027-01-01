@@ -117,10 +117,11 @@
 :root[data-skin="hook"] ::-webkit-scrollbar-thumb { background-color: rgba(var(--hk-soul-rgb), .38) !important; }
 
 /* ---------- O nome, como no Di'Luna ---------- */
-:root[data-skin="hook"] .titlebar svg, :root[data-skin="hook"] .brand-mark svg { display: none; }
-:root[data-skin="hook"] :is(.titlebar, .brand-mark) .brand-n { position: static; width: auto; height: auto; overflow: visible; clip-path: none; } /* sem o N de constelação: o N em texto */
-:root[data-skin="hook"] :is(.titlebar, .brand-mark) .brand-name { font-family: inherit; margin-left: 0; transform: none; }
-:root[data-skin="hook"] .titlebar::before, :root[data-skin="hook"] .brand-mark::before {
+:root[data-skin="hook"] { --logo-1: var(--text); --logo-2: var(--primary); --logo-3: var(--accent); } /* as da cena que abriu: cada uma tem a sua luz */
+:root[data-skin="hook"] .brand-mark svg { display: none; }
+:root[data-skin="hook"] .brand-mark .brand-n { position: static; width: auto; height: auto; overflow: visible; clip-path: none; } /* sem o N de constelação: o N em texto */
+:root[data-skin="hook"] .brand-mark .brand-name { font-family: inherit; margin-left: 0; transform: none; }
+:root[data-skin="hook"] .brand-mark::before {
   content: ""; flex: none; width: 16px; height: 16px; background: var(--hk-fogo);
   -webkit-mask: var(--hk-chama) center / contain no-repeat; mask: var(--hk-chama) center / contain no-repeat;
 }

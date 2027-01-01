@@ -113,8 +113,8 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
   - **Risquinho em cima dos botões redondos** (X, lápis, conversa): `border-top-color: var(--edge-sheen)` da borda Líquido pega também
     os botões sem borda.
   - **Aviso "Você está falando no mudo":** `.mutado-aviso` também usa `--panel` translúcido e fica por cima do nome da pessoa.
-- [ ] **T10. N da logo nas cores do tema.** Parte já existe: só o tema Padrão usa o N branco sobre a nebulosa, e alguns temas só trocam as cores
-  na abertura (`styles-abertura.css`). Falta a barra de título e a primeira entrada em todos. O ícone do `.exe` não muda.
+- [x] **T10. N da logo nas cores do tema** (feita em 01/01/2027). Cada tema com desenho próprio põe as suas `--logo-*`, que valem na abertura, na
+  barra de título e na primeira entrada. O Padrão segue com o N branco sobre a nebulosa, e o ícone do `.exe` não muda.
 
 Ideias para depois, só com aprovação:
 - **Esconder do perfil com um clique**, no lugar das listas (entra na T4).

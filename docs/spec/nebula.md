@@ -20,7 +20,8 @@ pontilhados da logo de antes; o resto da palavra ("ebula") vem logo depois, em S
 - **Tamanho pequeno** (barra de título, ícone até 48 px): menos pontos e maiores (`logo-dots-p`), senão o N some.
 - **Palavra:** "ebula" em Sora (peso 800 no Início, fino nas peças grandes), com a linha de base na altura das
   estrelas de baixo e um respiro do tamanho de um ponto depois da estrela ciano.
-- Sempre nas cores da logo (`--logo-1..3`), como antes: os temas que trocam essas cores continuam trocando.
+- Nas cores da logo (`--logo-1..3`). Cada tema com desenho próprio põe as suas,
+  e elas valem na abertura, na barra de título e na primeira entrada.
 - Desenho gerado por fórmula (estrela de lados curvos `k = .075r`, `m = .367r`; pontos numa curva quadrática) e
   gravado em números fixos em `index.html`, `renderer/icone-app.js` e `styles-estelar.css`.
 - **O ícone tem fundo** (desde a 1.20.32): quadrado de cantos redondos azul-noite, com manchas de nebulosa em azul
