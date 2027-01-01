@@ -100,8 +100,9 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
 - [ ] **T6. Recursos técnicos fora da vista do usuário comum (decidir a lista).** Levantar o que é técnico (Desempenho no menu da sala,
   Mapa de conexões, outras redes) e propor o que só o administrador vê. Alternativa: deixar num "Avançado" recolhido, porque quem
   tem problema de conexão precisa disso para pedir ajuda.
-- [ ] **T7. Painel de mensagens e amigos maior.** Hoje 380 x 520 px no máximo (`.dm-panel`). Crescer com a janela e deixar esticar.
-  Nomes e atividade cortados ("mateu…", "Jogando Leagu" sem reticências). Conferir por que "William Garcia" aparece duas vezes.
+- [x] **T7. Painel de mensagens e amigos maior** (feita em 01/01/2027). Cresce com a janela (380 a 520 px de largura) e estica pela borda ou pelo canto;
+  o tamanho fica salvo neste PC (`dmPainel`). O texto cortado sem reticências era o `inline-flex` de `.hub-room-meta`. A mesma pessoa aparece em
+  **Online** e em **Conversas** de propósito; dentro de uma lista só há dois iguais se forem duas contas com o mesmo nome (a lista junta por id).
 - [x] **T8. Horas sem os artistas** (feita em 01/01/2027). O total "Ouvindo música" fica, por decisão do Andrick. As horas antigas viram o total do dia.
 - [x] **T9. Vazamentos e sobras com a janela transparente ou líquida** (feita em 01/01/2027). Causas achadas no código:
   - **Menu "Sua sala", painel de mensagens e Adicionar amigo:** `.room-menu`, `.dm-panel` e `.dm-add-sheet` usam `--panel`/`--panel-2`, que ficam

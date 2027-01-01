@@ -2181,9 +2181,9 @@ html[data-glass=liquid] .theme-swatches { border-radius: 10px; }
 .hub-room { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
 .hub-room-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .hub-room-info strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hub-room-meta { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-room-meta { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub-room-meta.on { color: var(--ok-text); }
-.hub-room-meta svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hub-room-meta svg { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .hub-room .avatar { width: 30px; height: 30px; flex: none; font-size: 12px; background-color: var(--person, var(--primary)); color: var(--bg); }
 .hub-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 /* Amigos */
@@ -2355,12 +2355,24 @@ input[type="search"]::-webkit-search-cancel-button:hover { background: var(--tex
 .dm-bar-label:hover, .dm-bar-label:focus-visible, .dm-bar-label.open { color: var(--accent-text); background: var(--panel-2); outline: none; }
 .dm-bar-label.open { box-shadow: inset 0 2px 0 var(--accent); }
 /* O painel do envelope: sobe grudado na barra (como a janela de uma conversa) */
-.dm-panel { position: absolute; left: 0; bottom: 100%; width: 380px; max-width: calc(100vw - var(--rail-w) - 20px); height: min(520px, calc(100vh - 140px));
+.dm-panel { position: absolute; left: 0; bottom: 100%; width: var(--dm-painel-w, clamp(380px, 34vw, 520px)); max-width: calc(100% - 10px); height: var(--dm-painel-h, clamp(520px, 70vh, 760px)); max-height: calc(100vh - 140px); box-sizing: border-box;
   display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--panel); border: 1px solid var(--line); border-bottom: 0;
   border-radius: 0 10px 0 0; box-shadow: 0 -12px 36px rgba(0, 0, 0, .45); transform-origin: bottom; animation: dm-panel-up .16s ease-out; z-index: 1; }
 .dm-panel[hidden] { display: none; }
 @keyframes dm-panel-up { from { transform: scaleY(.6); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .dm-panel { animation: none; } }
+/* Esticar o painel: pela borda da direita, pela de cima ou pelo canto (dmEsticar) */
+.dm-resize { position: absolute; z-index: 4; touch-action: none; }
+.dm-resize.lado { top: 12px; bottom: 0; right: -4px; width: 8px; cursor: ew-resize; }
+.dm-resize.alto { left: 0; right: 12px; top: -4px; height: 8px; cursor: ns-resize; }
+.dm-resize.canto { top: -5px; right: -5px; width: 17px; height: 17px; cursor: nesw-resize; }
+.dm-resize::after { content: ""; position: absolute; border-radius: 2px; background: transparent; transition: background .12s; }
+.dm-resize.lado::after { top: 0; bottom: 0; left: 3px; width: 2px; }
+.dm-resize.alto::after { left: 0; right: 0; top: 3px; height: 2px; }
+.dm-resize.canto::after { inset: 4px; border-radius: 0 10px 0 0; background: none; border: solid transparent; border-width: 2px 2px 0 0; transition: border-color .12s; }
+.dm-resize:is(:hover, .puxando)::after { background: var(--accent); }
+.dm-resize.canto:is(:hover, :focus-visible, .puxando)::after { background: none; border-color: var(--accent); }
+.dm-resize:focus-visible { outline: none; }
 .dm-panel-head { flex: none; display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .dm-panel .dm-panel-head .hub-filter { flex: 1 1 auto; border-radius: 999px; padding: 0 14px; }
 /* Adicionar amigo: ícone redondo com o número de pedidos que chegaram */
@@ -2379,14 +2391,14 @@ input[type="search"]::-webkit-search-cancel-button:hover { background: var(--tex
 .dm-online-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 6px; box-sizing: border-box; border-radius: 999px;
   background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok-text); font-size: 12px; font-weight: 800; letter-spacing: 0; }
 /* Folga em volta para o anel e o pulinho do hover não serem cortados (a rolagem de lado corta o que passa da caixa) */
-.dm-online-list { list-style: none; margin: 0 -6px; padding: 8px 6px 4px; display: flex; gap: 12px; overflow-x: auto; scrollbar-width: none; }
+.dm-online-list { list-style: none; margin: 0 -6px; padding: 8px 6px 4px; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
 /* O degradê só no lado em que ainda tem gente escondida (dmOnlineBordas), para não apagar quem está inteiro à vista */
 .dm-online-list.mais-dir { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
 .dm-online-list.mais-esq { -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px); mask-image: linear-gradient(90deg, transparent, #000 40px); }
 .dm-online-list.mais-esq.mais-dir { -webkit-mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent);
   mask-image: linear-gradient(90deg, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
 .dm-online-list::-webkit-scrollbar { display: none; }
-.dm-online-person { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 52px; padding: 0; border: 0; background: transparent;
+.dm-online-person { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 68px; padding: 0; border: 0; background: transparent;
   color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .dm-online-person span:not(.avatar):not(.hub-avatar) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-online-person .avatar { width: 44px; height: 44px; font-size: 15px; background-color: var(--person, var(--primary)); color: var(--bg);
@@ -2426,7 +2438,7 @@ input[type="search"]::-webkit-search-cancel-button:hover { background: var(--tex
 :is(.dm-panel, .dm-tela) .hub-conv .hub-avatar::after { box-shadow: 0 0 0 2px var(--panel); }
 :is(.dm-panel, .dm-tela) .hub-conv .hub-room-info strong { font-size: 12.5px; font-weight: 600; }
 :is(.dm-panel, .dm-tela) .hub-conv .hub-room-meta { font-size: 12px; }
-.dm-voce { color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.dm-voce { margin-right: 4px; color: color-mix(in srgb, var(--muted) 70%, transparent); }
 .dm-conv-lado { flex: none; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 1px; }
 /* Não lida: nome forte, prévia clara e a hora na cor de destaque */
 :is(.dm-panel, .dm-tela) .hub-conv.has-unread .hub-room-info strong { color: var(--text); font-weight: 800; }

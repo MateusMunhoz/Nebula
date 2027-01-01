@@ -432,6 +432,9 @@
          (com o número de pedidos) sobe por cima o painel Adicionar amigo: enviar pedido, Recebidos, Enviados e Amigos
          (renderer/mensagens.js: setDmPanel; renderer/hub.js) -->
     <div id="dmPanel" class="dm-panel" role="dialog" aria-label="Mensagens e amigos" hidden>
+      <div class="dm-resize lado" data-eixo="x"></div>
+      <div class="dm-resize alto" data-eixo="y"></div>
+      <div class="dm-resize canto" data-eixo="xy" role="separator" tabindex="0" aria-label="Tamanho do painel: setas mudam, Enter volta ao normal"></div>
       <div class="dm-panel-head">
         <input id="dmPanelFilter" class="hub-filter" type="search" placeholder="Buscar" aria-label="Buscar conversa pelo nome" autocomplete="off">
         <button id="dmAddOpen" type="button" class="dm-chip-btn dm-add-open" title="Adicionar amigo e pedidos" aria-label="Adicionar amigo e pedidos" aria-expanded="false" aria-controls="dmFriends"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 20a6 6 0 0 0-12 0M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M16 11h6"/></svg><span id="dmAddBadge" class="hub-badge" hidden></span></button>

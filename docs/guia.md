@@ -723,7 +723,8 @@ No **app nativo**, o botão **Amigos**, no começo da barra de baixo, abre tudo 
 No **envelope**, no começo da barra de baixo, tudo fica num painel só: em cima, **Online** (a foto de cada amigo
 online, com a bolinha verde; clicar abre a conversa) e, embaixo, as **Conversas**. Quem está jogando ou ouvindo música tem
 um anel na foto: com o mouse em cima, abre um cartão com o jogo (e a capa, se o jogo também está na sua Steam) ou a música
-e o artista. A fileira rola de lado com a roda do mouse. As conversas ficam em grupos (**Hoje**, **Ontem**, **Esta
+e o artista. A fileira rola de lado com a roda do mouse. O painel cresce com a janela; arraste a borda da direita, a de cima ou o canto para
+escolher o tamanho, que fica salvo (dois cliques na borda voltam ao normal). As conversas ficam em grupos (**Hoje**, **Ontem**, **Esta
 semana**, **Antes** e, sem mensagem, **Amigos**); a hora segue o grupo (22:14, seg, 10 out). Não lida fica com o nome
 forte e o número ao lado; a mensagem que não deu para abrir aparece como um cadeado e "mensagem". Precisa de conta: sem ela, o envelope não aparece e a
 conta se faz no **Perfil**, aba **Conta**.

@@ -1091,6 +1091,54 @@ function setDmPanel(open, tab) {
   if (amigos) { $('razzeFriendNickname').focus(); if (typeof renderLinksAmigo === 'function') void renderLinksAmigo(); }
   else { $('dmPanelFilter').value = dm.filter; $('dmPanelFilter').focus(); }
 }
+// Esticar o painel pela borda: fica salvo neste PC (dmPainel). Dois cliques, ou Enter no canto, voltam ao automático
+function dmTamanho(t) {
+  const estilo = $('dmPanel').style;
+  for (const [nome, px] of [['--dm-painel-w', t?.w], ['--dm-painel-h', t?.h]]) { if (px) estilo.setProperty(nome, px + 'px'); else estilo.removeProperty(nome); }
+  dmOnlineCartao(null);
+  dmOnlineBordas();
+}
+function dmEsticar() {
+  const painel = $('dmPanel');
+  const aplicar = (w, h) => dmTamanho(AppPreferences.dmPanelSize(JSON.stringify({ w, h })));
+  // Guarda o tamanho que se vê: arrastar além da janela não deixa um número maior que ela
+  const guardar = () => { const r = painel.getBoundingClientRect(); save('dmPainel', JSON.stringify({ w: Math.round(r.width), h: Math.round(r.height) })); };
+  const normal = () => { dmTamanho(null); save('dmPainel', ''); };
+  dmTamanho(AppPreferences.dmPanelSize(load('dmPainel', '')));
+  for (const alca of painel.querySelectorAll('.dm-resize')) {
+    const eixo = alca.dataset.eixo;
+    let de = null;
+    alca.title = 'Arraste para mudar o tamanho. Dois cliques voltam ao normal.';
+    alca.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const r = painel.getBoundingClientRect();
+      de = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, mudou: false };
+      alca.setPointerCapture(e.pointerId);
+      alca.classList.add('puxando');
+    };
+    alca.onpointermove = (e) => {
+      if (!de) return;
+      de.mudou = true;
+      aplicar(de.w + (eixo.includes('x') ? e.clientX - de.x : 0), de.h + (eixo.includes('y') ? de.y - e.clientY : 0));
+    };
+    alca.onpointerup = alca.onpointercancel = () => {
+      if (de?.mudou) guardar(); // só clicar não fixa o tamanho automático
+      de = null;
+      alca.classList.remove('puxando');
+    };
+    alca.ondblclick = normal;
+    alca.onkeydown = (e) => {
+      const passo = { ArrowRight: [20, 0], ArrowLeft: [-20, 0], ArrowUp: [0, 20], ArrowDown: [0, -20] }[e.key];
+      if (!passo && e.key !== 'Enter') return;
+      e.preventDefault();
+      if (!passo) return normal();
+      const r = painel.getBoundingClientRect();
+      aplicar(r.width + passo[0], r.height + passo[1]);
+      guardar();
+    };
+  }
+}
 function renderDmPanel() {
   if ($('dmPanel').hidden) return;
   fillDmList('dmPanel');
@@ -1182,6 +1230,7 @@ function setupDm() {
   setIcon($('dmTelaMais'), 'more', 'Opções: silenciar, apagar deste PC');
   $('dmTelaMais').onclick = () => { const b = dm.bar.find((x) => x.open); if (b) abrirMenuConversa(b.id, $('dmTelaMais'), true); };
   $('dmPanelClose').onclick = () => { setDmPanel(false); $('dmBarLabel').focus(); };
+  dmEsticar();
   // Adicionar amigo: com pedido recebido abre em Recebidos; fechar volta para as conversas
   $('dmAddOpen').onclick = () => {
     setDmPanel(true, $('dmFriends').hidden ? 'friends' : 'convs');
