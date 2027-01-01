@@ -257,3 +257,10 @@ test('Status: só os quatro conhecidos; ocupado cala o que vem dos outros, não 
   ocupado = false;
   assert.equal(await player.play('dm'), true);
 });
+
+test('tamanho do painel de mensagens: salvo estragado volta ao automático, e nunca menor que o mínimo', () => {
+  assert.deepEqual(P.dmPanelSize('{"w":500.4,"h":640}'), { w: 500, h: 640 });
+  assert.deepEqual(P.dmPanelSize('{"w":10,"h":-5}'), { w: 320, h: 320 });
+  assert.equal(P.dmPanelSize('{"w":1e9,"h":400}').w, 4000);
+  for (const v of ['', 'x', 'null', '{}', '{"w":"500","h":400}']) assert.equal(P.dmPanelSize(v), null, v);
+});

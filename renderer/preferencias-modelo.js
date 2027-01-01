@@ -208,6 +208,15 @@ const AppPreferences = (() => {
   function paneWidth(v) {
     return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.max(paneLimits.min, Math.min(paneLimits.max, Math.round(v))) : 0;
   }
+  // Tamanho do painel do envelope esticado pela borda (renderer/mensagens.js, dmPainel). null = automático (styles.css).
+  // O máximo de verdade é a janela: quem corta é o CSS, para o tamanho voltar quando ela crescer
+  const dmPanelMin = { w: 320, h: 320 };
+  function dmPanelSize(json) {
+    let v;
+    try { v = JSON.parse(json); } catch { return null; }
+    if (!Number.isFinite(v?.w) || !Number.isFinite(v?.h)) return null;
+    return { w: Math.max(dmPanelMin.w, Math.min(4000, Math.round(v.w))), h: Math.max(dmPanelMin.h, Math.min(4000, Math.round(v.h))) };
+  }
   function normalize(raw) {
     // Sem cores salvas: o tema padrão inteiro. Com cores, a opcional que faltar fica no automático ('').
     const base = raw?.colors ? { ...defaults.colors, ...Object.fromEntries(optionalColors.map(k => [k, ''])) } : defaults.colors;
@@ -381,6 +390,6 @@ const AppPreferences = (() => {
     stopAll() { for (const event of [...this.players.keys()]) this.stop(event); }
   }
   return { key, mudaDeLado, sounds, events, statusIds, cleanStatus, dosOutros, defaults, optionalColors, glassModes, glassLevel, borderModes, fonts,
-    textSizes, fontName, fontStacks, cleanNameFont, nameFontStack, borders, paneLimits, paneWidth, themes, skins, cleanSkin, applyTheme, currentTheme, hex, normalize, read, write, palette, glass, SoundPlayer };
+    textSizes, fontName, fontStacks, cleanNameFont, nameFontStack, borders, paneLimits, paneWidth, dmPanelSize, themes, skins, cleanSkin, applyTheme, currentTheme, hex, normalize, read, write, palette, glass, SoundPlayer };
 })();
 if (typeof module !== 'undefined') module.exports = AppPreferences;
