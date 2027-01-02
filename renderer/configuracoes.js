@@ -501,7 +501,7 @@ function settingsGroupChanged(before, now) {
   if (now === 'atalhos') enterShortcutSettings();
   if (now === 'stats') enterStats();
   if (now === 'rede') renderConnectivitySettings(); // Rede: o estado da conexão e da conta na hora
-  if (now === 'privacidade') { void renderSteamJogos(); void abrirHorasSala(); } // Privacidade: os jogos da Steam (conta.js) e as horas na sala (horas.js)
+  if (now === 'privacidade') { void atvAbrirPrivacidade(); void abrirHorasSala(); } // Privacidade: a atividade e os escondidos (conta.js) e as horas na sala (horas.js)
   syncConnectionMap(); // o mapa de conexões (grupo Rede) só atualiza com ele à vista
 }
 function setupSettingsTabs() {

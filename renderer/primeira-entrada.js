@@ -43,7 +43,10 @@ function entradaAvisos() {
 function abrirPrimeiraEntrada(passo = 1) {
   $('obName').value = $('name').value || '';
   $('onboarding').hidden = false;
-  if (load('primeiraEntrada') !== '1') save('primeiraEntrada', '0'); // no meio: fechar o app agora não a dá por feita
+  if (load('primeiraEntrada') !== '1') {
+    save('primeiraEntrada', '0'); // no meio: fechar o app agora não a dá por feita
+    save('atividadeTudo', '1'); // pessoa nova: uma chave só para a atividade, sem escolhas antigas a respeitar (conta.js)
+  }
   Object.assign(entrada, { passo, volta: [], novo: false, criar: false, convite: null });
   entradaFoto();
   entradaIrPara(passo);

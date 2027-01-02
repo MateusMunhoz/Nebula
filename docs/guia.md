@@ -679,30 +679,32 @@ No rodapé, **Enviar dados técnicos** (marcado) manda a versão do app, o siste
 
 ## Atividade no perfil
 
-Em **Configurações › Privacidade** (a aba **Perfil** do seu perfil tem um link para lá), cada coisa que aparece no seu perfil é
-uma escolha sua. O jogo e a música vêm **ligados por padrão** (dá para desligar já na primeira entrada, no passo **Quem é você?**,
-ou aqui a qualquer hora); os jogos da Steam só aparecem depois que você marca cada um.
+Em **Configurações › Privacidade** (a aba **Perfil** do seu perfil tem um link para lá), **Mostrar minha atividade** é uma chave só:
+ligada, aparecem o jogo (também os da Steam), a música, o que você está fazendo no PC e os últimos 3 jogos e 3 músicas. Desligada,
+nada aparece, e os últimos guardados são apagados. Vem **ligada por padrão**.
 
-**Mostrar minha atividade** liga ou desliga tudo de uma vez; desligada, nada aparece. Em **Escolher o que aparece**, cada coisa
-tem a sua chave (as escolhas ficam guardadas quando você desliga a geral):
+**Não mostrar este:** no seu perfil, o olho riscado ao lado de um jogo ou programa esconde só ele, na hora (no mosaico, aparece com o
+mouse em cima). **Desfazer** fica no aviso. A lista fica em **Configurações › Privacidade › Escondidos por você**, com **Mostrar** em
+cada um. Esconder um jogo também tira as horas dele do que a sala vê.
 
-- **Mostrar o jogo que estou jogando:** o app reconhece o jogo pelo nome do programa aberto, numa lista de jogos conhecidos (Valorant,
+**Quem já usava o app:** o que você tinha desligado ou não marcado continua escondido, e a Privacidade diz o que é. **Mostrar também**
+passa a valer a chave única para tudo; jogo da Steam que você desmarcou um por um continua em **Escondidos por você**.
+
+O que aparece:
+
+- **Jogo:** o app reconhece o jogo pelo nome do programa aberto, numa lista de jogos conhecidos (Valorant,
   Counter-Strike 2, League of Legends, Fortnite, GTA V e outros; a lista está em `main/atividade.js`). Programa que não está
   na lista não aparece, e nenhum outro nome de programa sai do PC. O League of Legends aparece desde o cliente (saguão e fila), e
   o Teamfight Tactics e o Escape from Tarkov: Arena também. Com dois jogos abertos, vale o que está na frente.
-- **Jogos da Steam:** o app lê os jogos instalados na sua Steam e mostra cada um com a imagem da sua biblioteca. Você marca quais
-  podem aparecer, vários de uma vez (**Marcar todos**, **Mostrar os marcados**, **Não mostrar nenhum**), e muda quando quiser em
-  **Seus jogos**. Jogo que você desmarcou não aparece, nem se estiver na lista de conhecidos, e sai dos últimos jogos do perfil. Quando o app acha um jogo novo, a engrenagem da barrinha e a aba
-  **Privacidade** ganham uma bolinha com quantos esperam escolha (some ao abrir a aba). Fora da sala, um aviso diz quais são
-  (**Escolher** abre essa tela; **Agora não** fecha e tira da bolinha); na sala, fica só a bolinha, para não interromper.
-  Cada jogo é avisado uma vez só (fica lembrado neste PC). Com a bolinha na engrenagem, clicar nela abre direto a **Privacidade**. Vale para jogo aberto pela Steam; no perfil, ele aparece com a imagem dele. Ferramentas da
-  Steam que não são jogos (redistribuíveis, Proton) ficam de fora.
-- **Mostrar a música que estou ouvindo (Spotify e outros players):** lê o que está tocando nos controles de mídia do Windows (os
+- **Jogos da Steam:** o app lê os jogos instalados na sua Steam e mostra o que estiver aberto por ela, com a imagem da sua
+  biblioteca. Jogo instalado com o app aberto entra em até 10 minutos. Ferramentas da Steam que não são jogos
+  (redistribuíveis, Proton) ficam de fora.
+- **Música (Spotify e outros players):** lê o que está tocando nos controles de mídia do Windows (os
   mesmos da tela de volume), com a capa do álbum, só quando está tocando. Vale para Spotify, Apple Music, Deezer, TIDAL, Amazon
   Music, foobar2000, MusicBee, AIMP e outros players de música; o que toca no navegador e no Media Player do Windows não
   aparece. Só conta música com artista e faixa (nos players de arquivos, também com álbum): gravação e áudio do PC ficam no PC.
   Se o Spotify não aparecer nos controles do Windows, vale o título da janela dele (artista e faixa, sem a capa).
-- **O que estou fazendo no PC** (desligado por padrão): pelo programa que está na frente, numa lista por categoria
+- **O que você está fazendo no PC:** pelo programa que está na frente, numa lista por categoria
   (a lista está em `main/atividade.js`), aparece a frase e há quanto tempo: "Codando no VS Code" (Cursor, Visual Studio,
   IntelliJ, Android Studio…), "Criando jogo no Unity", "Desenhando no Figma" (Photoshop, Krita…), "Editando vídeo no
   DaVinci Resolve", "Modelando 3D no Blender", "Produzindo música no FL Studio", "Escrevendo no Word". No terminal,
@@ -711,7 +713,7 @@ tem a sua chave (as escolhas ficam guardadas quando você desliga a geral):
   aparece; só a frase sai do PC, nunca o arquivo, o projeto nem o título da janela. Jogo aberto tem prioridade. Por
   enquanto só quem está na mesma sala vê (os amigos no Início, não).
 
-Embaixo das caixinhas, o app mostra **o que os amigos veem agora**. Só os amigos aceitos veem, no Início: "Jogando Valorant" ou
+Em cima da chave, o app mostra **o que os amigos veem agora**. Só os amigos aceitos veem, no Início: "Jogando Valorant" ou
 "Ouvindo Metallica"; **clicar em "Ouvindo…" mostra a música**. Some em até 2 minutos depois que você para ou desliga. Para os
 amigos precisa de conta; sem conta nada vai ao servidor. Vale no Windows.
 
@@ -719,7 +721,7 @@ Numa sala, quem está nela também vê (com ou sem conta): no seu perfil aparece
 **Jogando** (o nome do jogo, há quanto tempo você joga e o ícone do próprio programa do jogo, nítido e sem recorte), e na sua linha da lista vem a música (o símbolo do Spotify, de qualquer player, a faixa e o artista; inteiros com o mouse em cima) ou o jogo embaixo do nome; com os dois, a linha mostra a música
 e um controle azul, junto dos ícones de microfone e fone, avisa que você está jogando (o nome do jogo aparece com o mouse em cima). Passa direto de PC para PC, não fica guardado e atualiza em até 30 s.
 
-Embaixo, o perfil mostra **Atividade**: um mosaico com os últimos jogos e músicas (até 5, dos 3 jogos e 3 músicas guardados), do mais novo ao mais velho. O mais novo fica no bloco grande, com o nome e "hoje", "ontem" ou "há 3 dias"; nos outros, o nome aparece com o mouse em cima. Clicar numa música abre no Spotify. Não repete o que está tocando ou jogando agora. A lista fica guardada no seu PC (uns 30 KB, não cresce, só dos últimos 30 dias) e vai só para quem abre o seu perfil. Segue as caixinhas de jogo e de música; em **Configurações › Atividade**, **Mostrar os últimos 3 jogos e 3 músicas no perfil** desliga só essa parte e apaga o que estava guardado.
+Embaixo, o perfil mostra **Atividade**: um mosaico com os últimos jogos e músicas (até 5, dos 3 jogos e 3 músicas guardados), do mais novo ao mais velho. O mais novo fica no bloco grande, com o nome e "hoje", "ontem" ou "há 3 dias"; nos outros, o nome aparece com o mouse em cima. Clicar numa música abre no Spotify. Não repete o que está tocando ou jogando agora. A lista fica guardada no seu PC (uns 30 KB, não cresce, só dos últimos 30 dias) e vai só para quem abre o seu perfil. Segue **Mostrar minha atividade**: desligar apaga o que estava guardado.
 
 ## Amigos
 
@@ -971,7 +973,7 @@ Abra **Configurações** pelo **Mais** (na sala) ou pelo menu da sua conta (no I
 - **Áudio**, **Transmissão** (clipe e **Prévia da minha tela**), **Privacidade**, **Aparência** (**Tema**, **Janela e fonte** e **Cores**), **Atalhos** e **Ajuda**.
 - **Avançado:** **Recursos extras**, **Desempenho**, **Números da transmissão** e, para administradores, **Rede**. Você não precisa mexer aí.
 
-O que se usa pouco fica recolhido: **Ajustes finos** (Áudio), **Escolher os jogos da Steam** (Privacidade) e **Fonte e bordas** (Aparência). Cada grupo lembra a última aba aberta.
+O que se usa pouco fica recolhido: **Ajustes finos** (Áudio), **Escondidos por você** (Privacidade) e **Fonte e bordas** (Aparência). Cada grupo lembra a última aba aberta.
 
 No app nativo, a janela abre do tamanho e no lugar em que você a deixou, até maximizada. Se o monitor não estiver mais lá, ela aparece no que sobrou. Para abrir sempre no tamanho padrão, desligue **Configurações › Aparência › Lembrar o tamanho e o lugar da janela**.
 
@@ -1107,7 +1109,7 @@ no celular, e nada passa pela internet: o celular precisa estar no mesmo Wi-Fi d
   diretas e o endereço das salas.
 - **No app nativo vão também:** as playlists (se juntam às deste PC; a que já existe aqui fica como está no arquivo), a aparência
   como você deixou (material, transparência e bordas), o volume máximo, igualar vozes e telas, a ordem dos painéis, fechar na
-  bandeja, o modo gamer, as escolhas do comando de voz, a câmera, os jogos da Steam escolhidos e o histórico de atividade. A foto e o
+  bandeja, o modo gamer, as escolhas do comando de voz, a câmera, os jogos e programas escondidos e o histórico de atividade. A foto e o
   fundo do arquivo trocam os deste PC. O modelo de voz baixado não vai (ligar o comando de voz baixa de novo), nem a chave da
   Anthropic dos pedidos livres.
 - O código vale por 5 minutos e serve uma vez. Sem câmera, digite no navegador do celular o endereço que aparece ao

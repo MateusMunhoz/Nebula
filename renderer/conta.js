@@ -158,9 +158,12 @@ async function salvarBio() {
 const ATV_CADA_MS = 30 * 1000;
 const ATV_RENOVAR_MS = 60 * 1000;
 const atv = { leitura: 0, amigos: 0, ultimo: '', enviadoEm: 0, jogo: '', jogoImagem: '', jogoDesde: 0, tarefa: '', tarefaDesde: 0 };
-// Jogo e música: ligados por padrão (quem nunca mexeu); desligar fica salvo como '0'. O que estou fazendo (Tarefa): desligado por padrão
-const atvEscolhida = (k) => load('atividade' + k, k === 'Tarefa' ? '0' : '1') === '1'; // em "Escolher o que aparece"
-// A chave geral, "Mostrar minha atividade". Quem já tinha desligado as três a encontra desligada
+// Uma chave só, "Mostrar minha atividade" (atividade). atividadeTudo = '1': ela vale por tudo, e só o que está em
+// atividadeEscondidos fica de fora. Sem atividadeTudo (quem já usava o app), valem as escolhas de antes, parte por parte,
+// até a pessoa clicar em "Mostrar também": nada que estava escondido aparece sozinho
+const atvTudo = () => load('atividadeTudo', '0') === '1';
+const atvEscolhida = (k) => atvTudo() || load('atividade' + k, k === 'Tarefa' ? '0' : '1') === '1';
+// Quem já tinha desligado as três partes encontra a chave desligada
 const atvMostra = () => load('atividade', ['Jogo', 'Musica', 'Tarefa'].some(atvEscolhida) ? '1' : '0') === '1';
 const atvLigada = (k) => atvMostra() && atvEscolhida(k);
 
@@ -172,15 +175,44 @@ function atvTexto(jogo, musica, tarefa = '') {
   return p.join(' · ');
 }
 
+// ---------- Não mostrar este (o botão no seu perfil) ----------
+// Jogo ou frase ("Codando no VS Code") escondido pelo nome, neste PC. Jogo da Steam desmarcado antes também conta
+const atvNomeIgual = (n) => String(n || '').normalize('NFD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function atvEscondidos() {
+  try { const a = JSON.parse(load('atividadeEscondidos', '[]')); return Array.isArray(a) ? a.filter((n) => typeof n === 'string' && n) : []; }
+  catch { return []; }
+}
+function atvTodosEscondidos() {
+  const e = steamEscolhas(), nomes = new Map();
+  for (const n of [...atvEscondidos(), ...steamUi.jogos.filter((j) => e[j.id] === false).map((j) => j.nome)]) if (!nomes.has(atvNomeIgual(n))) nomes.set(atvNomeIgual(n), n);
+  return nomes;
+}
+const atvEscondido = (nome) => !!nome && atvTodosEscondidos().has(atvNomeIgual(nome));
+function atvEsconder(nome) {
+  save('atividadeEscondidos', JSON.stringify([...atvEscondidos().filter((n) => n !== nome), nome].slice(-500)));
+  if (horasEscolhas()['jogo:' + nome]) horasEscolher({ tipo: 'jogo', nome }, false); // senão as horas dele continuariam no perfil
+  // Some na hora; a leitura completa vem em seguida
+  if (atvMinha) atvMudou(limparAtividade({ ...atvMinha, jogo: atvEscondido(atvMinha.jogo) ? '' : atvMinha.jogo, tarefa: atvEscondido(atvMinha.tarefa) ? '' : atvMinha.tarefa }));
+  atvPrivacidadeMudou();
+  toast(`"${nome}" não aparece mais no seu perfil.`, 'info', [{ label: 'Desfazer', run: () => atvMostrarDeNovo(nome) }]);
+}
+function atvMostrarDeNovo(nome) {
+  const igual = (n) => atvNomeIgual(n) === atvNomeIgual(nome), e = steamEscolhas();
+  save('atividadeEscondidos', JSON.stringify(atvEscondidos().filter((n) => !igual(n))));
+  steamEscolher(Object.fromEntries(steamUi.jogos.filter((j) => e[j.id] === false && igual(j.nome)).map((j) => [j.id, true])));
+  atvPrivacidadeMudou();
+}
+
 // Lê o que está ligado, mostra a prévia (o que os amigos veem), passa para quem está na sala quando muda e manda ao
 // servidor quando muda ou a cada minuto. Sem conta e fora da sala não lê (só a prévia, quando forcar)
 async function atvTick(forcar = false) {
   const jogos = atvLigada('Jogo'), musica = atvLigada('Musica'), tarefa = atvLigada('Tarefa');
   const logado = typeof razzeUser !== 'undefined' && !!razzeUser;
   if (!forcar && !logado && !state.myId) return;
+  if (jogos && !steamUi.lido) await steamLer(); // sem a lista não dá para saber quais da Steam estão escondidos
   let r = { jogo: '', jogoImagem: '', musica: null };
   if ((jogos || musica || tarefa || forcar) && window.api?.atividadeLer) { try { r = await window.api.atividadeLer({ jogos, musica, tarefa, steam: steamMarcados() }); } catch { /* sem leitura: manda vazio */ } }
-  const jogo = jogos ? r.jogo || '' : '';
+  const jogo = jogos && !atvEscondido(r.jogo) ? r.jogo || '' : '';
   if (jogo !== atv.jogo) {
     // Últimos jogos: entra ao abrir e a hora é acertada ao fechar (se o app fechar no meio, fica a hora em que abriu)
     if (atv.jogo) atvhJogo(atv.jogo, atv.jogoImagem);
@@ -189,7 +221,7 @@ async function atvTick(forcar = false) {
   if (jogo !== atv.jogo) atv.jogoDesde = jogo ? Date.now() : 0; // desde quando joga: "há 40 min" no perfil
   atv.jogo = jogo; // para a música que chega na hora (atvMusicaChegou) não apagar o jogo
   atv.jogoImagem = jogo ? r.jogoImagem || '' : '';
-  atv.tarefa = tarefa && !jogo ? r.tarefa || '' : '';
+  atv.tarefa = tarefa && !jogo && !atvEscondido(r.tarefa) ? r.tarefa || '' : '';
   atv.tarefaDesde = atv.tarefa ? r.tarefaDesde || 0 : 0;
   const faixa = musica ? r.musica : null;
   const tocando = faixa && !faixa.pausada ? faixa : null; // os amigos (e a prévia) só veem a que está tocando
@@ -205,7 +237,7 @@ async function atvTick(forcar = false) {
   try { await window.api.razzeSetActivity(payload); atv.ultimo = chave; atv.enviadoEm = Date.now(); } catch { /* tenta no próximo */ }
 }
 
-// Liga ou desliga a leitura conforme as caixinhas e a conta
+// Liga ou desliga a leitura conforme a chave e a conta
 function atvAgendar() {
   clearInterval(atv.leitura);
   atv.leitura = 0;
@@ -214,45 +246,14 @@ function atvAgendar() {
   void atvTick(true); // também manda o vazio quando acabou de desligar
 }
 
-// ---------- Jogos da Steam (Configurações › Privacidade) ----------
-// Os jogos instalados na Steam só aparecem no perfil se a pessoa marcar. A escolha fica neste PC:
-// atividadeSteam = { "<número do jogo>": true (mostrar) | false (não mostrar) }; jogo que não está ali é novo (ainda não
-// escolhido) e não aparece. Achou jogo novo: um aviso leva para a escolha (atvProcurarNovos).
-const STEAM_NOVOS_CADA_MS = 10 * 60 * 1000;
-const steamUi = { jogos: [], avisados: null, vistos: null, pendentes: [], timer: 0, novosMarcados: new Set() };
-// Os jogos já avisados (aviso ou bolinha) e os já vistos na aba Privacidade ficam neste PC, para avisar uma vez por jogo
-function steamIds(chave) {
-  try { const a = JSON.parse(load(chave, '[]')); return new Set(Array.isArray(a) ? a.filter((id) => typeof id === 'string' && /^\d{1,10}$/.test(id)) : []); }
-  catch { return new Set(); }
-}
-function steamMemoria() {
-  steamUi.avisados ??= steamIds('steamAvisados');
-  steamUi.vistos ??= steamIds('steamVistos');
-  return steamUi;
-}
-function steamGuardar(chave, ids) { save(chave, JSON.stringify([...ids].slice(-500))); }
-// Viu (abriu a Privacidade) ou disse Agora não: sai da bolinha
-function steamVistos(ids) {
-  const { vistos } = steamMemoria();
-  for (const id of ids) vistos.add(id);
-  steamGuardar('steamVistos', vistos);
-  steamUi.pendentes = steamUi.pendentes.filter((id) => !vistos.has(id));
-  steamRenderNovos();
-}
-// A bolinha com quantos jogos novos esperam escolha: na engrenagem da barrinha e na aba Privacidade
-function steamRenderNovos() {
-  const n = steamUi.pendentes.length, rot = n === 1 ? '1 jogo novo da Steam para escolher' : `${n} jogos novos da Steam para escolher`;
-  for (const id of ['navSettingsNovos', 'settingsActivityNovos']) {
-    const el = $(id);
-    el.hidden = !n;
-    el.textContent = String(n);
-    el.title = rot;
-    el.setAttribute('aria-label', rot);
-  }
-  // A engrenagem diz o que a bolinha conta (a dica da bolinha sozinha só aparece com o mouse exatamente nela)
-  const engrenagem = $('navSettings'), nome = n ? `Configurações · ${rot}` : 'Configurações';
-  engrenagem.title = nome;
-  engrenagem.setAttribute('aria-label', nome);
+// ---------- Jogos da Steam ----------
+// Com atividadeTudo, todos os instalados aparecem, menos os escondidos. Sem ele, só os marcados antes.
+// atividadeSteam = { "<número do jogo>": true (mostrar) | false (não mostrar) }, as escolhas de antes
+const STEAM_LER_CADA_MS = 10 * 60 * 1000;
+const steamUi = { jogos: [], lido: false, timer: 0 };
+async function steamLer() {
+  if (!window.api?.atividadeSteamJogos) return;
+  try { steamUi.jogos = (await window.api.atividadeSteamJogos(false)) || []; steamUi.lido = true; } catch { /* tenta na próxima leitura */ }
 }
 function steamEscolhas() {
   try {
@@ -263,7 +264,10 @@ function steamEscolhas() {
   } catch { return {}; }
 }
 function steamEscolher(mudancas) { save('atividadeSteam', JSON.stringify({ ...steamEscolhas(), ...mudancas })); }
-const steamMarcados = () => Object.entries(steamEscolhas()).filter(([, v]) => v).map(([id]) => id).slice(0, 500);
+function steamMarcados() {
+  const e = steamEscolhas();
+  return (atvTudo() ? steamUi.jogos.map((j) => j.id).filter((id) => e[id] !== false) : Object.keys(e).filter((id) => e[id])).slice(0, 500);
+}
 
 function steamLinha(j, marcado, onchange) {
   const li = document.createElement('li');
@@ -284,74 +288,44 @@ function steamLinha(j, marcado, onchange) {
   return li;
 }
 
-// Desenha as duas listas: os novos (a escolher, vários de uma vez) e os já escolhidos (cada um muda na hora)
-async function renderSteamJogos(recarregar = false) {
-  if (!window.api?.atividadeSteamJogos) return;
-  $('steamStatus').textContent = 'Procurando os jogos da Steam…';
-  try { steamUi.jogos = await window.api.atividadeSteamJogos(recarregar); } catch { steamUi.jogos = []; }
-  const e = steamEscolhas();
-  const novos = steamUi.jogos.filter((j) => !(j.id in e));
-  const seus = steamUi.jogos.filter((j) => j.id in e);
-  steamVistos(novos.map((j) => j.id)); // estão na tela: a bolinha some
-  for (const id of [...steamUi.novosMarcados]) if (!novos.some((j) => j.id === id)) steamUi.novosMarcados.delete(id);
-  $('steamStatus').textContent = !steamUi.jogos.length ? 'Nenhum jogo da Steam encontrado neste PC.'
-    : novos.length ? `${novos.length === 1 ? '1 jogo novo' : novos.length + ' jogos novos'} para escolher.` : '';
-  $('steamNovosBox').hidden = !novos.length;
-  if (novos.length) $('steamDetalhes').open = true; // tem jogo esperando escolha: não fica escondido
-  $('steamNovos').replaceChildren(...novos.map((j) => steamLinha(j, steamUi.novosMarcados.has(j.id), (on) => {
-    if (on) steamUi.novosMarcados.add(j.id); else steamUi.novosMarcados.delete(j.id);
-  })));
-  $('steamSeusBox').hidden = !seus.length;
-  $('steamSeus').replaceChildren(...seus.map((j) => steamLinha(j, e[j.id], (on) => { steamEscolher({ [j.id]: on }); void atvTick(true); })));
-}
-// Os novos viram escolhidos: os marcados aparecem, os outros não
-function steamDecidirNovos(mostrarMarcados) {
-  const e = steamEscolhas();
-  const mudancas = {};
-  for (const j of steamUi.jogos) if (!(j.id in e)) mudancas[j.id] = mostrarMarcados && steamUi.novosMarcados.has(j.id);
-  steamUi.novosMarcados.clear();
-  steamEscolher(mudancas);
-  void renderSteamJogos();
-  void atvTick(true);
-}
-function steamMarcarSeus(on) {
-  const mudancas = {};
-  for (const id of Object.keys(steamEscolhas())) mudancas[id] = on;
-  steamEscolher(mudancas);
-  void renderSteamJogos();
-  void atvTick(true);
-}
-
-// Com o jogo ligado, procura jogos novos na Steam (ao abrir e a cada 10 min). A bolinha na engrenagem conta os que
-// esperam escolha; o aviso sai uma vez por jogo (fica lembrado neste PC), e só fora da sala, para não interromper a conversa
-async function atvProcurarNovos() {
-  if (!atvLigada('Jogo') || !window.api?.atividadeSteamJogos) return;
-  let jogos = [];
-  try { jogos = await window.api.atividadeSteamJogos(false); } catch { return; }
-  const e = steamEscolhas(), { avisados, vistos } = steamMemoria();
-  const semEscolha = jogos.filter((j) => !(j.id in e));
-  steamUi.pendentes = semEscolha.filter((j) => !vistos.has(j.id)).map((j) => j.id);
-  steamRenderNovos();
-  if (!$('generalSettingsDialog').hidden && !$('settingsPanel-activity').hidden) return void renderSteamJogos(); // já está na tela
-  const novos = semEscolha.filter((j) => !avisados.has(j.id) && !vistos.has(j.id));
-  if (!novos.length) return;
-  for (const j of novos) avisados.add(j.id);
-  steamGuardar('steamAvisados', avisados);
-  if (state.myId) return; // na sala: só a bolinha
-  const n = novos.map((j) => j.nome);
-  const quais = n.length === 2 ? `${n[0]} e ${n[1]}` : `${n[0]}, ${n[1]} e mais ${n.length - 2}`;
-  const texto = n.length === 1 ? `Achamos ${n[0]} na sua Steam. Quer mostrar no seu perfil quando jogar?`
-    : `Achamos ${quais} na sua Steam. Escolha quais mostrar no seu perfil.`;
-  toast(texto, 'info', [{ label: 'Escolher', run: () => openGeneralSettings('activity') },
-    { label: 'Agora não', secundario: true, run: () => steamVistos(novos.map((j) => j.id)) }]);
-}
+// Jogo instalado com o app aberto entra na lista em até 10 min
 function atvAgendarProcura() {
   clearInterval(steamUi.timer);
-  steamUi.timer = 0;
-  if (!atvLigada('Jogo')) return;
-  steamUi.timer = setInterval(() => void atvProcurarNovos(), STEAM_NOVOS_CADA_MS);
-  setTimeout(() => void atvProcurarNovos(), 5000); // depois que o app abriu
+  steamUi.timer = atvLigada('Jogo') ? setInterval(() => void steamLer(), STEAM_LER_CADA_MS) : 0;
 }
+
+// ---------- Configurações › Privacidade ----------
+// O que continua escondido para quem já usava o app ([] com atividadeTudo ou com a chave desligada)
+function atvFaltando() {
+  if (atvTudo() || !atvMostra()) return [];
+  const e = steamEscolhas();
+  return [!atvEscolhida('Jogo') && 'o jogo', !atvEscolhida('Musica') && 'a música', !atvEscolhida('Tarefa') && 'o que você está fazendo no PC',
+    !atvhLigado() && 'os últimos jogos e músicas', steamUi.jogos.some((j) => !(j.id in e)) && 'os jogos da Steam que você não marcou'].filter(Boolean);
+}
+function atvRenderPrivacidade() {
+  $('atvTudo').checked = atvMostra();
+  const falta = atvFaltando();
+  $('atvFaltaBox').hidden = !falta.length;
+  $('atvFalta').textContent = 'Continua escondido, como você deixou: ' + new Intl.ListFormat('pt-BR').format(falta) + '.';
+  const nomes = [...atvTodosEscondidos().values()];
+  $('atvEscondidosBox').hidden = !nomes.length;
+  $('atvEscondidosTitulo').textContent = `Escondidos por você (${nomes.length})`;
+  $('atvEscondidosLista').replaceChildren(...nomes.map((nome) => {
+    const li = document.createElement('li'), texto = document.createElement('span'), b = document.createElement('button');
+    li.className = 'switch-linha';
+    texto.className = 'steam-nome';
+    texto.textContent = texto.title = nome;
+    b.type = 'button';
+    b.className = 'btn small';
+    b.textContent = 'Mostrar';
+    b.setAttribute('aria-label', 'Mostrar ' + nome);
+    b.onclick = () => { atvMostrarDeNovo(nome); ($('atvEscondidosLista').querySelector('button') || $('atvTudo')).focus(); };
+    li.append(texto, b);
+    return li;
+  }));
+}
+async function atvAbrirPrivacidade() { await steamLer(); atvRenderPrivacidade(); }
+function atvPrivacidadeMudou() { atvRenderPrivacidade(); atvAgendar(); atvAgendarProcura(); atvRedesenhar(null); horasSalaMudou(); }
 
 // ---------- A atividade na sala ----------
 // O jogo e a música aparecem no perfil e na linha de quem está na sala. Passa de PC para PC como a frase: quem vê a
@@ -435,8 +409,8 @@ function resetAtvDaSala() { atvDaSala.clear(); atvPedidas.clear(); atvhDaSala.cl
 
 // ---------- O que jogou e ouviu por último (perfil) ----------
 // Os últimos 3 jogos e as últimas 3 músicas ficam neste PC (atividadeHist: uns 30 KB com as imagens, e não cresce) e vão
-// só para quem abre o seu perfil ({ side: 'atvh', want: true } -> { side: 'atvh', jogos, musicas }), como a frase. Segue as
-// caixinhas de jogo e música e a do histórico (Configurações › Privacidade); desligar o histórico apaga o guardado.
+// só para quem abre o seu perfil ({ side: 'atvh', want: true } -> { side: 'atvh', jogos, musicas }), como a frase. Segue
+// Mostrar minha atividade (Configurações › Privacidade), e desligar apaga o guardado; os escondidos ficam de fora.
 // Vão junto as horas que a pessoa liberou (horas: horas.js › horasMinhas), que não dependem do histórico ligado.
 // Nada muda no protocolo da sala. A resposta tem no máximo 6 imagens de 28 KB: cabe nos 256 KB de uma mensagem.
 const ATVH_MAX = 3;
@@ -444,7 +418,7 @@ const ATVH_DIAS = 30;
 const atvhDaSala = new Map(); // id -> { jogos, musicas, horas } (só na memória, só desta sala)
 const atvhPedidas = new Map(); // id -> quando pedi (não pede de novo antes de 3 s)
 const atvhRespostas = new Map(); // id -> quando respondi (não manda de novo antes de 3 s)
-const atvhLigado = () => load('atividadeHistorico', '1') === '1';
+const atvhLigado = () => atvTudo() || load('atividadeHistorico', '1') === '1';
 
 // Vem de outro PC (ou do disco): no máximo 3 de cada, texto curto, imagem pequena e a hora dos últimos 30 dias
 function limparHist(d, agora = Date.now()) {
@@ -509,12 +483,12 @@ function atvhMusica(m) {
   const faixa = m.faixa || '';
   atvhGuardar('musicas', { artista: m.artista, faixa, capa: m.capa || '', em: Date.now() }, (x) => x.artista === m.artista && x.faixa === faixa);
 }
-// O que os outros veem do seu: só o que as caixinhas deixam
+// O que os outros veem do seu, sem os escondidos
 function atvhMinha() {
   const horas = horasMinhas();
   if (!atvhLigado()) return { jogos: [], musicas: [], horas };
   const h = atvhGuardado();
-  return { jogos: atvLigada('Jogo') ? h.jogos : [], musicas: atvLigada('Musica') ? h.musicas : [], horas };
+  return { jogos: atvLigada('Jogo') ? h.jogos.filter((j) => !atvEscondido(j.nome)) : [], musicas: atvLigada('Musica') ? h.musicas : [], horas };
 }
 function atvhDe(id) {
   if (!id || id === 'me' || id === state.myId) return atvhMinha();
@@ -598,43 +572,18 @@ function syncBioComConta(user) {
 }
 
 function setupConta() {
-  const partes = [['atvJogo', 'Jogo'], ['atvMusica', 'Musica'], ['atvTarefa', 'Tarefa']];
-  const mostrarChaves = () => {
-    $('atvTudo').checked = atvMostra();
-    $('atvDetalhes').hidden = !atvMostra();
-    for (const [id, k] of partes) $(id).checked = atvEscolhida(k);
-  };
-  const mudou = () => { mostrarChaves(); atvAgendar(); atvAgendarProcura(); atvRedesenhar(null); horasSalaMudou(); };
-  mostrarChaves();
+  atvRenderPrivacidade();
   $('atvTudo').onchange = () => {
-    save('atividade', $('atvTudo').checked ? '1' : '0');
-    if ($('atvTudo').checked && !partes.some(([, k]) => atvEscolhida(k))) { save('atividadeJogo', '1'); save('atividadeMusica', '1'); } // ligar sem nada escolhido não mostraria nada
-    mudou();
+    const on = $('atvTudo').checked;
+    if (on && !['Jogo', 'Musica', 'Tarefa'].some(atvEscolhida)) save('atividadeTudo', '1'); // ligar sem nada escolhido não mostraria nada
+    save('atividade', on ? '1' : '0');
+    if (!on) { atvHist = limparHist({}); save('atividadeHist', JSON.stringify(atvHist)); } // desligar apaga os últimos jogos e músicas
+    atvPrivacidadeMudou();
   };
-  for (const [id, k] of partes) {
-    $(id).onchange = () => {
-      save('atividade' + k, $(id).checked ? '1' : '0');
-      if (!partes.some(([, x]) => atvEscolhida(x))) save('atividade', '0'); // desligou a última: a geral acompanha
-      mudou();
-      if (!atvMostra()) $('atvTudo').focus(); // a lista com esta chave acabou de fechar
-    };
-  }
+  $('atvFaltaMostrar').onclick = () => { save('atividadeTudo', '1'); atvPrivacidadeMudou(); $('atvTudo').focus(); };
   $('previaTela').checked = PREVIA_DA_TELA; // a prévia da sua tela (transmitir.js)
   $('previaTela').onchange = () => setPreviaDaTela($('previaTela').checked);
-  // Últimos jogos e músicas: desligar apaga o que estava guardado neste PC
-  $('atvHist').checked = atvhLigado();
-  $('atvHist').onchange = () => {
-    save('atividadeHistorico', $('atvHist').checked ? '1' : '0');
-    if (!$('atvHist').checked) { atvHist = limparHist({}); save('atividadeHist', JSON.stringify(atvHist)); }
-    atvRedesenhar(null);
-  };
   $('atvConfigurar').onclick = () => openGeneralSettings('activity');
-  $('steamProcurar').onclick = () => void renderSteamJogos(true);
-  $('steamNovosTodos').onclick = () => { for (const cb of $('steamNovos').querySelectorAll('input')) { cb.checked = true; cb.onchange(); } };
-  $('steamNovosMostrar').onclick = () => steamDecidirNovos(true);
-  $('steamNovosNao').onclick = () => steamDecidirNovos(false);
-  $('steamSeusTodos').onclick = () => steamMarcarSeus(true);
-  $('steamSeusNenhum').onclick = () => steamMarcarSeus(false);
   atvAgendarProcura();
   // Em que sala estou: ligado por padrão (salas-amigos.js); desligar tira na hora
   // Deixar entrar (docs/spec/entrar-pelos-amigos.md): só vale com o de cima ligado; desligar tira o Entrar na hora
@@ -665,4 +614,4 @@ function setupConta() {
   renderBio();
 }
 
-if (typeof module !== 'undefined') module.exports = { limparBio, atvTexto, limparAtividade, atvHa, atvLigada, atvMostra, limparHist, limparHorasDaSala, atvQuando };
+if (typeof module !== 'undefined') module.exports = { limparBio, atvTexto, limparAtividade, atvHa, atvLigada, atvMostra, atvEscondido, atvFaltando, steamMarcados, steamUi, limparHist, limparHorasDaSala, atvQuando };

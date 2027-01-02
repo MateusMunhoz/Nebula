@@ -1099,8 +1099,7 @@ function setupWorkspace() {
   $('closeProfile').onclick = closeProfilePopup;
   setupUtilityPopup('profilePane', closeProfilePopup);
   setupUtilityPopup('generalSettingsDialog', closeGeneralSettings);
-  // Com jogos novos da Steam esperando escolha (a bolinha da engrenagem), abre direto onde se escolhe (conta.js)
-$('navSettings').onclick = () => $('generalSettingsDialog').hidden ? openGeneralSettings(steamUi.pendentes.length ? 'activity' : undefined) : closeGeneralSettings();
+$('navSettings').onclick = () => $('generalSettingsDialog').hidden ? openGeneralSettings() : closeGeneralSettings();
   setupRoomHead();
   setupSeuSinal();
   setupCallbar();
