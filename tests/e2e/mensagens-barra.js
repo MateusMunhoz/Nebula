@@ -128,6 +128,7 @@ run('Barra de mensagens abre para cima', 120000, async () => {
   // O clique fora minimiza a conversa aberta: a barra ganha espaço e o "+N" esconde menos (conta de novo)
   const b1b = await A.eval(bar);
   check('Clicar no "+N" lista as escondidas, para cima', listed.length >= 1 && listed.length === b1b.order.length - b1b.shown && await A.eval(`$('dmMoreMenu').getBoundingClientRect().bottom <= $('dmBar').getBoundingClientRect().top + 1`), JSON.stringify(listed));
+  await A.eval(`$('dmMoreMenu').scrollTop = $('dmMoreMenu').scrollHeight`); // com muitas escondidas, a lista rola
   await clickAt(A, await centerOf(A, '#dmMoreMenu .dm-more-item:last-child'));
   await A.waitFor(`dm.bar.find((b) => b.id === '${'h'.repeat(32)}').open && !dm.convs.get('${'h'.repeat(32)}').el.slot.hidden`, 5000);
   const b2 = await A.eval(bar);

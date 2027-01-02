@@ -17,7 +17,7 @@ run('Tela inicial: céu estrelado', 60000, async () => {
   await A.shot('inicio-ceu.png');
 
   check('Tema Padrão sem japonês (barra de título e tela vazia da sala)', await A.eval(`(() => {
-    const t = getComputedStyle($('titlebar'), '::after').content, e = getComputedStyle(document.querySelector('.empty-stage'), '::after').content;
+    const t = getComputedStyle(document.querySelector('.titlebar .brand-name'), '::after').content, e = getComputedStyle(document.querySelector('.empty-stage'), '::after').content;
     return !${CJK}.test(t) && !${CJK}.test(e) && t.includes('CARTA ESTELAR');
   })()`));
   check('Em outro tema, o céu estrelado some', await A.eval(`(() => { document.documentElement.setAttribute('data-skin', 'arasaka'); const off = getComputedStyle(document.body, '::after').maskImage === 'none'; document.documentElement.removeAttribute('data-skin'); return off; })()`));

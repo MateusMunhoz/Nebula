@@ -65,9 +65,11 @@ run('Música junto (YouTube)', 180000, async () => {
   // Luz ambiente: o player fica 16:9 e as barras pegam as cores dele (o processo principal tira a foto de 32 x 18).
   // Só com o app em foco: aqui o foco é fingido pelo DevTools, e depois tirado
   await A.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await A.eval(`setMusicaFlutuante('musica:1', false)`); // a música abre no player flutuante (16:9, sem barras): grande, no palco
   const AMB = `state.in.get('musica:1').tile.el.querySelector('.tile-ambient')`;
-  await A.waitFor(`!${AMB}.hidden`, 8000).catch(() => {});
-  const cor = await A.eval(`(() => { const d = ${AMB}.getContext('2d').getImageData(0, 0, 32, 18).data; let m = 0; for (let i = 0; i < d.length; i += 4) m = Math.max(m, d[i] + d[i + 1] + d[i + 2]); return m; })()`);
+  const BRILHO = `(() => { const d = ${AMB}.getContext('2d').getImageData(0, 0, 32, 18).data; let m = 0; for (let i = 0; i < d.length; i += 4) m = Math.max(m, d[i] + d[i + 1] + d[i + 2]); return m; })()`;
+  await A.waitFor(`!${AMB}.hidden && ${BRILHO} > 60`, 8000).catch(() => {}); // a primeira foto pode sair preta, com o player mudando de tamanho
+  const cor = await A.eval(BRILHO);
   check('Luz ambiente: aparece com as cores do vídeo', await A.eval(`!${AMB}.hidden`) && cor > 60, `brilho máximo ${cor}`);
   await A.eval(`appPreferences.appearance = { ...appPreferences.appearance, ambient: false }`);
   await sleep(800);
