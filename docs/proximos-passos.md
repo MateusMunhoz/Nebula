@@ -127,7 +127,7 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
 - [x] **T5. Barra da chamada recolhível (feita).** Continua sempre à vista por padrão. Uma setinha, com o mouse perto, recolhe para uma
   pílula que ainda mostra se o microfone está ligado; clicar abre de novo e a escolha fica salva. Não some sozinha: sem ela não dá
   para saber se o microfone está aberto. `renderer/navegacao.js` (`callbar`).
-- [ ] **T6. Recursos técnicos fora da vista do usuário comum (decidir a lista).** Levantar o que é técnico (Desempenho no menu da sala,
+- [x] **T6. Recursos técnicos fora da vista do usuário comum** (feita em 02/01/2027: Desempenho saiu do menu da sala; Rede, com o mapa, fica no Avançado para todos). Levantar o que é técnico (Desempenho no menu da sala,
   Mapa de conexões, outras redes) e propor o que só o administrador vê. Alternativa: deixar num "Avançado" recolhido, porque quem
   tem problema de conexão precisa disso para pedir ajuda.
 - [x] **T7. Painel de mensagens e amigos maior** (feita em 01/01/2027). Cresce com a janela (380 a 520 px de largura) e estica pela borda ou pelo canto;

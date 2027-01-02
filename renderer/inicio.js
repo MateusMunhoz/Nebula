@@ -363,7 +363,7 @@ $('hvDepois').onclick = () => {
 // Só a Internet: não há rede para escolher, então o botão é o estado da conexão e abre Configurações › Rede
 $('homeRede').classList.toggle('sem-menu', !OUTRAS_REDES_NA_TELA);
 if (!OUTRAS_REDES_NA_TELA) for (const a of ['aria-haspopup', 'aria-expanded', 'aria-controls']) $('homeRede').removeAttribute(a);
-// Sem ser administrador, a pílula só mostra o estado (Configurações › Rede é de administrador: redePodeVer)
+// Sem ser administrador, a pílula só mostra o estado (o servidor é de administrador: redePodeVer)
 $('homeRede').onclick = () => (OUTRAS_REDES_NA_TELA ? setRedeMenuOpen($('homeRedeMenu').hidden) : redePodeVer() ? openGeneralSettings('network') : null);
 $('homeRedeAvancado').onclick = () => { setRedeMenuOpen(false); openGeneralSettings('network'); };
 // Fecham com Esc (o foco volta ao botão), clique fora; no menu da rede, as setas andam entre as redes
@@ -504,10 +504,6 @@ document.addEventListener('pointerdown', (e) => {
   closeShareDialog();
 });
 $('refreshSources').onclick = loadSources;
-// Desempenho, no menu da sala: o ícone das Estatísticas com o nome
-setIcon($('openStatsRoom'), 'stats', 'Estatísticas: desempenho do PC e a transmissão de cada pessoa');
-$('openStatsRoom').append(rotuloMenu('Desempenho'));
-$('openStatsRoom').onclick = openStats;
 $('selfViewBtn').onclick = toggleSelfView;
 // A pílula toda abre a sua tela, não só o texto (o botão continua sendo o alvo do teclado e do leitor de tela)
 $('liveChip').onclick = (e) => { if (!e.target.closest('#selfViewBtn')) $('selfViewBtn').click(); };

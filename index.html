@@ -206,7 +206,7 @@
       </div>
       </div>
     </section>
-    <!-- Cabeçalho do painel: o nome da sala abre o menu da sala (conexão, endereço, senha, quem pode entrar, desempenho, sair);
+    <!-- Cabeçalho do painel: o nome da sala abre o menu da sala (conexão, endereço, senha, quem pode entrar, sair);
          à direita, Grade/Destaque (com telas). Fica em cima das abas e some junto com o painel (docs/spec/sala-nova.md) -->
     <header class="room-head" id="roomHead">
       <div class="room-menu-wrap">
@@ -237,7 +237,6 @@
             <ul id="roomConvidarLista" class="room-convidar-lista"></ul>
           </div>
           <div class="room-menu-itens">
-            <button id="openStatsRoom" type="button" class="room-menu-item"></button>
             <button id="roomMenuLeave" type="button" class="room-menu-item danger"></button>
           </div>
         </div>
@@ -1144,10 +1143,10 @@
           <button id="settingsTab-shortcuts" type="button" role="tab" data-group="atalhos" data-tab="shortcuts" aria-controls="settingsPanel-shortcuts">Atalhos</button>
           <button id="settingsTab-activity" type="button" role="tab" data-group="privacidade" data-tab="activity" aria-controls="settingsPanel-activity">Privacidade</button>
           <button id="settingsTab-phone" type="button" role="tab" data-group="backup" data-tab="phone" aria-controls="settingsPanel-phone">Backup no celular</button>
-          <button id="settingsTab-network" type="button" role="tab" data-group="rede" data-tab="network" aria-controls="settingsPanel-network">Rede</button>
           <button id="settingsTab-extras" type="button" role="tab" data-group="extras" data-tab="extras" aria-controls="settingsPanel-extras">Recursos extras</button>
           <button id="statsTabPerf" type="button" role="tab" data-group="stats" data-tab="perf" data-panel="stats" aria-controls="settingsPanel-stats">Desempenho</button>
           <button id="statsTabStream" type="button" role="tab" data-group="stats" data-tab="stream" data-panel="stats" aria-controls="settingsPanel-stats">Números da transmissão</button>
+          <button id="settingsTab-network" type="button" role="tab" data-group="rede" data-tab="network" aria-controls="settingsPanel-network">Rede</button>
           <button id="settingsTab-help" type="button" role="tab" data-group="ajuda" data-tab="help" aria-controls="settingsPanel-help">Ajuda</button>
         </div>
         <section id="settingsPanel-voice" class="settings-section voice-dialog" role="tabpanel" aria-labelledby="settingsTab-voice" hidden>

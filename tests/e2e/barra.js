@@ -32,9 +32,9 @@ run('Sala: cabeçalho, abas e Seu sinal', 120000, async () => {
       && $('streamArea').getBoundingClientRect().top - $('workspacePanes').getBoundingClientRect().top < 20`));
   await B.eval(`$('roomMenuBtn').click()`);
   await sleep(200);
-  check('O nome abre o menu da sala, com o endereço, desempenho e sair',
+  check('O nome abre o menu da sala, com o endereço e sair, sem o Desempenho (fica em Configurações › Avançado)',
     await B.eval(`!$('roomMenu').hidden && $('roomMenuBtn').getAttribute('aria-expanded') === 'true' && $('roomAddress').textContent.includes('18841')
-      && !$('navStreams') && ['openStatsRoom', 'roomMenuLeave'].every((id) => $('roomMenu').contains($(id)))`));
+      && !$('navStreams') && !$('openStatsRoom') && $('roomMenu').contains($('roomMenuLeave'))`));
   await B.eval(`$('roomMenu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   check('Esc fecha o menu da sala', await B.eval(`$('roomMenu').hidden && document.activeElement === $('roomMenuBtn')`));
   await B.eval(`$('roomMenuBtn').click()`);

@@ -323,7 +323,6 @@ function setupRoomHead() {
   $('roomConviteCopiar').onclick = copiarConviteSala;
   $('roomMenuBtn').onclick = () => setRoomMenuOpen($('roomMenu').hidden);
   $('roomMenuLeave').onclick = () => { setRoomMenuOpen(false); $('leaveBtn').click(); };
-  $('openStatsRoom').addEventListener('click', () => setRoomMenuOpen(false));
   document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('.room-menu-wrap')) setRoomMenuOpen(false); });
   $('roomMenu').addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setRoomMenuOpen(false); $('roomMenuBtn').focus(); }
