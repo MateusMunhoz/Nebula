@@ -3956,15 +3956,9 @@ button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { background: color-mix
 .pg-viz { display: flex; align-items: end; gap: 3px; height: 46px; margin: 22px 0 14px; }
 .pg-viz span {
   flex: 1; height: 100%; border-radius: 2px; background: linear-gradient(var(--logo-3), var(--logo-2));
-  transform-origin: bottom; transform: scaleY(.2); animation: pg-viz 1s ease-in-out infinite alternate;
+  transform-origin: bottom; transform: scaleY(var(--h)); /* sem animação: mexendo, custava uns 30% de um núcleo (docs/proximos-passos.md, T2) */
 }
-@keyframes pg-viz { to { transform: scaleY(1); } }
-.pg-viz.parada span { animation: none; transform: scaleY(var(--h)); opacity: .45; }
-.app-blurred .pg-viz span { animation-play-state: paused; }
-:root[data-gamer="on"] .pg-viz span { transform: scaleY(var(--h)); } /* modo gamer: paradas, em alturas diferentes */
-@media (prefers-reduced-motion: reduce) {
-  .pg-viz span { animation: none; transform: scaleY(var(--h)); }
-}
+.pg-viz.parada span { opacity: .45; }
 .pg-barra { display: block; height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
 .pg-barra span { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--text); }
 .pg-tempo { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }

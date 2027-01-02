@@ -375,14 +375,12 @@ function palcoMusica(e, noCanal) {
   }
   const canal = palcoPrevias.get(e.videoId)?.canal || '';
   const art = Object.assign(document.createElement('span'), { className: 'pg-musica-art', textContent: [canal, e.playing ? '' : 'Pausada'].filter(Boolean).join(' · ') });
-  // As barrinhas: só transform, paradas com a música pausada, com o app fora de foco, no modo gamer e com "reduzir movimento"
+  // As barrinhas: sempre paradas, em alturas diferentes; com a música pausada, apagadas
   const viz = document.createElement('span');
   viz.className = 'pg-viz' + (e.playing ? '' : ' parada');
   for (let i = 0; i < 40; i++) {
     const b = document.createElement('span');
-    b.style.animationDelay = `-${(i * 137 % 100) / 100}s`;
-    b.style.animationDuration = `${0.5 + (i * 53 % 50) / 100}s`;
-    b.style.setProperty('--h', String(0.25 + (i * 71 % 75) / 100));
+    b.style.setProperty('--h', String(0.25 + (i * 47 % 75) / 100));
     viz.append(b);
   }
   const barra = document.createElement('span');

@@ -112,7 +112,9 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
     número não se compara com o da tabela, medido com o apito do microfone falso.
   - **Feito: anel de quem transmite removido.** Girava sem aparecer: a foto da pessoa corta o que passa dela. Assistindo no Opaco, 10 s por cenário, medido antes e depois na mesma hora: de 57 para
     31 a 42 (com foco e sem foco). O que sobra é o vídeo e a luz ambiente.
-  - Falta escolher, na ordem do ganho: barras da música; céu do mapa parado sem foco. Medir de novo depois de cada uma (`SO=inicio` mede só um grupo).
+  - **Feito: barras da música paradas**, em alturas diferentes (apagadas com a música pausada). Música tocando no Opaco, 10 s por
+    cenário, antes e depois na mesma hora: de 33 a 34 para 5, igual a sem foco.
+  - Falta escolher: céu do mapa parado sem foco. Medir de novo depois de cada uma (`SO=inicio` mede só um grupo).
 - [ ] **T3. Início reorganizado.** Saudação, criar/entrar, salas, amigos e novidades com hierarquia clara e boa em qualquer largura.
   Já na sala, **Criar sala** não deve competir com **Voltar para a sala**. Desenho antes do código.
 - [ ] **T4. Privacidade com uma opção só (decidir).** "Mostrar minha atividade" passa a valer por jogo, música, o que estou fazendo,
