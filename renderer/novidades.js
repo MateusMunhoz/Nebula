@@ -3,6 +3,28 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.38",
+    "date": "2027-01-02",
+    "items": [
+      "feat: dá para cutucar quem está na voz, com um som que só a pessoa ouve, mesmo com o fone desligado",
+      "fix: as barras da música ficam paradas, e ouvir com a sala aberta gasta bem menos do PC",
+      "fix: sai uma animação invisível em volta de quem transmite, e assistir gasta menos do PC",
+      "fix: quem fala fica marcado em verde sem animação, e a call gasta bem menos do PC",
+      "fix: o som de vídeos abertos no Fotos do Windows vai junto na transmissão",
+      "fix: a bolinha de \"Sua sala\" fica parada, e o Início durante a call gasta bem menos do PC",
+      "fix: os botões em cima da tela ficam com o contorno inteiro e iguais entre si, e fechar a tela fica vermelho com o mouse em cima",
+      "docs: consumo medido por cenário; as animações contínuas são o que mais pesa",
+      "feat: o painel de mensagens e amigos cresce com a janela, estica pela borda e não corta mais o texto sem reticências",
+      "feat: as horas não guardam mais os artistas, só o total ouvindo música",
+      "feat: o N da logo usa as cores do tema na barra de título e na tela de boas-vindas",
+      "docs: marcar a T9 como feita",
+      "fix: menus não deixam mais ver o que está atrás com a janela transparente ou líquida, e somem o retângulo do Início e o risquinho nos botões sem borda",
+      "docs: anotar as pendências de design, privacidade e consumo, da mais difícil para a mais fácil",
+      "feat: mostrar suas horas no perfil para quem está na sala, só dos jogos e programas que você marcar",
+      "feat: Testar o Nebula em Configurações › Ajuda confere internet, microfone, som e transmissão"
+    ]
+  },
+  {
     "version": "1.20.37",
     "date": "2026-12-31",
     "items": [
@@ -333,26 +355,6 @@ const NOVIDADES = [
       "App nativo: eventos e fundo do céu da voz",
       "App nativo: céu da voz girando",
       "App nativo: volume pela conta e voz atrasada refeita"
-    ]
-  },
-  {
-    "version": "1.20.28",
-    "date": "2026-12-14",
-    "items": [
-      "Web (/ver): entrar sem senha e prévia da tela de quem transmite",
-      "App nativo: ruído lembrado por microfone e arrastar pessoas entre canais",
-      "App nativo: Modo Líder",
-      "App nativo: tempo da call por canal e voz que volta quando o fone sai",
-      "Desempenho no Mac (CPU e RAM) e diagnóstico da transmissão",
-      "App nativo: atenuação e atalhos globais",
-      "App nativo: links de amigo com Revogar e cartão da pessoa no ponto do clique",
-      "App nativo: segurança da conta e link de amigo",
-      "App nativo: conta na sala, Adicionar como amigo e fonte do nome",
-      "Céu da Lista desligado por padrão e prévia da tela com opção de privacidade",
-      "App nativo: foto de perfil e silenciar para a sala",
-      "Pessoas: entrar na voz explicado e AO VIVO na linha; Renascença: duas transmissões lado a lado; Transmitir: Avançado não cobre o Som do PC",
-      "App nativo: base e redesenho (fases A e B da proposta)",
-      "Transmitir: janela responsiva e janela do app no tamanho da tela"
     ]
   }
 ];
