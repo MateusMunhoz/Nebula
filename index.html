@@ -713,12 +713,12 @@
         </div>
       </div>
 
-      <!-- Rodapé: a versão (a rede fica no topo). "1.18.11 disponível" abre o painel da atualização -->
+      <!-- Rodapé: a versão (a rede fica no topo) e o estado dela (renderEstadoVersao em renderer/atualizacao.js) -->
       <div class="home-status">
         <p class="status-line version">
           <span id="appVersion"></span>
           <span aria-hidden="true">·</span>
-          <button class="link-btn home-versao-estado" id="homeVersaoEstado" type="button">atualizado</button>
+          <button class="link-btn home-versao-estado" id="homeVersaoEstado" type="button" data-tipo="procurando" disabled>Procurando atualização…</button>
         </p>
         <p class="status-line version">
           <button class="link-btn" id="checkUpdates" type="button">Procurar atualização</button>
@@ -848,6 +848,8 @@
             <div id="telaMenu" class="menu-pop tela-menu" role="menu" aria-label="Tela" hidden></div>
             <!-- Topo da sala: esconder ou mostrar o painel e o "Mais" . O Convidar fica no menu da sala -->
             <div id="salaTopo" class="sala-topo" role="group" aria-label="Sala">
+                <!-- Versão nova à vista dentro da sala (renderer/atualizacao.js); "Depois" esconde -->
+                <button id="salaVersao" type="button" class="btn sala-topo-btn sala-versao" hidden></button>
               <button id="salaCerto" type="button" class="btn sala-topo-btn" aria-haspopup="dialog"></button>
               <button id="salaPainel" type="button" class="btn sala-topo-btn"></button>
               <span class="cb-pop-wrap">
@@ -1269,6 +1271,17 @@
         </section>
         <!-- Geral: o que não é de nenhum outro grupo e qualquer pessoa procura -->
         <section id="settingsPanel-general" class="settings-section" role="tabpanel" aria-labelledby="settingsTab-general" hidden>
+          <h3>Atualizações</h3>
+          <div class="extra-card">
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="configVersao">Nebula</span><span class="versao-estado" id="configVersaoEstado" role="status" data-tipo="procurando">Procurando atualização…</span></span>
+              <button class="btn small" id="configVersaoGo" type="button" disabled>Procurar atualização</button>
+            </div>
+            <div class="switch-linha">
+              <span class="switch-linha-texto"><span id="atualizarSozinhoLabel">Atualizar sozinho</span><span class="hint" id="atualizarSozinhoHint">Ao abrir o app ou com ele parado, nunca numa sala. Desligado, você atualiza pelo botão. Versão obrigatória continua sendo pedida</span></span>
+              <label class="switch"><input type="checkbox" id="atualizarSozinho" role="switch" aria-labelledby="atualizarSozinhoLabel" aria-describedby="atualizarSozinhoHint"><span class="track" aria-hidden="true"></span></label>
+            </div>
+          </div>
           <h3>Leitura</h3>
           <div class="settings-row"><span id="textoLabel" class="settings-label">Tamanho do texto</span>
             <div class="seg" role="radiogroup" aria-labelledby="textoLabel">

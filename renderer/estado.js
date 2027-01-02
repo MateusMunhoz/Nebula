@@ -81,4 +81,6 @@ const update = {
   busy: null,           // download em andamento: { from, version, parts, total, sig, timer }
   tried: new Set(),     // "id@versão" já tentados nesta sala
   sending: new Set(),   // ids para quem estou mandando agora
+  procura: '',          // a última busca no GitHub: '' (nenhuma ainda), 'procurando', 'ok' ou 'erro'
+  procuraEm: 0,         // quando deu certo pela última vez
 };
