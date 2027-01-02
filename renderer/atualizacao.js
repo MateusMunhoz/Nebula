@@ -199,10 +199,15 @@ async function checkGithub(manual = false) {
   const link = $('checkUpdates');
   link.disabled = true;
   link.textContent = 'Procurando…';
-  const res = await window.api.githubCheck();
+  update.procura = 'procurando';
+  renderEstadoVersao();
+  const res = await window.api.githubCheck().catch((e) => ({ ok: false, error: e.message }));
+  update.procura = res.ok ? 'ok' : 'erro';
+  if (res.ok) update.procuraEm = Date.now();
   link.disabled = false;
   link.textContent = 'Procurar atualização';
   if (!res.ok) {
+    renderEstadoVersao();
     if (manual) toast(`Não deu para ver o GitHub: ${res.error}`, 'error');
     return;
   }
@@ -230,17 +235,56 @@ function updateMode() {
   return null;
 }
 
+// O que o app diz sobre a própria versão. "Atualizado" só depois de uma busca que deu certo: sem internet, não dá para saber
+function estadoAtualizacao({ versao = '', modo = '', instalando = false, procura = '', em = 0, agora = Date.now() }) {
+  if (versao && instalando) return { tipo: 'procurando', texto: `Atualizando para a ${versao}…` };
+  if (versao) return { tipo: 'nova', texto: `${versao} ${modo === 'ready' ? 'pronta' : 'disponível'}` };
+  if (procura === 'erro') return { tipo: 'erro', texto: 'Não deu para conferir' };
+  if (procura !== 'ok') return { tipo: 'procurando', texto: 'Procurando atualização…' };
+  const min = Math.floor((agora - em) / 60000);
+  const quando = min < 1 ? 'agora' : min < 60 ? `há ${min} min` : `há ${Math.floor(min / 60)} h`;
+  return { tipo: 'ok', texto: `Atualizado · conferido ${quando}` };
+}
+
+// O mesmo estado no rodapé do Início e em Configurações › Geral
+function renderEstadoVersao() {
+  const m = updateMode();
+  const e = estadoAtualizacao({ versao: m?.version, modo: m?.mode, instalando: update.installing, procura: update.procura, em: update.procuraEm });
+  const rodape = $('homeVersaoEstado');
+  rodape.textContent = e.tipo === 'erro' ? `${e.texto} · Tentar de novo` : e.texto;
+  rodape.dataset.tipo = e.tipo;
+  rodape.disabled = e.tipo === 'ok' || e.tipo === 'procurando';
+  const config = $('configVersaoEstado');
+  if (config.textContent !== e.texto) config.textContent = e.texto; // é lido em voz alta: só quando muda
+  config.dataset.tipo = e.tipo;
+  setBusy($('configVersaoGo'), e.tipo === 'procurando', e.tipo === 'nova' ? 'Ver e atualizar' : e.tipo === 'erro' ? 'Tentar de novo' : 'Procurar atualização');
+}
+
+// Clicar no estado: com versão nova, o painel do Início; sem ela, procura de novo
+function abrirEstadoVersao() {
+  if (!updateMode()) return checkGithub(true);
+  if (!$('generalSettingsDialog').hidden) closeGeneralSettings();
+  show('home');
+  setVersaoPainelOpen(true);
+}
+
+// Atualizou sozinho? Diz uma vez, na primeira abertura da versão nova
+function acabouDeAtualizar(antes, agora) { return !!antes && newerVersion(agora, antes); }
+function avisarAtualizado() {
+  const antes = load('ultimaVersao') || load('novidadesVistas'); // novidadesVistas: quem vem de antes deste aviso
+  save('ultimaVersao', update.myVersion);
+  if (!acabouDeAtualizar(antes, update.myVersion)) return;
+  toast(`Nebula atualizado para a ${update.myVersion}`, 'info', { label: 'Ver novidades', run: () => { show('home'); fecharNovo(); setNewsOpen(true); $('homeNewsClose').focus(); } });
+}
+
 // O nome ficou de antes (todo lugar que sabe de versão nova chama este): agora desenha o botão, o rodapé e o painel
 function renderUpdateBanner() {
   const m = updateMode();
   const mostrar = !!m && (update.dismissed !== m.version || update.installing);
   $('homeVersaoNova').hidden = !mostrar;
-  $('navUpdate').hidden = !mostrar || !$('home').hidden;
-  $('navUpdate').title = m ? `Versão ${m.version}: ver e atualizar` : '';
-  const estado = $('homeVersaoEstado');
-  estado.textContent = m ? `${m.version} ${m.mode === 'ready' ? 'pronta' : 'disponível'}` : 'atualizado';
-  estado.classList.toggle('nova', !!m);
-  estado.disabled = !m;
+  $('navUpdate').hidden = $('salaVersao').hidden = !mostrar || !$('home').hidden;
+  $('navUpdate').title = $('salaVersao').title = m ? `Versão ${m.version}: ver e atualizar` : '';
+  renderEstadoVersao();
   if (!m) setVersaoPainelOpen(false);
   else if (!$('homeVersaoPainel').hidden) renderVersaoPainel();
   renderObrigatoria();
@@ -329,11 +373,13 @@ function reiniciarNaVersaoNova() {
 // ---------- Atualização automática ----------
 // Sozinho só quando ninguém percebe: ao abrir o app, ou parado (janela sem foco há 10 min). Nunca numa sala,
 // transmitindo ou com jogo aberto; "Depois" e versão que precisa de .exe novo ficam só no botão.
+// Configurações › Geral › Atualizar sozinho desliga (a obrigatória continua valendo).
 const AUTO_PARADO_MS = 10 * 60 * 1000;
 let ultimoUso = Date.now();
 function marcarUso() { ultimoUso = Date.now(); }
 
 function podeAutoAtualizar(abrindo) {
+  if (load('atualizarSozinho', '1') === '0') return false;
   const m = updateMode();
   if (!m || m.mode === 'exe' || update.installing || update.dismissed === m.version) return false;
   if (state.myId || state.sharing || (typeof atv !== 'undefined' && atv.jogo)) return false;
@@ -344,7 +390,7 @@ async function autoAtualizar(abrindo = false) {
   if (!podeAutoAtualizar(abrindo)) return;
   const m = updateMode();
   update.installing = true;
-  $('homeVersaoEstado').textContent = `Atualizando para a ${m.version}…`;
+  renderEstadoVersao();
   mostrarAtualizando(m.mode);
   if (m.mode === 'github') {
     const res = await window.api.githubInstall();
@@ -402,3 +448,5 @@ async function runObrigatoria() {
   setBusy(go, true, 'Reiniciando…');
   window.api.restartApp();
 }
+
+if (typeof module !== 'undefined') module.exports = { estadoAtualizacao, acabouDeAtualizar };

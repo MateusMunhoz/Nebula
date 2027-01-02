@@ -335,8 +335,9 @@ window.addEventListener('focus', () => { if (!$('home').hidden) renderRadmin(); 
 
 window.api.getVersion().then((v) => {
   update.myVersion = v;
-  $('appVersion').textContent = `Nebula ${v}`;
+  $('appVersion').textContent = $('configVersao').textContent = `Nebula ${v}`;
   showNewsIfNew();
+  avisarAtualizado();
   checkGithub().then(() => autoAtualizar(true));
 });
 $('showNews').onclick = () => setNewsOpen($('homeNews').hidden);
@@ -346,8 +347,11 @@ $('homeNewsClose').onclick = () => { setNewsOpen(false); $('showNews').focus(); 
 $('checkUpdates').onclick = () => checkGithub(true);
 // Topo do Início (docs/spec/inicio-novo.md): o painel da atualização e o menu da rede, um de cada vez
 $('homeVersaoNova').onclick = () => setVersaoPainelOpen($('homeVersaoPainel').hidden);
-$('homeVersaoEstado').onclick = () => setVersaoPainelOpen(true);
-$('navUpdate').onclick = () => { show('home'); setVersaoPainelOpen(true); };
+$('homeVersaoEstado').onclick = abrirEstadoVersao;
+$('configVersaoGo').onclick = abrirEstadoVersao;
+$('atualizarSozinho').checked = load('atualizarSozinho', '1') !== '0';
+$('atualizarSozinho').onchange = () => save('atualizarSozinho', $('atualizarSozinho').checked ? '1' : '0');
+$('navUpdate').onclick = $('salaVersao').onclick = () => { show('home'); setVersaoPainelOpen(true); };
 $('hvGo').onclick = runUpdate;
 $('obrigatoriaGo').onclick = runObrigatoria;
 $('hvDepois').onclick = () => {
@@ -385,7 +389,7 @@ const checkGithubSoon = () => {
   lastGithubCheck = Date.now();
   checkGithub();
 };
-setInterval(() => { checkGithubSoon(); autoAtualizar(); }, 60 * 1000);
+setInterval(() => { checkGithubSoon(); autoAtualizar(); renderEstadoVersao(); }, 60 * 1000);
 window.addEventListener('focus', checkGithubSoon);
 // Parado = sem foco e sem mexer há 10 min (renderer/atualizacao.js)
 for (const ev of ['focus', 'pointerdown', 'keydown']) window.addEventListener(ev, marcarUso, true);

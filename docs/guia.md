@@ -612,7 +612,7 @@ Os **Amigos online** são uma fileira de fotos, até 8 (com mais, **Ver todos os
 palavra: **Na sala**, o jogo, **Ouvindo música** ou **Online**. Clicar na foto abre as ações: **Entrar na sala de…**
 (quando dá), **Mensagem**, **Ligar** e **Chamar para a minha sala**. A linha "Fulano abriu uma sala", embaixo da
 saudação, saiu: a sala já aparece no cartão. **Última sala** (só fora de sala) mostra de quem era, com **Entrar de novo**.
-No pé do Início fica a versão ("Nebula 1.18.10 · atualizado"), com **Procurar atualização** e **Novidades**.
+No pé do Início fica a versão ("Nebula 1.18.10") com o estado dela ("Atualizado · conferido há 5 min"), com **Procurar atualização** e **Novidades**.
 No app nativo, **Novidades** e **Apoiar** são dois botões no topo do Início, ao lado da sua conta, e não aparecem no menu dela.
 
 ## Senha e frase do perfil
@@ -1121,14 +1121,15 @@ O Nebula fica com um ícone na bandeja do Windows (perto do relógio): o N branc
 
 ## Atualizações
 
-- **Sozinho:** o app procura versão nova no GitHub e com quem está na sala. Quando acha, aparece o botão **Nova versão** no topo do Início (ao lado da rede), e o rodapé diz "1.18.11 disponível". Fora do Início, o mesmo botão aparece na barrinha da direita e leva ao Início. Nada aparece por cima do jogo ou da transmissão.
+- **Sozinho:** o app procura versão nova no GitHub e com quem está na sala. Quando acha, aparece o botão **Nova versão** no topo do Início (ao lado da rede), e o rodapé diz "1.18.11 disponível". Na sala, o mesmo botão aparece no topo, perto do **Mais**, e leva ao Início. Nada aparece por cima do jogo.
+- **Estou atualizado?** O rodapé do Início e **Configurações › Geral › Atualizações** dizem o mesmo: "Atualizado · conferido há 5 min", "Procurando atualização…", "1.18.11 disponível" ou "Não deu para conferir" (sem internet, por exemplo), com **Tentar de novo**. "Atualizado" só aparece depois de uma busca que deu certo.
 - **O painel:** clicar no botão (ou no aviso do rodapé) mostra a versão nova, a sua, **Ver o que mudou no GitHub** e o que vai acontecer ("O app fecha e abre de novo sozinho"; numa sala, "Você sai da sala…"). **Atualizar e reiniciar** baixa e reinicia; **Depois** esconde o botão até a próxima versão (o rodapé continua avisando).
-- **Instala sozinho:** ao abrir o app, se já houver versão nova, ele baixa e reinicia antes de você entrar numa sala. Com o app parado (sem foco e sem mexer há 10 min), também. Nunca numa sala, transmitindo ou com jogo aberto; aí fica o botão. Quem clicou em **Depois** não é atualizado sozinho naquela versão, e versão que precisa de `.exe` novo continua só pelo botão.
+- **Instala sozinho:** ao abrir o app, se já houver versão nova, ele baixa e reinicia antes de você entrar numa sala. Com o app parado (sem foco e sem mexer há 10 min), também. Nunca numa sala, transmitindo ou com jogo aberto; aí fica o botão. Quem clicou em **Depois** não é atualizado sozinho naquela versão, e versão que precisa de `.exe` novo continua só pelo botão. Para desligar: **Configurações › Geral › Atualizar sozinho**; o app continua avisando, e a obrigatória continua sendo pedida.
 - **Enquanto atualiza:** o card da logo animada da abertura cobre o app, com a etapa ("Etapa 1 de 3 · Baixando", "Conferindo", "Abrindo a versão nova"), uma barra e quanto já baixou ("4,2 de 9,8 MB"). Fica até o app reiniciar; se der erro, some e volta o aviso de sempre. Com "reduzir movimento", a logo fica parada e a barra continua.
 - **Obrigatória:** quando a versão nova é obrigatória, o Início mostra "Atualize para a 1.20.8" com só **Atualizar agora**. Numa sala nada aparece; a tela vem ao voltar para o Início.
-- **Na mão:** **Procurar atualização**, no rodapé do Início ou no menu do ícone da bandeja.
+- **Na mão:** **Procurar atualização**, no rodapé do Início, em **Configurações › Geral** ou no menu do ícone da bandeja.
 - **No app nativo:** ele procura ao abrir e a cada 30 minutos, e instala sozinho do mesmo jeito: logo ao abrir, ou parado há 10
   min sem foco, nunca numa sala, com uma chamada tocando, no meio do login ou com jogo aberto. Se você estava em outra coisa, ele volta minimizado.
   O cartão do Início mostra o andamento; **Depois** esconde o cartão e segura a versão até você fechar e abrir o app. Se a
   instalação sozinha falhar, ele não insiste: fica o botão **Atualizar e reiniciar**. Só vale para o app instalado pelo instalador.
-- **Novidades:** depois de atualizar, o cartão **Novo na versão** aparece no pé da coluna da direita, com o primeiro item. **Ver todas as novidades** abre a lista; o X fecha, e ele não volta até a próxima versão. Para ver de novo, ou ver as versões anteriores, clique em **Novidades** no rodapé. A lista mostra só o que muda para quem usa o app: o que é da equipe (documentação, testes, servidores) fica de fora, e uma versão só com isso não aparece.
+- **Novidades:** depois de atualizar, um aviso diz uma vez "Nebula atualizado para a 1.18.11", com **Ver novidades**, e o cartão **Novo na versão** aparece no pé da coluna da direita, com o primeiro item. **Ver todas as novidades** abre a lista; o X fecha, e ele não volta até a próxima versão. Para ver de novo, ou ver as versões anteriores, clique em **Novidades** no rodapé. A lista mostra só o que muda para quem usa o app: o que é da equipe (documentação, testes, servidores) fica de fora, e uma versão só com isso não aparece.

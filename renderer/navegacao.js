@@ -754,6 +754,8 @@ function renderSalaTopo() {
 }
 function setupSalaTopo() {
   $('salaPainel').onclick = () => { setPainelSala({ recolhido: !painelSala.recolhido }); renderSalaTopo(); };
+  setIcon($('salaVersao'), 'sparkle', 'Nova versão: ver e atualizar');
+  cbRotulo($('salaVersao'), 'Nova versão');
   setIcon($('salaMais'), 'more', 'Mais opções');
   cbRotulo($('salaMais'), 'Mais');
   ligarMenu($('salaMais'), $('salaMaisMenu'), itensDoMais);

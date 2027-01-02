@@ -7,7 +7,10 @@ run('Aviso de atualização', 90000, async () => {
   const A = await openApp('updA', 9491);
   await A.waitFor(`update.myVersion`);
   await sleep(1500);
-  check('Sem versão nova: sem botão, rodapé "atualizado"', await A.eval(`$('homeVersaoNova').hidden && $('navUpdate').hidden && $('homeVersaoEstado').textContent === 'atualizado' && $('homeVersaoEstado').disabled`));
+  await A.eval(`update.github = null; update.procura = 'ok'; update.procuraEm = Date.now(); renderUpdateBanner()`);
+  check('Sem versão nova: sem botão, rodapé "Atualizado · conferido agora"', await A.eval(`$('homeVersaoNova').hidden && $('navUpdate').hidden && $('homeVersaoEstado').textContent === 'Atualizado · conferido agora' && $('homeVersaoEstado').disabled`));
+  await A.eval(`update.procura = 'erro'; renderUpdateBanner()`);
+  check('Busca que falhou não diz "Atualizado" e deixa tentar de novo', await A.eval(`$('homeVersaoEstado').textContent === 'Não deu para conferir · Tentar de novo' && !$('homeVersaoEstado').disabled && $('configVersaoGo').textContent === 'Tentar de novo'`));
   check('Nada flutua por cima das telas', await A.eval(`!document.getElementById('updateBanner')`));
   await A.eval(`update.github = { version: '9.9.9', page: 'https://github.com/x' }; renderUpdateBanner()`);
   check('Versão no GitHub: botão no topo e aviso no rodapé', await A.eval(`!$('homeVersaoNova').hidden && $('homeVersaoEstado').textContent === '9.9.9 disponível' && $('navUpdate').hidden`));
@@ -23,8 +26,8 @@ run('Aviso de atualização', 90000, async () => {
   await A.eval(`update.ready = '9.9.10'; renderUpdateBanner()`);
   check('Versão mais nova baixada pela sala aparece mesmo depois do "Depois"', await A.eval(`!$('homeVersaoNova').hidden && $('homeVersaoEstado').textContent === '9.9.10 pronta'`));
   await createRoom(A, { name: 'Ana', port: 18799 });
-  check('Na sala: o botão da barra da direita aparece', await A.eval(`!$('navUpdate').hidden`));
-  await A.eval(`$('navUpdate').click()`);
+  check('Na sala: o botão "Nova versão" fica à vista no topo', await A.eval(`$('salaVersao').getClientRects().length > 0`));
+  await A.eval(`$('salaVersao').click()`);
   check('Ele leva ao Início com o painel aberto, avisando que sai da sala', await A.eval(`!$('home').hidden && !$('homeVersaoPainel').hidden && $('hvKicker').textContent === 'Nova versão pronta' && $('hvAviso').textContent.includes('sai da sala')`));
   await A.eval(`update.ready = ''; update.dismissed = ''; update.exePage = 'https://example.invalid'; renderUpdateBanner(); renderVersaoPainel()`);
   check('Precisa do .exe novo: "Abrir no GitHub"', await A.eval(`$('hvGo').textContent === 'Abrir no GitHub'`));

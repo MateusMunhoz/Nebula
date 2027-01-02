@@ -345,9 +345,24 @@ h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px;
 .home-versao-aviso { margin: 4px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--panel-3); font-size: 13px; line-height: 1.45; color: var(--muted); }
 .home-versao-acoes { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
 .home-versao-acoes .btn[hidden] { display: none; }
-/* O rodapé: "Nebula 1.18.10 · atualizado"; com versão nova, "1.18.11 disponível" em destaque e clicável */
-.status-line.version .home-versao-estado:disabled { cursor: default; color: var(--ok-text); }
-.status-line.version .home-versao-estado.nova { color: var(--warn-text); font-weight: 700; }
+/* O estado da versão, no rodapé do Início e em Configurações › Geral: conferido, procurando, versão nova ou sem conseguir
+   conferir. O sinal na frente não depende só da cor */
+.versao-estado { font-size: 13px; }
+.home-versao-estado::before, .versao-estado::before { content: "✓" / ""; margin-right: 6px; font-weight: 700; }
+:is(.home-versao-estado, .versao-estado)[data-tipo="procurando"]::before { content: "…" / ""; }
+:is(.home-versao-estado, .versao-estado)[data-tipo="nova"]::before { content: "↓" / ""; }
+:is(.home-versao-estado, .versao-estado)[data-tipo="erro"]::before { content: "!" / ""; }
+.status-line.version .home-versao-estado:disabled { cursor: default; opacity: 1; }
+.status-line.version .home-versao-estado, .versao-estado { color: var(--muted); }
+.status-line.version .home-versao-estado[data-tipo="ok"], .versao-estado[data-tipo="ok"] { color: var(--ok-text); }
+.status-line.version .home-versao-estado:is([data-tipo="nova"], [data-tipo="erro"]), .versao-estado:is([data-tipo="nova"], [data-tipo="erro"]) { color: var(--warn-text); font-weight: 700; }
+/* Na sala, ao lado do "Mais": a mesma versão nova */
+.sala-topo .btn.sala-versao { border-color: var(--warn); }
+/* Janela estreita: com ela à vista, os vizinhos ficam só com o ícone (o nome segue na dica) */
+@media (max-width: 1000px) {
+  .sala-topo:has(.sala-versao:not([hidden])) .sala-topo-btn:not(.sala-versao) > span:not(.sr-only) { display: none; }
+}
+.btn.sala-versao[hidden] { display: none; }
 /* Na barra da direita, fora do Início: a mesma versão nova */
 .rail-update { color: var(--warn-text); }
 .rail-update[hidden] { display: none; }
