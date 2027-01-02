@@ -15,6 +15,8 @@ const FAKE = `(() => {
     return c.captureStream(30);
   };
   navigator.mediaDevices.getDisplayMedia = async () => quadro('red');
+  // A lista também é de mentira: o PC que roda o teste pode não ter câmera
+  navigator.mediaDevices.enumerateDevices = async () => [{ kind: 'videoinput', deviceId: 'falsa', groupId: 'g', label: 'Câmera falsa' }];
   const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   navigator.mediaDevices.getUserMedia = async (c) => (c && c.video ? quadro('blue') : real(c));
 })()`;
