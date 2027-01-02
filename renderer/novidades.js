@@ -3,9 +3,19 @@
 // Não edite à mão; para mudar o texto, mude a mensagem do commit. Mostrado por renderNews (renderer/atualizacao.js).
 const NOVIDADES = [
   {
+    "version": "1.20.39",
+    "date": "2027-01-02",
+    "items": [
+      "test: câmera roda em PC sem câmera, e o modo Internet segue a senha opcional",
+      "fix: quando o app do host cai numa sala de rede local, a sala volta em poucos segundos, e não mais em meio minuto"
+    ]
+  },
+  {
     "version": "1.20.38",
     "date": "2027-01-02",
     "items": [
+      "test: clicar fora do painel de mensagens usa um ponto fora dele, que agora é maior",
+      "feat: dá para ver se o Nebula está atualizado, no Início e nas Configurações, e escolher se ele atualiza sozinho",
       "feat: dá para cutucar quem está na voz, com um som que só a pessoa ouve, mesmo com o fone desligado",
       "fix: as barras da música ficam paradas, e ouvir com a sala aberta gasta bem menos do PC",
       "fix: sai uma animação invisível em volta de quem transmite, e assistir gasta menos do PC",
@@ -312,49 +322,6 @@ const NOVIDADES = [
       "Música e palco: controles acima da barra, música na coluna clicável e visível, faixa da tela livre do topo da sala",
       "App nativo: conexão direta nas mensagens, com arquivos",
       "App nativo: barra de mensagens completa, busca e prazo do histórico"
-    ]
-  },
-  {
-    "version": "1.20.29",
-    "date": "2026-12-15",
-    "items": [
-      "App nativo: live, Desfazer e arrastar na fila, música como tela no palco",
-      "App nativo: GIF animado no chat e arquivos sem metadados",
-      "App nativo: mensagens novas, prévia do YouTube e comandos no chat",
-      "App nativo: a tela de quem transmite no cartão do palco em grade",
-      "App nativo: passo a passo pela lista de amigos, por convite e na Ajuda",
-      "App nativo: passo a passo \"Como entrar numa sala?\"",
-      "App nativo: menu do amigo no Início e divisória salva",
-      "Tema Hook: cinco cenas, cada uma com a sua luz, ícones da chama, lamparina e foice",
-      "App nativo: voz da call no clipe",
-      "App nativo: música do YouTube na janela flutuante",
-      "App nativo: grupo e dicas dentro da janela flutuante",
-      "App nativo: clipe de quem eu assisto pela placa de vídeo",
-      "App nativo: controles dentro da janela flutuante",
-      "App nativo: moldura e roda na janela flutuante",
-      "App nativo: tesoura em cada transmissão",
-      "App nativo: som nos clipes",
-      "App nativo: clipe de quem eu assisto",
-      "App nativo: clipe da minha tela no \"uma vez só\"",
-      "App nativo: chat por cima do jogo",
-      "App nativo: janelas flutuantes lembram o lugar e arrumam em grupo",
-      "App nativo: janela flutuante por cima do jogo",
-      "App nativo: codificar uma vez só no NVENC",
-      "App nativo: Ver grande, miniatura Você em qualquer canto e Qual câmera usar",
-      "App nativo: miniatura Você e esconder ou trocar a câmera de lugar",
-      "App nativo: câmera no canto da transmissão, nos dois sentidos",
-      "App nativo: câmera como fonte da transmissão",
-      "App nativo: menu do botão direito na tela assistida",
-      "App nativo: miniatura da tela para quem está na sala",
-      "App nativo: minimizar as telas e Me ver",
-      "App nativo: quem pode assistir e o olho com quem assiste",
-      "App nativo: som do PC na transmissão",
-      "App nativo: Mapa grande, Fixar e abertura animada",
-      "App nativo: arrastar planeta e zoom do mapa",
-      "App nativo: pontes, estrelas e balão do sol no céu da voz",
-      "App nativo: eventos e fundo do céu da voz",
-      "App nativo: céu da voz girando",
-      "App nativo: volume pela conta e voz atrasada refeita"
     ]
   }
 ];
