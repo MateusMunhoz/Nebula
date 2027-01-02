@@ -121,8 +121,8 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
 - **Perfil:** o botão **Ver perfil** da miniatura da pessoa (ou o botão direito › **Abrir perfil**) abre um cartão que flutua
   ao lado: fundo, foto grande, nome, frase, o botão principal (**Mandar mensagem** ou **Adicionar como amigo**), o
   volume da voz (e o som da transmissão, se você assiste), o que está ouvindo ou jogando e os recentes. O alto-falante
-  do volume silencia a voz e a tela da pessoa só para você. O **⋯** tem o resto: playlists, mencionar, mover e
-  silenciar para a sala. **Cutucar** (o dedo apontado) aparece se a pessoa está na voz: só ela ouve um som próprio, dois toques
+  do volume silencia a voz e a tela da pessoa só para você. O **⋯** tem o resto: playlists, mencionar, mover,
+  **Silenciar para mim** e silenciar para a sala. **Cutucar** (o dedo apontado) aparece se a pessoa está na voz: só ela ouve um som próprio, dois toques
   graves e um estalo agudo, mesmo com o microfone ou o fone desligado, e vê quem cutucou. Vale uma a cada 5 segundos; em
   **Ocupado** ela só vê o aviso, e quem ela silenciou não cutuca. Quem transmite tem **Assistir** no pé. No seu perfil, o botão é **Editar perfil**. Fecha com o
   **X**, Esc ou um clique fora. No modo gamer, os botões ficam só com o ícone.
@@ -140,7 +140,8 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   outro canal, se você pode mover. Na miniatura, clicar na foto ou no fundo abre a imagem grande. No pé
   ficam a ação principal (**Assistir** se a pessoa transmite, **Mensagem** se é sua amiga, senão **Adicionar**) e **Ver
   perfil**. O **⋯** no canto e o **botão direito** na pessoa, na lista ou no palco, abrem as opções: volume, perfil,
-  mensagem, playlists e, para quem pode, mover e silenciar.
+  mensagem, playlists, **Silenciar para mim** (só você deixa de ouvir a voz e a tela da pessoa, sem aviso para ninguém;
+  **Ouvir de novo** desfaz) e, para quem pode, mover e silenciar para a sala.
 - **Amigo confirmado:** o selo **Amigos** no cartão da pessoa só aparece quando o app dela prova que é mesmo a
   conta do seu amigo. Sem a prova, aparece "Diz ser [nome] · não confirmado", e o volume que você guardou para o amigo não
   vale para ela (quem você silenciou continua silenciado). Quem está no app antigo, no Android ou numa versão nativa anterior

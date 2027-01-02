@@ -14,6 +14,10 @@ run('Silenciar para a sala e liberar', 200000, async () => {
   await A.waitFor(`voice.session && voice.members.get('${biaId}')?.session`, 20000);
   const visto = (muted, deafened) => A.waitFor(`voice.members.get('${biaId}')?.muted === ${muted} && !!voice.members.get('${biaId}')?.deafened === ${deafened}`, 8000).then(() => true, () => false);
 
+  const noMenu = (rotulo) => A.eval(`(() => { abrirMenuPessoa('${biaId}', { x: 200, y: 200 }); const b = [...document.querySelectorAll('#menuSolto button')].find((x) => x.textContent.trim() === '${rotulo}'); b?.click(); return !!b; })()`);
+  check('Menu: Silenciar para mim cala a Bia só para a Ana', await noMenu('Silenciar para mim') && await A.eval(`volOf('${biaId}').muted && !silencioDe('${biaId}')`) && await B.eval(`!voice.muted && !silencioDe(state.myId)`));
+  check('Menu: Ouvir de novo desfaz', await noMenu('Ouvir de novo') && await A.eval(`!volOf('${biaId}').muted`));
+
   await A.eval(`silenciarParaSala('${biaId}', true)`);
   await B.waitFor(`voice.muted && !!silencioDe(state.myId)`, 8000);
   check('Silenciar: o microfone da Bia desliga', await visto(true, false));

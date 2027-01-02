@@ -25,6 +25,9 @@ function itensDaPessoa(id, noPerfil = false) {
     if (outros.length) itens.push('-', ...outros.map((ch) => ({ rotulo: `Mover para ${channelName(ch)}`, icone: 'moveTo', acao: () => moveVoiceTo(id, ch) })));
   }
   if (voice.supported) itens.push('-', { rotulo: `Por que ${nome} não me ouve?`, icone: 'info', acao: () => abrirCerto(id) });
+  // Só o que você ouve (voz e tela), sem avisar ninguém; o "para a sala" vem logo embaixo
+  const mudo = volOf(id).muted;
+  itens.push({ rotulo: mudo ? 'Ouvir de novo' : 'Silenciar para mim', icone: mudo ? 'volume' : 'muted', dica: mudo ? '' : `Só você deixa de ouvir a voz e a tela de ${nome}. Ninguém é avisado.`, acao: () => setVol(id, { muted: !mudo }) });
   const sala = acoesSilencioSala(id);
   if (sala.length) itens.push('-', ...sala.map(([icone, rotulo, acao, { disabled, title }]) => ({ rotulo, icone, acao, perigo: true, desligado: disabled, dica: title })));
   if (itens[0] === '-') itens.shift();
