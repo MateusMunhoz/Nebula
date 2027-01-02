@@ -105,7 +105,9 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
   - Inocentes: o medidor do microfone e o de quem fala. No perfil, o JavaScript fica abaixo de 1%.
   - Fora da conta: processo principal (`main.js`), voz de outras pessoas, transmitir e microfone de verdade. "Alguém falando" é o
     microfone falso, que apita uma vez por segundo. Em monitor de 60 Hz a animação deve custar menos; não medido.
-  - Sugestão, na ordem do ganho: bolinha parada (só com `transform`, as barras da música ainda custam uns 25%); anel e barrinhas de quem fala sem repetição
+  - **Feito: bolinha de "Sua sala" parada.** Início na voz, medido de novo (10 s por cenário): de 89 a 91 para 4 a 7 no Opaco e de
+    90 a 92 para 5 no Transparente. A tabela acima é de antes.
+  - Falta escolher, na ordem do ganho: anel e barrinhas de quem fala sem repetição
     contínua; anel de quem transmite parado; céu do mapa parado sem foco. Medir de novo depois de cada uma (`SO=inicio` mede só um grupo).
 - [ ] **T3. Início reorganizado.** Saudação, criar/entrar, salas, amigos e novidades com hierarquia clara e boa em qualquer largura.
   Já na sala, **Criar sala** não deve competir com **Voltar para a sala**. Desenho antes do código.
