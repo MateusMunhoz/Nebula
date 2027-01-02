@@ -431,15 +431,17 @@ async function migrateRoom(reason) {
   const oldHost = state.hostId;
   const hostName = oldHost && oldHost !== myId ? nameOf(oldHost) : 'O host';
   // Talvez só a minha conexão tenha caído: tenta voltar para o mesmo host antes de trocar, pelo tempo que ele guarda
-  // o meu lugar. Recusou rápido duas vezes (o PC do host responde, mas a sala não está mais lá): ele saiu, troca já
+  // o meu lugar. Recusou duas vezes (o PC do host responde, mas a sala não está mais lá): ele saiu, troca já. No Windows
+  // a recusa leva uns 2 s, porque ele insiste antes de desistir; só quem gasta o limite inteiro não respondeu
   if (reason !== 'host-left' && !state.isOwner) {
     toast('A conexão com a sala caiu. Tentando voltar…');
     const until = Date.now() + SALA_VOLTA_MS;
+    const limite = 2500;
     let recusas = 0;
     while (Date.now() < until && recusas < 2 && state.migrating && state.myId === myId) {
       const t0 = Date.now();
-      if (await rejoin(`${state.host}`, 2500)) return;
-      recusas = Date.now() - t0 < 1000 ? recusas + 1 : 0;
+      if (await rejoin(`${state.host}`, limite)) return;
+      recusas = Date.now() - t0 < limite - 100 ? recusas + 1 : 0;
       await new Promise((r) => setTimeout(r, 800));
     }
   }
