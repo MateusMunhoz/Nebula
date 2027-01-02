@@ -751,6 +751,8 @@ function handleSignal(from, data) {
     onProfileBgSignal(from, data).catch(console.error);
   } else if (data.side === 'apontar') {
     receberApontar(from, data); // "Me ajuda aqui" (apontar.js)
+  } else if (data.side === 'cutucar') {
+    receberCutucada(from); // menu-pessoa.js
   } else if (data.side === 'bio') {
     onBioSignal(from, data);
   } else if (data.side === 'prova') {

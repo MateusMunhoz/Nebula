@@ -61,6 +61,31 @@ document.addEventListener('contextmenu', (e) => {
   abrirMenuPessoa(id, { x: e.clientX, y: e.clientY });
 }, true);
 
+// ---------- Cutucar ----------
+// Um som próprio só para quem está na voz, mesmo com o microfone ou o fone desligado ({ side: 'cutucar' }, direto para a
+// pessoa). Uma a cada 5 s por pessoa, contada também em quem recebe, que não confia no app do outro
+const CUTUCAR_MS = 5000;
+const cutucadas = { fui: new Map(), veio: new Map() };
+function cutucadaLivre(mapa, id) {
+  const agora = Date.now();
+  if (agora - (mapa.get(id) ?? -Infinity) < CUTUCAR_MS) return false;
+  mapa.set(id, agora);
+  return true;
+}
+function cutucar(id) {
+  if (!inVoice(id)) return;
+  const nome = nameOf(id);
+  if (!cutucadaLivre(cutucadas.fui, id)) return toast(`Espere um pouco para cutucar ${nome} de novo.`);
+  sendSignal(id, { side: 'cutucar' });
+  toast(statusDaPessoa(id) === 'ocupado' ? `${nome} está em Ocupado: vê a cutucada, mas sem som.` : `Você cutucou ${nome}.`);
+}
+function receberCutucada(from) {
+  if (!voice.session || !state.members.has(from) || volOf(from).muted) return; // quem você silenciou não cutuca
+  if (!cutucadaLivre(cutucadas.veio, from)) return;
+  void appSounds.play('cutucada'); // em Ocupado, fica só o aviso (dosOutros)
+  toast(`${nameOf(from)} cutucou você.`);
+}
+
 // ---------- Volume da pessoa ----------
 // Muda só o que você ouve. Arrastar não redesenha nada (o controle não perde o foco); soltar grava e redesenha o bloco
 function blocoVolume(id) {
