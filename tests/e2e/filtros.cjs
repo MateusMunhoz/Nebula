@@ -37,9 +37,9 @@ app.whenReady().then(async () => {
     await run(`localStorage.removeItem('vozConfig'); Object.assign(voiceCfg, { ns: 'ia', echo: true, mode: 'voz', pttVk: 0, pttLabel: '' })`);
     // Sem vermelho na paleta
     const colors = await run(`(() => { const cs = getComputedStyle(document.documentElement); return [cs.getPropertyValue('--live').trim(), cs.getPropertyValue('--live-fill').trim()]; })()`);
-    check('Tema lan house: "ao vivo" e "transmitindo" no amarelo', colors.every((c) => c.toLowerCase() === '#d6c45c'), colors.join(' '));
+    check('Tema padrão (Grafite e aço): "ao vivo" e "transmitindo" no azul-aço', colors.every((c) => c.toLowerCase() === '#7fa3c7'), colors.join(' '));
     const theme = await run(`({ bg: getComputedStyle(document.body).backgroundColor, font: getComputedStyle(document.body).fontFamily })`);
-    check('Fundo verde-oliva e a fonte do Windows', theme.bg === 'rgb(34, 39, 30)' && theme.font.includes('Segoe UI Variable'), JSON.stringify(theme));
+    check('Fundo grafite e a fonte do Windows', theme.bg === 'rgb(11, 13, 16)' && theme.font.includes('Segoe UI Variable'), JSON.stringify(theme));
 
     await run(`enterRoom({ id: '1', features: ['chat', 'voice'], members: [{ id: '2', name: 'Ana', sharing: true, version: '1.8.6' }], chat: [] }, false, '127.0.0.1', 8765)`);
     await run(`voice.join()`);
@@ -50,7 +50,7 @@ app.whenReady().then(async () => {
     await sleep(1500);
     const lvl = await run(`mixer.localNode ? mixer.level(mixer.localNode.an) : -1`);
     check('Som sai do RNNoise (medidor recebe o microfone filtrado)', lvl >= 0, lvl.toFixed(4));
-    check('Status da lista: "Transmitindo" em amarelo', await run(`(() => { const li = [...document.querySelectorAll('#members .member')].find((l) => l.dataset.person === '2'); return getComputedStyle(li.querySelector('.mstatus')).color; })()`) === 'rgb(214, 196, 92)');
+    check('Status da lista: "Transmitindo" em azul-aço', await run(`(() => { const li = [...document.querySelectorAll('#members .member')].find((l) => l.dataset.person === '2'); return getComputedStyle(li.querySelector('.mstatus')).color; })()`) === 'rgb(127, 163, 199)');
     // Painel: só o chat; pessoas pelo botão
     check('Painel sem a prévia da própria tela e sem a lista à vista', await run(`!document.getElementById('myPreview') && $('peoplePop').hidden && getComputedStyle($('chatTab')).display !== 'none'`));
     check('Aba Pessoas mostra o total (2)', await run(`$('memberCount').textContent === '2'`), await run(`$('memberCount').textContent + ' ' + $('peopleBtn').getAttribute('aria-pressed')`));
@@ -64,6 +64,8 @@ app.whenReady().then(async () => {
     check('Pessoas é uma aba: clicar fora não fecha; a aba Chat volta para o chat', await run(`!$('peoplePop').hidden`) && await run(`(() => { $('navChat').click(); return $('peoplePop').hidden && !$('chatTab').hidden; })()`));
     // Sensibilidade
     // Um tom contínuo (~-26 dB) entra na cadeia do microfone, no lugar da voz
+    // O bipe do microfone falso chega a -7 dB e passaria do limite de -10: cala ele enquanto o tom toca
+    await run(`micNow.raw.getAudioTracks()[0].enabled = false`);
     await run(`(() => { const o = micNow.ctx.createOscillator(); const g = micNow.ctx.createGain(); g.gain.value = 0.07; o.connect(g); g.connect(micNow.pre); g.connect(micNow.gate); o.start(); window.testTone = o; })()`);
     await run(`voiceCfg.gateAuto = false; voiceCfg.gateDb = 0`);
     await sleep(500);
@@ -78,6 +80,7 @@ app.whenReady().then(async () => {
     const g2 = await run(`({ open: micNow.gateOpen, gain: micNow.gate.gain.value, level: Math.round(micNow.level) })`);
     check('Sensibilidade -10 dB: o mesmo som fica abaixo do limite e não passa', !g2.open && g2.gain < 0.05, JSON.stringify(g2));
     await run(`testTone.stop()`);
+    await run(`micNow.raw.getAudioTracks()[0].enabled = true`);
     await run(`voiceCfg.gateAuto = true`);
     await sleep(300);
     check('Automática: limite entre -72 e -30 dB', await run(`(() => { const t = gateThreshold(micNow); return t >= -72 && t <= -30; })()`), await run(`Math.round(gateThreshold(micNow))`));
@@ -125,7 +128,7 @@ app.whenReady().then(async () => {
     // Configurações › Atalhos
     await run(`openGeneralSettings('shortcuts')`);
     await sleep(300);
-    check('Configurações › Atalhos com 4 atalhos', await run(`settingsOpenOn('atalhos') && $('shortcutRows').querySelectorAll('.vd-row').length === 4 && $('shortcutRows').textContent.includes('Ctrl+Enter')`));
+    check('Configurações › Atalhos com 6 atalhos', await run(`settingsOpenOn('atalhos') && $('shortcutRows').querySelectorAll('.vd-row').length === 6 && $('shortcutRows').textContent.includes('Ctrl+Enter')`));
     await sleep(1200);
     fs.writeFileSync(path.join(OUT, 'voz-e-atalhos.png'), (await win.webContents.capturePage()).toPNG());
     check('Atalho sem Ctrl/Alt é recusado', await run(`(() => { const a = accelFromEvent(new KeyboardEvent('keydown', { code: 'KeyK', key: 'k', shiftKey: true })); return !a.strong && !a.fkey; })()`));
@@ -161,7 +164,7 @@ app.whenReady().then(async () => {
     // Ouvir a própria voz fora da voz: abre um microfone só para o teste, sem entrar na voz
     const untilOwn = `new Promise((r) => { const t = setInterval(() => { if (micTest.own && micTest.tap) { clearInterval(t); r(); } }, 50); })`;
     await run(`openVoiceDialog()`);
-    check('Fora da voz, o medidor fica escondido até testar', await run(`$('micMeterBox').hidden && $('gateHint').textContent.includes('Ouvir minha voz')`));
+    check('Fora da voz, o medidor fica escondido até testar', await run(`$('micMeterBox').hidden && $('gateHint').textContent.includes('no teste')`));
     await run(`$('micTestBtn').click()`);
     await run(untilOwn);
     const o1 = await run(`({ own: micTest.mic === micTest.own, voiceMic: micNow, session: voice.session, meter: !$('micMeterBox').hidden, live: micTest.own.raw.getAudioTracks()[0].readyState })`);

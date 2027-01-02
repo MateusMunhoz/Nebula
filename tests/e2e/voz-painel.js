@@ -47,7 +47,7 @@ run('Voz e atalhos nas Configurações', 60000, async () => {
   const depois = await A.eval(R('#streamArea'));
   check('A transmissão continua do mesmo tamanho', depois.left === areaAntes.left && depois.width === areaAntes.width, JSON.stringify(depois));
 
-  // Divisória entre o chat e a voz: puxar tudo para cima para no mínimo do chat (o campo de escrever continua inteiro)
+  // Divisória entre o chat e a voz: a voz fica em cima; puxar tudo para baixo para no mínimo do chat (o campo de escrever continua inteiro)
   await A.eval(`setPainelSala({ aba: 'chat', juntos: true, recolhido: false })`);
   await sleep(300);
   await A.waitFor(`!!document.querySelector('.pane-split') && getComputedStyle(document.querySelector('.pane-split')).display !== 'none'`, 5000);
@@ -56,17 +56,17 @@ run('Voz e atalhos nas Configurações', 60000, async () => {
   const mouse = (type, x, y) => A.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
   const p0 = await A.eval(barra);
   await mouse('mouseMoved', p0.x, p0.y); await mouse('mousePressed', p0.x, p0.y);
-  for (let i = 1; i <= 8; i++) await mouse('mouseMoved', p0.x, p0.y + i * 10);
-  await mouse('mouseReleased', p0.x, p0.y + 80);
+  for (let i = 1; i <= 8; i++) await mouse('mouseMoved', p0.x, p0.y - i * 10);
+  await mouse('mouseReleased', p0.x, p0.y - 80);
   await sleep(200);
   const p1 = await A.eval(barra);
-  check('Arrastar a divisória 80 px para baixo leva a linha junto', Math.abs(p1.y - p0.y - 80) <= 8, JSON.stringify({ p0, p1 }));
+  check('Arrastar a divisória 80 px para cima leva a linha junto', Math.abs(p0.y - p1.y - 80) <= 8, JSON.stringify({ p0, p1 }));
   check('Soltar o botão termina o arrasto', await A.eval(`!document.querySelector('.pane-split').classList.contains('dragging')`));
-  await A.eval(`(() => { const bar = document.querySelector('.pane-split'); for (let i = 0; i < 30; i++) bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); })()`);
+  await A.eval(`(() => { const bar = document.querySelector('.pane-split'); for (let i = 0; i < 30; i++) bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); })()`);
   await sleep(200);
-  const campoInteiro = `(() => { const f = $('chatForm').getBoundingClientRect(), v = $('voicePane').getBoundingClientRect(), c = $('chatTab').getBoundingClientRect(); return { ok: f.bottom <= v.top + 1 && f.top >= c.top, chat: Math.round(c.height), form: Math.round(f.bottom), voz: Math.round(v.top) }; })()`;
+  const campoInteiro = `(() => { const f = $('chatForm').getBoundingClientRect(), v = $('voicePane').getBoundingClientRect(), c = $('chatTab').getBoundingClientRect(); return { ok: v.bottom <= c.top + 12 && f.top >= c.top && f.bottom <= c.bottom + 1, chat: Math.round(c.height), form: Math.round(f.bottom), voz: Math.round(v.top) }; })()`;
   const g1 = await A.eval(campoInteiro);
-  check('Voz puxada até em cima: o chat fica no mínimo, com o campo de escrever inteiro', g1.ok && g1.chat >= 215, JSON.stringify(g1));
+  check('Voz puxada até embaixo: o chat fica no mínimo, com o campo de escrever inteiro', g1.ok && g1.chat >= 215, JSON.stringify(g1));
   await A.eval(`$('workspacePanes').style.setProperty('--voice-split', '0.85')`); // tamanho salvo antes, numa janela maior
   await sleep(200);
   const g2 = await A.eval(campoInteiro);

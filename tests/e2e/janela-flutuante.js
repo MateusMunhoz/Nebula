@@ -21,7 +21,7 @@ run('Janela flutuante', 150000, async () => {
   await B.eval(`(() => { const el = ${t0}.el; const r = el.getBoundingClientRect(); for (let i = 0; i < 3; i++) el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: r.x + 50, clientY: r.y + 50, bubbles: true, cancelable: true })); })()`);
   check('Roda para cima na tela: 15%, guardado pelo nome', await B.eval(`Math.abs(${t0}.video.volume - 0.15) < 0.001 && JSON.parse(localStorage.getItem('volumes')).Ana.screen === 15`));
   await B.eval(`(() => { setVol([...state.in.keys()][0], { screen: 0 }); ${t0}.el.querySelector('.tile-bar .btn.icon').click(); })()`);
-  check('Em 0%, o alto-falante liga o som em 100%', await B.eval(`${t0}.video.volume === 1 && !${t0}.video.muted`));
+  check('Em 0%, o alto-falante liga o som em 50%', await B.eval(`${t0}.video.volume === 0.5 && !${t0}.video.muted`));
   await B.eval(`setVol([...state.in.keys()][0], { screen: 0 })`);
 
   await B.eval(`[...state.in.values()][0].tile.pipBtn.click()`);

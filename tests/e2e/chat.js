@@ -68,6 +68,7 @@ run('Chat', 170000, async () => {
     const s = await X.eval(imageOnly);
     check(`${who}: imagem só com a imagem (sem nome e tamanho) e o selo escondido`, s.row === 'none' && s.badge === 'Só nesta sala' && s.op === '0' && s.described, JSON.stringify(s));
   }
+  await A.eval(`setPainelSala({ aba: 'chat', juntos: false, recolhido: false })`); // a sala abre em Pessoas: escondida, a imagem não recebe foco
   await A.eval(`$('chatList').querySelector('.file-card.image-only img').focus()`);
   await sleep(300);
   check('Com o foco na imagem, o selo "Só nesta sala" aparece', (await A.eval(imageOnly)).op === '1');
