@@ -92,6 +92,18 @@ app.whenReady().then(async () => {
       voice.session = antes; renderCallbar();
       return r && live && !$('cbShare').classList.contains('ao-vivo') && document.body.classList.contains('callbar-on') && !$('cbVoz').hidden;
     })()`));
+    check('Barra da chamada recolhida: só a pílula, com o microfone ligado ou mudo; fica salva e clicar abre de novo', await run(`(() => {
+      const antes = [voice.session, voice.muted]; voice.session = 'teste'; voice.muted = false;
+      const visiveis = () => [...$('callbar').children].filter((e) => e.getClientRects().length).map((e) => e.id).join();
+      $('cbRecolher').click();
+      const ligado = visiveis() === 'cbAbrir' && $('cbAbrir').title.startsWith('Microfone ligado') && !$('cbAbrir').classList.contains('off')
+        && load('callbarRecolhida') === '1' && document.activeElement === $('cbAbrir');
+      voice.muted = true; renderCallbar();
+      const mudo = $('cbAbrir').title.startsWith('Mudo') && $('cbAbrir').classList.contains('off');
+      $('cbAbrir').click();
+      const abriu = visiveis().includes('cbSair') && $('cbAbrir').hidden && load('callbarRecolhida') === '0';
+      [voice.session, voice.muted] = antes; renderCallbar(); document.activeElement.blur();
+      return ligado && mudo && abriu; })()`));
     check('Falando com o microfone desligado: aviso aparece e some ao ligar', await run(`(() => {
       const [sessao, mudo, mic] = [voice.session, voice.muted, micNow];
       voice.session = 'teste'; voice.muted = true; micNow = { porta: { open: true } };

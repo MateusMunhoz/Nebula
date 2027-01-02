@@ -808,6 +808,8 @@
             <!-- Redesenho simples (docs/spec/redesenho-simples.md): a barra fica sempre à vista na sala, com o nome em cada
                  botão: Entrar na voz (ou Microfone e Fone), Transmitir, Volume e Sair (da sala) -->
             <div id="callbar" class="callbar" role="toolbar" aria-label="Chamada" hidden>
+              <!-- Recolhida, a barra vira só este botão, com o estado do microfone; a setinha aparece com o mouse em cima da barra -->
+              <button id="cbAbrir" type="button" class="cb" aria-expanded="false" hidden></button>
               <button id="cbVoz" type="button" class="cb cb-voz"></button>
               <div class="cb-grupo" id="cbGrupoVoz" role="group" aria-label="Voz">
                 <button id="cbMic" type="button" class="cb" aria-pressed="false"></button>
@@ -843,6 +845,7 @@
                 </section>
               </span>
               <button id="cbSair" type="button" class="cb cb-sair"></button>
+              <button id="cbRecolher" type="button" class="cb-recolher" aria-expanded="true"></button>
             </div>
             <!-- Botão direito numa tela assistida (renderer/assistir.js: abrirMenuTela) -->
             <div id="telaMenu" class="menu-pop tela-menu" role="menu" aria-label="Tela" hidden></div>
