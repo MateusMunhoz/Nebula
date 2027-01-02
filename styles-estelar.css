@@ -57,16 +57,11 @@
 /* Chat: horário em fonte fixa, como um registro */
 :root:not([data-skin]) .msg-time { font-family: var(--st-mono); letter-spacing: 0; }
 
-/* ---------- Voz: quem fala acende; quem transmite ganha uma órbita ---------- */
+/* ---------- Voz: quem fala acende ---------- */
 :root:not([data-skin]) :is(.speaking > .avatar, .speaking > .member-face > .avatar, .avatar.speaking, .voice-avatar.speaking .avatar) {
   box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--ok), 0 0 12px 2px color-mix(in srgb, var(--ok) 45%, transparent);
 }
 :root:not([data-skin]) .member.speaking .mname { color: var(--ok-text); }
-:root:not([data-skin]) .member.live > .avatar, :root:not([data-skin]) .member.live > .member-face > .avatar { position: relative; }
-:root:not([data-skin]) .member.live > .avatar::after, :root:not([data-skin]) .member.live > .member-face > .avatar::after {
-  content: ""; position: absolute; inset: -5px; border: 1px dashed var(--live); border-radius: 50%; opacity: .8;
-  animation: st-orbit 14s linear infinite;
-}
 @keyframes st-orbit { to { transform: rotate(1turn); } }
 
 /* O céu da voz: cada canal (Voz geral, cada subsala) é um sol, e quem está nele orbita como planeta; os sóis ficam
@@ -243,7 +238,7 @@ body.app-blurred :is(.voice-sky-neb, .voice-sky :is(.sky-galaxy, .sky-tw, .sky-s
 
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-skin]) body::before, :root:not([data-skin]) body::after,
-  :root:not([data-skin]) .member.live > .avatar::after, :root:not([data-skin]) .member.live > .member-face > .avatar::after, .voice-sky .sky-orbit, .voice-sky .sky-ring, .voice-sky .sky-upright,
+  .voice-sky .sky-orbit, .voice-sky .sky-ring, .voice-sky .sky-upright,
   .voice-sky-neb, .voice-sky :is(.sky-galaxy, .sky-tw, .sky-lane, .sky-glow, .sky-music, .sky-sun.empty, .sky-wave, .sky-bwave) { animation: none; }
   .voice-sky-neb .sky-neb, .voice-sky :is(.sky-sun-fx, .sky-core) { transition: none; }
   .voice-sky .sky-shoot { display: none; }
