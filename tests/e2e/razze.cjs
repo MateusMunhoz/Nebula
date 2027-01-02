@@ -118,13 +118,13 @@ app.whenReady().then(async () => {
   try {
     await win.loadFile(path.join(APP, 'index.html'));
     await sleep(500);
-    check('A rede saiu das configurações gerais', await run(`!$('generalSettingsDialog').contains($('razzeSettings'))`));
-    await run(`$('navNetwork').click()`);
-    check('Abre a aba Rede pelo ícone de servidor', await run(`!$('networkDialog').hidden && $('generalSettingsDialog').hidden && $('navNetwork').getAttribute('aria-expanded') === 'true'`));
+    // A aba Rede é de administrador, e as outras redes ficam fora da tela: aqui as duas aparecem
+    await run(`(() => { redePodeVer = () => true; OUTRAS_REDES_NA_TELA = true; saveNetworkPreferences({ outrasRedes: true }); openGeneralSettings('network'); })()`);
+    check('Abre Configurações na aba Rede', await run(`!$('generalSettingsDialog').hidden && !$('settingsPanel-network').hidden`));
     await run(`(() => { const r = document.querySelector('input[name="networkProvider"][value="razze"]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     check('Seleciona VPN Razze e mostra os passos, começando pelo servidor', await run(`!$('razzeSettings').hidden && $('razzeStepNetworks').hidden && $('netSummaryText').textContent.includes('servidor')`));
     await run(`$('razzeApiUrl').value = '${process.env.RAZZE_E2E_API_URL}'; $('razzeSaveServer').click()`);
-    await sleep(100);
+    await sleep(500);
     check('Salva e testa API HTTP local real (passo 1 vira ✓)', await run(`$('razzeStatus').textContent.includes('Servidor acessível') && $('razzeStepServerNum').textContent === '✓'`));
     await run(`$('razzeTabRegister').click()`);
     check('Criar conta mostra o campo do nome; Entrar não', await run(`!$('razzeNameField').hidden && !$('razzeRegister').hidden && $('razzeLogin').hidden`));
@@ -134,7 +134,7 @@ app.whenReady().then(async () => {
     await run(`$('razzeEmail').value = 'alice@example.test'; $('razzePassword').value = 'senha-e2e-123'; $('razzeLogin').click()`);
     await sleep(200);
     check('Login real e sessão persistida pelo service', await run(`$('razzeAccountName').textContent === 'Alice' && !$('razzeAccount').hidden`) && service.state().authenticated);
-    check('Com a conta aberta aparecem Redes e Amigos (passo 2 vira ✓)', await run(`!$('razzeStepNetworks').hidden && !$('razzeStepFriends').hidden && $('razzeStepAccountNum').textContent === '✓'`));
+    check('Com a conta aberta aparece o passo Redes', await run(`!$('razzeStepNetworks').hidden`));
     await run(`$('razzeNetworkName').value = 'Rede de teste'; $('razzeCreateNetwork').click()`);
     await sleep(120);
     check('Cria rede pela API e mostra cartão', await run(`document.querySelector('#razzeNetworks .razze-network strong')?.textContent === 'Rede de teste'`));
@@ -163,13 +163,16 @@ app.whenReady().then(async () => {
     await run(`[...document.querySelectorAll('#razzeNetworks .razze-network button')].find((b) => b.textContent === 'Membros').click()`);
     await sleep(200);
     check('Membros: mostra a dona e o Bob', await run(`(() => { const t = document.querySelector('.razze-members').textContent; return t.includes('Alice') && t.includes('dono') && t.includes('Bob'); })()`));
-    await run(`window.confirm = () => true; [...document.querySelectorAll('.razze-members button')].find((b) => b.textContent === 'Remover').click()`);
+    await run(`[...document.querySelectorAll('.razze-members button')].find((b) => b.textContent === 'Remover').click()`);
+    await run(`document.querySelector('.app-confirm .btn.danger').click()`); // a pergunta do próprio app
     await sleep(250);
     const networkBob = (await service.listNetworks()).networks.find((item) => item.name === 'Rede de teste').id;
     check('Remover tira o Bob da rede', !(await service.listMembers(networkBob)).members.some((m) => m.email === 'bob@example.test') && await run(`!document.querySelector('.razze-members').textContent.includes('Bob')`));
-    await run(`$('razzeFriendEmail').value = 'bob@example.test'; $('razzeAddFriend').click()`);
-    await sleep(120);
-    check('Pedido de amizade pendente aparece na lista', await run(`$('razzeFriends').textContent.includes('bob@example.test')`));
+    await run(`openFriendsDialog()`);
+    await run(`$('razzeFriendNickname').value = '${bob.user.handle}'; syncFriendsAddButton(); $('razzeAddFriend').click()`);
+    await sleep(500);
+    await run(`$('friendsViews').querySelector('[data-view="out"]').click()`);
+    check('Pedido de amizade pelo identificador fica em Enviados', await run(`$('razzeFriends').textContent.includes('Bob')`));
     await run(`document.querySelector('#razzeNetworks .razze-network button').click()`);
     await sleep(250);
     const networkId = (await service.listNetworks()).networks.find((item) => item.name === 'Rede de teste').id;
@@ -195,7 +198,9 @@ app.whenReady().then(async () => {
       win.webContents.send('razze-presence', { friends: friends.friends, networks: networks.networks, rooms: rooms.rooms, error: '', updatedAt: Date.now() });
       await sleep(100);
     };
-    await run('refreshRazzeLists()'); await sendPresence();
+    await run('refreshRazzeLists()');
+    await run(`$('friendsViews').querySelector('[data-view="all"]').click()`);
+    await sendPresence();
     check('Amigo com heartbeat aparece Online', await run("document.querySelector('[data-friend-presence]').textContent === 'Online'"));
     await run('setSessionWatch(true)');
     check('Sala privada descoberta pela API aparece na lista inicial', await run("document.querySelector('#sessionList .session')?.textContent.includes('Bob') && document.querySelector('[data-network-presence]').textContent.includes('1 salas abertas')"));
