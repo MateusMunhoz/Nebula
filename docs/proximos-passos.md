@@ -119,7 +119,7 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
   - Para medir só um grupo: `SO=inicio npm run medir:consumo`.
 - [ ] **T3. Início reorganizado.** Saudação, criar/entrar, salas, amigos e novidades com hierarquia clara e boa em qualquer largura.
   Já na sala, **Criar sala** não deve competir com **Voltar para a sala**. Desenho antes do código.
-- [ ] **T4. Privacidade com uma opção só (decidir).** "Mostrar minha atividade" passa a valer por jogo, música, o que estou fazendo,
+- [x] **T4. Privacidade com uma opção só** (feita em 02/01/2027; "Minhas horas" e "Sua sala" ficam fora, por decisão do Andrick). "Mostrar minha atividade" passa a valer por jogo, música, o que estou fazendo,
   últimos 3 e jogos da Steam, sem lista para marcar. Hoje são 6 chaves mais as listas.
   - Proposta: esconder um jogo ou programa específico direto no perfil ("Não mostrar este").
   - Cuidado: "O que estou fazendo" vem desligado e a Steam só mostra o marcado. Quem desligou algo não pode passar a mostrar sem saber.

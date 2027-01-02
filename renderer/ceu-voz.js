@@ -1386,6 +1386,14 @@ function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, her
   if (fixo && v && state.in.has(id)) box.append(el('span', 'sky-page-label', 'Som da transmissão'), skyVolumeRow(id, name, v, 'screen', !voiceNow));
   // O que a pessoa está ouvindo e jogando (conta.js), numa caixa embaixo do volume
   const atv = atvDe(pid);
+  // No seu perfil, cada jogo ou programa tem o botão que esconde só ele (conta.js › atvEsconder)
+  const naoMostrar = (nome) => {
+    const b = el('button', 'atv-esconder');
+    b.type = 'button';
+    setIcon(b, 'eyeOff', 'Não mostrar este: ' + nome);
+    b.onclick = () => atvEsconder(nome);
+    return b;
+  };
   if (atv) {
     const caixa = el('div', 'sky-page-atv');
     // O perfil é redesenhado do zero (microfone, fone...): o disco e as barrinhas seguem o relógio da página, e não
@@ -1452,11 +1460,13 @@ function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, her
         txt.append(sub);
         atvHaRelogio();
       }
-      const total = (pid === 'me' || pid === state.myId) && horasNoTotal(atv.jogo); // as horas são suas: só no seu perfil
+      const total = me && horasNoTotal(atv.jogo); // as horas são suas: só no seu perfil
       if (total) txt.append(el('span', 'atv-sub', total));
+      if (me) txt.parentElement.append(naoMostrar(atv.jogo));
     }
     if (atv.tarefa) { // "Codando no VS Code", "Desenhando no Figma" (conta.js; o jogo tem prioridade)
       const txt = item(/^(Codando|Criando)/.test(atv.tarefa) ? 'code' : 'monitor', 'Fazendo agora', atv.tarefa, 'jogo tarefa');
+      if (me) txt.parentElement.append(naoMostrar(atv.tarefa));
       if (atv.tarefaDesde) {
         const sub = el('span', 'atv-sub atv-ha');
         sub.innerHTML = ICON.clock;
@@ -1502,7 +1512,10 @@ function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, her
           chip.append(quando);
           b.append(chip);
         }
-        if (x.jogo) b.title = `${x.nome} · ${quando}`;
+        if (x.jogo) {
+          b.title = `${x.nome} · ${quando}`;
+          if (me) b.append(naoMostrar(x.nome));
+        }
         else {
           // Como a música de agora: clicar abre a busca dela no Spotify, no navegador
           // A nota no canto diz que é música; com o mouse em cima, vira a seta de abrir

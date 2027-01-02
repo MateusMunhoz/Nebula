@@ -1515,7 +1515,6 @@ body:not(.workspace-in-room) .nav-sep { display: none; }
 .workspace-tab .nav-icon { display: inline-flex; }
 .workspace-tab svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .workspace-tab .unread { position: absolute; top: -8px; right: -4px; }
-.settings-tab-novos { margin-left: 6px; vertical-align: 1px; } /* jogos novos da Steam esperando escolha (conta.js) */
 .settings-tab { min-width: 36px; }
 #workspacePanes { position: fixed; top: var(--workspace-top); right: calc(16px + var(--rail-w)); bottom: 16px; width: var(--workspace-width); display: flex; flex-direction: column; gap: 10px; z-index: 4; }
 .workspace-pane { --text: var(--surface-text); --text-2: var(--surface-text-2); --muted: var(--surface-muted); color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; flex: 1 1 0; min-width: 0; min-height: 0; overflow: auto; }
@@ -2940,7 +2939,7 @@ html[data-tips="off"] .tip { display: none !important; }
 .extra-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
 .extra-card .hint { margin: 0; }
 .extra-card .btn.small { justify-self: start; }
-/* Configurações › Atividade: os jogos da Steam para marcar (renderer/conta.js › renderSteamJogos) */
+/* Configurações › Privacidade (renderer/conta.js › atvRenderPrivacidade); .steam-* é a lista das horas na sala (horas.js) */
 .activity-panel { display: grid; gap: 12px; }
 .activity-panel h3 { margin: 0; }
 .activity-panel .extra-card .group-head .btn.small { justify-self: auto; }
@@ -2950,7 +2949,6 @@ html[data-tips="off"] .tip { display: none !important; }
 .switch-linha-texto { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .switch-linha-texto .hint { margin: 0; }
 .steam-box { display: grid; gap: 8px; }
-.steam-sub { font-size: 12px; font-weight: 600; color: var(--muted); }
 .steam-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
 .steam-game { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
 .steam-game:hover { background: var(--panel-3); }
@@ -2959,7 +2957,8 @@ html[data-tips="off"] .tip { display: none !important; }
 .steam-img { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 6px; object-fit: cover; background: var(--panel-2); color: var(--text-2); }
 .steam-img svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .steam-nome { min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.steam-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.atv-escondidos { list-style: none; margin: 0; }
+.switch-linha > .btn { flex: none; white-space: nowrap; }
 .voz-cmd-download { display: flex; align-items: center; gap: 10px; }
 .voz-ia-box { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
 .voz-ia-box[hidden], .voz-ia-teste[hidden] { display: none; }
@@ -3125,6 +3124,13 @@ button.hist-bloco { cursor: pointer; }
   background: var(--text); color: var(--bg); opacity: 0; transform: scale(.6); transition: opacity .2s, transform .25s cubic-bezier(.2, .8, .2, 1); }
 .hist-nota { position: absolute; z-index: 1; top: 6px; right: 6px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%;
   background: color-mix(in srgb, var(--bg) 72%, transparent); color: var(--text); transition: opacity .2s, transform .25s cubic-bezier(.2, .8, .2, 1); }
+/* Não mostrar este (só no seu perfil): discreto na linha; no mosaico, só com o mouse ou o teclado no bloco */
+.atv-esconder { flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.atv-esconder:hover { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
+.atv-esconder:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.atv-esconder svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hist-bloco .atv-esconder { position: absolute; z-index: 2; top: 6px; right: 6px; background: color-mix(in srgb, var(--bg) 80%, transparent); color: var(--text); opacity: 0; transition: opacity .2s; }
+.hist-bloco:hover .atv-esconder, .hist-bloco .atv-esconder:focus-visible { opacity: 1; }
 .hist-nota svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .hist-bloco:hover .hist-nota, .hist-bloco:focus-visible .hist-nota { opacity: 0; transform: scale(.6) rotate(-30deg); }
 .hist-abrir svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }

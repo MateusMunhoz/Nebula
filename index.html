@@ -72,7 +72,7 @@
       <button id="navApoio" type="button" class="workspace-tab rail-apoio" aria-label="Apoiar o Nebula" title="Apoiar o Nebula" aria-haspopup="dialog" aria-expanded="false" aria-controls="apoioDialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg></button>
       <!-- Feedback e bugs (renderer/feedback.js): abre a janela de perguntas, que vai para a RazzeAPI -->
       <button id="navFeedback" type="button" class="workspace-tab" aria-label="Feedback e bugs" title="Feedback e bugs" aria-haspopup="dialog" aria-expanded="false" aria-controls="feedbackDialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v4M12 14h.01"/></svg></button>
-      <button id="navSettings" type="button" class="workspace-tab settings-tab" aria-label="Configurações" title="Configurações" aria-haspopup="dialog" aria-expanded="false" aria-controls="generalSettingsDialog"><span class="nav-icon" aria-hidden="true"></span><span id="navSettingsNovos" class="unread" role="img" hidden></span></button>
+      <button id="navSettings" type="button" class="workspace-tab settings-tab" aria-label="Configurações" title="Configurações" aria-haspopup="dialog" aria-expanded="false" aria-controls="generalSettingsDialog"><span class="nav-icon" aria-hidden="true"></span></button>
       <!-- Sair da sala: por último, separado do resto, em vermelho -->
       <span class="nav-sep rail-leave-sep" aria-hidden="true"></span>
       <button id="leaveBtn" type="button" class="workspace-tab rail-leave" hidden></button>
@@ -1142,7 +1142,7 @@
           <button id="settingsTab-colors" type="button" role="tab" data-group="aparencia" data-tab="colors" aria-controls="settingsPanel-colors">Cores</button>
           <button id="settingsTab-transmissao" type="button" role="tab" data-group="transmissao" data-tab="transmissao" aria-controls="settingsPanel-transmissao">Transmissão</button>
           <button id="settingsTab-shortcuts" type="button" role="tab" data-group="atalhos" data-tab="shortcuts" aria-controls="settingsPanel-shortcuts">Atalhos</button>
-          <button id="settingsTab-activity" type="button" role="tab" data-group="privacidade" data-tab="activity" aria-controls="settingsPanel-activity">Privacidade<span id="settingsActivityNovos" class="unread settings-tab-novos" role="img" hidden></span></button>
+          <button id="settingsTab-activity" type="button" role="tab" data-group="privacidade" data-tab="activity" aria-controls="settingsPanel-activity">Privacidade</button>
           <button id="settingsTab-phone" type="button" role="tab" data-group="backup" data-tab="phone" aria-controls="settingsPanel-phone">Backup no celular</button>
           <button id="settingsTab-network" type="button" role="tab" data-group="rede" data-tab="network" aria-controls="settingsPanel-network">Rede</button>
           <button id="settingsTab-extras" type="button" role="tab" data-group="extras" data-tab="extras" aria-controls="settingsPanel-extras">Recursos extras</button>
@@ -1523,19 +1523,19 @@
           <p id="streamEmpty" class="hint">Ninguém está transmitindo agora.</p>
         </div>
         </section>
-        <!-- Privacidade: o que aparece no seu perfil (jogo, música, em que sala está), os jogos da Steam que podem aparecer
+        <!-- Privacidade: o que aparece no seu perfil (jogo, música, em que sala está), o que você escondeu
              (renderer/conta.js; main/atividade.js) e o histórico das mensagens privadas neste PC -->
         <section id="settingsPanel-activity" class="settings-section activity-panel" role="tabpanel" aria-labelledby="settingsTab-activity" hidden>
-          <h3>O que os amigos veem<button type="button" class="tip" data-tip="Aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta). Vai só o nome do jogo e a imagem dele, e a faixa com a capa: nenhum outro programa aparece sem você marcar, nem o que toca no navegador. Vale no Windows." aria-label="Aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta). Vai só o nome do jogo e a imagem dele, e a faixa com a capa: nenhum outro programa aparece sem você marcar, nem o que toca no navegador. Vale no Windows."></button></h3>
+          <h3>O que os amigos veem<button type="button" class="tip" data-tip="Aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta). Vai só o nome do jogo e a imagem dele, a faixa com a capa e uma frase como Codando no VS Code: nunca o arquivo, a página nem o que toca no navegador. Para esconder um jogo ou programa, use Não mostrar este no seu perfil. Vale no Windows." aria-label="Aparece no seu perfil para quem está na mesma sala e para os seus amigos (com a conta). Vai só o nome do jogo e a imagem dele, a faixa com a capa e uma frase como Codando no VS Code: nunca o arquivo, a página nem o que toca no navegador. Para esconder um jogo ou programa, use Não mostrar este no seu perfil. Vale no Windows."></button></h3>
           <p id="atvPreview" class="hint atv-agora" role="status" aria-live="polite"></p>
           <div class="extra-card">
             <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="atvTudoLabel">Mostrar minha atividade</span><span class="hint" id="atvTudoHint">O jogo e a música de agora, no seu perfil</span></span>
+              <span class="switch-linha-texto"><span id="atvTudoLabel">Mostrar minha atividade</span><span class="hint" id="atvTudoHint">Jogos, música, o que você está fazendo no PC e os últimos 3 de cada. Desligar esconde tudo e apaga os últimos.</span></span>
               <label class="switch"><input type="checkbox" id="atvTudo" role="switch" aria-labelledby="atvTudoLabel" aria-describedby="atvTudoHint"><span class="track" aria-hidden="true"></span></label>
             </div>
-            <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="atvHistLabel">Últimos 3 jogos e 3 músicas no perfil</span><span class="hint" id="atvHistHint">Desligar apaga o que está guardado.</span></span>
-              <label class="switch"><input type="checkbox" id="atvHist" role="switch" aria-labelledby="atvHistLabel" aria-describedby="atvHistHint"><span class="track" aria-hidden="true"></span></label>
+            <div id="atvFaltaBox" class="switch-linha" hidden>
+              <span id="atvFalta" class="hint"></span>
+              <button id="atvFaltaMostrar" class="btn small" type="button">Mostrar também</button>
             </div>
             <div class="switch-linha">
               <span class="switch-linha-texto"><span id="horasSalaLabel">Minhas horas, para quem está na sala</span><span class="hint" id="horasSalaHint">O total dos últimos 7 dias, sem dia nem horário. Só o que você marcar.</span></span>
@@ -1546,47 +1546,9 @@
               <ul id="horasSalaLista" class="steam-list" aria-labelledby="horasSalaLabel"></ul>
             </div>
           </div>
-          <details id="atvDetalhes" class="stat-more settings-mais">
-            <summary>Escolher o que aparece</summary>
-          <div class="extra-card">
-            <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="atvJogoLabel">Jogo que estou jogando</span></span>
-              <label class="switch"><input type="checkbox" id="atvJogo" role="switch" aria-labelledby="atvJogoLabel"><span class="track" aria-hidden="true"></span></label>
-            </div>
-            <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="atvMusicaLabel">Música que estou ouvindo</span><span class="hint" id="atvMusicaHint">Spotify e outros players</span></span>
-              <label class="switch"><input type="checkbox" id="atvMusica" role="switch" aria-labelledby="atvMusicaLabel" aria-describedby="atvMusicaHint"><span class="track" aria-hidden="true"></span></label>
-            </div>
-            <div class="switch-linha">
-              <span class="switch-linha-texto"><span id="atvTarefaLabel">O que estou fazendo no PC</span><span class="hint" id="atvTarefaHint">Codando, desenhando, editando vídeo… nunca o arquivo nem o projeto</span></span>
-              <label class="switch"><input type="checkbox" id="atvTarefa" role="switch" aria-labelledby="atvTarefaLabel" aria-describedby="atvTarefaHint"><span class="track" aria-hidden="true"></span></label>
-            </div>
-          </div>
-          </details>
-          <details id="steamDetalhes" class="stat-more settings-mais">
-            <summary id="steamTitle">Escolher os jogos da Steam</summary>
-            <div class="group-head">
-              <button id="steamProcurar" class="btn small" type="button">Procurar de novo</button>
-            </div>
-            <p class="hint">Só aparece o jogo que você marcar, quando aberto pela Steam, com a imagem da sua biblioteca. Os jogos mais conhecidos (Valorant, LoL, Minecraft…) aparecem sem precisar marcar.</p>
-            <p id="steamStatus" class="hint" role="status" aria-live="polite"></p>
-            <div id="steamNovosBox" class="steam-box" hidden>
-              <span class="steam-sub" id="steamNovosTitle">Novos encontrados: escolha quais mostrar</span>
-              <ul id="steamNovos" class="steam-list" aria-labelledby="steamNovosTitle"></ul>
-              <div class="steam-actions">
-                <button id="steamNovosTodos" class="btn small" type="button">Marcar todos</button>
-                <button id="steamNovosMostrar" class="btn small primary" type="button">Mostrar os marcados</button>
-                <button id="steamNovosNao" class="btn small" type="button">Não mostrar nenhum</button>
-              </div>
-            </div>
-            <div id="steamSeusBox" class="steam-box" hidden>
-              <span class="steam-sub" id="steamSeusTitle">Seus jogos</span>
-              <ul id="steamSeus" class="steam-list" aria-labelledby="steamSeusTitle"></ul>
-              <div class="steam-actions">
-                <button id="steamSeusTodos" class="btn small" type="button">Marcar todos</button>
-                <button id="steamSeusNenhum" class="btn small" type="button">Desmarcar todos</button>
-              </div>
-            </div>
+          <details id="atvEscondidosBox" class="stat-more settings-mais" hidden>
+            <summary id="atvEscondidosTitulo">Escondidos por você</summary>
+            <ul id="atvEscondidosLista" class="extra-card atv-escondidos" aria-labelledby="atvEscondidosTitulo"></ul>
           </details>
           <!-- Sua sala (renderer/salas-amigos.js, docs/spec/sala-do-amigo.md e entrar-pelos-amigos.md): ligados por padrão -->
           <h3>Sua sala</h3>

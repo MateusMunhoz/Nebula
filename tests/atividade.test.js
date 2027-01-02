@@ -326,3 +326,29 @@ test('as horas que chegam de outro PC: no máximo 5, só jogo e programa, tempo 
   assert.equal(limparHorasDaSala([{ tipo: 'app', nome: 'x'.repeat(500), seg: 60 }])[0].nome.length, 80);
   for (const ruim of [undefined, null, 'lixo', {}]) assert.deepEqual(limparHorasDaSala(ruim), []); // versão antiga não manda
 });
+
+test('uma chave só: quem já usava continua com o que escondeu até pedir; com atividadeTudo, tudo menos o escondido', () => {
+  const antes = global.load, guardado = { atividadeMusica: '0', atividadeSteam: '{"10":true,"20":false}' };
+  global.load = (k, padrao) => guardado[k] ?? padrao;
+  const { atvLigada, atvEscondido, atvFaltando, steamMarcados, steamUi } = require('../renderer/conta');
+  const todas = () => ['Jogo', 'Musica', 'Tarefa'].map(atvLigada);
+  steamUi.jogos = [{ id: '10', nome: 'Portal 2' }, { id: '20', nome: 'Jogo Secreto' }, { id: '30', nome: 'Hades' }];
+  try {
+    assert.deepEqual(todas(), [true, false, false]);
+    assert.deepEqual(steamMarcados(), ['10']);
+    assert.deepEqual(atvFaltando(), ['a música', 'o que você está fazendo no PC', 'os jogos da Steam que você não marcou']);
+    guardado.atividadeTudo = '1';
+    assert.deepEqual(todas(), [true, true, true]);
+    assert.deepEqual(steamMarcados(), ['10', '30']); // o desmarcado continua fora
+    assert.deepEqual(atvFaltando(), []);
+    assert.equal(atvEscondido('JOGO SECRETO™'), true); // nem pela lista de jogos conhecidos
+    assert.equal(atvEscondido('Hades'), false);
+    guardado.atividadeEscondidos = '["Codando no VS Code"]';
+    assert.equal(atvEscondido('Codando no VS Code'), true);
+    guardado.atividadeEscondidos = '{';
+    assert.equal(atvEscondido('Codando no VS Code'), false); // guardado estragado não quebra
+    assert.equal(atvEscondido(''), false);
+    guardado.atividade = '0';
+    assert.deepEqual(todas(), [false, false, false]);
+  } finally { global.load = antes; steamUi.jogos = []; }
+});
