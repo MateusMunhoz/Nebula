@@ -83,6 +83,7 @@ module.exports = async ({ run, sleep, win }) => {
     if (process.env.SO && !nome.includes(process.env.SO)) return; // SO=minimiz mede só os cenários com esse trecho no nome
     const chave = css && await win.webContents.insertCSS(css);
     await sleep(4000);
+    const falas0 = await run(`(() => { if (!window.__falas) { window.__falas = 1; const f = renderSpeaking; renderSpeaking = () => { window.__falas++; f(); }; } return window.__falas; })()`);
     const gpu = app.getAppMetrics().find((p) => p.type === 'GPU').pid;
     const m0 = await motores(gpu), d0 = await metricas(), t0 = Date.now(), p0 = new Map(processos().map((p) => [p.pid, p.cpu.cumulativeCPUUsage]));
     await sleep(SEGUNDOS * 1000);
@@ -98,6 +99,7 @@ module.exports = async ({ run, sleep, win }) => {
     for (const g of [r.cpu, r.memoriaMB]) for (const k of Object.keys(g)) g[k] = +g[k].toFixed(1);
     r.oculta = await run('document.hidden');
     r.animacoes = await run(`(() => { const n = {}; for (const a of document.getAnimations()) if (a.playState === 'running') n[a.animationName || 'transicao'] = (n[a.animationName || 'transicao'] || 0) + 1; return n; })()`);
+    r.falas = (await run('window.__falas || 0')) - falas0;
     r.quadrosDoVideo = await run(`state.in.get('2')?.tile.video.getVideoPlaybackQuality().totalVideoFrames ?? 0`);
     if (perfil) {
       await cdp.sendCommand('Profiler.start');
@@ -151,13 +153,14 @@ module.exports = async ({ run, sleep, win }) => {
   }
 
   console.log('tela', screen.getPrimaryDisplay().displayFrequency, 'Hz');
-  // O microfone falso apita uma vez por segundo: fica desligado, menos em "voz-falando". A música da demo sai, menos em "voz-musica"
+  // O microfone fica desligado, menos em "voz-falando", que finge o nível dele: 1,2 s de fala e 0,8 s de silêncio (o apito do
+  // microfone falso some depois de um tempo, no corte de ruído). A música da demo sai, menos em "voz-musica"
   await run(`if (!voice.muted) voice.mute(); setMusicas([], Date.now()); show('home'); 1`);
   await materiais('inicio-na-voz');
   await run(`show('room'); setVoiceView('lista'); 1`);
   await materiais('voz-lista');
   await minimizada('voz-minimizada');
-  await run(`voice.mute(); 1`);
+  await run(`mixer.level = () => (Date.now() % 2000 < 1200 ? .1 : 0); voice.mute(); 1`);
   await materiais('voz-falando');
   await run(`voice.mute(); setMusicas([{ ch: '', videoId: '9bZkp7q19f0', title: 'PSY - GANGNAM STYLE', by: '2', playing: true, pos: 0, at: Date.now(), fila: [] }], Date.now()); 1`);
   await materiais('voz-musica');

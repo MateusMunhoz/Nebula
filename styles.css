@@ -414,19 +414,17 @@ h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 8px;
 .stage-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .stage-col .stage-area { flex: 1; }
 
-/* Quem está falando: anel verde na bolinha, barrinhas que mexem ao lado do nome e borda no vídeo */
+/* Quem está falando: anel verde na bolinha, barrinhas ao lado do nome e borda no vídeo. Tudo parado: mexendo sem parar, custava
+   uns 30% de um núcleo enquanto alguém falava (docs/proximos-passos.md, T2) */
 .eq { display: none; align-items: flex-end; gap: 2px; height: 12px; margin-left: 6px; vertical-align: -1px; }
-.eq > span { width: 3px; height: 100%; border-radius: 1px; background: var(--ok); transform-origin: bottom; animation: eq .9s ease-in-out infinite; }
-.eq > span:nth-child(2) { animation-delay: .25s; }
-.eq > span:nth-child(3) { animation-delay: .5s; }
+.eq > span { width: 3px; height: 100%; border-radius: 1px; background: var(--ok); transform-origin: bottom; transform: scaleY(.5); }
+.eq > span:nth-child(2) { transform: scaleY(1); }
+.eq > span:nth-child(3) { transform: scaleY(.7); }
 @keyframes eq { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
-@media (prefers-reduced-motion: reduce) { .eq > span { animation: none; transform: scaleY(.7); } }
 .speaking .eq, .voice-me .eq { display: inline-flex; }
 .speaking > .avatar, .speaking > .member-face > .avatar, .avatar.speaking, .voice-avatar.speaking .avatar { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--ok); }
-.tile.speaking::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--ok); border-radius: inherit; pointer-events: none; z-index: 3; animation: speak-blink 1.1s ease-in-out infinite; }
+.tile.speaking::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--ok); border-radius: inherit; pointer-events: none; z-index: 3; }
 .tile.speaking .tile-name { background: var(--ok-soft); }
-@keyframes speak-blink { 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { .tile.speaking::after { animation: none; } }
 
 #overlayToggle.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 body:not(.workspace-in-room) #workspaceNav .rail-overlay { display: none; }
@@ -439,7 +437,7 @@ body:not(.workspace-in-room) #workspaceNav .rail-overlay { display: none; }
 .voice-dock #voiceJoin:not(.icon) svg { width: 17px; height: 17px; margin-right: 6px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .voice-me { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: 4px; }
 .voice-me .eq { margin-left: 0; }
-.voice-me:not(.speaking) .eq > span { animation: none; transform: scaleY(.3); background: var(--field-line); }
+.voice-me:not(.speaking) .eq > span { transform: scaleY(.3); background: var(--field-line); }
 .voice-me.ptt-open:not(.speaking) .eq > span { transform: scaleY(.7); background: var(--ok); }
 #voiceMute[aria-pressed="true"], #voiceDeafen[aria-pressed="true"] { border-color: var(--warn); color: var(--warn-text); background: rgba(224, 185, 106, .1); }
 .voice-leave { border-color: var(--line) !important; color: var(--muted) !important; background: transparent !important; }
@@ -3879,7 +3877,8 @@ button.home-chip:hover { color: var(--text); }
   position: relative; display: block; aspect-ratio: 7 / 5; padding: 0; overflow: hidden; text-align: left; font: inherit; color: var(--text);
   border-radius: 8px; border: 1px solid var(--line); background: var(--panel);
 }
-button.pg-cartao { cursor: pointer; transition: border-color .15s; }
+button.pg-cartao { cursor: pointer; }
+button.pg-cartao:hover { transition: border-color .15s; } /* só com o mouse: a cada fala, a transição redesenhava a tela */
 .pg-cartao[data-profile] { cursor: pointer; }
 :is(button.pg-cartao, .pg-cartao[data-profile]):is(:hover, :focus-visible) { border-color: color-mix(in srgb, var(--text) 25%, var(--line)); }
 .pg-cartao:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

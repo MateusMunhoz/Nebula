@@ -62,11 +62,9 @@ function speakBarsIn(d) {
   eq.setAttribute('role', 'img');
   eq.setAttribute('aria-label', 'Falando');
   Object.assign(eq.style, { display: 'inline-flex', alignItems: 'flex-end', gap: '2px', height: '11px' });
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  for (let i = 0; i < 3; i++) {
+  for (const altura of [.5, 1, .7]) { // paradas, como as do styles.css (.eq)
     const b = d.createElement('span');
-    Object.assign(b.style, { width: '3px', height: '100%', borderRadius: '1px', background: THEME.ok, transformOrigin: 'bottom', transform: 'scaleY(.6)' });
-    if (!still) b.animate([{ transform: 'scaleY(.3)' }, { transform: 'scaleY(1)' }, { transform: 'scaleY(.3)' }], { duration: 900, delay: i * 250, iterations: Infinity, easing: 'ease-in-out' });
+    Object.assign(b.style, { width: '3px', height: '100%', borderRadius: '1px', background: THEME.ok, transformOrigin: 'bottom', transform: `scaleY(${altura})` });
     eq.append(b);
   }
   return eq;
