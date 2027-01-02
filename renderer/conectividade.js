@@ -304,13 +304,13 @@ function setStepDone(id, done, n) {
 }
 
 function renderConnectivitySettings() {
-  const prefs = networkPreferences();
+  const prefs = networkPreferences(), podeMudar = redePodeVer();
   document.querySelectorAll('input[name="networkProvider"]').forEach((r) => { r.checked = r.value === prefs.provider; });
   $('outrasRedes').checked = prefs.outrasRedes;
-  $('networkProviderSeg').hidden = !prefs.outrasRedes; // só a Internet: não tem o que escolher
+  $('networkProviderSeg').hidden = !podeMudar || !prefs.outrasRedes; // só a Internet: não tem o que escolher
   $('razzeApiUrl').value = prefs.apiUrl;
-  $('razzeSettings').hidden = prefs.provider !== 'razze';
-  $('internetSettings').hidden = prefs.provider !== 'internet';
+  $('razzeSettings').hidden = !podeMudar || prefs.provider !== 'razze';
+  $('internetSettings').hidden = !podeMudar || prefs.provider !== 'internet';
   $('internetUrl').value = prefs.internetUrl;
   $('netOutras').hidden = !OUTRAS_REDES_NA_TELA;
   $('networkTitle').textContent = OUTRAS_REDES_NA_TELA ? 'Como os PCs se conectam' : 'Conexão';

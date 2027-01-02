@@ -18,7 +18,7 @@ const GLOBALS = [
   'abrirJanelaMusica', 'criarPlaylist', 'lerListaDoYoutube', 'entrarNaRadio', 'alternarSoMusica', 'renderCoresMini', 'abrirMenuConversa', '$', 'state', 'update', 'QUALITY', 'chat', 'voice', 'mixer', 'once', 'onceSupportCache', 'speaking', 'speakTimer', 'volumes',
   'voiceCfg', 'perf', 'overlay', 'THEME', 'ICON', 'VoiceChat', 'watch', 'watchSelf', 'stopWatching', 'togglePip', 'closePip',
   'setVol', 'sendChat', 'attachFiles', 'startSharing', 'stopSharing', 'switchSource', 'openShareDialog', 'closeShareDialog',
-  'setPanelOpen', 'setPeopleOpen', 'setStatsTab', 'openStats', 'closeStats', 'showSettingsTab', 'settingsOpenOn', 'voiceSettingsOpen', 'enterRoom', 'leaveRoom', 'nameOf', 'setRadio',
+  'setPanelOpen', 'setPeopleOpen', 'setStatsTab', 'closeStats', 'showSettingsTab', 'settingsOpenOn', 'voiceSettingsOpen', 'enterRoom', 'leaveRoom', 'nameOf', 'setRadio',
   'openVoiceDialog', 'closeVoiceDialog', 'startCapture', 'accelFromEvent', 'gateThreshold', 'onPttKey', 'renderSpeaking',
   'startSpeakLoop', 'updateDuck', 'setFocus', 'setIncomingVideo', 'renderUpdateBanner', 'scrollChatToEnd', 'markRead',
   'closePersonCard', 'send', 'toast', 'show', 'personColor', 'speakBars', 'renderMembers', 'onceSupport', 'setSessionWatch', 'enterSession', 'onChatPaste', 'FileMetadata', 'withoutMetadata', 'renderMicList', 'fotos', 'paintAvatar', 'setMyPhoto', 'onPhotoSignal', 'appSounds', 'syncMuteSound',
@@ -42,7 +42,7 @@ app.whenReady().then(async () => {
     const missing = await run(`[${GLOBALS.map((n) => `typeof ${n} === 'undefined' ? '${n}' : ''`).join(', ')}].filter(Boolean)`);
     check('Nomes globais existem', missing.length === 0, missing.join(', '));
     check('Tela inicial à vista, com os botões ligados', await run(`!$('home').hidden && typeof $('goCreate').onclick === 'function' && typeof $('chatForm').onsubmit === 'function'`));
-    check('Ícones colocados na carga', await run(`$('chatSend').innerHTML.includes('<svg') && $('openStatsRoom').innerHTML.includes('<svg')`));
+    check('Ícones colocados na carga', await run(`$('chatSend').innerHTML.includes('<svg') && $('closeGeneralSettings').innerHTML.includes('<svg')`));
     // A coluna do perfil só aparece com 1160 px; a tela do runner Windows do GitHub tem 1024 e encolhe a janela.
     // Afasta o zoom até caber (só para a sala e a coluna; volta a 1 logo depois)
     const largura = await run('innerWidth');
@@ -116,7 +116,7 @@ app.whenReady().then(async () => {
       $('mutadoAviso').hidden = true;
       return cedo && viu && sumiu && calado && volta;
     })()`));
-    await run(`(() => { openStats(); $('statsTabStream').click(); })()`);
+    await run(`(() => { openGeneralSettings('perf'); $('statsTabStream').click(); })()`);
     check('Estatísticas abrem nas configurações, nas duas abas', await run(`!$('generalSettingsDialog').hidden && settingsOpenOn('stats') && !$('settingsPanel-stats').hidden && !$('statsStream').hidden && document.querySelectorAll('#streamRows .stream-card').length === 1`));
     await run(`(() => { $('statsTabPerf').click(); openVoiceDialog(); })()`);
     check('Voz abre no mesmo lugar, sozinha no grupo', await run(`voiceSettingsOpen() && !$('settingsPanel-voice').hidden && $('settingsPanel-stats').hidden && document.querySelector('.settings-tabs').hidden && !$('settingsTab-sounds')`));

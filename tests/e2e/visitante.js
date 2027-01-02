@@ -31,8 +31,8 @@ run('Sem conta: salas só com o código', 120000, async () => {
     await D.waitFor(`state.cloud?.code === '${codeC}'`, 10000);
     check('Só com o código, a Duda entra na sala do Caio', await D.eval(`state.members.size === 1`));
 
-    const rede = await C.eval(`(() => { razzeConfigurado = true; openGeneralSettings('network'); const r = settingsTabNow; closeGeneralSettings(); return r; })()`);
-    check('Com o servidor da conta configurado e sem ser administrador, Configurações › Rede não abre (vai para outra aba do Avançado)', rede !== 'network' && await C.eval(`$('settingsTab-network').hidden`), rede);
+    const rede = await C.eval(`(() => { razzeConfigurado = true; openGeneralSettings('network'); const r = [settingsTabNow, $('internetSettings').hidden, $('networkProviderSeg').hidden, $('connectionMap').closest('[hidden]') === null].join(); closeGeneralSettings(); return r; })()`);
+    check('Com o servidor da conta configurado e sem ser administrador, Configurações › Rede mostra só o estado e o Mapa de conexões', rede === 'network,true,true,true', rede);
   } finally {
     await server.close();
   }

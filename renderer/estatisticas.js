@@ -304,7 +304,6 @@ function renderStreamStats() {
 }
 
 // As Estatísticas são um grupo das configurações: abrir leva até ele; os números só correm com ele à vista
-function openStats() { openGeneralSettings(statsTab); }
 function closeStats() { if (settingsOpenOn('stats')) closeGeneralSettings(); }
 function enterStats() {
   renderStats();

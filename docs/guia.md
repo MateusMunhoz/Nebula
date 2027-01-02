@@ -55,7 +55,7 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
     sem senha (pelas mensagens e pela lista dos amigos), e se o host sai, quem está há mais tempo assume. Numa sala
     cujo servidor é antigo, o **Mudar** fica desativado e explica;
   - **Amigos de quem está na sala podem entrar** (só o host, no modo Internet);
-  - **Desempenho** (as estatísticas) e **Sair da sala**.
+  - **Sair da sala**. (As estatísticas ficam em **Configurações › Avançado › Desempenho**.)
 
   Clicar fora ou apertar Esc fecha o menu.
 - **Painel da sala, com duas abas:** **Pessoas** (com o total) e **Chat**. Com uma aberta, clicar na outra abre as
@@ -183,8 +183,9 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
 Pela **Internet**, sempre: a sala fica no servidor da equipe e os amigos entram por código e senha, pela lista de salas
 dos amigos ou por um convite nas mensagens. Não precisa instalar VPN nenhuma. O botão **Rede**, no topo do Início, mostra
 o estado da conexão (bolinha verde: pronta; laranja: falta algo, como o endereço do servidor). **Configurações › Rede**,
-com o endereço do servidor e o mapa de conexões, só aparece para contas de **administrador** (e quando o servidor da
-conta não está configurado, para configurá-lo); para os outros, a pílula só mostra o estado.
+no **Avançado**, mostra a todos o estado da conexão e o mapa de conexões, para pedir ajuda. Trocar o servidor só aparece
+para contas de **administrador** (e quando o servidor da conta não está configurado, para configurá-lo); para os outros,
+a pílula só mostra o estado.
 
 A Radmin, a rede local e a VPN Razze (WireGuard) saíram da tela: o app usa só a Internet, também para quem estava numa
 delas. Convite, ligação ou link de rede vindo de alguém que ainda usa uma delas (app antigo) mostra um aviso pedindo
@@ -876,7 +877,7 @@ No app nativo, um som avisa quando **alguém entra na sua transmissão** e outro
 Ao salvar um arquivo recebido, o app nativo marca que ele veio da internet, e o Windows avisa antes de abrir um programa. Prints colados, recebidos não salvos e imagens abertas das conversas saem do PC quando o app fecha.
 
 Na esquerda, a busca e oito grupos: **Geral**, **Áudio**, **Transmissão**, **Privacidade**, **Aparência**, **Atalhos**, **Ajuda** e,
-separado, **Avançado** (Recursos extras, Desempenho, com a **Prioridade do app**, Números da transmissão e, para administradores, Rede).
+separado, **Avançado** (Recursos extras, Desempenho, com a **Prioridade do app**, Números da transmissão e Rede).
 O que tem em cada um está em [Tema](#tema). Em Avançado aparece o aviso **Você não precisa mexer aqui**. Abre em Geral na primeira vez;
 depois, na última aba usada.
 
@@ -969,7 +970,7 @@ Abra **Configurações** pelo **Mais** (na sala) ou pelo menu da sua conta (no I
 - **Buscar opção:** escreva uma palavra ("fonte", "ruído", "clipe"), com ou sem acento, e clique no resultado: a opção certa abre e acende por um instante. Esc limpa a busca.
 - **Geral:** tamanho do texto, dicas, **Abrir junto com o Windows**, **Continuar aberto ao clicar no X** e a aba **Backup no celular**.
 - **Áudio**, **Transmissão** (clipe e **Prévia da minha tela**), **Privacidade**, **Aparência** (**Tema**, **Janela e fonte** e **Cores**), **Atalhos** e **Ajuda**.
-- **Avançado:** **Recursos extras**, **Desempenho**, **Números da transmissão** e, para administradores, **Rede**. Você não precisa mexer aí.
+- **Avançado:** **Recursos extras**, **Desempenho**, **Números da transmissão** e **Rede** (o estado da conexão e o mapa; trocar o servidor é só para administradores). Você não precisa mexer aí.
 
 O que se usa pouco fica recolhido: **Ajustes finos** (Áudio), **Escolher os jogos da Steam** (Privacidade) e **Fonte e bordas** (Aparência). Cada grupo lembra a última aba aberta.
 

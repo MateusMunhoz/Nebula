@@ -460,21 +460,20 @@ const settingsOpenOn = (group) => !$('generalSettingsDialog').hidden && settings
 // Rede, Desempenho e Recursos extras dividem o botão Avançado; o Backup no celular fica em Geral
 const SETTINGS_NAV = { backup: 'geral', stats: 'avancado', rede: 'avancado', extras: 'avancado' };
 const settingsNavOf = (group) => SETTINGS_NAV[group] || group;
-// Rede (servidor, endereços, mapa de conexões) é coisa de administrador: o Nebula se conecta sozinho. Fica à vista
-// para a conta com papel de administrador e quando o servidor da conta não está configurado (para configurá-lo)
+// Trocar o servidor ou o tipo de rede é coisa de administrador: o Nebula se conecta sozinho. Essa parte da aba Rede fica à
+// vista para a conta com papel de administrador e quando o servidor da conta não está configurado (para configurá-lo). O
+// estado e o Mapa de conexões todos veem: servem para pedir ajuda
 function redePodeVer() {
   return (typeof admSouAdmin === 'function' && admSouAdmin()) || (typeof razzeConfigurado !== 'undefined' && !razzeConfigurado);
 }
-const settingsTabVisivel = (t) => t.dataset.group !== 'rede' || redePodeVer();
 function showSettingsTab(name, focus = false) {
   const tabs = settingsTabs();
-  let tab = tabs.find((t) => t.dataset.tab === name) || tabs[0];
-  if (!settingsTabVisivel(tab)) tab = tabs.find((t) => settingsNavOf(t.dataset.group) === settingsNavOf(tab.dataset.group) && settingsTabVisivel(t)) || tabs[0];
+  const tab = tabs.find((t) => t.dataset.tab === name) || tabs[0];
   const group = tab.dataset.group, before = settingsGroupOf(settingsTabNow), nav = settingsNavOf(group);
   const panel = (t) => t.dataset.panel || t.dataset.tab;
   settingsTabNow = tab.dataset.tab;
   for (const t of tabs) {
-    t.hidden = settingsNavOf(t.dataset.group) !== nav || !settingsTabVisivel(t);
+    t.hidden = settingsNavOf(t.dataset.group) !== nav;
     t.setAttribute('aria-selected', String(t === tab));
     t.tabIndex = t === tab ? 0 : -1;
   }
@@ -540,7 +539,7 @@ const SETTINGS_OPCOES = '.switch-linha-texto > span:first-child, h3, h4, .settin
 function buscarOpcoes(texto) {
   const termo = semAcento(texto.trim()), achados = [], vistos = new Set();
   if (termo.length < 2) return achados;
-  for (const tab of settingsTabs().filter(settingsTabVisivel)) {
+  for (const tab of settingsTabs()) {
     const painel = $('settingsPanel-' + (tab.dataset.panel || tab.dataset.tab));
     for (const alvo of painel.querySelectorAll(SETTINGS_OPCOES)) {
       const nome = alvo.textContent.trim(), escondido = alvo.closest('[hidden]');
