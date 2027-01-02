@@ -22,16 +22,18 @@ const AppPreferences = (() => {
     { id: 'suavePalavra', label: 'Suave · quatro tons subindo', synth: [[523, 0, 0.08, 0.9], [659, 0.07, 0.08, 0.9], [784, 0.14, 0.08, 0.9], [1047, 0.21, 0.24, 0.9]] },
     // 5º item da nota: o timbre ('bolha' sobe o tom no meio da nota)
     { id: 'bolhaSubindo', label: 'Bolha · subindo (voz)', synth: [[420, 0, 0.12, 0.8, 'bolha'], [620, 0.08, 0.14, 0.8, 'bolha']] },
+    { id: 'cutucada', label: 'Cutucada · dois toques graves e um estalo agudo', synth: [[260, 0, 0.08, 1, 'bolha'], [260, 0.11, 0.08, 1, 'bolha'], [1040, 0.24, 0.2, 1, 'bolha']] },
     { id: 'bolhaDescendo', label: 'Bolha · descendo (voz)', synth: [[620, 0, 0.12, 0.8, 'bolha'], [380, 0.08, 0.16, 0.8, 'bolha']] },
   ];
   // mute/unmute: o seu microfone (o apertar para falar não conta); deafen/undeafen: o seu fone (Silenciar vozes);
   // shareStart/shareStop: a sua transmissão; mention: alguém escreveu @seu nome no chat; enter: você entrou numa sala;
-  // liderPedido: alguém pediu para falar (para quem decide, no Modo Líder); liderPalavra: você recebeu a palavra
-  const events = ['enter', 'join', 'leave', 'chat', 'mention', 'dm', 'viewerJoin', 'viewerLeave', 'voiceJoin', 'voiceLeave', 'mute', 'unmute', 'deafen', 'undeafen', 'shareStart', 'shareStop', 'liderPedido', 'liderPalavra'];
+  // liderPedido: alguém pediu para falar (para quem decide, no Modo Líder); liderPalavra: você recebeu a palavra;
+  // cutucada: alguém cutucou você na voz (menu-pessoa.js)
+  const events = ['enter', 'join', 'leave', 'chat', 'mention', 'dm', 'viewerJoin', 'viewerLeave', 'voiceJoin', 'voiceLeave', 'mute', 'unmute', 'deafen', 'undeafen', 'shareStart', 'shareStop', 'liderPedido', 'liderPalavra', 'cutucada'];
   // Status da pessoa (renderer/status.js). Ocupado cala o que chega dos outros; o que você mesmo faz continua com som
   const statusIds = ['on', 'ausente', 'ocupado', 'offline'];
   const cleanStatus = (id) => (statusIds.includes(id) ? id : 'on');
-  const dosOutros = ['join', 'leave', 'chat', 'mention', 'dm', 'viewerJoin', 'viewerLeave', 'liderPedido'];
+  const dosOutros = ['join', 'leave', 'chat', 'mention', 'dm', 'viewerJoin', 'viewerLeave', 'liderPedido', 'cutucada'];
   // Cores: as 4 primeiras sempre valem; as outras começam vazias ('' = automático, calculada das 4) e só
   // passam a valer quando a pessoa escolhe
   const optionalColors = ['text', 'live', 'speaking', 'warn', 'line'];
@@ -119,7 +121,7 @@ const AppPreferences = (() => {
     // vozGente: os outros entrando e saindo da voz (com você na voz); chatMuted: cada mensagem do chat da sala
     sounds: { enter: 'notification035', join: 'suaveEntrou', leave: 'whoosh', chat: 'wood', voiceJoin: 'suaveEntrou', voiceLeave: 'suaveSaiu',
       mute: 'suaveMutou', unmute: 'suaveDesmutou', deafen: 'suaveFoneDesligou', undeafen: 'suaveFoneLigou',
-      shareStart: 'suaveTransmitiu', shareStop: 'suaveParouTransmitir', mention: 'suaveMencao', dm: 'suaveMao', viewerJoin: 'bolhaSubindo', viewerLeave: 'bolhaDescendo', liderPedido: 'suaveMao', liderPalavra: 'suavePalavra',
+      shareStart: 'suaveTransmitiu', shareStop: 'suaveParouTransmitir', mention: 'suaveMencao', dm: 'suaveMao', viewerJoin: 'bolhaSubindo', viewerLeave: 'bolhaDescendo', liderPedido: 'suaveMao', liderPalavra: 'suavePalavra', cutucada: 'cutucada',
       salaGente: false, vozGente: true, chatMuted: true, volume: 50, levels: Object.fromEntries(events.map((e) => [e, 100])) },
     // Mensagens privadas: histórico neste PC para sempre ou por 30 dias; levar o histórico no backup do celular; o texto
     // no aviso do Windows

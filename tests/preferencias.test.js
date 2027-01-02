@@ -44,7 +44,7 @@ test('Texto sobre uma cor: preto ou branco, o de maior contraste', () => {
 test('Sons fixos: os mesmos para todos, venha o que vier de preferência antiga, backup ou tema', () => {
   const fixos = { enter: 'notification035', join: 'suaveEntrou', leave: 'whoosh', chat: 'wood', voiceJoin: 'suaveEntrou', voiceLeave: 'suaveSaiu',
     mute: 'suaveMutou', unmute: 'suaveDesmutou', deafen: 'suaveFoneDesligou', undeafen: 'suaveFoneLigou', shareStart: 'suaveTransmitiu', shareStop: 'suaveParouTransmitir',
-    mention: 'suaveMencao', dm: 'suaveMao', viewerJoin: 'bolhaSubindo', viewerLeave: 'bolhaDescendo', liderPedido: 'suaveMao', liderPalavra: 'suavePalavra',
+    mention: 'suaveMencao', dm: 'suaveMao', viewerJoin: 'bolhaSubindo', viewerLeave: 'bolhaDescendo', liderPedido: 'suaveMao', liderPalavra: 'suavePalavra', cutucada: 'cutucada',
     salaGente: false, vozGente: true, chatMuted: true, volume: 50, levels: Object.fromEntries(P.events.map((e) => [e, 100])) };
   assert.deepEqual(P.normalize(null).sounds, fixos);
   const antiga = { sounds: { versao: 2, enter: 'none', join: 'wood', mention: 'radioTallyHo', chatMuted: false, salaGente: true, vozGente: false, volume: 0, levels: { mute: 3 } } };

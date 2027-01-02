@@ -1327,12 +1327,12 @@ function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, her
   if (bioDe(pid)) who.append(el('p', 'sky-focus-bio', bioDe(pid)));
   head.append(who, where);
   const list = el('div', 'sky-page-actions');
-  // A principal (mensagem ou amizade) leva o nome escrito (no modo gamer, só o ícone); o "⋯" é só o ícone, com o nome na dica
-  const act = (icon, label, onclick, { disabled, principal } = {}) => {
-    const b = el('button', 'sky-page-act' + (principal ? ' principal' : ''));
+  // A principal (mensagem ou amizade) e o Cutucar levam o nome escrito (no modo gamer, só o ícone); o "⋯" é só o ícone, com o nome na dica
+  const act = (icon, label, onclick, { disabled, principal, escrito = principal } = {}) => {
+    const b = el('button', 'sky-page-act' + (principal ? ' principal' : escrito ? ' escrito' : ''));
     b.type = 'button';
     b.innerHTML = ICON[icon];
-    if (principal) b.append(el('span', 'acao-rotulo', label));
+    if (escrito) b.append(el('span', 'acao-rotulo', label));
     b.title = label;
     b.setAttribute('aria-label', label);
     if (disabled) b.disabled = true;
@@ -1364,6 +1364,7 @@ function renderSkyPage(box, { id, me, pid, name, sharing, micOff, deafOn, v, her
       }, { disabled: done, principal: true });
       add.title = fb.title;
     }
+    if (voiceNow) act('cutucar', 'Cutucar', () => cutucar(id), { escrito: true }).title = `Cutucar ${nameOf(id)}: só essa pessoa ouve, mesmo com o fone desligado`;
     // O resto (playlists, mencionar, mover, silenciar para a sala) fica no "⋯", o mesmo menu do botão direito
     if (itensDaPessoa(id, true).length) {
       const mais = act('more', `Mais opções de ${nameOf(id)}`, (e) => abrirMenuPessoa(id, mais, e.detail === 0, true));

@@ -122,7 +122,9 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   ao lado: fundo, foto grande, nome, frase, o botão principal (**Mandar mensagem** ou **Adicionar como amigo**), o
   volume da voz (e o som da transmissão, se você assiste), o que está ouvindo ou jogando e os recentes. O alto-falante
   do volume silencia a voz e a tela da pessoa só para você. O **⋯** tem o resto: playlists, mencionar, mover e
-  silenciar para a sala. Quem transmite tem **Assistir** no pé. No seu perfil, o botão é **Editar perfil**. Fecha com o
+  silenciar para a sala. **Cutucar** (o dedo apontado) aparece se a pessoa está na voz: só ela ouve um som próprio, dois toques
+  graves e um estalo agudo, mesmo com o microfone ou o fone desligado, e vê quem cutucou. Vale uma a cada 5 segundos; em
+  **Ocupado** ela só vê o aviso, e quem ela silenciou não cutuca. Quem transmite tem **Assistir** no pé. No seu perfil, o botão é **Editar perfil**. Fecha com o
   **X**, Esc ou um clique fora. No modo gamer, os botões ficam só com o ícone.
 - **Barra da chamada:** sempre à vista no pé das telas, com o nome em cada botão. Fora da voz: **Entrar na voz**; na voz,
   **Microfone** (vira **Mudo**, em laranja), **Fone** (vira **Sem som**) e **Sair da voz** (o telefone, com o nome). Depois,
