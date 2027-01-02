@@ -681,8 +681,8 @@ No rodapé, **Enviar dados técnicos** (marcado) manda a versão do app, o siste
 ## Atividade no perfil
 
 Em **Configurações › Privacidade** (a aba **Perfil** do seu perfil tem um link para lá), **Mostrar minha atividade** é uma chave só:
-ligada, aparecem o jogo (também os da Steam), a música, o que você está fazendo no PC e os últimos 3 jogos e 3 músicas. Desligada,
-nada aparece, e os últimos guardados são apagados. Vem **ligada por padrão**.
+ligada, aparecem o jogo (também os da Steam), a música e os últimos 3 jogos e 3 músicas. Desligada, nada aparece, e os últimos
+guardados são apagados. Vem **ligada por padrão**. O que você está fazendo no PC vem **desligado**: **Mostrar também** liga.
 
 **Não mostrar este:** no seu perfil, o olho riscado ao lado de um jogo ou programa esconde só ele, na hora (no mosaico, aparece com o
 mouse em cima). **Desfazer** fica no aviso. A lista fica em **Configurações › Privacidade › Escondidos por você**, com **Mostrar** em
@@ -705,7 +705,7 @@ O que aparece:
   Music, foobar2000, MusicBee, AIMP e outros players de música; o que toca no navegador e no Media Player do Windows não
   aparece. Só conta música com artista e faixa (nos players de arquivos, também com álbum): gravação e áudio do PC ficam no PC.
   Se o Spotify não aparecer nos controles do Windows, vale o título da janela dele (artista e faixa, sem a capa).
-- **O que você está fazendo no PC:** pelo programa que está na frente, numa lista por categoria
+- **O que você está fazendo no PC** (desligado por padrão): pelo programa que está na frente, numa lista por categoria
   (a lista está em `main/atividade.js`), aparece a frase e há quanto tempo: "Codando no VS Code" (Cursor, Visual Studio,
   IntelliJ, Android Studio…), "Criando jogo no Unity", "Desenhando no Figma" (Photoshop, Krita…), "Editando vídeo no
   DaVinci Resolve", "Modelando 3D no Blender", "Produzindo música no FL Studio", "Escrevendo no Word". No terminal,
