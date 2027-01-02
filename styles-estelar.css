@@ -61,9 +61,7 @@
 :root:not([data-skin]) :is(.speaking > .avatar, .speaking > .member-face > .avatar, .avatar.speaking, .voice-avatar.speaking .avatar) {
   box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--ok), 0 0 12px 2px color-mix(in srgb, var(--ok) 45%, transparent);
 }
-:root:not([data-skin]) .avatar { transition: box-shadow .15s ease-out; }
 :root:not([data-skin]) .member.speaking .mname { color: var(--ok-text); }
-:root:not([data-skin]) .member .mname { transition: color .15s ease-out; }
 :root:not([data-skin]) .member.live > .avatar, :root:not([data-skin]) .member.live > .member-face > .avatar { position: relative; }
 :root:not([data-skin]) .member.live > .avatar::after, :root:not([data-skin]) .member.live > .member-face > .avatar::after {
   content: ""; position: absolute; inset: -5px; border: 1px dashed var(--live); border-radius: 50%; opacity: .8;

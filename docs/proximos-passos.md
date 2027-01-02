@@ -107,8 +107,10 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
     microfone falso, que apita uma vez por segundo. Em monitor de 60 Hz a animação deve custar menos; não medido.
   - **Feito: bolinha de "Sua sala" parada.** Início na voz, medido de novo (10 s por cenário): de 89 a 91 para 4 a 7 no Opaco e de
     90 a 92 para 5 no Transparente. A tabela acima é de antes.
-  - Falta escolher, na ordem do ganho: anel e barrinhas de quem fala sem repetição
-    contínua; anel de quem transmite parado; céu do mapa parado sem foco. Medir de novo depois de cada uma (`SO=inicio` mede só um grupo).
+  - **Feito: quem fala, sem animação.** Barrinhas e borda paradas (também nas janelas por cima do jogo), e o verde acende e apaga
+    sem transição. Com a fala simulada (1,2 s sim, 0,8 s não), 10 s por cenário: de 39 para 6 no Opaco, e 5 no Transparente. O
+    número não se compara com o da tabela, medido com o apito do microfone falso.
+  - Falta escolher, na ordem do ganho: anel de quem transmite parado; barras da música; céu do mapa parado sem foco. Medir de novo depois de cada uma (`SO=inicio` mede só um grupo).
 - [ ] **T3. Início reorganizado.** Saudação, criar/entrar, salas, amigos e novidades com hierarquia clara e boa em qualquer largura.
   Já na sala, **Criar sala** não deve competir com **Voltar para a sala**. Desenho antes do código.
 - [ ] **T4. Privacidade com uma opção só (decidir).** "Mostrar minha atividade" passa a valer por jogo, música, o que estou fazendo,
