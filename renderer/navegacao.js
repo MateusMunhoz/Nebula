@@ -395,7 +395,7 @@ function setupSeuSinal() {
 // sozinha (CONTROLES_OCIOSO_MS) e fica enquanto o mouse ou o foco está nela. Microfone, fone, transmitir e sair da voz: os
 // botões só clicam nos de verdade (os do Seu sinal), que somem do painel enquanto a barra está à vista.
 // Com a grade de pessoas no palco (renderPalcoGente, membros.js), ela fica fixa, embaixo da grade.
-const callbar = { timer: 0, fixa: false };
+const callbar = { timer: 0, fixa: false, recolhida: load('callbarRecolhida') === '1' };
 // Redesenho simples (docs/spec/redesenho-simples.md): na sala, a barra fica sempre à vista e fixa (dentro ou fora da voz)
 function callbarPode() { return !!state.myId && !$('room').hidden; }
 function callbarFixa() { return callbarPode(); }
@@ -430,8 +430,28 @@ function syncCallbarReserva() {
   void musica; // a barra fica sempre à vista: as telas terminam sempre acima dela
   document.body.classList.toggle('callbar-reserva', callbarPode());
 }
+// Recolhida: só a pílula, com o estado do microfone. A escolha fica salva neste PC
+function setCallbarRecolhida(on) {
+  callbar.recolhida = on;
+  save('callbarRecolhida', on ? '1' : '0');
+  renderCallbar();
+  $(on ? 'cbAbrir' : 'cbRecolher').focus({ preventScroll: true }); // o botão clicado sumiu: o foco do teclado não se perde
+  posicionarFlutuante();
+}
+function renderCallbarRecolhida() {
+  const estado = voice.pending ? 'Entrando na voz' : !voice.session ? 'Fora da voz' : voice.semMic ? 'Só ouvindo' : voice.muted ? 'Mudo' : 'Microfone ligado';
+  const aberto = estado === 'Microfone ligado';
+  $('callbar').classList.toggle('recolhida', callbar.recolhida);
+  document.body.classList.toggle('callbar-recolhida', callbar.recolhida);
+  $('cbAbrir').hidden = !callbar.recolhida;
+  $('cbAbrir').classList.toggle('off', !!voice.session && !aberto);
+  setIcon($('cbAbrir'), aberto ? 'mic' : voice.session ? micOffIcon() : 'micOff', `${estado}. Abrir a barra da chamada`);
+  cbRotulo($('cbAbrir'), estado);
+  $('cbAbrir').insertAdjacentHTML('beforeend', ICON.chevronUp);
+}
 function renderCallbar() {
   if (!callbarPode()) setCallbar(false);
+  renderCallbarRecolhida();
   syncCallbarReserva();
   syncCallbarFixa(); // entrou ou saiu da voz
   // Fora da voz: Entrar na voz no lugar do microfone e do fone
@@ -502,6 +522,9 @@ function setupCallbar() {
   $('callbar').addEventListener('focusout', () => setTimeout(() => { if (!$('callbar').matches(':hover, :focus-within')) callbarAcordar(); }));
   // Só a transição da própria barra (os botões dentro dela também animam e o evento sobe deles)
   $('callbar').addEventListener('transitionend', (e) => { if (e.target === $('callbar') && !$('callbar').classList.contains('on')) $('callbar').hidden = true; });
+  setIcon($('cbRecolher'), 'chevronDown', 'Recolher a barra da chamada');
+  $('cbRecolher').onclick = () => setCallbarRecolhida(true);
+  $('cbAbrir').onclick = () => setCallbarRecolhida(false);
   $('cbMic').onclick = () => $('voiceMute').click();
   $('cbDeafen').onclick = () => $('voiceDeafen').click();
   $('cbShare').onclick = () => $(!state.sharing ? 'shareBtn' : isCamera(state.sharingSource) ? 'switchShareBtn' : 'stopShareBtn').click();

@@ -52,7 +52,8 @@ paths:
 - **Barra da chamada** (`#callbar`, `setupCallbar` e `renderCallbar` em `navegacao.js`): no pé das telas, sempre à vista na
   sala: voz (Entrar na voz, ou microfone, fone e Sair da voz), Transmitir, câmera, Volume (`#volumePainel`) e Sair (vira
   Fechar tela assistindo). Os nomes somem pela largura do **palco** (`@container palco` em `styles.css`), não da janela;
-  botão novo ou nome mais comprido: confira a 820 x 560, também transmitindo. No modo gamer, só ícones.
+  botão novo ou nome mais comprido: confira a 820 x 560, também transmitindo. No modo gamer, só ícones. Recolhida
+  (`setCallbarRecolhida`), vira a pílula `#cbAbrir`, e o que fica acima da barra desconta `--cb-menos`.
 - **Topo da sala** (`#salaTopo`): Ocultar painel e **Mais** (`itensDoMais`). No Início, o menu da conta faz esse papel.
 - `#workspaceNav` (a antiga barrinha) está escondida e `--rail-w` é 0; os botões dela continuam no HTML porque o Mais e o
   menu da conta clicam neles.

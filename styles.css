@@ -700,7 +700,7 @@ kbd { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); bo
 .cam-voce { position: absolute; z-index: 3; width: min(clamp(160px, 18vw, 280px), 40%); aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 8px; background: #000; box-shadow: var(--shadow-2); cursor: grab; touch-action: none; user-select: none; }
 .cam-voce:active { cursor: grabbing; }
 .cam-voce[data-canto^="t"] { top: 56px; }
-.cam-voce[data-canto^="b"] { bottom: 84px; }
+.cam-voce[data-canto^="b"] { bottom: calc(84px - var(--cb-menos, 0px)); }
 .cam-voce[data-canto$="e"] { left: 16px; }
 .cam-voce[data-canto$="d"] { right: 16px; }
 .cam-voce video { display: block; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); pointer-events: none; } /* espelhada, como num espelho: só para você */
@@ -1207,8 +1207,8 @@ fieldset.group > legend { margin-bottom: 6px; }
   max-width: min(460px, calc(100vw - 32px)); pointer-events: none;
 }
 /* Na sala, em cima da barra da chamada (e do aviso de microfone desligado); com o painel na esquerda, no canto das telas */
-.callbar-on .toasts { bottom: calc(var(--dm-h) + 88px); }
-.callbar-on:has(#mutadoAviso:not([hidden])) .toasts { bottom: calc(var(--dm-h) + 132px); }
+.callbar-on .toasts { bottom: calc(var(--dm-h) + 88px - var(--cb-menos, 0px)); }
+.callbar-on:has(#mutadoAviso:not([hidden])) .toasts { bottom: calc(var(--dm-h) + 132px - var(--cb-menos, 0px)); }
 :root[data-mirror="on"] .na-sala.has-workspace-pane:not(.workspace-wide) .toasts { left: calc(var(--workspace-width) + 16px); max-width: min(460px, calc(100vw - var(--workspace-width) - 32px)); }
 .toast {
   display: none; background: var(--panel); border: 1px solid var(--line); padding: 12px 18px; border-radius: 10px;
@@ -3880,7 +3880,7 @@ button.home-chip:hover { color: var(--text); }
 
 /* A grade (renderPalcoGente, ajustarPalcoGrade): todo mundo da sala, uma tela por pessoa, do tamanho que couber.
    O palco fica com uma margem fina; embaixo, o espaço da barra da chamada (fixa com a grade à vista) */
-#room .empty-stage.com-grade, .na-sala #room .empty-stage.com-grade { padding: 62px 16px 84px; } /* em cima, a linha do Ocultar painel · Mais */
+#room .empty-stage.com-grade, .na-sala #room .empty-stage.com-grade { padding: 62px 16px calc(84px - var(--cb-menos, 0px)); } /* em cima, a linha do Ocultar painel · Mais */
 /* Janela baixa: a música encolhe para os cartões (e o Assistir) caberem embaixo dela */
 @media (max-height: 720px) {
   .palco-gente:has(> .pg-grade) > .pg-musica { flex: none; grid-template-columns: 96px minmax(0, 340px); gap: 16px; }
@@ -4192,7 +4192,7 @@ button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { background: color-mix
   padding: 5px 5px 5px 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--warn); color: var(--warn-text);
   font-size: 13.5px; font-weight: 600; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); white-space: nowrap; }
 .mutado-aviso[hidden] { display: none; }
-.callbar-on .mutado-aviso { bottom: 80px; }
+.callbar-on .mutado-aviso { bottom: calc(80px - var(--cb-menos, 0px)); }
 #mutadoIcone { display: flex; }
 /* A ação é o que mais chama atenção: cheia, na cor do aviso */
 #mutadoLigar { background: var(--warn); border-color: var(--warn); color: var(--warn-ink); }
@@ -4202,11 +4202,11 @@ button.pg-cartao:is(:hover, :focus-visible) .pg-assistir { background: color-mix
 #mutadoFechar svg { width: 14px; height: 14px; }
 #mutadoIcone svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* O palco vazio deixa o pé livre para a barra da chamada não cobrir os Assistir */
-.na-sala #room .empty-stage { padding-bottom: 84px; }
+.na-sala #room .empty-stage { padding-bottom: calc(84px - var(--cb-menos, 0px)); }
 /* Na voz com a música da sala no palco (syncCallbarReserva), as telas também: a barra fica numa faixa só dela, sem
    cobrir a barra de play do YouTube. Vendo só a tela de alguém, a barra fica por cima do vídeo e some sozinha.
    A margem (e não o padding) encolhe o #tiles, e o palco (palco.js) refaz o layout com a altura que sobra */
-.callbar-reserva #room #tiles:not(.minimizado) { margin-bottom: 84px; }
+.callbar-reserva #room #tiles:not(.minimizado) { margin-bottom: calc(84px - var(--cb-menos, 0px)); }
 
 /* Mensagens em tela inteira (renderer/mensagens.js › renderDmTela): as conversas à esquerda e a aberta no centro,
    por cima do palco e dos painéis, com a barra de conversas à vista embaixo */
@@ -4410,6 +4410,22 @@ body:has(#onboarding:not([hidden])) .toasts { z-index: 65; } /* o erro da foto e
 .callbar .cb-sair { border-color: transparent; background: #E26B6B; color: #1A0B0B; }
 .callbar .cb-sair:hover { background: #F08F8F; }
 .callbar .cb-pop-wrap { position: relative; display: inline-flex; }
+/* A setinha de recolher: em cima da barra, só com o mouse ou o foco nela (sempre, no toque). Com um painel aberto, sai da frente */
+.cb-recolher { position: absolute; right: 40px; bottom: 100%; width: 36px; height: 24px; display: grid; place-items: center; padding: 0;
+  border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--panel); color: var(--muted); cursor: pointer; opacity: 0; }
+.callbar:is(:hover, :focus-within) .cb-recolher { opacity: 1; }
+@media (hover: none) { .cb-recolher { opacity: 1; } }
+.cb-recolher:hover { color: var(--text); background: var(--panel-3); }
+.cb-recolher:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cb-recolher svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.callbar:has(.volume-painel:not([hidden])) .cb-recolher { visibility: hidden; }
+/* Recolhida: a pílula com o estado do microfone, e as telas ganham os 32px que sobram (--cb-menos) */
+.callbar-recolhida { --cb-menos: 32px; }
+#callbar.recolhida { bottom: 8px; padding: 2px; }
+#callbar.recolhida > :not(#cbAbrir) { display: none; }
+#callbar #cbAbrir { height: 32px; padding: 0 12px; border-color: transparent; background: transparent; box-shadow: none; font-size: 13px; }
+#callbar #cbAbrir:hover { background: var(--panel-3); }
+#callbar #cbAbrir.off { color: var(--warn-text); }
 /* Com a barra sempre à vista, o Seu sinal não repete o Entrar na voz nem o Transmitir */
 .callbar-on .seu-sinal :is(#voiceJoin, #shareBtn) { display: none; }
 .callbar-on .seu-sinal .ss-tx:not(:has(.live-chip:not([hidden]), .pip-chip:not([hidden]))) { display: none; }
@@ -4643,7 +4659,7 @@ details.sound-group > .sound-row + .sound-row { margin-top: 4px; }
 .callbar-reserva #room .stage-area.assistindo #tiles:not(.minimizado) { margin-bottom: 0; }
 /* Com a música em tela grande, os controles dela (tocar, próxima, o ponto, Trocar, Parar a música) ficam no pé do
    quadro: a barra da chamada não pode ficar por cima, então o espaço dela volta a ficar reservado */
-.callbar-reserva #room .stage-area.assistindo #tiles:not(.minimizado):has(> .music-tile:not(.small):not(.flutuante):not([hidden])) { margin-bottom: 84px; }
+.callbar-reserva #room .stage-area.assistindo #tiles:not(.minimizado):has(> .music-tile:not(.small):not(.flutuante):not([hidden])) { margin-bottom: calc(84px - var(--cb-menos, 0px)); }
 .stage-area.assistindo .callbar, .stage-area.assistindo .sala-topo, .stage-area.assistindo .tile-topo { transition: opacity .2s ease; }
 .stage-area.controles-ocultos .callbar, .stage-area.controles-ocultos .sala-topo,
 .stage-area.controles-ocultos .tile-topo, .stage-area.controles-ocultos .tile:not(.small) :is(.tile-name, .music-controls) { opacity: 0; pointer-events: none; }

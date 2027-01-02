@@ -122,7 +122,7 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
   - Proposta: esconder um jogo ou programa específico direto no perfil ("Não mostrar este").
   - Cuidado: "O que estou fazendo" vem desligado e a Steam só mostra o marcado. Quem desligou algo não pode passar a mostrar sem saber.
   - "Minhas horas, para quem está na sala" e "Sua sala" são outro assunto: decidir se entram na mesma chave.
-- [ ] **T5. Barra da chamada recolhível (decidir).** Continua sempre à vista por padrão. Uma setinha, com o mouse perto, recolhe para uma
+- [x] **T5. Barra da chamada recolhível (feita).** Continua sempre à vista por padrão. Uma setinha, com o mouse perto, recolhe para uma
   pílula que ainda mostra se o microfone está ligado; clicar abre de novo e a escolha fica salva. Não some sozinha: sem ela não dá
   para saber se o microfone está aberto. `renderer/navegacao.js` (`callbar`).
 - [ ] **T6. Recursos técnicos fora da vista do usuário comum (decidir a lista).** Levantar o que é técnico (Desempenho no menu da sala,

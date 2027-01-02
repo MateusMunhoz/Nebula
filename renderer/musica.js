@@ -270,7 +270,7 @@ function posicionarFlutuante() {
   if (!el || el.classList.contains('arrastando') || !el.offsetWidth) return;
   const a = $('streamArea').getBoundingClientRect();
   const w = el.offsetWidth, h = el.offsetHeight, m = 16;
-  const baixo = document.body.classList.contains('callbar-reserva') ? 88 : m;
+  const baixo = document.body.classList.contains('callbar-reserva') ? (callbar.recolhida ? 56 : 88) : m;
   const cima = musica.canto === 'tr' ? 60 : m;
   const x = musica.canto[1] === 'l' ? a.left + m : a.right - w - m;
   const y = musica.canto[0] === 't' ? a.top + cima : a.bottom - h - baixo;

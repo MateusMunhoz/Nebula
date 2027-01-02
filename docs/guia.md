@@ -132,6 +132,9 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
   **Volume** e **Sair** (da sala, em vermelho). Assistindo a uma tela, o último botão vira **Fechar tela** (vermelho com o mouse em cima, como o X da tela; fecha só
   a tela; você continua na sala). **Sair da sala** fica no **Mais** e no menu da sala. Quando falta
   largura para as telas, os nomes saem aos poucos e ficam os ícones; o de **Transmitir** é o último a sair.
+  - **Recolher:** com o mouse em cima da barra, aparece uma setinha no alto dela. Clicar encolhe a barra para uma pílula que
+    diz se o microfone está ligado (**Microfone ligado**, **Mudo**, **Só ouvindo** ou **Fora da voz**), e as telas ganham o
+    espaço. Clicar na pílula abre a barra de novo. A escolha fica salva neste PC.
 - **Controles que somem:** assistindo, a tela vai até o pé da janela e a barra da chamada fica por cima dela. A
   barra, o topo (Ocultar painel, Mais) e os botões da tela aparecem quando o mouse mexe em cima das telas
   e somem, junto com o cursor, quando o mouse sai delas ou fica 3 segundos parado (como no Discord). Com o Volume, o
