@@ -175,6 +175,7 @@ Arquivo novo na página: entra no `index.html` (na posição certa), em `PACK_FI
 | `npx electron tests/e2e/mensagens-acoes.cjs` | Editar, apagar para todos e reagir nas mensagens privadas: pelo servidor (de mentira), pela conexão direta, sem internet e reabrindo o app (5 s) | Não |
 | `npx electron tests/e2e/fotos-amigos.cjs` | A foto dos amigos fora da sala, entre dois apps com os avisos por uma ponte: chegar, trocar, perder no caminho, tirar, reabrir, recusar o que não foi pedido (20 s) | Não |
 | `npx electron tests/e2e/segunda-tela.cjs` | Os botões da tela pequena (mudo, janela flutuante e X) com o mouse e o teclado, sem trocar o destaque, na sala falsa da demo; `FOTO=<pasta>` guarda as fotos (15 s) |
+| `npm run medir:consumo` | Não é teste: mede CPU, placa de vídeo e memória da interface por cenário, na sala falsa da demo, com a janela fora da tela (uns 20 minutos; só Windows). `SO=<trecho do nome>` mede só alguns cenários e `SEGUNDOS=<n>` muda o tempo de cada um |
 | `npx electron tests/e2e/mac-transmitir.cjs` | Transmitir no Mac, com a página achando que está no macOS e permissões de mentira: sem som, avisos de tela e câmera, prévia e câmera transmitindo (5 s) | Não |
 | `npx electron tests/e2e/avisos.cjs` | O aviso do Windows para mensagem privada (com a notificação trocada por uma de mentira) e os de internet ruim, assistindo e transmitindo (10 s) | Não |
 | `npx electron tests/e2e/aviso-janela.cjs` | Clicar no aviso (mensagem privada e menção) traz o app de volta, minimizado ou na bandeja, com o `main.js` de verdade (5 s) | Sim |
