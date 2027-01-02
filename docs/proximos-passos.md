@@ -80,7 +80,7 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
   simples e leve. Botões, campos, listas, janelas e menus com um desenho só, em todos os temas e nas três janelas (Opaco,
   Transparente, Líquido). Desenho aprovado antes do código. Só transições curtas em resposta a uma ação: animação contínua
   contraria a regra do projeto e o pedido de consumir menos.
-- [ ] **T2. Consumo.** Medição feita em 01/01/2027; falta o Andrick escolher o que mudar. Na versão instalada, antes, sem saber o
+- [x] **T2. Consumo (feita).** Medição feita em 01/01/2027. Na versão instalada, antes, sem saber o
   que estava na tela: uns 30% de **um** núcleo e uns 820 MB. Agora por cenário, com `npm run medir:consumo`: 15 s cada, duas
   rodadas, sala falsa da demo, janela de 1600 x 900, Ryzen 7 5700X3D, RTX 3090, monitor de 180 Hz.
 
@@ -114,7 +114,9 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
     31 a 42 (com foco e sem foco). O que sobra é o vídeo e a luz ambiente.
   - **Feito: barras da música paradas**, em alturas diferentes (apagadas com a música pausada). Música tocando no Opaco, 10 s por
     cenário, antes e depois na mesma hora: de 33 a 34 para 5, igual a sem foco.
-  - Falta escolher: céu do mapa parado sem foco. Medir de novo depois de cada uma (`SO=inicio` mede só um grupo).
+  - **Feito: mapa da voz parado sem foco** (02/01/2027). As órbitas eram o que ainda girava; agora param com o resto e continuam de
+    onde estavam ao voltar. Mapa no Opaco sem foco, 10 s, antes e depois na mesma hora: de 33 para 4. Com foco, segue em 35.
+  - Para medir só um grupo: `SO=inicio npm run medir:consumo`.
 - [ ] **T3. Início reorganizado.** Saudação, criar/entrar, salas, amigos e novidades com hierarquia clara e boa em qualquer largura.
   Já na sala, **Criar sala** não deve competir com **Voltar para a sala**. Desenho antes do código.
 - [ ] **T4. Privacidade com uma opção só (decidir).** "Mostrar minha atividade" passa a valer por jogo, música, o que estou fazendo,
