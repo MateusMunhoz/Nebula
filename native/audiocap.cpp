@@ -199,7 +199,8 @@ static std::set<DWORD> audioSessionPids() {
             IAudioSessionControl2 *ctl2 = nullptr;
             if (SUCCEEDED(ctl->QueryInterface(__uuidof(IAudioSessionControl2), (void **)&ctl2))) {
               DWORD pid = 0;
-              if (ctl2->IsSystemSoundsSession() != S_OK && ctl2->GetProcessId(&pid) == S_OK && pid) pids.insert(pid);
+              // SUCCEEDED, não S_OK: o Fotos do Windows responde AUDCLNT_S_NO_SINGLE_PROCESS, com o PID certo, e ficava sem som
+              if (ctl2->IsSystemSoundsSession() != S_OK && SUCCEEDED(ctl2->GetProcessId(&pid)) && pid) pids.insert(pid);
               ctl2->Release();
             }
             ctl->Release();
