@@ -128,7 +128,7 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
 - **Barra da chamada:** sempre à vista no pé das telas, com o nome em cada botão. Fora da voz: **Entrar na voz**; na voz,
   **Microfone** (vira **Mudo**, em laranja), **Fone** (vira **Sem som**) e **Sair da voz** (o telefone, com o nome). Depois,
   **Transmitir** (ao vivo vira **Parar de transmitir**, com trocar e quem pode assistir ao lado), a câmera,
-  **Volume** e **Sair** (da sala, em vermelho). Assistindo a uma tela, o último botão vira **Fechar tela** (fecha só
+  **Volume** e **Sair** (da sala, em vermelho). Assistindo a uma tela, o último botão vira **Fechar tela** (vermelho com o mouse em cima, como o X da tela; fecha só
   a tela; você continua na sala). **Sair da sala** fica no **Mais** e no menu da sala. Quando falta
   largura para as telas, os nomes saem aos poucos e ficam os ícones; o de **Transmitir** é o último a sair.
 - **Controles que somem:** assistindo, a tela vai até o pé da janela e a barra da chamada fica por cima dela. A
