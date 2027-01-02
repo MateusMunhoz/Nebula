@@ -80,13 +80,33 @@ Ordem sugerida de execução: T10, T8, T7, T2 (medir), T4, T5, T6, T3, T1.
   simples e leve. Botões, campos, listas, janelas e menus com um desenho só, em todos os temas e nas três janelas (Opaco,
   Transparente, Líquido). Desenho aprovado antes do código. Só transições curtas em resposta a uma ação: animação contínua
   contraria a regra do projeto e o pedido de consumir menos.
-- [ ] **T2. Consumo.** Medido em 01/01/2027, 60 s, versão instalada, 16 núcleos, sem saber o que estava aberto na tela: a soma do
-  Nebula deu uns 30% de **um** núcleo (uns 2% do processador) e uns 820 MB de memória privada. A página é a maior parte do
-  processador (17%); a placa de vídeo, da memória (342 MB).
-  - Medir de novo por cenário: Início parado, na voz, assistindo, minimizado, modo gamer; e Opaco contra Transparente.
-  - Suspeitos, ainda sem prova: desfoque dos painéis, céu da voz e animações contínuas (`styles-estelar.css`), bolinha da faixa
-    "Sua sala" (`home-call-pulse`), medidor do microfone a cada 20 ms e de quem fala a cada 100 ms.
-  - Gravar um perfil de desempenho da página antes de mudar qualquer coisa.
+- [ ] **T2. Consumo.** Medição feita em 01/01/2027; falta o Andrick escolher o que mudar. Na versão instalada, antes, sem saber o
+  que estava na tela: uns 30% de **um** núcleo e uns 820 MB. Agora por cenário, com `npm run medir:consumo`: 15 s cada, duas
+  rodadas, sala falsa da demo, janela de 1600 x 900, Ryzen 7 5700X3D, RTX 3090, monitor de 180 Hz.
+
+  CPU em % de **um** núcleo (página, placa de vídeo e auxiliares somados), menor e maior valor das duas rodadas:
+
+  | Cenário | Opaco | Sem foco | Opaco sem animação | Transparente | Transparente sem desfoque | Modo gamer |
+  |---|---|---|---|---|---|---|
+  | Início parado | 1 a 3 | 1 | 1 | 1 | 1 | 1 |
+  | Início, na voz | **89 a 91** | 90 | 4 | 90 a 92 | 90 a 91 | 4 |
+  | Sala, voz calada (Lista) | 4 | 4 a 5 | 4 | 4 | 4 | 4 |
+  | Sala, alguém falando | 46 a 72 | 46 a 62 | 6 a 8 | 54 a 65 | 60 a 73 | 6 a 7 |
+  | Sala, música tocando | 27 a 32 | 5 | 5 | 28 a 33 | 28 a 31 | 5 |
+  | Mapa da voz | 34 a 42 | 41 | 4 | 41 a 50 | 35 a 41 | 4 |
+  | Assistindo 1080p a 60 | 44 a 53 | 53 a 55 | 28 a 34 | 49 a 57 | 47 a 54 | 23 a 28 |
+
+  Minimizado: 1 no Início, 3 a 4 na voz e 4 assistindo. Memória: 295 a 380 MB, sem diferença clara entre os modos.
+  - **Causa principal: animação contínua**, que redesenha a tela a cada quadro do monitor (180 vezes por segundo aqui). A bolinha
+    de "Sua sala" (`home-call-pulse`) sozinha custa uns 86%: anima `box-shadow`, que refaz o estilo a cada quadro.
+  - Alguém falando: barrinhas (`eq`), borda que pisca (`speak-blink`) e transições. Música: as 40 barras (`pg-viz`), que já param sem foco.
+    Mapa: o céu; sem foco, ainda giram 4 `st-orbit`. Assistindo: o anel tracejado de quem transmite (`st-orbit`), que não para sem foco.
+  - Luz ambiente ao assistir: uns 6 a 8%. Desfoque do Transparente: pesa no mapa (6 a 9%); nos outros, dentro da variação.
+  - Inocentes: o medidor do microfone e o de quem fala. No perfil, o JavaScript fica abaixo de 1%.
+  - Fora da conta: processo principal (`main.js`), voz de outras pessoas, transmitir e microfone de verdade. "Alguém falando" é o
+    microfone falso, que apita uma vez por segundo. Em monitor de 60 Hz a animação deve custar menos; não medido.
+  - Sugestão, na ordem do ganho: bolinha parada (só com `transform`, as barras da música ainda custam uns 25%); anel e barrinhas de quem fala sem repetição
+    contínua; anel de quem transmite parado; céu do mapa parado sem foco. Medir de novo depois de cada uma (`SO=inicio` mede só um grupo).
 - [ ] **T3. Início reorganizado.** Saudação, criar/entrar, salas, amigos e novidades com hierarquia clara e boa em qualquer largura.
   Já na sala, **Criar sala** não deve competir com **Voltar para a sala**. Desenho antes do código.
 - [ ] **T4. Privacidade com uma opção só (decidir).** "Mostrar minha atividade" passa a valer por jogo, música, o que estou fazendo,
