@@ -18,7 +18,7 @@ const palco = {
   tileMin: 240, // largura mínima de uma tela na grade; abaixo disso, as que sobram vão para a faixa de baixo
   strip: [], stripX: 0, stripMax: 0, stripStep: 0, stripView: 0, stripContent: 0, // faixa de baixo (rola)
 };
-const STAGE_GAP = 12, TILE_BAR = 42; // TILE_BAR: altura da faixa do nome (.tile-name em styles.css)
+const STAGE_GAP = 12;
 
 // Ids na ordem do palco: os que já tinham lugar, depois os novos
 // A música no player flutuante (musica.js: setMusicaFlutuante) não é tela do palco: fica fora da grade, do destaque,
@@ -38,7 +38,7 @@ function setStageLayout(layout) {
 }
 
 // Linhas com números diferentes de telas: as de cima têm menos (e maiores), as de baixo dividem o espaço entre
-// mais. Ex.: 3 = 1 em cima e 2 embaixo; 5 = 2 e 3. Cada tela é um vídeo 16:9 mais a faixa do nome.
+// mais. Ex.: 3 = 1 em cima e 2 embaixo; 5 = 2 e 3. Cada tela é um vídeo 16:9 (a faixa do nome fica por cima dele).
 function planRows(n, rows) {
   const base = Math.floor(n / rows), extra = n % rows;
   return Array.from({ length: rows }, (_, i) => base + (i >= rows - extra ? 1 : 0));
@@ -52,7 +52,7 @@ function planGrid(n, W, H) {
     if (counts[0] < 1) break;
     const widths = counts.map((k) => (W - STAGE_GAP * (k - 1)) / k);
     const video = widths.reduce((s, w) => s + w * 9 / 16, 0);
-    const room = H - STAGE_GAP * (rows - 1) - TILE_BAR * rows;
+    const room = H - STAGE_GAP * (rows - 1);
     const scale = Math.min(1, room / video);
     const area = counts.reduce((s, k, i) => s + k * (widths[i] * scale) ** 2, 0);
     if (widths[widths.length - 1] * scale < palco.tileMin) continue;
@@ -90,7 +90,7 @@ function layoutGrid() {
   else {
     const rows = plan.counts.map((k) => {
       const w = Math.floor(((W - STAGE_GAP * (k - 1)) / k) * plan.scale);
-      return { k, w, h: Math.round(w * 9 / 16) + TILE_BAR };
+      return { k, w, h: Math.round(w * 9 / 16) };
     });
     const total = rows.reduce((s, r) => s + r.h, 0) + STAGE_GAP * (rows.length - 1);
     let y = Math.max(0, Math.round((gridH - total) / 2)), i = 0;
@@ -109,7 +109,7 @@ function layoutGrid() {
 function placeStrip() {
   const tiles = $('tiles'), W = tiles.clientWidth, H = tiles.clientHeight;
   if (!palco.strip.length) return renderStripBar();
-  const S = stripHeight(H), h = S - 18, w = Math.round((h - TILE_BAR) * 16 / 9);
+  const S = stripHeight(H), h = S - 18, w = Math.round(h * 16 / 9);
   const content = palco.strip.length * w + STAGE_GAP * (palco.strip.length - 1);
   palco.stripMax = Math.max(0, content - W);
   palco.stripX = Math.min(palco.stripMax, Math.max(0, palco.stripX));
