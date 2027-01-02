@@ -58,6 +58,8 @@ run('Me ajuda aqui', 150000, async () => {
   const v = await B.eval(`(() => { const v = ${TILE}.querySelector('video:not(.tile-ambient):not(.tile-cam)'), r = v.getBoundingClientRect(), s = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
     const w = v.videoWidth * s, h = v.videoHeight * s; return { x: r.left + (r.width - w) / 2, y: r.top + (r.height - h) / 2, w, h, faixa: Math.max(r.width - w, r.height - h) }; })()`);
   const mouse = (type, x, y, buttons = 1) => B.send('Input.dispatchMouseEvent', { type, x: v.x + v.w * x, y: v.y + v.h * y, button: 'left', buttons, clickCount: 1 });
+  // Um aviso do app (o do jogo achado na Steam deste PC, por exemplo) pode estar bem em cima do ponto
+  await B.eval(`(() => { toastAcaoFechar(); $('toast').className = 'toast'; })()`);
   await mouse('mousePressed', 0.25, 0.75);
   await sleep(250);
   let p = await pontos();

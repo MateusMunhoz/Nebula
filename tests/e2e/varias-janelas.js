@@ -7,7 +7,7 @@ const { openApp, createRoom, joinRoom, share, frames, winStyle, winRect, overlap
 
 const PORT = 18796;
 const NAMES = ['Ana', 'Carla', 'Dani'];
-const title = (n) => `${n} · Tela P2P`;
+const title = (n) => `${n} · Nebula`;
 const all = () => NAMES.map((n) => winRect(title(n)));
 const noOverlap = (r) => r.every(Boolean) && !overlap(r[0], r[1]) && !overlap(r[0], r[2]) && !overlap(r[1], r[2]);
 
