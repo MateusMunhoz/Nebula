@@ -87,7 +87,7 @@ run('Barra de mensagens abre para cima', 120000, async () => {
   await A.eval(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
   check('Esc fecha', await A.eval(`$('dmPanel').hidden`));
   await clickAt(A, await centerOf(A, '#dmBarLabel'));
-  await clickAt(A, [400, 200]);
+  await clickAt(A, await A.eval(`(() => { const r = $('dmPanel').getBoundingClientRect(); return [Math.round(r.right) + 40, 200]; })()`)); // o painel cresce com a janela
   check('Clicar fora fecha', await A.eval(`$('dmPanel').hidden`));
 
   await clickAt(A, await centerOf(A, '#dmBarLabel'));
