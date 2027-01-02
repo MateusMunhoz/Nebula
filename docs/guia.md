@@ -96,8 +96,7 @@ Tudo o que dá para fazer no Nebula, com os detalhes. Para começar do zero, vej
 - **Palco vazio, sozinho na sala:** um cartão de convite no lugar da logo: o **QR** (leva o convite da sala, sem o passe), o **código** (modo Internet) ou o **endereço** escrito e o botão **Convidar**, que copia o código ou endereço, como o da barrinha. Quem recebe o link do QR (`telap2p://sala?d=…`, lido do celular e mandado ao PC) cola no campo **Entrar** do Início e entra na sala; em sala com senha, digita a senha. O cartão some quando alguém entra.
 - **Palco vazio:** se tem música tocando no seu canal (fora da chamada, a da Voz geral) e você não está ouvindo (mesmo
   sozinho na sala), aparece a música. Quando ela acaba, sai do palco e da sala. A música mostra: a capa, o canal e quem pôs, o título, o canal do YouTube (com a prévia de links ligada em
-  Privacidade), barrinhas que se mexem enquanto toca (param com a música pausada, o app fora de foco, no modo gamer e com
-  "reduzir movimento"), o ponto em que está e o total (aparece depois que alguém da sala começa a ouvir) e quem está no canal.
+  Privacidade), barrinhas paradas (apagadas com a música pausada), o ponto em que está e o total (aparece depois que alguém da sala começa a ouvir) e quem está no canal.
   Clicar ouve junto. Embaixo da música (sem ela, quando há mais gente na sala; sozinho e sem música, fica a decoração do
   tema), a **grade** da sua chamada: só quem está na voz no seu canal (fora da voz, quem está na Voz geral; quem está em
   outra subsala ou fora da voz fica só na lista do painel, a não ser que esteja ao vivo: a tela dela aparece aqui também; se
