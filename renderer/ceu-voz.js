@@ -139,7 +139,7 @@ function renderVoiceSky() {
     if (w < h * 3.4) { x0 -= (h * 3.4 - w) / 2; w = h * 3.4; } // na lista, o céu é uma faixa larga e baixa
     sky.setAttribute('viewBox', `${x0.toFixed(1)} ${y0.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`);
   }
-  // Fora de foco, o céu em cima da lista não é desenhado (redesenha ao voltar; o Mapa segue). O tamanho dele (a
+  // Fora de foco, o céu em cima da lista não é desenhado (redesenha ao voltar; o Mapa segue, parado). O tamanho dele (a
   // caixa e o viewBox) já fica certo: senão ele crescia ao focar e empurrava a lista bem na hora do clique
   if (!map && document.body.classList.contains('app-blurred')) { skyStale = true; return; }
   // O radar fica centrado em você: no canal onde você está na voz (fora da voz, na Voz geral)
@@ -154,7 +154,7 @@ function renderVoiceSky() {
     drawSkyNebulas($('voiceSkyNeb'), systems, pts, outer);
   }
   drawSkyBridges(sky, pts, map ? systems.map((s) => s.ch) : null);
-  const now = performance.now() / 1000; // a órbita continua de onde estava quando o céu é redesenhado
+  const now = skyNow(); // a órbita continua de onde estava quando o céu é redesenhado
   systems.forEach((s, i) => drawSkySystem(sky, s, pts[i], { map, geo, labels, now, outer: outer(s.people.length) }));
   sky.classList.toggle('radar-live', radar && radarLive());
   if (radar) pingSkyRadar(sky, radarAt); else syncRadarWatch();
@@ -325,7 +325,7 @@ function drawSkyDust(sky, x0, y0, w, h, max) {
 // vão até o canto mais longe do que aparece com tudo à vista, girando sem deixar canto vazio
 function drawSkyGalaxy(sky, x0, y0, w, h, [cx, cy]) {
   const R = Math.max(...[[x0, y0], [x0 + w, y0], [x0, y0 + h], [x0 + w, y0 + h]].map(([x, y]) => Math.hypot(x - cx, y - cy)));
-  const a = R / 30, now = performance.now() / 1000;
+  const a = R / 30, now = skyNow();
   const g = skyEl('g', { class: 'sky-galaxy', style: `transform-origin: ${cx.toFixed(1)}px ${cy.toFixed(1)}px; animation-delay: -${(now % 420).toFixed(2)}s` });
   g.append(skyEl('circle', { class: 'sky-galaxy-core', cx: cx.toFixed(1), cy: cy.toFixed(1), r: (Math.hypot(w, h) * .27).toFixed(1) }));
   const n = Math.round(Math.min(340, w * h / 200));
@@ -1059,10 +1059,18 @@ function renderMapPin() {
 $('mapPin').onclick = () => setMapPinned(!mapFocus.pinned);
 
 // Com o Tela P2P fora de foco (no jogo, em outra janela), o céu em cima da lista não é desenhado: some e não
-// redesenha; volta ao focar de novo. Na visão Mapa ele continua desenhando e girando
+// redesenha; volta ao focar de novo. Na visão Mapa ele continua desenhado, mas parado (styles-estelar.css)
 let skyStale = false;
-window.addEventListener('blur', () => { document.body.classList.add('app-blurred'); syncRadarWatch(); });
+// O relógio das órbitas para junto: redesenhar sem foco, ou depois de voltar, não faz os planetas pularem
+let skyParouEm = 0, skyTempoParado = 0;
+function skyNow() { return ((skyParouEm || performance.now()) - skyTempoParado) / 1000; }
+window.addEventListener('blur', () => {
+  skyParouEm ||= performance.now();
+  document.body.classList.add('app-blurred');
+  syncRadarWatch();
+});
 window.addEventListener('focus', () => {
+  if (skyParouEm) { skyTempoParado += performance.now() - skyParouEm; skyParouEm = 0; }
   document.body.classList.remove('app-blurred');
   if (skyStale) { skyStale = false; renderVoiceSky(); }
   syncRadarWatch();

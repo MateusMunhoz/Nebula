@@ -169,7 +169,7 @@
 .voice-sky .sky-count { fill: var(--muted); font: 4.4px var(--st-mono, Consolas, monospace); letter-spacing: .08em; text-anchor: middle; opacity: .8; pointer-events: none; }
 .voice-sky.map .sky-label { fill: var(--text-2, var(--text)); }
 .voice-sky.map .sky-label.here { fill: var(--accent); }
-body.app-blurred :is(.voice-sky-neb, .voice-sky :is(.sky-galaxy, .sky-tw, .sky-shoot, .sky-lane, .sky-glow, .sky-music, .sky-sun.empty)) { animation-play-state: paused; }
+body.app-blurred :is(.voice-sky-neb, .voice-sky :is(.sky-ring, .sky-upright, .sky-orbit, .sky-wave, .sky-bwave, .sky-galaxy, .sky-tw, .sky-shoot, .sky-lane, .sky-glow, .sky-music, .sky-sun.empty)) { animation-play-state: paused; }
 
 /* Mapa, com o mouse: no sistema, os anéis e o nome ganham a cor dele e a nebulosa acende (ceu-voz.js); no sol, ele
    cresce; no planeta, ele cresce, o nome fica forte e aparece uma linha tracejada até o sol */
