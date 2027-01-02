@@ -54,8 +54,11 @@ run('Troca de host', 240000, async () => {
   check('Dani entra na sala nova com a mesma senha', (await D.eval(`nameOf(state.hostId)`)) === 'Bia');
 
   // 3) O app da Bia cai de repente: Carla (a mais antiga depois dela) assume
+  const queda = Date.now();
   crash('hostB');
-  await C.waitFor(`state.isOwner && !state.migrating && state.ws`, 30000);
+  await C.waitFor(`state.isOwner && !state.migrating && state.ws`, 40000);
+  const levou = Date.now() - queda;
+  check('A troca leva poucos segundos, sem esperar os 30 s de quem só perdeu a conexão', levou < 15000, `${levou} ms`);
   await D.waitFor(`state.hostId === '${ids.C}' && !state.migrating && state.ws`, 35000);
   check('App do host fechou de repente: Carla assumiu, Dani reconectou', true);
   check('Carla continua transmitindo', (await C.eval(`state.sharing`)) && (await D.eval(`[...state.members.values()].find((m) => m.name === 'Carla').sharing`)));

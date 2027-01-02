@@ -22,7 +22,7 @@ const pairType = (X, id) => X.eval(`(async () => {
 })()`);
 
 run('Modo Internet (código + senha, TURN, reconexão)', 180000, async () => {
-  const server = createInternetServer({ host: '127.0.0.1', port: PORT, graceMs: 15000, log: () => {}, stunUrls: [], ...TURN });
+  const server = createInternetServer({ host: '127.0.0.1', port: PORT, graceMs: 15000, minPassword: 8, log: () => {}, stunUrls: [], ...TURN });
   await server.listen();
   try {
     const A = await openApp('netA', 9731, { fake: true });
@@ -33,7 +33,7 @@ run('Modo Internet (código + senha, TURN, reconexão)', 180000, async () => {
 
     await A.eval(`(() => { $('name').value = 'Ana'; $('goCreate').click(); $('roomPassword').value = '12'; $('createBtn').click(); })()`);
     await sleep(500);
-    check('Sala sem senha forte é recusada', await A.eval(`$('room').hidden`));
+    check('Servidor que exige senha de 8: a curta é recusada', await A.eval(`$('room').hidden`));
     await createRoom(A, { name: 'Ana', port: 0, password: 'pizza-azul-marte' });
     const code = await A.eval('state.cloud?.code');
     check('Sala criada com código', /^[A-Z2-9]{6}$/.test(code || ''), code);
@@ -68,6 +68,7 @@ run('Modo Internet (código + senha, TURN, reconexão)', 180000, async () => {
     await A.eval(`$('voiceJoin').click()`);
     await B.eval(`$('voiceJoin').click()`);
     await B.waitFor(`voice.session && [...voice.peers.values()].some((p) => p.pc.connectionState === 'connected')`, 30000);
+    await sleep(1000); // o caminho escolhido só entra nas estatísticas um instante depois de conectar
     const voiceRelay = await B.eval(`(async () => { const p = [...voice.peers.values()][0]; let t = ''; const st = await p.pc.getStats(); const c = {};
       st.forEach((s) => { if (s.type === 'local-candidate') c[s.id] = s.candidateType; });
       st.forEach((s) => { if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') t = c[s.localCandidateId]; }); return t; })()`);
