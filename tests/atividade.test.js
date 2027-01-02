@@ -338,8 +338,11 @@ test('uma chave só: quem já usava continua com o que escondeu até pedir; com 
     assert.deepEqual(steamMarcados(), ['10']);
     assert.deepEqual(atvFaltando(), ['a música', 'o que você está fazendo no PC', 'os jogos da Steam que você não marcou']);
     guardado.atividadeTudo = '1';
-    assert.deepEqual(todas(), [true, true, true]);
+    assert.deepEqual(todas(), [true, true, false]); // o que está fazendo no PC só liga a pedido
     assert.deepEqual(steamMarcados(), ['10', '30']); // o desmarcado continua fora
+    assert.deepEqual(atvFaltando(), ['o que você está fazendo no PC']);
+    guardado.atividadeTarefa = '1';
+    assert.deepEqual(todas(), [true, true, true]);
     assert.deepEqual(atvFaltando(), []);
     assert.equal(atvEscondido('JOGO SECRETO™'), true); // nem pela lista de jogos conhecidos
     assert.equal(atvEscondido('Hades'), false);

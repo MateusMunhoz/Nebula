@@ -160,9 +160,10 @@ const ATV_RENOVAR_MS = 60 * 1000;
 const atv = { leitura: 0, amigos: 0, ultimo: '', enviadoEm: 0, jogo: '', jogoImagem: '', jogoDesde: 0, tarefa: '', tarefaDesde: 0 };
 // Uma chave só, "Mostrar minha atividade" (atividade). atividadeTudo = '1': ela vale por tudo, e só o que está em
 // atividadeEscondidos fica de fora. Sem atividadeTudo (quem já usava o app), valem as escolhas de antes, parte por parte,
-// até a pessoa clicar em "Mostrar também": nada que estava escondido aparece sozinho
+// até a pessoa clicar em "Mostrar também": nada que estava escondido aparece sozinho. O que está fazendo no PC (Tarefa)
+// vem desligado para todos, também com atividadeTudo: só o "Mostrar também" liga
 const atvTudo = () => load('atividadeTudo', '0') === '1';
-const atvEscolhida = (k) => atvTudo() || load('atividade' + k, k === 'Tarefa' ? '0' : '1') === '1';
+const atvEscolhida = (k) => (k === 'Tarefa' ? load('atividadeTarefa', '0') === '1' : atvTudo() || load('atividade' + k, '1') === '1');
 // Quem já tinha desligado as três partes encontra a chave desligada
 const atvMostra = () => load('atividade', ['Jogo', 'Musica', 'Tarefa'].some(atvEscolhida) ? '1' : '0') === '1';
 const atvLigada = (k) => atvMostra() && atvEscolhida(k);
@@ -295,18 +296,18 @@ function atvAgendarProcura() {
 }
 
 // ---------- Configurações › Privacidade ----------
-// O que continua escondido para quem já usava o app ([] com atividadeTudo ou com a chave desligada)
+// O que ainda está escondido com a chave ligada
 function atvFaltando() {
-  if (atvTudo() || !atvMostra()) return [];
+  if (!atvMostra()) return [];
   const e = steamEscolhas();
   return [!atvEscolhida('Jogo') && 'o jogo', !atvEscolhida('Musica') && 'a música', !atvEscolhida('Tarefa') && 'o que você está fazendo no PC',
-    !atvhLigado() && 'os últimos jogos e músicas', steamUi.jogos.some((j) => !(j.id in e)) && 'os jogos da Steam que você não marcou'].filter(Boolean);
+    !atvhLigado() && 'os últimos jogos e músicas', !atvTudo() && steamUi.jogos.some((j) => !(j.id in e)) && 'os jogos da Steam que você não marcou'].filter(Boolean);
 }
 function atvRenderPrivacidade() {
   $('atvTudo').checked = atvMostra();
   const falta = atvFaltando();
   $('atvFaltaBox').hidden = !falta.length;
-  $('atvFalta').textContent = 'Continua escondido, como você deixou: ' + new Intl.ListFormat('pt-BR').format(falta) + '.';
+  $('atvFalta').textContent = 'Ainda escondido: ' + new Intl.ListFormat('pt-BR').format(falta) + '.';
   const nomes = [...atvTodosEscondidos().values()];
   $('atvEscondidosBox').hidden = !nomes.length;
   $('atvEscondidosTitulo').textContent = `Escondidos por você (${nomes.length})`;
@@ -580,7 +581,7 @@ function setupConta() {
     if (!on) { atvHist = limparHist({}); save('atividadeHist', JSON.stringify(atvHist)); } // desligar apaga os últimos jogos e músicas
     atvPrivacidadeMudou();
   };
-  $('atvFaltaMostrar').onclick = () => { save('atividadeTudo', '1'); atvPrivacidadeMudou(); $('atvTudo').focus(); };
+  $('atvFaltaMostrar').onclick = () => { save('atividadeTudo', '1'); save('atividadeTarefa', '1'); atvPrivacidadeMudou(); $('atvTudo').focus(); };
   $('previaTela').checked = PREVIA_DA_TELA; // a prévia da sua tela (transmitir.js)
   $('previaTela').onchange = () => setPreviaDaTela($('previaTela').checked);
   $('atvConfigurar').onclick = () => openGeneralSettings('activity');
